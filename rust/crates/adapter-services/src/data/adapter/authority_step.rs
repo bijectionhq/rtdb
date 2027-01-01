@@ -201,3 +201,35 @@ pub(super) fn attributed<G, T>(grant: Option<G>, tag: Option<T>) -> Result<Optio
 pub(super) fn receipt_disclosable(quorum: bool, recorded: bool, decision: bool, held: bool) -> bool {
     !quorum || !recorded || (decision && held)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !cancelled && !decided,
+))]
+pub(crate) fn no_append(cancelled: bool, decided: bool) -> bool {
+    !cancelled && !decided
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match plan { Ok(write) => out == Some(write), Err(_) => out is None },
+))]
+pub(crate) fn planned_write<T, E>(plan: Result<T, E>) -> Option<T> {
+    match plan { Ok(write) => Some(write), Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if authorized { Some(work) } else { None },
+))]
+pub(crate) fn work_disclosure<T>(work: T, authorized: bool) -> Option<T> {
+    if authorized { Some(work) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn cancellation_and_decision_each_preclude_a_no_append_claim() {
+    assert!(no_append(false, false));
+    assert!(!no_append(true, false));
+    assert!(!no_append(false, true));
+    assert_eq!(planned_write::<u8, _>(Err(())), None);
+    assert_eq!(planned_write::<_, ()>(Ok(7)), Some(7));
+    assert_eq!(work_disclosure(7, false), None);
+}

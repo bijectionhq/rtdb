@@ -243,3 +243,107 @@ fn destruction_evidence_is_bound_to_the_requested_commit() {
     assert_eq!(erasure_status(4, 4, false, "destroyed", "pending"), Some("pending"));
     assert_eq!(erasure_status(4, 4, true, "destroyed", "pending"), Some("destroyed"));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if exact { requested } else { absent },
+))]
+pub(crate) fn requested_evidence<T>(exact: bool, requested: T, absent: T) -> T {
+    if exact { requested } else { absent }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unasked { None } else { Some(witnesses) },
+))]
+pub(crate) fn page_witnesses<T>(unasked: bool, witnesses: T) -> Option<T> {
+    if unasked { None } else { Some(witnesses) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if head && empty { bound } else { None },
+))]
+pub(crate) fn head_lower_bound<T>(head: bool, empty: bool, bound: Option<T>) -> Option<T> {
+    if head && empty { bound } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> answered == 0,
+))]
+pub(crate) fn genesis_opening(answered: u64) -> Result<(), ()> {
+    if answered == 0 { Ok(()) } else { Err(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bindings == 0 { None } else { certificate },
+))]
+pub(crate) fn selection_certificate<T>(certificate: Option<T>, bindings: usize) -> Option<T> {
+    if bindings == 0 { None } else { certificate }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match selection { None => (false, false), Some((all, exact)) => (!all, exact) },
+))]
+pub(crate) fn selection_flags(selection: Option<(bool, bool)>) -> (bool, bool) {
+    match selection { None => (false, false), Some((all, exact)) => (!all, exact) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> record == Some(true),
+))]
+pub(crate) fn shared_record(record: Option<bool>) -> bool {
+    matches!(record, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if requested { cut } else { None },
+))]
+pub(crate) fn signable_cut<T>(requested: bool, cut: Option<T>) -> Option<T> {
+    if requested { cut } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(replica && speculative),
+))]
+pub(crate) fn speculation_allowed(replica: bool, speculative: bool) -> bool {
+    !replica || !speculative
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match part { Ok(value) => out == Some(value), Err(_) => out is None },
+))]
+pub(crate) fn verified_frame_part<T, E>(part: Result<T, E>) -> Option<T> {
+    match part { Ok(value) => Some(value), Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if retired { match refused { Some(p) => Some(p), None => at } } else { match at { Some(p) => Some(p), None => refused } },
+))]
+pub(crate) fn refusal_position(at: Option<u64>, refused: Option<u64>, retired: bool) -> Option<u64> {
+    match (at, refused) { (Some(a), Some(r)) => if retired { Some(r) } else { Some(a) }, (Some(p), None) | (None, Some(p)) => Some(p), (None, None) => None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn speculative_and_exact_read_evidence_stay_distinct() {
+    assert!(!speculation_allowed(true, true));
+    assert!(speculation_allowed(true, false));
+    assert!(speculation_allowed(false, true));
+    assert_eq!(requested_evidence(true, 7, 0), 7);
+    assert_eq!(page_witnesses(true, 7), None);
+    assert_eq!(head_lower_bound(true, false, Some(7)), None);
+    assert_eq!(head_lower_bound(true, true, Some(7)), Some(7));
+    assert_eq!(genesis_opening(1), Err(()));
+    assert_eq!(genesis_opening(0), Ok(()));
+    assert_eq!(selection_certificate(Some(7), 0), None);
+    assert_eq!(selection_flags(Some((true, true))), (false, true));
+    assert!(!shared_record(Some(false)));
+    assert_eq!(signable_cut(false, Some(7)), None);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn retirement_names_the_refused_position_and_inheritance_the_requested_one() {
+    assert_eq!(refusal_position(Some(4), Some(7), true), Some(7));
+    assert_eq!(refusal_position(Some(4), Some(7), false), Some(4));
+    assert_eq!(refusal_position(None, Some(7), false), Some(7));
+    assert_eq!(verified_frame_part::<u8, _>(Err(())), None);
+}

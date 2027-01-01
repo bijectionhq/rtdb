@@ -8769,7 +8769,21 @@
         "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::scope_current": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
         "rtdb_adapter_services::cell::heads::route::told_step::keeper_protocol_fault": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::missing_followed": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::unopened_request": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs"
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::unopened_request": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "rtdb_adapter_services::data::adapter_step::requested_evidence": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::page_witnesses": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::head_lower_bound": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::genesis_opening": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::selection_certificate": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::selection_flags": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::shared_record": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::signable_cut": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::speculation_allowed": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter::authority_step::no_append": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_services::data::adapter::authority_step::planned_write": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_services::data::adapter::authority_step::work_disclosure": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_services::data::adapter_step::verified_frame_part": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter_step::refusal_position": "rust/crates/adapter-services/src/data/adapter_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -14060,6 +14074,104 @@
           "find": "    if followed { None } else { Some(database) }",
           "replace": "    if followed { Some(database) } else { None }",
           "defect": "Reopen only held databases."
+        },
+        "adapter_requested_evidence": {
+          "function": "rtdb_adapter_services::data::adapter_step::requested_evidence",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if exact { requested } else { absent }\n}",
+          "replace": "    if exact { absent } else { requested }\n}",
+          "defect": "Drop requested exact cut evidence."
+        },
+        "adapter_page_witnesses": {
+          "function": "rtdb_adapter_services::data::adapter_step::page_witnesses",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if unasked { None } else { Some(witnesses) }\n}",
+          "replace": "    if unasked { Some(witnesses) } else { None }\n}",
+          "defect": "Expose unasked witnesses."
+        },
+        "adapter_head_lower_bound": {
+          "function": "rtdb_adapter_services::data::adapter_step::head_lower_bound",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if head && empty { bound } else { None }\n}",
+          "replace": "    if head || empty { bound } else { None }\n}",
+          "defect": "Expose a head lower bound on a nonempty page."
+        },
+        "adapter_genesis_opening": {
+          "function": "rtdb_adapter_services::data::adapter_step::genesis_opening",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if answered == 0 { Ok(()) } else { Err(()) }\n}",
+          "replace": "    if answered != 0 { Ok(()) } else { Err(()) }\n}",
+          "defect": "Invent a genesis proof for a later cut."
+        },
+        "adapter_selection_certificate": {
+          "function": "rtdb_adapter_services::data::adapter_step::selection_certificate",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if bindings == 0 { None } else { certificate }\n}",
+          "replace": "    if bindings != 0 { None } else { certificate }\n}",
+          "defect": "Skip the certificate binding for selected rows."
+        },
+        "adapter_selection_flags": {
+          "function": "rtdb_adapter_services::data::adapter_step::selection_flags",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    match selection { None => (false, false), Some((all, exact)) => (!all, exact) }\n}",
+          "replace": "    match selection { None => (false, false), Some((all, exact)) => (all, exact) }\n}",
+          "defect": "Treat an all-place selection as named."
+        },
+        "adapter_shared_record": {
+          "function": "rtdb_adapter_services::data::adapter_step::shared_record",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    matches!(record, Some(true))\n}",
+          "replace": "    matches!(record, Some(false))\n}",
+          "defect": "Treat a missing dependency as a shared record."
+        },
+        "adapter_signable_cut": {
+          "function": "rtdb_adapter_services::data::adapter_step::signable_cut",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    if requested { cut } else { None }\n}",
+          "replace": "    if requested { None } else { cut }\n}",
+          "defect": "Sign only unsolicited cuts."
+        },
+        "adapter_speculation_allowed": {
+          "function": "rtdb_adapter_services::data::adapter_step::speculation_allowed",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    !replica || !speculative\n}",
+          "replace": "    !replica && !speculative\n}",
+          "defect": "Reject speculative catalog reads."
+        },
+        "adapter_no_append": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::no_append",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "    !cancelled && !decided\n}",
+          "replace": "    !cancelled || !decided\n}",
+          "defect": "Claim that cancellation excludes a later append."
+        },
+        "adapter_planned_write": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::planned_write",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "    match plan { Ok(write) => Some(write), Err(_) => None }\n}",
+          "replace": "    match plan { Ok(_) => None, Err(_) => None }\n}",
+          "defect": "Lose the retry key of a valid write plan."
+        },
+        "adapter_work_disclosure": {
+          "function": "rtdb_adapter_services::data::adapter::authority_step::work_disclosure",
+          "file": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
+          "find": "    if authorized { Some(work) } else { None }\n}",
+          "replace": "    if authorized { None } else { Some(work) }\n}",
+          "defect": "Publish work after losing reader authority."
+        },
+        "adapter_verified_frame_part": {
+          "function": "rtdb_adapter_services::data::adapter_step::verified_frame_part",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    match part { Ok(value) => Some(value), Err(_) => None }\n}",
+          "replace": "    match part { Ok(_) => None, Err(_) => None }\n}",
+          "defect": "Discard valid frame clock evidence."
+        },
+        "adapter_refusal_position": {
+          "function": "rtdb_adapter_services::data::adapter_step::refusal_position",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
+          "find": "    match (at, refused) { (Some(a), Some(r)) => if retired { Some(r) } else { Some(a) }, (Some(p), None) | (None, Some(p)) => Some(p), (None, None) => None }\n}",
+          "replace": "    match (at, refused) { (Some(a), Some(r)) => if retired { Some(a) } else { Some(r) }, (Some(p), None) | (None, Some(p)) => Some(p), (None, None) => None }\n}",
+          "defect": "Swap retired and unsealable position precedence."
         }
       },
       "left_out": {

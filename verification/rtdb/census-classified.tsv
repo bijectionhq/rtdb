@@ -2123,13 +2123,13 @@ rust/crates/adapter-services/src/data/adapter.rs	authorize	shell	thin adapter da
 rust/crates/adapter-services/src/data/adapter.rs	authorize_submit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	bind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	bind_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	bind_selection	shell	Signs nonempty selection bindings and stamps the scan predecessor from the same certificate.
+rust/crates/adapter-services/src/data/adapter.rs	bind_selection	shell	Seal the selected bindings and attach a scan opening.
 rust/crates/adapter-services/src/data/adapter.rs	bind_submit_writer	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	bind_writer	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	bound_scope	shell	passes the call on with its own arguments; open callees: scope_at (this file)
 rust/crates/adapter-services/src/data/adapter.rs	bound_scope_after_snapshot	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	capability_permit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	capture_read	shell	Dispatches the admitted body to its bound attachment and sends every committed outcome through committed_read.
+rust/crates/adapter-services/src/data/adapter.rs	capture_read	shell	Dispatch admitted reads and validate committed versions.
 rust/crates/adapter-services/src/data/adapter.rs	catalog	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-services/src/data/service/member_probe.rs), refusal_of (this file)
 rust/crates/adapter-services/src/data/adapter.rs	check_carrier	shell	Renders missing_carrier as invalid witnesses.
@@ -2137,29 +2137,29 @@ rust/crates/adapter-services/src/data/adapter.rs	check_confirmed	shell	Applies p
 rust/crates/adapter-services/src/data/adapter.rs	check_read_access	shell	Uses configured_read without a permit and checks the current capability with the permit and both clocks otherwise.
 rust/crates/adapter-services/src/data/adapter.rs	check_read_scope	shell	dispatches read_scope to credential renewal, the bound scope, or its snapshot-ordered check
 rust/crates/adapter-services/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
-rust/crates/adapter-services/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
-rust/crates/adapter-services/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
-rust/crates/adapter-services/src/data/adapter.rs	collect_witnesses	shell	Applies should_collect_read_witnesses and pairs each request with its captured answer for sealing.
-rust/crates/adapter-services/src/data/adapter.rs	commit_evidence	shell	Renders the supplied birth or frame commit for an exact cut and permits a missing commit only at genesis or without evidence.
+rust/crates/adapter-services/src/data/adapter.rs	check_summary	shell	Apply the aggregate witness decision to selection flags.
+rust/crates/adapter-services/src/data/adapter.rs	checked_read_outcome	shell	Apply after_scope to failures and chunks and discard work on denial.
+rust/crates/adapter-services/src/data/adapter.rs	collect_witnesses	shell	Seal and check each requested witness.
+rust/crates/adapter-services/src/data/adapter.rs	commit_evidence	shell	Encode an exact opening or a validated genesis.
 rust/crates/adapter-services/src/data/adapter.rs	committed_read	shell	Acquires the delivery grant before reporting a version mismatch or a refused version check.
-rust/crates/adapter-services/src/data/adapter.rs	confirm_page	shell	Pairs held records by answer index and refuses leftover fusion groups before confirmation.
-rust/crates/adapter-services/src/data/adapter.rs	cut_refusal_for_kind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	confirm_page	shell	Hold replay records for each fused answer and check complete consumption.
+rust/crates/adapter-services/src/data/adapter.rs	cut_refusal_for_kind	shell	Render the classified read cut refusal.
 rust/crates/adapter-services/src/data/adapter.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter.rs	database_name	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter.rs	deliver_read	shell	Checks the delivery grant before reporting failed work and hands the view to the reply stream.
 rust/crates/adapter-services/src/data/adapter.rs	erase_status	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	erase_status_bound	shell	Reads the requested operation, forwards ancestor evidence and signs the status admitted by erasure_status for the same position.
+rust/crates/adapter-services/src/data/adapter.rs	erase_status_bound	shell	Resolve the erasure and collect its issuer lineage.
 rust/crates/adapter-services/src/data/adapter.rs	erased_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	erased_frame_time	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	erased_late	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	erased_frame_time	shell	Extract the clock only through verified frame evidence.
+rust/crates/adapter-services/src/data/adapter.rs	erased_late	shell	Recover the recorded erase and attach its acknowledgement deadline.
 rust/crates/adapter-services/src/data/adapter.rs	erased_receipt	shell	Keeps the erased position when the optional frame cannot be disclosed.
-rust/crates/adapter-services/src/data/adapter.rs	finish_submit	shell	Renders submit_failure before checking mismatch evidence and keeps an undisclosed receipt indeterminate.
+rust/crates/adapter-services/src/data/adapter.rs	finish_submit	shell	Route writer failures and disclose ordered outcomes.
 rust/crates/adapter-services/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	for_query	shell	Uses select_witness for eligibility and copies query shapes for aggregate and count checks.
 rust/crates/adapter-services/src/data/adapter.rs	held	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	history_pin	shell	Admits the database and writer, routes release separately and passes both hold bounds and the action class through pin_hold before recording.
 rust/crates/adapter-services/src/data/adapter.rs	hold_components	shell	Uses component_record before issuing a held observation for a fusion component.
-rust/crates/adapter-services/src/data/adapter.rs	hold_fused	shell	Applies fused_records to the wire components, queries and available observations.
+rust/crates/adapter-services/src/data/adapter.rs	hold_fused	shell	Hold component replays after validating record shape.
 rust/crates/adapter-services/src/data/adapter.rs	hold_records	shell	Holds each recorded answer and confirms the batch after every seal succeeds.
 rust/crates/adapter-services/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	may_learn_names	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2168,37 +2168,37 @@ rust/crates/adapter-services/src/data/adapter.rs	page_evidence	shell	Opens scan 
 rust/crates/adapter-services/src/data/adapter.rs	parked_reader	shell	The default ingress reports no parked view with Ok(None), leaving placement to the caller.
 rust/crates/adapter-services/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-services/src/data/adapter.rs	pool_statement	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	project_read	shell	Assembles evidence and witnesses, applies speculative_cursor_refused and confirm_records, then stamps the completed page.
+rust/crates/adapter-services/src/data/adapter.rs	project_read	shell	Render the page with admitted witnesses and head bounds.
 rust/crates/adapter-services/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
 rust/crates/adapter-services/src/data/adapter.rs	raise_floor_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	read	shell	Admits all-place series, opens cursors and hands one captured view to projection and delivery.
+rust/crates/adapter-services/src/data/adapter.rs	read	shell	Admit and open queries before capturing and projecting their page.
 rust/crates/adapter-services/src/data/adapter.rs	read_cut_refusal	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	read_indexes	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	reader_scope	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	recheck_certified_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	recorded_evidence	shell	Projects the sealed frame and decision salt of a recorded refusal.
 rust/crates/adapter-services/src/data/adapter.rs	refusal_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	release_submit_work	shell	Uses refusal_work before checking erasure, writer scope and reader authority.
+rust/crates/adapter-services/src/data/adapter.rs	release_submit_work	shell	Check erasure and writer scope before authorizing work disclosure.
 rust/crates/adapter-services/src/data/adapter.rs	retained_refusal	shell	Renders the count-redemption witness verdict before delegating cut errors.
 rust/crates/adapter-services/src/data/adapter.rs	right_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	scope_at	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	seal_answer	shell	Seals the selected footprint only when seal_selection admits it.
+rust/crates/adapter-services/src/data/adapter.rs	seal_answer	shell	Seal eligible selection evidence with the captured cut.
 rust/crates/adapter-services/src/data/adapter.rs	serving	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	serving_node	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	signed_cut	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	span_for_guard	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	stamp_page	shell	Copies serving route, clock, signed cut, versions and speculative header onto completed pages.
-rust/crates/adapter-services/src/data/adapter.rs	submit	shell	Checks authority before starting a submission with optional work disclosure.
-rust/crates/adapter-services/src/data/adapter.rs	submit_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	submit_decided	shell	Binds and admits one transaction before ordering and hands the result to finish_submit.
+rust/crates/adapter-services/src/data/adapter.rs	stamp_page	shell	Stamp replica, signed cut and table version fields.
+rust/crates/adapter-services/src/data/adapter.rs	submit	shell	Authorize planned writes before submitting them.
+rust/crates/adapter-services/src/data/adapter.rs	submit_bound	shell	Resolve admitted retry keys against the writer append mark.
+rust/crates/adapter-services/src/data/adapter.rs	submit_decided	shell	Submit an authorized transaction with the selected epochs.
 rust/crates/adapter-services/src/data/adapter.rs	submit_grant	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	submit_receipt	shell	Applies receipt_disclosable before projecting applied, erased or refused evidence.
+rust/crates/adapter-services/src/data/adapter.rs	submit_receipt	shell	Check receipt_disclosable before constructing evidence.
 rust/crates/adapter-services/src/data/adapter.rs	submit_with_work	shell	Takes the optional erasure basis and passes the same work report to ordering and disclosure.
 rust/crates/adapter-services/src/data/adapter.rs	suspended_reader	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	unbound	shell	collects the parts of an adapter without a database
 rust/crates/adapter-services/src/data/adapter.rs	unsealable_cut	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	unsettled_write_reason	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-services/src/data/adapter.rs	work_refusal	shell	Projects ordered and unrecorded refusal reasons to WorkRefusal.
+rust/crates/adapter-services/src/data/adapter.rs	work_refusal	shell	Extract the refusal from an exchange or recorded receipt.
 rust/crates/adapter-services/src/data/adapter.rs	write_refused	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_authority	shell	binds an interest to its read call and forwards the feed result or refusal
@@ -2917,6 +2917,24 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	service_state	shell	Pr
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	terminal_status	shell	Checks pending_seal and terminal_evidence_agrees before rendering the observed terminal cut.
 rust/crates/adapter-services/src/data/adapter.rs	lifecycle	shell	Wraps the lifecycle port of the call's placed database; Lifecycle::change asks for the Change witness.
 rust/crates/adapter-services/src/data/adapter.rs	receipt_principal	shell	Hands the principal of the call to submit_principal.
+rust/crates/adapter-services/src/data/adapter.rs	bind_authorized	shell	Bind a write plan and check its guards against the caller.
+rust/crates/adapter-services/src/data/adapter.rs	bind_scan	shell	Write the predecessor into the sole strict scan answer.
+rust/crates/adapter-services/src/data/adapter.rs	capture_committed	shell	Dispatch bounded reads to replica, minimum-cut or exact storage.
+rust/crates/adapter-services/src/data/adapter.rs	capture_speculative	shell	Read the writer and encode its speculative header.
+rust/crates/adapter-services/src/data/adapter.rs	certificate_refusal	shell	Attach the certificate request position.
+rust/crates/adapter-services/src/data/adapter.rs	disclosed_receipt	shell	Attach exact evidence to the admitted receipt.
+rust/crates/adapter-services/src/data/adapter.rs	erased_answer	shell	Translate withheld answers to the position of erasure.
+rust/crates/adapter-services/src/data/adapter.rs	fused_answer	shell	Borrow the expected fused wire payload.
+rust/crates/adapter-services/src/data/adapter.rs	inherited_refusal	shell	Attach the inherited boundary to an unsealable cut.
+rust/crates/adapter-services/src/data/adapter.rs	late_answer	shell	Render the recorded outcome of a late erasure.
+rust/crates/adapter-services/src/data/adapter.rs	ordered_answer	shell	Keep an ordered receipt unsettled when disclosure fails.
+rust/crates/adapter-services/src/data/adapter.rs	query_evidence	shell	Collect count, fuse and witness inputs from decoded queries.
+rust/crates/adapter-services/src/data/adapter.rs	retired_refusal	shell	Render retirement at the selected refused position.
+rust/crates/adapter-services/src/data/adapter.rs	selection_time	shell	Project text, valid-time and instant flags for seal_selection.
+rust/crates/adapter-services/src/data/adapter.rs	sign_erasure	shell	Seal a status checked against the requested operation.
+rust/crates/adapter-services/src/data/adapter.rs	submit_refusal	shell	Render a version mismatch when the expected versions are known.
+rust/crates/adapter-services/src/data/adapter.rs	untimed_cut	shell	Encode a cut without a known timestamp.
+rust/crates/adapter-services/src/data/adapter.rs	work_sensitivity	shell	Translate wire refusals into work disclosure classes.
 rust/crates/adapter-services/src/data/adapter/change_port.rs	of	shell	Wraps the lifecycle port of the attachment in the private field that only change gives out.
 rust/crates/adapter-services/src/data/service.rs	new	shell	Passes every collaborator to with_scan_admission with a gate of DEFAULT_MAX_CONCURRENT_SCANS.
 rust/crates/adapter-services/src/data/service/feed_codec.rs	charging	shell	Hands the decode memory to the checked request codec and keeps the wrapper.

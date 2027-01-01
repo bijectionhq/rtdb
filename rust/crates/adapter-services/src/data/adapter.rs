@@ -526,12 +526,8 @@ impl ReadCall {
         self.admit_query_places(&queries)?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
-        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_read::query::Shape::CountContributors(_)));
-        let fuse_queries: FuseQueries = queries.iter().enumerate()
-            .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
-            .collect();
-        let witnesses = queries.iter().map(WitnessRequest::for_query).collect();
-        let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
+        let (redeems_count, fuse_queries, witnesses) = Self::query_evidence(&queries);
+        let read_evidence = adapter_step::requested_evidence(request.cut_evidence, AdapterReadEvidence::Exact, AdapterReadEvidence::None);
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
         let request = ReadSettings {
@@ -542,6 +538,15 @@ impl ReadCall {
         let (read, view, observed, speculative) = self.capture_read(&request, queries).await?;
         let page = self.project_read(&request, read, observed, speculative, witnesses, fuse_queries).await;
         self.deliver_read(&request, view, page).await
+    }
+
+    fn query_evidence(queries: &[Query]) -> (bool, FuseQueries, Vec<WitnessRequest>) {
+        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_read::query::Shape::CountContributors(_)));
+        let fuse_queries: FuseQueries = queries.iter().enumerate()
+            .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
+            .collect();
+        let witnesses = queries.iter().map(WitnessRequest::for_query).collect();
+        (redeems_count, fuse_queries, witnesses)
     }
 
     fn admit_query_places(
@@ -558,47 +563,59 @@ impl ReadCall {
     async fn capture_read(
         &self, request: &ReadSettings, queries: Vec<rtdb_read::query::Query>,
     ) -> Result<CapturedRead, CheckedReadFailure> {
+        if !adapter_step::speculation_allowed(self.database.catalog().is_none(), request.at == typed_wire::ReadAt::Speculative) {
+            return Err(Reason::NotSeat(proto::Empty {}).into());
+        }
+        let minimum = match request.at {
+            typed_wire::ReadAt::Speculative => return self.capture_speculative(request, queries).await,
+            typed_wire::ReadAt::AtLeast(position) => Some(position),
+            typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_) => None,
+        };
+        let outcome = self.capture_committed(request, queries, minimum).await?;
+        self.committed_read(outcome, request.versions.as_ref()).await
+    }
 
+    async fn capture_speculative(&self, request: &ReadSettings, queries: Vec<Query>) -> Result<CapturedRead, CheckedReadFailure> {
+        let scope = &request.scope;
         let database = self.database_id();
-        let at = request.at;
+        let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
+            queries, self.writer_epoch, self.principal.role_session().map(|capability| capability.pool().as_str()),
+            scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
+        ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
+        Ok((rows, view, None, Some(proto::SpeculativeReadHeader {
+            generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
+        })))
+    }
+
+    async fn capture_committed(&self, request: &ReadSettings, queries: Vec<Query>, minimum: Option<u64>) -> Outcome<CommittedReadOutcome> {
+        let database = self.database_id();
         let until = request.until;
         let read_evidence = request.read_evidence;
         let scope = &request.scope;
         let expect_versions = &request.versions;
         let request_query_witnesses = request.witness == AnswerWitness::Recorded;
         let retained_refusal = |error| Self::retained_refusal(database, request, error);
-        let outcome = match (&self.database, at) {
-            (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
-            (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
-                let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
-                    queries, self.writer_epoch, self.principal.role_session().map(|capability| capability.pool().as_str()),
-                    scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
-                ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
-                return Ok((rows, view, None, Some(proto::SpeculativeReadHeader {
-                    generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
-                })));
-            }
+        match (&self.database, minimum) {
             (Reading::Replica { attachment, read, .. }, _) => {
                 attachment.adapter_read_replica_bounded(
                     queries, *read, until, read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
-                ).await.map_err(retained_refusal)?
+                ).await.map_err(retained_refusal)
             }
-            (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
+            (Reading::Catalog(_), Some(position)) => {
                 let min_cut = MinCut { position, until };
                 self.attachment().adapter_read_at_least_columnar_bounded(
                     queries, min_cut, read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
-                ).await.map_err(|error| read_cut_refusal(database, None, &error))?
+                ).await.map_err(|error| read_cut_refusal(database, None, &error))
             }
-            (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
+            (Reading::Catalog(_), None) => {
                 self.attachment().adapter_read_columnar_bounded(
-                    queries, at.exact(), read_evidence, scope, &self.cancellation,
+                    queries, request.at.exact(), read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), request_query_witnesses,
-                ).await.map_err(retained_refusal)?
+                ).await.map_err(retained_refusal)
             }
-        };
-        self.committed_read(outcome, expect_versions.as_ref()).await
+        }
     }
 
     fn retained_refusal(database: DatabaseId, request: &ReadSettings, error: Anomaly) -> Reason {
@@ -648,15 +665,15 @@ impl ReadCall {
         if adapter_step::speculative_cursor_refused(speculative.is_some(), read.answers.iter().any(answer_has_retained_cursor)) {
             return Err(Reason::Unsupported(proto::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
         }
-        let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), tokens).await?;
+        let mut page = typed_read_page(cut, &read, evidence, adapter_step::page_witnesses(unwitnessed, witnesses.as_slice()), tokens).await?;
         if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.query_dependencies.len(), page.answers.len())
             .map_err(|_| Reason::InvalidReadWitness(Default::default()))?
         {
             Self::confirm_page(&mut read, tokens, &mut page, fuse_queries, witnesses, request.redeems_count).await?;
         }
-        if request.at == typed_wire::ReadAt::Head && read.answers.is_empty() {
-            page.witnessed_lo_micros = read.witnessed_lo.map(|floor| floor.0);
-        }
+        page.witnessed_lo_micros = adapter_step::head_lower_bound(
+            request.at == typed_wire::ReadAt::Head, read.answers.is_empty(), read.witnessed_lo.map(|floor| floor.0),
+        );
         self.stamp_page(request, &mut page, observed_versions, speculative).await?;
         Ok(page)
     }
@@ -687,8 +704,10 @@ impl ReadCall {
             (AdapterReadEvidence::None, _) => None,
             (AdapterReadEvidence::Exact, Some(CutCommit::Birth(birth))) => Some(birth_cut_evidence(birth)),
             (AdapterReadEvidence::Exact, Some(CutCommit::Frame { at, packet })) => Some(frame_cut_evidence(packet, *at)),
-            (AdapterReadEvidence::Exact, None) if answered == 0 => Some(Ok(genesis_cut_evidence())),
-            (AdapterReadEvidence::Exact, None) => return Err(seal_unavailable(cut)),
+            (AdapterReadEvidence::Exact, None) => {
+                adapter_step::genesis_opening(answered).map_err(|()| seal_unavailable(cut))?;
+                Some(Ok(genesis_cut_evidence()))
+            }
         }.transpose().map_err(|error| read_cut_refusal(database, Some(answered), &error))
     }
 
@@ -696,9 +715,8 @@ impl ReadCall {
         &self, request: &ReadSettings, read: &mut AdapterRows, cut: &proto::Cut,
         evidence: &mut Option<proto::ReadCutEvidence>, scan_opening: Option<rtdb_read::query::ScanCertificateOpening>,
     ) -> Outcome<()> {
-        if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
-            && !read.read_bindings.is_empty()
-        {
+        let certificate = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut());
+        if let Some(certificate) = adapter_step::selection_certificate(certificate, read.read_bindings.len()) {
             let required = || Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) });
             let capability = self.principal.role_session().ok_or_else(required)?;
             let signer = capability.pool_signer().ok_or_else(required)?;
@@ -707,15 +725,20 @@ impl ReadCall {
                 capability.cell().as_str(), capability.pool().as_str(), &signer,
             ).map_err(|_| required())?;
         }
-        if let Some(opening) = scan_opening
-            && let Some(certificate) = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref())
-            && let [rtdb_read::read::TypedAnswer { answer: rtdb_read::query::Answer::SectionRows { resume, .. }, .. }] =
+        let certificate = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref());
+        if let Some((opening, certificate)) = scan_opening.zip(certificate) {
+            Self::bind_scan(read, certificate, opening);
+        }
+        Ok(())
+    }
+
+    fn bind_scan(read: &mut AdapterRows, certificate: &proto::CutCertificate, opening: rtdb_read::query::ScanCertificateOpening) {
+        if let [rtdb_read::read::TypedAnswer { answer: rtdb_read::query::Answer::SectionRows { resume, .. }, .. }] =
                 read.answers.as_mut_slice()
             && let rtdb_read::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
         {
             *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
         }
-        Ok(())
     }
 
     async fn collect_witnesses(
@@ -728,7 +751,7 @@ impl ReadCall {
         if adapter_step::should_collect_read_witnesses(unwitnessed, redeems_count, read.local_sections, speculative.is_some()) {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (number, (wanted, answer)) in expected.into_iter().zip(&read.answers).enumerate() {
-                let recordable = read.query_dependencies.get(number).is_some_and(Option::is_some);
+                let recordable = adapter_step::shared_record(read.query_dependencies.get(number).map(Option::is_some));
                 let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                     .is_some_and(|footprint| footprint.memberships().next().is_some());
                 let complete = wanted.complete;
@@ -750,13 +773,14 @@ impl ReadCall {
         // A summary of named places uses the same pinned witness judgment across owners as an indexed selection. One that names
         // dynamic place families pins their window together with any membership groups (R86).
         let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
+        let (named, exact) = adapter_step::selection_flags(selection.as_ref().map(|(selection, exact)| (selection.every_place(), *exact)));
         let placed_summary = adapter_step::placed_summary(
             read.local_sections, speculative.is_some(), counted, aggregate,
-            selection.as_ref().is_some_and(|(selection, _)| !selection.every_place()),
+            named,
         );
         if !adapter_step::complete_aggregate_witness_admitted(
             complete, read.local_sections, indexed_members,
-            selection.as_ref().is_some_and(|(_, exact)| *exact), placed_summary,
+            exact, placed_summary,
         ) {
             return Err(Reason::InvalidReadWitness(Default::default()));
         }
@@ -768,15 +792,13 @@ impl ReadCall {
         answer: &TypedAnswer, selection: Option<(WitnessSelection, bool)>, indexed_members: bool,
         placed_summary: bool, now: Timestamp,
     ) -> Outcome<Option<Vec<u8>>> {
-        use rtdb_read::filter::ValidSelect;
         let tokens = &request.tokens;
         let scope = &request.scope;
-        let uses_text = matches!(&answer.answer, rtdb_read::query::Answer::Ranked(_) | rtdb_read::query::Answer::Fused { .. });
         let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
             (Some((selection, exact_destinations)), Some(footprint))
                 if adapter_step::seal_selection(
                     read.local_sections, speculative.is_some(), indexed_members, exact_destinations, placed_summary,
-                    (uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_))),
+                    Self::selection_time(answer, &selection),
                 ) =>
             {
                 let evidence = WitnessEvidence::new(read.cut, read.incarnation, scope, selection, footprint, now);
@@ -785,6 +807,12 @@ impl ReadCall {
             _ => None,
         };
         Ok(witness)
+    }
+
+    fn selection_time(answer: &TypedAnswer, selection: &WitnessSelection) -> (bool, bool, bool) {
+        use rtdb_read::filter::ValidSelect;
+        let text = matches!(&answer.answer, rtdb_read::query::Answer::Ranked(_) | rtdb_read::query::Answer::Fused { .. });
+        (text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_)))
     }
 
     fn check_carrier(
@@ -807,7 +835,7 @@ impl ReadCall {
         let records = std::mem::take(&mut read.query_dependencies);
         for (index, wire) in page.answers.iter_mut().enumerate() {
             let Some(queries) = fuse_queries.get(&index) else { continue };
-            let shared = records.get(index).is_some_and(Option::is_some);
+            let shared = adapter_step::shared_record(records.get(index).map(Option::is_some));
             let components = fuse_records.remove(&index);
             Self::hold_fused(read, tokens, wire, queries, shared, components).await?;
         }
@@ -820,9 +848,7 @@ impl ReadCall {
         read: &mut AdapterRows, tokens: &ReadTokens, wire: &mut proto::Answer, queries: &[Query],
         shared: bool, components: Option<Vec<Option<QueryReplay>>>,
     ) -> Outcome<()> {
-        let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
-            return Err(Reason::Internal(proto::Empty {}));
-        };
+        let fused = Self::fused_answer(wire)?;
         // record_pages issues one observation for a shared selection.
         // It already binds every rank input and the combined membership.
         if !adapter_step::fused_records(
@@ -835,6 +861,13 @@ impl ReadCall {
             Self::hold_components(read, tokens, fused, queries, records).await?;
         }
         Ok(())
+    }
+
+    fn fused_answer(wire: &mut proto::Answer) -> Outcome<&mut proto::answer::Fused> {
+        match &mut wire.answer {
+            Some(proto::answer::Answer::Fused(fused)) => Ok(fused),
+            _ => Err(Reason::Internal(proto::Empty {})),
+        }
     }
 
     async fn hold_components(
@@ -887,11 +920,9 @@ impl ReadCall {
         for work in &mut page.work {
             work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
         }
-        if let Some(cut) = page.cut.as_ref() {
-            if request.signed_cut.is_some() {
-                let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
-                page.signed_cut = self.signed_cut(at).await;
-            }
+        if let Some(cut) = adapter_step::signable_cut(request.signed_cut.is_some(), page.cut.as_ref()) {
+            let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
+            page.signed_cut = self.signed_cut(at).await;
         }
         page.versions = request.versions
             .as_ref()
@@ -938,13 +969,9 @@ impl ReadCall {
             Ok(read) => read,
             Err(failure) => {
                 let scope = reading.check_read_scope(speculative, None).await;
-                return Err(match authority_step::after_scope(failure, scope) {
-                    Ok(failure) => failure,
-                    Err(refusal) => {
-                        work.discard();
-                        CheckedReadFailure::Reason(refusal)
-                    }
-                });
+                let failure = authority_step::after_scope(failure, scope)
+                    .inspect_err(|_| work.discard()).map_err(CheckedReadFailure::Reason)?;
+                return Err(failure);
             }
         };
         let chunks = read.chunks.then(move |chunk| {
@@ -953,13 +980,7 @@ impl ReadCall {
             async move {
                 let snapshot = reading.monotonic.now();
                 let scope = reading.check_read_scope(speculative, Some(snapshot)).await;
-                match authority_step::after_scope(chunk, scope) {
-                    Ok(chunk) => chunk,
-                    Err(refusal) => {
-                        work.discard();
-                        Err(refusal)
-                    }
-                }
+                authority_step::after_scope(chunk, scope).inspect_err(|_| work.discard())?
             }
         });
         Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
@@ -1094,11 +1115,11 @@ impl WriteCall {
         use crate::protocol::status::unsettled_submit;
 
         // A submit over the inline envelope has no transaction and settles nothing.
-        let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key.clone());
+        let retry_key = authority_step::planned_write(order.transaction.as_ref()).map(|transaction| transaction.retry_key.clone());
         let append = rtdb_tx_contract::adapter::AppendMark::default();
         let outcome = self.submit_decided(&change, writer, order, decided, work, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
-        let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
+        let nothing_appended = authority_step::no_append(self.cancellation.is_cancelled(), append.is_decided());
         match (outcome, retry_key) {
             (Err(refused), Some(retry_key)) => {
                 let key = rtdb_submit::submit::receipt_key(&self.receipt_principal(), &retry_key);
@@ -1134,22 +1155,8 @@ impl WriteCall {
 
         let basis_generation = order.basis;
         let expected_versions = order.versions;
-        let bind_authorized = || -> Outcome<_> {
-            let transaction = order.transaction.map_err(DataSubmitError::reason)?;
-            self.authorize_submit(crate::protocol::submit_rights(&transaction))?;
-            let visibility = self.principal.decision_visibility(self.database.name());
-            let (expected_incarnation, mut submit) = transaction.bind(writer.db_log);
-            submit.resolve_literal_unions();
-            let writes = visibility.row_writes() == rtdb_domain::scope::RowWrites::Given;
-            if !submits(writes, rtdb_query::submit::erases_only(&submit.ops)) {
-                return Err(Reason::Unauthorized(Default::default()));
-            }
-            let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
-            let span = self.span_for_guard(every)?;
-            Ok((visibility, expected_incarnation, submit, span))
-        };
         // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
-        let (visibility, expected_incarnation, submit, span) = match bind_authorized() {
+        let (visibility, expected_incarnation, submit, span) = match self.bind_authorized(writer, order.transaction) {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
@@ -1182,6 +1189,23 @@ impl WriteCall {
         self.finish_submit(writer, principal, retry_key, order.commit_requirement, expected_versions, result).await
     }
 
+    fn bind_authorized(
+        &self, writer: WriterBinding, transaction: Result<rtdb_submit::write::WritePlan, DataSubmitError>,
+    ) -> Outcome<(rtdb_domain::scope::DecisionScope, Option<rtdb_submit::submit::DatabaseIncarnation>, rtdb_submit::submit::Submit, bool)> {
+        let transaction = transaction.map_err(DataSubmitError::reason)?;
+        self.authorize_submit(crate::protocol::submit_rights(&transaction))?;
+        let visibility = self.principal.decision_visibility(self.database.name());
+        let (expected_incarnation, mut submit) = transaction.bind(writer.db_log);
+        submit.resolve_literal_unions();
+        let writes = visibility.row_writes() == rtdb_domain::scope::RowWrites::Given;
+        if !submits(writes, rtdb_query::submit::erases_only(&submit.ops)) {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
+        let span = self.span_for_guard(every)?;
+        Ok((visibility, expected_incarnation, submit, span))
+    }
+
     async fn finish_submit(
         &self, writer: WriterBinding, principal: [u8; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, expected_versions: Option<VersionExpectation>,
@@ -1200,17 +1224,27 @@ impl WriteCall {
                     SubmitFailure::Unsettled => return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error))),
                     SubmitFailure::Refusal => {}
                 }
-                if let Some((expected, mismatch)) = expected_versions.as_ref()
-                    .zip(rtdb_domain::table_versions::VersionMismatch::of_anomaly(&error))
-                {
-                    return Err(WriteRefused::of(crate::protocol::table_versions::mismatch_reason(expected, &mismatch, None, false), &error));
-                }
-                return Err(write_refused(&error));
+                return Err(Self::submit_refusal(expected_versions.as_ref(), &error));
             }
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.
-        Ok(self.submit_receipt(writer.database, &receipt, exact, requirement).await.unwrap_or_else(indeterminate_submit))
+        let answer = self.submit_receipt(writer.database, &receipt, exact, requirement).await;
+        Ok(Self::ordered_answer(answer))
+    }
+
+    fn ordered_answer(answer: Outcome<SubmitResult>) -> SubmitResult {
+        match answer {
+            Ok(answer) => answer,
+            Err(reason) => crate::protocol::status::indeterminate_submit(reason),
+        }
+    }
+
+    fn submit_refusal(expected: Option<&VersionExpectation>, error: &Anomaly) -> WriteRefused {
+        match expected.zip(rtdb_domain::table_versions::VersionMismatch::of_anomaly(error)) {
+            Some((expected, mismatch)) => WriteRefused::of(crate::protocol::table_versions::mismatch_reason(expected, &mismatch, None, false), error),
+            None => write_refused(error),
+        }
     }
 
     /// The answer to a submit whose erase the writer found applied and could not acknowledge in time (`late`): the recorded
@@ -1220,19 +1254,15 @@ impl WriteCall {
         &self, database: DatabaseId, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity, late: &Anomaly,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> SubmitResult {
-        use crate::protocol::status::indeterminate_submit;
-
         let recorded = match self.attachment().recorded_adapter_answer(principal, retry_key, requirement, &self.cancellation).await {
             Ok((receipt, exact)) => self.submit_receipt(database, &receipt, exact, requirement).await,
-            Err(error) => match error.kind {
-                // The erase withheld its own answer, which would tell of the rows it erased. Every retry hears the same.
-                Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) =>
-                    Ok(SubmitResult::AnswerErased(proto::AnswerErased {
-                        cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None }), ..Default::default()
-                    })),
-                _ => Err(unsettled_write_reason(database, &error)),
-            },
+            Err(error) => Self::erased_answer(database, error),
         };
+        Self::late_answer(database, recorded, late)
+    }
+
+    fn late_answer(database: DatabaseId, recorded: Outcome<SubmitResult>, late: &Anomaly) -> SubmitResult {
+        use crate::protocol::status::indeterminate_submit;
         match recorded {
             Ok(SubmitResult::Applied(applied)) => SubmitResult::ErasedLate(proto::ErasedLate {
                 applied: Some(applied),
@@ -1242,6 +1272,17 @@ impl WriteCall {
             Ok(answer @ SubmitResult::AnswerErased(_)) => answer,
             Ok(_) => indeterminate_submit(unsettled_write_reason(database, late)),
             Err(reason) => indeterminate_submit(reason),
+        }
+    }
+
+    fn erased_answer(database: DatabaseId, error: Anomaly) -> Outcome<SubmitResult> {
+        match error.kind {
+            // The erase withheld its own answer, which would tell of the rows it erased.
+            Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) =>
+                Ok(SubmitResult::AnswerErased(proto::AnswerErased {
+                    cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None }), ..Default::default()
+                })),
+            _ => Err(unsettled_write_reason(database, &error)),
         }
     }
 
@@ -1264,6 +1305,12 @@ impl WriteCall {
         ) {
             return Err(Reason::Unavailable(proto::Empty {}));
         }
+        Self::disclosed_receipt(database, receipt, exact, result)
+    }
+
+    fn disclosed_receipt(
+        database: DatabaseId, receipt: &rtdb_submit::submit::AdapterReceipt, exact: Option<CommittedPacket>, result: SubmitResult,
+    ) -> Outcome<SubmitResult> {
         match result {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
@@ -1322,8 +1369,15 @@ impl WriteCall {
         };
         let issuer_lineage = births.iter().map(birth_cut_evidence).collect::<Result<Vec<_>, _>>()
             .map_err(|error| refusal_of(&error))?;
-        use proto::erasure_certificate::Status;
         let (erased, attested) = state.attestation();
+        self.sign_erasure(request, position, ordinal, erased, attested, issuer_lineage)
+    }
+
+    fn sign_erasure(
+        &self, request: DecodedEraseStatus, position: Version, ordinal: u32,
+        erased: rtdb_storage_encoding::coord::TimedCut, attested: bool, issuer_lineage: Vec<proto::ReadCutEvidence>,
+    ) -> Outcome<EraseAnswer> {
+        use proto::erasure_certificate::Status;
         let status = adapter_step::erasure_status(position.0, erased.basis.position(), attested, Status::Destroyed, Status::Pending)
             .ok_or(Reason::Unavailable(proto::Empty {}))?;
         let capability = self.principal.role_session().ok_or(Reason::Unavailable(proto::Empty {}))?;
@@ -1448,9 +1502,8 @@ impl WriteCall {
             Ok(change) => change,
             Err(reason) => return unsettled(reason),
         };
-        if let Ok(transaction) = &order.transaction
-            && let Err(reason) = self.authorize_submit(crate::protocol::submit_rights(transaction))
-        {
+        let transaction = authority_step::planned_write(order.transaction.as_ref());
+        if let Err(reason) = transaction.map(|plan| self.authorize_submit(crate::protocol::submit_rights(plan))).transpose() {
             return unsettled(reason);
         }
         self.submit_with_work(change, writer, order, decided).await
@@ -1477,31 +1530,27 @@ impl WriteCall {
             Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
         };
-        refusal.map(|reason| match reason {
+        refusal.map(Self::work_sensitivity)
+    }
+
+    fn work_sensitivity(reason: &Reason) -> authority_step::WorkRefusal {
+        match reason {
             Reason::ProtectedRowUnreadable(_) => authority_step::WorkRefusal::Protected,
             Reason::Unauthorized(_) => authority_step::WorkRefusal::Unauthorized,
             _ => authority_step::WorkRefusal::Other,
-        })
+        }
     }
 
     async fn release_submit_work(
         &self, writer: WriterBinding, basis: Option<InflightBasis>, work: Option<SubmitWork>, refusal: Option<authority_step::WorkRefusal>,
     ) -> Option<rtdb_submit::submit::SubmitWorkReport> {
-        match authority_step::refusal_work(basis, work, refusal) {
-            Some((basis, work)) => {
-                let attachment = self.attachment();
-                let pool = self.principal.role_session().map(|capability| capability.pool().as_str());
-                if attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()
-                    && attachment.adapter_scope(writer.epoch.0, pool).await.is_ok()
-                    && self.check_reader_authority().await.is_ok()
-                {
-                    Some(work.report())
-                } else {
-                    None
-                }
-            }
-            None => None,
-        }
+        let (basis, work) = authority_step::refusal_work(basis, work, refusal)?;
+        let attachment = self.attachment();
+        let pool = self.principal.role_session().map(|capability| capability.pool().as_str());
+        if attachment.check_erased_since(&basis, &self.cancellation).await.is_err() { return None; }
+        if attachment.adapter_scope(writer.epoch.0, pool).await.is_err() { return None; }
+        let authorized = self.check_reader_authority().await.is_ok();
+        authority_step::work_disclosure(work, authorized).map(|work| work.report())
     }
 
     fn authorize_submit(&self, rights: RightSet) -> Outcome<Option<Authorized<DatabaseTarget>>> {
@@ -1578,8 +1627,9 @@ fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {
 fn erased_frame_time(database: DatabaseId, position: u64, exact: &CommittedPacket) -> Option<Timestamp> {
     use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
     let at = crate::protocol::seal_evidence::frame_of_version(exact, Version(position)).filter(|_| exact.database() == database)?;
-    let opening = crate::protocol::seal_evidence::committed_frame(exact, at).ok()?.verified_opening().ok()?;
-    match AlignedFacts.clock(&opening).ok()? {
+    let frame = adapter_step::verified_frame_part(crate::protocol::seal_evidence::committed_frame(exact, at))?;
+    let opening = adapter_step::verified_frame_part(frame.verified_opening())?;
+    match adapter_step::verified_frame_part(AlignedFacts.clock(&opening))? {
         FrameClock::Batch(time) => Some(time),
         FrameClock::Untimed => None,
     }
@@ -1616,27 +1666,38 @@ fn cut_refusal_for_kind(
     error: &Anomaly,
     kind: ReadCutRefusalKind,
 ) -> Reason {
-    let cut = |position| proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None };
     match kind {
-        ReadCutRefusalKind::CertificateRequired => {
-            let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
-            Reason::CertificateRequired(proto::CertificateRequired { cut: position.map(cut) })
-        }
-        ReadCutRefusalKind::SealUnavailable => {
-            Reason::SealUnavailable(proto::SealUnavailable { cut: seal_pos.map(cut) })
-        }
-        ReadCutRefusalKind::CutRetired => match refused.or(at) {
-            Some(position) => Reason::CutRetired(proto::CutRetired { cut: Some(cut(position)) }),
-            None => refusal_of(error),
-        },
-        ReadCutRefusalKind::CutUnsealable => match at.or(refused) {
-            Some(position) => {
-                let inherited = error.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|value| value.as_u64());
-                unsealable_cut(cut(position), inherited)
-            }
-            None => refusal_of(error),
-        },
+        ReadCutRefusalKind::CertificateRequired => certificate_refusal(database, at, error),
+        ReadCutRefusalKind::SealUnavailable => Reason::SealUnavailable(proto::SealUnavailable { cut: seal_pos.map(|position| untimed_cut(database, position)) }),
+        ReadCutRefusalKind::CutRetired => retired_refusal(database, at, refused, error),
+        ReadCutRefusalKind::CutUnsealable => inherited_refusal(database, at, refused, error),
         ReadCutRefusalKind::Other => refusal_of(error),
+    }
+}
+
+fn certificate_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
+    let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
+    Reason::CertificateRequired(proto::CertificateRequired { cut: position.map(|position| untimed_cut(database, position)) })
+}
+
+fn untimed_cut(database: DatabaseId, position: u64) -> proto::Cut {
+    proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None }
+}
+
+fn retired_refusal(database: DatabaseId, at: Option<u64>, refused: Option<u64>, error: &Anomaly) -> Reason {
+    match adapter_step::refusal_position(at, refused, true) {
+        Some(position) => Reason::CutRetired(proto::CutRetired { cut: Some(untimed_cut(database, position)) }),
+        None => refusal_of(error),
+    }
+}
+
+fn inherited_refusal(database: DatabaseId, at: Option<u64>, refused: Option<u64>, error: &Anomaly) -> Reason {
+    match adapter_step::refusal_position(at, refused, false) {
+        Some(position) => {
+            let inherited = error.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|value| value.as_u64());
+            unsealable_cut(untimed_cut(database, position), inherited)
+        }
+        None => refusal_of(error),
     }
 }
 
