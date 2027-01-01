@@ -114,27 +114,42 @@ impl SyntaxLru {
         let key: Arc<str> = Arc::from(value.source());
         let entry = Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
         let slot = shared_plans_step::slot_for(self.free.pop(), self.slots.len());
-        match self.slots.get_mut(slot) {
+        self.fill(slot, entry);
+        self.set_next(self.tail, Some(slot));
+        (self.head, self.tail) = shared_plans_step::with_slot(self.head, self.tail, slot);
+        self.index.insert(key, slot);
+    }
+
+    fn fill(&mut self, at: usize, entry: Option<SyntaxSlot>) {
+        match self.slots.get_mut(at) {
             Some(free) => *free = entry,
             None => self.slots.push(entry),
         }
-        if let Some(prev_tail) = self.tail {
-            self.slot(prev_tail).next = Some(slot);
-        }
-        (self.head, self.tail) = shared_plans_step::with_slot(self.head, self.tail, slot);
-        self.index.insert(key, slot);
+    }
+
+    fn set_next(&mut self, at: Option<usize>, next: Option<usize>) {
+        if let Some(at) = at { self.slot(at).next = next; }
+    }
+
+    fn set_prev(&mut self, at: Option<usize>, prev: Option<usize>) {
+        if let Some(at) = at { self.slot(at).prev = prev; }
     }
 
     fn pop_oldest(&mut self) -> Option<Arc<CachedReadSyntax>> {
         let oldest = self.head?;
         let removed = self.vacate(oldest);
         (self.head, self.tail) = shared_plans_step::without_slot(self.head, self.tail, None, removed.next);
-        if let Some(new_head) = self.head {
-            self.slot(new_head).prev = None;
-        }
+        self.set_prev(self.head, None);
         self.index.remove(removed.key.as_ref());
         self.free.push(oldest);
         Some(removed.value)
+    }
+
+    /// Drops the oldest entry, or gives the slots back and answers false where none is left.
+    fn evict(&mut self) -> bool {
+        if self.pop_oldest().is_some() { return true; }
+        self.clear();
+        false
     }
 
     fn clear(&mut self) {
@@ -151,16 +166,10 @@ impl SyntaxLru {
             let node = self.slot(slot);
             (node.prev, node.next)
         };
-        if let Some(p) = prev {
-            self.slot(p).next = next;
-        }
-        if let Some(n) = next {
-            self.slot(n).prev = prev;
-        }
+        self.set_next(prev, next);
+        self.set_prev(next, prev);
         let (head, old_tail) = shared_plans_step::without_slot(self.head, self.tail, prev, next);
-        if let Some(t) = old_tail {
-            self.slot(t).next = Some(slot);
-        }
+        self.set_next(old_tail, Some(slot));
         let node = self.slot(slot);
         node.prev = old_tail;
         node.next = None;
@@ -248,17 +257,14 @@ impl SharedPlans {
         if !self.can_keep_read_syntax(parsed) { return; }
         let mut entries = self.syntax.lock();
         if entries.contains(parsed.source()) { return; }
-        loop {
-            if let Some(syntax) = parsed.retain_read_syntax(&self.syntax_memory) {
-                entries.push(Arc::new(syntax), Self::SYNTAX_ENTRIES);
-                return;
-            }
-            if entries.is_empty() {
-                entries.clear();
-                return;
-            }
-            entries.pop_oldest();
-        }
+        while !self.keeps_syntax(&mut entries, parsed) && entries.evict() {}
+    }
+
+    /// Charges the syntax to its budget and keeps it, or answers false where the budget is short.
+    fn keeps_syntax(&self, entries: &mut SyntaxLru, parsed: &ParsedStatement<'_>) -> bool {
+        let Some(syntax) = parsed.retain_read_syntax(&self.syntax_memory) else { return false };
+        entries.push(Arc::new(syntax), Self::SYNTAX_ENTRIES);
+        true
     }
 
     /// The budget to plan a statement in before `insert`ing it, since a plan's raw expression metadata stays charged to
@@ -273,25 +279,31 @@ impl SharedPlans {
 
     /// Returns a retained plan for this catalog snapshot and propagates catalog lookup errors.
     pub(crate) fn get(&self, key: &SharedPlanKey, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
-        let plan = {
-            let entries = self.entries.lock();
-            let Some((_, plan)) = find(&entries, key).and_then(|index| entries.get(index)) else {
-                self.plan_misses.fetch_add(1, Ordering::Relaxed);
-                return Ok(None);
-            };
-            Arc::clone(plan)
-        };
-        if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog)?
-            || rtdb_buggify::buggify!("session::shared_plan_miss")
-        {
-            self.plan_misses.fetch_add(1, Ordering::Relaxed);
-            return Ok(None);
+        let Some(plan) = self.held(key) else { return Ok(self.missed()) };
+        if !still_holds(&plan, catalog)? || rtdb_buggify::buggify!("session::shared_plan_miss") {
+            return Ok(self.missed());
         }
+        self.promote(key, &plan);
+        Ok(Some(plan))
+    }
+
+    fn held(&self, key: &SharedPlanKey) -> Option<Arc<SharedPlan>> {
+        let entries = self.entries.lock();
+        let (_, plan) = find(&entries, key).and_then(|index| entries.get(index))?;
+        Some(Arc::clone(plan))
+    }
+
+    fn missed(&self) -> Option<Arc<SharedPlan>> {
+        self.plan_misses.fetch_add(1, Ordering::Relaxed);
+        None
+    }
+
+    /// Moves the plan to the newest end, unless another one took its key meanwhile.
+    fn promote(&self, key: &SharedPlanKey, plan: &Arc<SharedPlan>) {
         let mut entries = self.entries.lock();
-        if let Some(index) = find(&entries, key) && entries.get(index).is_some_and(|(_, kept)| Arc::ptr_eq(kept, &plan)) {
+        if let Some(index) = find(&entries, key) && entries.get(index).is_some_and(|(_, kept)| Arc::ptr_eq(kept, plan)) {
             touch(&mut entries, index);
         }
-        Ok(Some(plan))
     }
 
     /// Keeps `query`, planned in an `entry_budget`, evicting least recently used plans while the cache is full or its budget is short.
@@ -311,6 +323,11 @@ impl SharedPlans {
         admit(&mut entries, key, Arc::clone(&plan), Self::ENTRIES);
         Ok(Some(plan))
     }
+}
+
+/// Whether the catalog still answers what the planning read, and the join estimates still agree.
+fn still_holds(plan: &SharedPlan, catalog: &CatalogSnapshot) -> Result<bool> {
+    Ok(plan.lookups.replay(catalog)? && plan.query.join_statistics_match(catalog)?)
 }
 
 fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::SHARED_PLAN_SIZE, "Shared plan retained size exceeds usize") }

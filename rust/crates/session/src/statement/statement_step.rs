@@ -50,6 +50,48 @@ pub(crate) enum RebindSharedPath {
     SharedHit,
 }
 
+/// The width of a signed integer that an argument is cast to.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IntegerWidth {
+    I8,
+    I16,
+    I32,
+    I64,
+}
+
+/// An integer at the width that it was cast to.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NarrowInteger {
+    I8(i8),
+    I16(i16),
+    I32(i32),
+    I64(i64),
+}
+
+/// The same number at `width`, or none where that width cannot hold it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(NarrowInteger::I8(cast)) ==> width is I8 && cast as int == value as int,
+    out matches Some(NarrowInteger::I16(cast)) ==> width is I16 && cast as int == value as int,
+    out matches Some(NarrowInteger::I32(cast)) ==> width is I32 && cast as int == value as int,
+    out matches Some(NarrowInteger::I64(cast)) ==> width is I64 && cast as int == value as int,
+    out is None <==> match width {
+        IntegerWidth::I8 => value < -0x80 || value > 0x7f,
+        IntegerWidth::I16 => value < -0x8000 || value > 0x7fff,
+        IntegerWidth::I32 => value < -0x8000_0000 || value > 0x7fff_ffff,
+        IntegerWidth::I64 => false,
+    },
+))]
+pub(crate) fn narrow_integer(value: i64, width: IntegerWidth) -> Option<NarrowInteger> {
+    match width {
+        IntegerWidth::I8 => if value < -0x80 || value > 0x7f { None } else { Some(NarrowInteger::I8(value as i8)) },
+        IntegerWidth::I16 => if value < -0x8000 || value > 0x7fff { None } else { Some(NarrowInteger::I16(value as i16)) },
+        IntegerWidth::I32 => if value < -0x8000_0000 || value > 0x7fff_ffff { None } else { Some(NarrowInteger::I32(value as i32)) },
+        IntegerWidth::I64 => Some(NarrowInteger::I64(value)),
+    }
+}
+
 /// Whether `deep` grows a dedicated 64 MiB stack for large SQL sources (`>= 4096` bytes).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> source_len >= DEEP_SOURCE_BYTES,
@@ -308,4 +350,16 @@ pub(crate) fn arrow_settings_width(max_index: usize) -> Option<usize> {
 ))]
 pub(crate) fn cast_timestamp_eligible(meta_empty: bool, supported_arrow_type: bool) -> bool {
     meta_empty && supported_arrow_type
+}
+
+#[cfg(test)]
+#[test]
+fn an_integer_is_cast_only_to_a_width_that_holds_it() {
+    assert_eq!(narrow_integer(-128, IntegerWidth::I8), Some(NarrowInteger::I8(i8::MIN)));
+    assert_eq!(narrow_integer(128, IntegerWidth::I8), None);
+    assert_eq!(narrow_integer(i64::from(i16::MAX), IntegerWidth::I16), Some(NarrowInteger::I16(i16::MAX)));
+    assert_eq!(narrow_integer(i64::from(i16::MIN) - 1, IntegerWidth::I16), None);
+    assert_eq!(narrow_integer(i64::from(i32::MIN), IntegerWidth::I32), Some(NarrowInteger::I32(i32::MIN)));
+    assert_eq!(narrow_integer(i64::from(i32::MAX) + 1, IntegerWidth::I32), None);
+    assert_eq!(narrow_integer(i64::MIN, IntegerWidth::I64), Some(NarrowInteger::I64(i64::MIN)));
 }

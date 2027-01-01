@@ -18,7 +18,7 @@ use {
 use join_step::joins;
 use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
-use statement_step::{BindWriteOutcome, RebindSharedPath, SharedPlanMissAction, TypedHintAction};
+use statement_step::{BindWriteOutcome, IntegerWidth, NarrowInteger, RebindSharedPath, SharedPlanMissAction, TypedHintAction};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_step;
@@ -190,21 +190,13 @@ fn bind_write(
     let recording = RecordingCatalog::new(context.catalog);
     let bound = parsed.bind(&recording, options);
     let lookups = recording.finish();
-    match statement_step::bind_write_outcome(lookups.is_some(), bound.is_ok()) {
-        BindWriteOutcome::RecordTables => {
-            let Some(lookups) = lookups else {
-                return Err(Anomaly::from_code(rtdb_plan::errors::NAME_RESOLUTION, "A table that the write names could not be read"));
-            };
+    match (statement_step::bind_write_outcome(lookups.is_some(), bound.is_ok()), lookups, bound) {
+        (BindWriteOutcome::RecordTables, Some(lookups), bound) => {
             let tables = lookups.reached_tables(bound.is_ok());
             Ok((bound, tables))
         }
-        BindWriteOutcome::PropagateBindError => match bound {
-            Err(unread) => Err(unread),
-            Ok(_) => Err(Anomaly::from_code(rtdb_plan::errors::NAME_RESOLUTION, "A table that the write names could not be read")),
-        },
-        BindWriteOutcome::UnreadableTableError => {
-            Err(Anomaly::from_code(rtdb_plan::errors::NAME_RESOLUTION, "A table that the write names could not be read"))
-        }
+        (BindWriteOutcome::PropagateBindError, _, Err(unread)) => Err(unread),
+        _ => Err(Anomaly::from_code(rtdb_plan::errors::NAME_RESOLUTION, "A table that the write names could not be read")),
     }
 }
 
@@ -406,7 +398,7 @@ impl PreparedSql {
 
     #[allow(clippy::too_many_arguments)]
     fn prepare_parsed(
-        parsed: ParsedStatement<'_>, context: QueryBinding<'_>, mut options: PrepareOptions, untyped: &[usize],
+        parsed: ParsedStatement<'_>, context: QueryBinding<'_>, options: PrepareOptions, untyped: &[usize],
         resolve_result_schema: bool, dml_notices: bool, source_reservation: Arc<MemoryReservation>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let source = parsed.source();
@@ -416,7 +408,7 @@ impl PreparedSql {
         let plans = plans.filter(|_| shareable);
         let snapshot_selector = parsed.snapshot_selector()?;
         let (mut parameters, _param_charge) = reserve_declared_parameters(count, &options, context.memory)?;
-        let PreparedParts { notices, result, tables, cached } = match parsed.kind() {
+        let parts = match parsed.kind() {
             StatementKind::Dml => {
                 let used = parsed.row_use();
                 let (returning, notices, tables) = bind_dml_parts(parsed, context, &options, &mut parameters, dml_notices)?;
@@ -425,9 +417,21 @@ impl PreparedSql {
             StatementKind::Query => prepare_query_result(source, parsed, context, &options, &mut parameters, resolve_result_schema, plans)?,
             StatementKind::Session => return Err(session_statement(source, &options, context.memory)),
         };
+        let described = (ordered_index_command_tag, snapshot_selector, shareable);
+        Self::hold_parts(source, options, untyped, parameters, parts, described, source_reservation, plans)
+    }
+
+    /// Exchanges the charge of the source for that of everything which the preparation retains.
+    #[allow(clippy::too_many_arguments)]
+    fn hold_parts(
+        source: &str, mut options: PrepareOptions, untyped: &[usize], parameters: Vec<LogicalType>, parts: PreparedParts,
+        (ordered_index_command_tag, snapshot_selector, shareable): (Option<&'static str>, rtdb_plan::QuerySettings, bool),
+        source_reservation: Arc<MemoryReservation>, plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
+        let PreparedParts { notices, result, tables, cached } = parts;
         for index in untyped { options.parameter_types.remove(index); }
         let source = source.to_owned();
-        let reservation = reserve_prepared_data(&source, &options, &parameters, &notices, &result, &snapshot_selector, &tables, context.memory)?;
+        let reservation = reserve_prepared_data(&source, &options, &parameters, &notices, &result, &snapshot_selector, &tables, source_reservation.budget())?;
         drop(source_reservation);
         Ok(Self {
             data: Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, tables, shareable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) }),
@@ -722,17 +726,28 @@ impl PreparedSql {
 
     fn rebind(&self, context: QueryBinding<'_>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
         context.check_cancelled()?;
-        match rebinds(self.is_dml(), argument_types.len(), self.parameter_count()) {
-            Rebinds::NoQuery => return Err(kind_error()),
-            Rebinds::OtherCount => return Err(parameter_error("Parameter field count differs from the prepared statement")),
-            Rebinds::Binds => {}
-        }
+        self.require_rebind(argument_types.len())?;
         let mut span = context.start_preparation_span("rtdb.query.prepare.rebind");
         if let Some(span) = span.as_mut() { span.attribute("rebind.execution", TraceValue::Boolean(execution)); }
         if let Some(query) = self.try_reuse_cached_plan(context, argument_types, execution, span.as_deref_mut())? {
             return Ok(query);
         }
         let options = self.bound_options(context.timezone, argument_types, execution);
+        self.plan_rebind(context, &options, span.as_deref_mut())
+    }
+
+    fn require_rebind(&self, arguments: usize) -> Result<()> {
+        match rebinds(self.is_dml(), arguments, self.parameter_count()) {
+            Rebinds::NoQuery => Err(kind_error()),
+            Rebinds::OtherCount => Err(parameter_error("Parameter field count differs from the prepared statement")),
+            Rebinds::Binds => Ok(()),
+        }
+    }
+
+    /// Plans through the node's cache, or for this statement alone where the cache keeps no plan of it.
+    fn plan_rebind(
+        &self, context: QueryBinding<'_>, options: &PrepareOptions, mut span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>,
+    ) -> Result<PreparedQuery> {
         let plans = self.shared_plans.upgrade();
         let syntax = std::cell::OnceCell::new();
         let prepare = |catalog: &dyn Catalog, memory: &Arc<MemoryBudget>| {
@@ -741,12 +756,12 @@ impl PreparedSql {
                 Some(syntax) => syntax.parsed_in(memory),
                 None => parse_read(context, || one_statement(self.source(), memory))?,
             };
-            bind_read(context, || parsed.bind(catalog, &options))
+            bind_read(context, || parsed.bind(catalog, options))
         };
-        if let Some(query) = self.rebind_via_shared_plan(context, &options, plans.as_deref(), &prepare, span.as_deref_mut())? {
+        if let Some(query) = self.rebind_via_shared_plan(context, options, plans.as_deref(), &prepare, span.as_deref_mut())? {
             return Ok(query);
         }
-        self.rebind_local_plan(context, &options, &prepare, span.as_deref_mut())
+        self.rebind_local_plan(context, options, &prepare, span)
     }
 
     fn try_reuse_cached_plan(
@@ -757,7 +772,7 @@ impl PreparedSql {
             .filter(|plan| self.binds_to(&plan.options, context.timezone, argument_types, execution))
             .and_then(|plan| plan.plan.acquire());
         if let Some(cached) = cached && let Some(query) = cached.reuse(context)? {
-            if let Some(span) = span { span.attribute("rebind.path", TraceValue::Text("statement")); }
+            tell_rebind_path(span, "statement");
             return Ok(Some(query));
         }
         Ok(None)
@@ -790,17 +805,11 @@ impl PreparedSql {
         prepare: &impl Fn(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
         span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>,
     ) -> Result<PreparedQuery> {
-        if let Some(span) = span { span.attribute("rebind.path", TraceValue::Text("local")); }
+        tell_rebind_path(span, "local");
         let budget = self.data._reservation.budget();
-        let plan_in = |memory: &Arc<MemoryBudget>| {
-            let recording = RecordingCatalog::new(context.catalog);
-            let prepared = prepare(&recording, memory)?;
-            let query = optimize_read(prepared, context, memory)?;
-            Ok::<_, Anomaly>((query, recording.finish()))
-        };
-        let (kept, lookups) = match plan_in(budget) {
+        let (kept, lookups) = match plan_recorded(context, prepare, budget) {
             Err(error) if plans_in_the_query(error.is_memory_exhausted(), Arc::ptr_eq(budget, context.memory)) => {
-                return Ok(plan_in(context.memory)?.0);
+                return Ok(plan_recorded(context, prepare, context.memory)?.0);
             }
             result => result?,
         };
@@ -853,6 +862,20 @@ impl PreparedSql {
     }
 }
 
+fn tell_rebind_path(span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>, path: &'static str) {
+    if let Some(span) = span { span.attribute("rebind.path", TraceValue::Text(path)); }
+}
+
+/// Plans in `memory` and answers what the planning read, where the catalog could record it.
+fn plan_recorded(
+    context: QueryBinding<'_>, prepare: &impl Fn(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>, memory: &Arc<MemoryBudget>,
+) -> Result<(PreparedQuery, Option<CatalogLookups>)> {
+    let recording = RecordingCatalog::new(context.catalog);
+    let prepared = prepare(&recording, memory)?;
+    let query = optimize_read(prepared, context, memory)?;
+    Ok((query, recording.finish()))
+}
+
 struct PreparedParts {
     notices: Vec<SqlNotice>,
     result: PreparedResult,
@@ -866,16 +889,18 @@ fn populate_typed_parameter_hints(
     let mut untyped = Vec::new();
     for index in 0..count {
         let hint = parameter_hints.get(index).and_then(|h| h.as_ref());
-        match statement_step::typed_hint_action(hint.is_some(), resolve_result_schema) {
-            TypedHintAction::InsertDeclared => if let Some(ty) = hint { options.parameter_types.insert(index, ty.clone().maybe()); },
-            TypedHintAction::InsertUtf8Untyped => {
-                options.parameter_types.insert(index, LogicalType::Scalar(ScalarType::Utf8).maybe());
-                untyped.push(index);
-            }
-            TypedHintAction::LeaveUndeclared => {}
-        }
+        if declare_hint(index, hint, resolve_result_schema, options) { untyped.push(index); }
     }
     untyped
+}
+
+/// Declares the type of one parameter, and answers whether it stands in for a type that the client did not give.
+fn declare_hint(index: usize, hint: Option<&LogicalType>, resolve_result_schema: bool, options: &mut PrepareOptions) -> bool {
+    match (statement_step::typed_hint_action(hint.is_some(), resolve_result_schema), hint) {
+        (TypedHintAction::InsertDeclared, Some(ty)) => { options.parameter_types.insert(index, ty.clone().maybe()); false }
+        (TypedHintAction::InsertUtf8Untyped, _) => { options.parameter_types.insert(index, LogicalType::Scalar(ScalarType::Utf8).maybe()); true }
+        (TypedHintAction::InsertDeclared, None) | (TypedHintAction::LeaveUndeclared, _) => false,
+    }
 }
 
 fn reserve_declared_parameters(
@@ -897,16 +922,22 @@ fn bind_dml_parts(
 ) -> Result<(Option<Schema>, Vec<SqlNotice>, Vec<(rtdb_storage_encoding::id::TableRef, bool)>)> {
     let told = statement_step::dml_collects_returning(dml_notices, parsed.has_returning());
     let (bound, tables) = bind_write(parsed, context, options)?;
-    let mut notices = Vec::new();
-    let returning = if told {
-        let prepared = bound?;
-        notices = prepared.notices;
-        for (index, ty) in prepared.parameter_types {
-            if !options.parameter_types.contains_key(&index) && let Some(parameter) = parameters.get_mut(index) { *parameter = ty; }
-        }
-        match prepared.statement { Statement::Dml(dml) => dml.returning().map(|output| output.schema.clone()), _ => None }
-    } else { None };
-    Ok((returning, notices, tables))
+    if !told { return Ok((None, Vec::new(), tables)); }
+    let prepared = bound?;
+    fill_undeclared_parameters(prepared.parameter_types, options, parameters);
+    Ok((returned_schema(&prepared.statement), prepared.notices, tables))
+}
+
+fn fill_undeclared_parameters(
+    bound: std::collections::BTreeMap<usize, LogicalType>, options: &PrepareOptions, parameters: &mut [LogicalType],
+) {
+    for (index, ty) in bound {
+        if !options.parameter_types.contains_key(&index) && let Some(parameter) = parameters.get_mut(index) { *parameter = ty; }
+    }
+}
+
+fn returned_schema(statement: &Statement) -> Option<Schema> {
+    match statement { Statement::Dml(dml) => dml.returning().map(|output| output.schema.clone()), _ => None }
 }
 
 fn prepare_query_result(
@@ -1074,19 +1105,25 @@ fn settle_cast_columns(
         let column = match cast {
             CastColumn::Funded(column) => column,
             CastColumn::Settle { array, grant, shared } => {
-                let source = existing.get(index).ok_or_else(missing)?;
-                let (column, residual) = if shared {
-                    rtdb_columnar::FundedColumn::admit_relayout(array, grant, Some(source.array()), source.owners(), source.sole_adopted_reservation(), false)?
-                } else {
-                    rtdb_columnar::FundedColumn::admit_relayout(array, grant, None, &[], None, false)?
-                };
-                if let Some(mut residual) = residual { page.absorb(Arc::get_mut(&mut residual).ok_or_else(grant_escaped)?)?; }
-                column
+                settle_cast_column(existing.get(index).ok_or_else(missing)?, array, grant, shared, page)?
             }
         };
         *columns.get_mut(index).ok_or_else(missing)? = column;
     }
     Ok(columns)
+}
+
+/// A cast that shares the buffers of its source keeps the owners of those. `page` takes what the grant has left.
+fn settle_cast_column(
+    source: &rtdb_columnar::FundedColumn, array: arrow_array::ArrayRef, grant: Arc<MemoryReservation>, shared: bool, page: &mut MemoryReservation,
+) -> Result<rtdb_columnar::FundedColumn> {
+    let (column, residual) = if shared {
+        rtdb_columnar::FundedColumn::admit_relayout(array, grant, Some(source.array()), source.owners(), source.sole_adopted_reservation(), false)?
+    } else {
+        rtdb_columnar::FundedColumn::admit_relayout(array, grant, None, &[], None, false)?
+    };
+    if let Some(mut residual) = residual { page.absorb(Arc::get_mut(&mut residual).ok_or_else(grant_escaped)?)?; }
+    Ok(column)
 }
 
 fn record_prepare_notices(context: &QueryContext, active: bool, notices: &[SqlNotice]) {
@@ -1166,10 +1203,18 @@ fn with_read_syntax<'input, T>(
         return prepare(Ok(syntax.parsed_in(context.memory)));
     }
     let parsed = parse();
-    let candidate = parsed.as_ref().ok().filter(|parsed| plans.can_keep_read_syntax(parsed)).cloned();
+    let candidate = keepable_syntax(plans, &parsed);
     let prepared = prepare(parsed)?;
     if let Some(candidate) = candidate { plans.remember_read_syntax(&candidate); }
     Ok(prepared)
+}
+
+/// A copy of the syntax that the cache may keep once its preparation succeeds.
+fn keepable_syntax<'input>(plans: &SharedPlans, parsed: &Result<ParsedStatement<'input>>) -> Option<ParsedStatement<'input>> {
+    match parsed {
+        Ok(parsed) if plans.can_keep_read_syntax(parsed) => Some(parsed.clone()),
+        _ => None,
+    }
 }
 
 fn parse_read<T>(context: QueryBinding<'_>, parse: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -1212,18 +1257,19 @@ fn shared_plan_key(source: &str, options: &PrepareOptions) -> SharedPlanKey {
 fn insert_shared_plan_on_miss(
     plans: &SharedPlans, key: SharedPlanKey, planned: Result<Option<SharablePlan>>,
 ) -> Result<Option<Arc<SharedPlan>>> {
-    let action = statement_step::shared_plan_miss_action(
-        matches!(&planned, Ok(Some(_))),
-        matches!(&planned, Ok(None)),
-        matches!(&planned, Err(error) if error.is_memory_exhausted()),
-    );
-    let (lookups, query, inferred, notices) = match (action, planned) {
-        (SharedPlanMissAction::InsertAndReturn, Ok(Some(plan))) => plan,
-        (SharedPlanMissAction::ReturnNone, _) => return Ok(None),
-        (_, Err(error)) => return Err(error),
-        _ => return Ok(None),
-    };
-    plans.insert(key, lookups, query, inferred, notices)
+    match (shared_plan_miss(&planned), planned) {
+        (SharedPlanMissAction::InsertAndReturn, Ok(Some((lookups, query, inferred, notices)))) => plans.insert(key, lookups, query, inferred, notices),
+        (SharedPlanMissAction::PropagateError, Err(error)) => Err(error),
+        _ => Ok(None),
+    }
+}
+
+fn shared_plan_miss(planned: &Result<Option<SharablePlan>>) -> SharedPlanMissAction {
+    statement_step::shared_plan_miss_action(
+        matches!(planned, Ok(Some(_))),
+        matches!(planned, Ok(None)),
+        matches!(planned, Err(error) if error.is_memory_exhausted()),
+    )
 }
 
 type SharablePlan = (Arc<CatalogLookups>, PreparedQuery, std::collections::BTreeMap<usize, LogicalType>, Vec<SqlNotice>);
@@ -1323,14 +1369,7 @@ fn read_setting_param_values(
 ) -> Result<(Vec<Value>, Arc<MemoryReservation>)> {
     let max_index = param_indices.iter().copied().max().map_or(0, |m| m);
     let width = statement_step::arrow_settings_width(max_index).ok_or_else(size_error)?;
-    let mut bytes = width.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-    for &index in param_indices {
-        if index < batch.num_columns() {
-            let cell = rtdb_columnar::estimate_read_cell_bytes(batch.schema_ref().field(index), batch.column(index).as_ref(), 0)?;
-            bytes = bytes.checked_add(cell).ok_or_else(size_error)?;
-        }
-    }
-    let charge = memory.reserve(bytes)?;
+    let charge = memory.reserve(setting_param_bytes(batch, param_indices, width)?)?;
     let mut values = vec![Value::Null; width];
     for &index in param_indices {
         if index < batch.num_columns() {
@@ -1338,6 +1377,18 @@ fn read_setting_param_values(
         }
     }
     Ok((values, charge))
+}
+
+/// The slots of all parameters up to the last one, and the cells that the batch has for the settings.
+fn setting_param_bytes(batch: &arrow_array::RecordBatch, param_indices: &[usize], width: usize) -> Result<usize> {
+    let mut bytes = width.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
+    for &index in param_indices {
+        if index < batch.num_columns() {
+            let cell = rtdb_columnar::estimate_read_cell_bytes(batch.schema_ref().field(index), batch.column(index).as_ref(), 0)?;
+            bytes = bytes.checked_add(cell).ok_or_else(size_error)?;
+        }
+    }
+    Ok(bytes)
 }
 
 pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {
@@ -1372,46 +1423,49 @@ fn exactly_one_statement(mut parsed: Vec<ParsedStatement<'_>>) -> Result<ParsedS
 fn cast_arrow_integer(
     cell: rtdb_columnar::ArrowCell<'_>, source: &LogicalType, target: &LogicalType, allocation: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
-    use arrow_array::{ArrayRef, Int8Array, Int16Array, Int32Array, Int64Array};
-    use arrow_schema::{DataType, Field};
-    use rtdb_storage_encoding::logical::ScalarType;
-
-    fn required(ty: &LogicalType) -> &LogicalType {
-        match ty { LogicalType::Maybe(inner) => inner, ty => ty }
-    }
     let Some(value) = cell.signed_integer() else { return Ok(None); };
-    if required(source) != &cell.logical_type()? { return Ok(None); }
+    if unwrap_maybe(source) != &cell.logical_type()? { return Ok(None); }
+    let Some(value) = integer_width(unwrap_maybe(target)).and_then(|width| statement_step::narrow_integer(value, width)) else { return Ok(None); };
+    allocation.reserve(cell.field.name().len().checked_add(512).ok_or_else(size_error)?)?;
+    let array = integer_array(value);
+    Ok(Some((arrow_schema::Field::new(cell.field.name(), array.data_type().clone(), false), array)))
+}
 
-    macro_rules! cast {
-        ($native:ty, $array:ty, $data:ident) => {{
-            let Ok(value) = <$native>::try_from(value) else { return Ok(None); };
-            allocation.reserve(cell.field.name().len().checked_add(512).ok_or_else(size_error)?)?;
-            (Field::new(cell.field.name(), DataType::$data, false), Arc::new(<$array>::from(vec![value])) as ArrayRef)
-        }};
+fn integer_width(target: &LogicalType) -> Option<IntegerWidth> {
+    match target {
+        LogicalType::Scalar(ScalarType::I8) => Some(IntegerWidth::I8),
+        LogicalType::Scalar(ScalarType::I16) => Some(IntegerWidth::I16),
+        LogicalType::Scalar(ScalarType::I32) => Some(IntegerWidth::I32),
+        LogicalType::Scalar(ScalarType::I64) => Some(IntegerWidth::I64),
+        _ => None,
     }
-    Ok(Some(match required(target) {
-        LogicalType::Scalar(ScalarType::I8) => cast!(i8, Int8Array, Int8),
-        LogicalType::Scalar(ScalarType::I16) => cast!(i16, Int16Array, Int16),
-        LogicalType::Scalar(ScalarType::I32) => cast!(i32, Int32Array, Int32),
-        LogicalType::Scalar(ScalarType::I64) => cast!(i64, Int64Array, Int64),
-        _ => return Ok(None),
-    }))
+}
+
+fn integer_array(value: NarrowInteger) -> arrow_array::ArrayRef {
+    match value {
+        NarrowInteger::I8(value) => Arc::new(arrow_array::Int8Array::from(vec![value])),
+        NarrowInteger::I16(value) => Arc::new(arrow_array::Int16Array::from(vec![value])),
+        NarrowInteger::I32(value) => Arc::new(arrow_array::Int32Array::from(vec![value])),
+        NarrowInteger::I64(value) => Arc::new(arrow_array::Int64Array::from(vec![value])),
+    }
 }
 
 fn cast_arrow_timestamp(
     cell: rtdb_columnar::ArrowCell<'_>, source: &LogicalType, target: &LogicalType,
     timezone: &str, allocation: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
-    use arrow_schema::DataType;
-    use rtdb_storage_encoding::logical::ScalarType;
-
     let logical @ LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: zone }) = unwrap_maybe(target) else { return Ok(None); };
-    let supported = matches!(cell.field.data_type(), DataType::Timestamp(..) | DataType::Utf8 | DataType::Date32 | DataType::Date64);
-    if !statement_step::cast_timestamp_eligible(cell.field.metadata().is_empty(), supported) { return Ok(None); }
+    if !casts_to_timestamp(cell.field) { return Ok(None); }
     allocation.reserve(timestamp_cast_reserve_bytes(cell.field, zone.as_deref())?)?;
     if unwrap_maybe(source) != &cell.logical_type()? { return Ok(None); }
     let Some(raw) = compute_timestamp_cast_ticks(cell, *unit, zone.is_some(), timezone)? else { return Ok(None); };
     Ok(Some((rtdb_columnar::to_field(cell.field.name(), logical)?, build_timestamp_array(*unit, raw, zone.as_deref()))))
+}
+
+fn casts_to_timestamp(field: &arrow_schema::Field) -> bool {
+    use arrow_schema::DataType;
+    let supported = matches!(field.data_type(), DataType::Timestamp(..) | DataType::Utf8 | DataType::Date32 | DataType::Date64);
+    statement_step::cast_timestamp_eligible(field.metadata().is_empty(), supported)
 }
 
 fn unwrap_maybe(ty: &LogicalType) -> &LogicalType {
@@ -1467,9 +1521,13 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
     bytes = bytes.checked_add(options.search_path.capacity().checked_mul(std::mem::size_of::<String>()).ok_or_else(size_error)?).and_then(|n| n.checked_add(parameters.capacity().checked_mul(std::mem::size_of::<LogicalType>())?)).ok_or_else(size_error)?;
     bytes = bytes.checked_add(notices.capacity().checked_mul(std::mem::size_of::<SqlNotice>()).ok_or_else(size_error)?).ok_or_else(size_error)?;
     for notice in notices { bytes = bytes.checked_add(notice.message.capacity()).ok_or_else(size_error)?; }
-    if let Some(schema) = result.schema() {
-        for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
-    }
+    with_schema_bytes(bytes, result.schema())
+}
+
+/// `bytes` with what the fields of the result retain.
+fn with_schema_bytes(mut bytes: usize, schema: Option<&Schema>) -> Result<usize> {
+    let Some(schema) = schema else { return Ok(bytes) };
+    for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
     Ok(bytes)
 }
 

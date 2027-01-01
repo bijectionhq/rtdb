@@ -308,6 +308,14 @@ pub fn plain_float_list_ok(
     field_meta_empty && child_meta_empty && child_is_data_name && child_is_float
 }
 
+/// Whether a list inside `compatible_collection` has the canonical layout. `holds_elements` is false for one of width zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (holds_elements && child_is_data_name),
+))]
+pub fn plain_list_shape(holds_elements: bool, child_is_data_name: bool) -> bool {
+    holds_elements && child_is_data_name
+}
+
 /// Whether a leaf field inside `compatible_collection` is a plain signed/tracked scalar.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (metadata_empty && !is_unsigned && tracked_ok),

@@ -166601,7 +166601,9 @@
         "rtdb_session::connection::control::control_step::string_cell": "rust/crates/session/src/connection/control/control_step.rs",
         "rtdb_session::connection::control::control_step::selected_list_forwards": "rust/crates/session/src/connection/control/control_step.rs",
         "rtdb_session::connection::control::show_step::row_shown": "rust/crates/session/src/connection/control/show_step.rs",
-        "rtdb_session::connection::control::show_step::switch_word": "rust/crates/session/src/connection/control/show_step.rs"
+        "rtdb_session::connection::control::show_step::switch_word": "rust/crates/session/src/connection/control/show_step.rs",
+        "rtdb_session::statement_read_step::plain_list_shape": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement::statement_step::narrow_integer": "rust/crates/session/src/statement/statement_step.rs"
       },
       "controls": {
         "session_release_denied_database": {
@@ -174318,6 +174320,20 @@
           "find": "    if switched { on } else { off }",
           "replace": "    if switched { off } else { on }",
           "defect": "Show a read-only session as writable."
+        },
+        "session_empty_width_list_is_plain": {
+          "function": "rtdb_session::statement_read_step::plain_list_shape",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    holds_elements && child_is_data_name\n}",
+          "replace": "    child_is_data_name\n}",
+          "defect": "Bind a fixed-size list of width zero as a canonical list."
+        },
+        "session_integer_cast_wraps": {
+          "function": "rtdb_session::statement::statement_step::narrow_integer",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if value < -0x80 || value > 0x7f { None }",
+          "replace": "if value < -0x80 || value > 0xff { None }",
+          "defect": "Wrap an argument that an eight-bit parameter cannot hold."
         }
       }
     },
