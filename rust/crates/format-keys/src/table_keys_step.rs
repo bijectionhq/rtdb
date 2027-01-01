@@ -45,6 +45,34 @@ pub fn path_component_valid(is_empty: bool, is_dot: bool, has_sep: bool) -> bool
     !is_empty && !is_dot && !has_sep
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum ArtefactRoute {
+    InvalidKind,
+    InvalidEncoding,
+    Direct,
+    Pack,
+}
+
+/// Reject the first invalid component in path order before choosing the owner directory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is InvalidKind <==> !kind_ok,
+        out is InvalidEncoding <==> (kind_ok && !encoding_ok),
+        out is Direct <==> (kind_ok && encoding_ok && !packed),
+        out is Pack <==> (kind_ok && encoding_ok && packed),
+))]
+pub(crate) fn artefact_route(kind_ok: bool, encoding_ok: bool, packed: bool) -> ArtefactRoute {
+    if !kind_ok {
+        ArtefactRoute::InvalidKind
+    } else if !encoding_ok {
+        ArtefactRoute::InvalidEncoding
+    } else if packed {
+        ArtefactRoute::Pack
+    } else {
+        ArtefactRoute::Direct
+    }
+}
+
 /// Whether the presence of the `packs/` prefix matches an `ArtefactOwner::Pack` owner.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (packed_prefix == is_pack_owner),

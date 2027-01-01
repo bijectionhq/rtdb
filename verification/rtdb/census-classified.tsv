@@ -20433,6 +20433,7 @@ rust/crates/format-keys/src/table_keys.rs	named	shell	thin table-keys wrapper de
 rust/crates/format-keys/src/table_keys.rs	new	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	nonnegative	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	of_named	shell	Builds the named owner and passes pack order to canonical_pack.
+rust/crates/format-keys/src/table_keys.rs	named_artefact_key	shell	Maps artefact_route to storage errors or a directory and formats the name from table_name::write_artefact.
 rust/crates/format-keys/src/table_keys.rs	owner_artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	owner_prefix	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format-keys/src/table_keys.rs	parse	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file

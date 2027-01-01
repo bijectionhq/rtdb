@@ -145,17 +145,20 @@ impl TableSlug {
     }
 
     fn named_artefact_key(&self, owner: Owner, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
-        for component in [kind, id.encoding.as_str()] {
-            if !path_component(component) { return Err(invalid_storage_key(component)); }
-        }
+        use table_keys_step::ArtefactRoute;
+        let directory = match table_keys_step::artefact_route(
+            path_component(kind), path_component(&id.encoding), matches!(owner, Owner::Pack(_)),
+        ) {
+            ArtefactRoute::InvalidKind => return Err(invalid_storage_key(kind)),
+            ArtefactRoute::InvalidEncoding => return Err(invalid_storage_key(&id.encoding)),
+            ArtefactRoute::Direct => "",
+            ArtefactRoute::Pack => "packs/",
+        };
         let name = table_name::write_artefact(
             &owner, kind.as_bytes(), id.ordinal, id.encoding.as_bytes(), definition_version,
         );
         let name = spelled(name).map_err(|_| invalid_storage_key(kind))?;
-        Ok(match owner {
-            Owner::Pack(_) => format!("tables/{}/artefacts/packs/{name}", self.0),
-            Owner::Trie(_) | Owner::Group(_) => format!("tables/{}/artefacts/{name}", self.0),
-        })
+        Ok(format!("tables/{}/artefacts/{directory}{name}", self.0))
     }
 
 }
@@ -516,6 +519,19 @@ mod catalog_retirement_tests {
         assert!(format!("pack~{a}~{a}").parse::<ArtefactOwner>().is_err());
         assert!(ArtefactPack::new(vec![a, member(1, 244)]).is_err());
         assert!(ArtefactPack::new(vec![b; ArtefactPack::MAX_MEMBERS + 1]).is_err());
+    }
+
+    #[test]
+    fn artefact_keys_report_the_first_invalid_path_component() {
+        let slug = TableSlug::for_oid(16_384);
+        let trie = TrieKey::l0(Version(0)).unwrap();
+        let id = ArtefactId::new(1, "..");
+        for (kind, invalid) in [("bad/kind", "bad/kind"), ("search", "..")] {
+            let error = slug.artefact_key(&trie, kind, &id, 7).unwrap_err();
+            let expected = invalid_storage_key(invalid);
+            assert_eq!(error.code, expected.code);
+            assert_eq!(error.message, expected.message);
+        }
     }
 
     #[test]

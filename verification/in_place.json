@@ -98017,6 +98017,7 @@
         "rtdb_format_keys::table_keys_step::calendar_year": "rust/crates/format-keys/src/table_keys_step.rs",
         "rtdb_format_keys::table_keys_step::place_level": "rust/crates/format-keys/src/table_keys_step.rs",
         "rtdb_format_keys::table_keys_step::canonical_pack": "rust/crates/format-keys/src/table_keys_step.rs",
+        "rtdb_format_keys::table_keys_step::artefact_route": "rust/crates/format-keys/src/table_keys_step.rs",
         "rtdb_format_keys::table_keys_step::artefact_parts": "rust/crates/format-keys/src/table_keys_step.rs",
         "rtdb_format_keys::ordered_index_key::atom::ordered": "rust/crates/format-keys/src/ordered_atom_step.rs",
         "rtdb_format_keys::ordered_index_key::atom::instant_atom": "rust/crates/format-keys/src/ordered_atom_step.rs",
@@ -98226,6 +98227,13 @@
           "find": "\n        Ok(pack) if canonical => Some(pack)",
           "replace": "\n        Ok(pack) if !canonical => Some(pack)",
           "defect": "Accept reordered packs."
+        },
+        "format_keys_artefact_route": {
+          "function": "rtdb_format_keys::table_keys_step::artefact_route",
+          "file": "rust/crates/format-keys/src/table_keys_step.rs",
+          "find": "if !kind_ok {",
+          "replace": "if !kind_ok && encoding_ok {",
+          "defect": "Report the encoding instead of the kind when both components are invalid."
         },
         "l2_format_keys_artefact_parts": {
           "function": "rtdb_format_keys::table_keys_step::artefact_parts",
