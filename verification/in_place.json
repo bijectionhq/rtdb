@@ -163922,7 +163922,12 @@
         "rtdb_resolve::lower::lower_step::nonempty_group": "rust/crates/resolve/src/lower/lower_step.rs",
         "rtdb_resolve::lower::dml::dml_step::document_field": "rust/crates/resolve/src/lower/dml_step.rs",
         "rtdb_resolve::resolver::resolver_w29_step::row_verb": "rust/crates/resolve/src/resolver_w29_step.rs",
-        "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval": "rust/crates/resolve/src/resolver/transaction_documents_step.rs"
+        "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::moved_from": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::lookahead": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::source_index": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::run_step": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::interleave_failure": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs"
       },
       "controls": {
         "a_document_is_dropped": {
@@ -164553,6 +164558,41 @@
           "find": "if overlap { None } else { Some(extend(lower, upper, start, end)) }",
           "replace": "if overlap { Some(extend(lower, upper, start, end)) } else { None }",
           "defect": "Batch overlapping inserts instead of replaying them."
+        },
+        "resolve_l2_moved_from": {
+          "function": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::moved_from",
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    if unchanged { None } else { prior }",
+          "replace": "    if unchanged { prior } else { None }",
+          "defect": "Delete an unchanged key."
+        },
+        "resolve_l2_lookahead": {
+          "function": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::lookahead",
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "if same_fields && row + 1 < len",
+          "replace": "if !same_fields && row + 1 < len",
+          "defect": "Inspect the next row only for differing fields."
+        },
+        "resolve_l2_source_index": {
+          "function": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::source_index",
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "None => (count, true),",
+          "replace": "None => (count, false),",
+          "defect": "Fail to append a newly encountered source."
+        },
+        "resolve_l2_run_step": {
+          "function": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::run_step",
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "if !same { return Run::Interleave; }",
+          "replace": "if !same { return Run::Gather; }",
+          "defect": "Gather from one array despite a second source."
+        },
+        "resolve_l2_interleave_failure": {
+          "function": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::interleave_failure",
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+          "find": "    if exhausted || fault { Err(error) }",
+          "replace": "    if exhausted && fault { Err(error) }",
+          "defect": "Swallow a resource refusal."
         }
       }
     },

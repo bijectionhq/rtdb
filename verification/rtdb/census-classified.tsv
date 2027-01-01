@@ -28995,8 +28995,8 @@ rust/crates/resolve/src/resolver/mutation_encoding.rs	copy_put_documents	shell	c
 rust/crates/resolve/src/resolver/mutation_encoding.rs	declare_fields	shell	joins observed column types into the declared fields
 rust/crates/resolve/src/resolver/mutation_encoding.rs	derive_put_iids	shell	fills the funded IID builder in input order
 rust/crates/resolve/src/resolver/mutation_encoding.rs	encode_argument_put	shell	derives IIDs on the funded argument pages before combining them
-rust/crates/resolve/src/resolver/mutation_encoding.rs	encode_run	shell	uses a slice or a gathered copy for single-source runs
-rust/crates/resolve/src/resolver/mutation_encoding.rs	finish_interleave	shell	propagates faults and exhaustion while allowing unsupported layouts to fall back
+rust/crates/resolve/src/resolver/mutation_encoding.rs	encode_run	shell	folds physical source and offset observations through run_step
+rust/crates/resolve/src/resolver/mutation_encoding.rs	finish_interleave	shell	propagates faults and exhaustion through interleave_failure and stores successful arrays
 rust/crates/resolve/src/resolver/mutation_encoding.rs	gather_documents	shell	builds source indices and copies the selected document cells
 rust/crates/resolve/src/resolver/mutation_encoding.rs	group_layouts	shell	records each document and its position in the per-layout buffers
 rust/crates/resolve/src/resolver/mutation_encoding.rs	iid	shell	decodes the direct or generic fixed-width IID
@@ -29036,6 +29036,20 @@ rust/crates/resolve/src/resolver/mutation_encoding.rs	tombstone_batch	shell	uses
 rust/crates/resolve/src/resolver/mutation_encoding.rs	tombstone_events	shell	appends deletes or erases with the corresponding validity
 rust/crates/resolve/src/resolver/mutation_encoding.rs	tombstone_times	shell	opens validity columns only for deletes
 rust/crates/resolve/src/resolver/mutation_encoding.rs	with_put_iids_funded	shell	appends the derived fixed-width IID column to the funded page
+rust/crates/resolve/src/resolver/mutation_encoding.rs	keyed_iid	shell	checks refuse_id before resolving locality and the physical row identifier
+rust/crates/resolve/src/resolver/mutation_encoding.rs	stage_mixed_page	shell	reads mutation headers and tries union grouping before individual runs
+rust/crates/resolve/src/resolver/mutation_encoding.rs	gathered_run	shell	asks single_document and gather_run which range to encode together
+rust/crates/resolve/src/resolver/mutation_encoding.rs	nonnull_documents	shell	requires a present struct column without null documents
+rust/crates/resolve/src/resolver/mutation_encoding.rs	declaration_bytes	shell	folds field sizes through declaration_charge
+rust/crates/resolve/src/resolver/mutation_encoding.rs	merge_observed	shell	merges observed types through the schema vocabulary
+rust/crates/resolve/src/resolver/mutation_encoding.rs	store_layout	shell	holds the copy and declaration charges while materializing a layout
+rust/crates/resolve/src/resolver/mutation_encoding.rs	encode_selected	shell	executes the slice, gather or interleave chosen by run_step
+rust/crates/resolve/src/resolver/mutation_encoding.rs	sorted_selections	shell	funds source offsets and sorts by address then input position
+rust/crates/resolve/src/resolver/mutation_encoding.rs	interleave_groups	shell	fills source and offset pairs in input order for each funded group
+rust/crates/resolve/src/resolver/mutation_encoding.rs	direct_times	shell	passes both physical time tags to direct_intervals when bounds are present
+rust/crates/resolve/src/resolver/mutation_encoding.rs	typed_layout	shell	downcasts only matching logical and physical layouts
+rust/crates/resolve/src/resolver/mutation_encoding.rs	read_cells	shell	returns null for the bottom layout and otherwise uses the column reader
+rust/crates/resolve/src/resolver/mutation_encoding.rs	nullable_value	shell	reads a physical cell only when the null bitmap permits it
 rust/crates/resolve/src/resolver/mutation_plans.rs	get	shell	stamps the plan found under the statement and copies it
 rust/crates/resolve/src/resolver/mutation_plans.rs	input	shell	the input of a statement that writes rows
 rust/crates/resolve/src/resolver/mutation_plans.rs	input_query	shell	prepares the input if there is one

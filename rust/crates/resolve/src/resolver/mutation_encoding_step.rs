@@ -122,3 +122,58 @@ pub(crate) fn direct_intervals(from_times: bool, to_times: bool) -> bool {
 pub(crate) fn same_layout_run(same_fields: bool, repeats: bool) -> bool {
     same_fields && !repeats
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if unchanged { None } else { prior },
+))]
+pub(crate) fn moved_from<T>(prior: Option<T>, unchanged: bool) -> Option<T> {
+    if unchanged { None } else { prior }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires row < len,
+    ensures
+        out is Some <==> (same_fields && row + 1 < len),
+        out matches Some(next) ==> next == row + 1,
+))]
+pub(crate) fn lookahead(row: usize, len: usize, same_fields: bool) -> Option<usize> {
+    if same_fields && row + 1 < len { Some(row + 1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match found { Some(index) => (index, false), None => (count, true) },
+))]
+pub(crate) fn source_index(found: Option<usize>, count: usize) -> (usize, bool) {
+    match found {
+        Some(index) => (index, false),
+        None => (count, true),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum Run { Slice, Gather, Interleave }
+
+/// A foreign source rules out gathering. A gap rules out slicing even if later offsets line up.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Interleave) <==> (!same || prior is Interleave),
+    (out is Slice) <==> (same && prior is Slice && first + position == offset),
+    (out is Gather) <==> (same && !(prior is Interleave) && (prior is Gather || first + position != offset)),
+))]
+pub(crate) fn run_step(prior: Run, same: bool, first: usize, position: usize, offset: usize) -> Run {
+    if !same { return Run::Interleave; }
+    match prior {
+        Run::Interleave => Run::Interleave,
+        Run::Gather => Run::Gather,
+        Run::Slice => match first.checked_add(position) {
+            Some(expected) if expected == offset => Run::Slice,
+            _ => Run::Gather,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if exhausted || fault { Err(error) } else { Ok(None) },
+))]
+pub(crate) fn interleave_failure<T, E>(exhausted: bool, fault: bool, error: E) -> Result<Option<T>, E> {
+    if exhausted || fault { Err(error) } else { Ok(None) }
+}

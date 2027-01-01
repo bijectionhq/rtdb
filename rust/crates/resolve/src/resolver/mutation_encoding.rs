@@ -49,6 +49,16 @@ fn keyed_cells(documents: &dyn Array, row: usize) -> Result<StructFields<Value>>
     Ok(cells)
 }
 
+fn keyed_iid(rows: &RowIids, table: &TableRef, id: &rtdb_storage_encoding::id::EntityId, cells: &StructFields<Value>, update: bool) -> Result<Iid> {
+    if mutation_encoding_w50_step::refuse_id(update, cells.contains_key("_id")) {
+        return Err(Anomaly::invalid_entity_id("INSERT cannot supply a derived primary key"));
+    }
+    let locality = rows.locality_column().map(|name| super::transaction_writes::locality_value(
+        table, name, cells.get(name).cloned(),
+    )).transpose()?;
+    rows.of(id, locality.as_ref()).ok_or_else(|| Anomaly::invalid_entity_id("Missing key locality"))
+}
+
 /// Materialize the derived ID before indexing or exposing the private write.
 fn stage_keyed_put(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, batch: &RecordBatch, read_at: Option<usize>,
@@ -61,20 +71,14 @@ fn stage_keyed_put(
     for row in 0..batch.num_rows() {
         let mut cells = keyed_cells(documents.as_ref(), row)?;
         let id = rtdb_format_keys::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
-        if mutation_encoding_w50_step::refuse_id(previous.is_some(), cells.contains_key("_id")) {
-            return Err(Anomaly::invalid_entity_id("INSERT cannot supply a derived primary key"));
-        }
-        let locality = rows.locality_column().map(|name| super::transaction_writes::locality_value(
-            table, name, cells.get(name).cloned(),
-        )).transpose()?;
-        let iid = rows.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::invalid_entity_id("Missing key locality"))?;
+        let iid = keyed_iid(rows, table, &id, &cells, previous.is_some())?;
         let valid_time = interval(from.time(row, system_from)?, to.time(row, Timestamp::MAX)?)?;
         let event = |iid, operation| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time, operation, recency: None,
         };
-        if let Some(previous) = &previous {
-            let prior = previous.iid(row)?;
-            if prior != iid { buffer.append_to(table, event(prior, StoredOperation::DELETE))?; }
+        let prior = previous.as_ref().map(|column| column.iid(row)).transpose()?;
+        if let Some(prior) = step::moved_from(prior, prior == Some(iid)) {
+            buffer.append_to(table, event(prior, StoredOperation::DELETE))?;
         }
         cells.insert("_id".into(), id.as_value());
         buffer.append_to(table, event(iid, StoredOperation::Put(cells)))?;
@@ -128,6 +132,13 @@ fn stage_put_with_iids(
     let system_time = buffer.tx_key().system_time;
     if let Some(put) = mutation_put_batch(page, system_time, memory)? { return buffer.append_batch(table, put); }
 
+    stage_mixed_page(buffer, table, batch, system_time, memory)
+}
+
+fn stage_mixed_page(
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch: &RecordBatch,
+    system_time: Timestamp, memory: &Arc<MemoryBudget>,
+) -> Result<()> {
     let iids = mutation_column(batch, "_iid")?;
     let from = mutation_column(batch, "_valid_from")?;
     let to = mutation_column(batch, "_valid_to")?;
@@ -146,6 +157,17 @@ fn stage_put_with_iids(
     stage_document_runs(buffer, table, documents.as_ref(), batch.num_rows(), &read_header, memory)
 }
 
+fn gathered_run(
+    documents: &dyn Array, document: &arrow_array::StructArray, start: usize, end: usize,
+    read_header: &impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(FundedBatch, usize)>> {
+    let next = if step::single_document(start, end) {
+        alternating_document_run(documents, start, document)
+    } else { end };
+    if !step::gather_run(start, next) { return Ok(None); }
+    Ok(mutation_run_batch(documents, document, start..next, read_header, memory)?.map(|batch| (batch, next)))
+}
+
 fn stage_document_runs(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, documents: &dyn Array, rows: usize,
     read_header: &impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
@@ -157,13 +179,9 @@ fn stage_document_runs(
             return Err(no_document());
         };
         let end = mutation_document_run(documents, start, document);
-        let gathered_end = if step::single_document(start, end) {
-            alternating_document_run(documents, start, document)
-        } else { end };
-        if step::gather_run(start, gathered_end)
-            && let Some(batch) = mutation_run_batch(documents, document, start..gathered_end, read_header, memory)? {
+        if let Some((batch, next)) = gathered_run(documents, document, start, end, read_header, memory)? {
             buffer.append_batch(table, batch)?;
-            start = gathered_end;
+            start = next;
             continue;
         }
         stage_document_rows(buffer, table, documents, start..end, read_header, memory)?;
@@ -233,11 +251,15 @@ fn mutation_put_batch(page: &FundedBatch, system_time: Timestamp, memory: &Arc<M
     rtdb_format::batch::funded_put_batch(Arc::new(stored_page(content, memory)?), &headers, memory).map(Some)
 }
 
+fn nonnull_documents(documents: Option<&arrow_array::StructArray>) -> Result<&arrow_array::StructArray> {
+    documents.filter(|documents| documents.null_count() == 0).ok_or_else(no_document)
+}
+
 /// [`mutation_put_batch`] of all rows of `pages`, copied so that the pages can go.
 fn buffered_put_batch(pages: &[&RecordBatch], system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
     let documents = pages.iter().map(|page| {
         let documents = page.column_by_name("doc").and_then(|documents| documents.as_struct_opt());
-        documents.filter(|documents| documents.null_count() == 0).ok_or_else(no_document)
+        nonnull_documents(documents)
     }).collect::<Result<Vec<_>>>()?;
     let Some(&content) = documents.first() else { return Ok(None); };
     let Some((headers, _scratch)) = page_headers(pages, content, system_time, memory)? else { return Ok(None); };
@@ -282,13 +304,15 @@ fn mutation_document_run(array: &dyn Array, start: usize, document: &arrow_array
 }
 
 fn alternating_document_run(array: &dyn Array, start: usize, document: &arrow_array::StructArray) -> usize {
-    (start..array.len()).find(|&row| {
-        let Some((source, _)) = mutation_document(array, row) else { return true; };
+    for row in start..array.len() {
+        let Some((source, _)) = mutation_document(array, row) else { return row; };
         let same_fields = source.fields() == document.fields();
-        let repeats = same_fields && row + 1 < array.len()
-            && mutation_document(array, row + 1).is_some_and(|(next, _)| std::ptr::eq(next, source));
-        !step::same_layout_run(same_fields, repeats)
-    }).unwrap_or(array.len())
+        let repeats = step::lookahead(row, array.len(), same_fields)
+            .and_then(|next| mutation_document(array, next))
+            .is_some_and(|(next, _)| std::ptr::eq(next, source));
+        if !step::same_layout_run(same_fields, repeats) { return row; }
+    }
+    array.len()
 }
 
 struct MutationPut<'a> {
@@ -327,6 +351,30 @@ fn needs_layout_groups(input: &dyn Array) -> bool {
     !(1..input.len()).all(|row| mutation_document(input, row).is_some_and(|(source, _)| source.fields() == first.fields()))
 }
 
+fn declaration_bytes(fields: &arrow_schema::Fields) -> Result<usize> {
+    fields.iter().try_fold(0usize, |bytes, field| {
+        step::declaration_charge(bytes, field.size()).ok_or_else(overflow)
+    })
+}
+
+fn merge_observed(previous: Option<StructFields<LogicalType>>, fields: StructFields<LogicalType>) -> StructFields<LogicalType> {
+    match previous {
+        Some(previous) => rtdb_schema_vocab::relation_types::merge_column_types(&previous, &fields),
+        None => fields,
+    }
+}
+
+fn store_layout(
+    rows: &[(&arrow_array::StructArray, usize)], memory: &Arc<MemoryBudget>,
+    charges: &mut Vec<Arc<rtdb_budget::memory::MemoryReservation>>,
+) -> Result<arrow_array::StructArray> {
+    let (content, charge) = gather_documents(rows, memory)?;
+    charges.push(charge);
+    let content = stored_page(content.as_struct_opt().ok_or_else(no_document)?, memory)?;
+    charges.push(memory.reserve(declaration_bytes(content.fields())?)?);
+    Ok(content)
+}
+
 fn mutation_layout_batch(
     input: &dyn Array, read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(FundedBatch, StructFields<LogicalType>)>> {
@@ -340,18 +388,9 @@ fn mutation_layout_batch(
     let mut observed: Option<StructFields<LogicalType>> = None;
     let mut stored = Vec::with_capacity(layouts.len());
     for rows in &layouts {
-        let (content, charge) = gather_documents(rows, memory)?;
-        charges.push(charge);
-        let content = stored_page(content.as_struct_opt().ok_or_else(no_document)?, memory)?;
-        let bytes = content.fields().iter().try_fold(0usize, |bytes, field| {
-            step::declaration_charge(bytes, field.size()).ok_or_else(overflow)
-        })?;
-        charges.push(memory.reserve(bytes)?);
+        let content = store_layout(rows, memory, &mut charges)?;
         let fields = declare_fields(content.fields(), &mut declared)?;
-        observed = Some(match observed {
-            Some(previous) => rtdb_schema_vocab::relation_types::merge_column_types(&previous, &fields),
-            None => fields,
-        });
+        observed = Some(merge_observed(observed, fields));
         stored.push(content);
     }
     let puts = headers.into_iter().zip(places).map(|(header, (layout, row))| {
@@ -407,11 +446,9 @@ fn gather_documents(
     let grant = memory.reserve(bound)?;
     let mut sources: Vec<&arrow_array::StructArray> = Vec::new();
     let picks = rows.iter().map(|&(document, row)| {
-        let source = sources.iter().position(|source| std::ptr::eq(*source, document)).unwrap_or_else(|| {
-            let next = sources.len();
-            sources.push(document);
-            next
-        });
+        let found = sources.iter().position(|source| std::ptr::eq(*source, document));
+        let (source, append) = step::source_index(found, sources.len());
+        if append { sources.push(document); }
         Some((source, row))
     }).collect::<Vec<_>>();
     let sources = sources.into_iter().map(|source| source as &dyn Array).collect::<Vec<_>>();
@@ -438,32 +475,38 @@ fn encode_run(
 ) -> Result<Option<FundedBatch>> {
     let locate = |row| mutation_document(input, row).ok_or_else(no_document);
     let (_, first) = locate(rows.start)?;
-    let same_source = rows.clone().all(|row| locate(row).is_ok_and(|(source, _)| std::ptr::eq(source, document)));
-    if rows.clone().enumerate().all(|(position, row)| {
-        locate(row).is_ok_and(|(source, offset)| std::ptr::eq(source, document) && offset == first + position)
-    }) {
-        let content = stored_page(&document.slice(first, rows.len()), memory)?;
-        return rtdb_format::batch::funded_put_batch(Arc::new(content), headers, memory).map(Some);
+    let mut route = step::Run::Slice;
+    for (position, row) in rows.clone().enumerate() {
+        let Some((source, offset)) = mutation_document(input, row) else { return interleave_run(input, rows, headers, memory); };
+        route = step::run_step(route, std::ptr::eq(source, document), first, position, offset);
     }
-    if same_source {
-        let rows = rows.map(locate).collect::<Result<Vec<_>>>()?;
-        let (content, _copy) = gather_documents(&rows, memory)?;
-        return stored_put_batch(content.as_ref(), headers, memory).map(Some);
+    encode_selected(route, input, document, rows, first, headers, memory)
+}
+
+fn encode_selected(
+    route: step::Run, input: &dyn Array, document: &arrow_array::StructArray, rows: std::ops::Range<usize>,
+    first: usize, headers: &[EventHeader], memory: &Arc<MemoryBudget>,
+) -> Result<Option<FundedBatch>> {
+    match route {
+        step::Run::Slice => {
+            let content = stored_page(&document.slice(first, rows.len()), memory)?;
+            rtdb_format::batch::funded_put_batch(Arc::new(content), headers, memory).map(Some)
+        }
+        step::Run::Gather => {
+            let rows = rows.map(|row| mutation_document(input, row).ok_or_else(no_document)).collect::<Result<Vec<_>>>()?;
+            let (content, _copy) = gather_documents(&rows, memory)?;
+            stored_put_batch(content.as_ref(), headers, memory).map(Some)
+        }
+        step::Run::Interleave => interleave_run(input, rows, headers, memory),
     }
-    interleave_run(input, rows, headers, memory)
 }
 
 fn interleave_run(
     input: &dyn Array, rows: std::ops::Range<usize>, headers: &[EventHeader], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
-    use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
+    use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
     let credit = Credit::with_chunk(memory, 0);
-    let mut selections = try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
-    for (position, row) in rows.enumerate() {
-        let (source, offset) = mutation_document(input, row).ok_or_else(no_document)?;
-        selections.push((std::ptr::from_ref(source).addr(), position, source as &dyn Array, offset));
-    }
-    selections.sort_unstable_by_key(|&(address, position, _, _)| (address, position));
+    let selections = sorted_selections(input, rows, &credit)?;
     let mut by_first_use = try_funded_vec_with_capacity(selections.len(), credit.allocator())?;
     for group in selections.chunk_by(|left, right| left.0 == right.0) {
         let &[(_, first, source, _), ..] = group else { continue };
@@ -472,9 +515,31 @@ fn interleave_run(
         by_first_use.push((first, source, group));
     }
     by_first_use.sort_unstable_by_key(|&(first, _, _)| first);
+    interleave_groups(&by_first_use, selections.len(), headers, memory, &credit)
+}
+
+type Selection<'a> = (usize, usize, &'a dyn Array, usize);
+
+fn sorted_selections<'a>(
+    input: &'a dyn Array, rows: std::ops::Range<usize>, credit: &rtdb_budget::credit::Credit,
+) -> Result<rtdb_budget::credit::FundedVec<Selection<'a>>> {
+    let mut selections = rtdb_budget::credit::try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
+    for (position, row) in rows.enumerate() {
+        let (source, offset) = mutation_document(input, row).ok_or_else(no_document)?;
+        selections.push((std::ptr::from_ref(source).addr(), position, source as &dyn Array, offset));
+    }
+    selections.sort_unstable_by_key(|&(address, position, _, _)| (address, position));
+    Ok(selections)
+}
+
+fn interleave_groups(
+    by_first_use: &[(usize, &dyn Array, &[Selection<'_>])], count: usize, headers: &[EventHeader],
+    memory: &Arc<MemoryBudget>, credit: &rtdb_budget::credit::Credit,
+) -> Result<Option<FundedBatch>> {
+    use rtdb_budget::credit::{try_funded_vec_with_capacity, try_push};
     let mut sources = try_funded_vec_with_capacity(by_first_use.len(), credit.allocator())?;
-    let mut picks = try_funded_vec_with_capacity(selections.len(), credit.allocator())?;
-    picks.resize(selections.len(), (0, 0));
+    let mut picks = try_funded_vec_with_capacity(count, credit.allocator())?;
+    picks.resize(count, (0, 0));
     for (index, (_, source, group)) in by_first_use.iter().enumerate() {
         try_push(&mut sources, *source)?;
         for &(_, row, _, offset) in *group {
@@ -489,11 +554,10 @@ fn finish_interleave(
 ) -> Result<Option<FundedBatch>> {
     let content = match rtdb_columnar::kernel::interleave_from_arrays(sources, picks, memory) {
         Ok(content) => content,
-        Err(error) if matches!(
-            error.kind,
-            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted) | rtdb_value::error::Kind::Fault(_)
-        ) => return Err(error),
-        Err(_) => return Ok(None),
+        Err(error) => {
+            use rtdb_value::error::{BusyKind, Kind};
+            return step::interleave_failure(matches!(error.kind, Kind::Busy(BusyKind::ResourceExhausted)), matches!(error.kind, Kind::Fault(_)), error);
+        }
     };
     stored_put_batch(content.array().as_ref(), headers, memory).map(Some)
 }
@@ -567,14 +631,20 @@ pub(super) fn stage_tombstones(
     tombstone_events(batch, kind, system_time, |event| buffer.append_to(table, event).map(drop))
 }
 
+fn direct_times(times: Option<&(OutputColumn<'_>, OutputColumn<'_>)>) -> bool {
+    match times {
+        None => true,
+        Some((from, to)) => step::direct_intervals(matches!(&from.0, ColumnLayout::Times(_)), matches!(&to.0, ColumnLayout::Times(_))),
+    }
+}
+
 fn tombstone_batch(
     batch: &RecordBatch, kind: Tombstone, system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
     if batch.num_rows() == 0 { return Ok(None); }
     let ColumnLayout::Iids(iids) = mutation_column(batch, "_iid")?.0 else { return Ok(None); };
     let times = tombstone_times(batch, kind)?;
-    if let Some((from, to)) = &times
-        && !step::direct_intervals(matches!(&from.0, ColumnLayout::Times(_)), matches!(&to.0, ColumnLayout::Times(_)))
+    if !direct_times(times.as_ref())
     {
         return Ok(None);
     }
@@ -639,30 +709,46 @@ fn read_struct(array: &arrow_array::StructArray, children: &Children<'_>, row: u
     Ok(Value::Struct(values))
 }
 
+fn typed_layout<'a>(
+    logical: &LogicalType, physical: &'a DataType, array: &'a dyn Array,
+) -> Option<ColumnLayout<'a>> {
+    let any = array.as_any();
+    match (logical, physical) {
+        (LogicalType::Scalar(ScalarType::FixedSizeBinary(16)), DataType::FixedSizeBinary(16)) =>
+            any.downcast_ref().map(ColumnLayout::Iids),
+        (LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(_) }), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, _)) =>
+            any.downcast_ref().map(ColumnLayout::Times),
+        (LogicalType::Struct(types), DataType::Struct(fields)) =>
+            Some(ColumnLayout::Struct { children: struct_children(fields, types)?, array: any.downcast_ref()? }),
+        _ => None,
+    }
+}
+
+fn read_cells(reader: &rtdb_columnar::ColumnReader<'_>, array: &dyn Array, row: usize) -> Result<Value> {
+    // A Null-typed column has the bottom logical type, which the reader refuses to read.
+    if array.data_type() == &DataType::Null { return Ok(Value::Null); }
+    reader.read(array, row)
+}
+
+fn nullable_value(array: &dyn Array, row: usize, value: impl FnOnce() -> Value) -> Value {
+    if array.is_null(row) { Value::Null } else { value() }
+}
+
 impl<'a> OutputColumn<'a> {
-    pub(super) fn new(field: &'a arrow_schema::Field, array: &'a dyn arrow_array::Array) -> Result<Self> {
-        use arrow_schema::DataType;
+    pub(super) fn new(field: &'a arrow_schema::Field, array: &'a dyn Array) -> Result<Self> {
         let reader = rtdb_columnar::ColumnReader::new(field)?;
         let logical = match reader.logical() { LogicalType::Maybe(inner) => inner.as_ref(), logical => logical };
-        let any = array.as_any();
-        Ok(Self(match (logical, field.data_type()) {
-            (LogicalType::Scalar(ScalarType::FixedSizeBinary(16)), DataType::FixedSizeBinary(16)) => match any.downcast_ref() { Some(array) => ColumnLayout::Iids(array), None => ColumnLayout::Cells(reader, array) },
-            (LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(_) }), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, _)) => match any.downcast_ref() { Some(array) => ColumnLayout::Times(array), None => ColumnLayout::Cells(reader, array) },
-            (LogicalType::Struct(types), DataType::Struct(fields)) => {
-                let children = struct_children(fields, types);
-                match (children, any.downcast_ref::<arrow_array::StructArray>()) { (Some(children), Some(structs)) => ColumnLayout::Struct { array: structs, children }, _ => ColumnLayout::Cells(reader, array) }
-            }
-            _ => ColumnLayout::Cells(reader, array),
+        Ok(Self(match typed_layout(logical, field.data_type(), array) {
+            Some(layout) => layout,
+            None => ColumnLayout::Cells(reader, array),
         }))
     }
     pub(super) fn read(&self, row: usize) -> Result<Value> {
         match &self.0 {
             ColumnLayout::Struct { array, children } => read_struct(array, children, row),
-            // A Null-typed column (all of its cells null) has the bottom logical type, which the reader refuses to read.
-            ColumnLayout::Cells(_, array) if array.data_type() == &arrow_schema::DataType::Null => Ok(Value::Null),
-            ColumnLayout::Cells(reader, array) => reader.read(*array, row),
-            ColumnLayout::Iids(array) => Ok(if array.is_null(row) { Value::Null } else { Value::FixedSizeBinary(array.value(row).to_vec()) }),
-            ColumnLayout::Times(array) => Ok(if array.is_null(row) { Value::Null } else { time_value(Timestamp(array.value(row))) }),
+            ColumnLayout::Cells(reader, array) => read_cells(reader, *array, row),
+            ColumnLayout::Iids(array) => Ok(nullable_value(*array, row, || Value::FixedSizeBinary(array.value(row).to_vec()))),
+            ColumnLayout::Times(array) => Ok(nullable_value(*array, row, || time_value(Timestamp(array.value(row))))),
         }
     }
     pub(super) fn iid(&self, row: usize) -> Result<Iid> {
