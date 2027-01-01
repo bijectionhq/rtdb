@@ -30,9 +30,12 @@ use super::decode::{FlightDecodeError, FlightDecoder};
 pub mod frames;
 mod record;
 
-struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
-impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { &self.bytes } }
-pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> Bytes { Bytes::from_owner(RetainedBytes { bytes: bytes.into(), _reservation: reservation }) }
+struct RetainedBytes<B> { bytes: B, _reservation: Arc<MemoryReservation> }
+impl<B: AsRef<[u8]>> AsRef<[u8]> for RetainedBytes<B> { fn as_ref(&self) -> &[u8] { self.bytes.as_ref() } }
+pub fn retain(bytes: impl Into<Bytes>, reservation: Arc<MemoryReservation>) -> Bytes {
+    let bytes: Bytes = bytes.into();
+    Bytes::from_owner(RetainedBytes { bytes, _reservation: reservation })
+}
 pub fn add(left: usize, right: usize) -> Result<usize, Status> { allocation(arrow_step::sum(left, right)) }
 pub fn mul(value: usize, factor: usize) -> Result<usize, Status> { allocation(arrow_step::product(value, factor)) }
 fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
@@ -66,13 +69,22 @@ impl OwnedSchema {
     }
 }
 
+/// Once IPC has finished, only the output allocation and its ownership descriptors travel with the message.
+fn encoded_bytes(output: Vec<u8>, mut charge: Arc<MemoryReservation>) -> Result<Bytes, Status> {
+    let retained = add(output.capacity(), add(size_of::<FlightData>(), 256)?)?;
+    rtdb_ipc::funded::sole_grant(&mut charge).map_err(status)?.settle_to(retained).map_err(status)?;
+    Ok(Bytes::from_owner(RetainedBytes { bytes: output, _reservation: charge }))
+}
+
 pub fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(retain(rtdb_ipc::write_schema_message_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge))
+    let bytes = rtdb_ipc::write_schema_message_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?;
+    encoded_bytes(bytes, charge)
 }
 pub fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FlightData, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(FlightData { data_header: retain(rtdb_ipc::write_schema_header_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
+    let header = rtdb_ipc::write_schema_header_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?;
+    Ok(flight_data(encoded_bytes(header, charge)?, Bytes::new()))
 }
 /// Converts the funded Arrow IPC messages to the Flight protobuf envelope.
 pub struct Encoder(rtdb_ipc::funded::Encoder);
@@ -163,10 +175,11 @@ impl Decoder {
 pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
     if !arrow_step::writes_parameters(batch.num_columns()) { return Ok(None); }
     let expanded = allocation(arrow_step::array_space(batch.get_array_memory_size()))?;
-    let bound = allocation(arrow_step::stream_space(expanded, schema_bound(batch.schema().as_ref())?))?;
+    let schema = batch.schema_ref();
+    let bound = allocation(arrow_step::stream_space(expanded, schema_bound(schema)?))?;
     let charge = memory.reserve(bound).map_err(status)?;
-    let output = rtdb_ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
-    Ok(Some(retain(output, charge)))
+    let output = rtdb_ipc::write_arrow_stream(schema, std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
+    encoded_bytes(output, charge).map(Some)
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let backing = memory.reserve(bytes.len()).map_err(status)?;
@@ -540,6 +553,48 @@ mod tests {
         let cloned = batch.as_record_batch().column(0).clone(); drop(batch); drop(decoder); assert!(memory.used_bytes() > 0); assert_eq!(cloned.as_any().downcast_ref::<Int64Array>().unwrap().value(0), 42);
         drop(cloned); assert_eq!(memory.used_bytes(), 0);
     }
+    #[test]
+    fn encoded_output_retains_its_capacity_until_the_last_slice_is_released() {
+        let memory = MemoryBudget::new(1 << 20);
+        let mut output = Vec::with_capacity(4096);
+        output.extend_from_slice(b"message");
+        let pointer = output.as_ptr();
+        let held = output.capacity() + size_of::<FlightData>() + 256;
+        let encoded = encoded_bytes(output, memory.reserve(64 << 10).unwrap()).unwrap();
+        assert_eq!(encoded.as_ptr(), pointer);
+        let tail = encoded.slice(2..);
+        drop(encoded);
+        assert_eq!(memory.used_bytes(), held);
+        drop(tail);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn schemas_and_small_parameter_tickets_release_the_encoding_workspace() {
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![1; 1024])) as ArrayRef)]).unwrap();
+        let schema = batch.schema_ref();
+        let bound = schema_bound(schema).unwrap();
+        for framed in [false, true] {
+            let memory = MemoryBudget::new(bound);
+            let bytes = if framed {
+                schema_message(schema, &memory).unwrap()
+            } else {
+                schema_data(schema, &memory).unwrap().data_header
+            };
+            assert_eq!(memory.peak_bytes(), bound);
+            assert!((bytes.len()..bound).contains(&memory.used_bytes()));
+            drop(bytes);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        let peak = batch.get_array_memory_size() * 4 + bound;
+        let memory = MemoryBudget::new(peak);
+        let bytes = parameter_ipc(&batch, &memory).unwrap().unwrap();
+        assert_eq!(memory.peak_bytes(), peak);
+        assert!((bytes.len()..peak).contains(&memory.used_bytes()));
+        drop(bytes);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     #[test]
     fn empty_parameter_columns_and_empty_parameter_rows_remain_distinct() {
         let memory = MemoryBudget::new(1 << 20); assert!(parameter_ipc(&RecordBatch::new_empty(Arc::new(Schema::empty())), &memory).unwrap().is_none());
