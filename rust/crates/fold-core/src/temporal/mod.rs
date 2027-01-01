@@ -355,7 +355,7 @@ impl<R> ResolvedRows<R> {
             let next = temporal_step::grown_capacity(*capacity, 1).ok_or_else(overflow)?;
             let bytes = temporal_step::allocation_bytes(next, std::mem::size_of::<ResolvedRow<R>>()).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
-            rows.try_reserve_exact(next - rows.len())
+            rows.try_reserve_exact(temporal_step::additional_rows(next, rows.len()).ok_or_else(overflow)?)
                 .map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
             *capacity = next;
             *held = Some(reservation);
@@ -442,8 +442,12 @@ impl HistoryResolver {
         let mut original = Some(source);
         self.resolve_fragments(header, |valid_time, system_time| {
             reserve(rows)?;
-            #[allow(clippy::indexing_slicing, reason = "The first fragment appends the original and reservation only changes capacity.")]
-            let source = original.take().unwrap_or_else(|| rows[first].source.clone());
+            let source = match original.take() {
+                Some(source) => source,
+                None => rows.get(first).ok_or_else(|| Anomaly::from_code(
+                    crate::errors::MISSING_HISTORY_SOURCE, "Missing first fragment of the current event",
+                ))?.source.clone(),
+            };
             rows.push(ResolvedRow { source, valid_time, system_time });
             Ok(())
         })
@@ -529,4 +533,13 @@ impl Rectangle {
 pub fn visibility<'a, R: Clone>(events: impl IntoIterator<Item = (&'a EventHeader, R)>) -> Result<Vec<(R, Rectangle)>> {
     let all = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
     Ok(resolve_ordered(events, all, false)?.into_iter().map(|row| (row.source, Rectangle { valid_time: row.valid_time, system_time: row.system_time })).collect())
+}
+
+#[cfg(test)]
+#[test]
+fn history_reservation_counts_only_additional_rows() {
+    assert_eq!(temporal_step::additional_rows(1, 0), Some(1));
+    assert_eq!(temporal_step::additional_rows(8, 4), Some(4));
+    assert_eq!(temporal_step::additional_rows(usize::MAX, usize::MAX), Some(0));
+    assert_eq!(temporal_step::additional_rows(0, 1), None);
 }

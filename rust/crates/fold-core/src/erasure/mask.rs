@@ -915,14 +915,14 @@ impl LineageErasures {
         let (present, own_pos) = mask_step::own_read_header(self.own_read_through);
         digest.update([present]);
         digest.update(own_pos.to_be_bytes());
-        digest.update((self.read_through.len() as u64).to_be_bytes());
+        digest.update(mask_step::admission_count(self.read_through.len()).to_be_bytes());
         for (database, position) in &self.read_through {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
-        digest.update((self.closed.len() as u64).to_be_bytes());
+        digest.update(mask_step::admission_count(self.closed.len()).to_be_bytes());
         for unit in self.closed.keys() { digest.update(unit); }
-        digest.update((self.resolved.len() as u64).to_be_bytes());
+        digest.update(mask_step::admission_count(self.resolved.len()).to_be_bytes());
         for (database, position) in self.resolved.keys() {
             digest.update(database);
             digest.update(position.to_be_bytes());

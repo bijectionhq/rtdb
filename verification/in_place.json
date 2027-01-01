@@ -68837,6 +68837,8 @@
     },
     "rust/crates/fold-core": {
       "required": {
+        "rtdb_fold_core::temporal::temporal_step::additional_rows": "rust/crates/fold-core/src/temporal/temporal_step.rs",
+        "rtdb_fold_core::erasure::mask::mask_step::admission_count": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
         "rtdb_fold_core::erasure::attachment_step::ext::array32_eq_ext": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::join_step::one_more_is_met": "rust/crates/fold-core/src/erasure/join_step.rs",
         "rtdb_fold_core::erasure::ledger_mark::a_line_stands": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
@@ -69091,6 +69093,20 @@
         "rtdb_fold_core::erasure::mask::mask_step::projected_bound": "rust/crates/fold-core/src/erasure/mask/mask_step.rs"
       },
       "controls": {
+        "fold_core_additional_rows": {
+          "function": "rtdb_fold_core::temporal::temporal_step::additional_rows",
+          "file": "rust/crates/fold-core/src/temporal/temporal_step.rs",
+          "find": "next.checked_sub(rows)",
+          "replace": "rows.checked_sub(next)",
+          "defect": "Reverses the subtraction for additional row storage."
+        },
+        "fold_core_admission_count": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::admission_count",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    count as u64\n}",
+          "replace": "    0u64\n}",
+          "defect": "Encodes nonempty admission sections as empty."
+        },
         "a_plan_without_a_witness_is_false": {
           "function": "rtdb_fold_core::publish_rule::is_true_witness",
           "file": "rust/crates/fold-core/src/publish_rule.rs",

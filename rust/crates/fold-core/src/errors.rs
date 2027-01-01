@@ -21,6 +21,8 @@ pub const INVALID_ERASE_INFLIGHT: Code =
 pub const INVALID_POLYGON: Code = Code::new("rtdb.fold-core/invalid-polygon", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TEMPORAL_BASIS: Code =
     Code::new("rtdb/invalid-temporal-basis", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MISSING_HISTORY_SOURCE: Code =
+    Code::new("rtdb.temporal/missing-history-source", Kind::Fault(FaultKind::Internal));
 pub const RECORDED_ERASE_INFLIGHT: Code =
     Code::new("rtdb.fold-core/recorded-erase-inflight", Kind::Fault(FaultKind::Internal));
 pub const TEMPORAL_CEILING: Code = Code::new("rtdb/temporal-ceiling", Kind::Fault(FaultKind::Internal));

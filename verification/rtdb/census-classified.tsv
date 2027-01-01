@@ -15428,6 +15428,7 @@ rust/crates/fold-core/src/erasure/mask.rs	closure_evidence	shell	hashes the reti
 rust/crates/fold-core/src/erasure/mask.rs	closure_prefixes	shell	Hashes each ordered group delimited by same_prefix.
 rust/crates/fold-core/src/erasure/mask.rs	closure_revision	shell	hashes the read fingerprint and how far each ledger was retired, once
 rust/crates/fold-core/src/erasure/mask.rs	collect_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	compute_read_fingerprint	shell	Streams own_read_header and ordered sections prefixed by admission_count into SHA-256.
 rust/crates/fold-core/src/erasure/mask.rs	contains	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	dependents	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	due_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -15529,6 +15530,8 @@ rust/crates/fold-core/src/temporal/basis.rs	interval	shell	maps selector variant
 rust/crates/fold-core/src/temporal/basis.rs	new	shell	maps basis_step::addresses to an applied horizon or a typed refusal
 rust/crates/fold-core/src/temporal/basis.rs	window	shell	resolves the two selector defaults and passes the checked cut successor to basis_step::cap_system
 rust/crates/fold-core/src/temporal/mod.rs	admit	shell	settles pending cells before admitting the next interval
+rust/crates/fold-core/src/temporal/mod.rs	append	shell	Reserves budget and vector storage using rows_full, grown_capacity, allocation_bytes and additional_rows.
+rust/crates/fold-core/src/temporal/mod.rs	append_event	shell	Reserves each emitted fragment before moving the original source or cloning it from the first appended row.
 rust/crates/fold-core/src/temporal/mod.rs	calculate	shell	materializes a visited polygon
 rust/crates/fold-core/src/temporal/mod.rs	ceiling_size	shell	constructs the allocation overflow error
 rust/crates/fold-core/src/temporal/mod.rs	cells	shell	zips adjacent bounds with their ceilings

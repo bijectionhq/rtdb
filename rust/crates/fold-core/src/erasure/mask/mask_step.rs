@@ -257,3 +257,11 @@ pub(crate) fn projected_bound(version: u64, projected: Option<Option<(u64, Optio
         Some(Some(bound)) => bound,
     }
 }
+
+/// Number of entries preceding each ordered section of the admission digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == count as int,
+))]
+pub(super) fn admission_count(count: usize) -> u64 {
+    count as u64
+}

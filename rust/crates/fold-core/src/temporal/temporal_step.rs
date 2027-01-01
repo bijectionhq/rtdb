@@ -139,3 +139,12 @@ pub(crate) fn overlaps_both(valid: bool, system: bool) -> bool {
 pub(crate) fn visit_event(applies: bool, basis: bool, erase: bool) -> bool {
     applies && !(basis && erase)
 }
+
+/// Vec reservations count slots beyond the current length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == if next < rows { None } else { Some((next as int - rows as int) as usize) },
+))]
+pub(crate) fn additional_rows(next: usize, rows: usize) -> Option<usize> {
+    next.checked_sub(rows)
+}
