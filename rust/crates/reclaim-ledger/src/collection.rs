@@ -674,7 +674,7 @@ impl RetirementWrite {
 }
 
 impl<R: std::borrow::Borrow<Retirement>> RetirementWrite<R> {
-    fn new(database: Uuid, retirement: R) -> Result<Option<Self>> {
+    fn unless_empty(database: Uuid, retirement: R) -> Result<Option<Self>> {
         let record = retirement.borrow();
         if record.is_empty() { return Ok(None); }
         let key = record.record_key(database)?;
@@ -720,7 +720,7 @@ impl<R: std::borrow::Borrow<Retirement>> RetirementWrite<R> {
 
 impl Retirement {
     pub fn prepare(self, database: Uuid) -> Result<Option<RetirementWrite>> {
-        RetirementWrite::new(database, self)
+        RetirementWrite::unless_empty(database, self)
     }
 
     fn identity(&self) -> RegisteredRoot { (self.at, self.root) }
@@ -1277,7 +1277,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Joins `retirement` under `collection/retired/<db>/<at>-<root>`.
     pub async fn write_retirement(&self, database: Uuid, retirement: &Retirement) -> Result<()> {
-        if let Some(write) = RetirementWrite::new(database, retirement)? {
+        if let Some(write) = RetirementWrite::unless_empty(database, retirement)? {
             write.record(self.store).await?;
         }
         Ok(())
@@ -1559,7 +1559,8 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, initial: T, mut take: impl FnMut(&mut T, Claim),
     ) -> Result<rtdb_blob::Listing<T>> {
         let prefix = CollectionKind::Claim.of(database)?.into_key();
-        if KeyFamily::directory_space(&prefix).is_none() || KeyFamily::archive_manifest_in(&prefix)?.is_some() {
+        let archive = KeyFamily::archive_manifest_in(&prefix)?.is_some();
+        if !key_step::walks_whole_directory(KeyFamily::directory_space(&prefix).is_some(), archive) {
             return Err(StorageError::InvalidInventory { key: prefix.to_string() }.into());
         }
         let mut pages = rtdb_blob::Gathering::begin(initial);
@@ -1571,8 +1572,7 @@ impl<'a> CollectionRecords<'a> {
                 Claim::listed(database, listed.key).map(|claim| take(pages.held(), claim))
             }));
         }
-        let whole = pages.finish(Some(&prefix))?;
-        parsed.map(|()| whole)
+        key_step::whole_walk_step(pages.finish(Some(&prefix)).map_err(Anomaly::from), parsed)
     }
 
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
@@ -3483,7 +3483,7 @@ mod tests {
         assert_eq!(record.clone().sealed_by([]), record);
         let retired = record.retired.first().unwrap().key().as_str().as_ptr();
         let added = record.added.first().unwrap().key().as_str().as_ptr();
-        let RetirementWrite { key, retirement, bytes } = RetirementWrite::new(db, &record).unwrap().unwrap();
+        let RetirementWrite { key, retirement, bytes } = RetirementWrite::unless_empty(db, &record).unwrap().unwrap();
         assert!(std::ptr::eq(retirement, &record));
         let prepared = record.prepare(db).unwrap().unwrap();
         assert_eq!(prepared.identity(), (60, [9; 32]));

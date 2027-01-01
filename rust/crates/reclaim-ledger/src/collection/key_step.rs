@@ -187,3 +187,27 @@ pub(super) fn unique_family<T>(left: Option<T>, right: Option<T>) -> Option<T> {
         (Some(_), Some(_)) | (None, None) => None,
     }
 }
+
+/// One paged walk sees a whole directory only when a single provider space holds its children.
+/// An archive directory also owns a manifest register outside that space, which the walk would miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (one_space && !archive),
+))]
+pub(super) fn walks_whole_directory(one_space: bool, archive: bool) -> bool {
+    one_space && !archive
+}
+
+/// A walk that broke off says nothing of the names, so its failure wins over a malformed name.
+/// The value is released only when the walk is whole and every name parsed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match (whole, parsed) {
+    (Err(broken), _) => out == Err::<T, E>(broken),
+    (Ok(_), Err(malformed)) => out == Err::<T, E>(malformed),
+    (Ok(value), Ok(_)) => out == Ok::<T, E>(value),
+}))]
+pub(super) fn whole_walk_step<T, E>(whole: Result<T, E>, parsed: Result<(), E>) -> Result<T, E> {
+    match (whole, parsed) {
+        (Err(broken), _) => Err(broken),
+        (Ok(_), Err(malformed)) => Err(malformed),
+        (Ok(value), Ok(())) => Ok(value),
+    }
+}
