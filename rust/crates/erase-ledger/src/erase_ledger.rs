@@ -312,7 +312,8 @@ impl MaskingMarks {
     ) -> Result<Vec<finished::Listed>> {
         let archive = self.purge_archive(store);
         let mut listed = Vec::new();
-        for at in positions.into_iter().filter(|&at| limits::may_be_unsettled(at, known, through)) {
+        let start = positions.partition_point(|at| *at <= known);
+        for at in positions.into_iter().skip(start).take_while(|&at| limits::may_be_unsettled(at, known, through)) {
             let owes = match archive.read(issuer, at).await? {
                 Some(_) => None,
                 None => Some(entry(store, &self.domain, issuer, at).await?.erase_by.0),
@@ -667,8 +668,13 @@ pub struct ActiveErases {
     pub short: Option<Anomaly>,
 }
 
-fn keep_above(positions: Vec<u64>, retired: Option<u64>) -> Vec<u64> {
-    positions.into_iter().filter(|position| Some(*position) > retired).collect()
+/// The listing is sorted and still includes repeats, which count when checking for a gap.
+fn keep_above(mut positions: Vec<u64>, retired: Option<u64>) -> Vec<u64> {
+    if let Some(through) = retired {
+        let end = positions.partition_point(|at| *at <= through);
+        positions.drain(..end);
+    }
+    positions
 }
 
 /// Why a reader refuses the ledger that it `read`, where the ledger itself is at fault. Any other error says nothing of it.
@@ -756,9 +762,7 @@ async fn require_frontier(
 }
 
 async fn positions_above(store: &UnitStore, domain: &str, issuer: Uuid, retired: Option<u64>) -> Result<Vec<u64>> {
-    let mut positions = stored_positions(store, domain, issuer).await?;
-    positions.retain(|position| Some(*position) > retired);
-    Ok(positions)
+    Ok(keep_above(stored_positions(store, domain, issuer).await?, retired))
 }
 
 /// The entries that count of `positions`, ascending: those through the mark. One above it was never acknowledged. The count
@@ -786,8 +790,12 @@ fn unnumbered(issuer: Uuid, position: u64, mut refused: Anomaly) -> Anomaly {
     refused
 }
 
-/// How many of `positions` are not `position`.
-fn entries_beside(positions: &[u64], position: u64) -> usize { positions.iter().filter(|&&at| at != position).count() }
+/// How many of the sorted `positions` are not `position`.
+fn entries_beside(positions: &[u64], position: u64) -> usize {
+    let before = positions.partition_point(|at| *at < position);
+    let through = positions.partition_point(|at| *at <= position);
+    positions.len() - (through - before)
+}
 
 /// Why the entry of `db`'s erase at `position` may not be written under `mark`.
 fn unentered(db: Uuid, mark: MaskingMark, position: u64, after: Option<u64>) -> Anomaly {
@@ -2352,15 +2360,16 @@ pub fn unit_not_known() -> Anomaly {
     Anomaly::from_code(rtdb_domain::errors::ERASES_NOT_KNOWN, "What the older erases closed is not known now. Nothing was written. Try again")
 }
 
-/// The entries of the ledger of `db` that count under the mark `read` before the listing. The database's own ledger counts
-/// whole, and it still has to hold each entry that the mark covers.
-async fn marked_positions(
+/// The database's own ledger counts whole, including a prepared suffix.
+/// Remember its endpoint before validating the marked prefix in place for both kinds of ledger.
+async fn marked_newest(
     store: &UnitStore, marks: &MaskingMarks, db: Uuid, read: MaskingMark, is_own: bool,
     retired: Option<retirement::Retirement>, positions: Vec<u64>,
-) -> Result<Vec<u64>> {
+) -> Result<Option<u64>> {
     let (read, listed) = marks.whole(store, db, read, retired, positions).await?;
-    let marked = committed_prefix(listed.clone(), db, read, retired)?;
-    Ok(if is_own { listed } else { marked })
+    let newest = listed.last().copied();
+    let marked = committed_prefix(listed, db, read, retired)?;
+    Ok(if is_own { newest } else { marked.last().copied() })
 }
 
 /// The newest erase of the ledger of `db` that counts now, as [`mark`] takes it.
@@ -2373,11 +2382,11 @@ async fn counted_newest(
         None => None,
     };
     let (retired, positions) = retained_positions(store, domain, db).await?;
-    let positions = match masked {
-        Some((marks, read)) => marked_positions(store, marks, db, read, is_own, retired, positions).await?,
-        None => unmarked(db, retired, positions)?.0,
+    let newest = match masked {
+        Some((marks, read)) => marked_newest(store, marks, db, read, is_own, retired, positions).await?,
+        None => unmarked(db, retired, positions)?.0.last().copied(),
     };
-    Ok(positions.last().copied().max(retirement::through(retired)))
+    Ok(newest.max(retirement::through(retired)))
 }
 
 /// The newest erase of each ledger of `chain` that counts now, for a rewrite as for a read ([`ErasureReader::refresh`]).
@@ -2428,7 +2437,7 @@ async fn read_chain_entries(
 ) -> Result<Option<u64>> {
     let (mut number, mut newest) = (retirement::entries(retired), retirement::through(retired));
     for position in positions {
-        if !limits::counts_through(position, through) { continue; }
+        if !limits::counts_through(position, through) { break; }
         let (entry, subjects) = subjects(store, domain, db, position).await?;
         number += 1;
         if entry.number != number { return Err(gap(db, position)); }
@@ -3627,6 +3636,41 @@ mod tests {
 
             assert_eq!(marks.leased(root).await.unwrap().erase, None);
             assert!(!masking.ledgers_unchanged().await.unwrap());
+        })
+    }
+
+    #[test]
+    fn ledger_position_cuts_preserve_repeated_names_and_extreme_bounds() {
+        let positions = [0, 0, 2, 4, 4, 4, u64::MAX];
+        assert_eq!(keep_above(positions.to_vec(), None), positions);
+        for at in [0, 1, 2, 4, 5, u64::MAX] {
+            assert_eq!(entries_beside(&positions, at), positions.iter().filter(|&&other| other != at).count());
+            let expected: Vec<_> = positions.iter().copied().filter(|&other| other > at).collect();
+            assert_eq!(keep_above(positions.to_vec(), Some(at)), expected);
+        }
+        assert_eq!(entries_beside(&[], 1), 0);
+    }
+
+    #[test]
+    fn both_ledger_endpoints_require_a_complete_mark_and_respect_their_read_bounds() -> Result<()> {
+        crate::run(async {
+            let store = rtdb_unit_store::memory::writer();
+            let issuer = Uuid::from_u128(134);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(),
+                Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let mark = MaskingMark { erase: Some(9), entries: 2 };
+            for (own, newest) in [(false, 9), (true, 11)] {
+                assert_eq!(marked_newest(&store, &marks, issuer, mark, own, None, vec![4, 9, 11]).await?, Some(newest));
+                let gap = marked_newest(&store, &marks, issuer, mark, own, None, vec![9, 11]).await.unwrap_err();
+                assert_eq!(gap.code, crate::errors::ERASE_LEDGER);
+            }
+            enter_units(&store, "test", issuer, 9, 1, &[[1; 32]]).await?;
+            let due = marks.read_listed_erases(&store, issuer, 4, 9, vec![1, 4, 9, 11]).await?;
+            assert_eq!(due.iter().map(|item| (item.at, item.owes)).collect::<Vec<_>>(), [(9, Some(95))]);
+            let mut masks = LineageErasures::default();
+            assert_eq!(read_chain_entries(&store, "test", issuer, true, Some(9), None, vec![9, 11], &mut masks).await?, Some(9));
+            assert!(masks.closes_in_memory(&[1; 32]));
+            Ok(())
         })
     }
 
