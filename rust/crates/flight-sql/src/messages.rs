@@ -4,7 +4,7 @@
 //! hold and decode a message. The generated server decodes it without a charge. A path of a descriptor takes two bytes on the
 //! wire when it is empty and a whole string in memory, so 64 MiB of them would take more than a GiB.
 
-use std::{convert::Infallible, future::Future, marker::PhantomData, task::{Context, Poll}};
+use std::{convert::Infallible, future::Future, marker::PhantomData, sync::Arc, task::{Context, Poll}};
 
 use arrow_flight::{self as flight, flight_service_server::{FlightService as _, FlightServiceServer}};
 use bytes::Buf;
@@ -30,7 +30,9 @@ use messages_step::StringHolder;
 /// The generated Flight server, with a charge for each message that a call may send before its caller is known. The generated
 /// server keeps the calls that read no message.
 #[derive(Clone)]
-pub(crate) struct ChargedFlight {
+pub(crate) struct ChargedFlight(Arc<FlightDispatch>);
+
+struct FlightDispatch {
     service: Service,
     generated: FlightServiceServer<Service>,
     unadmitted: RequestMemory,
@@ -41,7 +43,7 @@ impl ChargedFlight {
     pub(crate) fn new(service: &Service, unadmitted: RequestMemory) -> Self {
         let largest = service.request_bytes();
         let generated = FlightServiceServer::new(service.clone()).max_decoding_message_size(largest).max_encoding_message_size(largest);
-        Self { service: service.clone(), generated, unadmitted, largest }
+        Self(Arc::new(FlightDispatch { service: service.clone(), generated, unadmitted, largest }))
     }
 }
 
@@ -51,19 +53,17 @@ impl NamedService for ChargedFlight {
 
 /// Calls one method of the service through a codec that charges the request.
 macro_rules! charged {
-    ($self:ident, $request:ident, $shape:ident, $method:ident, $charging:ident) => {{
-        let (service, largest) = ($self.service.clone(), $self.largest);
-        let memory = $self.unadmitted.$charging();
+    ($routes:ident, $request:ident, $shape:ident, $method:ident, $charging:ident) => {{
+        let routes = Arc::clone($routes);
         let mut request = $request;
         Box::pin(async move {
             // The call gives the charge back once it knows its caller, whose own memory then pays for the message.
+            let memory = routes.unadmitted.$charging();
             request.extensions_mut().insert(memory.clone());
-            let handler = Handler(move |message| {
-                let service = service.clone();
-                async move { service.$method(message).await }
-            });
+            let service = &routes.service;
+            let handler = Handler(move |message| service.$method(message));
             let mut grpc = Grpc::new(ChargedCodec::new(memory))
-                .max_decoding_message_size(largest).max_encoding_message_size(largest);
+                .max_decoding_message_size(routes.largest).max_encoding_message_size(routes.largest);
             Ok(grpc.$shape(handler, request).await)
         })
     }};
@@ -101,36 +101,36 @@ impl Serve<http::Request<Body>> for ChargedFlight {
     fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> { Poll::Ready(Ok(())) }
 
     fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
-        let pending = match self.service.0.limits.pending(request.headers(), self.service.memory()) {
+        let routes = &self.0;
+        let pending = match routes.service.0.limits.pending(request.headers(), routes.service.memory()) {
             Ok(pending) => pending,
             Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
         };
         request.extensions_mut().insert(pending);
         match request.uri().path().rsplit_once('/').map(|(_, method)| method) {
-            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, decoding),
-            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, decoding),
-            Some("GetSchema") => charged!(self, request, unary, get_schema, decoding),
-            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, decoding),
-            Some("DoAction") => charged!(self, request, server_streaming, do_action, decoding),
-            Some("ListActions") => charged!(self, request, server_streaming, list_actions, decoding),
+            Some("GetFlightInfo") => charged!(routes, request, unary, get_flight_info, decoding),
+            Some("PollFlightInfo") => charged!(routes, request, unary, poll_flight_info, decoding),
+            Some("GetSchema") => charged!(routes, request, unary, get_schema, decoding),
+            Some("ListFlights") => charged!(routes, request, server_streaming, list_flights, decoding),
+            Some("DoAction") => charged!(routes, request, server_streaming, do_action, decoding),
+            Some("ListActions") => charged!(routes, request, server_streaming, list_actions, decoding),
             Some("DoGet") => {
-                let (service, largest) = (self.service.clone(), self.largest);
-                let memory = self.unadmitted.decoding();
+                let routes = Arc::clone(routes);
                 Box::pin(async move {
-                    let ticket = match ticket_request(request, memory, largest).await {
+                    let ticket = match ticket_request(request, routes.unadmitted.decoding(), routes.largest).await {
                         Ok(ticket) => ticket,
                         Err(status) => return Ok(status.into_http()),
                     };
-                    Ok(match service.do_get(ticket).await {
-                        Ok(answer) => rtdb_grpc::flight::flight_response(answer, largest),
+                    Ok(match routes.service.do_get(ticket).await {
+                        Ok(answer) => rtdb_grpc::flight::flight_response(answer, routes.largest),
                         Err(status) => status.into_http(),
                     })
                 })
             }
             // The upload reads its messages after the login and charges what it keeps of each.
-            Some("DoPut") => charged!(self, request, streaming, do_put, streaming),
+            Some("DoPut") => charged!(routes, request, streaming, do_put, streaming),
             // A handshake and an exchange end without reading a message.
-            _ => Serve::call(&mut self.generated, request),
+            _ => Serve::call(&mut routes.generated.clone(), request),
         }
     }
 }
@@ -246,6 +246,46 @@ mod tests {
 
     fn ticket_body() -> http::Request<Body> {
         http::Request::new(Body::new(String::from("\0\0\0\0\x05\x0a\x03abc")))
+    }
+
+    #[tokio::test]
+    async fn concurrent_charged_calls_borrow_one_service_and_release_their_own_decoders() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Echo(AtomicUsize);
+        impl Echo {
+            async fn echo(&self, request: Request<flight::Ticket>) -> Result<Response<flight::Ticket>, Status> {
+                assert_eq!(request.get_ref().ticket.as_ref(), b"abc");
+                rtdb_effects::yield_now().await;
+                request.extensions().get::<DecodeMemory>().unwrap().release();
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok(Response::new(request.into_inner()))
+            }
+        }
+        struct Routes {
+            service: Echo,
+            unadmitted: RequestMemory,
+            largest: usize,
+        }
+        let memory = rtdb_budget::memory::MemoryBudget::new(10);
+        let routes = &Arc::new(Routes {
+            service: Echo(AtomicUsize::new(0)),
+            unadmitted: RequestMemory::unadmitted(&memory, 5),
+            largest: 5,
+        });
+        let call = || -> BoxFuture<'static, Result<http::Response<Body>, Infallible>> {
+            let request = ticket_body();
+            charged!(routes, request, unary, echo, decoding)
+        };
+        let (first, second) = (call(), call());
+        assert_eq!(Arc::strong_count(routes), 3);
+        let (first, second) = futures::future::join(first, second).await;
+        assert!(first.unwrap().status().is_success());
+        assert!(second.unwrap().status().is_success());
+        assert_eq!(routes.service.0.load(Ordering::Relaxed), 2);
+        assert_eq!(Arc::strong_count(routes), 1);
+        assert_eq!(memory.peak_bytes(), 10);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]
