@@ -97,3 +97,21 @@ mod tests {
         assert_eq!(archive_told(Unopened::NotSealed), ArchiveTold::NoDecision);
     }
 }
+
+/// The three keeper protocol failures without an attached error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is NotInScope <==> denied,
+    out is Malformed <==> !denied && malformed,
+    out is Corrupted <==> !denied && !malformed,
+))]
+pub(super) fn keeper_protocol_fault(denied: bool, malformed: bool) -> FeedFault {
+    if denied { FeedFault::NotInScope } else if malformed { FeedFault::Malformed } else { FeedFault::Corrupted }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn keeper_faults_preserve_scope_and_integrity() {
+    assert!(matches!(keeper_protocol_fault(true, false), FeedFault::NotInScope));
+    assert!(matches!(keeper_protocol_fault(false, true), FeedFault::Malformed));
+    assert!(matches!(keeper_protocol_fault(false, false), FeedFault::Corrupted));
+}

@@ -8756,7 +8756,20 @@
         "rtdb_adapter_services::cell::heads::route::page_step::retired_snapshot": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_services::cell::heads::route::page_step::snapshot_frame": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::decoded_cursor": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
-        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::footprint_covered": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs"
+        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::footprint_covered": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::page_prefix": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_position": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::considers_change": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::head_delivery": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::prior_charge": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::starting_position": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::valid_resume": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::line_accepts": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::lifecycle_head": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::scope_current": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+        "rtdb_adapter_services::cell::heads::route::told_step::keeper_protocol_fault": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::missing_followed": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::unopened_request": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -13956,6 +13969,97 @@
           "find": "    matches!(result, Ok(true))",
           "replace": "    matches!(result, Ok(false))",
           "defect": "Accept denied footprint access."
+        },
+        "adapter_page_prefix": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::page_prefix",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(at) => match retry_limit(at, limit)",
+          "replace": "Some(at) => match retry_limit(limit, at)",
+          "defect": "Reject every strictly smaller spill prefix."
+        },
+        "adapter_resume_position": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_position",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if resume_allowed(same_cell, covered) { Ok(cursor) }",
+          "replace": "if resume_allowed(same_cell, true) { Ok(cursor) }",
+          "defect": "Resume outside the prior intervals."
+        },
+        "adapter_considers_change": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::considers_change",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    readable && !excluded",
+          "replace": "    readable || !excluded",
+          "defect": "Publish an excluded database."
+        },
+        "adapter_head_delivery": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::head_delivery",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Err(reason) => if transient { Ok(()) }",
+          "replace": "Err(reason) => if !transient { Ok(()) }",
+          "defect": "Suppress permanent delivery errors."
+        },
+        "adapter_prior_charge": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::prior_charge",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(bytes) => bytes, None => (0, 0)",
+          "replace": "Some(bytes) => (bytes.1, bytes.0), None => (0, 0)",
+          "defect": "Subtract lifecycle bytes instead of the full prior field."
+        },
+        "adapter_starting_position": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::starting_position",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "Some(Ok(at)) => Some(at), None | Some(Err(_)) => None",
+          "replace": "Some(Ok(at)) => Some(at), None | Some(Err(_)) => Some(0)",
+          "defect": "Accept a malformed cut at zero."
+        },
+        "adapter_valid_resume": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::valid_resume",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "Some((scoped, bound)) => scoped && bound",
+          "replace": "Some((scoped, bound)) => scoped || bound",
+          "defect": "Admit a mismatched cursor."
+        },
+        "adapter_line_accepts": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::line_accepts",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "Some(at) => !past_cut(at, held)",
+          "replace": "Some(at) => past_cut(at, held)",
+          "defect": "Resume past the held cut."
+        },
+        "adapter_lifecycle_head": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::lifecycle_head",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "if restored { Err(()) } else { Ok(head) }",
+          "replace": "if restored { Ok(head) } else { Err(()) }",
+          "defect": "Skip the mandatory rescan on restoration."
+        },
+        "adapter_scope_current": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::subscription_step::scope_current",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
+          "find": "Some(version) => version >= held }\n}",
+          "replace": "Some(version) => version > held }\n}",
+          "defect": "Reject a scope at the held version."
+        },
+        "adapter_keeper_protocol_fault": {
+          "function": "rtdb_adapter_services::cell::heads::route::told_step::keeper_protocol_fault",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
+          "find": "if denied { FeedFault::NotInScope }",
+          "replace": "if denied { FeedFault::Corrupted }",
+          "defect": "Report a scope denial as corrupt history."
+        },
+        "adapter_missing_followed": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::missing_followed",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "report_missing(matches!(read, Ok(None)), requested)",
+          "replace": "report_missing(matches!(read, Err(_)), requested)",
+          "defect": "Report an unread database as missing."
+        },
+        "adapter_unopened_request": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_feed::pool_feed_step::unopened_request",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "    if followed { None } else { Some(database) }",
+          "replace": "    if followed { Some(database) } else { None }",
+          "defect": "Reopen only held databases."
         }
       },
       "left_out": {

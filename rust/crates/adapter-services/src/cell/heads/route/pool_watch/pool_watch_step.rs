@@ -272,3 +272,65 @@ mod tests {
 pub(super) fn includes_database(selected: Option<u128>, database: u128) -> bool {
     match selected { None => true, Some(id) => id == database }
 }
+
+/// A spill must strictly reduce the requested prefix, and cannot discard the entire page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match spill {
+        None => out == Ok::<Option<usize>, ()>(None),
+        Some(i) => out == if 0 < i && i < limit { Ok::<Option<usize>, ()>(Some(i)) } else { Err::<Option<usize>, ()>(()) },
+    },
+))]
+pub(super) fn page_prefix(spill: Option<usize>, limit: usize) -> Result<Option<usize>, ()> {
+    match spill {
+        None => Ok(None),
+        Some(at) => match retry_limit(at, limit) { Some(n) => Ok(Some(n)), None => Err(()) },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_cell && covered { Ok::<Option<T>, ()>(cursor) } else { Err::<Option<T>, ()>(()) },
+))]
+pub(super) fn resume_position<T>(same_cell: bool, covered: bool, cursor: Option<T>) -> Result<Option<T>, ()> {
+    if resume_allowed(same_cell, covered) { Ok(cursor) } else { Err(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (readable && !excluded),
+))]
+pub(super) fn considers_change(readable: bool, excluded: bool) -> bool {
+    readable && !excluded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match applied {
+        Ok(_) => out is Ok,
+        Err(reason) => out == if transient { Ok::<(), E>(()) } else { Err::<(), E>(reason) },
+    },
+))]
+pub(super) fn head_delivery<T, E>(applied: Result<T, E>, transient: bool) -> Result<(), E> {
+    match applied {
+        Ok(_) => Ok(()),
+        Err(reason) => if transient { Ok(()) } else { Err(reason) },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match prior { Some(charge) => charge, None => (0usize, 0usize) },
+))]
+pub(super) fn prior_charge(prior: Option<(usize, usize)>) -> (usize, usize) {
+    match prior { Some(bytes) => bytes, None => (0, 0) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn page_retry_and_resume_preserve_coverage() {
+    assert_eq!(page_prefix(None, 4), Ok(None));
+    assert_eq!(page_prefix(Some(0), 4), Err(()));
+    assert_eq!(page_prefix(Some(2), 4), Ok(Some(2)));
+    assert_eq!(page_prefix(Some(4), 4), Err(()));
+    assert_eq!(resume_position(true, false, Some(7)), Err(()));
+    assert_eq!(prior_charge(Some((1, 7))), (1, 7));
+    assert!(!considers_change(true, true));
+    assert_eq!(head_delivery::<(), _>(Err(9), false), Err(9));
+    assert_eq!(head_delivery::<(), _>(Err(9), true), Ok(()));
+}

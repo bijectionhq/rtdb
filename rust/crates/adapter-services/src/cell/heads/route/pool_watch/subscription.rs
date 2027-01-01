@@ -126,7 +126,7 @@ impl PoolWatch {
             birth_key: &interval.start,
         };
         let reads = capability.rights_on(target, self.wall.now()).map(|rights| rights.contains(Right::Read));
-        match pool_reach(true, Some(self.held(node, capability, reads.as_ref().ok().copied()))) {
+        match pool_reach(true, Some(self.held(node, capability, pool_watch_step::read_grant(&reads)))) {
             PoolReach::Served => Ok(Some(interval)),
             PoolReach::Unjudged => reads.map(|_| None),
             PoolReach::Forbidden | PoolReach::NotThisPool => Ok(None),
@@ -138,7 +138,7 @@ impl PoolWatch {
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| invalid("Invalid subscription database id"))?;
-        let from = request.from.as_ref().and_then(|cut| cut.told().ok()).map(|cut| cut.position)
+        let from = subscription_step::starting_position(request.from.as_ref().map(told))
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
         let (_, interval) = self.confirm_database(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
@@ -146,9 +146,10 @@ impl PoolWatch {
         let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
             .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
-        if resume.database.as_ref().is_some_and(|cursor| {
-            !cursor_in_scope(cursor, node.access.cell(), &self.pool) || !cursor_matches(cursor, &request.database_id, from)
-        }) {
+        let binding = resume.database.as_ref().map(|cursor| (
+            cursor_in_scope(cursor, node.access.cell(), &self.pool), cursor_matches(cursor, &request.database_id, from),
+        ));
+        if !subscription_step::valid_resume(binding) {
             return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
@@ -271,9 +272,13 @@ impl Subscriber {
         let Some(line) = node.access.version_line(watch.serving_pool(), self.database, node.seal_history.get()).await
             .map_err(|error| watch_subscription_refusal(&error))? else { return Ok(()) };
         self.line = Some(line);
-        if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
-            && subscription_step::past_cut(self.version(told(committed)?)?, self.reported.position())
-        {
+        self.validate_line()
+    }
+
+    fn validate_line(&self) -> Outcome<()> {
+        let version = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
+            .map(|cut| self.version(told(cut)?)).transpose()?;
+        if !subscription_step::line_accepts(version, self.reported.position()) {
             return Err(watch_subscription_refusal(&unusable_cursor("The subscription cursor does not match the starting cut")));
         }
         Ok(())
@@ -334,8 +339,7 @@ impl Subscriber {
         let head = node.access.read_feed_head(&watch.pool, self.database).await.map_err(|error| watch_subscription_refusal(&error));
         let (change, unread) = subscription_step::head_answer(head, Reason::Unavailable(Empty {}));
         if change.is_some() { self.read_line(node, watch).await?; }
-        // Every position of the log lies above a starting cut in the history the database began with.
-        let from = subscription_step::log_start(self.line.and_then(|line| line.lsn(Version(self.reported.position()))).map(|at| at.0));
+        let from = self.head_start();
         let reserved = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
         let cursors = database_cursors(self.resume.database.iter().cloned().collect());
         let mut changes = PageChanges::default();
@@ -344,13 +348,24 @@ impl Subscriber {
         };
         let read = HeadRead { reader, database: self.database, from, by_id: false };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
+        let result = self.accept_head(settled, unread, changes);
+        drop(reserved);
+        result
+    }
+
+    // Every position of the log lies above a starting cut in the history the database began with.
+    fn head_start(&self) -> u64 {
+        let known = self.line.and_then(|line| line.lsn(Version(self.reported.position())));
+        subscription_step::log_start(known.map(|at| at.0))
+    }
+
+    fn accept_head(&mut self, settled: Outcome<()>, unread: Option<Reason>, mut changes: PageChanges) -> Outcome<()> {
         if !self.head_settled(settled, unread)? { return Ok(()); }
         if let Some(change) = changes.by_database.remove(&self.database_id) {
             self.take(change.value)?;
             self.stamp(changes.first)?;
             self.retain()?;
         }
-        drop(reserved);
         Ok(())
     }
 
@@ -366,7 +381,7 @@ impl Subscriber {
         }
         // No register answered for a whole period, and an event of a subscription carries no claim of completeness.
         // The subscriber resumes from its last event, so what is still queued is not lost.
-        let repeated = unread.is_some() && self.heads.unread();
+        let repeated = unread.as_ref().map(|_| self.heads.unread()) == Some(true);
         match subscription_step::repeated_refusal(unread, repeated) {
             Some(reason) => Err(forbidden(reason)),
             None => Ok(true),
@@ -428,23 +443,37 @@ impl Subscriber {
 
     /// Reports one event of the database's life, and answers whether the subscription ends with it.
     fn lifecycle_ends(&mut self, event: proto::PoolWatchLifecycle) -> Outcome<bool> {
-        if event.kind() == proto::pool_watch_lifecycle::Kind::Restored {
-            self.rescan(Reason::IncompleteHistory(Empty {}));
-            return Ok(true);
-        }
-        let Some(head) = event.head else { return Ok(false) };
+        let restored = event.kind() == proto::pool_watch_lifecycle::Kind::Restored;
+        let head = match subscription_step::lifecycle_head(restored, event.head) {
+            Ok(Some(head)) => head,
+            Ok(None) => return Ok(false),
+            Err(()) => {
+                self.rescan(Reason::IncompleteHistory(Empty {}));
+                return Ok(true);
+            }
+        };
+        self.lifecycle_change(head)
+    }
+
+    fn lifecycle_change(&mut self, head: proto::PoolWatchHead) -> Outcome<bool> {
         if let Some(WatchedHead::Ended(ended)) = head.head {
             let through = head.cut.map(|cut| self.cut(cut)).transpose()?;
             self.ended = true;
             self.emit(Event::Ended(proto::SubscriptionEnded { through, successor_database_id: successor(ended.cause) }));
             return Ok(true);
         }
-        if let Some((scope, cut)) = head.scope.zip(head.cut)
-            && (self.line.is_none() || self.version(told(&cut)?)? >= self.reported.position())
-        {
-            self.rescope(scope);
+        if let Some((scope, cut)) = head.scope.zip(head.cut) {
+            self.lifecycle_scope(scope, cut)?;
         }
         Ok(false)
+    }
+
+    fn lifecycle_scope(&mut self, scope: proto::ServingScope, cut: proto::Cut) -> Outcome<()> {
+        let version = self.line.as_ref().map(|_| self.version(told(&cut)?)).transpose()?;
+        if subscription_step::scope_current(version, self.reported.position()) {
+            self.rescope(scope);
+        }
+        Ok(())
     }
 
     /// Reports what `committed` adds. A log without a record has only the history that the database began with.

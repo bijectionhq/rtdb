@@ -139,3 +139,27 @@ fn a_missing_id_is_told_once_and_a_failure_can_never_report_it() {
         assert_eq!(first_read::<_, ()>(Ok(Some(7)), told), Open(7));
     }
 }
+
+/// An unread head is not evidence that a requested id was absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> requested && *read == Ok::<Option<T>, E>(None),
+))]
+pub(super) fn missing_followed<T, E>(read: &Result<Option<T>, E>, requested: bool) -> bool {
+    report_missing(matches!(read, Ok(None)), requested)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if followed { None } else { Some(database) },
+))]
+pub(super) fn unopened_request<T>(database: T, followed: bool) -> Option<T> {
+    if followed { None } else { Some(database) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn missing_requires_a_successful_lookup_of_a_requested_id() {
+    assert!(!missing_followed::<u8, _>(&Err(()), true));
+    assert!(missing_followed::<u8, ()>(&Ok(None), true));
+    assert!(!missing_followed::<u8, ()>(&Ok(None), false));
+    assert_eq!(unopened_request(7, true), None);
+}

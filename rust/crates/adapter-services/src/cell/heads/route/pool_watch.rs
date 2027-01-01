@@ -100,6 +100,12 @@ fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCur
         .collect()
 }
 
+fn take_lifecycle(value: &mut proto::PoolWatchChange) -> (Vec<proto::PoolWatchLifecycle>, usize) {
+    let encoded = value.encoded_len();
+    let lifecycle = std::mem::take(&mut value.lifecycle);
+    (lifecycle, encoded - value.encoded_len())
+}
+
 impl PageChanges {
     fn cursor<'a>(&'a self, prior: &'a DatabaseCursors, id: &[u8]) -> Option<&'a proto::PoolWatchDatabaseCursor> {
         self.by_database
@@ -119,27 +125,31 @@ impl PageChanges {
         target: usize, transport_bytes: usize,
     ) -> Reply<Applied> {
         let previous = self.by_database.get(&value.database_id);
-        let lifecycle_bytes = value.encoded_len();
-        let new_lifecycle = std::mem::take(&mut value.lifecycle);
-        let lifecycle_bytes = lifecycle_bytes - value.encoded_len();
+        let (new_lifecycle, lifecycle_bytes) = take_lifecycle(&mut value);
         value.scope = value.scope.or_else(|| previous.and_then(|change| change.value.scope.clone()));
-        let lifecycle_bytes = lifecycle_bytes + previous.map_or(0, |change| change.lifecycle_bytes);
+        let (prior_lifecycle, prior_field) = pool_watch_step::prior_charge(previous.map(|change| (change.lifecycle_bytes, change.field_bytes)));
+        let lifecycle_bytes = lifecycle_bytes + prior_lifecycle;
         let len = value.encoded_len() + lifecycle_bytes;
         let field_bytes = 1 + prost::length_delimiter_len(len) + len;
-        let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
+        let bytes = self.bytes - prior_field + field_bytes;
         match room(self.first.is_none(), self.bytes, bytes, target, transport_bytes) {
             Room::Takes => { self.first.get_or_insert(item); }
             Room::Full => return Ok(Applied::PageFull),
             Room::TooLarge => return Err(cell_item_bytes_refusal(item, transport_bytes)),
         }
+        self.record_change(EncodedChange { value, lifecycle_bytes, field_bytes }, new_lifecycle);
+        self.bytes = bytes;
+        Ok(Applied::Consumed)
+    }
+
+    fn record_change(&mut self, mut change: EncodedChange, new_lifecycle: Vec<proto::PoolWatchLifecycle>) {
+        let value = &mut change.value;
         let id = value.database_id.clone();
         if let Some(previous) = self.by_database.remove(&id) {
             value.lifecycle = previous.value.lifecycle;
         }
         value.lifecycle.extend(new_lifecycle);
-        self.by_database.insert(id, EncodedChange { value, lifecycle_bytes, field_bytes });
-        self.bytes = bytes;
-        Ok(Applied::Consumed)
+        self.by_database.insert(id, change);
     }
 }
 
@@ -308,15 +318,10 @@ impl PoolWatch {
             let page = read.feed.read_page(&selection, Some(&from), limit).await.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
             let full_at = self.apply_page_changes(read, &page.changes, &mut changes).await?;
-            let Some(index) = full_at else {
-                return Ok(AppliedPage {
-                    changes,
-                    from,
-                    position: page.position,
-                    end: page.end,
-                });
-            };
-            limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;
+            match pool_watch_step::page_prefix(full_at, limit).map_err(|()| incomplete())? {
+                Some(prefix) => limit = prefix,
+                None => return Ok(AppliedPage { changes, from, position: page.position, end: page.end }),
+            }
         }
     }
 
@@ -366,37 +371,45 @@ impl PoolWatch {
                 cursors,
             };
             let applied = self.read_applied(&read, prior_pos).await?;
-            let full = applied.end == FeedPageEnd::More;
-            let mut changes = applied.changes;
-            let encoded = applied.position.encode().map_err(|error| refusal(&error))?;
-            // One poll reads no head of its own, so it claims nothing.
-            let shard_horizons = wire_horizons(ranges, &HeadSweeps::new());
-            let position = proto::PoolWatchPosition {
-                cell: node.access.cell().into(),
-                pool: self.pool.clone(),
-                intervals: request.intervals.into_iter().map(subscription::store_interval).collect(),
-                root_set_version: self.roots.versions().cell,
-                feed_position: encoded.into(),
-            };
-            capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
-            let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
-            let mut page = proto::PoolWatchPage {
-                changes: wire_changes,
-                position: Some(position),
-                pool_lifecycle: Vec::new(),
-                not_covered: Vec::new(),
-                shard_horizons,
-                from_feed_position: position_bytes(Some(&applied.from))?,
-                seal: Bytes::new(),
-                listed: None,
-            }.counted();
-            // One database's part is read for a subscription, whose events carry their own evidence.
-            if pool_watch_step::needs_page_signature(database) {
-                self.state_page(node, &capability, &mut page)?;
-            }
-            changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
-            Ok(ReadPage { page, full, position: applied.position, first: changes.first })
+            self.poll_response(node, &capability, request, database, applied)
         })
+    }
+
+    fn poll_response(
+        &self, node: &NodeHeads, capability: &DatabaseSession, request: PoolWatchSelection,
+        database: Option<uuid::Uuid>, applied: AppliedPage,
+    ) -> Reply<ReadPage> {
+        let ranges = &request.intervals;
+        let full = applied.end == FeedPageEnd::More;
+        let mut changes = applied.changes;
+        let encoded = applied.position.encode().map_err(|error| refusal(&error))?;
+        // One poll reads no head of its own, so it claims nothing.
+        let shard_horizons = wire_horizons(ranges, &HeadSweeps::new());
+        let position = proto::PoolWatchPosition {
+            cell: node.access.cell().into(),
+            pool: self.pool.clone(),
+            intervals: request.intervals.into_iter().map(subscription::store_interval).collect(),
+            root_set_version: self.roots.versions().cell,
+            feed_position: encoded.into(),
+        };
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
+        let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
+        let mut page = proto::PoolWatchPage {
+            changes: wire_changes,
+            position: Some(position),
+            pool_lifecycle: Vec::new(),
+            not_covered: Vec::new(),
+            shard_horizons,
+            from_feed_position: position_bytes(Some(&applied.from))?,
+            seal: Bytes::new(),
+            listed: None,
+        }.counted();
+        // One database's part is read for a subscription, whose events carry their own evidence.
+        if pool_watch_step::needs_page_signature(database) {
+            self.state_page(node, capability, &mut page)?;
+        }
+        changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
+        Ok(ReadPage { page, full, position: applied.position, first: changes.first })
     }
 
     /// Has the pool signer state `page` for the intervals its position names, which are the registered ones.
@@ -424,13 +437,10 @@ impl PoolWatch {
         cursors: &DatabaseCursors,
         changes: &mut PageChanges,
     ) -> Reply<Applied> {
-        if !self.reads_change(reader, change)? {
-            return Ok(Applied::Consumed);
-        }
         let FeedReader { node, principal, .. } = *reader;
         let database = change.db.db;
         let id = Bytes::copy_from_slice(database.as_bytes());
-        if changes.left_out.contains(&database) {
+        if !pool_watch_step::considers_change(self.reads_change(reader, change)?, changes.left_out.contains(&database)) {
             return Ok(Applied::Consumed);
         }
         if pool_watch_step::needs_audience(cursors.get(&id).map(|held| held.admitted), changes.by_database.contains_key(&id))
@@ -563,19 +573,9 @@ fn ended_cause(end: &HeadEnd, pool: &str) -> proto::pool_watch_ended::Cause {
 
 /// The head that `change` tells. A log that takes no record any more has an end in the standing, and without it no head.
 pub(super) fn wire_head(change: &FeedChange) -> Reply<proto::PoolWatchHead> {
-    use proto::pool_watch_head::Head as WireHead;
     let (database_id, pool) = (Bytes::copy_from_slice(change.db.db.as_bytes()), change.db.pool.name.as_str());
     let through = change.through.0;
-    let head = match (&change.kind, &change.state) {
-        (FeedChangeKind::Ended(end), _) => WireHead::Ended(proto::PoolWatchEnded {
-            cause: Some(ended_cause(end, pool)), ..Default::default()
-        }),
-        (_, State::Writing(_)) => WireHead::Awake(proto::AwakeHead {}),
-        (_, State::Parked { digest, .. }) => WireHead::Parked(proto::ParkedHead {
-            through, opaque_root_digest: Bytes::copy_from_slice(digest), evidence: None,
-        }),
-        (_, State::Closed { .. } | State::Lost { .. }) => return Err(incomplete()),
-    };
+    let head = watch_head_kind(change, pool, through)?;
     Ok(proto::PoolWatchHead {
         version: change.head_version,
         head: Some(head),
@@ -586,6 +586,21 @@ pub(super) fn wire_head(change: &FeedChange) -> Reply<proto::PoolWatchHead> {
         cut: Some(proto::Cut { database_id, position: Some(through), time_micros: None }),
         ..Default::default()
     })
+}
+
+fn watch_head_kind(change: &FeedChange, pool: &str, through: u64) -> Reply<proto::pool_watch_head::Head> {
+    use proto::pool_watch_head::Head as WireHead;
+    let head = match (&change.kind, &change.state) {
+        (FeedChangeKind::Ended(end), _) => WireHead::Ended(proto::PoolWatchEnded {
+            cause: Some(ended_cause(end, pool)), ..Default::default()
+        }),
+        (_, State::Writing(_)) => WireHead::Awake(proto::AwakeHead {}),
+        (_, State::Parked { digest, .. }) => WireHead::Parked(proto::ParkedHead {
+            through, opaque_root_digest: Bytes::copy_from_slice(digest), evidence: None,
+        }),
+        (_, State::Closed { .. } | State::Lost { .. }) => return Err(incomplete()),
+    };
+    Ok(head)
 }
 
 /// Moves the cursor to `head`, which `change` tells. An older head leaves it. Only a declared loss takes back a position.
@@ -619,10 +634,8 @@ fn request_position<'a>(cell: &str, selection: &'a PoolWatchSelection) -> Reply<
     let covered = selection.intervals.iter().all(|range| {
         prior.intervals.iter().any(|existing| existing.covers(range))
     });
-    if !pool_watch_step::resume_allowed(same_cell, covered) {
-        return Err(Reason::InvalidRequest(Default::default()));
-    }
-    Ok(prior.cursor.as_ref())
+    pool_watch_step::resume_position(same_cell, covered, prior.cursor.as_ref())
+        .map_err(|()| Reason::InvalidRequest(Default::default()))
 }
 
 fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {

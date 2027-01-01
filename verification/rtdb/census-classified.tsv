@@ -1847,7 +1847,7 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	supports_owner_f
 rust/crates/adapter-services/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the publication of HeadAccess and copies its limits, headroom and single capacity sample
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	admit	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	advance_cursor	shell	authenticates the observed head, links one that head_advances names and takes its cut and its seal
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	apply_feed_change	shell	passes over what reads_change and needs_audience leave out, advances the cursor and publishes the change under the rechecked capability
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	apply_feed_change	shell	Check audience and advance the selected database cursor.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	apply_page_changes	shell	applies changes selected by includes_database and forwards the original spill index or the incomplete refusal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	birth_told	shell	opens the birth of a change that accepts_birth takes, with its version line
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	cell_item_bytes_refusal	shell	assembles directory feed fields and maps keeper results to wire answers
@@ -1865,58 +1865,70 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	keeper_fault	she
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	key_ranges	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	opened	shell	copies the cursor of a database or begins an empty one
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll	shell	Checks poll_supported and the role session, reads the interval and releases the feed.
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll_interval	shell	Opens the authorized ranges, reads the feed page, applies needs_page_signature and checks transport size.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll_interval	shell	Authorize the interval and read from its admitted cursor.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position	shell	reads the feed position and releases it under the renewed principal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	position_bytes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	publish	shell	puts one change on the page under the rechecked capability and passes the page verdict to notify_due
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	read_applied	shell	looks up the tail once under sample_tail and retain_sample and passes the fixed start to read_sampled
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	push	shell	Assemble and insert the encoded change after room admits its size.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	read_applied	shell	Read successive strict prefixes chosen by page_prefix.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	reads_change	shell	asks whether the change lies in the intervals and the capability reads it
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	refused_feed	shell	Maps the keeper fault through feed_reason and forwards the storage anomaly when requested.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	request_position	shell	checks the prior cell and interval coverage before borrowing the cursor
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	request_position	shell	Measure interval coverage for resume_position.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	requested_cursors	shell	checks every supplied cursor with cursor_in_scope before collecting by database and maps failure to InvalidRequest
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	require_reach	shell	projects read evidence and maps pool_reach to the existing refusal kinds
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	state_page	shell	seals the pool page with the admitted signer and registered intervals
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_change_kind	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_event	shell	assembles directory feed fields and maps keeper results to wire answers
-rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_head	shell	packs the observed head, cut and placed scope into protobuf fields
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_head	shell	Attach scope and cut to the projected head.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_horizons	shell	puts each value in the field that names it; open callees: claim (adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs)
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	poll_response	shell	Encode and sign the applied page according to needs_page_signature.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	record_change	shell	Append the admitted lifecycle in order while replacing the previous encoded change.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	take_lifecycle	shell	Measure the encoded contribution of the detached lifecycle records.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	watch_head_kind	shell	Translate log state and end payloads into protobuf head variants.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	apply_told	shell	Uses FeedPoint::covers to skip an already delivered change and forwards the rest to apply_head.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	held_point	shell	projects optional protobuf cursor fields into held_version and head_progress and packs the resulting feed point
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	settle_head	shell	combines the HeadReads overdue and progress verdicts with observe_head and forwards non-transient application refusals
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	takes one locked snapshot of pages and cursors, selecting live databases with followed_database and unproved cursors with needs_proof
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	Reports an exhausted keeper as unavailable and routes other faults through feed_reason, refused_feed or the read anomaly.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	settle_head	shell	Apply a newly observed head and propagate the head_delivery result.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	transient_head_failure	shell	Recognize log refusals eligible for a second head observation.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	Snapshot the cursor sets and register the start of the sweep.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	Reserve and settle a head before sending the changes.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	Project feed termination into the corresponding wire refusal.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	open_requested	shell	Dispatches bounded covered reads through first_read and opens the returned changes.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	open_requested	shell	Apply first_read to bounded concurrent head reads.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	reads the pool head only after covered_birth returns a key inside the requested feed intervals
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	refresh_followed	shell	Reads resumed cursors under coverage, batches report_missing results and settles each held cursor.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	refresh_followed	shell	Settle concurrent head reads and record missing_followed verdicts.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run	shell	Starts the feed with the configured watch or reports its absence on the reply channel.
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run_sweeps	shell	Uses read_immediately to start the periodic bounded head reads and stops when the feed closes.
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_round	shell	Reconciles the held snapshot, reads both sets, then delivers all missing ids together before claiming the sweep.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run_sweeps	shell	Drive head sweeps on the monotonic clock.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_round	shell	Open and refresh heads before reporting coverage and claiming progress.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_start	shell	samples the watch clock and verifier spread
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	Forwards the received item and cancellation guard to pool_feed_step::receive.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	apply_first	shell	Publish the opening or record a newly missing database.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	await_sweep	shell	Wait for the next period unless the first read is immediate.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	followed_head	shell	Use the covering read for a cursor that needs proof.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	protocol_fault	shell	Project the three payload-free keeper protocol failures.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	reconcile_followed	shell	Retain the read state of followed heads and retract their prior absences.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	send_head	shell	Deliver a nonempty head update at the held feed position.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	unheld_requests	shell	Collect the unopened database ids.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	committed	shell	subscription_step::own_commit and seal_shows decide; queues the event
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_database	shell	refuses an absent birth key, then confirm_key
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	confirm_key	shell	covered_key decides; names the refusal
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_birth	shell	covered_key decides; keeps the start of its interval
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_key	shell	rights_on gives the rights and pool_reach decides over them
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	covered_key	shell	Apply the pool reach verdict to the database interval.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	cursor_matches	shell	subscription_step::cursor_matches decides; reads the committed position
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	cut	shell	puts the version of the position in the cut
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	emit	shell	puts the event in the queue
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	encode_for_session	shell	refuses a cursor over the limit, then encodes it
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	feed_wait_error	shell	exhaustive map of the poll errors
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	forbidden	shell	exhaustive map of one refusal onto another
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	head_settled	shell	subscription_step::repeated_refusal decides; names the refusal of a head that did not settle
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	lifecycle_ends	shell	chooses the event by its kind and queues it
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	head_settled	shell	Rescan incomplete history and surface repeated unreadable heads.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	lifecycle_ends	shell	Rescan a restoration before inspecting its head.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	member_birth_key	shell	passes the call on with its own arguments; open callees: admitted_birth_feed_key (cell/src/head_access.rs), tenant_member (adapter-services/src/data/service/member_probe.rs)
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	opened	shell	report decides whether the position is new; queues its event
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_head	shell	reads and settles the head; subscription_step::head_answer and head_settled decide
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_line	shell	reads the line once; subscription_step::past_cut decides over its version
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_head	shell	Reserve and settle the due head before accepting changes.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	read_line	shell	Load a missing version line before validating the cursor.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	release_birth	shell	pool_reach decides the reach and authorize_database the right
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	release_sealed_page	shell	refuses an absent birth key and renews the caller; release_birth mints
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	rescan	shell	marks the end and queues the rescan event
@@ -1924,7 +1936,7 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	res
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	retain	shell	subscription_step::retained_charge sums; reserves the charge
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	stamp	shell	subscription_step::oversized_item decides; writes the cursor in the last event
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	store_interval	shell	puts each value in the field that names it
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	subscribe	shell	decodes the cursor, cursor_matches decides over it, and fills the subscriber
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	subscribe	shell	Admit the requested database and resume the validated subscription.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	successor	shell	reads the successor out of the cause
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	take	shell	changed reports the change; then stores its cursor
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	told	shell	reads the position of a cut and names its absence
@@ -2889,6 +2901,11 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	database	shell	W
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	denied	shell	Builds the WORKLOAD_GRANT anomaly with the caller's message.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	feed_unavailable	shell	Builds the SUBSCRIPTION_FEED anomaly with the caller's message.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	invalid	shell	Builds the SUBSCRIPTION_CURSOR anomaly with the caller's message.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	accept_head	shell	Queue, stamp and retain only settled changes.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	head_start	shell	Translate the reported version into the log_start input.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	lifecycle_change	shell	Emit a terminal head or update the serving scope.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	lifecycle_scope	shell	Map the cut to a version and apply scope_current.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	validate_line	shell	Resolve the committed version and apply line_accepts.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Puts each collaborator in the field that names it and shares the desk with the lifecycle reads.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	salt_wire	shell	Copies the bytes of the audience salt into the wire field.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	wire	shell	Copies the 16 bytes of the database id into the wire field.

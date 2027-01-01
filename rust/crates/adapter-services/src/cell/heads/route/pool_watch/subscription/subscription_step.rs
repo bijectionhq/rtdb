@@ -217,3 +217,50 @@ pub(crate) fn retained_charge(encoded: usize, capacity: usize, entry: usize) -> 
         _ => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match cut { Some(Ok(at)) => out == Some(at), None | Some(Err(_)) => out is None },
+))]
+pub(crate) fn starting_position<E>(cut: Option<Result<u64, E>>) -> Option<u64> {
+    match cut { Some(Ok(at)) => Some(at), None | Some(Err(_)) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (cursor is None || cursor == Some((true, true))),
+))]
+pub(crate) fn valid_resume(cursor: Option<(bool, bool)>) -> bool {
+    match cursor { None => true, Some((scoped, bound)) => scoped && bound }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match committed { None => true, Some(at) => at <= held },
+))]
+pub(crate) fn line_accepts(committed: Option<u64>, held: u64) -> bool {
+    match committed { None => true, Some(at) => !past_cut(at, held) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if restored { Err::<Option<T>, ()>(()) } else { Ok::<Option<T>, ()>(head) },
+))]
+pub(crate) fn lifecycle_head<T>(restored: bool, head: Option<T>) -> Result<Option<T>, ()> {
+    if restored { Err(()) } else { Ok(head) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match at { None => true, Some(version) => version >= held },
+))]
+pub(crate) fn scope_current(at: Option<u64>, held: u64) -> bool {
+    match at { None => true, Some(version) => version >= held }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn resume_and_scope_include_the_boundary_version() {
+    assert_eq!(starting_position(Some(Err(()))), None);
+    assert!(!valid_resume(Some((true, false))));
+    assert!(line_accepts(Some(4), 4));
+    assert!(!line_accepts(Some(5), 4));
+    assert_eq!(lifecycle_head(true, Some(4)), Err(()));
+    assert!(scope_current(Some(4), 4));
+    assert!(!scope_current(Some(3), 4));
+}

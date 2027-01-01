@@ -258,14 +258,18 @@ impl HeadSweep {
         let mut due = watch.monotonic.now();
         let mut at_once = pool_feed_step::read_immediately(self.by_id.len());
         loop {
-            if !std::mem::take(&mut at_once) {
-                due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
-                watch.monotonic.sleep_until(due).await;
-            }
+            due = Self::await_sweep(watch, due, std::mem::take(&mut at_once)).await;
             if !self.sweep_round(watch, &mut seen, &mut told).await {
                 return;
             }
         }
+    }
+
+    async fn await_sweep(watch: &PoolWatch, due: bijection_effects::Tick, immediate: bool) -> bijection_effects::Tick {
+        if immediate { return due; }
+        let next = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
+        watch.monotonic.sleep_until(next).await;
+        next
     }
 
     /// Batch missing ids so the time of an answer does not disclose the reason for an absence.
@@ -273,9 +277,7 @@ impl HeadSweep {
         &self, watch: &PoolWatch, seen: &mut BTreeMap<uuid::Uuid, HeadReads>, told: &mut BTreeSet<uuid::Uuid>,
     ) -> bool {
         let Round { followed, unproved, unheld } = self.begin(watch).await;
-        // A change that named one took the statement back.
-        told.retain(|database| !followed.contains(database));
-        seen.retain(|database, _| followed.contains(database));
+        Self::reconcile_followed(&followed, told, seen);
         let mut not_covered = BTreeSet::new();
         if !self.open_requested(watch, unheld, told, &mut not_covered).await {
             return false;
@@ -290,6 +292,14 @@ impl HeadSweep {
         self.claim(watch).await
     }
 
+    fn reconcile_followed(
+        followed: &BTreeSet<uuid::Uuid>, told: &mut BTreeSet<uuid::Uuid>, seen: &mut BTreeMap<uuid::Uuid, HeadReads>,
+    ) {
+        // A change that named one took the statement back.
+        told.retain(|database| !followed.contains(database));
+        seen.retain(|database, _| followed.contains(database));
+    }
+
     async fn open_requested(
         &self, watch: &PoolWatch, unheld: BTreeSet<uuid::Uuid>, told: &mut BTreeSet<uuid::Uuid>,
         not_covered: &mut BTreeSet<uuid::Uuid>,
@@ -299,20 +309,29 @@ impl HeadSweep {
             .map(|database| async move { (database, sweep.read_covered(watch, database).await) })
             .buffer_unordered(HEAD_READS_IN_FLIGHT);
         while let Some((database, head)) = heads.next().await {
-            match pool_feed_step::first_read(head, told.contains(&database)) {
-                FirstRead::Open(change) => {
-                    told.remove(&database);
-                    if !self.open(watch, database, change).await {
-                        return false;
-                    }
-                }
-                FirstRead::Missing => {
-                    not_covered.insert(database);
-                }
-                FirstRead::Retry => {}
+            let first = pool_feed_step::first_read(head, told.contains(&database));
+            if !self.apply_first(watch, database, first, told, not_covered).await {
+                return false;
             }
         }
         true
+    }
+
+    async fn apply_first(
+        &self, watch: &PoolWatch, database: uuid::Uuid, first: FirstRead<FeedChange>,
+        told: &mut BTreeSet<uuid::Uuid>, not_covered: &mut BTreeSet<uuid::Uuid>,
+    ) -> bool {
+        match first {
+            FirstRead::Open(change) => {
+                told.remove(&database);
+                self.open(watch, database, change).await
+            }
+            FirstRead::Missing => {
+                not_covered.insert(database);
+                true
+            }
+            FirstRead::Retry => true,
+        }
     }
 
     async fn refresh_followed(
@@ -322,16 +341,12 @@ impl HeadSweep {
         let sweep = self;
         let mut heads = stream::iter(followed)
             .map(|database| async move {
-                let head = if unproved.contains(&database) {
-                    sweep.read_covered(watch, database).await
-                } else {
-                    sweep.node.access.read_feed_head(&watch.pool, database).await
-                };
+                let head = sweep.followed_head(watch, database, unproved.contains(&database)).await;
                 (database, head)
             })
             .buffer_unordered(HEAD_READS_IN_FLIGHT);
         while let Some((database, change)) = heads.next().await {
-            if pool_feed_step::report_missing(matches!(change, Ok(None)), self.by_id.contains(&database)) {
+            if pool_feed_step::missing_followed(&change, self.by_id.contains(&database)) {
                 not_covered.insert(database);
             }
             if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
@@ -339,6 +354,14 @@ impl HeadSweep {
             }
         }
         true
+    }
+
+    async fn followed_head(&self, watch: &PoolWatch, database: uuid::Uuid, needs_proof: bool) -> Result<Option<FeedChange>> {
+        if needs_proof {
+            self.read_covered(watch, database).await
+        } else {
+            self.node.access.read_feed_head(&watch.pool, database).await
+        }
     }
 
     /// Ends a sweep, and tells the reader at once when it is complete further than it was told. Returns whether
@@ -408,13 +431,18 @@ impl HeadSweep {
             .collect();
         let pages = state.pages;
         if let Some(at) = start { state.sweeps.begin(at, pages, followed.len()); }
-        let unheld = self.by_id.iter().copied()
-            .filter(|database| !state.cursors.contains_key(database.as_bytes().as_slice())).collect();
+        let unheld = self.unheld_requests(&state.cursors);
         let unproved = followed.iter().copied()
             .filter(|database| pool_feed_step::needs_proof(
                 state.cursors.get(database.as_bytes().as_slice()).map(|held| held.admitted),
             )).collect();
         Round { followed, unproved, unheld }
+    }
+
+    fn unheld_requests(&self, cursors: &DatabaseCursors) -> BTreeSet<uuid::Uuid> {
+        self.by_id.iter().copied().filter_map(|database| {
+            pool_feed_step::unopened_request(database, cursors.contains_key(database.as_bytes().as_slice()))
+        }).collect()
     }
 
     /// Delivers one head read at the feed's own position, which it does not move. Returns whether the feed goes on.
@@ -444,7 +472,6 @@ impl HeadSweep {
         &self, watch: &PoolWatch, state: &mut FeedState, database: uuid::Uuid, change: Option<FeedChange>, seen: &mut HeadReads,
         by_id: bool,
     ) -> bool {
-        let FeedState { cursors, position_memory, delivered, pages, .. } = state;
         let Some(_read) = self.memory.try_reserve(2 * CHANGE_BYTES) else {
             return self.refuse_head(watch_bytes_refusal()).await;
         };
@@ -456,30 +483,32 @@ impl HeadSweep {
             database, from: 0, by_id,
         };
         let mut changes = PageChanges::default();
-        if let Err(reason) = watch.settle_head(&read, change, seen, cursors, &mut changes).await {
+        if let Err(reason) = watch.settle_head(&read, change, seen, &state.cursors, &mut changes).await {
             return self.refuse_head(reason).await;
         }
-        if pool_feed_step::send_changes(changes.by_database.len()) {
-            let sent = deliver(Delivery {
-                watch, node: &self.node, principal: &self.principal, capability: &self.capability,
-                pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
-                memory: &self.memory, position_memory, cursors: &mut *cursors, pages, tx: &self.tx,
-                shard_horizons: Vec::new(), not_covered: Vec::new(),
-            }, changes, delivered.as_ref(), delivered.as_ref()).await;
-            if !sent {
-                return false;
-            }
-        }
-        true
+        self.send_head(watch, state, changes).await
     }
+
+    async fn send_head(&self, watch: &PoolWatch, state: &mut FeedState, changes: PageChanges) -> bool {
+        if !pool_feed_step::send_changes(changes.by_database.len()) { return true; }
+        let FeedState { cursors, position_memory, delivered, pages, .. } = state;
+        deliver(Delivery {
+            watch, node: &self.node, principal: &self.principal, capability: &self.capability,
+            pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
+            memory: &self.memory, position_memory, cursors: &mut *cursors, pages, tx: &self.tx,
+            shard_horizons: Vec::new(), not_covered: Vec::new(),
+        }, changes, delivered.as_ref(), delivered.as_ref()).await
+    }
+}
+
+fn protocol_fault(end: &FeedEnd) -> FeedFault {
+    super::super::told_step::keeper_protocol_fault(matches!(end, FeedEnd::NotInScope), matches!(end, FeedEnd::MalformedRequest))
 }
 
 fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
     let fault = match end {
-        FeedEnd::NotInScope => FeedFault::NotInScope,
-        FeedEnd::MalformedRequest => FeedFault::Malformed,
+        FeedEnd::NotInScope | FeedEnd::MalformedRequest | FeedEnd::Corrupted => protocol_fault(&end),
         FeedEnd::Unavailable { .. } => return Some(Reason::Unavailable(Empty {})),
-        FeedEnd::Corrupted => FeedFault::Corrupted,
         FeedEnd::Refused(refused) => return Some(super::refused_feed(refused)),
         FeedEnd::Unread(error) => return Some(refusal(&error)),
         FeedEnd::Cancelled => return None,

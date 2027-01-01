@@ -34,6 +34,10 @@ fn told_point(change: &FeedChange) -> FeedPoint {
     FeedPoint { version: change.head_version, committed: change.through.0 }
 }
 
+fn transient_head_failure(reason: &Reason) -> bool {
+    matches!(reason, Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Busy(_))
+}
+
 impl PoolWatch {
     /// Applies `change`, which the feed told, unless the follower holds all of it. A commit is named by each keeper that holds
     /// it and once more after a gap, so one change comes several times.
@@ -63,10 +67,9 @@ impl PoolWatch {
         if !seen.read(held_point(state, read.from, unheld), told_point(&change)) {
             return Ok(());
         }
-        match self.apply_feed_change(&read.reader, &change, cursors, changes).await {
-            // The log could not supply it now. If the feed does not either, the next read says so.
-            Ok(_) | Err(Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Busy(_)) => Ok(()),
-            Err(reason) => Err(reason),
-        }
+        let applied = self.apply_feed_change(&read.reader, &change, cursors, changes).await;
+        // The log could not supply it now. If the feed does not either, the next read says so.
+        let transient = applied.as_ref().err().map(transient_head_failure) == Some(true);
+        pool_watch_step::head_delivery(applied, transient)
     }
 }
