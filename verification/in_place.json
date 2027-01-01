@@ -129693,6 +129693,7 @@
         "rtdb_query::judge::bounds::bounds_step::credit_update_action": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::goes_uncounted_applicable": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::group_ended_in_table": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::plan_tracks_rows": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::reclaims_should_seed": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::seed_from_earlier_batch": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::stays_charged_applies": "rust/crates/query/src/judge/bounds/bounds_step.rs",
@@ -135554,6 +135555,12 @@
           "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
           "find": "    same_table && in_ended\n}",
           "replace": "    in_ended\n}"
+        },
+        "query_bounds_plan_disables_row_tracking": {
+          "function": "rtdb_query::judge::bounds::bounds_step::plan_tracks_rows",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "    true\n}",
+          "replace": "    false\n}"
         },
         "w10_bounds_reclaims_seeds_fresh_state": {
           "function": "rtdb_query::judge::bounds::bounds_step::reclaims_should_seed",

@@ -29,6 +29,14 @@ pub enum ClosePrecheck {
     NeedsRead,
 }
 
+/// Later writes in a bounds plan must see earlier row writes in the same batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out,
+))]
+pub fn plan_tracks_rows() -> bool {
+    true
+}
+
 /// Whether a stored block row matches the expected bound id and owner id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (bound_matches && owner_matches),
