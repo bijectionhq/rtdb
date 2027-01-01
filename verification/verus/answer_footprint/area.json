@@ -14,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::parts::Sections::section_lookup": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::Sections::allows_coalescing": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::Sections::orders": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::place_selection": "rust/crates/index-witness/src/witness/parts.rs",
@@ -49,6 +50,15 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "section_rows_match": {
+      "defect": "Let row histories match every section when selecting an expiry instant.",
+      "mutate": [{
+        "file": "rust/crates/index-witness/src/witness/parts.rs",
+        "find": "Self::Rows { .. } => SectionLookup::Matched(false),",
+        "replace": "Self::Rows { .. } => SectionLookup::Matched(true),"
+      }],
+      "expect": [{"file": "rust/crates/index-witness/src/witness/parts.rs", "function": "section_lookup", "category": "postcondition not satisfied"}]
+    },
     "a_place_answer_claims_an_instant": {
       "defect": "An answer that no section signed names an instant at which it was selected.",
       "mutate": [

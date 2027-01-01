@@ -176,8 +176,34 @@ pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
     Some(first)
 }
 
+/// A direct answer or the exact payload whose lookup remains to be made.
+pub(super) enum SectionLookup<'a> {
+    Matched(bool),
+    Registry(&'a MembershipRange),
+    Partitions(&'a BTreeMap<SectionKey, BTreeSet<Vec<u8>>>),
+}
+
 #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_verify)]
 impl<A> Sections<A> {
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        match *self {
+            Sections::OrderedRanges(key) | Sections::ExactVector(key) | Sections::Summary(key, _) =>
+                out == SectionLookup::Matched(key.names() == section.names()),
+            Sections::Membership(m) => out matches SectionLookup::Registry(r) && *r == m,
+            Sections::Partitioned(p) => out matches SectionLookup::Partitions(map) && *map == p,
+            Sections::Rows { .. } => out == SectionLookup::Matched(false),
+        },
+    ))]
+    pub(super) fn section_lookup(&self, section: &SectionKey) -> SectionLookup<'_> {
+        match self {
+            Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) =>
+                SectionLookup::Matched(key.same(section)),
+            Self::Membership(membership) => SectionLookup::Registry(membership),
+            Self::Partitioned(partitions) => SectionLookup::Partitions(partitions),
+            Self::Rows { .. } => SectionLookup::Matched(false),
+        }
+    }
+
     /// Whether wider ranges only judge the read more often. The ranges of a summary are the domain of its arithmetic, and
     /// those of a registry name its grants.
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures

@@ -22142,6 +22142,7 @@ rust/crates/index-witness/src/spans.rs	sharing	shell	Adapts the two cover search
 rust/crates/index-witness/src/spans.rs	totalled	shell	Passes nonempty inputs to the checked write tally and keeps the total otherwise.
 rust/crates/index-witness/src/witness.rs	collect_destinations	shell	Copies projected places according to the section representation.
 rust/crates/index-witness/src/witness.rs	contains_membership	shell	Compares the membership projection with the existing set.
+rust/crates/index-witness/src/witness.rs	contains_section	shell	Returns section_lookup’s direct result or probes the selected registry key with SectionKey::same or partition map with contains_key.
 rust/crates/index-witness/src/witness.rs	decode_frame	shell	Dispatches length-checked token prefixes to the appropriate codec.
 rust/crates/index-witness/src/witness.rs	effect_of	shell	Maps the accumulated change bit to a matcher effect.
 rust/crates/index-witness/src/witness.rs	enqueue_stay	shell	Enqueues the start and inverse end selected by stay.

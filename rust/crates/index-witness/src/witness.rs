@@ -25,7 +25,7 @@ use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod parts;
 pub use parts::DerivedFootprint;
-use parts::{ProjectionFootprint, Sections, earliest};
+use parts::{ProjectionFootprint, SectionLookup, Sections, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -177,11 +177,10 @@ pub struct TotalTime {
 
 impl<A> Sections<A> {
     fn contains_section(&self, section: &SectionKey) -> bool {
-        match self {
-            Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => key.same(section),
-            Self::Membership(membership) => membership.section.same(section),
-            Self::Partitioned(partitions) => partitions.contains_key(section),
-            Self::Rows { .. } => false,
+        match self.section_lookup(section) {
+            SectionLookup::Matched(hit) => hit,
+            SectionLookup::Registry(membership) => membership.section.same(section),
+            SectionLookup::Partitions(partitions) => partitions.contains_key(section),
         }
     }
 
