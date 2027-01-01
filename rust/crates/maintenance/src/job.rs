@@ -1246,7 +1246,7 @@ fn build_split_job(
     }))
 }
 
-fn historical_window_eligible(run: &[CompactionInput], last: &TrieKey, withheld: &BTreeSet<ObjectName>, target: u64) -> Result<bool> {
+fn historical_window_eligible(run: &[CompactionInput; 4], last: &TrieKey, withheld: &BTreeSet<ObjectName>, target: u64) -> Result<bool> {
     let Some(date) = last.recency() else { return Ok(false) };
     let matches_run = run.iter().all(|file| {
         let key = &file.trie.key;
@@ -1254,7 +1254,10 @@ fn historical_window_eligible(run: &[CompactionInput], last: &TrieKey, withheld:
         job_plan_step::joins_window(file.meta.class == FileClass::Historical, withheld.contains(&file.name()), file.cap().is_some(), beside)
     });
     if !matches_run { return Ok(false); }
-    let sizes = run.iter().map(|file| u64::try_from(file.trie.data_file_size).map_err(crate::invalid)).collect::<Result<Vec<_>>>()?;
+    let mut sizes = [0; 4];
+    for (size, file) in sizes.iter_mut().zip(run) {
+        *size = u64::try_from(file.trie.data_file_size).map_err(crate::invalid)?;
+    }
     Ok(merge_together(&sizes, target))
 }
 
@@ -1267,13 +1270,18 @@ fn historical_window_cost(run: &[CompactionInput], nominated: u64, index: usize)
 /// The cheapest run of four neighbours that one file can replace, the nominated one before any other, and the earliest of equals.
 fn cheapest_window<'a>(
     files: &'a [CompactionInput], nominated: u64, withheld: &BTreeSet<ObjectName>, target: u64,
-) -> Result<Option<(&'a [CompactionInput], &'a TrieKey)>> {
-    let mut eligible = Vec::new();
-    for (index, run) in files.windows(4).enumerate() {
-        let Some(last) = run.last().map(|file| &file.trie.key) else { continue };
-        if historical_window_eligible(run, last, withheld, target)? { eligible.push((historical_window_cost(run, nominated, index), run, last)); }
+) -> Result<Option<(usize, &'a TrieKey)>> {
+    let mut best = None;
+    for (index, run) in files.array_windows::<4>().enumerate() {
+        let [_, _, _, end] = run;
+        let last = &end.trie.key;
+        if !historical_window_eligible(run, last, withheld, target)? { continue; }
+        let cost = historical_window_cost(run, nominated, index);
+        if best.as_ref().is_none_or(|(least, _, _)| cost < *least) {
+            best = Some((cost, index, last));
+        }
     }
-    Ok(eligible.into_iter().min_by_key(|(cost, _, _)| *cost).map(|(_, run, last)| (run, last)))
+    Ok(best.map(|(_, index, last)| (index, last)))
 }
 
 fn plan_historical_consolidation(
@@ -1281,11 +1289,15 @@ fn plan_historical_consolidation(
 ) -> Result<Option<CompactionJob>> {
     let Some(nominated) = job_plan_step::historical_window_nominated(turn, files.len()) else { return Ok(None) };
     files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
-    cheapest_window(&files, nominated, withheld, target)?.map(|(run, last)| Ok(CompactionJob {
-        table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
-        output: last.renewed()?, recency_mode: RecencyMode::Preserve,
+    let Some((start, last)) = cheapest_window(&files, nominated, withheld, target)? else { return Ok(None) };
+    let output = last.renewed()?;
+    let mut inputs = Vec::with_capacity(4);
+    inputs.extend(files.into_iter().skip(start).take(4));
+    Ok(Some(CompactionJob {
+        table: table.clone(), base, inputs, part: output.part().to_vec(),
+        output, recency_mode: RecencyMode::Preserve,
         absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
-    })).transpose()
+    }))
 }
 
 /// The roll-up of every level-0 file that is not withheld with the files at the root of level 1.
@@ -1372,6 +1384,41 @@ pub(crate) mod tests {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
             absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         }
+    }
+
+    #[test]
+    fn historical_choice_keeps_raw_nominations_stable_ties_and_errors_after_the_winner() {
+        use rtdb_storage_encoding::calendar::CivilDate;
+
+        let day = CivilDate::from_epoch_day(2).unwrap();
+        let mut files: Vec<_> = (1..=8).map(|seq| {
+            let mut file = input(seq, FileClass::Historical, None);
+            file.trie.key = TrieKey::new(1, Some(day), vec![2], Version(seq)).unwrap();
+            file.meta.part = vec![2];
+            file.trie.data_file_size = if (2..=6).contains(&seq) { 10 } else { 20 };
+            file.trie.metadata_file_size = Some(2);
+            file
+        }).collect();
+        let held = BTreeSet::new();
+        let selected = |files: &[CompactionInput], nominated, held: &BTreeSet<ObjectName>| {
+            cheapest_window(files, nominated, held, 21).unwrap().map(|(start, _)| start)
+        };
+        assert_eq!(selected(&files, 0, &held), Some(1));
+        for nominated in 1..=5 {
+            assert_eq!(selected(&files, nominated, &held), Some(nominated as usize - 1));
+        }
+        files[1].trie.metadata_file_size = None;
+        assert_eq!(selected(&files, 0, &held), Some(2));
+        assert_eq!(selected(&files, 5, &BTreeSet::from([files[5].name()])), Some(1));
+        files[7].trie.data_file_size = -1;
+        assert!(cheapest_window(&files, 1, &held, 21).is_err());
+        files[7].trie.data_file_size = 20;
+        let original = files[2].trie.key.part().as_ptr();
+        files.reverse();
+        let job = plan_historical_consolidation(&TableRef::new("app", "logs"), files, Version(8), &held, 0, 21).unwrap().unwrap();
+        assert_eq!(job.names().map(|name| name.seq).collect::<Vec<_>>(), vec![3, 4, 5, 6]);
+        assert_eq!(job.inputs[0].trie.key.part().as_ptr(), original);
+        assert_eq!((job.output.through(), job.output.epoch(), job.output.recency()), (Version(6), 1, Some(day)));
     }
 
     #[test]
