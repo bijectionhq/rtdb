@@ -21,7 +21,7 @@ pub use boundary::Boundary;
 pub use rows::{CompactBinaryList, CompactCellRef, IndexBatch, LiveRelation, RowSource, receipt_horizon};
 pub(crate) use rows::PutEvent;
 pub use state::{
-    BlockPages, FrozenLive, LiveBatch, LiveIndex, LivePuts, LiveTable, LocatedRows,
+    BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows, PagePuts,
     SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes, identical_types,
 };
 

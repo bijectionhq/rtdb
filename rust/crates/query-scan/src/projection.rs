@@ -28,7 +28,13 @@ struct Source<'a> {
     custody: Option<Arc<MemoryReservation>>,
 }
 
-impl Source<'_> {
+impl<'a> Source<'a> {
+    fn from_leg(batch: &'a IndexBatch, operations: &'a UnionArray, leg: i8) -> Result<Self> {
+        let put = operations.child(leg).as_any().downcast_ref::<StructArray>()
+            .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?;
+        Ok(Self { batch, put, custody: None })
+    }
+
     fn retain(&mut self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
         if let Some(owner) = &self.custody { return Ok(Arc::clone(owner)); }
         let funded = self.batch.funded();
@@ -75,9 +81,8 @@ fn resolve_cell<'a>(
         .or_else(|| projection_step::cached_leg(&batch.others, leg)) {
         Some(source) => source,
         None => {
-            let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?;
             let source = sources.len();
-            sources.push(Source { batch: batch.batch, put, custody: None });
+            sources.push(Source::from_leg(batch.batch, op, leg)?);
             if batch.first.is_none() { batch.first = Some((leg, source)); }
             else { batch.others.push((leg, source)); }
             source
@@ -261,6 +266,24 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     Ok(output)
 }
 
+fn stored_only(columns: &[Field]) -> bool {
+    columns.iter().all(|field| matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id)))
+}
+
+/// Every row wins, and the page's operation offsets name one contiguous slice.
+pub(crate) fn gather_file_puts(
+    batch: &IndexBatch, winners: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    if winners == 0 || winners != batch.len() || !batch.consecutive_operations() || !stored_only(columns) { return Ok(None); }
+    let op = batch.view().operations()?;
+    let source = Source::from_leg(batch, op, op.type_id(0))?;
+    let start = op.value_offset(0);
+    let end = start.checked_add(winners).filter(|end| *end <= source.put.len())
+        .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"))?;
+    let mut cells = PutCells::Span(source, start..end);
+    gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
+}
+
 /// A whole admitted leaf needs no temporal fragments for stored columns. Its immutable
 /// locations already name the source batches, with each IID's winning put first.
 pub(crate) fn gather_live_puts(
@@ -268,8 +291,7 @@ pub(crate) fn gather_live_puts(
     check: impl Fn(usize) -> Result<()>,
 ) -> Result<Option<ColumnBatch>> {
     let relation = table.relation();
-    let stored_only = columns.iter().all(|field| matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id)));
-    if !projection_step::live_projection(relation.len(), winners, stored_only) {
+    if !projection_step::live_projection(relation.len(), winners, stored_only(columns)) {
         return Ok(None);
     }
     let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<Source<'_>>();

@@ -236,15 +236,23 @@ impl IndexBatch {
                 let mut system_times = None;
                 let mut ordered = true;
                 let mut previous = None;
+                let operations = events.operations()?;
+                let mut consecutive_operations = true;
                 for at in 0..events.len() {
                     let header = events.header(at)?;
+                    if at != 0 && consecutive_operations {
+                        consecutive_operations = operations.type_id(at) == operations.type_id(0)
+                            && operations.value_offset(0).checked_add(at) == Some(operations.value_offset(at));
+                    }
                     system_times = Some(extend_times(system_times, header.system_from, header.system_from));
                     let rank = header.rank((0, 0, 0));
                     ordered = rows_step::extend_page_order(ordered, previous.is_some_and(|last| precedes(rank, last)));
                     previous = Some(rank);
                     rows.push(header);
                 }
-                let decoded = CachedHeaders { rows: rows.into_boxed_slice(), system_times, ordered };
+                let decoded = CachedHeaders {
+                    rows: rows.into_boxed_slice(), system_times, ordered, consecutive_operations, puts: OnceLock::new(),
+                };
                 Arc::clone(page.headers.get_or_init(|| Arc::new(decoded)))
             }
         };
@@ -258,6 +266,18 @@ impl IndexBatch {
             Headers::One(_) | Headers::Many(_) => None,
         })
     }
+
+    pub fn page_puts(&self) -> Option<super::PagePuts<'_>> {
+        let Headers::Page(page) = &self.headers.0 else { return None; };
+        if !page.ordered { return None; }
+        super::PagePuts::of(&page.rows, &page.puts)
+    }
+
+    /// True only when the events point at consecutive offsets of a single union leg.
+    pub fn consecutive_operations(&self) -> bool {
+        matches!(&self.headers.0, Headers::Page(page) if page.consecutive_operations)
+    }
+
     /// As `from_funded`, for `funded` written from events whose headers are `headers`, in row order: the writer stores each
     /// header's fields as they are, so decoding them again gives the same headers.
     pub fn from_written_headers(funded: FundedBatch, headers: Vec<EventHeader>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {

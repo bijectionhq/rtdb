@@ -56,7 +56,7 @@ mod tests;
 
 pub use self::index::{FrozenLive, LiveBatch, LiveIndex};
 pub use self::staged::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
-pub use self::table::{BlockPages, LivePuts, LiveTable, LocatedRows};
+pub use self::table::{BlockPages, LiveTable, LocatedRows, PagePuts};
 pub(super) use self::table::ErasedPut;
 #[cfg(test)]
 use self::table::{BinaryKey, BinaryKeyLike};

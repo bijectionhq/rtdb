@@ -713,6 +713,8 @@ use super::*;
             let gathered = held.into_index_batch().unwrap();
             assert_eq!(gathered.headers(), &[header]);
             assert!(gathered.known_ordered());
+            assert!(gathered.consecutive_operations());
+            assert_eq!(gathered.page_puts().unwrap().iid_count, 1);
             let again = file.point_page(0, &memory, &id_only).await.unwrap().into_index_batch().unwrap();
             assert!(std::ptr::eq(gathered.headers(), again.headers()));
             assert_eq!(again.system_times(), Some((header.system_from, header.system_from)));

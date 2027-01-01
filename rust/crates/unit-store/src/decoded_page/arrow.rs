@@ -8,12 +8,23 @@ use rtdb_value::timestamp::Timestamp;
 
 use super::DecodedLease;
 
+/// Physical bounds of ordered puts with one common valid interval.
+#[derive(Debug)]
+pub struct PutBounds {
+    pub oldest: usize,
+    pub newest: usize,
+    pub through: u64,
+    pub iid_count: usize,
+}
+
 /// Physical facts only. Each reader checks its own path, cut and masks.
 #[derive(Debug)]
 pub struct CachedHeaders {
     pub rows: Box<[EventHeader]>,
     pub system_times: Option<(Timestamp, Timestamp)>,
     pub ordered: bool,
+    pub consecutive_operations: bool,
+    pub puts: OnceLock<Option<PutBounds>>,
 }
 
 /// A decoded event page.

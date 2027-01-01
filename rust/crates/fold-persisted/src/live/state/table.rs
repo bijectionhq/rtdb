@@ -1,5 +1,6 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
+use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -304,20 +305,24 @@ pub struct LocatedRows {
     pub(super) _reservation: Option<Arc<MemoryReservation>>,
 }
 
-/// Facts about stored versions only. A read still has to admit the positions, times and disclosure.
-#[derive(Debug)]
-struct PutBounds { oldest: usize, newest: usize, through: u64, iid_count: usize }
-
 /// A leaf of puts over one common valid interval, in IID order.
-pub struct LivePuts<'a> {
+pub struct PagePuts<'a> {
     pub oldest: &'a EventHeader,
     pub newest: &'a EventHeader,
     pub through: u64,
     pub iid_count: usize,
 }
 
-impl PutBounds {
-    fn of(headers: &[EventHeader]) -> Option<Self> {
+impl<'a> PagePuts<'a> {
+    pub(in crate::live) fn of(headers: &'a [EventHeader], cache: &OnceLock<Option<PutBounds>>) -> Option<Self> {
+        let bounds = cache.get_or_init(|| Self::bounds(headers)).as_ref()?;
+        Some(Self {
+            oldest: headers.get(bounds.oldest)?, newest: headers.get(bounds.newest)?,
+            through: bounds.through, iid_count: bounds.iid_count,
+        })
+    }
+
+    fn bounds(headers: &[EventHeader]) -> Option<PutBounds> {
         let first = headers.first()?;
         let mut previous = first.iid;
         let mut span = table_step::initial_put_span(first.system_from.0);
@@ -329,7 +334,7 @@ impl PutBounds {
             )?;
             previous = header.iid;
         }
-        Some(Self { oldest: span.oldest.0, newest: span.newest.0, through: span.through, iid_count: span.iid_count })
+        Some(PutBounds { oldest: span.oldest.0, newest: span.newest.0, through: span.through, iid_count: span.iid_count })
     }
 }
 
@@ -338,12 +343,8 @@ impl LocatedRows {
     pub fn locations(&self) -> &[(u32, u32)] { &self.located }
 
     /// A sparse lookup need never summarize the leaf. Repeated scans share only its immutable bounds.
-    pub fn puts(&self) -> Option<LivePuts<'_>> {
-        let bounds = self.puts.get_or_init(|| PutBounds::of(&self.headers)).as_ref()?;
-        Some(LivePuts {
-            oldest: self.headers.get(bounds.oldest)?, newest: self.headers.get(bounds.newest)?,
-            through: bounds.through, iid_count: bounds.iid_count,
-        })
+    pub fn puts(&self) -> Option<PagePuts<'_>> {
+        PagePuts::of(&self.headers, &self.puts)
     }
 }
 

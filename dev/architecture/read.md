@@ -330,12 +330,14 @@ The ordinal is a separate 64-bit limb, since packing both domains into 128 bits 
 The heap may order multiple physical occurrences by source, but replay into an already advanced basis resolver refuses a repeated coordinate.
 An as-of scan with one ordered page and no fixed point constraints walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
 After a join IID miss, the scan seeks the next selected IID and charges the rejected header interval to the same probe counters as individual comparisons.
-Located live rows summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
+Located live rows and ordered decoded file pages summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
 Otherwise the read resolves each version as usual.
 When the admitted page covers the entire leaf and the scan needs neither a predicate nor any columns, its output length is the distinct IID count.
 For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.
+When every file row wins and the operation offsets form one consecutive run on one put child, the projection can borrow that slice under the batch's memory charge.
+Workers retain the parent filter so a filtered scan always returns groups for predicate evaluation before projection.
 Partial ranges and probes still select individual winners.
 Restart from the same captured version with fresh staging or resume strictly beyond the last processed event with the full resolver state.
 Version admission precedes time admission for tied instants.

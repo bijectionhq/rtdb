@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
-use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
+use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows, PagePuts};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
@@ -296,11 +296,27 @@ impl ActiveRows {
         }
     }
     fn len(&self) -> usize { self.headers().len() }
+    fn puts(&self) -> Option<PagePuts<'_>> {
+        match self {
+            Self::Live { rows, .. } => rows.puts(),
+            Self::File(batch) => batch.page_puts(),
+            Self::Absent => None,
+        }
+    }
+
+    fn location(&self, index: usize) -> Result<(u32, u32)> {
+        match self {
+            Self::Live { rows, .. } => rows.locations().get(index).copied().ok_or_else(row_past_page),
+            Self::File(_) => Ok((0, u32::try_from(index).map_err(|_| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing"))?)),
+            Self::Absent => Err(absent_row()),
+        }
+    }
+
     /// The batch holding row `index`, the slot that names it within this page, and the row's position in it.
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
-            Self::Live { table, rows } => { let at = rows.locations().get(index).copied().ok_or_else(row_past_page)?; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
-            Self::File(batch) => Ok((0, batch, u32::try_from(index).map_err(|_| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing"))?)),
+            Self::Live { table, .. } => { let at = self.location(index)?; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
+            Self::File(batch) => Ok((0, batch, self.location(index)?.1)),
             Self::Absent => Err(absent_row()),
         }
     }
@@ -1277,7 +1293,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             read: Arc::clone(&self.read), visibility: self.visibility.clone(), initialized: true,
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            pending: None, filter: None, observation: Arc::clone(&self.observation),
+            // A filtered task must return groups for the parent to evaluate, never a projected batch.
+            pending: None, filter: self.filter.clone(), observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
     }
@@ -1458,26 +1475,30 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         {
             let start = head.rank.4;
             if join_iids.is_none() && cap.cap.is_none()
-                && let ActiveRows::Live { rows: live, table } = rows
-                && let Some(puts) = live.puts()
+                && let Some(puts) = rows.puts()
                 && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
             {
-                let full = start == 0 && live.headers().last().is_some_and(|last| last.iid <= range_upper);
+                let full = start == 0 && rows.headers().last().is_some_and(|last| last.iid <= range_upper);
                 if full && self.filter.is_none() {
                     if self.read.scan.columns.is_empty() {
                         // This group's initial reservation can fund the zero-column batch directly.
                         let charge = group_reservations.pop().ok_or_else(row_past_page)?;
                         return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), puts.iid_count, charge)));
                     }
-                    if self.read.scan.nullness.is_empty() && !self.observation.observes_projection()
-                        && let Some(output) = crate::projection::gather_live_puts(
-                            table, live, puts.iid_count, &self.read.scan.columns, self.read.evaluator.memory(),
-                            |at| self.read.evaluator.check_cancelled_at(at),
-                        )? {
-                        return Ok(ResolvedScanTask::Projected(output));
+                    if self.read.scan.nullness.is_empty() && !self.observation.observes_projection() {
+                        let columns = &self.read.scan.columns;
+                        let memory = self.read.evaluator.memory();
+                        let output = match rows {
+                            ActiveRows::Live { rows, table } => crate::projection::gather_live_puts(
+                                table, rows, puts.iid_count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
+                            )?,
+                            ActiveRows::File(batch) => crate::projection::gather_file_puts(batch, puts.iid_count, columns, memory)?,
+                            ActiveRows::Absent => None,
+                        };
+                        if let Some(output) = output { return Ok(ResolvedScanTask::Projected(output)); }
                     }
                 }
-                *batches = self.resolve_put_span(rows, live, start, range_upper, puts, fragment, group, group_reservations)?;
+                *batches = self.resolve_put_span(rows, start, range_upper, puts, fragment, group, group_reservations)?;
             } else {
                 *batches = self.resolve_point_page(rows, cap, start, range_upper, point, join_iids, group, group_reservations)?;
             }
@@ -1572,11 +1593,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// The first put of each IID wins. Only its source and possibly its system start vary.
     #[allow(clippy::too_many_arguments)]
     fn resolve_put_span(
-        &self, rows: &ActiveRows, live: &LocatedRows, start: usize, upper: Iid,
-        puts: rtdb_fold_persisted::live::LivePuts<'_>, fragment: TemporalBounds,
+        &self, rows: &ActiveRows, start: usize, upper: Iid,
+        puts: PagePuts<'_>, fragment: TemporalBounds,
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
-        let headers = live.headers();
+        let headers = rows.headers();
         let upper = u128::from_be_bytes(upper.0);
         let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
         let end = if headers.last().is_some_and(|last| !within(last)) {
@@ -1596,7 +1617,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut at = start;
         while at < end {
             self.read.evaluator.check_cancelled_at(group.len())?;
-            let (slot, row) = live.locations().get(at).copied().ok_or_else(row_past_page)?;
+            let (slot, row) = rows.location(at)?;
             let source = match partition_step::cached_handle(handles.get(slot as usize).copied()) {
                 Some(handle) => (handle, row),
                 None => self.resolve_batch_source(rows, at, &mut handles, &mut batches)?.2,
@@ -2341,6 +2362,16 @@ mod pruning_tests {
             group_reservations: vec![memory.reserve(256).unwrap()],
         })));
         scan
+    }
+
+    #[test]
+    fn workers_defer_filtered_pages_to_the_parent() {
+        let memory = MemoryBudget::new(1 << 22);
+        let mut scan = scan_with_groups(&memory, &[&[0]]);
+        let filter = Arc::new(TestFilter(Schema::new(scan.read.scan.columns.clone()).unwrap()));
+        scan.set_filter(Arc::clone(&filter));
+        let worker = scan.task_worker();
+        assert!(Arc::ptr_eq(worker.filter.as_ref().unwrap(), &filter));
     }
 
     #[test]
