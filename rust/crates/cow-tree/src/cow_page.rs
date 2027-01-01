@@ -195,6 +195,24 @@ impl RowRef<'_> {
     }
 }
 
+/// The encoder reads the cells, then the parent takes just the boundary keys.
+pub(super) trait LeafEntry {
+    fn cells(&self) -> RowRef<'_>;
+    fn into_key(self) -> Vec<u8>;
+}
+
+impl LeafEntry for Row {
+    fn cells(&self) -> RowRef<'_> { RowRef { key: &self.key, value: &self.value } }
+    fn into_key(self) -> Vec<u8> { self.key }
+}
+
+pub(super) fn leaf_fences(rows: Vec<impl LeafEntry>) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut rows = rows.into_iter();
+    let first = rows.next().ok_or_else(|| invalid("A page must hold a row"))?.into_key();
+    let last = rows.next_back().map_or_else(|| first.clone(), LeafEntry::into_key);
+    Ok((first, last))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub first: Vec<u8>,
@@ -218,17 +236,11 @@ pub enum Page {
 impl Page {
     /// The first and the last key. An empty page has none, and is refused.
     pub fn into_fences(self) -> Result<(Vec<u8>, Vec<u8>)> {
-        let empty = || invalid("A page must hold a row");
         match self {
-            Self::Leaf(rows) => {
-                let mut rows = rows.into_iter();
-                let first = rows.next().ok_or_else(empty)?.key;
-                let last = rows.next_back().map_or_else(|| first.clone(), |row| row.key);
-                Ok((first, last))
-            }
+            Self::Leaf(rows) => leaf_fences(rows),
             Self::Branch(edges) => {
                 let mut edges = edges.into_iter();
-                let first = edges.next().ok_or_else(empty)?;
+                let first = edges.next().ok_or_else(|| invalid("A page must hold a row"))?;
                 Ok((first.first, edges.next_back().map_or(first.last, |edge| edge.last)))
             }
         }
@@ -239,14 +251,7 @@ impl Page {
     fn checked_columns(&self, height: u8) -> Result<Vec<Arc<dyn Array>>> {
         self.check_height(height)?;
         match self {
-            Self::Leaf(rows) => {
-                if !in_order(rows.len(), |row| (rows[row].key.as_slice(), rows[row].key.as_slice())) { return Err(leaf_order()); }
-                let (keys, values) = rows.iter().fold((0usize, 0usize), |(keys, values), row| {
-                    (keys.saturating_add(row.key.len()), values.saturating_add(row.value.len()))
-                });
-                check_capacity(height, rows.len(), keys.saturating_add(values))?;
-                Ok(leaf_columns(rows, keys, values))
-            }
+            Self::Leaf(rows) => checked_leaf_columns(rows),
             Self::Branch(edges) => {
                 if !in_order(edges.len(), |row| (edges[row].first.as_slice(), edges[row].last.as_slice())) { return Err(branch_order()); }
                 let (firsts, lasts, summaries) = edges.iter().fold((0usize, 0usize, 0usize), |(firsts, lasts, summaries), edge| {
@@ -306,7 +311,14 @@ fn schema(height: u8) -> &'static SchemaRef {
 
 /// The stored form of `page` and its description. A page that [`decode_referenced`] would refuse is refused here.
 pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
-    let columns = page.checked_columns(height)?;
+    encode_columns(page.checked_columns(height)?, height)
+}
+
+pub(super) fn encode_leaf(rows: &[impl LeafEntry]) -> Result<(PageDescriptor, Bytes)> {
+    encode_columns(checked_leaf_columns(rows)?, 0)
+}
+
+fn encode_columns(columns: Vec<Arc<dyn Array>>, height: u8) -> Result<(PageDescriptor, Bytes)> {
     let schema = Arc::clone(schema(height));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
     // The columns were built here and have no null, so nothing has to be copied.
@@ -324,14 +336,25 @@ fn encode_batch(batch: RecordBatch, schema: SchemaRef, height: u8) -> Result<(Pa
     Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
 }
 
-fn leaf_columns(rows: &[Row], key_bytes: usize, value_bytes: usize) -> Vec<Arc<dyn Array>> {
+#[allow(clippy::indexing_slicing, reason = "`in_order` asks for the rows below the count that it gets.")]
+fn checked_leaf_columns(rows: &[impl LeafEntry]) -> Result<Vec<Arc<dyn Array>>> {
+    if !in_order(rows.len(), |row| {
+        let key = rows[row].cells().key;
+        (key, key)
+    }) { return Err(leaf_order()); }
+    let (key_bytes, value_bytes) = rows.iter().fold((0usize, 0usize), |(keys, values), row| {
+        let row = row.cells();
+        (keys.saturating_add(row.key.len()), values.saturating_add(row.value.len()))
+    });
+    check_capacity(0, rows.len(), key_bytes.saturating_add(value_bytes))?;
     let mut keys = BinaryBuilder::with_capacity(rows.len(), key_bytes);
     let mut values = BinaryBuilder::with_capacity(rows.len(), value_bytes);
     for row in rows {
-        keys.append_value(&row.key);
-        values.append_value(&row.value);
+        let row = row.cells();
+        keys.append_value(row.key);
+        values.append_value(row.value);
     }
-    vec![Arc::new(keys.finish()), Arc::new(values.finish())]
+    Ok(vec![Arc::new(keys.finish()), Arc::new(values.finish())])
 }
 
 fn branch_columns(
@@ -738,6 +761,15 @@ mod tests {
 
     fn key(i: usize) -> Vec<u8> {
         (i as u32).to_be_bytes().to_vec()
+    }
+
+    #[test]
+    fn the_writer_uses_the_same_leaf_checks_and_wire_image_as_the_page_codec() {
+        for keys in [vec![], vec![7], vec![2, 1], vec![3, 3], vec![1, 4, 8]] {
+            let rows: Vec<_> = keys.into_iter().map(|i| Row { key: key(i), value: vec![i as u8; i] }).collect();
+            let encoded = encode_leaf(&rows);
+            assert_eq!(encoded, encode(&Page::Leaf(rows), 0));
+        }
     }
 
     #[test]

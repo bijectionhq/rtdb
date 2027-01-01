@@ -22,8 +22,8 @@ use std::{
 use bytes::Bytes;
 use rtdb_storage_encoding::{index_key::prefix_range, object::PhysicalObjectName};
 use crate::cow_page::{
-    BranchRows, ChildFences, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
-    PageDescriptor, RootRef, Row, RowRef, decode_referenced, encode,
+    BranchRows, ChildFences, DecodedPage, Edge, LeafEntry, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    PageDescriptor, RootRef, Row, RowRef, decode_referenced, encode, encode_leaf, leaf_fences,
 };
 use {
     rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::{PaidEntries, PaidVec}},
@@ -125,28 +125,35 @@ struct Writer<'a> {
     store: &'a dyn AllocatedPageStore,
 }
 
-fn estimate_page_bytes(page: &Page) -> usize {
-    match page {
-        Page::Leaf(rows) => rows
-            .iter()
-            .map(|r| cow_tree_step::leaf_row_estimate(r.key.len(), r.value.len()))
-            .sum::<usize>(),
-        Page::Branch(children) => children
-            .iter()
-            .map(|e| cow_tree_step::branch_edge_estimate(e.first.len(), e.last.len(), e.root.summary.len()))
-            .sum::<usize>(),
-    }
-}
-
 impl Writer<'_> {
-    async fn write(&mut self, page: Page, height: u8) -> Result<Edge> {
-        let estimated = estimate_page_bytes(&page);
+    fn reserve_page(&self, estimated: usize) -> Result<Arc<MemoryReservation>> {
         if !cow_tree_step::page_within_limit(estimated, MAX_PAGE_BYTES) {
             return Err(invalid("Page exceeds maximum encoded size"));
         }
-        let _charge = self.memory.reserve(cow_tree_step::write_reserve_bytes(estimated))?;
-        let (descriptor, bytes) = encode(&page, height)?;
-        let (first, last) = page.into_fences()?;
+        self.memory.reserve(cow_tree_step::write_reserve_bytes(estimated))
+    }
+
+    async fn write_leaf(&self, rows: Vec<impl LeafEntry>) -> Result<Edge> {
+        let estimated = rows.iter().map(|row| {
+            let row = row.cells();
+            cow_tree_step::leaf_row_estimate(row.key.len(), row.value.len())
+        }).sum();
+        let _charge = self.reserve_page(estimated)?;
+        let encoded = encode_leaf(&rows)?;
+        self.store_page(encoded, leaf_fences(rows)?).await
+    }
+
+    async fn write_branch(&self, edges: Vec<Edge>, height: u8) -> Result<Edge> {
+        let estimated = edges.iter()
+            .map(|edge| cow_tree_step::branch_edge_estimate(edge.first.len(), edge.last.len(), edge.root.summary.len()))
+            .sum();
+        let _charge = self.reserve_page(estimated)?;
+        let page = Page::Branch(edges);
+        let encoded = encode(&page, height)?;
+        self.store_page(encoded, page.into_fences()?).await
+    }
+
+    async fn store_page(&self, (descriptor, bytes): (PageDescriptor, Bytes), (first, last): (Vec<u8>, Vec<u8>)) -> Result<Edge> {
         if rtdb_buggify::buggify!("cow_tree::delay_page_publish") {
             rtdb_effects::yield_now().await;
         }
@@ -164,7 +171,7 @@ impl Writer<'_> {
                 let pages = split_step::cut_balanced(rows, MAX_LEAF_ROWS);
                 let mut published = Vec::with_capacity(pages.len());
                 for page in pages {
-                    published.push(self.write(Page::Leaf(page), 0).await?);
+                    published.push(self.write_leaf(page).await?);
                 }
                 Ok(published)
             }
@@ -177,7 +184,7 @@ impl Writer<'_> {
         let pages = split_step::cut_balanced(edges, MAX_FANOUT);
         let mut published = Vec::with_capacity(pages.len());
         for page in pages {
-            published.push(self.write(Page::Branch(page), height).await?);
+            published.push(self.write_branch(page, height).await?);
         }
         Ok(published)
     }
