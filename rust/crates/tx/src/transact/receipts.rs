@@ -213,7 +213,7 @@ impl ResolvedTransact {
     pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
         let mut entries = set.dependencies();
         entries.append(&mut self.receipt_units);
-        entries.extend(self.metadata.instant_units().cloned());
+        for unit in self.metadata.instant_units() { attach_unit(&mut entries, unit); }
         extend_with_written_units(&mut entries, &self.effects);
         if self.effects.iter().any(Effect::records_erasure) { self.bind_erased_units(&mut entries)?; }
         self.receipt_units = entries;
@@ -253,17 +253,58 @@ impl ResolvedTransact {
     }
 }
 
+fn attach_unit(entries: &mut BTreeSet<Vec<u8>>, unit: &[u8]) {
+    if !entries.contains(unit) { entries.insert(unit.to_vec()); }
+}
+
+/// Validate the whole attachment before inserting anything.
+/// A malformed list names no units, including a binary prefix before its first bad cell.
+fn attach_put_units(entries: &mut BTreeSet<Vec<u8>>, cell: Option<&Value>) {
+    let Some(Value::List(list)) = cell else { return };
+    let view = list.view();
+    if (0..list.len()).all(|i| view.binary(i).is_some()) {
+        for unit in (0..list.len()).filter_map(|i| view.binary(i)) { attach_unit(entries, unit); }
+    }
+}
+
 /// Adds the units of every row that `effects` write or delete.
 fn extend_with_written_units(entries: &mut BTreeSet<Vec<u8>>, effects: &[Effect]) {
-    let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     for effect in effects {
         match effect {
-            Effect::Put { table, cells, .. } if receipts_w35_step::attaches_put(*table == receipts) =>
-                entries.extend(crate::erased_units::row_units(cells.get(rtdb_schema::model::UNITS))),
-            Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
+            Effect::Put { table, cells, .. } if receipts_w35_step::attaches_put(rtdb_fold_core::temporal::time_map::is_receipts_table(table)) =>
+                attach_put_units(entries, cells.get(rtdb_schema::model::UNITS)),
+            Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => {
+                for unit in units { attach_unit(entries, unit); }
+            }
             _ => {}
         }
     }
+}
+
+#[test]
+fn receipt_dependencies_share_repeated_units_and_ignore_malformed_attachments() {
+    use rtdb_storage_encoding::list_value::ListValue;
+
+    let table = TableRef::new("app", "jobs");
+    let put = |table, units| Effect::Put {
+        table, valid: Interval::ALL, cells: StructFields::from([(rtdb_schema::model::UNITS.into(), units)]),
+    };
+    let unit = b"tenant".to_vec();
+    let retained = unit.as_ptr();
+    let mut entries = BTreeSet::from([unit]);
+    let listed = [b"tenant".as_slice(), b"left", b"right", b"tenant"];
+    let ends = || BTreeSet::from([b"tenant".to_vec(), b"end".to_vec()]);
+    extend_with_written_units(&mut entries, &[
+        put(table.clone(), Value::List(ListValue::from_binary_slices(listed.into_iter()))),
+        put(table.clone(), Value::list(vec![Value::Binary(b"left".to_vec()), Value::Binary(b"extra".to_vec())])),
+        put(table.clone(), Value::list(vec![Value::Binary(b"bad".to_vec()), Value::Null])),
+        put(rtdb_fold_core::temporal::time_map::receipts_table(), Value::list(vec![Value::Binary(b"receipt".to_vec())])),
+        Effect::Delete { table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL, units: ends() },
+        Effect::DeletePlaced { table, id: EntityId::Integer(2), iid: Default::default(), valid: Interval::ALL, units: ends() },
+    ]);
+    assert_eq!(entries.get(b"tenant".as_slice()).unwrap().as_ptr(), retained);
+    let expected = [b"tenant".as_slice(), b"left", b"right", b"extra", b"end"];
+    assert_eq!(entries, expected.into_iter().map(<[u8]>::to_vec).collect::<BTreeSet<_>>());
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.
@@ -420,9 +461,9 @@ impl TransactState {
 
     /// The physical `Iid` under which `rtdb$receipts` stores `(anchor, namespace, key)` in this head.
     pub fn anchored_receipt_iid(&self, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_storage_encoding::id::Iid {
-        let table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let table = rtdb_fold_core::temporal::time_map::receipts_table_ref();
         let id = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, namespace, key.as_bytes());
-        self.head().snapshot().iids(&table).at(anchor, &id)
+        self.head().snapshot().lineage_keys().row_iid_at(table, anchor, &id)
     }
 
     /// Only a complete lookup of the recorded original slot can yield absence.
