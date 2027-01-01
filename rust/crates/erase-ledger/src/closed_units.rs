@@ -144,10 +144,19 @@ impl Run {
     }
 }
 
-/// The runs of one ledger that its markers name.
-struct Standing {
+/// The complete listing is needed only to find another marker of a run for recovery.
+struct ListedRuns {
     /// Every marker, a repeated one too.
     named: Vec<Run>,
+    selected: Standing,
+}
+
+impl ListedRuns {
+    fn entries(&self) -> u64 { self.selected.entries() }
+}
+
+/// Only the selected cover lives as long as a reader.
+struct Standing {
     /// The runs that answer, in the order of their entries.
     chosen: Vec<Run>,
     /// The last entry that they hold.
@@ -166,15 +175,16 @@ fn short(issuer: Uuid, entries: u64) -> Anomaly {
 
 /// The runs that stand. No marker is opened, so one whose writer stopped before it published its key counts too: its run was
 /// complete.
-async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Standing> {
+async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<ListedRuns> {
     let directory = markers(domain, issuer)?;
-    let mut named = Vec::new();
-    for object in store.list(Some(directory.key())).await? { named.push(Run::parse(&directory, &object.key)?); }
+    let objects = store.list(Some(directory.key())).await?;
+    let mut named = Vec::with_capacity(objects.len());
+    for object in objects { named.push(Run::parse(&directory, &object.key)?); }
     let spans: Vec<Span> = named.iter().map(|run| run.span).collect();
     let Cover { runs, entries } = cover(&spans);
     let chosen: Vec<Run> = runs.into_iter().filter_map(|at| named.get(at).copied()).collect();
     let reached = chosen.last().map(|last| Settled { through: last.span.through, entries });
-    Ok(Standing { named, chosen, reached })
+    Ok(ListedRuns { named, selected: Standing { chosen, reached } })
 }
 
 /// Whether a marker names a run of `issuer`. A run holds settled entries, so its ledger had a mark over them.
@@ -184,7 +194,7 @@ pub(crate) async fn is_named(store: &UnitStore, domain: &str, issuer: Uuid) -> R
 
 /// The runs that stand, where they hold each of the first `through` entries, and [`crate::errors::CLOSED_UNITS_SHORT`] where they
 /// end before.
-async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, through: u64) -> Result<Standing> {
+async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, through: u64) -> Result<ListedRuns> {
     let standing = listed(store, domain, issuer).await?;
     if !reaches(standing.entries(), through) { return Err(short(issuer, standing.entries())); }
     Ok(standing)
@@ -206,23 +216,31 @@ impl ClosedUnits {
     async fn open(store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>) -> Result<Self> {
         let standing = listed(store, domain, issuer).await?;
         if !relied.is_held(DatabaseId(*issuer.as_bytes()), standing.entries()) { return Err(short(issuer, standing.entries())); }
-        Self::over(store, domain, issuer, standing, known).await
+        Self::over(store, domain, issuer, standing, known).await.map(|(closed, _)| closed)
     }
 
-    async fn over(store: &UnitStore, domain: &str, issuer: Uuid, standing: Standing, known: Option<&Self>) -> Result<Self> {
-        let mut filters = Vec::new();
+    async fn over(
+        store: &UnitStore, domain: &str, issuer: Uuid, listed: ListedRuns, known: Option<&Self>,
+    ) -> Result<(Self, Vec<Run>)> {
+        let ListedRuns { named, selected: standing } = listed;
+        let known = known.map_or_else(BTreeMap::new, Self::filters_by_run);
+        let mut filters = Vec::with_capacity(standing.chosen.len());
         for run in &standing.chosen {
-            filters.push(match known.and_then(|known| known.filter(run.run)) {
-                Some(filter) => filter,
+            filters.push(match known.get(&run.run) {
+                Some(&filter) => Arc::clone(filter),
                 None => Arc::new(run.read_filter(store, domain, issuer).await?),
             });
         }
-        Ok(Self { store: store.clone(), domain: domain.to_owned(), issuer, standing, filters })
+        Ok((Self { store: store.clone(), domain: domain.to_owned(), issuer, standing, filters }, named))
     }
 
-    /// The filter of `run`. No object of a run ever changes.
-    fn filter(&self, run: Uuid) -> Option<Arc<PackedBits>> {
-        self.standing.chosen.iter().zip(&self.filters).find(|(chosen, _)| chosen.run == run).map(|(_, filter)| Arc::clone(filter))
+    /// No object of a run ever changes. Reuse the first filter for each run across a refresh.
+    fn filters_by_run(&self) -> BTreeMap<Uuid, &Arc<PackedBits>> {
+        let mut known = BTreeMap::new();
+        for (run, filter) in self.standing.chosen.iter().zip(&self.filters) {
+            known.entry(run.run).or_insert(filter);
+        }
+        known
     }
 
     /// Whether an erase through the last entry of these runs closed `unit`, for a reader that relies on `relied`. An entry that was
@@ -246,7 +264,7 @@ impl ClosedUnits {
     }
 
     async fn holds(&self, unit: &[u8; 32]) -> Result<bool> {
-        let (mut said, mut unread) = (Vec::new(), None);
+        let (mut said, mut unread) = (Vec::with_capacity(self.filters.len()), None);
         for (run, marks) in self.standing.chosen.iter().zip(&self.filters) {
             let (answer, refused) = self.read_run(run, marks, unit).await;
             said.push(answer);
@@ -336,6 +354,7 @@ impl Answers {
         let room = place.room(now);
         let called = call(&mut place.line, room, now);
         for one in &called { place.slots.insert(one.unit, Slot::Fetching { since: now }); }
+        drop(place);
         (None, called.into_iter().map(|one| one.unit).collect())
     }
 
@@ -492,6 +511,8 @@ async fn collect_once(
     store: &UnitStore, domain: &str, issuer: Uuid, retired: u64, settled: Settled, awaited: bool,
 ) -> Result<ControlFlow<Option<DueUnits>>> {
     let standing = standing(store, domain, issuer, retired).await?;
+    drop(standing.named);
+    let standing = standing.selected;
     let held = standing.entries();
     if !is_due(held, settled.entries, awaited) { return Ok(ControlFlow::Break(None)); }
     match units_between(store, domain, issuer, standing.reached, settled).await {
@@ -598,6 +619,16 @@ async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: O
     Ok(units)
 }
 
+/// Keep every alternative for a chosen run in listing order, including ones whose key might not open.
+fn chosen_markers(chosen: &[Run], named: Vec<Run>) -> BTreeMap<Uuid, Vec<Run>> {
+    let mut markers = BTreeMap::new();
+    for run in chosen { markers.entry(run.run).or_insert_with(|| Vec::with_capacity(1)); }
+    for marker in named {
+        if let Some(alternatives) = markers.get_mut(&marker.run) { alternatives.push(marker); }
+    }
+    markers
+}
+
 /// Puts a marker of `run` that opens, one of `named` or a new one, into the recovery region.
 async fn keep_marker(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, named: &[Run], run: &Run,
@@ -614,9 +645,13 @@ pub async fn outlives(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, entry: Settled, units: &[[u8; 32]],
 ) -> Result<()> {
     let closed = ClosedUnits::over(store, domain, issuer, standing(store, domain, issuer, entry.entries).await?, None).await?;
+    let (closed, named) = closed;
+    let markers = chosen_markers(&closed.standing.chosen, named);
     for run in &closed.standing.chosen {
-        keep_marker(store, marks, marking, domain, issuer, &closed.standing.named, run).await?;
+        let alternatives = markers.get(&run.run).ok_or_else(|| corrupt("A chosen run lacks its marker list"))?;
+        keep_marker(store, marks, marking, domain, issuer, alternatives, run).await?;
     }
+    drop(markers);
     for unit in units {
         if !closed.holds(unit).await? {
             return Err(corrupt(format!("The runs of {issuer} lack a unit that its erase at {} closed", entry.through)));
@@ -706,8 +741,11 @@ mod tests {
 
         /// The runs as they stand, for a caller that relies on none of their entries.
         async fn opened(&self) -> ClosedUnits {
-            ClosedUnits::over(&self.store, DOMAIN, ISSUER, listed(&self.store, DOMAIN, ISSUER).await.unwrap(), None).await.unwrap()
+            let listed = listed(&self.store, DOMAIN, ISSUER).await.unwrap();
+            ClosedUnits::over(&self.store, DOMAIN, ISSUER, listed, None).await.unwrap().0
         }
+
+        async fn marker_count(&self) -> usize { listed(&self.store, DOMAIN, ISSUER).await.unwrap().named.len() }
 
         async fn outlives(&self, entry: u8) -> Result<()> {
             let units = [unit(entry)];
@@ -722,11 +760,46 @@ mod tests {
             let ledger = Ledger::of(1..=3).await;
             ledger.close(2, true).await.unwrap();
             ledger.close(3, true).await.unwrap();
-            let standing = listed(&ledger.store, DOMAIN, ISSUER).await.unwrap();
+            let standing = listed(&ledger.store, DOMAIN, ISSUER).await.unwrap().selected;
             assert_eq!(standing.chosen.len(), 2);
             let mut units = vec![unit(1), unit(4), unit(4)];
             gather_joined(&ledger.store, DOMAIN, ISSUER, &standing.chosen, &mut units).await.unwrap();
             assert_eq!(units, [unit(1), unit(4), unit(4), unit(1), unit(2), unit(3)]);
+        })
+    }
+
+    #[test]
+    fn recovery_keeps_only_alternatives_of_selected_runs_in_the_order_listed() {
+        let marker = |run: u128, marker: u128| Run {
+            run: Uuid::from_u128(run), marker: Uuid::from_u128(marker),
+            span: Span { from: 1, to: 2, through: 20 }, units: 2,
+        };
+        let named = vec![marker(4, 9), marker(1, 3), marker(2, 1), marker(4, 5), marker(1, 7), marker(4, 9)];
+        let selected = [marker(1, 3), marker(4, 5)];
+        let alternatives = chosen_markers(&selected, named);
+        assert_eq!(alternatives.len(), 2);
+        assert_eq!(alternatives[&selected[0].run], [marker(1, 3), marker(1, 7)]);
+        assert_eq!(alternatives[&selected[1].run], [marker(4, 9), marker(4, 5), marker(4, 9)]);
+    }
+
+    #[test]
+    fn refreshing_reuses_the_filters_of_surviving_runs_and_replaces_the_joined_suffix() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=6).await;
+            ledger.close(4, true).await.unwrap();
+            ledger.close(5, true).await.unwrap();
+            let before = ledger.opened().await;
+            assert_eq!(before.filters.len(), 2);
+            ledger.close(6, true).await.unwrap();
+            let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20, 30, 40, 50, 60], Some(60), 6, None).unwrap();
+            let refreshed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, relied, Some(&before)).await.unwrap();
+            assert_eq!(ledger.marker_count().await, 3);
+            assert_eq!(refreshed.standing.chosen.len(), 2);
+            assert!(Arc::ptr_eq(&before.filters[0], &refreshed.filters[0]));
+            assert!(!Arc::ptr_eq(&before.filters[1], &refreshed.filters[1]));
+            for number in 1..=6 { assert!(refreshed.holds(&unit(number)).await.unwrap()); }
+            assert!(!refreshed.holds(&unit(7)).await.unwrap());
+            ledger.outlives(6).await.unwrap();
         })
     }
 
@@ -739,7 +812,7 @@ mod tests {
             assert!(ledger.opened().await.standing.reached.is_none(), "two entries are too few for a run that nobody waits for");
             for entries in [2, 2, 3] { ledger.close(entries, true).await.unwrap(); }
             let closed = ledger.opened().await;
-            assert_eq!((closed.standing.named.len(), closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
+            assert_eq!((ledger.marker_count().await, closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
             assert_eq!(closed.standing.reached, Some(Settled { through: 30, entries: 3 }));
             for number in 1..=3 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
             for number in [4, 5, 9] { assert!(!closed.holds(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
@@ -879,7 +952,7 @@ mod tests {
             assert_eq!(retirement::entries(retirement::frontier(&ledger.store, DOMAIN, ISSUER).await.unwrap()), 1, "the other pass acted");
             assert!(crate::erase_ledger::stored_positions(&ledger.store, DOMAIN, ISSUER).await.unwrap() == [20]);
             let closed = ledger.opened().await;
-            assert_eq!(closed.standing.named.len(), 1, "the late pass wrote no second run");
+            assert_eq!(ledger.marker_count().await, 1, "the late pass wrote no second run");
             for number in 1..=2 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
         })
     }
@@ -1003,7 +1076,7 @@ mod tests {
             let found = opened_marker(&ledger.store, DOMAIN, ISSUER, &[unopened], closed.run).await.unwrap();
             assert_eq!(found, None);
             for _ in 0..2 { ledger.outlives(1).await.unwrap(); }
-            assert_eq!(ledger.opened().await.standing.named.len(), 2, "the marker that opens is enough");
+            assert_eq!(ledger.marker_count().await, 2, "the marker that opens is enough");
         })
     }
 
