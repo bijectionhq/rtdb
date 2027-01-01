@@ -1539,7 +1539,7 @@ fn unread<B>(error: rtdb_unit_contract::error::Error) -> Read<B, rtdb_unit_contr
 }
 
 fn warn_damaged(db: Uuid, key: &ObjectKey, error: &Anomaly) {
-    tracing::warn!(database = %db, object = %key, code = %error.code.name, "A root object does not open");
+    tracing::warn!(database = %db, object = %key, code = error.code.name, "A root object does not open");
 }
 
 /// Root keys at this position, newest publisher first. A name from the

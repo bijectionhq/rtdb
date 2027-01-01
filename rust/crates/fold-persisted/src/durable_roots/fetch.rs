@@ -128,7 +128,7 @@ fn read_error(failure: ReadFailure<Anomaly>) -> Anomaly {
 fn retry_delay(made: u32, failure: ReadFailure<Anomaly>) -> Result<Duration> {
     let delay = match &failure {
         ReadFailure::Store(error) => {
-            tracing::warn!(code = %error.code.name, "Root read failed");
+            tracing::warn!(code = error.code.name, "Root read failed");
             read_delay(made, error)
         }
         ReadFailure::TimedOut => reads_again(made, true).then_some(RETRY_DELAY),

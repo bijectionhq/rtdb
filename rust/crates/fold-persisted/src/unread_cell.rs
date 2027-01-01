@@ -89,7 +89,7 @@ pub(crate) fn judged_row<W>(
 pub(crate) fn told<T>(table: &TableRef, result: Result<T>) -> Result<T> {
     if let Err(error) = &result && let Some(cell) = UnreadCell::of(error) {
         tracing::error!(table = %table, file = cell.file.as_deref(), page = cell.page, iid = %cell.iid, column = %cell.column,
-            code = %error.code.name,
+            code = error.code.name,
             "A stored cell cannot be decoded, and the work over its table needs it. Erase the row by its id, and the work goes on");
     }
     result

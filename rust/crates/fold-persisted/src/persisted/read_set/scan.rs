@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
 use rtdb_value::error::public;
 use super::*;
@@ -292,10 +291,10 @@ pub async fn unmasked_row_keys(
 
 fn live_versions(
     reader: &Reader<'_>, table: &TableRef, scratch: &mut Arc<MemoryReservation>, held: &mut usize,
-) -> Result<std::collections::HashSet<rtdb_storage_encoding::time::RowVersion>> {
-    let mut live = std::collections::HashSet::new();
-    // A set entry takes at most twice its key and its control byte.
-    let stride = 2 * (size_of::<rtdb_storage_encoding::time::RowVersion>() + 1);
+) -> Result<std::collections::BTreeSet<rtdb_storage_encoding::time::RowVersion>> {
+    let mut live = std::collections::BTreeSet::new();
+    // A tree node may be less than half full, so an entry takes at most three times its key.
+    let stride = 3 * size_of::<rtdb_storage_encoding::time::RowVersion>();
     for segment in reader.snapshot.iter_segments(table) {
         *held = step::live_charge(*held, segment.row_count() as usize, stride);
         grow(scratch, *held)?;

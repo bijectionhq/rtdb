@@ -1,5 +1,4 @@
 //! Persisted trie pages and metadata read through a funded storage view.
-#![allow(clippy::disallowed_types, reason = "Allocations are counted once each and summed, and a sum does not depend on the walk.")]
 
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
@@ -2642,9 +2641,9 @@ pub(super) fn number(iid: Iid) -> u128 { u128::from_be_bytes(iid.0) }
 
 
 pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
-    let mut allocations = HashMap::<usize, usize>::new();
+    let mut allocations = BTreeMap::<usize, usize>::new();
     let mut metadata_bytes = std::mem::size_of::<arrow_array::RecordBatch>();
     let mut stack: Vec<_> = batch.columns().iter().map(|c| c.to_data()).collect();
     while let Some(data) = stack.pop() {
@@ -2656,7 +2655,7 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
     allocations.into_values().fold(metadata_bytes, usize::saturating_add)
 }
 
-fn record_unique_buffer(buf: &Buffer, allocations: &mut std::collections::HashMap<usize, usize>) {
+fn record_unique_buffer(buf: &Buffer, allocations: &mut std::collections::BTreeMap<usize, usize>) {
     let size = reader_step::unique_buffer_size(buf.capacity(), buf.len());
     if size == 0 { return; }
     let base_ptr = buf.data_ptr().as_ptr() as usize;

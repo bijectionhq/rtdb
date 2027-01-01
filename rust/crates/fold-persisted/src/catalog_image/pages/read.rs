@@ -1,10 +1,9 @@
-#![allow(clippy::disallowed_types, reason = "The page cache is looked up by key. Eviction follows the ordered index beside it, and only dropping a whole turn walks the map.")]
 
 use futures::{StreamExt as _, TryStreamExt as _};
 use rtdb_unit_contract::recovery_point::{Reached, Recorded};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak}};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -211,7 +210,7 @@ const _: () = assert!(rtdb_domain::plaintext_hold::fits(PAGE_AGE, rtdb_domain::p
 struct CacheInner {
     bytes: usize,
     tick: u64,
-    entries: HashMap<CacheKey, CachedPage>,
+    entries: BTreeMap<CacheKey, CachedPage>,
     order: BTreeMap<u64, CacheKey>,
     /// How many times [`PageCache::turn_over`] ran.
     turn: u64,
@@ -230,7 +229,7 @@ enum DecodedPage {
 
 impl Default for CacheInner {
     fn default() -> Self {
-        Self { bytes: 0, tick: 0, entries: HashMap::new(), order: BTreeMap::new(), turn: 0, held: Lru::new(HELD_TABLES) }
+        Self { bytes: 0, tick: 0, entries: BTreeMap::new(), order: BTreeMap::new(), turn: 0, held: Lru::new(HELD_TABLES) }
     }
 }
 

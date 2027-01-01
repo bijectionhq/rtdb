@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_types, reason = "Positions are looked up by key. Only pruning walks them, and it keeps each entry by its own position.")]
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod footprint_step;
@@ -148,16 +147,16 @@ impl ReadFootprint {
 pub struct FootprintIndex {
     everything: Newest,
     non_home: Newest,
-    tables: std::collections::HashMap<TableRef, TableMarks>,
+    tables: BTreeMap<TableRef, TableMarks>,
     row_entries: usize,
-    receipts: std::collections::HashMap<Iid, Newest>,
+    receipts: BTreeMap<Iid, Newest>,
 }
 
 /// The newest writes of one table and of each of its rows.
 #[derive(Default)]
 struct TableMarks {
     marks: Marks,
-    rows: std::collections::HashMap<Iid, Newest>,
+    rows: BTreeMap<Iid, Newest>,
 }
 
 impl FootprintIndex {

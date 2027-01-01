@@ -1,4 +1,3 @@
-#![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
 
@@ -231,7 +230,7 @@ pub struct LocatedRows { pub located: Vec<(u32, u32)>, pub headers: Vec<EventHea
 /// The leaves a snapshot's scans have located, keyed by the leaf's address in the snapshot's own trie.
 /// A clone starts empty so each snapshot releases its own located-row reservations when dropped.
 #[derive(Debug, Default)]
-pub(super) struct LocatedLeaves(pub(super) std::sync::Mutex<std::collections::HashMap<usize, Arc<LocatedRows>>>);
+pub(super) struct LocatedLeaves(pub(super) std::sync::Mutex<std::collections::BTreeMap<usize, Arc<LocatedRows>>>);
 impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {

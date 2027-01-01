@@ -2,7 +2,7 @@ use crate::HeadExtension;
 
 use super::PageRef;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct CacheKey {
     pub(super) page: PageRef,
     pub(super) lineage: [u8; 32],

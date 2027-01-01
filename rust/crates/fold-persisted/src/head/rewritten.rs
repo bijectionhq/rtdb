@@ -4,14 +4,13 @@
 //! that still has it is trimmed once the root is published. So the rows are not taken on the word of the walk that read
 //! them: each version live at or below the cut is looked for among the rows of the new file of its table. For the rows in
 //! files, whose versions are not in memory, the walk's account is closed instead: every file records how many rows it holds.
-#![allow(clippy::disallowed_types, reason = "The written versions are a membership test and are never walked.")]
 
 #[path = "rewritten_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rewritten_step;
 
 use rewritten_step::{Shortfall, asks_file, has_no_row, holds_every_row, missing_time, oldest_lacking, set_bytes};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -65,9 +64,9 @@ impl<'a> Rewritten<'a> {
     fn oldest_missing(&self, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<Option<u64>> {
         let table = rows.table();
         if self.head.live().table_segments(table).all(|segment| has_no_row(segment.row_count())) { return Ok(None); }
-        // A set entry takes at most twice its key and its control byte.
-        let _held = memory.reserve(set_bytes(rows.row_count() as usize, 2 * (size_of::<RowVersion>() + 1)))?;
-        let written: HashSet<RowVersion> = rows.batches().flat_map(|batch| batch.headers()).map(|row| row.version()).collect();
+        // A tree node may be less than half full, so an entry takes at most three times its key.
+        let _held = memory.reserve(set_bytes(rows.row_count() as usize, 3 * size_of::<RowVersion>()))?;
+        let written: BTreeSet<RowVersion> = rows.batches().flat_map(|batch| batch.headers()).map(|row| row.version()).collect();
         let masks = self.head.snapshot().lineage_erasures();
         let mut oldest: Option<u64> = None;
         for batch in self.head.live().table_segments(table).flat_map(|segment| segment.batches()) {
