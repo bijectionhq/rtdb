@@ -30885,9 +30885,9 @@ rust/crates/sql-syntax/src/parser.rs	adjacent_substring_number	shell	thin recurs
 rust/crates/sql-syntax/src/parser.rs	advance	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	canonical_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	classify_position_token	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	datetime_calendar_field	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	datetime_clock_field	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	datetime_ordinal_zone_field	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
+rust/crates/sql-syntax/src/parser.rs	datetime_calendar_field	shell	supplies canonical spelling matches to first_rule
+rust/crates/sql-syntax/src/parser.rs	datetime_clock_field	shell	supplies canonical spelling matches to first_rule
+rust/crates/sql-syntax/src/parser.rs	datetime_ordinal_zone_field	shell	supplies canonical spelling matches to first_rule
 rust/crates/sql-syntax/src/parser.rs	detail_error	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	eat_call_distinct	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	eat_if_not_exists	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -30916,8 +30916,8 @@ rust/crates/sql-syntax/src/parser.rs	match_trailing_suffix_number	shell	thin rec
 rust/crates/sql-syntax/src/parser.rs	membership	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	nested	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	new	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	niladic_session_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	niladic_time_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
+rust/crates/sql-syntax/src/parser.rs	niladic_session_kw	shell	supplies canonical spelling matches to first_rule
+rust/crates/sql-syntax/src/parser.rs	niladic_time_kw	shell	supplies canonical spelling matches to first_rule
 rust/crates/sql-syntax/src/parser.rs	parenthesized_query	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_access_mode_tail	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_alter_user	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -31053,7 +31053,7 @@ rust/crates/sql-syntax/src/parser.rs	parse_window_frame	shell	thin recursive-des
 rust/crates/sql-syntax/src/parser.rs	parse_window_partition_by	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_window_spec	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	peek_infix_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	period_base_from_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
+rust/crates/sql-syntax/src/parser.rs	period_base_from_kw	shell	supplies canonical spelling matches to first_rule
 rust/crates/sql-syntax/src/parser.rs	prev_span	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	propagate_position_budget_err	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	scan_position_in_tokens	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -43828,3 +43828,10 @@ rust/crates/frame-evidence/src/historical_cut.rs	fork_parent	shell	Projects the 
 rust/crates/frame-evidence/src/retained.rs	page_claim	shell	Maps bounded page_action to a marker or a terminal floor read.
 rust/crates/frame-evidence/src/retained.rs	require_birth	shell	Maps a terminal floor that fails ends_at_birth to discontinuity.
 rust/crates/frame-evidence/src/writer_evidence.rs	canonical_header	shell	Checks that the encoded header round trips.
+rust/crates/sql-syntax/src/parser.rs	is_long_suffix	shell	projects the case-insensitive L token for number_suffix
+rust/crates/sql-syntax/src/parser.rs	parse_interval_or_duration_type	shell	reads interval qualifiers or duration precision
+rust/crates/sql-syntax/src/parser.rs	position_word	shell	projects position scanner keywords for first_rule
+rust/crates/sql-syntax/src/parser.rs	starts_identifier	shell	projects word and quoted identifier token forms for number_suffix
+rust/crates/sql-syntax/src/parser.rs	take_pair	shell	consumes the keyword selected by keyword_pair
+rust/crates/sql-syntax/src/parser.rs	take_three	shell	consumes the keyword selected by first_rule
+rust/crates/sql-syntax/src/parser.rs	try_parse_numeric_with_options	shell	consumes the optional precision or scale after the numeric head

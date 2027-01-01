@@ -568,3 +568,28 @@ pub(crate) fn expectation_separator(index: usize, count: usize) -> Separator {
         Separator::Comma
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if a.0 { a.1 } else if b.0 { b.1 } else if c.0 { c.1 } else { otherwise }),
+))]
+pub(crate) fn first_rule<T>(a: (bool, T), b: (bool, T), c: (bool, T), otherwise: T) -> T {
+    if a.0 { a.1 }
+    else if b.0 { b.1 }
+    else if c.0 { c.1 }
+    else { otherwise }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if left.0 { Some(left.1) } else if right.0 { Some(right.1) } else { None }),
+))]
+pub(crate) fn keyword_pair<T>(left: (bool, T), right: (bool, T)) -> Option<T> {
+    if left.0 { Some(left.1) } else if right.0 { Some(right.1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if !digits { None } else if long { Some(false) } else if dot && !identifier { Some(true) } else { None }),
+))]
+pub(crate) fn number_suffix(digits: bool, long: bool, dot: bool, identifier: bool) -> Option<bool> {
+    if !digits { None } else if long { Some(false) }
+    else if dot && !identifier { Some(true) } else { None }
+}

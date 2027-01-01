@@ -183443,7 +183443,10 @@
         "rtdb_sql_syntax::token_reader::TokenReader::place": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::previous": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs",
-        "rtdb_sql_syntax::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs"
+        "rtdb_sql_syntax::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs",
+        "rtdb_sql_syntax::parser_step::first_rule": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::keyword_pair": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::number_suffix": "rust/crates/sql-syntax/src/parser_step.rs"
       },
       "controls": {
         "quoted_ident_leaves_delimiter": {
@@ -184200,6 +184203,27 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "depth.saturating_sub(1)",
           "replace": "depth"
+        },
+        "sql_first_rule_mutant": {
+          "defect": "Skips the highest priority matching production.",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if a.0 { a.1 }\n    else if b.0",
+          "function": "rtdb_sql_syntax::parser_step::first_rule",
+          "replace": "if a.0 { otherwise }\n    else if b.0"
+        },
+        "sql_keyword_pair_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::keyword_pair",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if right.0 { Some(right.1) } else { None }\n}",
+          "replace": "if right.0 { None } else { None }\n}",
+          "defect": "Drops the second recognized keyword."
+        },
+        "sql_number_suffix_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::number_suffix",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "else if dot && !identifier { Some(true) } else { None }\n}",
+          "replace": "else if dot { Some(true) } else { None }\n}",
+          "defect": "Consumes a qualification dot before an identifier."
         }
       }
     },

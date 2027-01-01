@@ -264,15 +264,36 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_dml_statement(&mut self) -> Result<Option<Statement>, ParseError> {
-        match self.canonical_kw() {
-            Some("INSERT") => Ok(Some(Statement::Insert(Box::new(self.parse_insert()?)))),
-            Some("UPDATE") => Ok(Some(Statement::Update(Box::new(self.parse_update()?)))),
-            Some("DELETE") => Ok(Some(Statement::Delete(Box::new(self.parse_delete()?)))),
-            Some("ERASE") => Ok(Some(Statement::Erase(Box::new(self.parse_erase()?)))),
-            Some("PATCH") => Ok(Some(Statement::Patch(Box::new(self.parse_patch()?)))),
-            Some("ASSERT") => Ok(Some(Statement::Assert(Box::new(self.parse_assert()?)))),
-            _ => Ok(None),
-        }
+        type Read<P> = fn(&mut P) -> Result<Statement, ParseError>;
+        let parse = step::first_rule::<Option<Read<Self>>>(
+            (self.is_kw("INSERT"), Some(|p| p.parse_insert().map(|x| Statement::Insert(Box::new(x))))),
+            (self.is_kw("UPDATE"), Some(|p| p.parse_update().map(|x| Statement::Update(Box::new(x))))),
+            (self.is_kw("DELETE"), Some(|p| p.parse_delete().map(|x| Statement::Delete(Box::new(x))))),
+            step::first_rule::<Option<Read<Self>>>(
+                (self.is_kw("ERASE"), Some(|p| p.parse_erase().map(|x| Statement::Erase(Box::new(x))))),
+                (self.is_kw("PATCH"), Some(|p| p.parse_patch().map(|x| Statement::Patch(Box::new(x))))),
+                (self.is_kw("ASSERT"), Some(|p| p.parse_assert().map(|x| Statement::Assert(Box::new(x))))),
+                None,
+            ),
+        );
+        parse.map(|read| read(self)).transpose()
+    }
+
+    fn take_pair<T>(&mut self, a: (&str, T), b: (&str, T)) -> Option<T> {
+        let value = step::keyword_pair((self.is_kw(a.0), a.1), (self.is_kw(b.0), b.1))?;
+        self.advance();
+        Some(value)
+    }
+
+    fn take_three<T>(&mut self, a: (&str, T), b: (&str, T), c: (&str, T)) -> Option<T> {
+        let value = step::first_rule(
+            (self.is_kw(a.0), Some(a.1)),
+            (self.is_kw(b.0), Some(b.1)),
+            (self.is_kw(c.0), Some(c.1)),
+            None,
+        )?;
+        self.advance();
+        Some(value)
     }
 
     fn try_parse_ddl_or_admin_statement(&mut self) -> Result<Option<Statement>, ParseError> {
@@ -1453,13 +1474,9 @@ impl<'b> Parser<'b> {
             let span = lhs.span.merge(right.span);
             return Ok(Expr { kind: ExprKind::IsDistinctFrom { left: Box::new(lhs), right: Box::new(right), negated }, span });
         }
-        let base = match self.canonical_kw() {
-            Some("NULL") => { self.advance(); step::IsTestBase::Null }
-            Some("TRUE") => { self.advance(); step::IsTestBase::True }
-            Some("FALSE") => { self.advance(); step::IsTestBase::False }
-            Some("UNKNOWN") => { self.advance(); step::IsTestBase::Unknown }
-            _ => return Err(self.unexpected(Expected::Rule("NULL, TRUE, FALSE, UNKNOWN, or DISTINCT FROM"))),
-        };
+        let base = self.take_pair(("NULL", step::IsTestBase::Null), ("TRUE", step::IsTestBase::True))
+            .or_else(|| self.take_pair(("FALSE", step::IsTestBase::False), ("UNKNOWN", step::IsTestBase::Unknown)))
+            .ok_or_else(|| self.unexpected(Expected::Rule("NULL, TRUE, FALSE, UNKNOWN, or DISTINCT FROM")))?;
         let test = step::resolve_is_test(base, negated);
         let span = lhs.span.merge(self.prev_span());
         Ok(Expr { kind: ExprKind::IsTest { expr: Box::new(lhs), test }, span })
@@ -1664,14 +1681,14 @@ impl<'b> Parser<'b> {
 
     fn try_parse_keyword_call_prefix(&mut self, start: Span) -> Result<Option<Expr>, ParseError> {
         if self.peek(1).kind != TokenKind::Punct(Punct::LParen) { return Ok(None); }
-        match self.canonical_kw() {
-            Some("POSITION") => Ok(Some(self.parse_position_expr(start)?)),
-            Some("SUBSTRING") => Ok(Some(self.parse_substring_expr(start)?)),
-            Some("OVERLAY") => Ok(Some(self.parse_overlay_expr(start)?)),
-            Some("TRIM") => Ok(Some(self.parse_trim_expr(start)?)),
-            Some("PERIOD") => Ok(Some(self.parse_period_expr(start)?)),
-            _ => Ok(None),
-        }
+        type Read<P> = fn(&mut P, Span) -> Result<Expr, ParseError>;
+        let parse = step::first_rule::<Option<Read<Self>>>(
+            (self.is_kw("POSITION"), Some(Self::parse_position_expr)),
+            (self.is_kw("SUBSTRING"), Some(Self::parse_substring_expr)),
+            (self.is_kw("OVERLAY"), Some(Self::parse_overlay_expr)),
+            step::keyword_pair::<Read<Self>>((self.is_kw("TRIM"), Self::parse_trim_expr), (self.is_kw("PERIOD"), Self::parse_period_expr)),
+        );
+        parse.map(|read| read(self, start)).transpose()
     }
 
     fn parse_case_expr(&mut self, start: Span) -> Result<Expr, ParseError> {
@@ -2295,9 +2312,11 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_simple_literal(&mut self) -> Option<Literal> {
-        if self.eat_kw("NULL") { return Some(Literal::Null); }
-        if self.eat_kw("TRUE") { return Some(Literal::Bool(true)); }
-        if self.eat_kw("FALSE") { return Some(Literal::Bool(false)); }
+        if let Some(value) = self.take_three(
+            ("NULL", Literal::Null), ("TRUE", Literal::Bool(true)), ("FALSE", Literal::Bool(false)),
+        ) {
+            return Some(value);
+        }
         match &self.current().kind {
             TokenKind::Number(n) => { let n = n.clone(); self.advance(); Some(Literal::Number(n)) }
             TokenKind::SingleQuotedString(s) | TokenKind::EscapedString(s) | TokenKind::DollarQuotedString { value: s, .. } => {
@@ -2394,12 +2413,18 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_numeric_type(&mut self) -> Result<Option<DataType>, ParseError> {
-        if let Some(ty) = self.try_parse_int_type() { return Ok(Some(ty)); }
+        if let Some(ty) = self.try_parse_int_type().or_else(|| {
+            self.take_three(("REAL", DataType::Real), ("FLOAT4", DataType::Real), ("FLOAT8", DataType::Double))
+        }) {
+            return Ok(Some(ty));
+        }
+        self.try_parse_numeric_with_options()
+    }
+
+    fn try_parse_numeric_with_options(&mut self) -> Result<Option<DataType>, ParseError> {
         match self.canonical_kw() {
-            Some("REAL" | "FLOAT4") => { self.advance(); Ok(Some(DataType::Real)) }
             Some("FLOAT") => { self.advance(); Ok(Some(DataType::Float(self.parse_optional_type_len()?))) }
             Some("DOUBLE") => { self.advance(); self.eat_kw("PRECISION"); Ok(Some(DataType::Double)) }
-            Some("FLOAT8") => { self.advance(); Ok(Some(DataType::Double)) }
             Some("DECIMAL" | "DEC" | "NUMERIC") => { self.advance(); Ok(Some(self.parse_decimal_type()?)) }
             _ => Ok(None),
         }
@@ -2424,32 +2449,38 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_text_or_binary_type(&mut self) -> Option<DataType> {
-        match self.canonical_kw() {
-            Some("TEXT") => { self.advance(); Some(DataType::Text) }
-            Some("VARCHAR") => { self.advance(); Some(DataType::Varchar) }
-            Some("CHAR") => {
+        if self.eat_kw("CHAR") {
+            if self.is_word_ci("VARYING") {
                 self.advance();
-                if self.is_word_ci("VARYING") { self.advance(); Some(DataType::Varchar) } else { Some(DataType::Char) }
+                return Some(DataType::Varchar);
             }
-            Some("BPCHAR") => { self.advance(); Some(DataType::BpChar) }
-            Some("NAME") => { self.advance(); Some(DataType::Name) }
-            Some("BYTEA" | "VARBINARY") => { self.advance(); Some(DataType::Bytea) }
-            _ => None,
+            return Some(DataType::Char);
         }
+        self.take_three(("TEXT", DataType::Text), ("VARCHAR", DataType::Varchar), ("BPCHAR", DataType::BpChar))
+            .or_else(|| self.take_three(("NAME", DataType::Name), ("BYTEA", DataType::Bytea), ("VARBINARY", DataType::Bytea)))
     }
 
     fn try_parse_temporal_type(&mut self) -> Result<Option<DataType>, ParseError> {
+        if let Some(ty) = self.take_pair(
+            ("DATE", DataType::Date),
+            ("TIMESTAMPTZ", DataType::Timestamp { precision: None, with_time_zone: true, is_timestamptz: true }),
+        ) {
+            return Ok(Some(ty));
+        }
+        if let Some(timestamp) = self.take_pair(("TIMESTAMP", true), ("TIME", false)) {
+            let precision = self.parse_optional_type_len()?;
+            let with_time_zone = self.eat_with_or_without_time_zone()?;
+            return Ok(Some(if timestamp {
+                DataType::Timestamp { precision, with_time_zone, is_timestamptz: false }
+            } else {
+                DataType::Time { precision, with_time_zone }
+            }));
+        }
+        self.parse_interval_or_duration_type()
+    }
+
+    fn parse_interval_or_duration_type(&mut self) -> Result<Option<DataType>, ParseError> {
         match self.canonical_kw() {
-            Some("DATE") => { self.advance(); Ok(Some(DataType::Date)) }
-            Some("TIMESTAMPTZ") => { self.advance(); Ok(Some(DataType::Timestamp { precision: None, with_time_zone: true, is_timestamptz: true })) }
-            Some("TIMESTAMP") => {
-                self.advance();
-                Ok(Some(DataType::Timestamp { precision: self.parse_optional_type_len()?, with_time_zone: self.eat_with_or_without_time_zone()?, is_timestamptz: false }))
-            }
-            Some("TIME") => {
-                self.advance();
-                Ok(Some(DataType::Time { precision: self.parse_optional_type_len()?, with_time_zone: self.eat_with_or_without_time_zone()? }))
-            }
             Some("INTERVAL") => { self.advance(); Ok(Some(self.parse_interval_type()?)) }
             Some("DURATION") => { self.advance(); Ok(Some(DataType::Duration(self.parse_optional_type_len()?))) }
             _ => Ok(None),
@@ -2469,16 +2500,9 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_special_type(&mut self) -> Option<DataType> {
-        match self.canonical_kw() {
-            Some("UUID") => { self.advance(); Some(DataType::Uuid) }
-            Some("URI") => { self.advance(); Some(DataType::Uri) }
-            Some("KEYWORD") => { self.advance(); Some(DataType::Keyword) }
-            Some("OID") => { self.advance(); Some(DataType::Oid) }
-            Some("REGCLASS") => { self.advance(); Some(DataType::RegClass) }
-            Some("REGPROC") => { self.advance(); Some(DataType::RegProc) }
-            Some("TSTZRANGE") => { self.advance(); Some(DataType::TstzRange) }
-            _ => None,
-        }
+        self.take_three(("UUID", DataType::Uuid), ("URI", DataType::Uri), ("KEYWORD", DataType::Keyword))
+            .or_else(|| self.take_pair(("OID", DataType::Oid), ("REGCLASS", DataType::RegClass)))
+            .or_else(|| self.take_pair(("REGPROC", DataType::RegProc), ("TSTZRANGE", DataType::TstzRange)))
     }
 
     fn parse_array_type_suffixes(&mut self, mut ty: DataType) -> Result<DataType, ParseError> {
@@ -2676,42 +2700,57 @@ fn match_leading_dot_number(first: &Token, second: &Token) -> Option<String> {
 
 fn match_trailing_suffix_number(first: &Token, second: &Token, third: &TokenKind) -> Option<String> {
     let TokenKind::Number(number) = &first.kind else { return None; };
-    if !number.bytes().all(|b| b.is_ascii_digit()) { return None; }
-    match &second.kind {
-        TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("L") => Some(number.clone()),
-        TokenKind::Punct(Punct::Dot) if !matches!(third, TokenKind::Word { .. } | TokenKind::QuotedIdent(_)) => {
-            Some(format!("{number}.0"))
-        }
-        _ => None,
-    }
+    let decimal = step::number_suffix(
+        number.bytes().all(|b| b.is_ascii_digit()),
+        is_long_suffix(&second.kind),
+        second.kind == TokenKind::Punct(Punct::Dot),
+        starts_identifier(third),
+    )?;
+    Some(if decimal { format!("{number}.0") } else { number.clone() })
+}
+
+fn starts_identifier(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Word { .. } | TokenKind::QuotedIdent(_))
+}
+
+fn is_long_suffix(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("L"))
 }
 
 fn period_base_from_kw(kw: Option<&'static str>) -> Option<step::PeriodBase> {
-    match kw? {
-        "OVERLAPS" => Some(step::PeriodBase::Overlaps),
-        "CONTAINS" => Some(step::PeriodBase::Contains),
-        "EQUALS" => Some(step::PeriodBase::Equals),
-        "PRECEDES" => Some(step::PeriodBase::Precedes),
-        "SUCCEEDS" => Some(step::PeriodBase::Succeeds),
-        "LAGS" => Some(step::PeriodBase::Lags),
-        "LEADS" => Some(step::PeriodBase::Leads),
-        _ => None,
-    }
+    let kw = kw?;
+    step::first_rule(
+        (kw == "OVERLAPS", Some(step::PeriodBase::Overlaps)),
+        (kw == "CONTAINS", Some(step::PeriodBase::Contains)),
+        (kw == "EQUALS", Some(step::PeriodBase::Equals)),
+        step::first_rule(
+            (kw == "PRECEDES", Some(step::PeriodBase::Precedes)),
+            (kw == "SUCCEEDS", Some(step::PeriodBase::Succeeds)),
+            (kw == "LAGS", Some(step::PeriodBase::Lags)),
+            if kw == "LEADS" { Some(step::PeriodBase::Leads) } else { None },
+        ),
+    )
 }
 
 fn classify_position_token(kind: &TokenKind) -> step::PositionScanToken {
+    use step::PositionScanToken as Scan;
     match kind {
-        TokenKind::Punct(Punct::LParen) => step::PositionScanToken::LParen,
-        TokenKind::Punct(Punct::RParen) => step::PositionScanToken::RParen,
-        TokenKind::Eof => step::PositionScanToken::Eof,
-        TokenKind::Word { keyword: Some(kw), .. } => match kw.canonical {
-            "CASE" => step::PositionScanToken::Case,
-            "END" => step::PositionScanToken::End,
-            "IN" => step::PositionScanToken::In,
-            _ => step::PositionScanToken::Other,
-        },
-        _ => step::PositionScanToken::Other,
+        TokenKind::Punct(Punct::LParen) => Scan::LParen,
+        TokenKind::Punct(Punct::RParen) => Scan::RParen,
+        TokenKind::Eof => Scan::Eof,
+        TokenKind::Word { keyword: Some(kw), .. } => position_word(kw.canonical),
+        _ => Scan::Other,
     }
+}
+
+fn position_word(word: &str) -> step::PositionScanToken {
+    use step::PositionScanToken as Scan;
+    step::first_rule(
+        (word == "CASE", Scan::Case),
+        (word == "END", Scan::End),
+        (word == "IN", Scan::In),
+        Scan::Other,
+    )
 }
 
 fn propagate_position_budget_err<T>(err: ParseError) -> Result<Result<T, ParseError>, ParseError> {
@@ -2726,65 +2765,68 @@ fn is_string_token(kind: &TokenKind) -> bool {
 }
 
 fn niladic_time_kw(kw: &str) -> Option<NiladicFunction> {
-    match kw {
-        "CURRENT_DATE" => Some(NiladicFunction::CurrentDate),
-        "CURRENT_TIME" => Some(NiladicFunction::CurrentTime),
-        "CURRENT_TIMESTAMP" => Some(NiladicFunction::CurrentTimestamp),
-        "LOCAL_DATE" => Some(NiladicFunction::LocalDate),
-        "LOCALTIME" => Some(NiladicFunction::LocalTime),
-        "LOCALTIMESTAMP" => Some(NiladicFunction::LocalTimestamp),
-        _ => None,
-    }
+    step::first_rule(
+        (kw == "CURRENT_DATE", Some(NiladicFunction::CurrentDate)),
+        (kw == "CURRENT_TIME", Some(NiladicFunction::CurrentTime)),
+        (kw == "CURRENT_TIMESTAMP", Some(NiladicFunction::CurrentTimestamp)),
+        step::first_rule(
+            (kw == "LOCAL_DATE", Some(NiladicFunction::LocalDate)),
+            (kw == "LOCALTIME", Some(NiladicFunction::LocalTime)),
+            (kw == "LOCALTIMESTAMP", Some(NiladicFunction::LocalTimestamp)),
+            None,
+        ),
+    )
 }
 
 fn niladic_session_kw(kw: &str) -> Option<NiladicFunction> {
-    match kw {
-        "CURRENT_CATALOG" => Some(NiladicFunction::CurrentCatalog),
-        "CURRENT_DATABASE" => Some(NiladicFunction::CurrentDatabase),
-        "CURRENT_SCHEMA" => Some(NiladicFunction::CurrentSchema),
-        "CURRENT_USER" => Some(NiladicFunction::CurrentUser),
-        "USER" => Some(NiladicFunction::User),
-        _ => None,
-    }
+    step::first_rule(
+        (kw == "CURRENT_CATALOG", Some(NiladicFunction::CurrentCatalog)),
+        (kw == "CURRENT_DATABASE", Some(NiladicFunction::CurrentDatabase)),
+        (kw == "CURRENT_SCHEMA", Some(NiladicFunction::CurrentSchema)),
+        step::keyword_pair((kw == "CURRENT_USER", NiladicFunction::CurrentUser), (kw == "USER", NiladicFunction::User)),
+    )
 }
 
 fn datetime_calendar_field(kw: &str) -> Option<DateTimeField> {
-    match kw {
-        "MILLENNIUM" => Some(DateTimeField::Millennium),
-        "CENTURY" => Some(DateTimeField::Century),
-        "DECADE" => Some(DateTimeField::Decade),
-        "YEAR" => Some(DateTimeField::Year),
-        "QUARTER" => Some(DateTimeField::Quarter),
-        "MONTH" => Some(DateTimeField::Month),
-        "WEEK" => Some(DateTimeField::Week),
-        _ => None,
-    }
+    step::first_rule(
+        (kw == "MILLENNIUM", Some(DateTimeField::Millennium)),
+        (kw == "CENTURY", Some(DateTimeField::Century)),
+        (kw == "DECADE", Some(DateTimeField::Decade)),
+        step::first_rule(
+            (kw == "YEAR", Some(DateTimeField::Year)),
+            (kw == "QUARTER", Some(DateTimeField::Quarter)),
+            (kw == "MONTH", Some(DateTimeField::Month)),
+            if kw == "WEEK" { Some(DateTimeField::Week) } else { None },
+        ),
+    )
 }
 
 fn datetime_clock_field(kw: &str) -> Option<DateTimeField> {
-    match kw {
-        "DAY" => Some(DateTimeField::Day),
-        "HOUR" => Some(DateTimeField::Hour),
-        "MINUTE" => Some(DateTimeField::Minute),
-        "SECOND" => Some(DateTimeField::Second),
-        "MILLISECOND" => Some(DateTimeField::Millisecond),
-        "MICROSECOND" => Some(DateTimeField::Microsecond),
-        "NANOSECOND" => Some(DateTimeField::Nanosecond),
-        _ => None,
-    }
+    step::first_rule(
+        (kw == "DAY", Some(DateTimeField::Day)),
+        (kw == "HOUR", Some(DateTimeField::Hour)),
+        (kw == "MINUTE", Some(DateTimeField::Minute)),
+        step::first_rule(
+            (kw == "SECOND", Some(DateTimeField::Second)),
+            (kw == "MILLISECOND", Some(DateTimeField::Millisecond)),
+            (kw == "MICROSECOND", Some(DateTimeField::Microsecond)),
+            if kw == "NANOSECOND" { Some(DateTimeField::Nanosecond) } else { None },
+        ),
+    )
 }
 
 fn datetime_ordinal_zone_field(kw: &str) -> Option<DateTimeField> {
-    match kw {
-        "DOW" => Some(DateTimeField::Dow),
-        "ISODOW" => Some(DateTimeField::Isodow),
-        "DOY" => Some(DateTimeField::Doy),
-        "EPOCH" => Some(DateTimeField::Epoch),
-        "TIMEZONE" => Some(DateTimeField::Timezone),
-        "TIMEZONE_HOUR" => Some(DateTimeField::TimezoneHour),
-        "TIMEZONE_MINUTE" => Some(DateTimeField::TimezoneMinute),
-        _ => None,
-    }
+    step::first_rule(
+        (kw == "DOW", Some(DateTimeField::Dow)),
+        (kw == "ISODOW", Some(DateTimeField::Isodow)),
+        (kw == "DOY", Some(DateTimeField::Doy)),
+        step::first_rule(
+            (kw == "EPOCH", Some(DateTimeField::Epoch)),
+            (kw == "TIMEZONE", Some(DateTimeField::Timezone)),
+            (kw == "TIMEZONE_HOUR", Some(DateTimeField::TimezoneHour)),
+            if kw == "TIMEZONE_MINUTE" { Some(DateTimeField::TimezoneMinute) } else { None },
+        ),
+    )
 }
 
 fn membership(expr: Box<Expr>, list: Vec<Expr>, negated: bool) -> ExprKind {
