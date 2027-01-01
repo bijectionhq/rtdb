@@ -334,6 +334,8 @@ The heap may order multiple physical occurrences by source, but replay into an a
 An as-of scan with one ordered page and no fixed point constraints walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
 After a join IID miss, the scan seeks the next selected IID and charges the rejected header interval to the same probe counters as individual comparisons.
 Located live rows and ordered decoded file pages summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
+When every event contributes, a live leaf can reuse its physical put offsets in first-use order under the live batches' memory budget.
+Each reuse matches the exact immutable input batches and rebinds the requested fields after the read has resolved visibility.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
 For a temporal range on one page, the history resolver supplies the first put's fragment when IIDs are distinct or every first put covers the requested history.

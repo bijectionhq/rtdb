@@ -70,6 +70,24 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
     let requested = expected.keys().copied().chain([absent]).collect();
     let rows = table.located_rows_of(leaf, &requested, &budget).unwrap();
     assert_eq!(rows.locations(), expected.into_values().flatten().collect::<Vec<_>>());
+    let rows = table.located_rows(leaf).unwrap();
+    let before = budget.used_bytes();
+    let full = budget.reserve(budget.limit_bytes() - before).unwrap();
+    assert!(rows.put_order(table.relation(), |_| Ok(())).unwrap().is_none());
+    drop(full);
+    let order = rows.put_order(table.relation(), |_| Ok(())).unwrap().unwrap();
+    let retained = budget.used_bytes();
+    assert!(retained > before);
+    let inputs = order.inputs().collect::<Vec<_>>();
+    let positions = order.positions().iter().map(|&(source, offset)| {
+        (inputs[source].0 as u32, offset as u32)
+    }).collect::<Vec<_>>();
+    assert_eq!(positions, rows.locations());
+    let repeated = rows.put_order(table.relation(), |_| Ok(())).unwrap().unwrap();
+    assert!(std::ptr::eq(order, repeated));
+    let unrelated = LiveTable::new(table.table().clone(), TrieConfig::default());
+    assert!(rows.put_order(unrelated.relation(), |_| Ok(())).unwrap().is_none());
+    assert_eq!(budget.used_bytes(), retained);
 }
 
 #[test]

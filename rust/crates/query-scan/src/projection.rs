@@ -335,6 +335,23 @@ pub(crate) fn gather_file_puts(
     gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 
+fn live_cells<'a>(
+    table: &'a LiveTable, order: &rtdb_fold_persisted::live::LivePutOrder,
+) -> Result<PutCells<'a>> {
+    let mut sources = Vec::with_capacity(order.inputs().len());
+    for (slot, leg) in order.inputs() {
+        let (_, batch) = table.relation().get(slot).ok_or_else(no_batch)?;
+        sources.push(match leg {
+            Some(leg) => PutSource::Arrow(PutLeg::from_leg(batch, batch.view().operations()?, leg)?),
+            None => PutSource::Compact(batch),
+        });
+    }
+    if sources.len() == 1 && let Some((0, span)) = rtdb_columnar::picks::run_of(order.positions()) {
+        return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
+    }
+    Ok(PutCells::Picks { sources, cells: Arc::clone(order.positions()) })
+}
+
 /// A whole admitted leaf needs no temporal fragments for stored columns. Its immutable
 /// locations already name the source batches, with each IID's winning put first.
 pub(crate) fn gather_live_puts(
@@ -350,6 +367,10 @@ pub(crate) fn gather_live_puts(
     let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
     let headers = rows.headers();
+    if winners == headers.len() && let Some(order) = rows.put_order(relation, &check)? {
+        let mut cells = live_cells(table, order)?;
+        return gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some);
+    }
     let mut previous = None;
     let locations = rows.locations().iter().zip(headers).enumerate().filter_map(|(at, (&location, header))| {
         if let Err(error) = check(at) { return Some(Err(error)); }

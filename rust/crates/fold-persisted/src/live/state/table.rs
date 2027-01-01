@@ -303,7 +303,56 @@ pub struct LocatedRows {
     pub(crate) located: Vec<(u32, u32)>,
     pub(crate) headers: Vec<EventHeader>,
     puts: OnceLock<Option<PutBounds>>,
+    order: OnceLock<LivePutOrder>,
     pub(super) _reservation: Option<Arc<MemoryReservation>>,
+}
+
+/// Physical offsets of a complete leaf in the operation columns. No choice of
+/// visible versions, projected fields or materialized cells lives in this index.
+#[derive(Debug)]
+pub struct LivePutOrder {
+    inputs: Vec<PutInput>,
+    positions: Arc<Vec<(usize, usize)>>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+#[derive(Debug)]
+struct PutInput {
+    slot: usize,
+    batch: std::sync::Weak<IndexBatch>,
+    leg: Option<i8>,
+}
+
+#[derive(Clone, Copy)]
+struct PutOffsets<'a> {
+    index: usize,
+    rows: usize,
+    union: Option<(&'a UnionArray, i8, usize)>,
+}
+
+impl PutOffsets<'_> {
+    fn get(&self, row: usize) -> Option<(usize, usize)> {
+        if row >= self.rows { return None; }
+        let Some((op, leg, len)) = self.union else { return Some((self.index, row)); };
+        if op.type_id(row) != leg { return None; }
+        let offset = op.value_offset(row);
+        (offset < len).then_some((self.index, offset))
+    }
+}
+
+impl LivePutOrder {
+    /// Batch ordinals and their Arrow put legs in first-use order. A compact input has no leg.
+    pub fn inputs(&self) -> impl ExactSizeIterator<Item = (usize, Option<i8>)> + '_ {
+        self.inputs.iter().map(|input| (input.slot, input.leg))
+    }
+
+    pub fn positions(&self) -> &Arc<Vec<(usize, usize)>> { &self.positions }
+
+    fn belongs_to(&self, relation: &LiveRelation) -> bool {
+        self.inputs.iter().all(|input| {
+            relation.get(input.slot).is_some_and(|(_, batch)| input.batch.as_ptr() == Arc::as_ptr(batch))
+        })
+    }
 }
 
 /// A leaf of puts in IID order with intersecting valid intervals.
@@ -354,9 +403,61 @@ impl LocatedRows {
     pub fn headers(&self) -> &[EventHeader] { &self.headers }
     pub fn locations(&self) -> &[(u32, u32)] { &self.located }
 
-    /// A sparse lookup need never summarize the leaf. Repeated scans share only its immutable bounds.
+    /// A sparse lookup need never summarize the leaf.
     pub fn puts(&self) -> Option<PagePuts<'_>> {
         PagePuts::of(&self.headers, &self.puts)
+    }
+
+    /// Only a whole, ordered leaf of puts can lend its physical order. The originating
+    /// batches own its memory and a rebound relation must prove the same batch identities.
+    pub fn put_order(
+        &self, relation: &LiveRelation, check: impl Fn(usize) -> Result<()>,
+    ) -> Result<Option<&LivePutOrder>> {
+        if let Some(order) = self.order.get() {
+            check(0)?;
+            return Ok(order.belongs_to(relation).then_some(order));
+        }
+        let count = self.located.len();
+        if count == 0 || relation.len() > count || self.puts().is_none() { return Ok(None); }
+        let Some((_, first)) = relation.first() else { return Ok(None); };
+        let budget = first.arrow_reservation().budget();
+        if !self._reservation.as_ref().is_some_and(|held| Arc::ptr_eq(held.budget(), budget)) { return Ok(None); }
+        let retained = ByteSum::of(count).times(size_of::<(usize, usize)>())
+            .with(ByteSum::of(relation.len()).times(size_of::<PutInput>())).plus(256);
+        let scratch = ByteSum::of(relation.len()).times(size_of::<Option<PutOffsets<'_>>>());
+        let Some(reservation) = retained.get().and_then(|bytes| budget.try_reserve(bytes)) else { return Ok(None); };
+        let Some(_scratch) = scratch.get().and_then(|bytes| budget.try_reserve(bytes)) else { return Ok(None); };
+        let mut positions = Vec::with_capacity(count);
+        let mut inputs = Vec::with_capacity(relation.len());
+        let mut slots = vec![None; relation.len()];
+        for (at, &(handle, row)) in self.located.iter().enumerate() {
+            check(at)?;
+            let (handle, row) = (handle as usize, row as usize);
+            let Some(slot) = slots.get_mut(handle) else { return Ok(None); };
+            let offsets = match *slot {
+                Some(input) => input,
+                None => {
+                    let Some((_, batch)) = relation.get(handle) else { return Ok(None); };
+                    let union = match batch.resident_view() {
+                        None => None,
+                        Some(view) => {
+                            let op = view.operations()?;
+                            if row >= op.len() || op.len() != batch.len() { return Ok(None); }
+                            let leg = op.type_id(row);
+                            Some((op, leg, op.child(leg).len()))
+                        }
+                    };
+                    let input = PutOffsets { index: inputs.len(), rows: batch.len(), union };
+                    inputs.push(PutInput { slot: handle, batch: Arc::downgrade(batch), leg: union.map(|(_, leg, _)| leg) });
+                    *slot = Some(input);
+                    input
+                }
+            };
+            let Some(position) = offsets.get(row) else { return Ok(None); };
+            positions.push(position);
+        }
+        let order = self.order.get_or_init(|| LivePutOrder { inputs, positions: Arc::new(positions), _reservation: reservation });
+        Ok(order.belongs_to(relation).then_some(order))
     }
 }
 
@@ -493,7 +594,7 @@ impl LiveTable {
             headers.push(batch.header(offset as usize)?);
             located.push((chunk, offset));
         }
-        Ok(Arc::new(LocatedRows { located, headers, puts: OnceLock::new(), _reservation }))
+        Ok(Arc::new(LocatedRows { located, headers, puts: OnceLock::new(), order: OnceLock::new(), _reservation }))
     }
     /// The header of a row `locate` found.
     pub fn header_at(&self, (chunk, offset): (u32, u32)) -> Result<EventHeader> {
