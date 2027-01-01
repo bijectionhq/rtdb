@@ -1,5 +1,6 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
+use crate::erasure::compact_event_mask;
 use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
@@ -726,23 +727,6 @@ impl LiveTable {
         erased.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
     }
 
-    fn rebuild_masked_table(&self, events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
-        let types = match self.column_types.get("_id") {
-            // A put that keeps its key alone is a document of one column, so every other column can be absent.
-            Some(id) if events.iter().any(PageEvent::is_keyed_only) =>
-                merge_column_types(&self.column_types, &StructFields::from([("_id".into(), id.clone())])),
-            _ => (*self.column_types).clone(),
-        };
-        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
-            let [first, ..] = group else { continue };
-            let rows = IndexBatch::copy_page_events(group, &types, memory)?;
-            let write = TableWrite::from_batch_with_types(rows, &types).with_declarations(Arc::clone(&self.declared_columns));
-            rebuilt = rebuilt.append(&write, first.system_from)?;
-        }
-        Ok(rebuilt)
-    }
-
     fn batch_needs_masking(
         &self,
         batch: &IndexBatch,
@@ -754,6 +738,9 @@ impl LiveTable {
         if batch.is_compact() {
             for (row, header) in batch.headers().iter().enumerate() {
                 if header.op == EventOp::Erase {
+                    if is_receipts && batch.compact_retry_horizon(row).is_some() {
+                        return Ok(true);
+                    }
                     continue;
                 }
                 if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
@@ -765,14 +752,15 @@ impl LiveTable {
                         return Ok(true);
                     }
                 }
-                if let Some(event) = batch.compact_event(row) {
-                    if is_receipts {
-                        let _ = crate::live::rows::receipt_horizon(&event)?;
-                    }
-                    let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, false, false);
-                    if mask_changes_row(mask) {
+                if is_receipts {
+                    let expected = crate::live::rows::compact_receipt_horizon(batch, row)?;
+                    if batch.compact_retry_horizon(row) != expected {
                         return Ok(true);
                     }
+                }
+                let mask = masked_row(compact_event_mask(erased, &self.table, batch, row)?, false, false);
+                if mask_changes_row(mask) {
+                    return Ok(true);
                 }
             }
             return Ok(false);
@@ -780,6 +768,9 @@ impl LiveTable {
         let view = batch.view();
         for (row, header) in batch.headers().iter().enumerate() {
             if header.op == EventOp::Erase {
+                if is_receipts && view.retry_horizon(row).is_some() {
+                    return Ok(true);
+                }
                 continue;
             }
             if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
@@ -793,7 +784,10 @@ impl LiveTable {
             }
             let event = view.borrow_event(row)?;
             if is_receipts {
-                let _ = crate::live::rows::receipt_horizon(&event)?;
+                let expected = crate::live::rows::receipt_horizon(&event)?;
+                if event.retry_horizon() != expected {
+                    return Ok(true);
+                }
             }
             let deletes = header.op == EventOp::Delete;
             let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
@@ -911,29 +905,6 @@ impl LiveTable {
     /// read stays, and the flush tells it by name.
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
-        if is_receipts {
-            let mut any_masked = false;
-            for (_, batch) in self.relation.iter() {
-                if self.batch_needs_masking(batch, erased, put, true, memory)? {
-                    any_masked = true;
-                }
-            }
-            if !any_masked {
-                return Ok(None);
-            }
-            let mut events: Vec<PageEvent> = Vec::new();
-            let mut masked = false;
-            let mut tombstones = BTreeSet::new();
-            for (_, batch) in self.relation.iter() {
-                for event in batch.view().page_events()? {
-                    let (event, changed) = self.mask_one_event(event, erased, put, true, memory, &mut tombstones)?;
-                    masked |= changed;
-                    events.push(event);
-                }
-            }
-            if !masked { return Ok(None); }
-            return Ok(Some((self.rebuild_masked_table(&events, memory)?, tombstones)));
-        }
         enum MaskSlot {
             Keep(Arc<IndexBatch>),
             Rebuilt(Vec<PageEvent>),
@@ -942,19 +913,24 @@ impl LiveTable {
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
-            if !self.batch_needs_masking(batch, erased, put, false, memory)? {
+            if !self.batch_needs_masking(batch, erased, put, is_receipts, memory)? {
                 slots.push(MaskSlot::Keep(Arc::clone(batch)));
                 continue;
             }
-            let mut batch_changed = false;
+            let mut batch_masked = false;
+            let mut horizon_changed = false;
             let mut batch_events = Vec::with_capacity(batch.len());
             for event in batch.view().page_events()? {
-                let (event, changed) = self.mask_one_event(event, erased, put, false, memory, &mut tombstones)?;
-                batch_changed |= changed;
+                let before_horizon = event.retry_horizon;
+                let (event, changed) = self.mask_one_event(event, erased, put, is_receipts, memory, &mut tombstones)?;
+                batch_masked |= changed;
+                horizon_changed |= is_receipts && event.retry_horizon != before_horizon;
                 batch_events.push(event);
             }
-            if batch_changed {
+            if batch_masked {
                 masked = true;
+                slots.push(MaskSlot::Rebuilt(batch_events));
+            } else if horizon_changed {
                 slots.push(MaskSlot::Rebuilt(batch_events));
             } else {
                 slots.push(MaskSlot::Keep(Arc::clone(batch)));

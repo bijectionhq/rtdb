@@ -698,6 +698,10 @@ impl CompactPuts {
         self.materialized.get().map(|batch| &batch.1)
     }
 
+    pub(super) fn retry_horizon(&self, row: usize) -> Option<Timestamp> {
+        self.retry_horizons.as_ref().and_then(|arr| arr.get(row)).copied().flatten()
+    }
+
     pub(super) fn approx_array_memory_size(&self, rows: usize) -> usize {
         rows_step::compact_charge(self.bytes.as_slice().len(), rows, 128)
     }

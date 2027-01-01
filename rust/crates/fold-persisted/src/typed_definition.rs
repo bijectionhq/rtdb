@@ -58,6 +58,7 @@ pub fn definition_id(table: &TableName) -> Vec<u8> {
 
 pub fn encode_definition(defined: &Defined) -> Result<Value> {
     let mut body = envelope::begin();
+    body.reserve(512);
     serde_json::to_writer(&mut body, defined).map_err(|error| invalid(error.to_string()))?;
     Ok(Value::Binary(body))
 }

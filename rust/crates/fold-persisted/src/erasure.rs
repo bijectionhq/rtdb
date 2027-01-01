@@ -102,6 +102,30 @@ pub fn page_event_mask(
     })
 }
 
+/// Zero-Arrow, zero-allocation mask evaluation for a row in a `CompactPuts` batch.
+/// Reads attachment unit slices directly from compact storage instead of going through
+/// `EncodedEvent::put_column` / `Value::List`.
+pub fn compact_event_mask(
+    masks: &LineageErasures,
+    table: &TableRef,
+    batch: &crate::live::IndexBatch,
+    row: usize,
+) -> Result<EventMask> {
+    let header = batch.header(row)?;
+    let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, header, |columns| {
+        let Some(&column) = columns.first() else { return Ok(false); };
+        let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell(row, column) else {
+            return Ok(false);
+        };
+        let closed = match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
+            Some(recorded) => list.iter().any(|unit| masks.closes_dependency(&KeyId::of(unit).0, recorded)),
+            None => list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
+        };
+        Ok(closed)
+    });
+    Ok(mask)
+}
+
 #[allow(clippy::unreachable, reason = "`event_mask` opens units only for a put, with its one attachment column, or a delete. A guess here would show or lose a row.")]
 pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> EventMask {
     let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
@@ -307,6 +331,39 @@ mod tests {
         assert!(mask_page_for_compaction(&captured, &table, &mut page[0], [1; 32], 0,
             |event| rtdb_catalog::erasure_units_of(&table, event, &memory)).unwrap());
         assert_eq!((page[0].op, page[0].delete_units()), (EventOp::Delete, None));
+    }
+
+    #[test]
+    fn compact_event_mask_detects_closed_units_without_materializing_arrow() {
+        use crate::live::IndexBatch;
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+
+        let mut masks = LineageErasures::default();
+        masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
+        let table = TableRef::new("app", "rows");
+        let make = |ord: u64, attachments: &[&[u8]]| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal: ord }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([ord as u8; 16]),
+            system_from: Timestamp(10),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![ord as u8])),
+                (UNITS.into(), Value::List(attachments.iter().map(|u| Value::Binary(u.to_vec())).collect::<Vec<_>>().into())),
+            ])),
+        };
+        let events = [make(0, &[b"kept", b"closed"]), make(1, &[b"kept"])];
+        let memory = MemoryBudget::new(1 << 20);
+        let declared = StructFields::new();
+        let template = IndexBatch::copy_events(&events, &declared, &memory).unwrap();
+        let compact = IndexBatch::copy_events_with_hint(&events, &declared, Some(&template), &memory).unwrap();
+        assert!(compact.is_compact());
+        assert_eq!(compact_event_mask(&masks, &table, &compact, 0).unwrap(), EventMask::Redact);
+        assert_eq!(compact_event_mask(&masks, &table, &compact, 1).unwrap(), EventMask::Retain);
+        assert!(compact.resident_view().is_none(), "compact_event_mask must not materialize Arrow");
     }
 
 }

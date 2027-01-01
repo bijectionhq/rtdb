@@ -8,7 +8,8 @@ use rtdb_arrow_ipc::{reader::StreamDecoder, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{EventMask, LineageErasures};
 use rtdb_fold_persisted::{
-    BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite, identical_types}, persisted::rebuild_census,
+    BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite, identical_types},
+    persisted::{rebuild_census, rebuild_census_tables},
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use crate::{checkpoint_step::{self, CompactCharge, StreamCharge}, decision_log::Tip};
@@ -355,11 +356,9 @@ impl StreamBound {
         };
         let masks = db.head().snapshot().lineage_erasures();
         if !masks.is_empty() {
-            let memory = db.state.memory();
             for row in 0..rows.len() {
-                let event = rows.compact_event(row)?;
                 if !matches!(
-                    rtdb_fold_persisted::erasure::page_event_mask(masks, name, &event, memory),
+                    rtdb_fold_persisted::erasure::compact_event_mask(masks, name, rows, row),
                     Ok(EventMask::Retain)
                 ) {
                     return Some(None);
@@ -544,12 +543,12 @@ pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> 
         return Err(invalid());
     }
     let floor = db.retained_floor().0;
-    let Some((head, omitted)) = compact_candidate(db, head, floor)? else { return Ok(false) };
-    install_compacted(db, head, floor, tip, omitted).await?;
+    let Some((head, omitted_tables)) = compact_candidate(db, head, floor)? else { return Ok(false) };
+    install_compacted(db, head, floor, tip, &omitted_tables).await?;
     Ok(true)
 }
 
-fn compact_candidate(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, bool)>> {
+fn compact_candidate(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, Vec<TableRef>)>> {
     let oldest_held = db.held.keys().next().copied();
     if !fold_step::can_compact_volatile(head.live().sealed_is_empty(), oldest_held, floor) {
         return Ok(None);
@@ -557,28 +556,35 @@ fn compact_candidate(db: &Engine, head: HeadState, floor: u64) -> Result<Option<
     masked_head(db, head, floor)
 }
 
-fn masked_head(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, bool)>> {
-    if head.live().latest_completed_tx().is_none() { return Ok(Some((head, false))); }
+fn masked_head(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, Vec<TableRef>)>> {
+    if head.live().latest_completed_tx().is_none() { return Ok(Some((head, Vec::new()))); }
     let settled = restore_masks(db.erased.range(..=floor), db.id().0);
     let Some(mut live) = head.live().mask_active_tables(&settled, head.snapshot().lineage_erasures(), db.state.memory())?
         else { return Ok(None) };
-    let omitted = filter_unnamed(db, &mut live, floor)?;
-    Ok(Some((head.with_live(live), omitted)))
+    let omitted_tables = filter_unnamed(db, &mut live, floor)?;
+    Ok(Some((head.with_live(live), omitted_tables)))
 }
 
-fn filter_unnamed(db: &Engine, live: &mut LiveIndex, floor: u64) -> Result<bool> {
-    if db.erased.range(..=floor).next().is_none() { return Ok(false); }
+fn filter_unnamed(db: &Engine, live: &mut LiveIndex, floor: u64) -> Result<Vec<TableRef>> {
+    if db.erased.range(..=floor).next().is_none() { return Ok(Vec::new()); }
     let unnamed = Unnamed::of_live(live, db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()), floor)?;
-    if unnamed.kept.is_empty() { return Ok(false); }
+    if unnamed.kept.is_empty() { return Ok(Vec::new()); }
     unnamed.filter_tables(live, db.state.memory())
 }
 
-async fn install_compacted(db: &mut Engine, head: HeadState, floor: u64, tip: Tip, omitted: bool) -> Result<()> {
+async fn install_compacted(db: &mut Engine, head: HeadState, floor: u64, tip: Tip, omitted_tables: &[TableRef]) -> Result<()> {
     let commits = retained_commits(db, floor);
     let erased = retained_erasures(db, floor);
     let head = restore_floor(head, &erased, db.id().0);
     let cut = head.meta.head();
-    let head = refresh_census(db, head, cut, fold_step::rebuild_after_compaction(omitted, tip.version.0)).await?;
+    let omitted = !omitted_tables.is_empty();
+    let head = if fold_step::rebuild_after_compaction(omitted, tip.version.0) {
+        let mut census = rebuild_census_tables(&head, db.buffers(), db.state.memory(), cut, omitted_tables).await?;
+        census.advance_moment_time(head.meta.census_fold().moment_time());
+        head.with_census(census)
+    } else {
+        head
+    };
     db.state = TransactState::new(head, db.state.memory().clone());
     db.imaged = tip.version;
     db.erased = erased;
@@ -639,15 +645,15 @@ impl Unnamed {
         Ok(Self { floor, kept })
     }
 
-    fn filter_tables(&self, live: &mut LiveIndex, memory: &Arc<MemoryBudget>) -> Result<bool> {
+    fn filter_tables(&self, live: &mut LiveIndex, memory: &Arc<MemoryBudget>) -> Result<Vec<TableRef>> {
         let names: Vec<TableRef> = live.tables().keys().map(|t| (**t).clone()).collect();
-        let mut omitted = false;
+        let mut omitted = Vec::new();
         for name in names {
             let Some(entries) = self.of_index(&name) else { continue };
             let filtered = entries.filter_table(live, &name, memory)?;
             if let Some(next) = filtered {
                 *live = next;
-                omitted = true;
+                omitted.push(name);
             }
         }
         Ok(omitted)

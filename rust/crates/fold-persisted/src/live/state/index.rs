@@ -329,19 +329,29 @@ impl LiveIndex {
                 next.active.tables.insert(table, rebuilt);
             }
             let routers = crate::erasure::masked_router_sections(erased);
-            if !routers.is_empty() || !tombstones.is_empty() || !erased.is_empty() {
-                next.active.sections = next.active.sections.iter()
-                    .filter(|(key, _)| !routers.contains(&key.identity))
-                    .map(|(key, section)| {
-                        let local = tombstones.get(&key.table);
-                        let masked = section.entries.masking(|version| {
-                            let hidden = crate::erasure::hidden(erased, &key.table, version);
-                            let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
-                            index_step::section_version_hidden(hidden, tombstoned)
-                        });
-                        (Arc::clone(key), LiveSection { entries: masked, complete: section.complete })
-                    })
-                    .collect();
+            let mut remove_sections = Vec::new();
+            let mut update_sections = Vec::new();
+            for (key, section) in &next.active.sections {
+                if routers.contains(&key.identity) {
+                    remove_sections.push(Arc::clone(key));
+                    continue;
+                }
+                let local = tombstones.get(&key.table);
+                if erased.table(&key.table).is_none() && local.is_none() {
+                    continue;
+                }
+                let masked = section.entries.masking(|version| {
+                    let hidden = crate::erasure::hidden(erased, &key.table, version);
+                    let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
+                    index_step::section_version_hidden(hidden, tombstoned)
+                });
+                update_sections.push((Arc::clone(key), LiveSection { entries: masked, complete: section.complete }));
+            }
+            for key in remove_sections {
+                next.active.sections.remove(&key);
+            }
+            for (key, section) in update_sections {
+                next.active.sections.insert(key, section);
             }
         }
         Ok(Some(next))

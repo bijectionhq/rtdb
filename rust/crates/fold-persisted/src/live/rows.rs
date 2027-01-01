@@ -49,6 +49,18 @@ pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
     }
 }
 
+/// Zero-allocation receipt horizon check directly over a `CompactPuts` batch.
+pub fn compact_receipt_horizon(batch: &IndexBatch, row: usize) -> Result<Option<Timestamp>> {
+    use rtdb_domain::retry_identity::ReceiptKey;
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+
+    let source = match batch.compact_cell(row, RECEIPT_KEY) {
+        Some(CompactCellRef::Binary(bytes)) => ReceiptKey::Visible(bytes),
+        _ => ReceiptKey::Missing,
+    };
+    source.horizon(batch.compact_retry_horizon(row))
+}
+
 #[derive(Debug)]
 pub(super) enum Headers {
     One([EventHeader; 1]),
@@ -1020,6 +1032,11 @@ impl IndexBatch {
     /// Returns exact `PageEvent::stored_bytes` for one compact row without materializing Arrow.
     pub fn compact_stored_bytes(&self, row: usize) -> Option<usize> {
         rows_step::compact_source(&self.storage)?.stored_bytes(&self.put_field_types, row)
+    }
+
+    /// Returns the stored retry horizon for one compact row without materializing Arrow.
+    pub fn compact_retry_horizon(&self, row: usize) -> Option<Timestamp> {
+        rows_step::compact_source(&self.storage)?.retry_horizon(row)
     }
 
     /// Borrows one cell by column name from compact storage without materializing Arrow.

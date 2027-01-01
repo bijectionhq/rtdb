@@ -217,6 +217,22 @@ pub async fn rebuild_census(
     Ok(census)
 }
 
+/// Incrementally refreshes [`CensusFold`] for only the named `tables`, preserving every
+/// other table's counted rows and totals from `head.meta.census_fold()`.
+pub async fn rebuild_census_tables(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, tables: &[TableRef],
+) -> Result<crate::census::CensusFold> {
+    let mut census = head.meta.census_fold().clone();
+    census.advance(cut.system_time)?;
+    for table in tables {
+        if !crate::census::includes(table) { continue; }
+        let table_id = crate::census::table_id(head.snapshot().lineage_keys(), table);
+        census.drop_table(table_id)?;
+        count_table(head, storage, memory, cut, table, &mut census).await?;
+    }
+    Ok(census)
+}
+
 /// Counts in `census` the rows that `table` holds at `cut`. Rows that do not fit the memory together are counted in parts.
 async fn count_table(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, table: &TableRef,
