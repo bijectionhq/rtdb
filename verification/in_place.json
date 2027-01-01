@@ -101639,7 +101639,11 @@
         "rtdb_gc::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs",
         "rtdb_gc::root_objects_step::is_fenced": "rust/crates/gc/src/root_objects_step.rs",
         "rtdb_gc::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs",
-        "rtdb_gc::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs"
+        "rtdb_gc::disposal_evidence_step::may_owe_erase": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::reach::reach_step::next_member": "rust/crates/gc/src/reach_step.rs",
+        "rtdb_gc::reach::reach_step::member_read": "rust/crates/gc/src/reach_step.rs",
+        "rtdb_gc::reach::reach_step::followed": "rust/crates/gc/src/reach_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::next_entry": "rust/crates/gc/src/retirement_seals_step.rs"
       },
       "controls": {
         "a_cached_gap_is_lost": {
@@ -103541,6 +103545,34 @@
           "find": "    Ok(!keys.is_empty())\n",
           "replace": "    Ok(keys.is_empty())\n",
           "defect": "Report candidates exactly when none is left."
+        },
+        "gc-next-member": {
+          "function": "rtdb_gc::reach::reach_step::next_member",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "Some(member) => Some(member),",
+          "replace": "Some(member) => due.pop(),",
+          "defect": "Skip an unread member in favor of a revisit."
+        },
+        "gc-member-read": {
+          "function": "rtdb_gc::reach::reach_step::member_read",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "if inside { ReadKind::OpenBirths }",
+          "replace": "if !inside { ReadKind::OpenBirths }",
+          "defect": "Skip an outside catalog."
+        },
+        "gc-followed": {
+          "function": "rtdb_gc::reach::reach_step::followed",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "if shared { Some(relative) }",
+          "replace": "if !shared { Some(relative) }",
+          "defect": "Follow only unrelated databases."
+        },
+        "gc-next-entry": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::next_entry",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "Some(entry) => (Some(entry), false),",
+          "replace": "Some(entry) => (Some(entry), true),",
+          "defect": "Consume a root while processing a descendant."
         }
       },
       "left_out": {

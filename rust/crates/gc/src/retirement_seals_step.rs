@@ -124,3 +124,20 @@ pub enum Visit { Descend, Emit, Skip }
 pub fn visit(followed: bool, fresh: bool) -> Visit {
     if followed { Visit::Emit } else if fresh { Visit::Descend } else { Visit::Skip }
 }
+
+/// A root may start only after every pending descendant and emission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        pending is Some ==> out == (pending, false),
+        pending is None && root is None ==> out == (None, false),
+        root matches Some(key) ==> pending is None ==> out == (Some((key, false)), true),
+))]
+pub fn next_entry<T>(pending: Option<(T, bool)>, root: Option<T>) -> (Option<(T, bool)>, bool) {
+    match pending {
+        Some(entry) => (Some(entry), false),
+        None => match root {
+            Some(key) => (Some((key, false)), true),
+            None => (None, false),
+        },
+    }
+}

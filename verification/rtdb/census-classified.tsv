@@ -20423,20 +20423,29 @@ rust/crates/gc/src/coverage.rs	admitted_end	shell	reads final retirement only wh
 rust/crates/gc/src/coverage.rs	disposing	shell	reads stored evidence and applies the matching incident to an admitted drop
 rust/crates/gc/src/coverage.rs	ending_kind	shell	projects checked disposal variants to a drop position or a non-drop
 rust/crates/gc/src/coverage.rs	read	shell	projects the newest root and reads certified ranges from the archive
+rust/crates/gc/src/coverage.rs	stored	shell	Wraps the stored evidence verdict in Coverage::certified.
+rust/crates/gc/src/coverage.rs	through_end	shell	Wraps the certified end-range verdict in Coverage::certified.
+rust/crates/gc/src/coverage.rs	through_held_end	shell	Wraps the certified terminal segment verdict in Coverage::certified.
 rust/crates/gc/src/coverage.rs	through_loss	shell	routes checked loss to Certified with the live bound from loss_live_through
 rust/crates/gc/src/coverage.rs	uncovered	shell	orders the evidence ranges and reports nonempty gaps from the range scan
 rust/crates/gc/src/disposed_log.rs	retire	shell	Checks the recorded retirement, reads the dropped head when available and forwards its settled children to retire_dropped_log.
 rust/crates/gc/src/loss.rs	await_anomaly	shell	Renders the kernel wait as a typed refusal, preserving the successor identifier and the separate coverage code
 rust/crates/gc/src/loss.rs	into_anomaly	shell	Returns the original storage anomaly or formats the supplied kernel wait for the lost database
-rust/crates/gc/src/reach.rs	outside_scope	shell	Drives OutsideWalk steps with dated reads, returning a scope only on Done and propagating birth and walk failures
-rust/crates/gc/src/reach.rs	reader_of	shell	Drives Readings rounds under may_read, returning a positive root read immediately and absence only on Settled
-rust/crates/gc/src/reach.rs	relatives	shell	Pages both directions, following every unprobed relative and awaiting shares_cached for every catalog sharing_probe selects
+rust/crates/gc/src/reach.rs	birth_under_way	shell	Logs the child named by BirthUnderWay and formats the typed birth anomaly.
+rust/crates/gc/src/reach.rs	next_visit	shell	Maps OutsideStep to completion, refusal, relisting or a dated member read.
+rust/crates/gc/src/reach.rs	outside_scope	shell	Follows relatives for each continued visit and returns only a completed scope.
+rust/crates/gc/src/reach.rs	reader_of	shell	Runs rounds with next_member giving unread databases priority over revisits.
+rust/crates/gc/src/reach.rs	reads_object	shell	Checks may_read and records dated roots and relatives only for a negative read.
+rust/crates/gc/src/reach.rs	relatives	shell	Pages births and appends the children selected by sharing_probe and followed.
 rust/crates/gc/src/reach.rs	shares_cached	shell	Looks up the birth root in the cache of this object set and memoizes only successful shares readings, including misses
+rust/crates/gc/src/reach.rs	sharing_parent	shell	Reads the incoming edge and returns the parent selected by followed.
 rust/crates/gc/src/reach.rs	still_changing	shell	Logs the changing family and returns the existing reach limit refusal
+rust/crates/gc/src/reach.rs	visit_member	shell	Performs the dated read selected by member_read.
 rust/crates/gc/src/retirement_seals.rs	holds	shell	looks up the original mark for the waiting projection
 rust/crates/gc/src/retirement_seals.rs	leads_to_unfollowed	shell	looks up the object mark for the loss projection
+rust/crates/gc/src/retirement_seals.rs	next_seal	shell	Pops the pending stack and advances the root iterator only as directed by next_entry.
 rust/crates/gc/src/retirement_seals.rs	of	shell	indexes reverse edges and starts loss propagation at each unfollowed object
-rust/crates/gc/src/retirement_seals.rs	postorder	shell	Executes the stack actions of retirement_seals_step::visit with the set of opened keys.
+rust/crates/gc/src/retirement_seals.rs	postorder	shell	Executes visit actions in the order selected by next_entry.
 rust/crates/gc/src/retirement_seals.rs	propagate	shell	visits reverse links only on a fresh reason returned by advance
 rust/crates/gc/src/retirement_seals.rs	replacement_waits	shell	starts wait propagation at the immediate originals of a replacement
 rust/crates/gc/src/retirement_seals.rs	settlement_order	shell	Builds the adjacency list of listed replacements and puts sealed successors ahead of recorded keys for postorder.

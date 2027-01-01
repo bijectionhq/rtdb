@@ -10,7 +10,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future};
+use std::{ops::ControlFlow, collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_blob::Dated;
 use rtdb_unit_contract::key::ObjectKey;
@@ -56,20 +56,30 @@ pub async fn reader_of(reads: &mut impl ReaderReads, start: Uuid, object: &Objec
     let mut probed = BTreeMap::new();
     let mut due = Vec::new();
     loop {
-        let Some(member) = readings.unread().or_else(|| due.pop()) else {
+        let Some(member) = reach_step::next_member(readings.unread(), &mut due) else {
             match readings.next_round().map_err(still_changing)? {
                 Again::Settled => return Ok(None),
                 Again::Visit(members) | Again::List(members) | Again::Read(members) => due = members,
             }
             continue;
         };
-        if !reach_step::may_read(readings.contains(member), readings.len(), MAX_CLOSURE_MEMBERS) { return Err(reach_limit()); }
-        let roots = Dated::read(reads.roots(member)).await?;
-        let (word, reads_it) = *roots;
-        if reads_it { return Ok(Some(member)); }
-        let births = Dated::read(relatives(reads, &mut probed, member, &readings, &wanted)).await?;
-        readings.record(member, Reading::of(word, &roots, &births), births.into_value());
+        if reads_object(reads, &mut readings, &mut probed, member, &wanted).await? {
+            return Ok(Some(member));
+        }
     }
+}
+
+async fn reads_object(
+    reads: &mut impl ReaderReads, readings: &mut Readings, probed: &mut BTreeMap<CatalogRoot, bool>,
+    member: Uuid, wanted: &BTreeSet<ObjectKey>,
+) -> Result<bool> {
+    if !reach_step::may_read(readings.contains(member), readings.len(), MAX_CLOSURE_MEMBERS) { return Err(reach_limit()); }
+    let roots = Dated::read(reads.roots(member)).await?;
+    let (word, reads_it) = *roots;
+    if reads_it { return Ok(true); }
+    let births = Dated::read(relatives(reads, probed, member, readings, wanted)).await?;
+    readings.record(member, Reading::of(word, &roots, &births), births.into_value());
+    Ok(false)
 }
 
 /// Which objects an erase may puncture: those of `wanted` that no database but `inside` reads. A database that may still be
@@ -79,30 +89,35 @@ pub async fn outside_scope(
 ) -> Result<PunctureScope> {
     let mut walk = OutsideWalk::new(inside, wanted, MAX_CLOSURE_MEMBERS);
     loop {
-        let visit = match walk.step() {
-            OutsideStep::Done(scope) => return Ok(scope),
-            OutsideStep::TooMany => return Err(reach_limit()),
-            OutsideStep::StillChanging(changing) => return Err(still_changing(changing)),
-            OutsideStep::Relist(visited) => {
-                let relatives = Dated::read(relatives(
-                    reads, &mut BTreeMap::new(), visited.database(), visited.readings(), visited.wanted(),
-                )).await?;
-                walk = visited.follow(relatives);
-                continue;
-            }
-            OutsideStep::Visit(visit) => visit,
+        let visited = match next_visit(reads, walk.step()).await? {
+            ControlFlow::Break(scope) => return Ok(scope),
+            ControlFlow::Continue(visited) => visited,
         };
-        let database = visit.database();
-        let visited = if visit.is_inside() {
-            visit.inside(Dated::read(reads.under_way(database)).await?)
-        } else {
-            visit.outside(Dated::read(reads.member(database)).await?)
-        }.map_err(birth_under_way)?;
         let relatives = Dated::read(relatives(
             reads, &mut BTreeMap::new(), visited.database(), visited.readings(), visited.wanted(),
         )).await?;
         walk = visited.follow(relatives);
     }
+}
+
+async fn next_visit(
+    reads: &mut impl OutsideReads, step: OutsideStep,
+) -> Result<ControlFlow<PunctureScope, rtdb_reclaim::Visited>> {
+    match step {
+        OutsideStep::Done(scope) => Ok(ControlFlow::Break(scope)),
+        OutsideStep::TooMany => Err(reach_limit()),
+        OutsideStep::StillChanging(changing) => Err(still_changing(changing)),
+        OutsideStep::Relist(visited) => Ok(ControlFlow::Continue(visited)),
+        OutsideStep::Visit(visit) => visit_member(reads, visit).await.map(ControlFlow::Continue),
+    }
+}
+
+async fn visit_member(reads: &mut impl OutsideReads, visit: rtdb_reclaim::outside::Visit) -> Result<rtdb_reclaim::Visited> {
+    let database = visit.database();
+    match reach_step::member_read(visit.is_inside()) {
+        reach_step::ReadKind::OpenBirths => visit.inside(Dated::read(reads.under_way(database)).await?),
+        reach_step::ReadKind::Catalog => visit.outside(Dated::read(reads.member(database)).await?),
+    }.map_err(birth_under_way)
 }
 
 /// The refusal of a walk whose family changed in every round. Its pass fails, so its due tells of it, and runs again.
@@ -126,19 +141,25 @@ async fn relatives(
     edges: &mut impl BirthEdges, probed: &mut BTreeMap<CatalogRoot, bool>, database: Uuid, readings: &Readings,
     wanted: &BTreeSet<ObjectKey>,
 ) -> Result<Relatives> {
-    let mut relatives = Relatives::default();
-    if let Some((parent, root)) = edges.incoming(database).await? {
-        let probe = reach_step::sharing_probe(readings.contains(parent), Some(root));
-        if shares_cached(edges, probed, probe, wanted).await? { relatives.parent = Some(parent); }
-    }
+    let parent = sharing_parent(edges, probed, database, readings, wanted).await?;
+    let mut relatives = Relatives { parent, children: Vec::new() };
     let mut walk = BirthWalk::begin();
     while let Some(page) = edges.outgoing_page(database, &mut walk).await? {
         for (child, root) in page {
             let probe = reach_step::sharing_probe(readings.contains(child), root);
-            if shares_cached(edges, probed, probe, wanted).await? { relatives.children.push(child); }
+            relatives.children.extend(reach_step::followed(child, shares_cached(edges, probed, probe, wanted).await?));
         }
     }
     Ok(relatives)
+}
+
+async fn sharing_parent(
+    edges: &mut impl BirthEdges, probed: &mut BTreeMap<CatalogRoot, bool>, database: Uuid, readings: &Readings,
+    wanted: &BTreeSet<ObjectKey>,
+) -> Result<Option<Uuid>> {
+    let Some((parent, root)) = edges.incoming(database).await? else { return Ok(None) };
+    let probe = reach_step::sharing_probe(readings.contains(parent), Some(root));
+    Ok(reach_step::followed(parent, shares_cached(edges, probed, probe, wanted).await?))
 }
 
 async fn shares_cached(

@@ -28,20 +28,27 @@ pub fn settlement_order(
 fn postorder(ordered: &[ObjectKey], replacements: &BTreeMap<&ObjectKey, Vec<&ObjectKey>>) -> Vec<ObjectKey> {
     let mut opened = BTreeSet::new();
     let mut replacements_first = Vec::with_capacity(ordered.len());
-    for key in ordered {
-        let mut stack = vec![(key, false)];
-        while let Some((key, followed)) = stack.pop() {
-            match step::visit(followed, opened.insert(key)) {
-                Visit::Emit => replacements_first.push(key.clone()),
-                Visit::Skip => {}
-                Visit::Descend => {
-                    stack.push((key, true));
-                    stack.extend(replacements.get(key).into_iter().flatten().map(|&replacement| (replacement, false)));
-                }
+    let mut stack = Vec::new();
+    let mut roots = ordered.iter();
+    while let Some((key, followed)) = next_seal(&mut stack, &mut roots) {
+        match step::visit(followed, opened.insert(key)) {
+            Visit::Emit => replacements_first.push(key.clone()),
+            Visit::Skip => {}
+            Visit::Descend => {
+                stack.push((key, true));
+                stack.extend(replacements.get(key).into_iter().flatten().map(|&replacement| (replacement, false)));
             }
         }
     }
     replacements_first
+}
+
+fn next_seal<'a>(
+    stack: &mut Vec<(&'a ObjectKey, bool)>, roots: &mut std::slice::Iter<'a, ObjectKey>,
+) -> Option<(&'a ObjectKey, bool)> {
+    let (entry, advance) = step::next_entry(stack.pop(), roots.as_slice().first());
+    if advance { let _ = roots.next(); }
+    entry
 }
 
 /// The originals that stay because a replacement they lead to has to wait, or because an object they lead to is gone and
