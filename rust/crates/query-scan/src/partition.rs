@@ -1632,10 +1632,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
         let unrestricted = scope.is_none() && join_iids.is_none();
-        if unrestricted && let [head] = heads.as_ref()
-            && let Some(run) = self.put_run(active, caps, head, range_upper)?
-        {
-            return self.resolve_put_run(run, active.len(), reservation);
+        if unrestricted && let [head] = heads.as_ref() {
+            if let Some(run) = self.put_run(active, caps, head, range_upper)? {
+                return self.resolve_put_run(run, active.len(), reservation);
+            }
+            if let Some(output) = self.past_puts(active, caps, head, range_upper)? {
+                return Ok(ResolvedScanTask::Projected(output));
+            }
         }
         let mut task = self.empty_groups(active.len(), reservation)?;
         let mut as_of = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?;
@@ -2663,7 +2666,7 @@ mod pruning_tests {
     }
 
     #[tokio::test]
-    async fn a_prefetched_put_predicate_uses_the_parents_remaining_prefix() {
+    async fn a_past_cut_and_a_prefetched_predicate_take_different_versions_of_the_same_page() {
         use rtdb_fold_persisted::live::TableWrite;
         let memory = MemoryBudget::new(1 << 22);
         let mut scan = scan_with_groups(&memory, &[]);
@@ -2683,6 +2686,19 @@ mod pruning_tests {
         let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
         let rows = ActiveRows::Live { table: Arc::new(table), rows };
         let head = PartitionScan::<TestEval>::initial_head(&rows, Iid::MIN, Iid::MAX, 0, 0).unwrap().unwrap();
+        let mut past = scan_with_groups(&memory, &[]);
+        Arc::get_mut(&mut past.read).unwrap().bounds = TemporalBounds {
+            valid_time: Interval::from_micros(5, 6).unwrap(),
+            system_time: Interval::from_micros(1, 2).unwrap(),
+        };
+        let old = past.past_puts(&[&rows], &[PageHide::default()], &head, Iid::MAX).unwrap().unwrap();
+        assert_eq!(old.len, 1);
+        assert_eq!(old.columns[0].value(0).unwrap(), Value::I64(-1));
+        Arc::get_mut(&mut past.read).unwrap().scan.columns.clear();
+        let count = past.past_puts(&[&rows], &[PageHide::default()], &head, Iid::MAX).unwrap().unwrap();
+        assert_eq!(count.len, 1);
+        assert!(count.columns.is_empty());
+        assert!(past.past_puts(&[&rows], &[PageHide::default()], &head, make_iid(0, 2)).unwrap().is_none());
         let ready = scan.task_worker().resolve_heads_loop(
             &[&rows], &[PageHide::default()], Iid::MIN, Iid::MAX, Cow::Borrowed(&[head]), memory.reserve(4096).unwrap(),
         ).unwrap();

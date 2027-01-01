@@ -341,6 +341,8 @@ Under the live batches' memory budget a leaf can retain separate physical offset
 Each reuse matches the exact immutable input batches and rebinds the requested fields after the read has resolved visibility.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
+If the cut crosses a whole page of strictly descending versions, an unfiltered point scan of stored columns can gather the first admitted position per IID.
+It checks the common valid interval and masks, skips starts at or above the cut and applies the read basis to every candidate.
 For a temporal range on one page, the history resolver supplies the first put's fragment when IIDs are distinct or every first put covers the requested history.
 If the range contains all system starts and successive versions of each IID have strictly decreasing starts, every put contributes one fragment.
 Each older fragment ends at the next newer version's start.

@@ -123,6 +123,50 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(Some(PutRun { rows, priority, place, at, end, winners, history, fragment, one_time, row_valid_time, handles: Vec::new() }))
     }
 
+    /// A cut inside an ordered put history still needs only the first admitted
+    /// position per IID. Strict starts exclude ties that require coordinate validation.
+    pub(super) fn past_puts(
+        &self, active: &[&ActiveRows], caps: &[PageHide], head: &Head, upper: Iid,
+    ) -> Result<Option<ColumnBatch>> {
+        let read = &self.read;
+        if self.filter.is_some() || !read.bounds.valid_time.is_point() || !read.bounds.system_time.is_point()
+            || read.policy.range_event_positions || !read.scan.nullness.is_empty()
+            || self.observation.observes_projection() || !crate::projection::stored_only(&read.scan.columns)
+        { return Ok(None); }
+        let (_, _, _, _, start, place) = head.rank;
+        if start != 0 || caps.get(place).ok_or_else(row_past_page)?.cap.is_some() { return Ok(None); }
+        let rows = *active.get(place).ok_or_else(row_past_page)?;
+        let Some(puts) = rows.puts() else { return Ok(None); };
+        let cut = read.bounds.system_time.upper();
+        if !puts.strict_times || puts.newest.system_from < cut || puts.oldest.system_from >= cut
+            || rows.headers().last().is_none_or(|last| last.iid > upper)
+            || self.visible_put_span(puts.oldest, puts.through, puts.overlap, false)?.is_none()
+        { return Ok(None); }
+
+        let memory = read.evaluator.memory();
+        let count_only = read.scan.columns.is_empty();
+        let limit = puts.iid_count.min(self.output_limit());
+        let capacity = if count_only { 0 } else { limit };
+        let Some((_, bytes)) = partition_step::put_reservation(0, capacity, size_of::<(u32, u32)>()) else { return Ok(None); };
+        let Some(_work) = memory.try_reserve(bytes) else { return Ok(None); };
+        let mut positions = Vec::with_capacity(capacity);
+        let (mut previous, mut count) = (None, 0);
+        for (at, header) in rows.headers().iter().enumerate() {
+            read.evaluator.check_cancelled_at(at)?;
+            if header.system_from >= cut || previous == Some(header.iid) { continue; }
+            if read.policy.basis.is_some_and(|basis| matches!(
+                basis.admit(header.system_from, false, false), rtdb_fold_core::temporal::basis::Admission::Skip
+            )) { continue; }
+            previous = Some(header.iid);
+            if !count_only { positions.push(rows.location(at)?); }
+            count += 1;
+            if count == limit { break; }
+        }
+        if count == 0 { return Ok(None); }
+        if count_only { return Ok(Some(ColumnBatch::sharing(Vec::new(), count, memory.reserve(256)?))); }
+        self.gather_put_positions(rows, count, positions.into_iter().map(Ok)).map(Some)
+    }
+
     pub(super) fn resolve_put_run(
         &self, mut run: PutRun<'_>, groups: usize, reservation: Arc<MemoryReservation>,
     ) -> Result<ResolvedScanTask> {
