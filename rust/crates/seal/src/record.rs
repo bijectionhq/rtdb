@@ -1,4 +1,4 @@
-use rtdb_crypto::symmetric::{Aes256Siv, hkdf_sha256};
+use rtdb_crypto::symmetric::{Aes256Siv, SIV_TAG_BYTES, hkdf_sha256};
 use bijection_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
@@ -11,7 +11,8 @@ pub const RECORD_FORMAT: u8 = 1;
 const MODE_DERIVED: u8 = 0;
 const MODE_RANDOM: u8 = 1;
 const NONCE_BYTES: usize = 16;
-const FIXED_HEADER_BYTES: usize = MAGIC.len() + 1 + 1;
+const _: () = assert!(MAGIC.len() + 2 == frame_step::RECORD_FIXED_HEADER_BYTES
+    && NONCE_BYTES == frame_step::RECORD_NONCE_BYTES && SIV_TAG_BYTES == frame_step::RECORD_SIV_TAG_BYTES);
 
 /// Whether a [`Record`] is sealed deterministically or with fresh randomness.
 pub enum NonceMode<'a> {
@@ -38,26 +39,29 @@ impl Record {
         mode: NonceMode<'_>,
         plaintext: &[u8],
     ) -> Result<Sealed<S>> {
-        let mut header = Vec::with_capacity(FIXED_HEADER_BYTES + NONCE_BYTES);
-        header.extend_from_slice(MAGIC);
-        header.push(RECORD_FORMAT);
+        let length = Self::sealed_size(matches!(&mode, NonceMode::Random(_)), plaintext.len()).ok_or_else(invalid_record)?;
+        let mut out = Zeroizing::new(Vec::with_capacity(length));
+        out.extend_from_slice(MAGIC);
+        out.push(RECORD_FORMAT);
         match mode {
-            NonceMode::Derived => header.push(MODE_DERIVED),
+            NonceMode::Derived => out.push(MODE_DERIVED),
             NonceMode::Random(entropy) => {
                 let mut nonce = [0u8; NONCE_BYTES];
                 entropy.fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
-                header.push(MODE_RANDOM);
-                header.extend_from_slice(&nonce);
+                out.push(MODE_RANDOM);
+                out.extend_from_slice(&nonce);
             }
         }
         let mut cipher = siv(key)?;
-        let ciphertext = cipher
-            .seal(&[header.as_slice(), S::DOMAIN.as_bytes(), binding.as_bytes()], plaintext)
+        let header_len = out.len();
+        out.extend_from_slice(&[0; SIV_TAG_BYTES]);
+        out.extend_from_slice(plaintext);
+        let (header, sealed) = out.split_at_mut_checked(header_len).ok_or_else(invalid_record)?;
+        let (tag, body) = sealed.split_first_chunk_mut::<SIV_TAG_BYTES>().ok_or_else(invalid_record)?;
+        *tag = cipher
+            .seal_detached(&[header, S::DOMAIN.as_bytes(), binding.as_bytes()], body)
             .map_err(|_| invalid_record())?;
-        let mut out = Vec::with_capacity(header.len() + ciphertext.len());
-        out.extend_from_slice(&header);
-        out.extend_from_slice(&ciphertext);
-        Ok(Sealed::from_bytes(out))
+        Ok(Sealed::from_bytes(std::mem::take(&mut *out)))
     }
 
     pub fn open<S: KeySource>(
@@ -139,6 +143,25 @@ mod tests {
             let mut bytes = [0u8; 8];
             self.fill_bytes(&mut bytes)?;
             Ok(u64::from_le_bytes(bytes))
+        }
+    }
+
+    #[test]
+    fn both_modes_prefix_the_full_authenticated_header_before_the_siv() {
+        let key = KeyMaterial::<AlphaKey>::new([0xab; 32]);
+        let binding = Binding::new("test/envelope").with_part(b"place");
+        for plaintext in [b"".as_slice(), b"payload longer than one block"] {
+            let entropy = FixedEntropy::new(b'a');
+            for (mode, header) in [
+                (NonceMode::Derived, b"RTDBR\x01\x00".as_slice()),
+                (NonceMode::Random(&entropy), b"RTDBR\x01\x01abcdefghijklmnop".as_slice()),
+            ] {
+                let expected = siv(&key).unwrap()
+                    .seal(&[header, AlphaKey::DOMAIN.as_bytes(), binding.as_bytes()], plaintext).unwrap();
+                let sealed = Record::seal(&key, &binding, mode, plaintext).unwrap();
+                assert_eq!(sealed.as_bytes().strip_prefix(header), Some(expected.as_slice()));
+                assert_eq!(Record::open(&key, &binding, &sealed).unwrap().as_slice(), plaintext);
+            }
         }
     }
 
