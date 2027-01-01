@@ -46,7 +46,7 @@ impl Place {
 impl Place {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == framed_layout(purpose@)))]
     pub(crate) fn of(purpose: &[u8]) -> Self {
-        let mut place = Self { encoded: Vec::new() };
+        let mut place = Self { encoded: Vec::with_capacity(purpose.len().saturating_add(8)) };
         #[cfg(verus_keep_ghost)]
         proof! { assert(place@ =~= Seq::<u8>::empty()); }
         place.push(purpose);
@@ -74,7 +74,8 @@ impl Place {
 /// What the seal of one chunk authenticates, under a key of `kind`, in the frame whose header has the digest `header`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == chunk(header@, last, kind@, binding@)))]
 pub(crate) fn chunk_place(header: &[u8; 32], last: bool, kind: &[u8], binding: &[u8]) -> Vec<u8> {
-    let mut place = Place { encoded: Vec::with_capacity(32 + 1 + 8) };
+    let capacity = kind.len().saturating_add(binding.len()).saturating_add(32 + 1 + 8);
+    let mut place = Place { encoded: Vec::with_capacity(capacity) };
     place.encoded.extend_from_slice(header);
     place.encoded.push(if last { 1 } else { 0 });
     #[cfg(verus_keep_ghost)]

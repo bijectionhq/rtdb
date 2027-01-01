@@ -1,4 +1,6 @@
 use std::{
+    borrow::Cow,
+    cell::OnceCell,
     collections::BTreeSet,
     io::{Read, Write},
     marker::PhantomData,
@@ -478,6 +480,7 @@ impl Frames {
             .map_err(|_| invalid_frame("Frame chunk length overflows"))?;
         let mut buffer = Zeroizing::new(Vec::with_capacity(capacity));
         let keys = FrameKeys::<S, K>::new(keys, &header.salt).map_err(FrameError::Key)?;
+        let binding = &SealingBinding { place: binding, nonfinal: OnceCell::new() };
         let mut nonces = ChunkNonces::new();
         for (chunk, entry) in header.entries.iter().enumerate() {
             buffer.resize(entry.length as usize, 0);
@@ -573,14 +576,29 @@ fn split_chunk(rest: &[u8], length: u32) -> Result<(&[u8], &[u8])> {
     rest.split_at_checked(sealed).ok_or_else(|| invalid_frame("A frame chunk is truncated"))
 }
 
-fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
+fn encode_chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
     chunk_place(&header.digest, chunk + 1 == header.entries.len(), S::DOMAIN.as_bytes(), binding.as_bytes())
+}
+
+/// All nonfinal chunks in one sealing authenticate the same place.
+struct SealingBinding<'a> {
+    place: &'a Binding,
+    nonfinal: OnceCell<Vec<u8>>,
+}
+
+fn chunk_aad<'a, S: KeySource>(header: &FrameHeader, binding: &'a SealingBinding<'_>, chunk: usize) -> Cow<'a, [u8]> {
+    let encode = || encode_chunk_aad::<S>(header, binding.place, chunk);
+    if chunk + 1 == header.entries.len() {
+        Cow::Owned(encode())
+    } else {
+        Cow::Borrowed(binding.nonfinal.get_or_init(encode).as_slice())
+    }
 }
 
 fn seal_chunk<S: KeySource>(
     material: &ChunkKey<'_, S>,
     header: &FrameHeader,
-    binding: &Binding,
+    binding: &SealingBinding<'_>,
     chunk: usize,
     nonce: [u8; GCM_NONCE_BYTES],
     buffer: &mut Vec<u8>,
@@ -610,7 +628,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     let first_chunk = chunks.start;
     let lengths = || entries.iter().map(|entry| entry.length as usize);
     let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
-    let mut buffer = Zeroizing::new(chunk_aad::<S>(header, binding, first_chunk));
+    let mut buffer = Zeroizing::new(encode_chunk_aad::<S>(header, binding, first_chunk));
     let keys = FrameKeys::<S, K>::new(keys, &header.salt).map_err(FrameError::Key)?;
     let mut rest = sealed_chunks;
     for (chunk, entry) in chunks.zip(entries) {
@@ -621,7 +639,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         // Only the absolute final chunk authenticates a different end marker.
         if chunk != first_chunk && chunk + 1 == header.entries.len() {
-            buffer = Zeroizing::new(chunk_aad::<S>(header, binding, chunk));
+            buffer = Zeroizing::new(encode_chunk_aad::<S>(header, binding, chunk));
         }
         let (body, tag) = bytes.split_last_chunk::<GCM_TAG_BYTES>()
             .ok_or_else(|| invalid_frame("A frame chunk is truncated"))?;
@@ -735,7 +753,27 @@ mod tests {
         expected.extend_from_slice(&(UnitSource::DOMAIN.len() as u64).to_be_bytes());
         expected.extend_from_slice(UnitSource::DOMAIN.as_bytes());
         expected.extend_from_slice(binding.as_bytes());
-        assert_eq!(chunk_aad::<UnitSource>(&header, &binding, 0), expected);
+        assert_eq!(encode_chunk_aad::<UnitSource>(&header, &binding, 0), expected);
+    }
+
+    #[test]
+    fn nonfinal_chunks_share_one_framed_place_and_the_final_marker_is_distinct() {
+        let (header, _) = FrameHeader::build(&PageLayout::fixed(FIXED_PAGE_BYTES * 3), [3; 16]).unwrap();
+        let place = Binding::new("test/places").with_part(&[7; 257]);
+        let binding = SealingBinding { place: &place, nonfinal: OnceCell::new() };
+        let first = chunk_aad::<UnitSource>(&header, &binding, 0);
+        let second = chunk_aad::<UnitSource>(&header, &binding, 1);
+        let last = chunk_aad::<UnitSource>(&header, &binding, 2);
+        assert_eq!(first.as_ptr(), second.as_ptr());
+        assert_eq!(first.len(), 41 + UnitSource::DOMAIN.len() + place.as_bytes().len());
+        assert_eq!(first[32], 0);
+        assert_eq!(last[32], 1);
+        assert_eq!(first[..32], last[..32]);
+        assert_eq!(first[33..], last[33..]);
+        assert_eq!(last.as_ref(), encode_chunk_aad::<UnitSource>(&header, &place, 2));
+        let purpose = b"test/places";
+        assert_eq!(&place.as_bytes()[..8], &(purpose.len() as u64).to_be_bytes());
+        assert!(place.as_bytes()[8..].starts_with(purpose));
     }
 
     #[test]
