@@ -141,28 +141,52 @@ fn for_each_of(
     group: impl Fn(usize) -> usize,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
-    take: impl FnMut(usize, usize),
+    mut take: impl FnMut(usize, usize),
 ) -> Result<()> {
-    match (filter, present_nulls(nulls)) {
-        (None, None) => for_each_where(len, |_| true, group, work, take),
-        (Some(filter), None) => for_each_where(len, |row| filter.contains(row), group, work, take),
-        (None, Some(nulls)) => for_each_where(len, |row| nulls.is_valid(row), group, work, take),
-        (Some(filter), Some(nulls)) =>
-            for_each_where(len, |row| filter.contains(row) && nulls.is_valid(row), group, work, take),
+    if let Some(filter) = filter {
+        filter.validate_len(len)?;
+        if filter.is_empty() { return work.check_cancelled(); }
+    }
+    let selected = filter.filter(|filter| !filter.is_all()).map(|filter| filter.mask().values());
+    let present = present_nulls(nulls).map(NullBuffer::inner);
+    match (selected, present) {
+        (None, None) => {
+            for start in (0..len).step_by(1024) {
+                work.check_cancelled()?;
+                for row in start..start.saturating_add(1024).min(len) { take(row, group(row)); }
+            }
+            Ok(())
+        }
+        (Some(bits), None) | (None, Some(bits)) =>
+            for_each_masked(len, bits.bit_chunks().iter_padded(), group, work, take),
+        (Some(filter), Some(valid)) => {
+            let words = filter.bit_chunks().iter_padded().zip(valid.bit_chunks().iter_padded()).map(|(a, b)| a & b);
+            for_each_masked(len, words, group, work, take)
+        }
     }
 }
 
+/// Arrow masks can start at different bit offsets. Each iterator aligns its own words and clears its last word's tail.
 #[inline]
-fn for_each_where(
+fn for_each_masked(
     len: usize,
-    kept: impl Fn(usize) -> bool,
+    words: impl Iterator<Item = u64>,
     group: impl Fn(usize) -> usize,
     work: &impl BatchWork,
     mut take: impl FnMut(usize, usize),
 ) -> Result<()> {
-    for row in 0..len {
-        work.check_cancelled_at(row)?;
-        if kept(row) { take(row, group(row)); }
+    for (index, mut bits) in words.take(len.div_ceil(64)).enumerate() {
+        let start = index * 64;
+        work.check_cancelled_at(start)?;
+        if bits == u64::MAX {
+            for row in start..start + 64 { take(row, group(row)); }
+        } else {
+            while bits != 0 {
+                let row = start + bits.trailing_zeros() as usize;
+                take(row, group(row));
+                bits &= bits - 1;
+            }
+        }
     }
     Ok(())
 }
@@ -818,10 +842,19 @@ fn accumulate_integer_sum(
 ) -> Result<()> {
     if let GroupMapping::Global(_) = mapping {
         let (mut sum, mut count) = (sums[0], counts[0]);
-        for_each_kept(values.len(), nulls, mapping, filter, work, |row, _| {
-            sum = sum.wrapping_add(i128::from(values[row]));
-            count += 1;
-        })?;
+        if filter.is_none() && present_nulls(nulls).is_none() {
+            for chunk in values.chunks(1024) {
+                work.check_cancelled()?;
+                let subtotal = chunk.iter().copied().map(i128::from).sum::<i128>();
+                sum = sum.wrapping_add(subtotal);
+                count += chunk.len() as i64;
+            }
+        } else {
+            for_each_kept(values.len(), nulls, mapping, filter, work, |row, _| {
+                sum = sum.wrapping_add(i128::from(values[row]));
+                count += 1;
+            })?;
+        }
         (sums[0], counts[0]) = (sum, count);
         return Ok(());
     }
@@ -1295,7 +1328,46 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
     use rtdb_plan::{BinaryOp, Expr, ScalarId, Schema};
+
+    #[test]
+    fn grouped_folds_iterate_only_true_present_lanes_in_row_order_across_offsets() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        for len in [0usize, 1, 63, 64, 65, 1024, 2059] {
+            let selected = (0..len + 17).map(|i| i < 144 || (i > 512 && i % 7 == 0)).collect::<Vec<_>>();
+            let present = (0..len + 17).map(|i| i < 78 || i % 5 != 0).collect::<Vec<_>>();
+            let mask = arrow_buffer::BooleanBuffer::from(selected.clone()).slice(11, len);
+            let filter = PredicateSelection::settled(mask, exec.memory().reserve(4096).unwrap()).unwrap();
+            let valid = NullBuffer::from(present.clone()).slice(3, len);
+            let groups = (0..len).map(|row| (row % 13) as i32).collect::<Vec<_>>();
+            let mapping = GroupMapping::Grouped(&groups);
+            for predicate in [None, Some(&filter)] {
+                for nulls in [None, Some(&valid)] {
+                    let mut actual = Vec::new();
+                    for_each_kept(len, nulls, mapping, predicate, &exec, |row, group| actual.push((row, group))).unwrap();
+                    let expected = (0..len)
+                        .filter(|&row| predicate.is_none() || selected[row + 11])
+                        .filter(|&row| nulls.is_none() || present[row + 3])
+                        .map(|row| (row, row % 13)).collect::<Vec<_>>();
+                    assert_eq!(actual, expected);
+                    assert_eq!(global_count_delta(len, predicate, nulls, &exec).unwrap(), expected.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unmasked_integer_subtotals_are_wide_until_the_last_group_value() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let mut values = vec![i64::MAX; 1025];
+        values.extend(std::iter::repeat_n(i64::MIN, 1025));
+        let (mut sums, mut counts) = ([75i128], [1i64]);
+        accumulate_integer_sum(
+            &mut sums, &mut counts, &values, None, GroupMapping::Global(values.len()), None, &exec,
+        ).unwrap();
+        assert_eq!((sums, counts), ([-950], [2051]));
+    }
 
     /// (Unrun.)
     #[test]
