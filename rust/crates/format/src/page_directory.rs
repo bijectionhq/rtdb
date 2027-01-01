@@ -103,6 +103,10 @@ impl PageDirectory {
 
     /// Captures the exact page directory of a finished Arrow file held in memory.
     pub fn capture_bytes(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::capture_bytes_and_decoder(data, memory).map(|(directory, _)| directory)
+    }
+
+    fn capture_bytes_and_decoder(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Self, PageDecoder)> {
         let place = footer_in(data).map_err(invalid)?;
         let charge = memory.reserve(allocation_bound(place.len())?)?;
         let footer = data.get(place.clone()).ok_or_else(|| invalid("Arrow footer passes its file"))?;
@@ -122,8 +126,7 @@ impl PageDirectory {
         label_column: Option<&str>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let mut directory = Self::capture_bytes(data, memory)?;
-        let decoder = decoder(&directory.footer, directory.footer_start, invalid)?;
+        let (mut directory, decoder) = Self::capture_bytes_and_decoder(data, memory)?;
         let zone_map_salt = derive_zone_map_salt(unit_salt);
         let mut pages = Vec::with_capacity(decoder.page_count());
         for page in 0..decoder.page_count() {
@@ -145,13 +148,14 @@ impl PageDirectory {
     fn from_footer(
         footer_start: u64, footer: Bytes, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(Range<u64>) -> Result<[u8; DIGEST_LEN]>,
-    ) -> Result<Self> {
+    ) -> Result<(Self, PageDecoder)> {
         let decoder = decoder(&footer, footer_start, invalid)?;
         let mut digests = Vec::with_capacity(decoder.page_count());
         for page in 0..decoder.page_count() {
             digests.push(digest_frame(decoder.page_range(page)?)?);
         }
-        Ok(Self { footer_start, footer, digests: Arc::new(digests), audit: None, zone_maps: None, charge })
+        let directory = Self { footer_start, footer, digests: Arc::new(digests), audit: None, zone_maps: None, charge };
+        Ok((directory, decoder))
     }
 
     /// Attaches salted per-page zone maps for every page of this directory.
@@ -591,6 +595,24 @@ mod tests {
             assert_eq!(digest, frame_digest([&data[frame.start as usize..frame.end as usize]]));
         }
         assert!(super::read_frames(&mut Cursor::new(&data[..16_513]), frames.len(), range).is_err());
+    }
+
+    #[test]
+    fn zone_map_capture_uses_the_same_validated_ranges_and_frame_digests() {
+        let memory = MemoryBudget::new(1 << 24);
+        let page = |v| RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![v])) as arrow_array::ArrayRef)]).unwrap();
+        let pages = [page(42i64), page(0i64), page(-7i64)];
+        let data = write_file(&pages[0].schema(), &pages, &memory).unwrap();
+        let (plain, decoder) = PageDirectory::capture_bytes_and_decoder(&data, &memory).unwrap();
+        let indexed = PageDirectory::capture_bytes_with_zone_maps(&data, &[8; 32], None, &memory).unwrap();
+        assert_eq!(indexed.file_size(), plain.file_size());
+        assert_eq!(decoder.page_count(), pages.len());
+        for i in 0..pages.len() {
+            let frame = decoder.page_range(i).unwrap();
+            indexed.verify(i, &data[frame.start as usize..frame.end as usize]).unwrap();
+            assert_eq!(indexed.digest(i).unwrap(), plain.digest(i).unwrap());
+            assert!(indexed.zone_map(i).is_some());
+        }
     }
 
     #[test]

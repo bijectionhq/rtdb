@@ -103,7 +103,7 @@ impl<W: Write> PageFileWriter<W> {
         drop(closing);
         sole_grant(&mut self.charge)?.settle_to(allocation_bound(footer.len())?)?;
         let mut frames = self.frames.into_iter();
-        let directory = PageDirectory::from_footer(start, footer, self.charge, |range| {
+        let (directory, _) = PageDirectory::from_footer(start, footer, self.charge, |range| {
             let (observed, digest) = frames.next().ok_or_else(|| invalid("Arrow footer names an unwritten page"))?;
             if !page_directory_step::same_frame(observed.start, observed.end, range.start, range.end) {
                 return Err(invalid("Arrow page differs from its footer range"));
