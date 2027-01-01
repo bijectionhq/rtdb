@@ -1,7 +1,7 @@
 //! The index of an equi-join on one flat key column.
 //!
-//! [`FlatJoinIndex`] numbers the build rows in input order and links the rows of one key in that order. The first row of
-//! a key stands for the key in a [`SlotTable`], with the key itself where it is a word, so that a probe reads one slot.
+//! [`FlatJoinIndex`] numbers the build rows in input order and links the rows of one key in that order.
+//! A consecutive key gives the row itself. Other keys find the first row in a dense array or a [`SlotTable`].
 //! A row whose key is NULL has a number, so that an outer join can track it, but no link and no slot: a join key written
 //! `=` never matches NULL.
 
@@ -34,9 +34,74 @@ const _: () = assert!(size_of::<Option<WordKey>>() == 16);
 
 /// The first build row of each key.
 enum FirstRows {
+    Consecutive { base: i64, len: usize },
+    Dense { base: i64, firsts: Vec<Option<Place>> },
     Words(SlotTable<WordKey>),
     /// Text or binary keys, which stay in the build batches.
     Bytes(SlotTable<HashedPlace>),
+}
+
+/// Inspect the key span before reserving any slots. Stop as soon as the span outgrows the hash table.
+enum SlotPlan {
+    Consecutive { base: i64, len: usize },
+    Dense { base: i64, len: usize },
+    Words(usize),
+    Bytes(usize),
+}
+
+impl SlotPlan {
+    fn for_build(
+        kind: KeyKind, size: usize, batches: &[ColumnBatch], key: usize, work: &dyn BatchWork,
+    ) -> Result<Self> {
+        if matches!(kind, KeyKind::Utf8 | KeyKind::Binary) { return Ok(Self::Bytes(size)); }
+        let (mut low, mut high) = (i64::MAX, i64::MIN);
+        let mut consecutive = true;
+        for batch in batches.iter().filter(|batch| batch.len != 0) {
+            let column = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len));
+            let Some((_, KeyColumn::I64(values, nulls))) = column else {
+                return Err(super::broken("A flat word join lost its key column"));
+            };
+            for (row, &value) in values.iter().enumerate() {
+                work.check_cancelled_at(row)?;
+                if nulls.is_some_and(|bits| bits.is_null(row)) {
+                    consecutive = false;
+                    continue;
+                }
+                if low <= high && high.checked_add(1) != Some(value) { consecutive = false; }
+                low = low.min(value);
+                high = high.max(value);
+                if high.abs_diff(low) >= size as u64 { return Ok(Self::Words(size)); }
+            }
+        }
+        if low > high { return Ok(Self::Dense { base: 0, len: 0 }); }
+        let len = high.abs_diff(low) as usize + 1;
+        Ok(if consecutive { Self::Consecutive { base: low, len } } else { Self::Dense { base: low, len } })
+    }
+
+    fn reservation_bytes(&self, rows: usize, positions: &BuildPositions) -> Option<usize> {
+        let (size, width) = match self {
+            Self::Consecutive { .. } => (0, 0),
+            Self::Dense { len, .. } => (*len, size_of::<Option<Place>>()),
+            Self::Words(size) | Self::Bytes(size) => (*size, vectorized_join_step::slot_width(
+                matches!(self, Self::Bytes(_)), size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>(),
+            )),
+        };
+        index_storage(rows, positions.row_bytes(), size, width)
+    }
+
+    fn allocate(self) -> FirstRows {
+        match self {
+            Self::Consecutive { base, len } => FirstRows::Consecutive { base, len },
+            Self::Dense { base, len } => FirstRows::Dense { base, firsts: vec![None; len] },
+            Self::Words(size) => FirstRows::Words(SlotTable::sized(size)),
+            Self::Bytes(size) => FirstRows::Bytes(SlotTable::sized(size)),
+        }
+    }
+}
+
+#[inline]
+fn direct_offset(value: i64, base: i64) -> Option<usize> {
+    usize::try_from(value.checked_sub(base)?).ok()
 }
 
 /// Locations of numbered build rows. Full power-of-two pages need only a shift and a mask.
@@ -137,11 +202,6 @@ fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(Key
     Some((kind, size_for(count)?))
 }
 
-fn reservation_bytes(rows: usize, size: usize, is_bytes: bool, positions: &BuildPositions) -> Option<usize> {
-    let slot = vectorized_join_step::slot_width(is_bytes, size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>());
-    index_storage(rows, positions.row_bytes(), size, slot)
-}
-
 fn append_row(runs: &mut Runs<u32>, first: Option<usize>, ordinal: usize) -> Result<()> {
     let appended = match vectorized_join_step::row_link(first, ordinal) {
         vectorized_join_step::Link::Start(count) => runs.start(count),
@@ -160,9 +220,9 @@ impl FlatJoinIndex {
     /// not hold the index. The caller then takes the general one.
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
         let Some((kind, size)) = build_layout(batches, key, rows) else { return Ok(None) };
-        let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
         let Some(mut positions) = BuildPositions::layout(batches) else { return Ok(None) };
-        let Some(bytes) = reservation_bytes(rows, size, is_bytes, &positions) else { return Ok(None) };
+        let plan = SlotPlan::for_build(kind, size, batches, key, work)?;
+        let Some(bytes) = plan.reservation_bytes(rows, &positions) else { return Ok(None) };
         let Some(reservation) = work.memory().try_reserve(bytes) else { return Ok(None) };
         if let BuildPositions::Explicit(entries) = &mut positions { entries.reserve_exact(rows); }
         let mut index = Self {
@@ -170,7 +230,7 @@ impl FlatJoinIndex {
             key,
             positions,
             links: BuildLinks::Unique,
-            firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
+            firsts: plan.allocate(),
             _reservation: reservation,
         };
         let Some(links) = index.populate(batches, rows, work)? else { return Ok(None) };
@@ -179,6 +239,9 @@ impl FlatJoinIndex {
     }
 
     fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<BuildLinks>> {
+        if matches!(self.firsts, FirstRows::Consecutive { .. }) && !matches!(self.positions, BuildPositions::Explicit(_)) {
+            return Ok(Some(BuildLinks::Unique));
+        }
         let mut duplicates = None;
         let mut ordinal = 0;
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
@@ -207,8 +270,21 @@ impl FlatJoinIndex {
         let found = match cell {
             KeyCell::Null => return Ok(None),
             KeyCell::Bytes(bytes) => self.find_bytes(batches, bytes),
-            KeyCell::I64(value) => self.find_word(value as u64),
-            KeyCell::Bool(value) => self.find_word(vectorized_join_step::boolean_word(value)),
+            KeyCell::I64(value) => match &mut self.firsts {
+                FirstRows::Consecutive { .. } => return Ok(Some(ordinal)),
+                FirstRows::Dense { base, firsts } => {
+                    let slot = direct_offset(value, *base).and_then(|at| firsts.get_mut(at))
+                        .ok_or_else(|| super::broken("A build key is outside its measured span"))?;
+                    let first = slot.get_or_insert(Place::new(ordinal).ok_or_else(super::errors::join_size_error)?);
+                    return Ok(Some(first.number()));
+                }
+                FirstRows::Words(slots) => Self::find_hashed_word(slots, value as u64),
+                FirstRows::Bytes(_) => return Err(super::broken("A byte index received an integer key")),
+            },
+            KeyCell::Bool(value) => {
+                let FirstRows::Words(slots) = &self.firsts else { return Err(super::broken("Unexpected boolean join key")) };
+                Self::find_hashed_word(slots, vectorized_join_step::boolean_word(value))
+            }
         };
         let vacancy = match found {
             Ok(first) => return Ok(Some(first.number())),
@@ -223,20 +299,18 @@ impl FlatJoinIndex {
         let stored = match (&mut self.firsts, cell) {
             (FirstRows::Words(slots), KeyCell::I64(value)) => slots.store(vacancy, WordKey { word: value as u64, first }),
             (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: vectorized_join_step::boolean_word(value), first }),
-            (FirstRows::Bytes(slots), _) => {
+            (FirstRows::Bytes(slots), KeyCell::Bytes(_)) => {
                 let hash = vacancy.hash();
                 slots.store(vacancy, HashedPlace { hash, place: first })
             }
-            (FirstRows::Words(_), _) => return Err(super::broken("A build key has another kind than its index")),
+            _ => return Err(super::broken("A build key has another kind than its index")),
         };
         if !stored { return Err(super::broken("The slot of a new build key is taken")); }
         Ok(())
     }
 
     #[inline]
-    #[allow(clippy::unreachable, reason = "The key kind of the index chooses its slots, and `bind` admits only probe columns of that kind.")]
-    fn find_word(&self, word: u64) -> std::result::Result<Place, Vacancy> {
-        let FirstRows::Words(slots) = &self.firsts else { unreachable!("verified build key") };
+    fn find_hashed_word(slots: &SlotTable<WordKey>, word: u64) -> std::result::Result<Place, Vacancy> {
         slots.find(slot_hash(word_hash(word)), |key| vectorized_join_step::word_matches(key.word, word)).map(|key| key.first)
     }
 
@@ -286,7 +360,17 @@ impl<'a> BoundProbe<'a> {
     /// The build rows with a word key, or `None` when there are none.
     #[inline]
     pub(crate) fn find_word(self, word: u64) -> Option<EqualRows<'a>> {
-        Some(EqualRows { index: self.index, first: self.index.find_word(word).ok()? })
+        let first = match &self.index.firsts {
+            FirstRows::Consecutive { base, len } => {
+                let at = direct_offset(word as i64, *base)?;
+                if at >= *len { return None; }
+                Place::new(at)?
+            }
+            FirstRows::Dense { base, firsts } => firsts.get(direct_offset(word as i64, *base)?)?.as_ref().copied()?,
+            FirstRows::Words(slots) => FlatJoinIndex::find_hashed_word(slots, word).ok()?,
+            FirstRows::Bytes(_) => return None,
+        };
+        Some(EqualRows { index: self.index, first })
     }
 
     /// The build rows whose key equals that of probe row `row`, or `None` when there are none.

@@ -86,3 +86,56 @@ fn links_are_funded_only_on_the_first_repeated_non_null_key() {
     drop(index);
     assert_eq!(memory.used_bytes(), before);
 }
+
+#[test]
+fn consecutive_keys_need_no_slot_array_and_refuse_out_of_range_probes() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    for base in [i64::MIN, -2, i64::MAX - 4] {
+        let pages = [
+            page(Arc::new(Int64Array::from(vec![base, base + 1])), memory),
+            page(Arc::new(Int64Array::from(vec![base + 2, base + 3])), memory),
+            page(Arc::new(Int64Array::from(vec![base + 4])), memory),
+        ];
+        let values = [None, Some(i64::MIN), Some(base), Some(base + 3), Some(base + 4), Some(i64::MAX)];
+        let probe = page(Arc::new(Int64Array::from(values.to_vec())), memory);
+        let before = memory.used_bytes();
+        let index = FlatJoinIndex::try_build(&pages, 0, 5, &exec).unwrap().unwrap();
+        assert!(matches!(index.firsts, FirstRows::Consecutive { len: 5, .. }));
+        assert_eq!(memory.used_bytes() - before, index_storage(0, 0, 0, 0).unwrap());
+        let bound = index.bind(&pages, &probe, 0).unwrap();
+        for (row, value) in values.into_iter().enumerate() {
+            let expected = (0usize..5).find(|&i| value == Some(base + i as i64));
+            let actual = bound.find(row).into_iter().flat_map(EqualRows::rows).collect::<Vec<_>>();
+            assert_eq!(actual, expected.into_iter().map(|i| (i, (i / 2, i % 2))).collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn dense_holes_duplicates_and_sparse_extremes_match_the_input_ordinals() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    for (keys, dense) in [
+        (vec![Some(-2), None, Some(1), Some(-2), Some(-1), Some(-2)], true),
+        (vec![Some(i64::MIN + 2), Some(i64::MIN), Some(i64::MIN + 2)], true),
+        (vec![Some(i64::MAX), Some(i64::MAX - 1), None], true),
+        (vec![None, None, None], true),
+        (vec![Some(i64::MIN), Some(1), Some(i64::MAX), Some(1)], false),
+    ] {
+        let pages = [page(Arc::new(Int64Array::from(keys.clone())), memory)];
+        let mut probes = keys.clone();
+        probes.extend([None, Some(i64::MAX), Some(i64::MIN), Some(-3), Some(0), Some(2)]);
+        let probe = page(Arc::new(Int64Array::from(probes.clone())), memory);
+        let index = FlatJoinIndex::try_build(&pages, 0, keys.len(), &exec).unwrap().unwrap();
+        assert_eq!(matches!(index.firsts, FirstRows::Dense { .. }), dense);
+        let bound = index.bind(&pages, &probe, 0).unwrap();
+        for (row, value) in probes.into_iter().enumerate() {
+            let expected = keys.iter().enumerate().filter_map(|(i, key)| (value.is_some() && *key == value).then_some(i));
+            let matched = bound.find(row);
+            let ordinals = matched.into_iter().flat_map(EqualRows::rows).map(|(i, _)| i).collect::<Vec<_>>();
+            assert_eq!(ordinals, expected.collect::<Vec<_>>());
+            assert_eq!(matched.map_or(0, EqualRows::count), ordinals.len());
+        }
+    }
+}
