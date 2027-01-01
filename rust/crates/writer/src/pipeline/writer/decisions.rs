@@ -243,6 +243,8 @@ struct OrderedReads<'a> {
 }
 
 impl OrderedReads<'_> {
+    /// A member without a reusable decision pins this read and repair loop separately
+    /// so the common group pass does not carry its future.
     async fn resolve_group_reads(
         self, pipeline: &SpeculativeHead, request: &GuardedWrite, prefetched: &mut Option<Prefetched>,
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
@@ -858,8 +860,6 @@ impl Writes<'_> {
             return Ok(MemberResult::Planned(planned.holding(admission)));
         }
         let (reads, memory) = (OrderedReads { admission, checked, kernel, frame, now, write, preparation }, &self.database.options.memory);
-        // Only a member without a reusable decision carries the read and repair
-        // loop. Keep its future out of the frame used by every group pass.
         match Box::pin(reads.resolve_group_reads(&writer.pipeline, request, prefetched, buffers, memory)).await? {
             Resolution::Complete(decision, charge) => Ok(MemberResult::Planned(stage_ordered(writer, decision, grant, writer_epoch, stream, mask)?.holding(charge))),
             Resolution::Incomplete(round, charge) => Ok(MemberResult::Missed(build_repair(&writer.pipeline, memory, round, &charge))),
