@@ -158,7 +158,35 @@ impl SplitSubmitFrame {
         let mut order_tail = rtdb_tx_contract::proto::SubmitFrame::default();
         fields.write_head(&mut order_head);
         fields.write_tail(&mut order_tail);
-        [self.field1.as_slice(), &order_head.encode_to_vec(), &self.middle, &order_tail.encode_to_vec()].concat()
+        let mut frame = Vec::with_capacity(self.field1.len() + order_head.encoded_len() + self.middle.len() + order_tail.encoded_len());
+        frame.extend_from_slice(&self.field1);
+        order_head.encode_raw(&mut frame);
+        frame.extend_from_slice(&self.middle);
+        order_tail.encode_raw(&mut frame);
+        frame
+    }
+}
+
+#[test]
+fn rebound_order_surrounds_the_original_fields_in_canonical_wire_order() {
+    use prost::Message as _;
+    use rtdb_storage_encoding::coord::Version;
+    let mut frame = rtdb_tx_contract::proto::SubmitFrame {
+        database_id: Some(vec![1; 32]), predecessor_position: Some(0), position: Some(1),
+        principal: Some(vec![2; 32]), fingerprint: Some(vec![3; 32]), retry_key: Some(vec![4; 16]),
+        system_time_hint: Some(90), metadata_digest: Some(vec![5; 32]),
+        ..Default::default()
+    };
+    let split = SplitSubmitFrame::from_proto(frame.clone());
+    for pos in [1, 128, 16_384] {
+        let head = Cut { basis: Basis::new([1; 16], pos - 1), system_time: Timestamp(10) };
+        let grant = GrantedTime {
+            predecessor: head.predecessor_time(), request: crate::system_time::TimeReq::Observed(20), lead: None,
+        };
+        let order = grant.rebound(head, Version(pos), Timestamp(19), Timestamp(10), None).unwrap().unwrap();
+        order.fields().write_head(&mut frame);
+        order.fields().write_tail(&mut frame);
+        assert_eq!(split.encode_rebound(order), frame.encode_to_vec());
     }
 }
 

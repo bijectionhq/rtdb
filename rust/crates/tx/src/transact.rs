@@ -354,25 +354,24 @@ impl ResolvedTransact {
         self.census_moment = census_moment;
     }
 
-    /// `None` where `valid_times` does not name a time for each effect: the record is then half rebound, and its caller
-    /// drops it and decides the request afresh.
+    /// A short list of times or a malformed written basis leaves a partially rebound record.
+    /// The caller drops it and decides the request afresh.
     #[must_use]
     fn rebind_order(
         &mut self, cut: Cut, now: Timestamp, census_moment: Timestamp,
         valid_times: Option<&[Interval]>,
     ) -> Option<()> {
         self.bind_order(cut, now, census_moment);
-        let basis_value = matches!(self.effects.first(), Some(Effect::Put { .. }))
-            .then(|| Value::Binary(cut.basis.to_bytes().to_vec()));
+        let basis = cut.basis.to_bytes();
         let mut valid_times = valid_times.map(|times| times.iter());
         for effect in &mut self.effects {
-            rebind_effect(effect, next_time(&mut valid_times)?, basis_value.as_ref());
+            rebind_effect(effect, next_time(&mut valid_times)?, &basis)?;
         }
         Some(())
     }
 
-    /// `None` where a `$changes` key holds no position at its offset: the record is then half rebound, and its caller
-    /// drops it and decides the request afresh.
+    /// A malformed written basis or a missing position in a `$changes` key leaves a partially rebound record.
+    /// The caller drops it and decides the request afresh.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     fn rebind_adapter_order(
@@ -395,7 +394,10 @@ impl ResolvedTransact {
         self.opened.reframe();
         // Rebuild any row addresses from the rebound staged headers.
         self.appended = None;
-        write_basis(&mut self.effects, cut);
+        let basis = cut.basis.to_bytes();
+        for effect in &mut self.effects {
+            if let Effect::Put { cells, .. } = effect { write_basis(cells, &basis)?; }
+        }
         move_to_commit(&mut self.effects, index_effect_indices, from_commit);
         rebind_changes(&mut self.effects, cut.basis.position(), from_commit, changes_effect_offsets)
     }
@@ -555,13 +557,30 @@ fn next_time(times: &mut Option<std::slice::Iter<'_, Interval>>) -> Option<Optio
     }
 }
 
-fn write_basis(effects: &mut [Effect], cut: Cut) {
-    let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());
-    for effect in effects {
-        if let Effect::Put { cells, .. } = effect {
-            cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
-        }
-    }
+fn write_basis(cells: &mut StructFields<Value>, basis: &[u8; Basis::WIDTH]) -> Option<()> {
+    let Value::Binary(bytes) = cells.get_mut(SystemColumn::WrittenBasis.name())? else { return None };
+    let slot: &mut [u8; Basis::WIDTH] = bytes.as_mut_slice().try_into().ok()?;
+    *slot = *basis;
+    Some(())
+}
+
+#[test]
+fn rebinding_preserves_the_basis_buffer_and_rejects_malformed_cells() {
+    let name = SystemColumn::WrittenBasis.name();
+    let prior = Basis::new([1; 16], 1).to_bytes().to_vec();
+    let buffer = prior.as_ptr();
+    let mut cells = StructFields::from([(name.to_owned(), Value::Binary(prior))]);
+    let next = Basis::new([1; 16], 2).to_bytes();
+    write_basis(&mut cells, &next).unwrap();
+    let Some(Value::Binary(bytes)) = cells.get(name) else { panic!("missing written basis") };
+    assert_eq!(bytes.as_ptr(), buffer);
+    assert_eq!(bytes.as_slice(), next.as_slice());
+    cells.insert(name.to_owned(), Value::Binary(vec![1; Basis::WIDTH - 1]));
+    assert!(write_basis(&mut cells, &next).is_none());
+    cells.insert(name.to_owned(), Value::Utf8(String::new()));
+    assert!(write_basis(&mut cells, &next).is_none());
+    cells.clear();
+    assert!(write_basis(&mut cells, &next).is_none());
 }
 
 fn move_to_commit(effects: &mut [Effect], indices: &[usize], from_commit: Interval) {
@@ -571,15 +590,16 @@ fn move_to_commit(effects: &mut [Effect], indices: &[usize], from_commit: Interv
 }
 
 /// Gives an effect its new valid time and, to a put, the new basis.
-fn rebind_effect(effect: &mut Effect, updated: Option<Interval>, basis: Option<&Value>) {
+fn rebind_effect(effect: &mut Effect, updated: Option<Interval>, basis: &[u8; Basis::WIDTH]) -> Option<()> {
     match effect {
         Effect::Put { valid, cells, .. } => {
             set_time(valid, updated);
-            if let Some(value) = basis { cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone()); }
+            write_basis(cells, basis)?;
         }
         Effect::Delete { valid, .. } => set_time(valid, updated),
         _ => {}
     }
+    Some(())
 }
 
 fn set_time(valid: &mut Interval, updated: Option<Interval>) {
