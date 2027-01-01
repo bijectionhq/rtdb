@@ -4167,7 +4167,7 @@ impl Reclamation<'_> {
     /// The objects of `db` that a claim or a retirement record answers for.
     async fn accounted_objects(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let mut accounted: BTreeSet<ObjectKey> = collection.claims(db).await?.into_keys().collect();
+        let mut accounted = collection.claimed_objects(db).await?.into_value();
         for (_, record) in collection.retirements(db).await? {
             accounted.extend(record.retired_keys().into_iter().chain(record.added_keys()));
         }
@@ -4233,7 +4233,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let (mut deleted, mut leases) = (0usize, RetirementLeases::new(db));
         if !probed.is_empty() {
-            let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
+            let current_claims = CollectionRecords::new(store).claimed_objects(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
             // A claimed page stays below, so the decision is about pages without one.
@@ -5505,14 +5505,15 @@ impl Reclamation<'_> {
         let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };
         let records = collection.retirements(db).await?;
         if let Some(retirements) = pass_step::audited(records.len()) { audit.retirements.insert(db, retirements); }
-        let claims = collection.claims(db).await?;
+        let claims = collection.claimed_objects(db).await?.into_value();
         if let Some(claims) = pass_step::audited(claims.len()) { audit.tagged.insert(db, claims); }
         let retired = records.iter().flat_map(|(_, record)| record.retired.difference(&record.added))
             .map(|object| object.key());
-        audit.retained_candidate_bytes = retained_candidate_bytes(store, retired.chain(claims.keys())).await;
+        audit.retained_candidate_bytes = retained_candidate_bytes(store, retired.chain(claims.iter())).await;
         drop(records);
         audit.disposed = usize::from(collection.is_disposed(db).await?);
-        let allocations = claims.keys().filter_map(allocation_prefix).collect();
+        let allocations = claims.iter().filter_map(allocation_prefix).collect();
+        drop(claims);
         (audit.strays, audit.unreadable) = self.strays(db, allocations).await?;
         Ok(audit)
     }
@@ -5721,10 +5722,10 @@ fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool
 /// The evidence, no newer than `since`, that nothing needs the page `key`. None where something claims or reaches it, or where
 /// nobody can tell.
 async fn page_unneeded(
-    family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, claims: &BTreeMap<ObjectKey, Vec<Claim>>, no_claims: &Listing<Claims>,
+    family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, claims: &BTreeSet<ObjectKey>, no_claims: &Listing<Claims>,
     ended: bool, since: ReadSince,
 ) -> Option<rtdb_reclaim::Unneeded> {
-    if claims.contains_key(key) { return None; }
+    if claims.contains(key) { return None; }
     match family.decide(db, key, None, no_claims, ended, ReachReaders::Any).await {
         Ok(RemovalDecision::Delete(unneeded)) => Some(unneeded.earliest(since)),
         Ok(RemovalDecision::Keep(_)) => None,
@@ -5757,9 +5758,9 @@ async fn protect_pages(
 
 /// What the claims of `db` and its root objects name, and the place from which both were read.
 async fn named_objects(store: &UnitStore, db: Uuid) -> Result<(BTreeSet<ObjectKey>, ReadSince)> {
-    let claims = CollectionRecords::new(store).claims_listing(db).await?;
+    let claims = CollectionRecords::new(store).claimed_objects(db).await?;
     let since = claims.since();
-    let mut keys: BTreeSet<ObjectKey> = claims.into_value().into_keys().collect();
+    let mut keys = claims.into_value();
     let directory = durable_roots::roots_prefix_key(db)?;
     for key in keys.iter().filter(|key| key.is_under(&directory)) {
         durable_roots::require_root_key(db, key)?;

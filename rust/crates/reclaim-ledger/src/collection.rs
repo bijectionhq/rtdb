@@ -1569,6 +1569,13 @@ impl<'a> CollectionRecords<'a> {
         }).await
     }
 
+    /// The distinct names of a whole claim listing, for readers that need only membership and its observation.
+    pub async fn claimed_objects(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeSet<ObjectKey>>> {
+        self.fold_claims(database, BTreeSet::new(), |objects, claim| {
+            objects.insert(claim.object);
+        }).await
+    }
+
     /// Keep the observation of the whole walk and only the result the caller needs.
     /// A failed listing takes precedence over a malformed name, even on a later page.
     async fn fold_claims<T>(
@@ -3229,6 +3236,10 @@ mod tests {
         assert!(claims.since().follows(before));
         assert!(!claims.since().follows(rtdb_blob::Observed::now()));
         assert_eq!(claims[&b].len(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT + 2);
+        let names = records.claimed_objects(db).await.unwrap();
+        assert!(names.since().follows(claims.answered()));
+        assert!(!names.since().follows(rtdb_blob::Observed::now()));
+        assert_eq!(names.into_value(), claims.keys().cloned().collect());
         assert!(!records.any_writer_claim_before(db, 4).await.unwrap());
         assert!(records.any_writer_claim_before(db, 5).await.unwrap());
         let expected: Vec<_> = claims.into_value().into_values().flatten()
@@ -3241,6 +3252,7 @@ mod tests {
         assert_eq!(records.any_writer_claim_before(db, 5).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.log_tail_claims(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.claims_listing(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.claimed_objects(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
     }
 
     #[tokio::test]
