@@ -372,7 +372,7 @@ fn compact_value(batch: &IndexBatch, row: usize, name: &str, ty: &ColumnType) ->
 fn binary_list<'a>(ty: &ColumnType, list: impl ExactSizeIterator<Item = &'a [u8]>) -> Result<Value> {
     match ty {
         ColumnType::List(item) => decode_each(list.map(|bytes| bytes_value(item, bytes))).map(Value::List),
-        ColumnType::Vector { .. } if list.len() == 0 => Ok(Value::Vector(Vec::new())),
+        ColumnType::Vector { .. } if cells_step::binary_list_fits_vector(list.len()) => Ok(Value::Vector(Vec::new())),
         _ => Err(type_mismatch(ty)),
     }
 }
@@ -605,6 +605,13 @@ mod tests {
         assert_eq!(decoded.as_ptr(), allocation);
         assert_eq!(list_item(&ColumnType::Id, Cow::Owned(Stored::Null)).unwrap(), Value::Null);
         assert!(list_item(&ColumnType::Id, Cow::Owned(Stored::Utf8(String::new()))).is_err());
+    }
+
+    #[test]
+    fn only_an_empty_compact_binary_list_reads_as_a_vector() {
+        let ty = ColumnType::Vector { dims: 1 };
+        assert_eq!(binary_list(&ty, std::iter::empty()).unwrap(), Value::Vector(Vec::new()));
+        assert_eq!(binary_list(&ty, std::iter::once(b"".as_slice())).unwrap_err().code, crate::errors::STORED_ROW);
     }
 
     #[test]

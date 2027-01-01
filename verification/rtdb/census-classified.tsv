@@ -36423,23 +36423,29 @@ rust/crates/tx/src/transact/system_tables.rs	next_declaration	shell	Looks up the
 rust/crates/tx/src/transact/system_tables.rs	write_ranges	shell	Writes the changed range constraints.
 rust/crates/tx/src/transact/system_tables.rs	write_groups	shell	Writes the changed grouped constraints.
 rust/crates/tx-derive/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx-derive/src/typed/cells/common.rs)
+rust/crates/tx-derive/src/typed/cells.rs	binary_list	shell	Maps list elements through bytes_value and delegates vector admission to cells_step::binary_list_fits_vector.
 rust/crates/tx-derive/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map
 rust/crates/tx-derive/src/typed/cells.rs	decimal_cell	shell	cells_step::is_whole_decimal decides on the form; open callees: decimal_value, type_mismatch (tx-derive/src/typed/cells/common.rs)
+rust/crates/tx-derive/src/typed/cells.rs	decode_each	shell	Pulls the first fallible item before allocating the exact-size vector, then appends in iterator order until the first error.
 rust/crates/tx-derive/src/typed/cells.rs	document	shell	encodes each cell under its own type, in the order of the cells
 rust/crates/tx-derive/src/typed/cells.rs	erased_row	shell	cells_step::takes_key_place decides where the place comes from
 rust/crates/tx-derive/src/typed/cells.rs	event_row	shell	gives read_row the columns of a stored event; open callees: event_binary, event_units, event_expiry, event_written_position, event_column_value (tx-derive/src/typed/cells/columnar.rs)
 rust/crates/tx-derive/src/typed/cells.rs	expiry	shell	names the refusal of an expiry cell that is no time; open callees: invalid (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	float	shell	projects the two float cells onto one width
+rust/crates/tx-derive/src/typed/cells.rs	float_vector	shell	Reads each ListView component in range, narrows it to F32 and forwards missing components to type_mismatch.
 rust/crates/tx-derive/src/typed/cells.rs	group	shell	passes the call on with its own arguments
 rust/crates/tx-derive/src/typed/cells.rs	interval	shell	cells_step::own_bounds decides which bounds a row is stored with
+rust/crates/tx-derive/src/typed/cells.rs	list_item	shell	Moves owned text and binary payloads into their declared value variants and delegates borrowed or unmatched cells to value.
 rust/crates/tx-derive/src/typed/cells.rs	nested_value	shell	reads each part of a vector, a point, a list or a struct as a value of its own type; open callees: type_mismatch (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	placed_row	shell	gives read_row the cells of a stored version
+rust/crates/tx-derive/src/typed/cells.rs	primary_key	shell	Splits the encoded key and builds PrimaryKey using cells_step::takes_key_place and cells_step::names_place to validate the prefix.
 rust/crates/tx-derive/src/typed/cells.rs	projected_row	shell	takes the place cell off a version and passes the call on
 rust/crates/tx-derive/src/typed/cells.rs	read_columns	shell	Reads each column that cells_step::is_wanted keeps and leaves out nulls.
 rust/crates/tx-derive/src/typed/cells.rs	read_row	shell	cells_step::names_place, shown_bounds and shown_expiry decide what the version shows; open callees: invalid (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	row	shell	passes the call on with its own arguments
 rust/crates/tx-derive/src/typed/cells.rs	scalar_value	shell	pairs each scalar column with its one stored form and refuses every other; open callees: type_mismatch (tx-derive/src/typed/cells/common.rs)
+rust/crates/tx-derive/src/typed/cells.rs	unit_set	shell	Copies each successful unit slice into a BTreeSet for ordering and deduplication and propagates iterator errors.
 rust/crates/tx-derive/src/typed/cells.rs	untold_columns	shell	adds the columns that a version without its written basis cannot tell
 rust/crates/tx-derive/src/typed/cells.rs	value	shell	sends a cell to the reader of its kind of column; a null one reads as null
 rust/crates/tx-derive/src/typed/cells.rs	visible_rows	shell	keeps the rows of what visible_versions answers

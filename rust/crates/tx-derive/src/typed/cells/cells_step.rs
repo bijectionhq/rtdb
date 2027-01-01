@@ -33,6 +33,15 @@ pub(super) enum ColumnSource {
     Absent,
 }
 
+/// A compact binary list can represent a vector only when it has no components.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> components == 0,
+))]
+pub(super) fn binary_list_fits_vector(components: usize) -> bool {
+    components == 0
+}
+
 /// Whether a stored decimal has the one form that a typed column reads: 128 bits in 16 bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

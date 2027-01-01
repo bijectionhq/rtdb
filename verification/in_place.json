@@ -229675,7 +229675,8 @@
         "rtdb_tx_derive::typed::derive_step::ends_rows_without_write": "rust/crates/tx-derive/src/typed/derive_step.rs",
         "rtdb_tx_derive::typed::derive_step::rebuilds_erased_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
         "rtdb_tx_derive::typed::derive_step::leaves_unheld_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
-        "rtdb_tx_derive::publication::publication_step::refuses_home_only": "rust/crates/tx-derive/src/publication/publication_step.rs"
+        "rtdb_tx_derive::publication::publication_step::refuses_home_only": "rust/crates/tx-derive/src/publication/publication_step.rs",
+        "rtdb_tx_derive::typed::cells::cells_step::binary_list_fits_vector": "rust/crates/tx-derive/src/typed/cells/cells_step.rs"
       },
       "controls": {
         "an_unreadable_put_names_a_key": {
@@ -231789,6 +231790,13 @@
           "find": "    !home && home_only\n",
           "replace": "    home && home_only\n",
           "defect": "Admit a definition in a part outside Home."
+        },
+        "tx_derive_binary_list_fits_vector_mutant": {
+          "function": "rtdb_tx_derive::typed::cells::cells_step::binary_list_fits_vector",
+          "file": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+          "find": "    components == 0\n",
+          "replace": "    components <= 1\n",
+          "defect": "Silently discard one binary component when reading a vector."
         }
       },
       "areas_only": [
