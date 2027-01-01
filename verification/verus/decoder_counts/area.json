@@ -1,5 +1,5 @@
 {
-  "summary": "The rows, nulls and view buffers that an Arrow message states are used as sizes only if a batch can have them, and a message with more than its schema takes is refused. A buffer lies inside its body, and a part of a message ends at its stated length however its bytes arrive. A stated length takes memory only as its bytes arrive.",
+  "summary": "The rows, nulls and view buffers that an Arrow message states are used as sizes only if a batch can have them, and a message with more than its schema takes is refused. A buffer lies inside its body, and a part of a message ends at its stated length however its bytes arrive. The word before a message is one marker, the end or a positive length. A stated length takes memory only as its bytes arrive.",
   "caller_sources": [
     "rust/crates/arrow-ipc/src/reader.rs",
     "rust/crates/arrow-ipc/src/reader/stream.rs"
@@ -20,7 +20,9 @@
     "proof::counts::block_bytes": "rust/crates/arrow-ipc/src/reader/counts.rs",
     "proof::counts::bitmap_bytes": "rust/crates/arrow-ipc/src/reader/counts.rs",
     "proof::counts::part": "rust/crates/arrow-ipc/src/reader/counts.rs",
-    "proof::laws::a_part_ends_alike_however_it_is_cut": "verification/verus/decoder_counts/laws.rs"
+    "proof::laws::a_part_ends_alike_however_it_is_cut": "verification/verus/decoder_counts/laws.rs",
+    "proof::counts::body_start": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::frame": "rust/crates/arrow-ipc/src/reader/counts.rs"
   },
   "controls": {
     "rows_and_nulls_are_exchanged": {
@@ -263,6 +265,57 @@
           "file": "verification/verus/decoder_counts/laws.rs",
           "function": "a_part_ends_alike_however_it_is_cut",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_body_past_its_block": {
+      "defect": "The metadata of a block may take more bytes than the block has.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "Some(start) => if start <= held { Some(start) } else { None },",
+          "replace": "Some(start) => Some(start),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "body_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_marker_is_passed_over": {
+      "defect": "A stream may repeat its continuation marker without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "if stated == -1 && !continued {",
+          "replace": "if stated == -1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_an_empty_message": {
+      "defect": "The word that ends a stream is read as a message without metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "    if stated == 0 { return Frame::End; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "frame",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -24,8 +24,9 @@ use arrow_buffer::{Buffer, MutableBuffer};
 use arrow_schema::{ArrowError, SchemaRef};
 
 use crate::convert::MessageBuffer;
-use crate::reader::{RecordBatchDecoder, counts, read_dictionary_impl};
-use crate::{CONTINUATION_MARKER, MessageHeader};
+use crate::reader::counts::{self, Frame};
+use crate::reader::{RecordBatchDecoder, header_missing, invalid_metadata_length, read_dictionary_impl};
+use crate::MessageHeader;
 
 /// A low-level interface for reading [`RecordBatch`] data from a stream of bytes
 ///
@@ -58,7 +59,7 @@ enum DecoderState {
     /// Decoding the message flatbuffer
     Message {
         /// The size of the message flatbuffer
-        size: u32,
+        size: usize,
     },
     /// Decoding the message body
     Body {
@@ -150,22 +151,20 @@ impl StreamDecoder {
                     *read += part as u8;
                     buffer.advance(part);
                     if *read == 4 {
-                        if !*continuation && buf == &CONTINUATION_MARKER {
-                            *continuation = true;
-                            *read = 0;
-                            continue;
+                        let stated = i32::from_le_bytes(*buf);
+                        match counts::frame(stated, *continuation) {
+                            Frame::Continuation => {
+                                *continuation = true;
+                                *read = 0;
+                            }
+                            Frame::End => self.state = DecoderState::Finished,
+                            Frame::Metadata(size) => self.state = DecoderState::Message { size },
+                            Frame::Refused => return Err(invalid_metadata_length(stated)),
                         }
-                        let size = u32::from_le_bytes(*buf);
-
-                        if size == 0 {
-                            self.state = DecoderState::Finished;
-                            continue;
-                        }
-                        self.state = DecoderState::Message { size };
                     }
                 }
                 DecoderState::Message { size } => {
-                    let len = *size as usize;
+                    let len = *size;
                     if self.buf.is_empty() && buffer.len() > len {
                         let message = MessageBuffer::try_new(buffer.slice_with_length(0, len))?;
                         self.state = DecoderState::Body { message };
@@ -207,13 +206,13 @@ impl StreamDecoder {
                                 ));
                             }
 
-                            let ipc_schema = message.header_as_schema().unwrap();
+                            let ipc_schema = message.header_as_schema().ok_or_else(header_missing)?;
                             let schema = crate::convert::checked_schema(ipc_schema)?;
                             self.state = DecoderState::default();
                             self.schema = Some(Arc::new(schema));
                         }
                         MessageHeader::RecordBatch => {
-                            let batch = message.header_as_record_batch().unwrap();
+                            let batch = message.header_as_record_batch().ok_or_else(header_missing)?;
                             let schema = self.schema.clone().ok_or_else(|| {
                                 ArrowError::IpcError("Missing schema".to_string())
                             })?;
@@ -230,7 +229,7 @@ impl StreamDecoder {
                             return Ok(Some(batch));
                         }
                         MessageHeader::DictionaryBatch => {
-                            let dictionary = message.header_as_dictionary_batch().unwrap();
+                            let dictionary = message.header_as_dictionary_batch().ok_or_else(header_missing)?;
                             let schema = self.schema.as_deref().ok_or_else(|| {
                                 ArrowError::IpcError("Missing schema".to_string())
                             })?;
@@ -348,6 +347,15 @@ mod tests {
             .collect();
         assert_eq!(output, [input]);
         decoder.finish().unwrap();
+    }
+
+    #[test]
+    fn a_negative_metadata_length_is_refused() {
+        for (words, stated) in [(vec![-1, -1], -1), (vec![-1, i32::MIN], i32::MIN), (vec![-2], -2)] {
+            let bytes: Vec<u8> = words.into_iter().flat_map(i32::to_le_bytes).collect();
+            let refused = StreamDecoder::new().decode(&mut Buffer::from(bytes)).unwrap_err().to_string();
+            assert_eq!(refused, format!("Parser error: Invalid metadata length: {stated}"));
+        }
     }
 
     #[test]

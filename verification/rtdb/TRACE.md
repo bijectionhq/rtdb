@@ -972,7 +972,7 @@ The table says what is registered. A run record says what passed.
 | [`declared_name`](../verus/declared_name/area.json) | 1 | 7 | `rust/crates/domain/src/typed_tables/declared_name.rs` |
 | [`declared_places`](../verus/declared_places/area.json) | 2 | 6 | `rust/crates/columnar/src/declared_places.rs` |
 | [`decode_charge`](../verus/decode_charge/area.json) | 6 | 6 | `rust/crates/format/src/timeseries/decode_charge.rs` |
-| [`decoder_counts`](../verus/decoder_counts/area.json) | 13 | 14 | `rust/crates/arrow-ipc/src/reader/counts.rs` |
+| [`decoder_counts`](../verus/decoder_counts/area.json) | 15 | 17 | `rust/crates/arrow-ipc/src/reader/counts.rs` |
 | [`decoder_types`](../verus/decoder_types/area.json) | 9 | 10 | `rust/crates/arrow-ipc/src/type_rules.rs` |
 | [`definition_line`](../verus/definition_line/area.json) | 29 | 32 | `rust/crates/fold-persisted/src/history/definitions/line.rs`, `rust/crates/fold-persisted/src/typed_cell/layout.rs`, `rust/crates/fold-persisted/src/typed_columns/visibility.rs`, `rust/crates/fold-persisted/src/typed_definition/envelope.rs` |
 | [`demand`](../verus/demand/area.json) | 4 | 6 | `rust/crates/storage-encoding/src/demand.rs` |

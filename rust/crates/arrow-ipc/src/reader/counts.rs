@@ -112,6 +112,48 @@ pub(super) fn part(held: usize, arriving: usize, whole: usize) -> usize {
     if arriving < whole - held { arriving } else { whole - held }
 }
 
+/// Where the body of a block begins, in the `held` bytes of the block. `None` where its metadata takes more than those.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= metadata <= held,
+    out matches Some(start) ==> start == metadata,
+))]
+pub(super) fn body_start(metadata: i32, held: usize) -> Option<usize> {
+    match rows(metadata as i64) {
+        Some(start) => if start <= held { Some(start) } else { None },
+        None => None,
+    }
+}
+
+/// What the word before a message of a stream says.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(super) enum Frame {
+    /// The length is in the next word.
+    Continuation,
+    /// The stream ends here.
+    End,
+    /// The metadata of a message follows, with this many bytes.
+    Metadata(usize),
+    /// No message has this length.
+    Refused,
+}
+
+/// Reads the word `stated`. The continuation marker is the word -1, and stands at most once before a length: `continued` says
+/// that it was there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Continuation <==> stated == -1 && !continued,
+    out is End <==> stated == 0,
+    out is Metadata <==> 0 < stated,
+    out matches Frame::Metadata(bytes) ==> bytes == stated,
+))]
+pub(super) fn frame(stated: i32, continued: bool) -> Frame {
+    if stated == -1 && !continued { return Frame::Continuation; }
+    if stated == 0 { return Frame::End; }
+    match rows(stated as i64) {
+        Some(bytes) => Frame::Metadata(bytes),
+        None => Frame::Refused,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -134,5 +176,14 @@ mod tests {
         assert_eq!([block_bytes(8, 16), block_bytes(-8, 16), block_bytes(8, -1)], [Some(24), None, None]);
         assert_eq!([0, 1, 8, 9, usize::MAX].map(bitmap_bytes), [0, 1, 1, 2, usize::MAX / 8 + 1]);
         assert_eq!([part(1, 2, 4), part(1, 9, 4), part(4, 9, 4), part(0, 0, 4)], [2, 3, 0, 0]);
+        assert_eq!([body_start(8, 8), body_start(9, 8), body_start(-1, 8)], [Some(8), None, None]);
+    }
+
+    #[test]
+    fn a_length_follows_at_most_one_marker() {
+        let marker = i32::from_le_bytes(crate::CONTINUATION_MARKER);
+        assert_eq!([frame(marker, false), frame(marker, true)], [Frame::Continuation, Frame::Refused]);
+        assert_eq!([frame(0, false), frame(0, true)], [Frame::End, Frame::End]);
+        assert_eq!([frame(i32::MAX, false), frame(-2, false)], [Frame::Metadata(i32::MAX as usize), Frame::Refused]);
     }
 }

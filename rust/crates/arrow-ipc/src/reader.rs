@@ -43,6 +43,8 @@ use arrow_buffer::{BooleanBuffer, Buffer, MutableBuffer, NullBuffer, ScalarBuffe
 use arrow_data::{ArrayData, ArrayDataBuilder};
 use arrow_schema::*;
 
+use counts::Frame;
+
 use crate::compression::{CompressionCodec, DecompressionContext};
 use crate::r#gen::Message::{self};
 use crate::{Block, CONTINUATION_MARKER, FieldNode, MetadataVersion};
@@ -1097,6 +1099,22 @@ fn read_block<R: Read + Seek>(mut reader: R, block: &Block) -> Result<Buffer, Ar
     Ok(read_stated(&mut reader, total_len)?.into())
 }
 
+/// RTDB: the body of a block in the bytes of the whole block, or an error where its metadata takes more than those.
+fn block_body(block: &Block, buf: &Buffer) -> Result<Buffer, ArrowError> {
+    let metadata = block.metaDataLength();
+    counts::body_start(metadata, buf.len()).map(|start| buf.slice(start)).ok_or_else(|| {
+        ArrowError::ParseError(format!("Arrow block of {} bytes states {metadata} bytes of metadata", buf.len()))
+    })
+}
+
+fn header_missing() -> ArrowError {
+    ArrowError::ParseError("Arrow message has no header of its stated type".to_string())
+}
+
+fn invalid_metadata_length(stated: i32) -> ArrowError {
+    ArrowError::ParseError(format!("Invalid metadata length: {stated}"))
+}
+
 /// RTDB: the next `stated` bytes, with room made for them as they arrive.
 fn read_stated<R: Read>(reader: &mut R, stated: usize) -> Result<MutableBuffer, ArrowError> {
     let mut buf = MutableBuffer::new(0);
@@ -1124,14 +1142,15 @@ fn parse_message(buf: &[u8]) -> Result<Message::Message<'_>, ArrowError> {
 ///
 /// Expects a 4 byte footer length followed by `b"ARROW1"`
 pub fn read_footer_length(buf: [u8; 10]) -> Result<usize, ArrowError> {
-    if buf[4..] != super::ARROW_MAGIC {
+    let [a, b, c, d, magic @ ..] = buf;
+    if magic != super::ARROW_MAGIC {
         return Err(ArrowError::ParseError(
             "Arrow file does not contain correct footer".to_string(),
         ));
     }
 
     // read footer length
-    let footer_len = i32::from_le_bytes(buf[..4].try_into().unwrap());
+    let footer_len = i32::from_le_bytes([a, b, c, d]);
     footer_len
         .try_into()
         .map_err(|_| ArrowError::ParseError(format!("Invalid footer length: {footer_len}")))
@@ -1262,9 +1281,9 @@ impl FileDecoder {
         let message = self.read_message(buf)?;
         match message.header_type() {
             crate::MessageHeader::DictionaryBatch => {
-                let batch = message.header_as_dictionary_batch().unwrap();
+                let batch = message.header_as_dictionary_batch().ok_or_else(header_missing)?;
                 read_dictionary_impl(
-                    &buf.slice(block.metaDataLength() as _),
+                    &block_body(block, buf)?,
                     batch,
                     &self.schema,
                     &mut self.dictionaries,
@@ -1295,7 +1314,7 @@ impl FileDecoder {
                 })?;
                 // read the block that makes up the record batch into a buffer
                 RecordBatchDecoder::try_new(
-                    &buf.slice(block.metaDataLength() as _),
+                    &block_body(block, buf)?,
                     batch,
                     self.schema.clone(),
                     &self.dictionaries,
@@ -2055,24 +2074,18 @@ impl<R: Read> MessageReader<R> {
             }
         };
 
-        let meta_len = {
-            // If a continuation marker is encountered, skip over it and read
-            // the size from the next four bytes.
-            if meta_len == CONTINUATION_MARKER {
-                self.reader.read_exact(&mut meta_len)?;
-            }
-
-            i32::from_le_bytes(meta_len)
-        };
-
-        if meta_len == 0 {
-            return Ok(None);
+        let mut stated = i32::from_le_bytes(meta_len);
+        let mut frame = counts::frame(stated, false);
+        if let Frame::Continuation = frame {
+            self.reader.read_exact(&mut meta_len)?;
+            stated = i32::from_le_bytes(meta_len);
+            frame = counts::frame(stated, true);
         }
-
-        let meta_len = usize::try_from(meta_len)
-            .map_err(|_| ArrowError::ParseError(format!("Invalid metadata length: {meta_len}")))?;
-
-        Ok(Some(meta_len))
+        match frame {
+            Frame::Metadata(bytes) => Ok(Some(bytes)),
+            Frame::End => Ok(None),
+            Frame::Continuation | Frame::Refused => Err(invalid_metadata_length(stated)),
+        }
     }
 }
 
@@ -2283,6 +2296,14 @@ mod tests {
             stream.extend(fbb.finished_data());
             assert!(StreamReader::try_new(Cursor::new(stream), None).is_err());
         }
+    }
+
+    #[test]
+    fn a_block_with_more_metadata_than_bytes_is_refused() {
+        let buf = Buffer::from(vec![0u8; 8]);
+        assert_eq!(block_body(&Block::new(0, 8, 0), &buf).unwrap().len(), 0);
+        assert!(block_body(&Block::new(0, 9, 0), &buf).is_err());
+        assert!(block_body(&Block::new(0, -1, 0), &buf).is_err());
     }
 
     #[test]
