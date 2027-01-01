@@ -171068,7 +171068,8 @@
         "rtdb_seal::place::Place::as_bytes": "rust/crates/seal/src/place.rs",
         "rtdb_seal::place::Place::of": "rust/crates/seal/src/place.rs",
         "rtdb_seal::place::Place::push": "rust/crates/seal/src/place.rs",
-        "rtdb_seal::place::chunk_place": "rust/crates/seal/src/place.rs"
+        "rtdb_seal::place::chunk_place": "rust/crates/seal/src/place.rs",
+        "rtdb_seal::frame_step::is_final_chunk": "rust/crates/seal/src/frame_step.rs"
       },
       "controls": {
         "seal_l2_chunk_end": {
@@ -171240,6 +171241,13 @@
           "find": "    place.encoded\n}",
           "replace": "    Vec::new()\n}",
           "defect": "Seals every chunk at one empty place."
+        },
+        "seal_final_chunk_marks_prefix": {
+          "function": "rtdb_seal::frame_step::is_final_chunk",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "chunk_count != 0 && chunk == chunk_count - 1",
+          "replace": "chunk_count != 0 && chunk <= chunk_count - 1",
+          "defect": "Every earlier chunk also authenticates the end marker."
         }
       }
     },

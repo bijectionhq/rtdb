@@ -170,6 +170,14 @@ pub(crate) fn chunk_range_valid(start: usize, end: usize, chunk_count: usize) ->
     start < end && end <= chunk_count
 }
 
+/// Only the last ordinal of the entire frame authenticates the end marker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (chunk as int + 1 == chunk_count as int),
+))]
+pub(crate) fn is_final_chunk(chunk: usize, chunk_count: usize) -> bool {
+    chunk_count != 0 && chunk == chunk_count - 1
+}
+
 /// Exact sealed byte length for a single-value record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     ({

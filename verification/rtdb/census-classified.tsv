@@ -29931,6 +29931,10 @@ rust/crates/scratch/src/local.rs	lock_failed	shell	thin IO/atomic scratch shell 
 rust/crates/scratch/src/local.rs	open_marked_owner	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	remove	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	sweep	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/seal/src/frames.rs	encode_chunk_aad	shell	Passes the header digest, frame_step::is_final_chunk marker, source domain and binding to place::chunk_place.
+rust/crates/seal/src/frames.rs	new	shell	FrameKeys wraps the provider's unleased key in an AES-GCM schedule or retains the provider for per-chunk lookup, propagating provider errors.
+rust/crates/seal/src/frames.rs	seal_chunks	shell	Streams reads and writes with frame_step::sealed_chunk_bytes sizing and ChunkNonces::draw. The keyring-lease shell checks key lookup after each read and stop before encryption.
+rust/crates/seal/src/frames.rs	unleased_frame_key	shell	Provider default requests per-chunk lookup with Ok(None). Held KeyMaterial delegates frame key derivation to HKDF-SHA256 with the salt and source domain.
 rust/crates/seal/src/frames.rs	invalid_frame	shell	constructs the typed INVALID_ENVELOPE anomaly from the message
 rust/crates/seal/src/frames.rs	split_chunk	shell	splits off the bytes that frame_step::sealed_chunk_bytes counts
 rust/crates/seal/src/frames.rs	exhausted	shell	refuses a source that gives another byte

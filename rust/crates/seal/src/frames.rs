@@ -577,7 +577,8 @@ fn split_chunk(rest: &[u8], length: u32) -> Result<(&[u8], &[u8])> {
 }
 
 fn encode_chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
-    chunk_place(&header.digest, chunk + 1 == header.entries.len(), S::DOMAIN.as_bytes(), binding.as_bytes())
+    let last = frame_step::is_final_chunk(chunk, header.entries.len());
+    chunk_place(&header.digest, last, S::DOMAIN.as_bytes(), binding.as_bytes())
 }
 
 /// All nonfinal chunks in one sealing authenticate the same place.
@@ -588,7 +589,7 @@ struct SealingBinding<'a> {
 
 fn chunk_aad<'a, S: KeySource>(header: &FrameHeader, binding: &'a SealingBinding<'_>, chunk: usize) -> Cow<'a, [u8]> {
     let encode = || encode_chunk_aad::<S>(header, binding.place, chunk);
-    if chunk + 1 == header.entries.len() {
+    if frame_step::is_final_chunk(chunk, header.entries.len()) {
         Cow::Owned(encode())
     } else {
         Cow::Borrowed(binding.nonfinal.get_or_init(encode).as_slice())
@@ -638,7 +639,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
             .map_err(FrameError::Key)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         // Only the absolute final chunk authenticates a different end marker.
-        if chunk != first_chunk && chunk + 1 == header.entries.len() {
+        if chunk != first_chunk && frame_step::is_final_chunk(chunk, header.entries.len()) {
             buffer = Zeroizing::new(encode_chunk_aad::<S>(header, binding, chunk));
         }
         let (body, tag) = bytes.split_last_chunk::<GCM_TAG_BYTES>()
