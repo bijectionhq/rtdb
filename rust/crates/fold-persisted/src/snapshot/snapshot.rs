@@ -331,18 +331,16 @@ impl Snapshot {
     /// preserving read floor, drops, label columns, and masks while resetting cached memos.
     pub(crate) fn with_durable_live(mut self, live: Arc<LiveIndex>) -> Self {
         let basis = live.latest_completed_tx();
-        let mut visible = (*self.visible).clone();
+        let visible = self.visible_mut();
         visible.durable = live;
         visible.basis = basis;
         visible.caps = ReadCaps::durable(basis.map(|key| key.system_time));
-        visible.memos = SnapshotMemos::default();
-        self.visible = Arc::new(visible);
         self
     }
 
     /// The same snapshot for the decision of the write that keeps its answers in `own`.
     pub fn asking(mut self, own: &Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
-        self.visible = Arc::new(VisibleState { looked_up: Some(Arc::clone(own)), ..(*self.visible).clone() });
+        self.visible_mut().looked_up = Some(Arc::clone(own));
         self
     }
 
@@ -355,7 +353,7 @@ impl Snapshot {
         ) {
             snapshot_step::MaskInstallAction::KeepUnchanged => self,
             snapshot_step::MaskInstallAction::RecordAdmittedOnly => {
-                self.visible = Arc::new(VisibleState { admitted, ..(*self.visible).clone() });
+                self.visible_mut().admitted = admitted;
                 self
             }
             snapshot_step::MaskInstallAction::ProjectAndInstall => self.masked_by(erased, admitted),
@@ -394,7 +392,9 @@ impl Snapshot {
         // Materialize the immutable admission commitment once per changed
         // mask. A later closure page need only consult its own dependencies.
         let _ = erased.closure_revision();
-        self.visible = Arc::new(VisibleState { erased, admitted, ..(*self.visible).clone() });
+        let visible = self.visible_mut();
+        visible.erased = erased;
+        visible.admitted = admitted;
         self
     }
 
@@ -406,7 +406,7 @@ impl Snapshot {
             snapshot_step::EraseHistoryAction::KeepMasksUpdateHistory => Arc::clone(&self.visible.erased),
             snapshot_step::EraseHistoryAction::ProjectMasksUpdateHistory => project_masks(history, Arc::clone(&self.visible.erased)),
         };
-        self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
+        self.visible_mut().erased = erased;
         self.mask_history = Some(Arc::clone(history));
         self
     }
@@ -418,9 +418,7 @@ impl Snapshot {
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: Arc<rtdb_fold_core::erasure::LedgerMark>,
     ) {
-        let visible = Arc::make_mut(&mut self.visible);
-        visible.remask = Some(RemaskHandle { reader, ledgers });
-        visible.memos = SnapshotMemos::default();
+        self.visible_mut().remask = Some(RemaskHandle { reader, ledgers });
     }
 
     /// This snapshot's lineage erasures re-read once past its ancestors' moved marks; `None` where none moved or no
@@ -506,6 +504,14 @@ impl Snapshot {
         crate::history::Addresses::new(self.visible.table_catalog.as_ref(), &self.visible.lineage_keys)
     }
 
+    /// A shared view keeps its own memos. A private view can change in place
+    /// but no result computed under its old visibility can follow the edit.
+    fn visible_mut(&mut self) -> &mut VisibleState {
+        let visible = Arc::make_mut(&mut self.visible);
+        visible.memos = SnapshotMemos::default();
+        visible
+    }
+
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
         let mut next = (*self.visible).clone();
         mutate(&mut next)?;
@@ -515,13 +521,13 @@ impl Snapshot {
 
     /// The same snapshot over another file view of its tables.
     pub fn with_trie_catalog(mut self, trie_catalog: Arc<TrieCatalog>) -> Self {
-        self.visible = Arc::new(VisibleState { trie_catalog, ..(*self.visible).clone() });
+        self.visible_mut().trie_catalog = trie_catalog;
         self
     }
 
     /// The same snapshot over an updated table catalog registry.
     pub(crate) fn with_table_catalog(mut self, table_catalog: Arc<TableCatalog>) -> Self {
-        self.visible = Arc::new(VisibleState { table_catalog, ..(*self.visible).clone() });
+        self.visible_mut().table_catalog = table_catalog;
         self
     }
 
@@ -594,7 +600,7 @@ impl Snapshot {
     pub(crate) fn with_position_cap(mut self, cap: Version) -> Self {
         let caps = self.visible.caps.lowered(cap);
         if self.visible.caps != caps {
-            self.visible = Arc::new(VisibleState { caps, ..(*self.visible).clone() });
+            self.visible_mut().caps = caps;
         }
         self
     }
@@ -617,7 +623,7 @@ impl Snapshot {
     }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {
-            self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });
+            self.visible_mut().read_floor = floor;
         }
         self
     }
@@ -634,13 +640,13 @@ impl Snapshot {
 
     /// Governs tables with their declared label columns at this snapshot's cut.
     pub fn with_label_columns(mut self, columns: BTreeMap<TableRef, String>) -> Self {
-        self.visible = Arc::new(VisibleState { label_columns: Arc::new(columns), ..(*self.visible).clone() });
+        self.visible_mut().label_columns = Arc::new(columns);
         self
     }
 
     pub(crate) fn with_drops(mut self, drops: Option<Arc<TableDrops>>) -> Self {
         if snapshot_step::drops_update_needed(self.visible.drops.is_some(), drops.is_some()) {
-            self.visible = Arc::new(VisibleState { drops, ..(*self.visible).clone() });
+            self.visible_mut().drops = drops;
         }
         self
     }
@@ -1161,6 +1167,29 @@ fn hiding_a_transaction_preserves_the_expiry_floor() {
     let own = own.with_expiry_floor(Some(Timestamp(8)));
     assert_eq!(own.expiry_time(), Some(Timestamp(10)));
     assert_eq!(own.with_system_time_cap(Some(Timestamp(9))).unwrap().expiry_time(), Some(Timestamp(8)));
+}
+
+#[cfg(test)]
+#[test]
+fn visibility_changes_reuse_private_views_and_detach_shared_memos() {
+    #[derive(Default)]
+    struct Memo;
+    let snapshot = Snapshot::new(
+        Arc::default(), Arc::default(), Arc::new(LiveIndex::new(None, Default::default())),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let shared = snapshot.clone();
+    let original = shared.memo(Memo::default);
+    let next = snapshot.with_read_floor(Timestamp(10));
+    assert!(!Arc::ptr_eq(&next.visible, &shared.visible));
+    let memo = next.memo(Memo::default);
+    assert!(!Arc::ptr_eq(&memo, &original));
+    let address = Arc::as_ptr(&next.visible);
+    let next = next.with_read_floor(Timestamp(20));
+    assert_eq!(Arc::as_ptr(&next.visible), address);
+    assert!(!Arc::ptr_eq(&memo, &next.memo(Memo::default)));
+    assert!(Arc::ptr_eq(&original, &shared.memo(Memo::default)));
+    assert_eq!(next.read_floor(), Timestamp(20));
 }
 
 #[cfg(test)]

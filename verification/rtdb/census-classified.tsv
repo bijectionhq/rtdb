@@ -18826,6 +18826,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	tables	shell	gives back what
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	transaction_time	shell	Returns the open transaction clock only when transaction_time_visible admits it under the cap.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	trie_entries	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	trie_entries_covering	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	visible_mut	shell	detaches shared visible state and resets the memo table before an in-place change
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	whole_masks	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_applied	shell	gives back what `with_applied_group` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_applied_group	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
