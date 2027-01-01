@@ -5,6 +5,9 @@
 #[path = "row_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decode;
+use decode::{Collection, Field, Number, Payload};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,10 +18,7 @@ use super::{
     Contributor, Occurrence,
     ascent::{Ascent, listed},
     frame::Frame,
-    value_bytes::{
-        BINARY, BOOL, DECIMAL, FLOAT64, GEOMETRY, ID, INT64, LIST, NULL, POINT, STRUCT, TIMESTAMP, UTF8, VECTOR, put_bytes,
-        put_count, put_flag, put_value,
-    },
+    value_bytes::{put_bytes, put_count, put_flag, put_value},
 };
 use rtdb_schema::model::{F32, F64, ValidTime, Value};
 
@@ -112,11 +112,11 @@ pub(super) fn open(frame: &[u8]) -> Option<Contributor> {
     let reader = &mut Reader::new(frame);
     let id = bytes(reader)?.to_vec();
     let place = bytes(reader)?.to_vec();
-    let label = if flag(reader)? { Some(bytes(reader)?.to_vec()) } else { None };
+    let label = optional(reader, |reader| Some(bytes(reader)?.to_vec()))?;
     let held = count(reader)?;
     let units = listed(reader, held)?.into_iter().map(<[u8]>::to_vec).collect();
     let from = signed(reader)?;
-    let to = if flag(reader)? { Some(signed(reader)?) } else { None };
+    let to = optional(reader, signed)?;
     let valid = ValidTime::new(from, to)?;
     let columns = read_columns(reader)?;
     let occurrence = read_occurrence(reader)?;
@@ -135,12 +135,25 @@ fn read_columns(reader: &mut Reader<'_>) -> Option<BTreeMap<String, Value>> {
 }
 
 fn read_occurrence(reader: &mut Reader<'_>) -> Option<Option<Occurrence>> {
-    if !flag(reader)? { return Some(None); }
-    let database = if flag(reader)? { Some(reader.array().ok()?) } else { None };
-    let position = reader.u64_be().ok()?;
-    let version = VersionId::decode(&reader.array().ok()?);
-    Some(Some(Occurrence { version, database, position }))
+    optional(reader, occurrence)
 }
+
+fn optional<'a, T>(reader: &mut Reader<'a>, read: impl FnOnce(&mut Reader<'a>) -> Option<T>) -> Option<Option<T>> {
+    let present = flag(reader)?;
+    let decoded = if present { read(reader) } else { None };
+    decode::optional_field(present, decoded)
+}
+
+fn occurrence(reader: &mut Reader<'_>) -> Option<Occurrence> {
+    let database = optional(reader, fixed)?;
+    let position = reader.u64_be().ok()?;
+    let version = VersionId::decode(&fixed(reader)?);
+    Some(Occurrence { version, database, position })
+}
+
+fn fixed<const N: usize>(reader: &mut Reader<'_>) -> Option<[u8; N]> { reader.array().ok() }
+
+fn tag(reader: &mut Reader<'_>) -> Option<Field> { decode::field_kind(reader.u8().ok()?) }
 
 fn flag(reader: &mut Reader<'_>) -> Option<bool> { row_step::flag(reader.u8().ok()?) }
 
@@ -157,14 +170,23 @@ fn signed(reader: &mut Reader<'_>) -> Option<i64> { Some(row_step::signed_word(r
 fn float(reader: &mut Reader<'_>) -> Option<F64> { Some(F64(f64::from_bits(reader.u64_be().ok()?))) }
 
 fn value(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> {
-    Some(match reader.u8().ok()? {
-        NULL => Value::Null,
-        BOOL => Value::Bool(flag(reader)?),
-        INT64 => Value::Int64(signed(reader)?),
-        FLOAT64 => Value::Float64(float(reader)?),
-        TIMESTAMP => Value::Timestamp(signed(reader)?),
-        tag => return payload(reader, tag, nesting),
-    })
+    match tag(reader)? {
+        Field::Null => Some(Value::Null),
+        Field::Flag => flag(reader).map(Value::Bool),
+        Field::Number(kind) => number(reader, kind),
+        Field::Payload(kind) => payload(reader, kind),
+        Field::Collection(kind) => collection(reader, kind, nesting),
+    }
+}
+
+fn number(reader: &mut Reader<'_>, kind: Number) -> Option<Value> {
+    match kind {
+        Number::Integer => signed(reader).map(Value::Int64),
+        Number::Float => float(reader).map(Value::Float64),
+        Number::Timestamp => signed(reader).map(Value::Timestamp),
+        Number::Decimal => decimal(reader),
+        Number::Point => Some(Value::Point { lon: float(reader)?, lat: float(reader)? }),
+    }
 }
 
 fn decimal(reader: &mut Reader<'_>) -> Option<Value> {
@@ -172,39 +194,37 @@ fn decimal(reader: &mut Reader<'_>) -> Option<Value> {
     Value::decimal(i128::from_be_bytes(reader.array().ok()?), scale)
 }
 
-fn payload(reader: &mut Reader<'_>, tag: u8, nesting: usize) -> Option<Value> {
-    Some(match tag {
-        DECIMAL => decimal(reader)?,
-        POINT => Value::Point { lon: float(reader)?, lat: float(reader)? },
-        UTF8 => Value::Utf8(text(reader)?),
-        BINARY => Value::Binary(bytes(reader)?.to_vec()),
-        ID => Value::Id(bytes(reader)?.to_vec()),
-        GEOMETRY => Value::Geometry(bytes(reader)?.to_vec()),
-        _ => return collection(reader, tag, nesting),
+fn payload(reader: &mut Reader<'_>, kind: Payload) -> Option<Value> {
+    Some(match kind {
+        Payload::Text => Value::Utf8(text(reader)?),
+        Payload::Binary => Value::Binary(bytes(reader)?.to_vec()),
+        Payload::Id => Value::Id(bytes(reader)?.to_vec()),
+        Payload::Geometry => Value::Geometry(bytes(reader)?.to_vec()),
     })
 }
 
-fn collection(reader: &mut Reader<'_>, tag: u8, nesting: usize) -> Option<Value> {
-    Some(match tag {
-        VECTOR => vector(reader)?,
-        LIST => {
-            let nesting = row_step::descend(nesting)?;
-            let mut items = Vec::new();
-            for _ in 0..count(reader)? { items.push(member(reader, nesting)?); }
-            Value::List(items)
-        }
-        STRUCT => {
-            let nesting = row_step::descend(nesting)?;
-            let mut fields = BTreeMap::new();
-            let mut ascent = Ascent::new();
-            for _ in 0..count(reader)? {
-                let name = owned_text(ascent.next(reader)?)?;
-                fields.insert(name, member(reader, nesting)?);
-            }
-            Value::Struct(fields)
-        }
-        _ => return None,
-    })
+fn collection(reader: &mut Reader<'_>, kind: Collection, nesting: usize) -> Option<Value> {
+    match kind {
+        Collection::Vector => vector(reader),
+        Collection::List => list(reader, row_step::descend(nesting)?),
+        Collection::Struct => structure(reader, row_step::descend(nesting)?),
+    }
+}
+
+fn list(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> {
+    let mut items = Vec::new();
+    for _ in 0..count(reader)? { items.push(member(reader, nesting)?); }
+    Some(Value::List(items))
+}
+
+fn structure(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> {
+    let mut fields = BTreeMap::new();
+    let mut ascent = Ascent::new();
+    for _ in 0..count(reader)? {
+        let name = owned_text(ascent.next(reader)?)?;
+        fields.insert(name, member(reader, nesting)?);
+    }
+    Some(Value::Struct(fields))
 }
 
 fn vector(reader: &mut Reader<'_>) -> Option<Value> {

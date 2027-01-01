@@ -35,6 +35,8 @@ use rtdb_schema::model::{F64, IndexKind, Row, TableDef, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_join_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection;
 
 use spatial_join_step::{Continuation, JoinFault, LeftFault, LeftPage, LeftRank, NearestFault, Origin, Scope, Start};
 
@@ -144,24 +146,62 @@ struct LeftRanking<'a> {
 }
 
 fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
+    if let Shape::Rows { project, limit, after, .. } = left {
+        let page = selection::row_page(*limit, after.is_some());
+        return Some(LeftRanking { index: None, project, page });
+    }
+    indexed_ranking(left)
+}
+
+fn indexed_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
     let (rank, index, project, limit, after) = match left {
-        Shape::Rows { project, limit, after, .. } => {
-            let page = if after.is_some() { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(*limit) };
-            return Some(LeftRanking { index: None, project, page });
-        }
         Shape::Text { index, project, limit, after, .. } => (LeftRank::Text, index, project, limit, after),
         Shape::Spatial { index, project, limit, after, .. } => (LeftRank::Spatial, index, project, limit, after),
         Shape::Vector { index, project, limit, after, near, .. } => {
-            let rank = match near {
-                Some(Nearness::Exact) => LeftRank::ExactVector,
-                Some(Nearness::Approximate { .. }) => LeftRank::ApproximateVector,
-                None => LeftRank::ImplicitVector,
-            };
+            let rank = selection::vector_rank(*near);
             (rank, index, project, limit, after)
         }
         _ => return None,
     };
     Some(LeftRanking { index: Some(index), project, page: spatial_join_step::nearest_page(rank, *limit, after.is_some()) })
+}
+
+fn apply_position(shape: &mut Shape, position: Option<&JoinLeft>) -> Result<(), String> {
+    let mismatch = "A join resumes its left selection through a matching outer position";
+    match shape {
+        Shape::Rows { after, .. } => {
+            *after = selection::resume_rows(after.is_some(), position).map_err(|()| mismatch)?.cloned();
+        }
+        Shape::Text { after, .. } | Shape::Vector { after, .. } | Shape::Spatial { after, .. } => {
+            *after = selection::resume_ranked(after.is_some(), position).map_err(|()| mismatch)?.cloned();
+        }
+        _ => return Err(mismatch.into()),
+    }
+    Ok(())
+}
+
+fn join_operand(row: &Row, column: &str) -> ReadResult<Option<Vec<u8>>> {
+    match row.columns.get(column) {
+        Some(Value::Point { lon, lat }) => {
+            check_stored_point(row, *lon, *lat, "A stored join point lies outside WGS84")?;
+            Ok(Some(ground_point([lon.0, lat.0]).wkb()))
+        }
+        Some(Value::Geometry(wkb)) => stored_region(wkb, &mut GeometryWork::default())
+            .map_err(|refusal| of_row(refusal, row)).map(|region| region.map(|_| wkb.clone())),
+        _ => Ok(None),
+    }
+}
+
+fn nearest_operand(row: &Row, origin: &str, radius: Option<F64>) -> ReadResult<Option<SpatialArea>> {
+    let area = match row.columns.get(origin) {
+        Some(Value::Geometry(wkb)) => geometry_origin(wkb, radius, &mut GeometryWork::default())
+            .map_err(|refusal| of_row(refusal, row))?,
+        other => scalar_origin(other, radius)?,
+    };
+    if let Some(SpatialArea::Near { lon, lat, .. } | SpatialArea::Knn { lon, lat }) = &area {
+        check_stored_point(row, *lon, *lat, "A stored nearest origin lies outside WGS84")?;
+    }
+    Ok(area)
 }
 
 fn check_stored_point(row: &Row, lon: F64, lat: F64, detail: &'static str) -> ReadResult<()> {
@@ -233,19 +273,7 @@ impl Query {
         if !spatial_join_step::distance_is_sound(distance_m.map(|distance| distance.0.to_bits())) {
             return Err(super::invalid_predicate(join_refusal(JoinFault::Distance)));
         }
-        let wkb = match row.columns.get(column) {
-            Some(Value::Point { lon, lat }) => {
-                check_stored_point(row, *lon, *lat, "A stored join point lies outside WGS84")?;
-                ground_point([lon.0, lat.0]).wkb()
-            }
-            Some(Value::Geometry(wkb)) => {
-                if stored_region(wkb, &mut GeometryWork::default()).map_err(|refusal| of_row(refusal, row))?.is_none() {
-                    return Ok(None);
-                }
-                wkb.clone()
-            }
-            _ => return Ok(None),
-        };
+        let Some(wkb) = join_operand(row, column)? else { return Ok(None) };
         Ok(Some(right.probe(SpatialArea::Intersects { wkb, relation: *relation, distance_m: *distance_m }, limit, after)))
     }
 
@@ -298,14 +326,7 @@ impl Query {
         };
         let position = spatial_join_step::left_position_step(nearest, after.as_ref().map(|c| c.left.as_ref()))
             .map_err(nearest_refusal)?;
-        match (&mut shape, position) {
-            (Shape::Rows { after: after @ None, .. }, Some(JoinLeft::Rows(key))) => *after = Some(key.clone()),
-            (Shape::Text { after: after @ None, .. } | Shape::Vector { after: after @ None, .. } | Shape::Spatial { after: after @ None, .. },
-                Some(JoinLeft::Ranked(rank))) => *after = Some(rank.clone()),
-            (Shape::Rows { after: None, .. } | Shape::Text { after: None, .. }
-                | Shape::Vector { after: None, .. } | Shape::Spatial { after: None, .. }, None) => {}
-            _ => return Err("A join resumes its left selection through a matching outer position".into()),
-        }
+        apply_position(&mut shape, position)?;
         Ok(Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None })
     }
 
@@ -326,15 +347,7 @@ impl Query {
         if !spatial_join_step::distance_is_sound(radius_m.map(|r| r.0.to_bits())) {
             return Err(super::invalid_predicate("Invalid nearest radius"));
         }
-        let area = match row.columns.get(origin) {
-            Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m, &mut GeometryWork::default())
-                .map_err(|refusal| of_row(refusal, row))?,
-            other => scalar_origin(other, *radius_m)?,
-        };
-        let Some(area) = area else { return Ok(None) };
-        if let SpatialArea::Near { lon, lat, .. } | SpatialArea::Knn { lon, lat } = &area {
-            check_stored_point(row, *lon, *lat, "A stored nearest origin lies outside WGS84")?;
-        }
+        let Some(area) = nearest_operand(row, origin, *radius_m)? else { return Ok(None) };
         Ok(Some(right.probe(area, *per, None)))
     }
 
@@ -419,13 +432,17 @@ fn left_refusal(fault: LeftFault) -> String {
 
 /// The words of a refused correlated nearest read.
 fn nearest_refusal(fault: NearestFault) -> String {
-    match fault {
-        NearestFault::Left(fault) => left_refusal(fault),
-        NearestFault::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
-        NearestFault::Radius => "A correlated nearest distance must be finite and nonnegative".into(),
-        NearestFault::Section => "A correlated nearest read resumes through its own cursor".into(),
-        NearestFault::Membership => "A correlated nearest read reads named places on both sides".into(),
-        NearestFault::Cursor => "A correlated nearest cursor resumes only a matching left position".into(),
+    use selection::Message;
+    match selection::nearest_message(
+        fault,
+        "A correlated nearest distance must be finite and nonnegative",
+        "A correlated nearest read resumes through its own cursor",
+        "A correlated nearest read reads named places on both sides",
+        "A correlated nearest cursor resumes only a matching left position",
+    ) {
+        Message::Left(issue) => left_refusal(issue),
+        Message::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
+        Message::Fixed(detail) => detail.into(),
     }
 }
 

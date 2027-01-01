@@ -149179,6 +149179,25 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::view::view_step::bounded_rows": "rust/crates/read/src/view/view_step.rs",
+        "rtdb_read::query_witness::comparison::comparison_kind": "rust/crates/read/src/query_witness/comparison.rs",
+        "rtdb_read::view::view_step::complete_sums": "rust/crates/read/src/view/view_step.rs",
+        "rtdb_read::read::answer_charge::answer_charge_step::count_charges": "rust/crates/read/src/read/answer_charge_step.rs",
+        "rtdb_read::spatial::plan::cover_distance": "rust/crates/read/src/spatial/plan.rs",
+        "rtdb_read::aggregate::aggregate_prefix::image::covered_id": "rust/crates/read/src/aggregate/aggregate_prefix/image.rs",
+        "rtdb_read::read::read_step::expiry_floor": "rust/crates/read/src/read/read_step.rs",
+        "rtdb_read::count_contributors::row::decode::field_kind": "rust/crates/read/src/count_contributors/row/decode.rs",
+        "rtdb_read::read::read_step::membership_base": "rust/crates/read/src/read/read_step.rs",
+        "rtdb_read::query::spatial_join::selection::nearest_message": "rust/crates/read/src/query/spatial_join/selection.rs",
+        "rtdb_read::spatial::plan::operand": "rust/crates/read/src/spatial/plan.rs",
+        "rtdb_read::count_contributors::row::decode::optional_field": "rust/crates/read/src/count_contributors/row/decode.rs",
+        "rtdb_read::aggregate::aggregate_prefix::image::ordered_image": "rust/crates/read/src/aggregate/aggregate_prefix/image.rs",
+        "rtdb_read::summary_witness::witness_step::quiet_delta": "rust/crates/read/src/summary_witness/witness_step.rs",
+        "rtdb_read::spatial::plan::region_score": "rust/crates/read/src/spatial/plan.rs",
+        "rtdb_read::query::spatial_join::selection::resume_ranked": "rust/crates/read/src/query/spatial_join/selection.rs",
+        "rtdb_read::query::spatial_join::selection::resume_rows": "rust/crates/read/src/query/spatial_join/selection.rs",
+        "rtdb_read::query::spatial_join::selection::row_page": "rust/crates/read/src/query/spatial_join/selection.rs",
+        "rtdb_read::query::spatial_join::selection::vector_rank": "rust/crates/read/src/query/spatial_join/selection.rs",
         "rtdb_read::query::page_admission::page_admission_step::fragment_visible": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
         "rtdb_read::query::page_admission::page_admission_step::fusion_ready": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
         "rtdb_read::query::page_admission::page_admission_step::probe_header": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
@@ -149748,6 +149767,139 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_bounded_rows": {
+          "function": "rtdb_read::view::view_step::bounded_rows",
+          "file": "rust/crates/read/src/view/view_step.rs",
+          "find": "    if is_top(rows.len(), limit) { Some(rows) } else { None }\n",
+          "replace": "    Some(rows)\n",
+          "defect": "Return excess rows from a top view."
+        },
+        "read_comparison_kind": {
+          "function": "rtdb_read::query_witness::comparison::comparison_kind",
+          "file": "rust/crates/read/src/query_witness/comparison.rs",
+          "find": "    match shape {\n        Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }\n        | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Rows,\n",
+          "replace": "    match shape {\n        Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }\n        | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Never,\n",
+          "defect": "Suppress row comparison for ranked answers."
+        },
+        "read_complete_sums": {
+          "function": "rtdb_read::view::view_step::complete_sums",
+          "file": "rust/crates/read/src/view/view_step.rs",
+          "find": "    if has_each_sum(sums.len(), width) { Some(sums) } else { None }\n",
+          "replace": "    Some(sums)\n",
+          "defect": "Keep incomplete sum columns."
+        },
+        "read_count_charges": {
+          "function": "rtdb_read::read::answer_charge::answer_charge_step::count_charges",
+          "file": "rust/crates/read/src/read/answer_charge_step.rs",
+          "find": "    (count_bytes(), match sums { Some(n) => Some(sum_bytes(n)), None => None })\n",
+          "replace": "    (count_bytes(), None)\n",
+          "defect": "Omit the storage charge for totals."
+        },
+        "read_cover_distance": {
+          "function": "rtdb_read::spatial::plan::cover_distance",
+          "file": "rust/crates/read/src/spatial/plan.rs",
+          "find": "    match reach { Some(r) => r, None => radius }\n",
+          "replace": "    radius\n",
+          "defect": "Ignore the active ring when selecting leaves."
+        },
+        "read_covered_id": {
+          "function": "rtdb_read::aggregate::aggregate_prefix::image::covered_id",
+          "file": "rust/crates/read/src/aggregate/aggregate_prefix/image.rs",
+          "find": "    match id { None => Value::Null, Some(bytes) => Value::Id(bytes) }\n",
+          "replace": "    match id { None => Value::Null, Some(bytes) => Value::Binary(bytes) }\n",
+          "defect": "Compare an indexed id as ordinary bytes."
+        },
+        "read_expiry_floor": {
+          "function": "rtdb_read::read::read_step::expiry_floor",
+          "file": "rust/crates/read/src/read/read_step.rs",
+          "find": "    if !expires && !series { system } else { at }\n",
+          "replace": "    if !expires { system } else { at }\n",
+          "defect": "Use the system floor for instant series."
+        },
+        "read_field_kind": {
+          "function": "rtdb_read::count_contributors::row::decode::field_kind",
+          "file": "rust/crates/read/src/count_contributors/row/decode.rs",
+          "find": "        ID => Some(Field::Payload(Payload::Id)),\n",
+          "replace": "        ID => Some(Field::Payload(Payload::Binary)),\n",
+          "defect": "Decode an identifier as raw bytes."
+        },
+        "read_membership_base": {
+          "function": "rtdb_read::read::read_step::membership_base",
+          "file": "rust/crates/read/src/read/read_step.rs",
+          "find": "    match existing { None => Err(rows), Some(data) => Ok(data) }",
+          "replace": "    Err(rows)",
+          "defect": "Discard a previously derived footprint."
+        },
+        "read_nearest_message": {
+          "function": "rtdb_read::query::spatial_join::selection::nearest_message",
+          "file": "rust/crates/read/src/query/spatial_join/selection.rs",
+          "find": "        NearestFault::Cursor => Message::Fixed(cursor),\n    }\n",
+          "replace": "        NearestFault::Cursor => Message::Fixed(section),\n    }\n",
+          "defect": "Report the wrong cursor refusal."
+        },
+        "read_operand": {
+          "function": "rtdb_read::spatial::plan::operand",
+          "file": "rust/crates/read/src/spatial/plan.rs",
+          "find": "        SpatialArea::Near { lon, lat, radius_m } => Operand::Point(*lon, *lat, Some(*radius_m)),\n",
+          "replace": "        SpatialArea::Near { lon, lat, .. } => Operand::Point(*lon, *lat, None),\n",
+          "defect": "Lose a point radius during preparation."
+        },
+        "read_optional_field": {
+          "function": "rtdb_read::count_contributors::row::decode::optional_field",
+          "file": "rust/crates/read/src/count_contributors/row/decode.rs",
+          "find": "        (false, _) => Some(None),",
+          "replace": "        (false, _) => None,",
+          "defect": "Reject an absent optional field."
+        },
+        "read_ordered_image": {
+          "function": "rtdb_read::aggregate::aggregate_prefix::image::ordered_image",
+          "file": "rust/crates/read/src/aggregate/aggregate_prefix/image.rs",
+          "find": "        OrderedField::Id(value) => Value::Id(value),\n    }\n",
+          "replace": "        OrderedField::Id(value) => Value::Binary(value),\n    }\n",
+          "defect": "Erase the identifier type from an ordered key."
+        },
+        "read_quiet_delta": {
+          "function": "rtdb_read::summary_witness::witness_step::quiet_delta",
+          "file": "rust/crates/read/src/summary_witness/witness_step.rs",
+          "find": "    if quiet { net_count(count, delta) } else { None }\n",
+          "replace": "    net_count(count, delta)\n",
+          "defect": "Retain a tuple which changes an extremum."
+        },
+        "read_region_score": {
+          "function": "rtdb_read::spatial::plan::region_score",
+          "file": "rust/crates/read/src/spatial/plan.rs",
+          "find": "    if !held { None } else { Some(zero) }\n",
+          "replace": "    Some(zero)\n",
+          "defect": "Score nonmatching shapes as hits."
+        },
+        "read_resume_ranked": {
+          "function": "rtdb_read::query::spatial_join::selection::resume_ranked",
+          "file": "rust/crates/read/src/query/spatial_join/selection.rs",
+          "find": "        (false, Some(JoinLeft::Ranked(value))) => Ok(Some(value)),\n",
+          "replace": "        (false, Some(JoinLeft::Ranked(_))) => Ok(None),\n",
+          "defect": "Drop the ranked continuation."
+        },
+        "read_resume_rows": {
+          "function": "rtdb_read::query::spatial_join::selection::resume_rows",
+          "file": "rust/crates/read/src/query/spatial_join/selection.rs",
+          "find": "        (false, Some(JoinLeft::Rows(value))) => Ok(Some(value)),\n",
+          "replace": "        (false, Some(JoinLeft::Rows(_))) => Ok(None),\n",
+          "defect": "Drop the rows continuation."
+        },
+        "read_row_page": {
+          "function": "rtdb_read::query::spatial_join::selection::row_page",
+          "file": "rust/crates/read/src/query/spatial_join/selection.rs",
+          "find": "    if !embedded { LeftPage::Ranked(limit) } else { LeftPage::EmbeddedCursor }\n",
+          "replace": "    LeftPage::Ranked(limit)\n",
+          "defect": "Ignore an embedded row cursor."
+        },
+        "read_vector_rank": {
+          "function": "rtdb_read::query::spatial_join::selection::vector_rank",
+          "file": "rust/crates/read/src/query/spatial_join/selection.rs",
+          "find": "        None => LeftRank::ImplicitVector,\n    }\n",
+          "replace": "        None => LeftRank::ExactVector,\n    }\n",
+          "defect": "Allow implicit vector rankings as exact."
+        },
         "read_column_issue": {
           "defect": "Report missing columns as grouping failures.",
           "file": "rust/crates/read/src/query/routing.rs",

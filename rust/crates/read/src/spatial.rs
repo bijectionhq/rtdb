@@ -24,6 +24,8 @@ use rtdb_schema::model::{F64, Row, Value};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plan;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod spatial_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_w45_step;
@@ -168,22 +170,25 @@ pub(super) fn stored_geometry(wkb: &[u8]) -> ReadResult<Geometry> {
         format!("A geometry that a row holds cannot be read, and the query is not at fault: {refusal}")))
 }
 
+fn scoring_cell(area: &Area, geometry: &Geometry, full: &[LeafRange]) -> Option<u64> {
+    if area.is_region() { shape_cell_in(geometry, full) } else { Some(0) }
+}
+
 pub fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
     let geometry = match value {
         Value::Point { lon, lat } => ground_point([lon.0, lat.0]),
         Value::Geometry(wkb) => stored_geometry(wkb)?,
         _ => return Ok(None),
     };
+    score_geometry(area, full, geometry, lookahead)
+}
+
+fn score_geometry(area: &Area, full: &[LeafRange], geometry: Geometry, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
     if let Coords::Point(position) = geometry.coords {
         let score = area.score(position, lookahead, &mut GeometryWork::default()).map_err(geometry_limit)?;
         return Ok(score.map(|score| area.rank(score, || cells::leaf_of(position).raw())));
     }
-    let cell = if area.is_region() {
-        let Some(cell) = shape_cell_in(&geometry, full) else { return Ok(None) };
-        cell
-    } else {
-        0
-    };
+    let Some(cell) = scoring_cell(area, &geometry, full) else { return Ok(None) };
     let score = area.shape_score(geometry, &mut GeometryWork::default()).map_err(geometry_limit)?;
     Ok(score.map(|score| Rank { score, cell }))
 }
@@ -239,13 +244,12 @@ impl SpatialArea {
     }
 
     pub(super) fn prepare(&self) -> Result<Area, String> {
-        match self {
-            Self::Within { west, south, east, north } => prepare_within(*west, *south, *east, *north, BoxRelation::Intersects),
-            Self::CoveredByBox { west, south, east, north } => prepare_within(*west, *south, *east, *north, BoxRelation::CoveredBy),
-            Self::Near { lon, lat, radius_m } => prepare_centre(*lon, *lat, Some(*radius_m)),
-            Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m, &mut GeometryWork::default()),
-            Self::Knn { lon, lat } => prepare_centre(*lon, *lat, None),
-            Self::Intersects { wkb, relation, distance_m } => prepare_region(wkb, *relation, *distance_m),
+        use plan::Operand;
+        match plan::operand(self) {
+            Operand::Bounds(w, s, e, n, relation) => prepare_within(w, s, e, n, relation),
+            Operand::Point(lon, lat, radius) => prepare_centre(lon, lat, radius),
+            Operand::Geometry(wkb, radius) => prepare_near_geometry(wkb, radius, &mut GeometryWork::default()),
+            Operand::Region(wkb, relation, distance) => prepare_region(wkb, relation, distance),
         }
     }
 }
@@ -257,11 +261,17 @@ fn prepare_centre(lon: F64, lat: F64, radius_m: Option<F64>) -> Result<Area, Str
     Area::distance([lon.0, lat.0], radius_m.map_or(f64::INFINITY, |radius| radius.0))
 }
 
+fn check_operand(wkb: &[u8], radius: Option<F64>) -> Result<(), String> {
+    if spatial_step::prepare_intersects_valid(wkb.len(), radius.is_some(), radius.is_none_or(distance)) {
+        Ok(())
+    } else {
+        Err("Invalid spatial coordinates, distance, or WKB size".into())
+    }
+}
+
 fn prepare_region(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>) -> Result<Area, String> {
     relation.check_distance(distance_m)?;
-    if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
-        return Err("Invalid spatial coordinates, distance, or WKB size".into());
-    }
+    check_operand(wkb, distance_m)?;
     let Some(region) = prepare_operand(wkb, &mut GeometryWork::default()).map_err(|refusal| refusal.to_string())? else {
         return Ok(Area::Empty);
     };
@@ -273,9 +283,7 @@ fn prepare_region(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>
 }
 
 fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -> Result<Area, String> {
-    if !spatial_step::prepare_intersects_valid(wkb.len(), radius_m.is_some(), radius_m.is_none_or(distance)) {
-        return Err("Invalid spatial coordinates, distance, or WKB size".into());
-    }
+    check_operand(wkb, radius_m)?;
     let radius_m = radius_m.map_or(f64::INFINITY, |radius| radius.0);
     let origin = prepare_operand(wkb, work).map_err(|refusal| refusal.to_string())?;
     let centre = origin.as_ref().and_then(|shape| match shape.coords {
@@ -293,6 +301,7 @@ pub(super) fn prepare_operand(wkb: &[u8], work: &mut GeometryWork) -> Result<Opt
     PreparedGeometry::new(geometry, Preparation::Topology, work).map(Some)
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum BoxRelation {
     Intersects,
     CoveredBy,
@@ -405,18 +414,12 @@ impl Area {
 
     /// The leaves under which every stored value that this area can score posts, within `reach` metres for a distance area.
     pub fn leaves(&self, reach: Option<f64>) -> Vec<LeafRange> {
-        let near = |geometry: &PreparedGeometry, distance_m: f64| {
-            let distance_m = distance_m.min(MAX_POINT_DISTANCE_METRES);
-            point_leaves(PointRegion::Near { geometry, reach_m: CoverPredicate::Within { distance_m }.reach(0.0) })
-        };
         match self {
-            Self::Empty => Vec::new(),
+            Self::Empty | Self::Distance { origin: None, .. } => Vec::new(),
             Self::Box(area, _) => point_leaves(PointRegion::Box(*area)),
-            Self::Distance { origin: Some(origin), radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
-            Self::Distance { origin: None, .. } => Vec::new(),
-            Self::Region { region, predicate: RegionPredicate::Distance(distance_m) } => near(region, *distance_m),
-            Self::Region { region, predicate: RegionPredicate::Topology(_) } =>
-                point_leaves(PointRegion::Near { geometry: region, reach_m: CoverPredicate::Touches.reach(0.0) }),
+            Self::Distance { origin: Some(origin), radius_m, .. } =>
+                nearby_leaves(origin, Some(plan::cover_distance(reach, *radius_m))),
+            Self::Region { region, predicate } => nearby_leaves(region, predicate.distance()),
         }
     }
 
@@ -426,15 +429,21 @@ impl Area {
         if !point(lon, lat) { return Ok(None); }
         // Negative zero names the same position as zero.
         let position = [lon + 0.0, lat + 0.0];
-        let held = match self {
-            Self::Empty | Self::Distance { origin: None, .. } => false,
-            Self::Box(area, _) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
-            Self::Distance { centre: Some(centre), radius_m, .. } => return score_point_distance(*centre, *radius_m, position, lookahead),
-            Self::Distance { centre: None, origin: Some(origin), radius_m } =>
-                return score_origin_distance(origin, *radius_m, position, lookahead, work),
-            Self::Region { region, predicate } => region_holds_point(region, predicate, position, work)?,
-        };
-        Ok(held.then_some(F64(0.0)))
+        self.position_score(position, lookahead, work)
+    }
+
+    fn position_score(&self, position: [f64; 2], lookahead: Option<f64>, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
+        match self {
+            Self::Empty | Self::Distance { origin: None, .. } => Ok(None),
+            Self::Box(area, _) => {
+                let class = work.scoped(|work| classify_box(position, Some(0.0), *area, work))?;
+                Ok(plan::region_score(class == Classification::Inside, F64(0.0)))
+            }
+            Self::Distance { centre, origin: Some(origin), radius_m } =>
+                origin_score(*centre, origin, *radius_m, position, lookahead, work),
+            Self::Region { region, predicate } =>
+                Ok(plan::region_score(region_holds_point(region, predicate, position, work)?, F64(0.0))),
+        }
     }
 
     /// A matching region scores zero. A distance read scores the nearest part of the stored geometry.
@@ -449,18 +458,59 @@ impl Area {
     }
 
     fn prepared_shape_score(&self, shape: &PreparedGeometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
-        Ok(match self {
-            Self::Empty | Self::Distance { origin: None, .. } => None,
-            Self::Box(area, relation) => match relation {
-                BoxRelation::Intersects => box_intersects(shape, *area, work)?,
-                BoxRelation::CoveredBy => box_covers(shape, *area, work)?,
-            }.then_some(F64(0.0)),
-            Self::Distance { origin: Some(origin), radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m)?,
-            Self::Region { region, predicate: RegionPredicate::Topology(relation) } =>
-                shape.topology(region, relation.predicate(), work)?.then_some(F64(0.0)),
-            Self::Region { region, predicate: RegionPredicate::Distance(distance_m) } =>
-                judge_measured_distance(region.distance(shape, work)?, *distance_m)?.map(|_| F64(0.0)),
-        })
+        match self {
+            Self::Empty | Self::Distance { origin: None, .. } => Ok(None),
+            Self::Box(area, relation) => box_score(shape, *area, relation, work),
+            Self::Distance { origin: Some(origin), radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m),
+            Self::Region { region, predicate } => predicate.shape_score(region, shape, work),
+        }
+    }
+}
+
+fn nearby_leaves(geometry: &PreparedGeometry, distance: Option<f64>) -> Vec<LeafRange> {
+    let cover = match distance {
+        Some(metres) => CoverPredicate::Within { distance_m: metres.min(MAX_POINT_DISTANCE_METRES) },
+        None => CoverPredicate::Touches,
+    };
+    point_leaves(PointRegion::Near { geometry, reach_m: cover.reach(0.0) })
+}
+
+fn origin_score(
+    centre: Option<[f64; 2]>, origin: &PreparedGeometry, radius: f64, position: [f64; 2],
+    lookahead: Option<f64>, work: &mut GeometryWork,
+) -> Result<Option<F64>, GeometryRefusal> {
+    match centre {
+        Some(point) => score_point_distance(point, radius, position, lookahead),
+        None => score_origin_distance(origin, radius, position, lookahead, work),
+    }
+}
+
+fn box_score(
+    shape: &PreparedGeometry, area: BoxRegion, relation: &BoxRelation, work: &mut GeometryWork,
+) -> Result<Option<F64>, GeometryRefusal> {
+    let held = match relation {
+        BoxRelation::Intersects => box_intersects(shape, area, work)?,
+        BoxRelation::CoveredBy => box_covers(shape, area, work)?,
+    };
+    Ok(plan::region_score(held, F64(0.0)))
+}
+
+impl RegionPredicate {
+    fn distance(&self) -> Option<f64> {
+        match self {
+            Self::Topology(_) => None,
+            Self::Distance(metres) => Some(*metres),
+        }
+    }
+
+    fn shape_score(
+        &self, region: &PreparedGeometry, shape: &PreparedGeometry, work: &mut GeometryWork,
+    ) -> Result<Option<F64>, GeometryRefusal> {
+        let held = match self {
+            Self::Topology(relation) => shape.topology(region, relation.predicate(), work)?,
+            Self::Distance(metres) => judge_measured_distance(region.distance(shape, work)?, *metres)?.is_some(),
+        };
+        Ok(plan::region_score(held, F64(0.0)))
     }
 }
 

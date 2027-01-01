@@ -141,15 +141,19 @@ impl ViewDef {
     /// What `answer` holds, or `None` for an answer of another query.
     pub fn content<R, C, D>(&self, answer: Answer<R, C, D>) -> Option<ViewContent<R>> {
         match (&self.kind, answer) {
-            (ViewKind::Sum { columns }, Answer::Total { count, sums }) if view_step::has_each_sum(sums.len(), columns.len()) =>
-                Some(ViewContent::Sums { rows: count, sums }),
+            (ViewKind::Sum { columns }, Answer::Total { count, sums }) =>
+                view_step::complete_sums(sums, columns.len()).map(|sums| ViewContent::Sums { rows: count, sums }),
             (ViewKind::Distinct { columns }, Answer::Groups(groups)) =>
-                groups.into_iter().map(|group| distinct(group, columns.len())).collect::<Option<_>>().map(ViewContent::Distinct),
-            (ViewKind::TopK { limit, .. }, Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. }) if view_step::is_top(rows.len(), *limit) =>
-                Some(ViewContent::Top(rows)),
+                distinct_values(groups, columns.len()).map(ViewContent::Distinct),
+            (ViewKind::TopK { limit, .. }, Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. }) =>
+                view_step::bounded_rows(rows, *limit).map(ViewContent::Top),
             _ => None,
         }
     }
+}
+
+fn distinct_values(groups: Vec<Group>, width: usize) -> Option<Vec<DistinctValue>> {
+    groups.into_iter().map(|group| distinct(group, width)).collect()
 }
 
 fn distinct(group: Group, width: usize) -> Option<DistinctValue> {

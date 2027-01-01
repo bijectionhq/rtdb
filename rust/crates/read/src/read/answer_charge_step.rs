@@ -79,3 +79,11 @@ pub(super) fn count_bytes() -> Option<u64> {
 pub(super) fn refused(limit: u64, fits: bool) -> Option<u64> {
     if fits { None } else { Some(limit) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == Some(8u64),
+    out.1 == match sums { None => None, Some(n) => Some(bounded(n * 16)) },
+))]
+pub(super) fn count_charges(sums: Option<usize>) -> (Option<u64>, Option<Option<u64>>) {
+    (count_bytes(), match sums { Some(n) => Some(sum_bytes(n)), None => None })
+}

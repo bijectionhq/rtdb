@@ -55,14 +55,10 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
     let start = (group.clone(), before_tuples());
     let Some(((owner, first), rows)) = inputs.range(start.clone()..).next() else { return false; };
     if !anchors(owner == group, *rows) { return false; }
-    let mut count = 0i128;
-    for ((candidate, fields), delta) in changes.range(start..) {
-        if candidate != group { break; }
-        let Some(next) = net_count(count, *delta) else { return false; };
-        count = next;
-        if !tuple_is_quiet(measures, first, fields) { return false; }
-    }
-    count_stands(count, measures.contains(&Measure::Count))
+    let mut tail = changes.range(start..).take_while(|((candidate, _), _)| candidate == group);
+    tail.try_fold(0i128, |count, ((_, fields), delta)| {
+        witness_step::quiet_delta(count, *delta, tuple_is_quiet(measures, first, fields))
+    }).is_some_and(|count| count_stands(count, measures.contains(&Measure::Count)))
 }
 
 #[cfg(feature = "execution")]
@@ -115,6 +111,11 @@ fn keep_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], 
 }
 
 #[cfg(feature = "execution")]
+fn replay_tuple(aggregate: &mut AggregateFold<'_>, fields: &Tuple, rows: i64, state: &mut Workspace) -> Option<()> {
+    aggregate.push_repeated(fields.held(), LiveRows::new(rows)?, state).ok()
+}
+
+#[cfg(feature = "execution")]
 /// The answer of the `affected` groups alone.
 fn groups_answer(inputs: &GroupInputs, keys: &[String], measures: &[Measure], affected: &BTreeSet<GroupKey>) -> Option<Vec<Group>> {
     // The empty field map is the inclusive lower bound even for a global
@@ -122,9 +123,9 @@ fn groups_answer(inputs: &GroupInputs, keys: &[String], measures: &[Measure], af
     let mut state = Workspace::unlimited();
     let mut aggregate = AggregateFold::new(keys, measures);
     for group in affected {
-        for ((candidate, fields), rows) in inputs.range((group.clone(), before_tuples())..) {
-            if candidate != group { break; }
-            aggregate.push_repeated(fields.held(), LiveRows::new(*rows)?, &mut state).ok()?;
+        let tuples = inputs.range((group.clone(), before_tuples())..);
+        for ((_, fields), rows) in tuples.take_while(|((candidate, _), _)| candidate == group) {
+            replay_tuple(&mut aggregate, fields, *rows, &mut state)?;
         }
     }
     Some(aggregate.finish())

@@ -117,3 +117,17 @@ pub(super) fn is_top(rows: usize, limit: u32) -> bool {
 pub(super) fn counted(rows: i64, key: usize, width: usize) -> Option<u64> {
     if key == width && rows >= 0 { Some(rows as u64) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if sums.len() == width { Some(sums) } else { None },
+))]
+pub(super) fn complete_sums(sums: Vec<i128>, width: usize) -> Option<Vec<i128>> {
+    if has_each_sum(sums.len(), width) { Some(sums) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if rows.len() <= limit { Some(rows) } else { None },
+))]
+pub(super) fn bounded_rows<R>(rows: Vec<R>, limit: u32) -> Option<Vec<R>> {
+    if is_top(rows.len(), limit) { Some(rows) } else { None }
+}

@@ -65,3 +65,10 @@ pub(super) fn count_moved(delta: Option<i128>, same_contributors: bool) -> bool 
         None => true,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if quiet { summed(count as int, delta as int) } else { None },
+))]
+pub(super) fn quiet_delta(count: i128, delta: i128, quiet: bool) -> Option<i128> {
+    if quiet { net_count(count, delta) } else { None }
+}

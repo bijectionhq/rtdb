@@ -275,3 +275,17 @@ mod tests {
         assert!(!restricts_primary(false, None));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if expires || series { at } else { system },
+))]
+pub(super) fn expiry_floor<T>(expires: bool, series: bool, at: T, system: T) -> T {
+    if !expires && !series { system } else { at }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match existing { Some(data) => Ok(data), None => Err(rows) },
+))]
+pub(super) fn membership_base<T, U>(existing: Option<T>, rows: U) -> Result<T, U> {
+    match existing { None => Err(rows), Some(data) => Ok(data) }
+}

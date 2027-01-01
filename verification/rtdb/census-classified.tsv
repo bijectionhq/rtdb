@@ -42102,3 +42102,28 @@ rust/crates/read/src/query/page_admission.rs	partial_group	shell	Checks group_sh
 rust/crates/read/src/query/page_admission.rs	probes	shell	Applies probe_total and visits right cursors in order, consuming the prior cursor once.
 rust/crates/read/src/query/page_admission.rs	spatial_ceiling	shell	Projects the region zero, supplied distance or unbounded ceiling.
 rust/crates/read/src/query/page_admission.rs	visible_term	shell	Consults the host only for a mergeable scalar and applies fragment_visible.
+rust/crates/read/src/count_contributors/row.rs	fixed	shell	Translate byte reader failures into absent contributor frames.
+rust/crates/read/src/count_contributors/row.rs	list	shell	Read the selected contributor fields in wire order under decode and row_step decisions.
+rust/crates/read/src/count_contributors/row.rs	number	shell	Read the selected contributor fields in wire order under decode and row_step decisions.
+rust/crates/read/src/count_contributors/row.rs	occurrence	shell	Read the selected contributor fields in wire order under decode and row_step decisions.
+rust/crates/read/src/count_contributors/row.rs	optional	shell	Read the selected contributor fields in wire order under decode and row_step decisions.
+rust/crates/read/src/count_contributors/row.rs	structure	shell	Read the selected contributor fields in wire order under decode and row_step decisions.
+rust/crates/read/src/count_contributors/row.rs	tag	shell	Translate byte reader failures into absent contributor frames.
+rust/crates/read/src/query/spatial_join.rs	apply_position	shell	Apply the join selection to a borrowed row or cursor and preserve row-specific errors.
+rust/crates/read/src/query/spatial_join.rs	indexed_ranking	shell	Borrow ranking payloads and apply the nearest page decision.
+rust/crates/read/src/query/spatial_join.rs	join_operand	shell	Apply the join selection to a borrowed row or cursor and preserve row-specific errors.
+rust/crates/read/src/query/spatial_join.rs	nearest_operand	shell	Apply the join selection to a borrowed row or cursor and preserve row-specific errors.
+rust/crates/read/src/read.rs	expiry_footprint	shell	Borrow a ranked or section footprint without merging independent component observations.
+rust/crates/read/src/read.rs	membership_footprint	shell	Borrow the selected answer footprint or allocate its section on demand.
+rust/crates/read/src/read/answer_charge.rs	count_payload	shell	Apply the selected logical charges in ledger order, preserving earlier refusals.
+rust/crates/read/src/read/answer_charge.rs	fragment_group	shell	Apply the selected logical charges in ledger order, preserving earlier refusals.
+rust/crates/read/src/read/answer_charge.rs	ranked_payload	shell	Apply the selected logical charges in ledger order, preserving earlier refusals.
+rust/crates/read/src/spatial.rs	box_score	shell	Dispatch the prepared operand to its geometry operation, accounting work on the caller's budget.
+rust/crates/read/src/spatial.rs	check_operand	shell	Adapt geometry inputs to the verified area and operand validity decisions.
+rust/crates/read/src/spatial.rs	nearby_leaves	shell	Dispatch the prepared operand to its geometry operation, accounting work on the caller's budget.
+rust/crates/read/src/spatial.rs	origin_score	shell	Dispatch the prepared operand to its geometry operation, accounting work on the caller's budget.
+rust/crates/read/src/spatial.rs	position_score	shell	Dispatch the prepared operand to its geometry operation, accounting work on the caller's budget.
+rust/crates/read/src/spatial.rs	score_geometry	shell	Dispatch point and prepared geometry scoring with the appropriate cell lookup.
+rust/crates/read/src/spatial.rs	scoring_cell	shell	Adapt geometry inputs to the verified area and operand validity decisions.
+rust/crates/read/src/summary_witness.rs	replay_tuple	shell	Pass checked live rows to the aggregate fold and propagate replay failure.
+rust/crates/read/src/view.rs	distinct_values	shell	Collect each checked group in input order.

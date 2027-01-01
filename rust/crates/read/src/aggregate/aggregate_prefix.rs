@@ -1,6 +1,9 @@
 //! The columns that the key of an ordered index entry holds, as a covered aggregate reads them.
 
-use rtdb_schema::model::{F64, Value};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image;
+
+use rtdb_schema::model::Value;
 use rtdb_storage_encoding::index_key::{OrderedField, consumed, skip_ordered_component, split_ordered_component, split_ordered_field};
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +50,7 @@ impl AggregatePrefix<'_> {
     pub fn matches(&self, filter: &Filter) -> bool {
         use std::borrow::Cow;
         filter.matches_columns(&|column| match column {
-            Column::Id => Cow::Owned(self.id.as_ref().map_or(Value::Null, |id| Value::Id(id.clone()))),
+            Column::Id => Cow::Owned(image::covered_id(self.id.clone())),
             Column::Field(name) => Cow::Borrowed(self.fields.get(name).unwrap_or(&Value::Null)),
             #[allow(clippy::unreachable, reason = "`aggregate_index` admits a filter only when these fields and the id cover it.")]
             _ => unreachable!("a covered aggregate observes only indexed fields and id"),
@@ -62,14 +65,5 @@ fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
 
 /// The value that an index key or a covered field holds.
 pub fn typed_value(field: OrderedField) -> Value {
-    match field {
-        OrderedField::Null => Value::Null,
-        OrderedField::Bool(value) => Value::Bool(value),
-        OrderedField::Int64(value) => Value::Int64(value),
-        OrderedField::Float64(value) => Value::Float64(F64(value)),
-        OrderedField::Utf8(value) => Value::Utf8(value),
-        OrderedField::Binary(value) => Value::Binary(value),
-        OrderedField::Timestamp(value) => Value::Timestamp(value),
-        OrderedField::Id(value) => Value::Id(value),
-    }
+    image::ordered_image(field)
 }

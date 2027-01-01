@@ -20,20 +20,15 @@ use rtdb_budget::admission::Admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod recordable;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod comparison;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod query_witness_step;
 use recordable::{Asked, Compared, recordable};
 
 /// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
 pub fn facts(query: &Query, indexed: bool) -> Asked {
     Asked {
-        compared: match &query.shape {
-            Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
-            | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Rows,
-            Shape::CompleteCount | Shape::CompleteGroups { .. } => Compared::Committed,
-            Shape::Count | Shape::Aggregate { .. } => Compared::Aggregate,
-            Shape::Fuse { .. } => Compared::Fused { shared: query.shares_fuse_selection() },
-            _ => Compared::Never,
-        },
+        compared: comparison::comparison_kind(&query.shape, query.shares_fuse_selection()),
         every_place: query.predicate.every_place(),
         whole_series: query.is_all_place_series(),
         section_fits: query.admits_section(),

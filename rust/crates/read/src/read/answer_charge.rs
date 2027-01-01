@@ -50,17 +50,19 @@ impl AnswerCharge {
     fn aggregate(&mut self, fragment: &AggregateFragment) {
         match fragment {
             AggregateFragment::Count(_) => self.hold(step::count_bytes()),
-            AggregateFragment::Groups(groups) => for group in groups {
-                self.hold(step::held_bytes(size_of_val(group)));
-                for key in &group.key { self.hold(step::held_bytes(key.held_bytes())); }
-                for measure in &group.measures {
-                    let heap = step::measure_heap(match measure {
-                        MeasureFragment::Value(value) => Some(value.heap_bytes()),
-                        MeasureFragment::IntegerSum(_) => None,
-                    });
-                    self.hold(step::measure_bytes(size_of_val(measure), heap));
-                }
-            },
+            AggregateFragment::Groups(groups) => for group in groups { self.fragment_group(group); },
+        }
+    }
+
+    fn fragment_group(&mut self, group: &query::GroupFragment) {
+        self.hold(step::held_bytes(size_of_val(group)));
+        for key in &group.key { self.hold(step::held_bytes(key.held_bytes())); }
+        for measure in &group.measures {
+            let heap = step::measure_heap(match measure {
+                MeasureFragment::Value(value) => Some(value.heap_bytes()),
+                MeasureFragment::IntegerSum(_) => None,
+            });
+            self.hold(step::measure_bytes(size_of_val(measure), heap));
         }
     }
 
@@ -69,28 +71,31 @@ impl AnswerCharge {
         if !self.limited() { return; }
         if let Some(page) = contributors { self.hold(Some(page.charge)); }
         self.row_payload(answer);
+        self.ranked_payload(answer);
         self.summary_payload(answer);
     }
 
     fn row_payload<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>) {
         match answer {
-            Answer::Rows { rows, resume } => {
-                self.ordered(resume.as_ref());
-                self.rows_payload(rows);
-            }
-            Answer::SectionRows { rows, .. } => {
-                self.section();
-                self.rows_payload(rows);
-            }
+            Answer::Rows { rows, resume } => { self.ordered(resume.as_ref()); self.rows_payload(rows); }
+            Answer::SectionRows { rows, .. } => { self.section(); self.rows_payload(rows); }
+            Answer::Joined { left, right, resume, .. } => self.joined_pages(left, right, resume.as_ref()),
+            Answer::Described(described) => self.hold(query::checked_described_bytes(described)),
+            Answer::Ranked(_) | Answer::Nearest { .. } | Answer::Fused { .. } | Answer::Count(_)
+            | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } => {}
+        }
+    }
+
+    fn ranked_payload<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>) {
+        match answer {
             Answer::Ranked(page) => self.ranked_page(page),
             Answer::Nearest { page, .. } => {
                 self.ranked_page(page);
                 self.vector_report();
             }
-            Answer::Joined { left, right, resume, .. } => self.joined_pages(left, right, resume.as_ref()),
             Answer::Fused { page, footprints, served, truncated } => self.fused_page(page, footprints, served, truncated),
             Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
-            | Answer::Described(_) => {}
+            | Answer::Described(_) | Answer::Joined { .. } | Answer::Rows { .. } | Answer::SectionRows { .. } => {}
         }
     }
 
@@ -116,17 +121,19 @@ impl AnswerCharge {
 
     fn summary_payload<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>) {
         match answer {
-            Answer::Described(described) => self.hold(query::checked_described_bytes(described)),
-            Answer::Count(_) => self.hold(step::count_bytes()),
+            Answer::Count(_) => self.count_payload(None),
             Answer::Groups(groups) => self.group_page(groups),
             Answer::SectionAggregate { fragment, resume } => self.section_fragment(fragment, resume.is_some()),
-            Answer::Total { sums, .. } => {
-                self.hold(step::count_bytes());
-                self.hold(step::sum_bytes(sums.len()));
-            }
+            Answer::Total { sums, .. } => self.count_payload(Some(sums.len())),
             Answer::Rows { .. } | Answer::SectionRows { .. } | Answer::Ranked(_) | Answer::Nearest { .. }
-            | Answer::Joined { .. } | Answer::Fused { .. } => {}
+            | Answer::Joined { .. } | Answer::Fused { .. } | Answer::Described(_) => {}
         }
+    }
+
+    fn count_payload(&mut self, sums: Option<usize>) {
+        let (count, extra) = step::count_charges(sums);
+        self.hold(count);
+        if let Some(extra) = extra { self.hold(extra); }
     }
 
     fn group_page(&mut self, groups: &[query::Group]) {

@@ -184,31 +184,43 @@ impl TypedAnswer {
     /// Records in the footprint that the read judged expiry later than at its cut.
     /// A witness of the answer then stands although the cut still holds rows that had ended by that instant.
     pub fn record_expiry_instant(&mut self, predicate: &Predicate, cut: Cut, expiry_at: Timestamp) {
-        let floor = if self.def.expires || self.def.instant_series() { expiry_at } else { cut.system_time };
+        let floor = read_step::expiry_floor(self.def.expires, self.def.instant_series(), expiry_at, cut.system_time);
         let instant = predicate.expiry_instant(floor);
         if instant <= cut.system_time { return; }
-        let footprint = match &mut self.answer {
+        if let Some(derived) = self.expiry_footprint().and_then(|footprint| footprint.derived.as_mut()) {
+            derived.set_live_at(instant);
+        }
+    }
+
+    fn expiry_footprint(&mut self) -> Option<&mut ReadFootprint> {
+        match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&mut page.footprint),
             // A fused page takes the footprints of its components, and each side of a join its own.
             Answer::Fused { .. } | Answer::Joined { .. } => None,
             _ => self.section_footprint.as_mut(),
-        };
-        if let Some(derived) = footprint.and_then(|footprint| footprint.derived.as_mut()) { derived.set_live_at(instant); }
+        }
     }
 
     pub fn attach_memberships(
         &mut self, predicate: &Predicate, places: BTreeSet<Vec<u8>>, memberships: Vec<MembershipRange>,
         expiry: Option<Timestamp>,
     ) -> Result<()> {
-        let footprint = match &mut self.answer {
+        let footprint = self.membership_footprint(predicate)?;
+        let data = match read_step::membership_base(footprint.derived.take(), places) {
+            Ok(data) => data,
+            Err(places) => DerivedFootprint::rows(places, expiry),
+        };
+        footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));
+        Ok(())
+    }
+
+    fn membership_footprint(&mut self, predicate: &Predicate) -> Result<&mut ReadFootprint> {
+        Ok(match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => &mut page.footprint,
             Answer::Fused { page, .. } => &mut page.footprint,
             Answer::Joined { .. } => return Err(invalid_predicate("A spatial join selects no indexed membership")),
             _ => self.section_footprint.get_or_insert_with(|| ReadFootprint::from(predicate)),
-        };
-        let data = footprint.derived.take().unwrap_or_else(|| DerivedFootprint::rows(places, expiry));
-        footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));
-        Ok(())
+        })
     }
 }
 
