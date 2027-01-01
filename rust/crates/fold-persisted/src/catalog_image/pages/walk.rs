@@ -43,7 +43,7 @@ verus! {
 
     pub(super) open spec fn rank(task: Task) -> int {
         match task {
-            Task::Top => 34,
+            Task::Top => KEY_BYTES as int + 2,
             Task::Census(left) => left + 1,
             Task::Table => 1,
             Task::Page => 0,

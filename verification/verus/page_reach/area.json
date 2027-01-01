@@ -1643,6 +1643,16 @@
       ],
       "expect": [
         {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "reproject",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/page_reach/mounted.rs",
+          "function": "reproject",
+          "category": "precondition not satisfied"
+        },
+        {
           "file": "verification/verus/page_reach/register.rs",
           "function": "catalog",
           "category": "postcondition not satisfied"
@@ -2011,8 +2021,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-contract/src/key/path.rs",
-          "find": "let size = space.extent(root, key);\n        if size > isize::MAX as usize { return Err(size); }\n        let mut path = allocate(size);",
-          "replace": "let size = space.extent(root, key);\n        if size > isize::MAX as usize { return Err(size); }\n        let mut path = allocate(0);"
+          "find": "let mut path = allocate(size);\n        path.clear();\n        let label = space.prefix();",
+          "replace": "let mut path = allocate(0);\n        path.clear();\n        let label = space.prefix();"
         }
       ],
       "expect": [

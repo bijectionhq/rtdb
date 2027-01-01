@@ -71388,6 +71388,7 @@
         "rtdb_fold_persisted::catalog_image::pages::census_pages::census_pages_step::weighed": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::census_shape::byte_at": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog_image::pages::census_shape::is_branch": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
+        "rtdb_fold_persisted::catalog_image::pages::census_shape::is_label": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog_image::pages::census_shape::is_leaf": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog_image::pages::census_shape::is_under": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
         "rtdb_fold_persisted::catalog_image::pages::census_shape::splits": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
@@ -87544,7 +87545,7 @@
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
           "find": "rows > 512 || changes > 512 - rows",
           "replace": "rows > 513 || changes > 513 - rows",
-          "defect": "Leave a 65-row census page unsplit."
+          "defect": "Leave a 513-slot census page unsplit."
         },
         "fold_catalog_pages_census_shape_reject_singleton": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_leaf",
@@ -115918,6 +115919,7 @@
         "rtdb_index_section::section::part::part_step::record_start": "rust/crates/index-section/src/section/part/part_step.rs",
         "rtdb_index_section::section::part::part_step::stands_at": "rust/crates/index-section/src/section/part/part_step.rs",
         "rtdb_index_section::section::part::part_step::starts_whole": "rust/crates/index-section/src/section/part/part_step.rs",
+        "rtdb_index_section::section::run_read::KeyOnly::project_body": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::a_part_leaves_an_end": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::event": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::in_order": "rust/crates/index-section/src/section/run_read.rs",
@@ -115926,6 +115928,7 @@
         "rtdb_index_section::section::run_read::one_more_chosen": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::one_more_rises": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::read_run": "rust/crates/index-section/src/section/run_read.rs",
+        "rtdb_index_section::section::run_read::run_capacity": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::stands_after": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::run_read::summary": "rust/crates/index-section/src/section/run_read.rs",
         "rtdb_index_section::section::section_step::add_expiry_rows": "rust/crates/index-section/src/section/section_step.rs",
@@ -131449,6 +131452,7 @@
         "rtdb_pgwire::codec::binary::binary_step::leading": "rust/crates/pgwire/src/codec/binary_step.rs",
         "rtdb_pgwire::codec::binary::binary_step::payload_size": "rust/crates/pgwire/src/codec/binary_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::fixed_array_payload": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::hex_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::numeric_array_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::binary::binary_step::rescale": "rust/crates/pgwire/src/codec/binary_step.rs",
         "rtdb_pgwire::codec::binary::binary_step::scale_word": "rust/crates/pgwire/src/codec/binary_step.rs",
