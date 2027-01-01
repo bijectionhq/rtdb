@@ -33,7 +33,14 @@ pub(super) fn exact_key_range(key: &[u8]) -> std::ops::Range<Vec<u8>> {
     ensures out == (receipt@ == requested@),
 ))]
 pub(super) fn receipt_matches(receipt: &[u8], requested: &[u8]) -> bool {
-    receipt == requested
+    let same = receipt == requested;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same {
+            assert(receipt@ =~= requested@);
+        }
+    }
+    same
 }
 
 /// Pure discriminator of `StagingDisposition` for refusal mapping.

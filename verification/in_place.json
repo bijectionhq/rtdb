@@ -253097,8 +253097,8 @@
         "writer_index_receipt_matches_l2": {
           "function": "rtdb_writer_index::publication::directory_step::receipt_matches",
           "file": "rust/crates/writer-index/src/publication/directory_step.rs",
-          "find": "    receipt == requested",
-          "replace": "    receipt.len() == requested.len()",
+          "find": "    let same = receipt == requested;",
+          "replace": "    let same = receipt.len() == requested.len();",
           "defect": "Accepts another publication with a same-length receipt."
         },
         "writer_index_scan_release_l2": {
