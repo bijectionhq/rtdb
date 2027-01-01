@@ -238,7 +238,7 @@ impl Engine {
             RawDecision::Answer(evidence) => Ok(evidence),
             RawDecision::Prepared(prepared) => {
                 let bytes = Vec::from(prepared.record().encode()?);
-                let receipt = self.state.adopt_prepared(&prepared)?;
+                let receipt = self.state.adopt_owned(prepared)?;
                 let evidence = receipt.adapter.ok_or_else(invalid)?;
                 self.record(&bytes, &evidence)?;
                 Ok(evidence)

@@ -2506,11 +2506,24 @@ mod decisions {
         /// Adopts a decision that no writer has queued.
         pub fn adopt_prepared(&mut self, prepared: &PreparedAppend) -> Result<Receipt> {
             let TransactionRecord::Tx(tx) = prepared.record();
-            self.adopt_with_proof(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut(), Some(&prepared._appendable))
+            self.adopt_with_proof(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut(), Some(&prepared._appendable))?;
+            Ok(tx.receipt.clone())
+        }
+
+        /// Install a decision whose caller needs no journal entry or staged rows afterwards.
+        /// The reply takes the record's key and evidence with it.
+        pub fn adopt_owned(&mut self, prepared: PreparedAppend) -> Result<Receipt> {
+            let PreparedAppend { judged, meta, _appendable: proof, .. } = prepared;
+            let TransactionRecord::Tx(tx) = judged.record();
+            let write = judged.installable().ok_or_else(invalid_record)?;
+            self.adopt_with_proof(tx, write, meta, tx.receipt.timed_cut(), Some(&proof))?;
+            let (TransactionRecord::Tx(tx), _) = judged.into_parts();
+            Ok(tx.receipt)
         }
 
         pub(crate) fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
-            self.adopt_with_proof(tx, write, meta, cut, None)
+            self.adopt_with_proof(tx, write, meta, cut, None)?;
+            Ok(tx.receipt.clone())
         }
 
         fn check_appendable<'a>(
@@ -2525,14 +2538,13 @@ mod decisions {
         fn adopt_with_proof(
             &mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut,
             appendable: Option<&Appendable>,
-        ) -> Result<Receipt> {
+        ) -> Result<()> {
             let position = cut.basis.position();
             let checked = self.check_appendable(tx, position, appendable)?;
             if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
                 return Err(invalid_record());
             }
-            self.install(GroupChange::first(self.change(checked, write, meta)?), None)?;
-            Ok(tx.receipt.clone())
+            self.install(GroupChange::first(self.change(checked, write, meta)?), None)
         }
 
         fn extend_staged_group<'a>(

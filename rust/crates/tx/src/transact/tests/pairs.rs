@@ -21,6 +21,26 @@ use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::section::SectionKey;
 use rtdb_storage_encoding::{row_key::row_key, schema::Schema};
 
+#[tokio::test]
+async fn consuming_a_prepared_decision_moves_its_receipt_for_both_verdicts() -> Result<()> {
+    let mut seats = BoundedSeats::new().await?;
+    let mut volatile = seats.author.clone();
+    for (key, amount, applied) in [(2, 2, true), (3, 4, false)] {
+        let request = BoundedSeats::request(key, vec![BoundedSeats::put(key, Some(amount), 0)], DecisionScope::unrestricted());
+        let append = prepare_typed(&seats.author, &seats.buffers, &request, u64::from(key), None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let original = tx.receipt.key.as_bytes().as_ptr();
+        let expected = seats.author.adopt_prepared(&append)?;
+        let receipt = volatile.adopt_owned(append)?;
+        assert_eq!(receipt.key.as_bytes().as_ptr(), original);
+        assert_eq!(receipt, expected);
+        assert_eq!(receipt.outcome == Outcome::Then, applied);
+        assert_eq!(volatile.cut(), seats.author.cut());
+        assert_eq!(volatile.head().meta.snapshots()?, seats.author.head().meta.snapshots()?);
+    }
+    Ok(())
+}
+
 /// What a test runs after `batch`, over the state that only `batch` makes.
 fn followers(batch: Batch) -> &'static [Batch] {
     match batch {
