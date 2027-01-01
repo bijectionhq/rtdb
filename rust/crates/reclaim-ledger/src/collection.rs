@@ -76,6 +76,8 @@ mod readback;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod register;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seal_index;
 mod trim;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves every index in bounds and every unwrapped value present.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -782,7 +784,7 @@ impl Retirement {
         let index = std::sync::LazyLock::new(move || {
             let mut seals: BTreeMap<&ObjectKey, &UnitSeal> = BTreeMap::new();
             for record in records {
-                seals.extend(record.seals.iter().map(|(key, seal)| (key, seal)));
+                for (key, seal) in &record.seals { seal_index::record_seal(&mut seals, key, seal); }
             }
             seals
         });

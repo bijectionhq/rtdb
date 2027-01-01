@@ -15400,6 +15400,7 @@ rust/crates/reclaim-ledger/src/collection.rs	evidence_object	shell	Projects evid
 rust/crates/reclaim-ledger/src/collection.rs	fold_claim_names	shell	Passes each decoded ClaimName to the caller without the release key and returns fold_claims unchanged, with whole_walk_step enforcing listing and parse success.
 rust/crates/reclaim-ledger/src/collection.rs	fold_claims	shell	Walks the pages only when walks_whole_directory permits the prefix and releases the folded value through whole_walk_step.
 rust/crates/reclaim-ledger/src/collection.rs	identity	shell	Projects the position and root digest of the retirement record.
+rust/crates/reclaim-ledger/src/collection.rs	into_retired_parts	shell	Moves out every retired name through RetiredObject::into_key and every recorded seal in set order, without filtering either.
 rust/crates/reclaim-ledger/src/collection.rs	lease_attempts	shell	Uses lease_reply to finish, retry with the next state or report exhaustion.
 rust/crates/reclaim-ledger/src/collection.rs	listed	shell	Keeps the fields and listed key of a name that CollectionKey::parse reads as a claim of the database and refuses any other family.
 rust/crates/reclaim-ledger/src/collection.rs	listed_retirement	shell	Checks the retirement prefix and same_root on each fresh record, skipping missing objects.
@@ -15416,6 +15417,7 @@ rust/crates/reclaim-ledger/src/collection.rs	root_attempt	shell	Runs readback be
 rust/crates/reclaim-ledger/src/collection.rs	root_outcome	shell	Translates each root_reply_step outcome without retrying failures.
 rust/crates/reclaim-ledger/src/collection.rs	root_read_error	shell	Formats a read failure using CreateDoubt::unknown_on_read_error.
 rust/crates/reclaim-ledger/src/collection.rs	seal_lease_once	shell	Joins the deadline and writes Ready before attempting to seal the observed lease row.
+rust/crates/reclaim-ledger/src/collection.rs	seal_lookup	shell	Walks the borrowed records in ledger order on the first lookup, passes every recorded seal to seal_index::record_seal, and answers from that index.
 rust/crates/reclaim-ledger/src/collection.rs	unclaimed_candidates	shell	Folds listed claim names through object_names::exclude_claim and extracts candidates only after fold_claims succeeds.
 rust/crates/reclaim-ledger/src/collection.rs	unless_empty	shell	Encodes the key and bytes of a record unless is_record_empty holds of it.
 rust/crates/reclaim-ledger/src/collection.rs	update_lease_once	shell	Projects retry_step into the bounded lease driver.

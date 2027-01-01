@@ -161754,7 +161754,8 @@
         "rtdb_reclaim_ledger::collection::key_step::walks_whole_directory": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::whole_walk_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::object_names::record_claim": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
-        "rtdb_reclaim_ledger::collection::object_names::exclude_claim": "rust/crates/reclaim-ledger/src/collection/object_names.rs"
+        "rtdb_reclaim_ledger::collection::object_names::exclude_claim": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+        "rtdb_reclaim_ledger::collection::seal_index::record_seal": "rust/crates/reclaim-ledger/src/collection/seal_index.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -166091,6 +166092,13 @@
           "find": "candidates.leave(&claimed);",
           "replace": "candidates.enter(claimed);",
           "defect": "Adds a claimed name to the deletion candidates."
+        },
+        "the_first_seal_of_a_name_stays": {
+          "function": "rtdb_reclaim_ledger::collection::seal_index::record_seal",
+          "file": "rust/crates/reclaim-ledger/src/collection/seal_index.rs",
+          "find": "    index.insert(name, seal);",
+          "replace": "    if index.get(&name).is_none() { index.insert(name, seal); }",
+          "defect": "Keep the earliest seal of a name instead of the last one in ledger order."
         }
       },
       "areas_only": [
