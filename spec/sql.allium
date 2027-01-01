@@ -110,6 +110,8 @@
 -- When the puts have different valid intervals, every interval must contain that instant. Each winner keeps its own
 -- valid interval unless the request clamps it to the instant. A history range resolves the versions individually.
 -- Each shared IID contributes only its first version in full temporal and source order, including for a count without columns.
+-- On one admitted page of puts over the same valid span, a request covering every strictly ordered system start
+-- sees each version until the next start of that IID. Equal starts or competing pages still require resolution.
 -- A finite offset plus fetch can bound the rows gathered from local scans through positional projections.
 -- An extension of direct scalar copies can forward this bound and keeps its input columns before the aliases.
 -- Only visible winners passing the scan predicate count toward this prefix across partitions.

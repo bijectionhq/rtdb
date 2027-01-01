@@ -1632,8 +1632,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// If the newest system time passes the cut and horizon, every earlier put passes too.
     /// Different valid intervals must all contain the requested point. Use a fresh resolver
     /// so a miss leaves ordinary resolution in version order.
-    fn visible_put_span(&self, puts: &PagePuts<'_>, distinct: bool) -> Result<Option<TemporalBounds>> {
-        let (newest, through) = (puts.newest, puts.through);
+    fn visible_put_span(
+        &self, newest: &EventHeader, through: u64, overlap: Option<rtdb_value::time::Interval>, every_row: bool,
+    ) -> Result<Option<TemporalBounds>> {
         let table = &self.read.scan.table.name.table;
         let unmasked = self.visibility.admits_every_winner()
             .then(|| self.read.snapshot.admits_unmasked_puts_through(table, through));
@@ -1641,15 +1642,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         if let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)? {
-            if puts.overlap.is_some_and(|valid| !valid.contains(self.read.bounds.valid_time.lower())) { return Ok(None); }
+            if overlap.is_some_and(|valid| !valid.contains(self.read.bounds.valid_time.lower())) { return Ok(None); }
             return Ok(match probe.resolve(*newest)? {
                 ControlFlow::Break(fragment) => fragment,
                 ControlFlow::Continue(()) => None,
             });
         }
-        // A first put has no newer version to split it. A range can also see older versions
-        // unless every IID occurs once or every first put covers the requested history.
-        if puts.overlap.is_some() || (!distinct && !covers_history(*newest, self.read.bounds)) { return Ok(None); }
+        // A partial history requires the resolver unless the first put covers the request.
+        if overlap.is_some() || (!every_row && !covers_history(*newest, self.read.bounds)) { return Ok(None); }
         let mut fragment = None;
         self.history_resolver()?.resolve_fragments(newest, |valid_time, system_time| {
             fragment = Some(TemporalBounds { valid_time, system_time });

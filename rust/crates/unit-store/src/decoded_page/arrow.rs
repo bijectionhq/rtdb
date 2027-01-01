@@ -18,6 +18,8 @@ pub struct PutBounds {
     /// Absent for identical intervals. Otherwise only a point in this
     /// intersection can be settled from the first put of each IID.
     pub overlap: Option<rtdb_value::time::Interval>,
+    /// Within an IID every older version starts strictly before its successor.
+    pub strict_times: bool,
 }
 
 /// Physical facts only. Each reader checks its own path, cut and masks.

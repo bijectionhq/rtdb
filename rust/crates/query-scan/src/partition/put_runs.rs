@@ -1,4 +1,4 @@
-//! A read can settle the first put per IID if every version passes its cut and no older version can contribute.
+//! Puts over one valid span contribute either the winner per IID or each strict system interval.
 //! Keep page order in the output even when resolving overlapping runs in IID order.
 
 use std::{cmp::Reverse, collections::{BinaryHeap, binary_heap::PeekMut}, sync::Arc};
@@ -17,7 +17,8 @@ pub(super) struct PutRun<'a> {
     place: usize,
     at: usize,
     end: usize,
-    iid_count: usize,
+    winners: usize,
+    history: bool,
     fragment: TemporalBounds,
     one_time: bool,
     row_valid_time: bool,
@@ -25,7 +26,7 @@ pub(super) struct PutRun<'a> {
 }
 
 impl PutRun<'_> {
-    fn distinct(&self) -> bool { partition_step::distinct_puts(self.iid_count, self.rows.len()) }
+    fn every_row(&self) -> bool { self.winners == self.rows.len() }
 
     fn first(&self) -> Option<&EventHeader> {
         let index = partition_step::put_cursor(self.at, self.end)?;
@@ -34,7 +35,7 @@ impl PutRun<'_> {
 
     fn advance(&mut self) -> Result<usize> {
         let at = self.at;
-        if self.distinct() {
+        if self.every_row() {
             self.at = at.checked_add(1).ok_or_else(row_past_page)?;
         } else {
             let header = self.first().ok_or_else(row_past_page)?;
@@ -105,7 +106,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if caps.get(place).ok_or_else(row_past_page)?.cap.is_some() { return Ok(None); }
         let rows = *active.get(place).ok_or_else(row_past_page)?;
         let Some(puts) = rows.puts() else { return Ok(None); };
-        let Some(fragment) = self.visible_put_span(&puts, partition_step::distinct_puts(puts.iid_count, rows.len()))? else { return Ok(None); };
+        let system = self.read.bounds.system_time;
+        let distinct = partition_step::distinct_puts(puts.iid_count, rows.len());
+        let history = !distinct && partition_step::whole_history(
+            puts.strict_times, system.lower().0, system.upper().0, puts.oldest.system_from.0, puts.newest.system_from.0,
+        );
+        let Some(fragment) = self.visible_put_span(puts.newest, puts.through, puts.overlap, distinct || history)? else { return Ok(None); };
+        let winners = if history { rows.len() } else { puts.iid_count };
         let upper = u128::from_be_bytes(upper.0);
         let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
         let end = if rows.headers().last().is_some_and(|last| !within(last)) {
@@ -113,20 +120,20 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         } else { rows.len() };
         let one_time = partition_step::shared_system_time(puts.oldest.system_from.0, puts.newest.system_from.0);
         let row_valid_time = puts.overlap.is_some() && !self.read.scan.clamp_valid_time;
-        Ok(Some(PutRun { rows, priority, place, at, end, iid_count: puts.iid_count, fragment, one_time, row_valid_time, handles: Vec::new() }))
+        Ok(Some(PutRun { rows, priority, place, at, end, winners, history, fragment, one_time, row_valid_time, handles: Vec::new() }))
     }
 
     pub(super) fn resolve_put_run(&self, mut run: PutRun<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
         let full = partition_step::full_run(run.at, run.end, run.rows.len());
         let limit = self.unfiltered_limit();
-        if full || run.distinct() {
-            let end = if full { run.iid_count } else { run.end };
+        if full || run.every_row() {
+            let end = if full { run.winners } else { run.end };
             let end = end.min(run.at.saturating_add(limit));
             let (count, bytes) = partition_step::put_reservation(run.at, end, size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             if self.filter.is_none() {
                 if self.read.scan.columns.is_empty() { return count_rows(task, count); }
-                if partition_step::direct_puts(full, count, run.iid_count,
+                if partition_step::direct_puts(full, count, run.winners,
                     !self.read.scan.nullness.is_empty()) && !self.observation.observes_projection() {
                     let columns = &self.read.scan.columns;
                     let memory = self.read.evaluator.memory();
@@ -216,14 +223,18 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Some(handle) => (handle, row),
             None => self.resolve_batch_source(run.rows, at, &mut run.handles, &mut task.batches)?.2,
         };
-        let mut times = run.fragment;
-        if !run.one_time || run.row_valid_time {
-            let row = run.rows.headers().get(at).ok_or_else(row_past_page)?;
-            if !run.one_time { times.system_time = rtdb_value::time::Interval::new(row.system_from, times.system_time.upper())?; }
-            if run.row_valid_time { times.valid_time = row.valid_time; }
-        }
+        let system_time = if run.one_time { run.fragment.system_time } else {
+            let headers = run.rows.headers();
+            let header = headers.get(at).ok_or_else(row_past_page)?;
+            let until = if run.history && let Some(previous) = at.checked_sub(1).and_then(|i| headers.get(i))
+                && previous.iid == header.iid { previous.system_from } else { run.fragment.system_time.upper() };
+            rtdb_value::time::Interval::new(header.system_from, until)?
+        };
+        let valid_time = if run.row_valid_time {
+            run.rows.headers().get(at).ok_or_else(row_past_page)?.valid_time
+        } else { run.fragment.valid_time };
         let group = task.groups.get_mut(run.place).ok_or_else(row_past_page)?;
-        self.push_resolved_row(source, times.valid_time, times.system_time, group, &mut task.group_reservations)
+        self.push_resolved_row(source, valid_time, system_time, group, &mut task.group_reservations)
     }
 }
 

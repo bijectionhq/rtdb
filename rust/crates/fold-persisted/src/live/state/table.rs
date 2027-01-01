@@ -314,6 +314,7 @@ pub struct PagePuts<'a> {
     pub iid_count: usize,
     /// The common part when intervals differ. Equal intervals are carried by the headers.
     pub overlap: Option<Interval>,
+    pub strict_times: bool,
 }
 
 impl<'a> PagePuts<'a> {
@@ -321,27 +322,31 @@ impl<'a> PagePuts<'a> {
         let bounds = cache.get_or_init(|| Self::bounds(headers)).as_ref()?;
         Some(Self {
             oldest: headers.get(bounds.oldest)?, newest: headers.get(bounds.newest)?,
-            through: bounds.through, iid_count: bounds.iid_count, overlap: bounds.overlap,
+            through: bounds.through, iid_count: bounds.iid_count, overlap: bounds.overlap, strict_times: bounds.strict_times,
         })
     }
 
     fn bounds(headers: &[EventHeader]) -> Option<PutBounds> {
         let first = headers.first()?;
-        let mut previous = first.iid;
+        let mut previous = first;
+        let mut strict_times = true;
         let mut span = table_step::initial_put_span(first.system_from.0);
         let mut overlap = None;
         for (index, header) in headers.iter().enumerate() {
             let position = header.position.and_then(|p| u64::try_from(p.transaction.0).ok());
             span = table_step::extend_put_span(
                 span, (index, header.system_from.0), position.unwrap_or(0), header.op == EventOp::Put,
-                header.iid.cmp(&previous),
+                header.iid.cmp(&previous.iid),
             )?;
             if header.valid_time != first.valid_time {
                 overlap = Some(overlap.unwrap_or(first.valid_time).intersection(header.valid_time)?);
             }
-            previous = header.iid;
+            if index != 0 && header.iid == previous.iid && header.system_from >= previous.system_from {
+                strict_times = false;
+            }
+            previous = header;
         }
-        Some(PutBounds { oldest: span.oldest.0, newest: span.newest.0, through: span.through, iid_count: span.iid_count, overlap })
+        Some(PutBounds { oldest: span.oldest.0, newest: span.newest.0, through: span.through, iid_count: span.iid_count, overlap, strict_times })
     }
 }
 

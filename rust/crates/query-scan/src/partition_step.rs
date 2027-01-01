@@ -647,6 +647,14 @@ pub(crate) fn distinct_puts(iids: usize, rows: usize) -> bool {
     iids == rows
 }
 
+/// With one valid span, two successive system times delimit an older put's complete fragment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (strict && lower <= oldest && oldest < newest && newest < upper),
+))]
+pub(crate) fn whole_history(strict: bool, lower: i64, upper: i64, oldest: i64, newest: i64) -> bool {
+    strict && lower <= oldest && oldest < newest && newest < upper
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (out is Some) <==> (at < end),
         out matches Some(index) ==> index == at,
@@ -663,10 +671,10 @@ pub(crate) fn full_run(at: usize, end: usize, rows: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (full && count == iids && !nullness),
+    ensures out <==> (full && count == winners && !nullness),
 ))]
-pub(crate) fn direct_puts(full: bool, count: usize, iids: usize, nullness: bool) -> bool {
-    full && count == iids && !nullness
+pub(crate) fn direct_puts(full: bool, count: usize, winners: usize, nullness: bool) -> bool {
+    full && count == winners && !nullness
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -695,6 +703,11 @@ fn filtered_prefixes_and_partial_runs_require_row_resolution() {
     assert!(!count_only(false, 1));
     assert!(!distinct_puts(2, 3));
     assert!(distinct_puts(3, 3));
+    assert!(whole_history(true, 1, 4, 1, 3));
+    assert!(!whole_history(false, 1, 4, 1, 3));
+    assert!(!whole_history(true, 2, 4, 1, 3));
+    assert!(!whole_history(true, 1, 3, 1, 3));
+    assert!(!whole_history(true, 1, 4, 2, 2));
     assert!(!full_run(1, 3, 3));
     assert!(full_run(0, 3, 3));
     assert!(!direct_puts(false, 3, 3, false));

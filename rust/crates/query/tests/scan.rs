@@ -1040,6 +1040,38 @@ async fn put_history_shares_the_valid_span_but_keeps_each_system_interval() {
 }
 
 #[tokio::test]
+async fn full_put_histories_preserve_successor_times_and_omit_empty_intervals() {
+    for tied in [false, true] {
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 27);
+        let store = rtdb_unit_store::memory::writer();
+        for (id, time) in [(0, 100), (1, 200), (2, if tied { 200 } else { 300 })] {
+            let mut write = tx(&state, &memory, id, time);
+            write.put(table(), document(7, Value::I64(id)), Interval::from_micros(20, 80).unwrap()).unwrap();
+            state.apply(&write.stage().unwrap()).unwrap();
+        }
+        let mut expected = vec![vec![Value::I64(2), timestamp(if tied { 200 } else { 300 }), Value::Null]];
+        if !tied { expected.push(vec![Value::I64(1), timestamp(200), timestamp(300)]); }
+        expected.push(vec![Value::I64(0), timestamp(100), timestamp(200)]);
+        for stored in [false, true] {
+            if stored { persist(&state, &store).await; }
+            let context = query_context(state.value().snapshot(), Arc::clone(&store), false);
+            let partial = TemporalFilter::FromTo {
+                from: Box::new(Expr::Literal(timestamp(200))), to: Box::new(Expr::Literal(timestamp(400))),
+            };
+            for (window, rows) in [(TemporalFilter::All, expected.as_slice()), (partial, &expected[..expected.len() - 1])] {
+                let scan_for = |columns: &[&str]| scan(&context, columns, at(40), window.clone(), None);
+                let history = collect(scan_for(&["v", "_system_from", "_system_to"]), Arc::clone(&context)).await.unwrap();
+                assert_eq!(history, rows);
+                let just_values = collect(scan_for(&["v"]), Arc::clone(&context)).await.unwrap();
+                assert_eq!(just_values, rows.iter().map(|row| vec![row[0].clone()]).collect::<Vec<_>>());
+                assert_eq!(collect(scan_for(&[]), Arc::clone(&context)).await.unwrap().len(), rows.len());
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn overlapping_stored_and_live_puts_preserve_ties_boundaries_and_first_versions() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
