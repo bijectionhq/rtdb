@@ -425,13 +425,13 @@ impl Engine {
         let settings = TypedReadOptions {
             request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
         };
-        let tokens = historical.then_some(tokens);
+        let historical_tokens = historical.then_some(tokens);
         let mut rows = match queries.contiguous() {
-            Some(slice) => read_typed_at(&head, &files, slice, cut, scope, settings, tokens, report).await?,
-            None => AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, tokens, report).await?,
+            Some(slice) => read_typed_at(&head, &files, slice, cut, scope, settings, historical_tokens, report).await?,
+            None => AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, historical_tokens, report).await?,
         };
         let (holds, query_dependencies) = match admission {
-            Some(admission) => self.record_answers(&mut rows, admission, &head).await?,
+            Some(admission) => rows.record_local_answers(tokens, admission, &head).await?,
             None => (Vec::new(), Vec::new()),
         };
         let witnesses = self.seal_answers(&rows, queries, seal, cut, scope, now).await?;
@@ -445,26 +445,6 @@ impl Engine {
             AnswerWitness::Inline => Witness::Inline,
             AnswerWitness::Recorded => Witness::Recorded,
         })
-    }
-
-    async fn record_answers(
-        &self, rows: &mut AdapterRows, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
-    ) -> Result<(Vec<Vec<u8>>, Vec<Option<QueryWitness>>)> {
-        let tokens = &self.storage.tokens;
-        let mut holds = Vec::new();
-        let mut query_dependencies = Vec::new();
-        rows.bind_answers(tokens, admission, head).await?;
-        for replay in std::mem::take(&mut rows.query_dependencies) {
-            query_dependencies.push(match replay {
-                Some(replay) => {
-                    holds.push(replay.record_parts()?.1);
-                    Some(rows.hold_answer(tokens, &replay).await?)
-                }
-                None => None,
-            });
-        }
-        rows.confirm_answers(tokens).await?;
-        Ok((holds, query_dependencies))
     }
 
     async fn seal_answers(

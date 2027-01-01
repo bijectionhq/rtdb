@@ -31,6 +31,26 @@ pub struct ReadTokens {
     answers: AnswerCustody,
 }
 
+/// One immutable encoding binds the cut, the address reserved for it and the
+/// recipe to seal. Only the replay can supply these parts together.
+pub(crate) struct AnswerRecording {
+    database: [u8; 16],
+    handle: AnswerHandle,
+    body: Vec<u8>,
+    recipe: Vec<u8>,
+}
+
+impl AnswerRecording {
+    pub(crate) fn of(evidence: &QueryReplay) -> Result<Self> {
+        let database = evidence.witness().cut().basis.database_id();
+        let (handle, body, recipe) = evidence.record_parts()?;
+        Ok(Self { database, handle, body, recipe })
+    }
+
+    pub(crate) fn handle(&self) -> AnswerHandle { self.handle }
+    pub(crate) fn body(&self) -> &[u8] { &self.body }
+}
+
 impl ReadTokens {
     fn is_own(&self, database: [u8; 16]) -> bool {
         read_tokens_step::is_own(u128::from_be_bytes(database), self.database_id.as_u128())
@@ -120,12 +140,12 @@ impl ReadTokens {
     }
 
     pub(crate) async fn seal_answer(
-        &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, evidence: &QueryReplay,
+        &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, recording: AnswerRecording,
     ) -> Result<QueryWitness> {
-        if !self.is_own(evidence.witness().cut().basis.database_id()) {
+        let AnswerRecording { database, handle, body, recipe } = recording;
+        if !self.is_own(database) {
             return Err(AnswerReadToken::invalid());
         }
-        let (handle, body, recipe) = evidence.record_parts()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
         self.answers.home.hold(admission, handle, body).await?;

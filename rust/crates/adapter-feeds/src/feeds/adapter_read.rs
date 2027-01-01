@@ -31,6 +31,7 @@ use crate::{
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
     read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
+    read_tokens::AnswerRecording,
     scope_filter::scope_column_at_cut,
 };
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
@@ -134,13 +135,55 @@ impl AdapterRows {
     pub async fn bind_answers(
         &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
     ) -> Result<()> {
+        self.bind_recordings(tokens, admission, head, None).await
+    }
+
+    async fn bind_recordings(
+        &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
+        local: Option<&mut [Option<AnswerRecording>]>,
+    ) -> Result<()> {
         let mut handles = BTreeSet::new();
+        // Local publication consumes the top-level observations in request order.
+        // Wire projection may rearrange them, so it only needs the reserved handles.
+        let mut slots = local.into_iter().flatten().zip(&self.query_dependencies)
+            .filter_map(|(slot, dependency)| dependency.as_ref().map(|_| slot));
         for answer in self.query_dependencies.iter().chain(self.fuse_records.values().flatten()).flatten() {
             head.fold().check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version())?;
-            handles.insert(answer.record_parts()?.0);
+            if let Some(slot) = slots.next() {
+                let record = AnswerRecording::of(answer)?;
+                handles.insert(record.handle());
+                *slot = Some(record);
+            } else {
+                handles.insert(answer.record_parts()?.0);
+            }
         }
         if !handles.is_empty() { self.custody = Some(tokens.reserve_answers(admission, handles).await?); }
         Ok(())
+    }
+
+    /// Seal each local observation and return the exact held bytes for journal replay.
+    pub async fn record_local_answers(
+        &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
+    ) -> Result<(Vec<Vec<u8>>, Vec<Option<rtdb_read::query_witness::QueryWitness>>)> {
+        use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
+        let mut records = Vec::with_capacity(self.query_dependencies.len());
+        records.resize_with(self.query_dependencies.len(), || None);
+        self.bind_recordings(tokens, admission, head, Some(&mut records)).await?;
+        self.query_dependencies = Vec::new();
+        let mut holds = Vec::with_capacity(records.iter().flatten().count());
+        let mut observations = Vec::with_capacity(records.len());
+        for record in records {
+            observations.push(match record {
+                None => None,
+                Some(record) => {
+                    let batch = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
+                    holds.push(record.body().to_vec());
+                    Some(tokens.seal_answer(batch, record).await?)
+                }
+            });
+        }
+        self.confirm_answers(tokens).await?;
+        Ok((holds, observations))
     }
 
     /// Confirm the generation and floor after all conditional fills and before replying.
@@ -154,7 +197,7 @@ impl AdapterRows {
     ) -> Result<rtdb_read::query_witness::QueryWitness> {
         use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
-        tokens.seal_answer(admission, answer).await
+        tokens.seal_answer(admission, AnswerRecording::of(answer)?).await
     }
 
     /// Answers `queries` at the head or at `at` using the direct zero-copy Arrow columnar pipeline
@@ -6902,6 +6945,23 @@ mod covering_scan_tests {
         assert!(!sealed.recipe.is_empty());
         assert_eq!(store_backend.list(Some(&held_prefix)).await.unwrap().len(), 1);
 
+        let stamped = Query {
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: true },
+            ..point_q.clone()
+        };
+        let admission = tokens.admit_answers().await.unwrap();
+        let mut local = AdapterRows::read_typed_columnar(
+            &head, &storage_pool.observe_io().0.into(), &[point_q.clone(), stamped, point_q.clone()], None,
+            &ScopeFilter::Database, true, ReadReport::default(),
+        ).await.unwrap();
+        let (_, expected, _) = local.query_dependencies[0].as_ref().unwrap().record_parts().unwrap();
+        let (held, observations) = local.record_local_answers(&tokens, admission, &head).await.unwrap();
+        assert!(local.query_dependencies.is_empty());
+        assert_eq!(held, [expected.clone(), expected]);
+        let [Some(first), None, Some(last)] = observations.as_slice() else { panic!() };
+        assert!(!first.sealed.is_empty() && !last.sealed.is_empty());
+        assert!(!first.recipe.is_empty() && !last.recipe.is_empty());
+
         // Warm prefix scan populates then hits cache with zero backing transfers and exact rows.
         let (scan_cold_pool, _) = storage_pool.observe_io();
         let scan_cold = AdapterRows::read_typed_columnar(
@@ -6947,6 +7007,10 @@ mod covering_scan_tests {
             let bound = read.bind_answers(&tokens, tokens.admit_answers().await.unwrap(), &head).await;
             if record {
                 let refused = bound.unwrap_err();
+                assert!(refused.has_detail(public::INVALID_READ_WITNESS));
+                assert_eq!(refused.answer_floor(), Some(floor));
+                let admission = tokens.admit_answers().await.unwrap();
+                let refused = read.record_local_answers(&tokens, admission, &head).await.unwrap_err();
                 assert!(refused.has_detail(public::INVALID_READ_WITNESS));
                 assert_eq!(refused.answer_floor(), Some(floor));
             } else {
