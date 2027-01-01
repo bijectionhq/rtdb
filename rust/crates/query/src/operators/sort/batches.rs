@@ -17,6 +17,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
     zone::ZoneId,
 }};
 
+use super::super::flat_keys::covered_selected_rows;
 use super::super::morsel::MorselConfig;
 use super::super::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
@@ -545,14 +546,14 @@ fn sort_input_bytes(batch: &ColumnBatch, keys: &[usize], work: &dyn SortWork) ->
 /// every row use structural keys, including rows already held by the block.
 #[derive(Clone, Copy)]
 enum BlockSize {
-    Flat { payload: usize, layout: FlatLayout },
+    Flat { payload: usize, layout: FlatLayout, readers: usize },
     Structural(usize),
 }
 
 impl BlockSize {
     fn projected(self, rows: usize, width: usize, scratch: usize) -> usize {
         let (held, keys) = match self {
-            Self::Flat { payload, layout } => (payload, layout.key_bytes(rows, width)),
+            Self::Flat { payload, layout, readers } => (payload, layout.key_bytes(rows, width, readers)),
             Self::Structural(bytes) => (bytes, sort_step::slots(rows, size_of::<Option<Key>>())),
         };
         sort_step::block_storage(held, keys, rows, size_of::<usize>(), scratch)
@@ -576,7 +577,7 @@ impl Block {
         Ok(Self {
             batches: vec![],
             positions: vec![],
-            size: BlockSize::Flat { payload: 0, layout: FlatLayout::DenseWords },
+            size: BlockSize::Flat { payload: 0, layout: FlatLayout::DenseWords, readers: 0 },
             scratch: memory.reserve(256)?,
         })
     }
@@ -585,19 +586,12 @@ impl Block {
         let work = plan.work.as_ref();
         let held = match self.size {
             BlockSize::Structural(bytes) => bytes,
-            BlockSize::Flat { payload, mut layout } => {
+            BlockSize::Flat { payload, layout, readers } => {
                 if sort_step::flat_shape(columns.len(), types.values.len(), plan.order.len())
-                    && columns.iter().zip(&types.values).all(|(&index, ty)| {
-                        let Some(kind) = SortKind::of(ty) else { return false };
-                        batch.columns.get(index).is_some_and(|column| {
-                            let Some(reader) = SortColumn::bind(column, batch.len, kind) else { return false };
-                            layout = layout.including(reader);
-                            covered_arrow_key(column, batch.len, ty, work.memory())
-                        })
-                    })
+                    && let Some((layout, readers)) = flat_batch(batch, columns, types, layout, readers, work)?
                 {
                     let payload = sort_step::charge(payload, batch.working_set_bytes(work.memory())?);
-                    return Ok(BlockSize::Flat { payload, layout });
+                    return Ok(BlockSize::Flat { payload, layout, readers });
                 }
                 // Charge the earlier pages once on transition, before the spill decision.
                 let mut total = 0usize;
@@ -669,13 +663,16 @@ impl Block {
         super::super::sole(scratch)?.settle_to(bytes)
     }
 
-    fn flat_order(&self, plan: &SortPlan, columns: &[usize], types: &KeyTypes, layout: FlatLayout) -> Result<Vec<usize>> {
+    fn flat_order(
+        &self, plan: &SortPlan, columns: &[usize], types: &KeyTypes, layout: FlatLayout, source_count: usize,
+    ) -> Result<Vec<usize>> {
         let len = self.positions.len();
         if sort_step::already_ordered(len) { return Ok((0..len).collect()); }
         let work = plan.work.as_ref();
         work.check_cancelled()?;
         ZoneId::parse(work.timezone())?;
-        let _storage = work.memory().reserve(layout.key_bytes(len, columns.len()))?;
+        let _storage = work.memory().reserve(layout.key_bytes(len, columns.len(), source_count))?;
+        let mut readers = Vec::with_capacity(source_count);
         let mut keys = Vec::with_capacity(columns.len());
         for ((&index, ty), expr) in columns.iter().zip(&types.values).zip(&plan.order) {
             let kind = SortKind::of(ty).ok_or_else(absent_row)?;
@@ -684,8 +681,34 @@ impl Block {
             for source in &self.batches {
                 let batch = &source.as_ref().ok_or_else(absent_row)?.batch;
                 let column = super::super::column_at(batch, index)?;
-                let reader = SortColumn::bind(column, batch.len, kind).ok_or_else(absent_row)?;
-                key.append(reader, batch.len, work)?;
+                match column {
+                    Column::Arrow { .. } => {
+                        let reader = SortColumn::bind(column, batch.len, kind).ok_or_else(absent_row)?;
+                        key.append(batch.len, work, |row| (reader, row))?;
+                    }
+                    Column::Selected(selected) => {
+                        readers.clear();
+                        for (i, source) in selected.sources.iter().enumerate() {
+                            work.check_cancelled_at(i)?;
+                            readers.push(SortColumn::bind_source(source.as_ref(), kind).ok_or_else(absent_row)?);
+                        }
+                        #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "flat_batch checked every source and offset.")]
+                        match &selected.cells {
+                            rtdb_columnar::SelectedRows::Span(span) if batch.len != 0 => {
+                                let reader = readers[0];
+                                key.append(batch.len, work, |row| (reader, span.start + row))?;
+                            }
+                            rtdb_columnar::SelectedRows::Picks(picks) => key.append(batch.len, work, |row| {
+                                let (source, offset) = picks[row];
+                                (readers[source], offset)
+                            })?,
+                            cells => key.append(batch.len, work, |row| {
+                                let (source, offset) = cells.get(row).expect("a bound selection covers the batch");
+                                (readers[source], offset)
+                            })?,
+                        }
+                    }
+                }
             }
             keys.push(key);
         }
@@ -718,7 +741,7 @@ impl Block {
         let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
         let _temporary = plan.work.memory().reserve(sort_scratch_bytes(len)?)?;
         let mut order = match self.size {
-            BlockSize::Flat { layout, .. } => self.flat_order(plan, key_columns, types, layout)?,
+            BlockSize::Flat { layout, readers, .. } => self.flat_order(plan, key_columns, types, layout, readers)?,
             BlockSize::Structural(_) => self.structural_order(plan, key_columns, shape)?,
         };
         order.truncate(limit);
@@ -737,6 +760,33 @@ impl Block {
     }
 }
 
+/// A block reuses one source-reader buffer across columns and pages. Charge the largest binding
+/// before a spill is chosen. A missing source widens every word in the block just like a NULL page.
+fn flat_batch(
+    batch: &ColumnBatch, positions: &[usize], types: &KeyTypes,
+    mut layout: FlatLayout, mut readers: usize, work: &dyn SortWork,
+) -> Result<Option<(FlatLayout, usize)>> {
+    for (&at, ty) in positions.iter().zip(&types.values) {
+        let Some(kind) = SortKind::of(ty) else { return Ok(None) };
+        let Some(column) = batch.columns.get(at) else { return Ok(None) };
+        match column {
+            Column::Arrow { .. } => {
+                let Some(reader) = SortColumn::bind(column, batch.len, kind) else { return Ok(None) };
+                layout = layout.including(reader);
+            }
+            Column::Selected(selected) => {
+                readers = readers.max(selected.sources.len());
+                for (i, source) in selected.sources.iter().enumerate() {
+                    work.check_cancelled_at(i)?;
+                    let Some(reader) = SortColumn::bind_source(source.as_ref(), kind) else { return Ok(None) };
+                    layout = layout.including(reader);
+                }
+            }
+        }
+    }
+    Ok(covered_arrow_keys(batch, positions, types, work)?.then_some((layout, readers)))
+}
+
 fn observe_scalar_keys(
     batch: &ColumnBatch,
     columns: &[usize],
@@ -745,13 +795,7 @@ fn observe_scalar_keys(
     plan: &SortPlan,
 ) -> Result<()> {
     let context = plan.work.as_ref();
-    if columns.len() == types.values.len()
-        && columns
-            .iter()
-            .zip(&types.values)
-            .all(|(&column, known)| batch.columns.get(column)
-                .is_some_and(|column| covered_arrow_key(column, batch.len, known, context.memory())))
-    {
+    if covered_arrow_keys(batch, columns, types, context)? {
         return context.check_cancelled();
     }
     for row in 0..batch.len {
@@ -783,33 +827,30 @@ fn observe_key(column: &Column, row: usize, shape: BatchShape) -> Result<KeyObse
     column.execution_value(row, shape.admits_dates()).map(KeyObservation::Decoded)
 }
 
-fn covered_selected_rows(selected: &rtdb_columnar::SelectedColumn, rows: usize) -> bool {
-    let mut cells = selected.arrow_cells();
-    (0..rows).all(|_| {
-        cells
-            .next()
-            .is_some_and(|cell| cell.is_none_or(|(array, _, _, row)| row < array.len()))
-    }) && cells.next().is_none()
-}
-
-fn covered_arrow_key(
-    column: &Column,
-    rows: usize,
-    known: &LogicalType,
-    memory: &Arc<MemoryBudget>,
-) -> bool {
-    let covered = |array: &dyn arrow_array::Array, field: &arrow_schema::Field, logical: Option<&LogicalType>| {
-        covered_arrow_layout(array, field, logical, known, memory)
-    };
-    match column {
-        Column::Arrow { array, field, logical } => {
-            array.len() == rows && covered(array.as_ref(), field, logical.as_ref())
-        }
-        Column::Selected(selected) => {
-            selected.source_layouts().all(|(array, field, logical)| covered(array, field, logical))
-                && covered_selected_rows(selected, rows)
+fn covered_arrow_keys(
+    batch: &ColumnBatch, positions: &[usize], types: &KeyTypes, work: &dyn SortWork,
+) -> Result<bool> {
+    if positions.len() != types.values.len() { return Ok(false); }
+    for (&at, known) in positions.iter().zip(&types.values) {
+        let Some(column) = batch.columns.get(at) else { return Ok(false) };
+        match column {
+            Column::Arrow { array, field, logical } => {
+                if array.len() != batch.len
+                    || !covered_arrow_layout(array.as_ref(), field, logical.as_ref(), known, work.memory())
+                {
+                    return Ok(false);
+                }
+            }
+            Column::Selected(selected) => {
+                for (i, (array, field, logical)) in selected.source_layouts().enumerate() {
+                    work.check_cancelled_at(i)?;
+                    if !covered_arrow_layout(array, field, logical, known, work.memory()) { return Ok(false); }
+                }
+                if !covered_selected_rows(selected, batch.len, work)? { return Ok(false); }
+            }
         }
     }
+    Ok(true)
 }
 
 fn physical_field_type(
@@ -1793,6 +1834,79 @@ mod bound_tests {
     }
 
     #[test]
+    fn selected_sort_keys_keep_source_offsets_missing_cells_and_ties_across_pages() {
+        use rtdb_columnar::{SelectedColumn, SelectedRows};
+        let memory = MemoryBudget::new(1 << 20);
+        for text in [false, true] {
+            for descending in [false, true] {
+                for nulls_first in [false, true] {
+                    let mut plan = integer_plan(&memory);
+                    let mut field = plan.schema.fields()[0].clone();
+                    let ty = LogicalType::Scalar(if text { ScalarType::Utf8 } else { ScalarType::I64 }).maybe();
+                    field.data_type = ty.clone();
+                    plan.order[0] = SortExpr { expr: field.expression(), descending, nulls_first };
+                    plan.schema = Arc::new(Schema::new(vec![field]).unwrap());
+                    let mut types = KeyTypes::declared(&plan).unwrap();
+                    let mut block = Block::new(&memory).unwrap();
+                    let source = |values: &[Option<i64>]| {
+                        let array: arrow_array::ArrayRef = if text {
+                            let strings: Vec<_> = values.iter().map(|n| n.map(|n| format!("shared-prefix-{n}"))).collect();
+                            Arc::new(arrow_array::StringArray::from(strings))
+                        } else {
+                            Arc::new(arrow_array::Int64Array::from(values.to_vec()))
+                        };
+                        Some((array, Arc::new(rtdb_columnar::to_field("key", &ty).unwrap()), Some(ty.clone()), None))
+                    };
+                    let selected = |sources, cells: SelectedRows| {
+                        let rows = cells.len();
+                        let column = Column::Selected(SelectedColumn { sources: Arc::new(sources), cells });
+                        ColumnBatch::settled(vec![column], rows, memory.reserve(1024).unwrap()).unwrap()
+                    };
+                    let span = selected(vec![source(&[None, Some(5), Some(1), Some(2)])], SelectedRows::Span(1..4));
+                    let picks = selected(
+                        vec![source(&[Some(2), Some(1)]), None, source(&[Some(3), None])],
+                        SelectedRows::Picks(Arc::new(vec![(0, 1), (2, 0), (1, 99), (0, 0), (2, 1), (0, 1)])),
+                    );
+                    let last = selected(vec![source(&[Some(4), Some(2)])], SelectedRows::Span(0..2));
+                    for page in [span, picks, last] {
+                        let size = block.including(&page, &[0], &types, &plan).unwrap();
+                        block.append(page, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
+                    }
+                    let BlockSize::Flat { payload, layout: FlatLayout::General, readers: 3 } = block.size else {
+                        panic!("expected nullable words or borrowed bytes with three source slots");
+                    };
+                    let key_bytes = FlatLayout::General.key_bytes(11, 1, 0) + 3 * size_of::<SortColumn<'_>>();
+                    assert_eq!(block.size.projected(11, 1, 0), sort_step::block_storage(payload, key_bytes, 11, size_of::<usize>(), 0));
+                    let run = block.order(&plan, &[0], BatchShape::Native, &types).unwrap();
+                    let mut expected = if descending { vec![0, 9, 4, 2, 6, 10, 1, 3, 8] } else { vec![1, 3, 8, 2, 6, 10, 4, 9, 0] };
+                    if nulls_first { expected.splice(..0, [5, 7]); } else { expected.extend([5, 7]); }
+                    assert_eq!(run.order.as_slice(), expected);
+                }
+            }
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_selected_sort_checks_unused_sources_and_the_last_offset_before_admission() {
+        use rtdb_columnar::SelectedColumn;
+        let memory = MemoryBudget::new(1 << 20);
+        let plan = integer_plan(&memory);
+        let types = KeyTypes::declared(&plan).unwrap();
+        let source = |array: arrow_array::ArrayRef, ty: ScalarType| {
+            let ty = LogicalType::Scalar(ty);
+            Some((array, Arc::new(rtdb_columnar::to_field("key", &ty).unwrap()), Some(ty), None))
+        };
+        let number = source(Arc::new(arrow_array::Int64Array::from(vec![8, 4])), ScalarType::I64);
+        let text = source(Arc::new(arrow_array::StringArray::from(vec!["four"])), ScalarType::Utf8);
+        for (extra, offset) in [(text, 1), (number.clone(), 2)] {
+            let column = SelectedColumn::new(vec![number.clone(), extra], Arc::new(vec![(0, 0), (0, offset)]));
+            let page = ColumnBatch::settled(vec![Column::Selected(column)], 2, memory.reserve(1024).unwrap()).unwrap();
+            assert!(flat_batch(&page, &[0], &types, FlatLayout::DenseWords, 0, plan.work.as_ref()).unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn a_null_page_widens_all_earlier_words_before_the_spill_decision() {
         let memory = MemoryBudget::new(1 << 20);
         let plan = integer_plan(&memory);
@@ -1804,9 +1918,9 @@ mod bound_tests {
         block.append(first, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
         let next = ColumnBatch::from_rows(&[vec![Value::Null]], &memory).unwrap();
         let size = block.including(&next, &[0], &types, &plan).unwrap();
-        let BlockSize::Flat { payload, layout: FlatLayout::General } = size else { panic!("expected nullable words") };
+        let BlockSize::Flat { payload, layout: FlatLayout::General, readers: 0 } = size else { panic!("expected nullable words") };
         assert_eq!(size.projected(4, 1, 0), sort_step::block_storage(
-            payload, FlatLayout::General.key_bytes(4, 1), 4, size_of::<usize>(), 0,
+            payload, FlatLayout::General.key_bytes(4, 1, 0), 4, size_of::<usize>(), 0,
         ));
         block.append(next, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
         let run = block.order(&plan, &[0], BatchShape::Native, &types).unwrap();

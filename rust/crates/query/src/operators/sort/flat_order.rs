@@ -17,7 +17,7 @@ use rtdb_value::error::Result;
 use arrow_array::types::{Float32Type, Float64Type, Int32Type};
 use arrow_array::{Array, FixedSizeBinaryArray};
 use arrow_buffer::NullBuffer;
-use rtdb_columnar::Column;
+use rtdb_columnar::{Column, StoredVector};
 use {
     rtdb_value::{
         float_order::f64_key,
@@ -31,7 +31,7 @@ use {
     },
 };
 
-use super::super::flat_keys::{KeyCell, KeyColumn, KeyKind, flat, words};
+use super::super::flat_keys::{KeyCell, KeyColumn, KeyKind, flat, flat_layout, words};
 use super::super::reduction::without_nullability;
 
 pub(super) use super::kind::SortKind;
@@ -109,10 +109,20 @@ pub(super) enum SortColumn<'a> {
 impl<'a> SortColumn<'a> {
     /// The cells of a flat column of `len` rows that has this kind or the null type.
     pub(super) fn bind(column: &'a Column, len: usize, kind: SortKind) -> Option<Self> {
-        if let Some((held, cells)) = KeyColumn::bind(column, len) {
+        let (array, logical) = flat(column, len)?;
+        Self::from_flat(array, logical, kind)
+    }
+
+    pub(super) fn bind_source(source: Option<&'a StoredVector>, kind: SortKind) -> Option<Self> {
+        let Some((array, field, logical, _)) = source else { return Some(Self::Key(KeyColumn::Nulls)) };
+        let (array, logical) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len())?;
+        Self::from_flat(array, logical, kind)
+    }
+
+    fn from_flat(array: &'a dyn Array, logical: Option<&LogicalType>, kind: SortKind) -> Option<Self> {
+        if let Some((held, cells)) = KeyColumn::from_flat(array, logical) {
             return flat_order_step::kind_fits(held.map(|held| SortKind::Key(held) == kind)).then_some(Self::Key(cells));
         }
-        let (array, logical) = flat(column, len)?;
         if !flat_order_step::kind_fits(logical.map(|logical| SortKind::of(logical) == Some(kind))) { return None; }
         match kind {
             SortKind::Key(_) => None,
@@ -200,16 +210,19 @@ impl<'a> FlatKey<'a> {
         Self { key, cells }
     }
 
-    pub(super) fn append(&mut self, column: SortColumn<'a>, rows: usize, work: &dyn SortWork) -> Result<()> {
+    pub(super) fn append(
+        &mut self, rows: usize, work: &dyn SortWork, read: impl Fn(usize) -> (SortColumn<'a>, usize),
+    ) -> Result<()> {
         for start in (0..rows).step_by(1024) {
             work.check_cancelled()?;
             let chunk = start..rows.min(start.saturating_add(1024));
             match &mut self.cells {
                 FlatCells::Dense(words) => for row in chunk {
-                    words.push(column.word(row).ok_or_else(|| super::super::broken("A dense sort word is absent"))?);
+                    let (column, offset) = read(row);
+                    words.push(column.word(offset).ok_or_else(|| super::super::broken("A dense sort word is absent"))?);
                 },
-                FlatCells::Words(words) => words.extend(chunk.map(|row| column.word(row))),
-                FlatCells::Bytes(bytes) => bytes.extend(chunk.map(|row| column.bytes(row))),
+                FlatCells::Words(words) => words.extend(chunk.map(&read).map(|(column, offset)| column.word(offset))),
+                FlatCells::Bytes(bytes) => bytes.extend(chunk.map(&read).map(|(column, offset)| column.bytes(offset))),
             }
         }
         Ok(())
@@ -275,12 +288,13 @@ impl FlatLayout {
         if flat_order_step::dense_column(word_nulls) { Self::DenseWords } else { Self::General }
     }
 
-    pub(super) fn key_bytes(self, rows: usize, width: usize) -> usize {
+    pub(super) fn key_bytes(self, rows: usize, width: usize, readers: usize) -> usize {
         let slot = match self {
             Self::DenseWords => size_of::<u64>(),
             Self::General => size_of::<Option<u64>>().max(size_of::<Option<&[u8]>>()),
         };
-        sort_step::flat_storage(rows, width, size_of::<FlatKey<'_>>(), slot)
+        let keys = sort_step::flat_storage(rows, width, size_of::<FlatKey<'_>>(), slot);
+        sort_step::charge(keys, sort_step::slots(readers, size_of::<SortColumn<'_>>()))
     }
 }
 
@@ -593,13 +607,13 @@ mod tests {
     #[test]
     fn dense_words_use_one_word_per_row_until_a_key_can_be_missing() {
         let dense = FlatLayout::DenseWords.including(SortColumn::I32(&[2, 1], None));
-        let header = dense.key_bytes(0, 2);
+        let header = dense.key_bytes(0, 2, 0);
         assert!(dense == FlatLayout::DenseWords);
-        assert_eq!(dense.key_bytes(4096, 2), header + 4096 * 2 * size_of::<u64>());
+        assert_eq!(dense.key_bytes(4096, 2, 0), header + 4096 * 2 * size_of::<u64>());
         let validity = NullBuffer::from(vec![true, false]);
         let layout = dense.including(SortColumn::I32(&[2, 1], Some(&validity)));
         assert!(layout == FlatLayout::General);
-        assert_eq!(layout.key_bytes(4096, 2), header + 4096 * 2 * size_of::<Option<u64>>());
+        assert_eq!(layout.key_bytes(4096, 2, 0), header + 4096 * 2 * size_of::<Option<u64>>());
         assert!(layout.including(SortColumn::I32(&[9], None)) == FlatLayout::General);
         assert!(dense.including(SortColumn::Key(KeyColumn::Nulls)) == FlatLayout::General);
         let strings = arrow_array::StringArray::from(vec!["alpha"]);

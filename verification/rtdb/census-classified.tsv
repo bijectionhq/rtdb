@@ -27141,6 +27141,7 @@ rust/crates/query/src/operators/expressions/lists.rs	numeric_item	shell	Walks th
 rust/crates/query/src/operators/expressions/lists.rs	numeric_list_end	shell	Supplies list_offset and lazy literal and numeric checks to constructor_step
 rust/crates/query/src/operators/flat_keys.rs	bind	shell	Downcasts each Arrow layout by its physical key kind, binding Nulls only for kindless arrays and consulting agrees and kind_stands for a declared type.
 rust/crates/query/src/operators/flat_keys.rs	cell	shell	Forwards validity and a lazy physical read to read_cell_step
+rust/crates/query/src/operators/flat_keys.rs	covered_selected_rows	shell	Checks every selected address against the batch and the physical length of its source.
 rust/crates/query/src/operators/flat_keys.rs	flat	shell	Borrows the array and logical type only after is_flat and holds_cells admit them.
 rust/crates/query/src/operators/flat_keys.rs	flat_layout	shell	Borrows an Arrow source on the same shape, field and logical checks as a direct column.
 rust/crates/query/src/operators/flat_keys.rs	from_flat	shell	Binds one flat physical array by its kind and checks its logical declaration.
@@ -27763,9 +27764,8 @@ rust/crates/query/src/operators/sort/batches.rs	append_sort_batch	shell	thin sor
 rust/crates/query/src/operators/sort/batches.rs	batch	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	compare	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	comparison_key	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
-rust/crates/query/src/operators/sort/batches.rs	covered_arrow_key	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
+rust/crates/query/src/operators/sort/batches.rs	covered_arrow_keys	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	covered_arrow_layout	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
-rust/crates/query/src/operators/sort/batches.rs	covered_selected_rows	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	cutoff_precedes	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	cutoff_read_iid	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	cutoff_read_key	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
@@ -27777,6 +27777,7 @@ rust/crates/query/src/operators/sort/batches.rs	finalize_sort	shell	thin sort ba
 rust/crates/query/src/operators/sort/batches.rs	finish_sort_runs	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	finish_top_k_end	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	finish_top_k_if_precedes	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
+rust/crates/query/src/operators/sort/batches.rs	flat_batch	shell	Checks the shape, kind and address of each key source before pricing the reusable reader buffer.
 rust/crates/query/src/operators/sort/batches.rs	flat_order	shell	After already_ordered, reserves scratch, binds Arrow columns and delegates ordering to FlatKey.
 rust/crates/query/src/operators/sort/batches.rs	gather	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	in_memory	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
@@ -27839,6 +27840,8 @@ rust/crates/query/src/operators/sort/flat_order.rs	directed	shell	Delegates comp
 rust/crates/query/src/operators/sort/flat_order.rs	fixed_bytes	shell	Reads a fixed binary cell when present accepts its Arrow validity bit.
 rust/crates/query/src/operators/sort/flat_order.rs	compare_tuple	shell	Compares a sequence of columns until the first distinct key or error.
 rust/crates/query/src/operators/sort/flat_order.rs	insertion	shell	Moves adjacent ordinals only for a strict inversion within a bounded partition.
+rust/crates/query/src/operators/sort/flat_order.rs	bind_source	shell	Checks a selected source with the direct Arrow reader and maps absent sources to NULL.
+rust/crates/query/src/operators/sort/flat_order.rs	from_flat	shell	Downcasts a flat key array using the admitted kind and logical declaration.
 rust/crates/query/src/operators/sort/flat_order.rs	key_bytes	shell	Supplies concrete Rust layout sizes to flat_storage.
 rust/crates/query/src/operators/sort/flat_order.rs	is_word	shell	Projects the key kind and its variable and fixed byte flags for word_decides.
 rust/crates/query/src/operators/sort/flat_order.rs	key_word	shell	Dispatches a key cell to its signed, boolean or byte prefix encoder.

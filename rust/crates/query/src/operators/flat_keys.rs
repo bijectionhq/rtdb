@@ -12,7 +12,7 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, BinaryArray, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::NullBuffer;
-use rtdb_columnar::Column;
+use rtdb_columnar::{BatchWork, Column, SelectedColumn};
 use rtdb_storage_encoding::column_type::ColumnKind;
 use rtdb_storage_encoding::logical::{LogicalType, TimeUnit};
 
@@ -119,6 +119,30 @@ impl<'a> KeyColumn<'a> {
 
 fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<KeyColumn<'_>> {
     words::<T>(array).map(|(values, nulls)| KeyColumn::I64(values, nulls))
+}
+
+/// Every selected address must be known before a batch can take the flat reader.
+pub(crate) fn covered_selected_rows(
+    selected: &SelectedColumn, rows: usize, work: &(impl BatchWork + ?Sized),
+) -> rtdb_value::error::Result<bool> {
+    if selected.cells.len() != rows { return Ok(false); }
+    let covered = |(source, offset): (usize, usize)| {
+        selected.sources.get(source).is_some_and(|vector| {
+            vector.as_ref().is_none_or(|(array, ..)| offset < array.len())
+        })
+    };
+    match &selected.cells {
+        rtdb_columnar::SelectedRows::Span(span) => return Ok(rows == 0 || covered((0, span.end - 1))),
+        rtdb_columnar::SelectedRows::Picks(picks) => for chunk in picks.chunks(1024) {
+            work.check_cancelled()?;
+            if !chunk.iter().copied().all(covered) { return Ok(false); }
+        },
+        cells => for row in 0..rows {
+            work.check_cancelled_at(row)?;
+            if !cells.get(row).is_some_and(covered) { return Ok(false); }
+        },
+    }
+    Ok(true)
 }
 
 /// The array of a column that is `len` flat cells of its declared type, and its logical type.

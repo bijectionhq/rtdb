@@ -19,7 +19,7 @@ use rtdb_columnar::{BatchWork, Column, ColumnBatch, SelectedColumn, SelectedRows
 use rtdb_plan::Schema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
-use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place, flat_layout};
+use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place, covered_selected_rows, flat_layout};
 use super::group_order::{Numbers, Refused};
 use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use super::BatchShape;
@@ -228,7 +228,6 @@ impl<'a> GroupColumn<'a> {
     fn selected(
         column: &'a SelectedColumn, rows: usize, wanted: KeyKind, readers: &'a mut [KeyColumn<'a>], work: &impl BatchWork,
     ) -> Result<Option<Self>> {
-        if column.cells.len() != rows { return Ok(None); }
         for (i, (source, reader)) in column.sources.iter().zip(readers.iter_mut()).enumerate() {
             work.check_cancelled_at(i)?;
             let Some((array, field, logical, _)) = source else { continue };
@@ -240,12 +239,7 @@ impl<'a> GroupColumn<'a> {
             *reader = key;
         }
         // A failed binding must transfer the whole batch before the first admission.
-        for row in 0..rows {
-            work.check_cancelled_at(row)?;
-            let Some((source, offset)) = column.cells.get(row) else { return Ok(None) };
-            let Some(vector) = column.sources.get(source) else { return Ok(None) };
-            if vector.as_ref().is_some_and(|(array, ..)| offset >= array.len()) { return Ok(None); }
-        }
+        if !covered_selected_rows(column, rows, work)? { return Ok(None); }
         Ok(Some(Self::Selected(&column.cells, readers)))
     }
 
