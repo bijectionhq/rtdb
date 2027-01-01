@@ -1,6 +1,6 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
@@ -218,18 +218,16 @@ enum RefreshGrant {
 
 impl RefreshGrant {
     /// The form that asks for the next token of this grant.
-    fn form(&self, token: &Token) -> Result<BTreeMap<String, Secret>> {
+    fn form<'a>(&'a self, token: &'a Token, provider: &'a Provider) -> Result<FormFields<'a, 4>> {
         Ok(match self {
-            Self::Password => fields([
-                ("grant_type", "refresh_token"),
-                ("refresh_token", token.refresh.as_ref().ok_or_else(|| refresh_failed(None))?.expose()),
-            ]),
-            Self::ClientCredentials { id, secret, .. } => fields([
-                ("grant_type", "client_credentials"),
-                ("scope", "openid"),
-                ("client_id", id.as_str()),
-                ("client_secret", secret.expose()),
-            ]),
+            Self::Password => {
+                let [id, secret] = provider.base_fields();
+                fields([
+                    id, secret, ("grant_type", "refresh_token"),
+                    ("refresh_token", token.refresh.as_ref().ok_or_else(|| refresh_failed(None))?.expose()),
+                ])
+            }
+            Self::ClientCredentials { id, secret, .. } => client_credentials_form(id, secret.expose()),
         })
     }
 
@@ -303,7 +301,8 @@ impl CredentialRefresh for Credentials {
 
 impl Credentials {
     async fn renew(&self, token: &mut Token, subject: &str) -> Result<()> {
-        let (started_at, response) = self.provider.token(self.grant.form(token)?).await.map_err(|error| unrefreshed(error, None))?;
+        let body = self.grant.form(token, &self.provider)?;
+        let (started_at, response) = self.provider.token(body).await.map_err(|error| unrefreshed(error, None))?;
         if !oidc_step::http_status_ok(response.status) {
             return Err(refresh_failed(Some(response.status)));
         }
@@ -430,13 +429,11 @@ impl Provider {
         }) == Some(true)
     }
 
-    fn base_fields(&self) -> BTreeMap<String, Secret> {
-        fields([("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.expose())])
+    fn base_fields(&self) -> [FormField<'_>; 2] {
+        [("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.expose())]
     }
 
-    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<(HeldSince, JsonResponse)> {
-        let mut body = self.base_fields();
-        body.extend(fields);
+    async fn token<const N: usize>(&self, body: FormFields<'_, N>) -> Result<(HeldSince, JsonResponse)> {
         let started_at = HeldSince::now(&self.monotonic);
         let response = self.post_form(&self.token_endpoint, body, HttpAuth::None).await?;
         Ok((started_at, response))
@@ -458,24 +455,14 @@ impl Provider {
         Ok(())
     }
 
-    async fn post_form(
-        &self, endpoint: &IssuerEndpoint, fields: BTreeMap<String, Secret>, auth: HttpAuth,
+    async fn post_form<const N: usize>(
+        &self, endpoint: &IssuerEndpoint, fields: FormFields<'_, N>, auth: HttpAuth,
     ) -> Result<JsonResponse> {
-        let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
-            oidc_step::form_capacity_step(size, key.len(), value.expose().len())
-        }).and_then(oidc_step::form_encoded_capacity).ok_or_else(body_limit)?;
-        let reservation = self.memory.reserve(capacity)?;
-        let bytes = {
-            let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
-            for (key, value) in &fields { encoder.append_pair(key, value.expose()); }
-            zeroize::Zeroizing::new(encoder.finish().into_bytes())
-        };
+        let body = FormBody::encode(&fields.0, &self.memory)?;
         let mut request = self.issuer_exchange.request(endpoint, HttpMethod::Post);
         request.auth = auth;
         request.headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
-        request.body = bytes::Bytes::from_owner(FormBody {
-            bytes, _reservation: reservation,
-        });
+        request.body = bytes::Bytes::from_owner(body);
         self.issuer_exchange.exchange(request).await
     }
 
@@ -593,7 +580,9 @@ impl Provider {
     }
 
     pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<ProvedAccount> {
+        let [id, secret] = self.base_fields();
         let (started_at, response) = self.token(fields([
+            id, secret,
             ("grant_type", "password"),
             ("scope", "openid"),
             ("username", user),
@@ -620,13 +609,7 @@ impl Provider {
         ) {
             return Err(proof_refused());
         }
-        let (started_at, response) = self.token(fields([
-            ("grant_type", "client_credentials"),
-            ("scope", "openid"),
-            ("client_id", id),
-            ("client_secret", secret),
-        ]))
-        .await?;
+        let (started_at, response) = self.token(client_credentials_form(id, secret)).await?;
         if !oidc_step::http_status_ok(response.status) {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
             .with_context("status", response.status.into()));
@@ -646,8 +629,8 @@ impl Provider {
 
     /// Asks the issuer for a device code. The time is that from before the request.
     async fn device_code(&self, endpoint: &IssuerEndpoint) -> Result<(Tick, JsonResponse)> {
-        let mut body = self.base_fields();
-        body.insert("scope".into(), Secret::new("openid"));
+        let [id, secret] = self.base_fields();
+        let body = fields([id, secret, ("scope", "openid")]);
         let started_at = self.monotonic.now();
         let response = self.post_form(endpoint, body, HttpAuth::None).await?;
         if !oidc_step::http_status_ok(response.status) {
@@ -711,7 +694,9 @@ impl DeviceAuthorization {
                     if self.provider.monotonic.now() >= self.expires_at {
                         return Err(Anomaly::from_code(crate::errors::FAILED, "Device authorization has expired"));
                     }
+                    let [id, secret] = self.provider.base_fields();
                     let (started_at, response) = self.provider.token(fields([
+                        id, secret,
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                         ("device_code", self.code.expose()),
                     ]))
@@ -762,8 +747,21 @@ impl DeviceAuthorization {
     }
 }
 
-fn fields<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, Secret> {
-    pairs.into_iter().map(|(key, value)| (key.into(), Secret::new(value))).collect()
+type FormField<'a> = (&'static str, &'a str);
+
+/// Each grant supplies its own distinct names once, with values borrowed until encoding.
+struct FormFields<'a, const N: usize>([FormField<'a>; N]);
+
+fn fields<'a, const N: usize>(mut pairs: [FormField<'a>; N]) -> FormFields<'a, N> {
+    pairs.sort_unstable_by_key(|&(key, _)| key);
+    FormFields(pairs)
+}
+
+fn client_credentials_form<'a>(id: &'a str, secret: &'a str) -> FormFields<'a, 4> {
+    fields([
+        ("client_id", id), ("client_secret", secret),
+        ("grant_type", "client_credentials"), ("scope", "openid"),
+    ])
 }
 
 fn form_component(value: &str) -> String {
@@ -822,6 +820,21 @@ struct FormBody {
     _reservation: Arc<MemoryReservation>,
 }
 
+impl FormBody {
+    fn encode(fields: &[FormField<'_>], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
+            oidc_step::form_capacity_step(size, key.len(), value.len())
+        }).and_then(oidc_step::form_encoded_capacity).ok_or_else(body_limit)?;
+        let reservation = memory.reserve(capacity)?;
+        let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
+        for &(key, value) in fields { encoder.append_pair(key, value); }
+        Ok(Self {
+            bytes: zeroize::Zeroizing::new(encoder.finish().into_bytes()),
+            _reservation: reservation,
+        })
+    }
+}
+
 impl AsRef<[u8]> for FormBody {
     fn as_ref(&self) -> &[u8] { self.bytes.as_slice() }
 }
@@ -857,6 +870,45 @@ mod issuer_exchange_tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn form_fields_borrow_until_encoding_and_the_last_body_owner_releases_the_charge() {
+        let token = Secret::new("+ é&=");
+        let form = fields([("token_type_hint", "access_token"), ("token", token.expose())]);
+        let [(_, value), _] = form.0;
+        assert!(std::ptr::eq(value, token.expose()));
+        let charge = 3 * ("token".len() + value.len() + "token_type_hint".len() + "access_token".len() + 4);
+        let short = MemoryBudget::new(charge - 1);
+        assert!(FormBody::encode(&form.0, &short).is_err());
+        assert_eq!(short.used_bytes(), 0);
+        let memory = MemoryBudget::new(charge);
+        let bytes = bytes::Bytes::from_owner(FormBody::encode(&form.0, &memory).unwrap());
+        assert_eq!(bytes.as_ref(), b"token=%2B+%C3%A9%26%3D&token_type_hint=access_token");
+        let retained = bytes.clone();
+        drop(bytes);
+        assert_eq!(memory.used_bytes(), charge);
+        drop(retained);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn renewal_borrows_only_the_client_of_the_active_grant() {
+        let provider = open("https://tokens.example/token").await.0.unwrap();
+        let mut token = Token::parse(
+            &json!({"access_token":"access", "refresh_token":"rotate", "expires_in":30}),
+            HeldSince::now(&provider.monotonic), None, &provider.memory,
+        ).unwrap();
+        let password = RefreshGrant::Password;
+        let refresh = password.form(&token, &provider).unwrap();
+        let body = FormBody::encode(&refresh.0, &provider.memory).unwrap();
+        assert_eq!(body.as_ref(), b"client_id=client&client_secret=configured&grant_type=refresh_token&refresh_token=rotate");
+        token.refresh = None;
+        assert!(password.form(&token, &provider).is_err());
+        let service = provider.client_grant("job", "job secret").unwrap();
+        let renewal = service.form(&token, &provider).unwrap();
+        let body = FormBody::encode(&renewal.0, &provider.memory).unwrap();
+        assert_eq!(body.as_ref(), b"client_id=job&client_secret=job+secret&grant_type=client_credentials&scope=openid");
+    }
 
     #[test]
     fn an_explicit_list_can_exclude_the_configured_client() {
