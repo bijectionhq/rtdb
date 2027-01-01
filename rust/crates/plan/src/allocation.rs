@@ -18,7 +18,18 @@ fn field_bound(field: &Field) -> Result<usize> {
 }
 
 pub fn schema_allocation_bound(schema: &Schema) -> Result<usize> {
-    schema.fields().iter().try_fold(4096, |bytes, field| add(bytes, field_bound(field)?))
+    fields_allocation_bound(schema.fields().iter())
+}
+
+impl Schema {
+    /// Bounds the two sets of fields together, including the schema overhead once.
+    pub fn concat_allocation_bound(&self, other: &Self) -> Result<usize> {
+        fields_allocation_bound(self.fields().iter().chain(other.fields()))
+    }
+}
+
+fn fields_allocation_bound<'a>(mut fields: impl Iterator<Item = &'a Field>) -> Result<usize> {
+    fields.try_fold(4096, |bytes, field| add(bytes, field_bound(field)?))
 }
 
 /// Bounds allocation for an expression and the values and types it owns.
@@ -186,6 +197,20 @@ fn relation_name_bytes(bytes: usize, node: &RelationNode) -> Result<usize> {
         _ => return Ok(bytes),
     };
     step::charge_name(bytes, len).ok_or_else(oversized)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn joined_field_bound_matches_the_materialized_schema() {
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    let mut binder = crate::Binder::default();
+    let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let left = Schema::new(vec![binder.field("name", Some("people".into()), ty.clone()).unwrap()]).unwrap();
+    let right = Schema::new(vec![binder.field("tags", None, LogicalType::list(ty)).unwrap()]).unwrap();
+    let empty = Schema::default();
+    for (a, b) in [(&empty, &empty), (&left, &empty), (&empty, &right), (&left, &right), (&right, &left)] {
+        assert_eq!(a.concat_allocation_bound(b).unwrap(), schema_allocation_bound(&a.concat(b).unwrap()).unwrap());
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

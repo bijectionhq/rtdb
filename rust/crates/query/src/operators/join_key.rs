@@ -64,8 +64,6 @@ pub struct JoinInput {
 pub struct JoinLayout {
     pub left: JoinInput,
     pub right: JoinInput,
-    pub schema: Schema,
-    pub theta_schema: Schema,
     pub condition: Option<Expr>,
     pub comparisons: Vec<Expr>,
     _reservation: Arc<MemoryReservation>,
@@ -118,9 +116,8 @@ impl JoinLayout {
         let comparisons = condition.cloned().map(|condition| project_keys(condition, &mut left, &mut right, first_free)).transpose()?.unwrap_or_default();
         let condition = comparisons.iter().cloned().reduce(|first,second|Expr::binary(BinaryOp::And,first,second));
         let left = left.finish()?; let right = right.finish()?;
-        let schema = left.schema.concat(&right.schema)?;
-        let theta_schema = schema.clone();
-        Ok(Self { left, right, schema, theta_schema, condition, comparisons, _reservation: reservation })
+        left.schema.check_disjoint(&right.schema)?;
+        Ok(Self { left, right, condition, comparisons, _reservation: reservation })
     }
     pub fn resolve_types(&mut self, left: &Schema, right: &Schema, execution: &ExpressionExecution) -> Result<()> {
         let scope = execution.scope()?;
@@ -137,10 +134,7 @@ impl JoinLayout {
             self.right.projected_bound(right_bound)?,
             self._reservation.bytes(),
         ).ok_or_else(size_error)?;
-        let reservation = execution.context.memory().reserve(bound)?;
-        self.schema = self.left.schema.concat(&self.right.schema)?;
-        self.theta_schema = self.schema.clone();
-        self._reservation = reservation;
+        self._reservation = execution.context.memory().reserve(bound)?;
         Ok(())
     }
 }
@@ -346,6 +340,14 @@ mod tests {
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())
+    }
+
+    #[test]
+    fn a_join_layout_rejects_repeated_ids_before_binding_the_residual() {
+        let memory = MemoryBudget::new(1 << 20);
+        let Err(error) = JoinLayout::new(&input(3), &input(3), None, &memory) else { panic!() };
+        assert_eq!(error.code, rtdb_plan::errors::DUPLICATE_COLUMN_ID);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
