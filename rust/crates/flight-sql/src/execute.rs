@@ -73,11 +73,19 @@ fn retold_attempt(error: AttemptError) -> AttemptError {
 }
 
 /// The names and types of an answer's columns, nullability included, as its schema message tells them.
-fn announced_digest(schema: &Schema) -> Result<[u8; 32], Status> {
-    let mut digest = Sha256::new();
-    for field in schema.fields() {
+fn announced_fields(schema: &Schema) -> impl Iterator<Item = Result<(&str, LogicalType), Status>> {
+    schema.fields().iter().map(|field| {
         let ty = rtdb_columnar::from_field(field).map_err(status)?;
-        digest.update(format!("{:?}: {ty:?};", field.name()));
+        Ok((field.name().as_str(), ty))
+    })
+}
+
+fn announced_digest(schema: &Schema) -> Result<[u8; 32], Status> {
+    use std::io::Write;
+    let mut digest = Sha256::new();
+    for field in announced_fields(schema) {
+        let (name, ty) = field?;
+        write!(&mut digest, "{name:?}: {ty:?};").map_err(rtdb_grpc::flight::arrow_error)?;
     }
     Ok(digest.finalize().into())
 }
@@ -312,18 +320,18 @@ impl Service {
     fn parameterized_schema(
         &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
     ) -> Result<wire::OwnedSchema, AttemptError> {
-        self.announced_columns(prepared, binding, types).map(|(schema, _)| schema)
+        let schema = self.planned_schema(prepared, binding, types)?;
+        // A description still validates every announced type. Only a ticket needs the digest.
+        announced_fields(&schema).try_for_each(|field| field.map(drop))?;
+        Ok(schema)
     }
 
-    /// The schema of the answer, and the digest of its columns that every ticket of the query carries.
-    fn announced_columns(
+    fn planned_schema(
         &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
-    ) -> Result<(wire::OwnedSchema, [u8; 32]), AttemptError> {
+    ) -> Result<wire::OwnedSchema, AttemptError> {
         let result = binding.result_schema(prepared, types)?;
         let columns = result.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type));
-        let schema = wire::OwnedSchema::of_fields(columns, self.memory())?;
-        let digest = announced_digest(&schema)?;
-        Ok((schema, digest))
+        Ok(wire::OwnedSchema::of_fields(columns, self.memory())?)
     }
 
     pub async fn describe(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<(wire::OwnedSchema, usize), Status> {
@@ -649,7 +657,9 @@ impl Service {
             Some(params) => params.query_types(self.memory()).await?,
             None => prepared.parameter_types(),
         };
-        self.announced_columns(prepared, binding, types)
+        let schema = self.planned_schema(prepared, binding, types)?;
+        let digest = announced_digest(&schema)?;
+        Ok((schema, digest))
     }
 
     fn endpoint_parameters(&self, params: Option<Arc<wire::BoundParameters>>) -> Result<Option<Bytes>, Status> {
@@ -1320,6 +1330,31 @@ mod tests {
     use rtdb_session::caller::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
+
+    #[test]
+    fn streamed_announcement_matches_the_ticket_text_including_escapes_and_nullability() {
+        use arrow_schema::{DataType, Field};
+        let schema = Schema::new(vec![
+            Field::new("x\"\\\né", DataType::Int64, true),
+            Field::new("x\"\\\né", DataType::Int64, false),
+            Field::new("ts", DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), true),
+        ]);
+        let mut expected = Sha256::new();
+        for field in schema.fields() {
+            let ty = rtdb_columnar::from_field(field).unwrap();
+            expected.update(format!("{:?}: {ty:?};", field.name()));
+        }
+        let expected: [u8; 32] = expected.finalize().into();
+        assert_eq!(announced_digest(&schema).unwrap(), expected);
+        assert_ne!(announced_digest(&schema.project(&[1, 0, 2]).unwrap()).unwrap(), expected);
+
+        let invalid = Schema::new(vec![Field::new("bad", DataType::Utf8, false).with_metadata([
+            (rtdb_storage_encoding::extension::EXTENSION_NAME_KEY, "unknown"),
+        ])]);
+        let field = announced_fields(&invalid).next().unwrap().unwrap_err();
+        let ticket = announced_digest(&invalid).unwrap_err();
+        assert_eq!((field.code(), field.message()), (ticket.code(), ticket.message()));
+    }
 
     #[tokio::test]
     async fn an_isolated_answer_charges_its_grpc_prefix_to_the_reader() {
