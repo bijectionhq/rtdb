@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, KeySide, Relation, Schema};
 use rtdb_value::error::Result;
-use super::{expression_execution::ExpressionExecution, expressions::{BatchRow, project_batch}, invalid};
+use super::{expression_execution::ExpressionExecution, expressions::{BatchRow, bind_appended, project_batch}, invalid};
 use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BoxBatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}, poll_nested_batch};
 use {rtdb_value::error::Anomaly, rtdb_storage_encoding::value::Value};
@@ -170,10 +170,12 @@ impl JoinInput {
 
     /// The rows of this side with its keys.
     pub(crate) fn project_batches(&self, input: BoxBatchCursor, execution: &ExpressionExecution) -> Result<KeyedBatches> {
-        let expressions = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned());
-        let programs = if self.expressions.is_empty() { Vec::new() }
-            else { expressions.map(|expression| rtdb_eval::Program::bind_builtin(&expression, &self.original)).collect::<Result<_>>()? };
-        Ok(KeyedBatches { input, programs, width: self.original.len(), can_fail: self.can_fail(), execution: execution.clone() })
+        if self.expressions.is_empty() { return Ok(KeyedBatches { input, projection: None }); }
+        let (passthrough, programs) = bind_appended(&self.original, &self.expressions)?;
+        let projection = ComputedKeys {
+            programs, passthrough, width: self.original.len(), can_fail: self.can_fail(), execution: execution.clone(),
+        };
+        Ok(KeyedBatches { input, projection: Some(projection) })
     }
 
     pub fn key_count(&self) -> usize { self.key_positions.len() }
@@ -189,8 +191,13 @@ impl JoinInput {
 /// key is, and a page that another key rules out can be left unread, so the answer must not depend on whether it was.
 pub(crate) struct KeyedBatches {
     input: BoxBatchCursor,
-    /// The columns of the side, and then its keys.
+    projection: Option<ComputedKeys>,
+}
+
+struct ComputedKeys {
+    /// The input columns after the borrowed prefix, and then the computed keys.
     programs: Vec<rtdb_eval::Program>,
+    passthrough: usize,
     width: usize,
     can_fail: bool,
     execution: ExpressionExecution,
@@ -216,26 +223,32 @@ impl FailedRows {
 impl KeyedBatches {
     pub(crate) async fn next(&mut self) -> Result<Option<(ColumnBatch, Option<FailedRows>)>> {
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
-        if self.programs.is_empty() { return Ok(Some((batch, None))); }
+        let Some(projection) = &self.projection else { return Ok(Some((batch, None))); };
+        projection.project(&batch).await.map(Some)
+    }
+}
+
+impl ComputedKeys {
+    async fn project(&self, batch: &ColumnBatch) -> Result<(ColumnBatch, Option<FailedRows>)> {
         let context = &self.execution.context;
         context.check_cancelled()?;
         batch.validate_readable(context.as_ref())?;
-        match project_batch(&self.programs, 0, &self.execution, &batch) {
-            Ok(keyed) => Ok(Some((keyed, None))),
+        match project_batch(&self.programs, self.passthrough, &self.execution, batch) {
+            Ok(keyed) => Ok((keyed, None)),
             Err(error) if !batch_join_step::retry_key_rows(self.can_fail, rtdb_lang::is_of_a_row(&error)) => Err(error),
-            Err(_) => Self::row_by_row(&self.execution, &self.programs, self.width, &batch).await.map(Some),
+            Err(_) => self.row_by_row(batch).await,
         }
     }
 
     /// `batch` with its keys, computed for each row on its own.
-    async fn row_by_row(
-        execution: &ExpressionExecution, programs: &[rtdb_eval::Program], width: usize, batch: &ColumnBatch,
-    ) -> Result<(ColumnBatch, Option<FailedRows>)> {
+    async fn row_by_row(&self, batch: &ColumnBatch) -> Result<(ColumnBatch, Option<FailedRows>)> {
+        let execution = &self.execution;
         let context = &execution.context;
         let memory = context.memory();
-        let (columns, keys) = join_key_step::split_programs(programs, width)
+        let inherited = self.width.checked_sub(self.passthrough).ok_or_else(size_error)?;
+        let (columns, keys) = join_key_step::split_programs(&self.programs, inherited)
             .ok_or_else(|| super::broken("A join side has fewer programs than columns"))?;
-        let mut keyed = project_batch(columns, 0, execution, batch)?;
+        let mut keyed = project_batch(columns, self.passthrough, execution, batch)?;
         let mut first_failures = PaidVec::<Option<Anomaly>>::new(memory);
         first_failures.fill_to(batch.len, None)?;
         let mut failing = PaidVec::<bool>::new(memory);
@@ -260,7 +273,7 @@ impl KeyedBatches {
             if let Column::Arrow { field, array, .. } = &column { rtdb_columnar::validate_projected_decimals(field, array.as_ref())?; }
             keyed.append_column(column, reservation, memory)?;
         }
-        Self::gather_failures(keyed, width, row_width, first_failures, &failing, memory)
+        Self::gather_failures(keyed, self.width, row_width, first_failures, &failing, memory)
     }
 
     fn defer_failure(
@@ -376,6 +389,56 @@ mod tests {
         let short = MemoryBudget::new(held - 1);
         assert!(resolve(&short).is_err());
         assert_eq!(short.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_checked_input_column_stays_ahead_of_the_computed_keys() {
+        let mut fields = (0..3).map(|id| input(id).schema().fields()[0].clone()).collect::<Vec<_>>();
+        fields[1].data_type = LogicalType::Scalar(ScalarType::Uri);
+        let schema = Schema::new(fields).unwrap();
+        let key = Expr::Coalesce(vec![schema.fields()[0].expression(), Expr::Literal(Value::I64(0))]);
+        let (prefix, programs) = bind_appended(&schema, &[key]).unwrap();
+        assert_eq!((prefix, programs.len()), (1, 3));
+        for (program, expected) in programs.iter().zip([1, 2]) {
+            let rtdb_eval::ProgramNode::Lowered(rtdb_eval::LoweredNode::Column { index, .. }) = program.root() else { panic!() };
+            assert_eq!(*index, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_borrowed_key_prefix_keeps_its_owners_and_the_failed_computation_positions() {
+        use super::super::aggregate::fixtures::TestExecution;
+        let execution = TestExecution::new(Default::default(), 1 << 24);
+        let memory = &execution.context.memory;
+        let baseline = memory.used_bytes();
+        let left = Relation::empty(input(0).schema().concat(input(1).schema()).unwrap());
+        let right = input(2);
+        let equal = |key| Expr::binary(BinaryOp::Eq, key, right.schema().fields()[0].expression());
+        let first = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), left.schema().fields()[0].expression());
+        let second = Expr::binary(BinaryOp::Add, left.schema().fields()[1].expression(), Expr::Literal(Value::I64(1)));
+        let condition = Expr::binary(BinaryOp::And, equal(first), equal(second));
+        let layout = JoinLayout::new(&left, &right, Some(&condition), memory).unwrap();
+        let page = ColumnBatch::from_rows(&[
+            vec![Value::I64(1), Value::I64(4)], vec![Value::I64(0), Value::I64(8)],
+        ], memory).unwrap();
+        let owners = [0, 1].map(|i| Arc::downgrade(page.column_reservation(i)));
+        let source = super::super::single_batch(Some(page), execution.context.clone());
+        let mut batches = layout.left.project_batches(source, &execution.expressions).unwrap();
+        let keys = batches.projection.as_ref().unwrap();
+        assert_eq!((keys.passthrough, keys.programs.len()), (2, 2));
+        let (page, failed) = batches.next().await.unwrap().unwrap();
+        for (at, owner) in owners.iter().enumerate() {
+            assert!(Arc::ptr_eq(page.column_reservation(at), &owner.upgrade().unwrap()));
+        }
+        assert_eq!(page.columns[2].value(1).unwrap(), Value::Null);
+        assert_eq!(page.columns[3].value(1).unwrap(), Value::I64(9));
+        let failed = failed.unwrap();
+        assert_eq!(failed.rows.len, 1);
+        assert_eq!(failed.errors[0].code, rtdb_lang::errors::DIVISION_BY_ZERO);
+        assert_eq!([0, 1, 2, 3].map(|at| failed.has_failed(0, at)), [false, false, true, false]);
+        assert!(batches.next().await.unwrap().is_none());
+        drop((failed, page, batches, layout));
+        assert_eq!(memory.used_bytes(), baseline);
     }
 
     #[test]

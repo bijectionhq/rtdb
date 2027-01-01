@@ -331,11 +331,15 @@ impl ProjectionTemplate {
         Projections::new(Arc::new(schema.clone()), expressions).map(Self::Expressions)
     }
 
-    pub(crate) fn bind_extension(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
-        let copies_input = schema.fields().iter().all(|field| {
+    /// The leading columns that can pass through without evaluating a scalar.
+    pub(super) fn copyable_prefix(schema: &Schema) -> usize {
+        schema.fields().iter().take_while(|field| {
             rtdb_columnar::plain_scalar(&field.data_type).is_some_and(rtdb_columnar::copyable)
-        });
-        if copies_input {
+        }).count()
+    }
+
+    pub(crate) fn bind_extension(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
+        if Self::copyable_prefix(schema) == schema.len() {
             if expressions.iter().all(rtdb_plan::NamedExpr::is_positional) {
                 let aliases = expressions.iter().enumerate().map(|(index, named)| {
                     column_slot(schema, index, named.expr.direct_column_id()?)

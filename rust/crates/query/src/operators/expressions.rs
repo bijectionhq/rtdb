@@ -427,6 +427,14 @@ impl BatchCursor for BatchExpressions {
     }
 }
 
+/// A checked projection evaluates the remaining input columns before its new keys.
+pub(super) fn bind_appended(schema: &Schema, keys: &[Expr]) -> Result<(usize, Vec<Program>)> {
+    let passthrough = super::ProjectionTemplate::copyable_prefix(schema);
+    let inherited = schema.fields().iter().skip(passthrough).map(|field| Program::bind_builtin(&field.expression(), schema));
+    let keys = keys.iter().map(|key| Program::bind_builtin(key, schema));
+    Ok((passthrough, inherited.chain(keys).collect::<Result<_>>()?))
+}
+
 /// The first `passthrough` input columns followed by one column per bound program.
 pub(crate) fn project_batch(programs: &[Program], passthrough: usize, execution: &ExpressionExecution, batch: &ColumnBatch) -> Result<ColumnBatch> {
     let memory = execution.context.memory();
