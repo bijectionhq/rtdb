@@ -5,9 +5,9 @@ use std::sync::Arc;
 use arrow_schema::{DataType, Field, TimeUnit};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{
-    FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
+    Cells, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
     FundedFixedSizeBinaryBuilder, FundedFloat64Builder, FundedInt64Builder,
-    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder,
+    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder, Raw,
 };
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch};
 use rtdb_storage_encoding::logical::LogicalType;
@@ -42,6 +42,39 @@ impl<'a> CompactField<'a> {
 }
 
 fn wrong_type() -> Anomaly { invalid(crate::errors::EVENT_SCHEMA, "Compact cell differs from its stored Arrow field") }
+
+/// One bound source of a scalar projection over a mixture of live and Arrow batches.
+pub(crate) enum Input<'a> {
+    Compact(CompactField<'a>),
+    Arrow { values: Cells<'a>, timezone: Option<&'a str> },
+}
+
+impl<'a> Input<'a> {
+    pub(crate) fn arrow(array: &'a dyn arrow_array::Array) -> Result<Option<Self>> {
+        let timezone = match array.data_type() {
+            DataType::Timestamp(TimeUnit::Microsecond, zone) => zone.as_deref(),
+            _ => None,
+        };
+        Ok(Cells::open(array)?.map(|values| Self::Arrow { values, timezone }))
+    }
+
+    pub(crate) fn cell(&self, row: usize) -> Result<CompactCellRef<'a>> {
+        match self {
+            Self::Compact(input) => input.cell(row),
+            Self::Arrow { values, timezone } => Ok(match values.get(row)? {
+                None => CompactCellRef::Null,
+                Some(Raw::Bool(x)) => CompactCellRef::Bool(x),
+                Some(Raw::I64(x)) => CompactCellRef::I64(x),
+                Some(Raw::F64(x)) => CompactCellRef::F64(x),
+                Some(Raw::Count64(value)) => CompactCellRef::Timestamp { value, timezone: *timezone },
+                Some(Raw::Text(x)) => CompactCellRef::Utf8(x),
+                Some(Raw::Bytes(x)) => CompactCellRef::Binary(x),
+                Some(Raw::Fixed(x)) => CompactCellRef::FixedSizeBinary(x),
+                _ => return Err(wrong_type()),
+            }),
+        }
+    }
+}
 
 /// Fill one final array in selection order, borrowing the backing bytes until they enter the output.
 pub(crate) fn build<'a>(

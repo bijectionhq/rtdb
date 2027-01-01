@@ -407,10 +407,9 @@ fn owned_column((array, field, logical, charge): StoredVector) -> FundedColumn {
 }
 
 fn compact_vector<'a>(
-    name: &str, logical: &LogicalType, cells: impl ExactSizeIterator<Item = Result<CompactCellRef<'a>>>,
+    field: Arc<ArrowField>, logical: &LogicalType, cells: impl ExactSizeIterator<Item = Result<CompactCellRef<'a>>>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<StoredVector> {
-    let field = Arc::new(rtdb_columnar::to_field(name, logical)?);
     let built = compact::build(&field, cells, memory)?;
     let array = built.array();
     let headers = projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
@@ -424,7 +423,8 @@ fn compact_rows(
 ) -> Result<Option<StoredVector>> {
     let input = CompactField::bind(batch, name).ok_or_else(no_batch)?;
     let Some(logical) = input.logical() else { return Ok(None) };
-    compact_vector(name, logical, rows.map(|row| input.cell(row)), memory).map(Some)
+    let field = Arc::new(rtdb_columnar::to_field(name, logical)?);
+    compact_vector(field, logical, rows.map(|row| input.cell(row)), memory).map(Some)
 }
 
 /// Packed live runs often share one schema. Write only the winning rows, once, even
@@ -432,20 +432,41 @@ fn compact_rows(
 fn compact_picks(
     sources: &[PutSource<'_>], cells: &[(usize, usize)], name: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedColumn>> {
-    let Some(PutSource::Compact(first)) = sources.first() else { return Ok(None) };
-    let logical = first.put_types().get(name);
-    let bytes = projection_step::reserve_bytes(sources.len(), size_of::<CompactField<'_>>(), 0).ok_or_else(size_error)?;
-    let _scratch = memory.reserve(bytes)?;
+    let Some(first) = sources.iter().find_map(|source| match source {
+        PutSource::Compact(batch) => Some(*batch), PutSource::Arrow(_) => None,
+    }) else { return Ok(None) };
+    let Some((index, _, logical)) = first.put_types().get_full(name) else { return Ok(None) };
+    let field = Arc::new(rtdb_columnar::to_field(name, logical)?);
+    if sources.iter().all(|source| matches!(source, PutSource::Compact(batch)
+        if batch.put_types().get_index(index).is_some_and(|(key, ty)| key == name && ty == logical)))
+    {
+        let values = cells.iter().map(|&(source, row)| {
+            let Some(PutSource::Compact(batch)) = sources.get(source) else { return Err(no_batch()) };
+            batch.compact_cell_at(row, index)
+                .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Compact put does not have its declared cell"))
+        });
+        return compact_vector(field, logical, values, memory).map(owned_column).map(Some);
+    }
+    let bytes = projection_step::reserve_bytes(sources.len(), size_of::<compact::Input<'_>>(), 0).ok_or_else(size_error)?;
+    let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None) };
     let mut inputs = Vec::with_capacity(sources.len());
     for source in sources {
-        let PutSource::Compact(batch) = source else { return Ok(None) };
-        let input = CompactField::bind(batch, name).ok_or_else(no_batch)?;
-        if input.logical() != logical { return Ok(None); }
-        inputs.push(input);
+        inputs.push(match source {
+            PutSource::Compact(batch) => {
+                let input = CompactField::bind(batch, name).ok_or_else(no_batch)?;
+                if input.logical() != Some(logical) { return Ok(None); }
+                compact::Input::Compact(input)
+            }
+            PutSource::Arrow(leg) => {
+                let Some((array, actual, ty)) = leg.child(name) else { return Ok(None) };
+                if ty != Some(logical) || actual != &field || array.data_type() != field.data_type() { return Ok(None); }
+                let Some(input) = compact::Input::arrow(array.as_ref())? else { return Ok(None) };
+                input
+            }
+        });
     }
-    let Some(logical) = logical else { return Ok(Some(absent_column(cells.len(), name))) };
     let values = cells.iter().map(|&(source, row)| inputs.get(source).ok_or_else(no_batch)?.cell(row));
-    compact_vector(name, logical, values, memory).map(owned_column).map(Some)
+    compact_vector(field, logical, values, memory).map(owned_column).map(Some)
 }
 
 fn gather_picks(
@@ -595,6 +616,26 @@ mod tests {
         }
         drop((dense, sparse, mixed));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_mixed_gather_funds_only_the_selected_payloads_in_either_source_order() {
+        let storage = MemoryBudget::new(1 << 22);
+        let memory = MemoryBudget::new(20 << 10);
+        let sources = [compact::fixture(&storage), compact::fixture(&storage)];
+        let _ = sources[0].view();
+        let fields = [compact_field(&sources[0], 0, "payload")];
+        for picks in [[(0, 0), (1, 2)], [(1, 2), (0, 0)]] {
+            let rows = picks.map(resolved);
+            let output = gather(&rows, &sources, &fields, &memory, |_| Ok(None)).unwrap();
+            assert!(sources[1].resident_view().is_none());
+            assert!(matches!(&output.columns[0], Column::Arrow { .. }));
+            for (at, (_, row)) in picks.into_iter().enumerate() {
+                assert_eq!(output.columns[0].value(at).unwrap(), Value::Binary(vec![1 + row as u8; 8192]));
+            }
+            drop(output);
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[test]
