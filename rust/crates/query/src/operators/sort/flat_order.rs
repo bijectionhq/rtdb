@@ -7,6 +7,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flat_order_step;
 
+#[path = "byte_order.rs"]
+mod byte_order;
+
 use std::cmp::Ordering;
 use super::{SortWork, sort_size_error, sort_step};
 use rtdb_value::error::Result;
@@ -213,6 +216,13 @@ impl<'a> FlatKey<'a> {
         // comparing only the leading keys until a tie is reached.
         if flat_order_step::use_radix(len, keys.len(), keys.iter().all(|key| key.key.is_word())) {
             return radix_order(keys, len, work);
+        }
+        if let [key] = keys
+            && let FlatCells::Bytes(cells) = &key.cells
+            && cells.len() == len
+            && let Some(order) = byte_order::try_order(cells, key.key.descending, key.key.nulls_first, || work.check_cancelled())?
+        {
+            return Ok(order);
         }
         let mut comparisons = 0usize;
         super::stable_sort(len, |left, right| {

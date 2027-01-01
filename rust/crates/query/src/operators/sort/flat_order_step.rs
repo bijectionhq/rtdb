@@ -162,6 +162,34 @@ pub(super) fn radix_bucket(word: Option<u64>, shift: u64, descending: bool, null
     }
 }
 
+/// None is SQL NULL. Some(None) is the end of a present value, distinct from a zero byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= 257,
+        next is None ==> out == (if nulls_first { 0usize } else { 257usize }),
+        next == Some(None) ==> out as int == (if descending { 256int } else { 0int }) + (if nulls_first { 1int } else { 0int }),
+        next matches Some(Some(byte)) ==> out as int == (if descending { 255 - byte as int } else { byte as int + 1 })
+            + (if nulls_first { 1int } else { 0int }),
+))]
+#[inline]
+pub(super) fn byte_bucket(next: Option<Option<u8>>, descending: bool, nulls_first: bool) -> usize {
+    let Some(present) = next else { return if nulls_first { 0 } else { 257 } };
+    let symbol = match present { Some(byte) => byte as usize + 1, None => 0 };
+    let directed = if descending { 256 - symbol } else { symbol };
+    directed + if nulls_first { 1 } else { 0 }
+}
+
+/// Permit one block's worth of extra visits to buckets that shrink by less than an eighth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        largest <= rows - rows / 8 ==> out == Some(remaining),
+        largest > rows - rows / 8 ==> (out is Some <==> remaining >= largest),
+        out matches Some(left) ==> (largest > rows - rows / 8 ==> left as int + largest == remaining),
+))]
+pub(super) fn remaining_skew(remaining: usize, rows: usize, largest: usize) -> Option<usize> {
+    if largest > rows - rows / 8 { remaining.checked_sub(largest) } else { Some(remaining) }
+}
+
 #[cfg(test)]
 mod radix_tests {
     use super::*;
