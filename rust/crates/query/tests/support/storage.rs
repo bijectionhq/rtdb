@@ -13,6 +13,16 @@ use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
+/// Hold the in-memory key lease clock at the captured cut for a long series of reads.
+/// The object store, buffer pool and execution timers still use their normal clocks.
+pub fn fixed_lease_writer() -> Arc<UnitStore> {
+    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+    use rtdb_unit_store::memory::{WRITER_LINEAGE, publisher, units_of};
+    let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+    let leaf = rtdb_blob::memory::MemoryBlobStore::new("captured-reads");
+    publisher(&units_of(&leaf, keys), WRITER_LINEAGE)
+}
+
 #[derive(Clone, Copy)]
 pub enum Pages { Single, Leaves }
 

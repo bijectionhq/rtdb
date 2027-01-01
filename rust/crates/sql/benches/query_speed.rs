@@ -3,6 +3,7 @@
 //! Optional arguments after `--` are the row count, comma-separated cases and sample count.
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
 //! Use `--persisted` for Arrow files in an in-memory object store. Updates remain live above them.
+//! The in-memory key lease clock stays at the snapshot cut throughout the benchmark.
 //! CPU measures the calling thread only. Wall time includes work the query awaits on other threads.
 use std::{collections::BTreeMap, hint::black_box, sync::Arc, time::Instant};
 
@@ -35,7 +36,7 @@ async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Re
     let table = TableRef::new("public", "accounts");
     let replaced = if updates { rows / 10 } else { 0 };
     let chunk = if chunked { 1000 } else { rows };
-    let store = persisted.then(rtdb_unit_store::memory::writer);
+    let store = persisted.then(rtdb_query::test_storage::fixed_lease_writer);
     let inserts = (0..rows).step_by(chunk as usize).map(|start| start..start + chunk);
     let corrections = (replaced > 0).then_some(0..replaced);
     for (commit, ids) in inserts.chain(corrections).enumerate() {
