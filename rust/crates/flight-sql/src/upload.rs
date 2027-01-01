@@ -51,8 +51,18 @@ fn owned(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation, S
     Arc::get_mut(grant).ok_or_else(|| Status::internal("An upload command's memory grant is shared"))
 }
 
-struct Upload { input: Streaming<FlightData>, first: Option<UploadFrame>, decoder: wire::Decoder, service: Service }
-impl Upload {
+struct Upload<'a> {
+    input: &'a mut Streaming<FlightData>,
+    first: Option<UploadFrame>,
+    decoder: wire::Decoder,
+    memory: &'a Arc<MemoryBudget>,
+}
+
+impl<'a> Upload<'a> {
+    fn new(input: &'a mut Streaming<FlightData>, first: UploadFrame, memory: &'a Arc<MemoryBudget>) -> Self {
+        Self { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(memory)), memory }
+    }
+
     async fn next(&mut self) -> Result<Option<FundedBatch>, Status> {
         while let Some(UploadFrame { data, transport: _transport }) = self.next_frame().await? {
             if let Some(batch) = self.decoder.decode(data)? { return Ok(Some(batch)); }
@@ -66,13 +76,14 @@ impl Upload {
             rtdb_effects::yield_now().await;
         }
         let Some(data) = self.input.message().await? else { return Ok(None); };
-        UploadFrame::admit(data, self.service.memory()).map(Some)
+        UploadFrame::admit(data, self.memory).map(Some)
     }
-    async fn all_arguments(&mut self) -> Result<Option<UploadedSqlArguments>, Status> {
+    /// Only the admitted arguments follow the write into the session queue.
+    async fn all_arguments(mut self) -> Result<Option<UploadedSqlArguments>, Status> {
         let mut arguments: Option<UploadedSqlArguments> = None;
         while let Some(batch) = self.next().await? {
             if binds_nothing(batch.as_record_batch().num_columns()) { return Ok(None); }
-            let next = UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
+            let next = UploadedSqlArguments::from_arrow(batch, self.memory).map_err(status)?;
             arguments = Some(joined_arguments(arguments, next)?);
         }
         match arguments {
@@ -83,11 +94,11 @@ impl Upload {
     /// The arguments of an upload that has a schema and no batch.
     fn described_arguments(&self) -> Result<Option<UploadedSqlArguments>, Status> {
         self.decoder.empty_batch()
-            .map(|batch| UploadedSqlArguments::from_arrow(batch, self.service.memory())).transpose().map_err(status)
+            .map(|batch| UploadedSqlArguments::from_arrow(batch, self.memory)).transpose().map_err(status)
     }
     /// The arguments that a prepared query keeps until `GetFlightInfo` runs it.
     /// They are one batch, and one row unless the statement `writes`: what is not kept would be lost in silence.
-    async fn query_arguments(&mut self, writes: bool) -> Result<Option<FundedBatch>, Status> {
+    async fn query_arguments(mut self, writes: bool) -> Result<Option<FundedBatch>, Status> {
         let mut kept: Option<FundedBatch> = None;
         while let Some(batch) = self.next().await? {
             if binds_nothing(batch.num_columns()) { return Ok(None); }
@@ -115,6 +126,12 @@ fn joined_arguments(held: Option<UploadedSqlArguments>, next: UploadedSqlArgumen
     let Some(mut held) = held else { return Ok(next); };
     held.append(next).map_err(status)?;
     Ok(held)
+}
+
+/// Documents own their normalized columns. Release the input descriptors and any replaced buffers before submission.
+fn ingest_operation(table: &TableRef, batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<PutDocuments, Status> {
+    let documents = IngestDocuments::from_flight(&batch, memory).map_err(status)?;
+    Ok(PutDocuments::arrow(table.clone(), documents))
 }
 
 /// Writes one batch of a bulk load, and tells whether it has committed by itself.
@@ -149,12 +166,12 @@ impl Service {
         let (charge, command) = decode_upload_command(bytes, call.memory())?;
         // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
         if !matches!(command, Command::CommandPreparedStatementQuery(_)) { hints.reject_for_dml()?; }
-        let upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
+        let upload = Upload::new(&mut input, first, self.memory());
         self.run_command(call, upload, charge, command_bytes, command, committed).await
     }
 
     async fn run_command(
-        &self, call: &Call, upload: Upload, charge: Arc<MemoryReservation>, command_bytes: usize, command: Command, committed: &mut Option<u64>,
+        &self, call: &Call, upload: Upload<'_>, charge: Arc<MemoryReservation>, command_bytes: usize, command: Command, committed: &mut Option<u64>,
     ) -> Result<Option<PutResult>, Status> {
         match command {
             Command::CommandStatementUpdate(command) => self.upload_statement(call, upload, charge, command_bytes, command).await,
@@ -166,11 +183,11 @@ impl Service {
     }
 
     async fn upload_statement(
-        &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize, command: CommandStatementUpdate,
+        &self, call: &Call, upload: Upload<'_>, mut charge: Arc<MemoryReservation>, command_bytes: usize, command: CommandStatementUpdate,
     ) -> Result<Option<PutResult>, Status> {
         let CommandStatementUpdate { query, transaction_id } = command;
         self.require_writable()?;
-        drop(upload.first.take());
+        drop(upload);
         let retained = allocation(query_charge(query.capacity()))?;
         let grant = owned(&mut charge)?;
         // A decoded transaction ID can share the protobuf Any payload's backing.
@@ -183,7 +200,7 @@ impl Service {
     }
 
     async fn upload_query_arguments(
-        &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementQuery,
+        &self, call: &Call, upload: Upload<'_>, charge: Arc<MemoryReservation>, command: CommandPreparedStatementQuery,
     ) -> Result<Option<PutResult>, Status> {
         let prepared = self.prepared(call, &command.prepared_statement_handle)?;
         drop(command);
@@ -195,7 +212,7 @@ impl Service {
     }
 
     async fn upload_prepared_update(
-        &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementUpdate,
+        &self, call: &Call, upload: Upload<'_>, charge: Arc<MemoryReservation>, command: CommandPreparedStatementUpdate,
     ) -> Result<Option<PutResult>, Status> {
         self.require_writable()?;
         let prepared = self.prepared(call, &command.prepared_statement_handle)?;
@@ -208,7 +225,7 @@ impl Service {
     }
 
     async fn upload_ingest(
-        &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize,
+        &self, call: &Call, mut upload: Upload<'_>, mut charge: Arc<MemoryReservation>, command_bytes: usize,
         mut command: CommandStatementIngest, committed: &mut Option<u64>,
     ) -> Result<Option<PutResult>, Status> {
         self.require_writable()?;
@@ -235,15 +252,14 @@ impl Service {
 
     /// Writes each batch of a bulk load and answers the rows of all. Outside a transaction every batch commits by itself.
     async fn ingest_batches(
-        &self, native: &mut Session, upload: &mut Upload, table: &TableRef, committed: &mut Option<u64>, time: &StatementTime,
+        &self, native: &mut Session, upload: &mut Upload<'_>, table: &TableRef, committed: &mut Option<u64>, time: &StatementTime,
     ) -> Result<u64, Status> {
         let mut rows = 0u64;
         let work = time.child_token();
         while let Some(batch) = work.run_until_cancelled(upload.next()).await.ok_or_else(cancelled)?? {
             time.check().map_err(status)?;
             rows = total_rows(rows, batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
-            let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
-            let operation = PutDocuments::arrow(table.clone(), documents);
+            let operation = ingest_operation(table, batch, self.memory())?;
             if rtdb_buggify::buggify!("flight_sql::delay_ingest_batch") {
                 rtdb_effects::yield_now().await;
             }
@@ -251,6 +267,57 @@ impl Service {
         }
         Ok(rows)
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn described_arguments_release_the_frame_and_decoder_before_binding() {
+    use arrow_schema::{DataType, Field, Schema};
+
+    let schema = Schema::new(vec![Field::new("x", DataType::Int64, true)]);
+    let memory = MemoryBudget::new(1 << 20);
+    let first = UploadFrame::admit(wire::schema_data(&schema, &memory).unwrap(), &memory).unwrap();
+    let codec = tonic_prost::ProstDecoder::<FlightData>::new(Default::default());
+    let mut input = Streaming::new_request(codec, tonic::body::Body::empty(), None, None);
+    let upload = Upload::new(&mut input, first, &memory);
+    let kept = upload.query_arguments(false).await.unwrap().unwrap();
+    assert_eq!(kept.num_rows(), 0);
+    assert_eq!(kept.as_record_batch().schema_ref().as_ref(), &schema);
+    assert_eq!(memory.used_bytes(), kept.schema_reservation().unwrap().bytes());
+    drop(kept);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn ingest_keeps_the_id_column_but_releases_the_replaced_all_null_array_before_submission() {
+    use arrow_schema::{DataType, Field, Schema};
+    use rtdb_budget::credit::Credit;
+    use rtdb_columnar::{FundedColumnBuilder, FundedInt64Builder};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("_id", DataType::Int64, false),
+        Field::new("empty", DataType::Int64, true),
+    ]));
+    let credit = Credit::with_chunk(&memory, 0);
+    let mut ids = FundedInt64Builder::new(&credit);
+    let mut empty = FundedInt64Builder::new(&credit);
+    ids.append_slice(&[1, 2, 3]).unwrap();
+    empty.append_nulls(3).unwrap();
+    let batch = FundedBatch::from_columns(schema, vec![ids.finish().unwrap(), empty.finish().unwrap()], 3).unwrap()
+        .with_schema_reservation(memory.reserve(1024).unwrap());
+    drop(credit);
+    let id = Arc::downgrade(batch.as_record_batch().column(0));
+    let replaced = Arc::downgrade(batch.as_record_batch().column(1));
+    let descriptors = Arc::downgrade(batch.schema_reservation().unwrap());
+    let operation = ingest_operation(&TableRef::new("public", "docs"), batch, &memory).unwrap();
+    assert!(id.upgrade().is_some());
+    assert!(replaced.upgrade().is_none());
+    assert!(descriptors.upgrade().is_none());
+    assert!(memory.used_bytes() > 0);
+    drop(operation);
+    assert!(id.upgrade().is_none());
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]
