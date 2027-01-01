@@ -1481,6 +1481,41 @@ async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
     assert!(family.answered_by_owner(DATABASE, &[rooted, dropped]).await.unwrap());
 }
 
+#[tokio::test]
+async fn stray_audit_subtracts_the_first_cut_and_walks_only_new_roots_even_after_the_last_hit() {
+    use rtdb_fold_persisted::catalog::BoundedCatalog;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let pass = cell.reclamation();
+    let space = super::database_id(DATABASE);
+    let cache = crate::storage::page_cache(cell.erasure.options());
+    let empty = BoundedCatalog::empty(
+        space, Default::default(), store.clone(), cell.erasure.object_names(DATABASE).await.unwrap(), Arc::clone(&cache),
+    );
+    let first = empty.write_delta(&empty, Lsn(1)).unwrap();
+    let (page, bytes) = first.objects().unwrap().pop().unwrap();
+    cell.publish_unit(DATABASE, DATABASE, &page, bytes).await;
+    let stray = ObjectKey::new(format!("{}/stray", super::page_directory(space).unwrap())).unwrap();
+    cell.raw.plant(&stray, Bytes::from_static(b"damaged")).await;
+    let records = CollectionRecords::new(&store);
+    records.write_root_register(DATABASE, 1, [(1, first.top)], None).await.unwrap();
+    assert_eq!(pass.strays(DATABASE, BTreeSet::new()).await.unwrap(), (vec![stray.clone()], BTreeSet::new()));
+
+    let missing = (DATABASE, 2, [8; 32]);
+    let roots = BTreeSet::from([(DATABASE, 1, first.top), missing]);
+    let mut names = BTreeMap::new();
+    let mut candidates = BTreeSet::from([page.clone(), stray.clone()]);
+    let walked = BTreeSet::from([missing]);
+    assert!(pass.filter_unwalked_strays(&roots, &mut candidates, &walked, &cache, &mut names).await.is_empty());
+    assert_eq!(candidates, BTreeSet::from([stray]));
+    let mut one = BTreeSet::from([page]);
+    let unreadable = pass.filter_unwalked_strays(&roots, &mut one, &BTreeSet::new(), &cache, &mut names).await;
+    assert!(one.is_empty());
+    assert_eq!(unreadable, BTreeSet::from([DATABASE]));
+}
+
 /// The pages of a birth catalog go while its reference stands. The walk of the birth then says that it could name anything,
 /// so the collector asks the child. A current root that misses the same page refuses.
 #[tokio::test]

@@ -702,18 +702,18 @@ pub(super) async fn reach_catalogs_in(
 ) -> Result<()> {
     let cache = crate::storage::page_cache(storage.options());
     let mut names_cache = BTreeMap::new();
-    reach_catalogs_with_cache(storage, roots, reachable, &cache, &mut names_cache).await
+    reach_catalogs_with_cache(storage, roots, &mut |key| { reachable.insert(key); }, &cache, &mut names_cache).await
 }
 
 async fn reach_catalogs_with_cache(
     storage: &ErasureStorage,
     roots: &[DbRoot],
-    reachable: &mut BTreeSet<ObjectKey>,
+    visit: &mut (dyn FnMut(ObjectKey) + Send),
     cache: &Arc<PageCache>,
     names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
 ) -> Result<()> {
     visit_catalog_objects_with_names(storage, roots, Names::Current, cache, names_cache, |object| {
-        reachable.insert(object.key);
+        visit(object.key);
         ready(Ok(true))
     }).await?.whole().map(drop)
 }
@@ -5560,23 +5560,26 @@ impl Reclamation<'_> {
     }
 
     async fn walk_audit_roots(
-        &self, roots: BTreeSet<CatalogRoot>, reach: &mut BTreeSet<ObjectKey>, walked: &mut BTreeSet<CatalogRoot>,
+        &self, roots: impl Iterator<Item = CatalogRoot> + Send, mut visit: impl FnMut(ObjectKey) + Send,
         cache: &Arc<PageCache>, names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     ) -> BTreeSet<Uuid> {
         let mut unreadable = BTreeSet::new();
-        for root @ (db, through, digest) in roots {
-            if reach_catalogs_with_cache(self.storage, &[db_root(db, through, digest)], reach, cache, names_cache).await.is_err() {
+        for (db, through, digest) in roots {
+            if reach_catalogs_with_cache(self.storage, &[db_root(db, through, digest)], &mut visit, cache, names_cache).await.is_err() {
                 unreadable.insert(db);
             }
-            walked.insert(root);
         }
         unreadable
     }
 
-    async fn list_audit_candidates(store: &UnitStore, prefixes: BTreeSet<String>) -> Result<BTreeSet<ObjectKey>> {
+    async fn list_audit_candidates(
+        store: &UnitStore, prefixes: BTreeSet<String>, reach: &BTreeSet<ObjectKey>,
+    ) -> Result<BTreeSet<ObjectKey>> {
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {
-            candidates.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+            let listed = store.list(Some(&ObjectKey::new(prefix)?)).await?;
+            candidates.extend(listed.into_iter().map(|object| object.key)
+                .filter(|key| disposal_plan::stray_candidate_kept(false, reach.contains(key))));
         }
         Ok(candidates)
     }
@@ -5599,17 +5602,12 @@ impl Reclamation<'_> {
     }
 
     async fn filter_unwalked_strays(
-        &self, roots: BTreeSet<CatalogRoot>, candidates: &mut BTreeSet<ObjectKey>,
-        reach: &mut BTreeSet<ObjectKey>, walked: &mut BTreeSet<CatalogRoot>,
+        &self, roots: &BTreeSet<CatalogRoot>, candidates: &mut BTreeSet<ObjectKey>, walked: &BTreeSet<CatalogRoot>,
         cache: &Arc<PageCache>, names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     ) -> BTreeSet<Uuid> {
         if candidates.is_empty() { return BTreeSet::new(); }
-        let remaining: BTreeSet<_> = roots.into_iter().filter(|root| !walked.contains(root)).collect();
-        let unreadable = self.walk_audit_roots(remaining, reach, walked, cache, names_cache).await;
-        if unreadable.is_empty() {
-            candidates.retain(|key| disposal_plan::stray_candidate_kept(false, reach.contains(key)));
-        }
-        unreadable
+        let remaining = roots.difference(walked).copied();
+        self.walk_audit_roots(remaining, |key| { candidates.remove(&key); }, cache, names_cache).await
     }
 
     /// Looks for strays under the database's page prefix and allocations identified by its own upload tags.
@@ -5619,22 +5617,22 @@ impl Reclamation<'_> {
         let (roots, unreadable) = self.accounted(&members, &mut BTreeSet::new()).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
         let (cache, mut names_cache) = (crate::storage::page_cache(self.storage.options()), BTreeMap::new());
-        let (mut reach, mut walked) = (BTreeSet::new(), BTreeSet::new());
-        let unreadable = self.walk_audit_roots(roots, &mut reach, &mut walked, &cache, &mut names_cache).await;
+        let mut reach = BTreeSet::new();
+        let unreadable = self.walk_audit_roots(roots.iter().copied(), |key| { reach.insert(key); }, &cache, &mut names_cache).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
         prefixes.insert(page_directory(database_id(db))?.to_string());
-        let candidates = Self::list_audit_candidates(store, prefixes).await?;
-        self.confirm_strays(store, &members, candidates, reach, walked, &cache, &mut names_cache).await
+        let candidates = Self::list_audit_candidates(store, prefixes, &reach).await?;
+        drop(reach);
+        self.confirm_strays(store, &members, candidates, &roots, &cache, &mut names_cache).await
     }
 
     async fn confirm_strays(
-        &self, store: &UnitStore, members: &BTreeSet<Uuid>, mut candidates: BTreeSet<ObjectKey>, mut reach: BTreeSet<ObjectKey>,
-        mut walked: BTreeSet<CatalogRoot>, cache: &Arc<PageCache>, names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
+        &self, store: &UnitStore, members: &BTreeSet<Uuid>, mut candidates: BTreeSet<ObjectKey>,
+        walked: &BTreeSet<CatalogRoot>, cache: &Arc<PageCache>, names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     ) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
         let (roots, unreadable) = self.accounted(members, &mut candidates).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
-        candidates.retain(|key| disposal_plan::stray_candidate_kept(false, reach.contains(key)));
-        let unreadable = self.filter_unwalked_strays(roots, &mut candidates, &mut reach, &mut walked, cache, names_cache).await;
+        let unreadable = self.filter_unwalked_strays(&roots, &mut candidates, walked, cache, names_cache).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
         Ok((Self::present_strays(store, candidates).await?, BTreeSet::new()))
     }
