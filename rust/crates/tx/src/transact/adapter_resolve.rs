@@ -132,18 +132,27 @@ use witness::{witnessed_changes, indexed_guard_selection, answer_changed, inheri
 #[cfg(test)]
 use witness::{WitnessPart, first_calibration, first_router_change, judge_unchanged_witness_parts, judge_witness_parts};
 
-/// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
-/// next needs instead of one at a time.
-pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
-    let mut found = Vec::new();
-    let mut missing: Option<Anomaly> = None;
-    for read in reads {
-        match read {
-            Ok(value) => found.push(value),
-            Err(error) => note_miss(&mut missing, error)?,
-        }
+/// Ask for every missing read in one round.
+/// A caller filling its own destination must discard it if the round fails.
+fn read_round<K>(keys: impl IntoIterator<Item = K>, mut read: impl FnMut(K) -> Result<()>) -> Result<()> {
+    let mut missing = None;
+    for key in keys {
+        if let Err(error) = read(key) { note_miss(&mut missing, error)?; }
     }
-    missing.map_or(Ok(found), Err)
+    missing.map_or(Ok(()), Err)
+}
+
+pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
+    let reads = reads.into_iter();
+    let count = reads.size_hint().0;
+    let mut found = Vec::new();
+    read_round(reads, |read| {
+        let value = read?;
+        if found.is_empty() { found.reserve_exact(count); }
+        found.push(value);
+        Ok(())
+    })?;
+    Ok(found)
 }
 
 /// Every unit is asked for at once. The reads of the write itself come first.

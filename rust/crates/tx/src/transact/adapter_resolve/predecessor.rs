@@ -272,10 +272,9 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     pub(super) awaited: std::sync::OnceLock<Anomaly>,
 }
 
-/// Those of `keys` that a guard or a put still has to read. A row that an erase read without a cell (`lacks`) is one of them: the
-/// guard would find a null where a value is that nobody can tell.
-fn still_unread<K: Ord, R, L>(keys: BTreeSet<K>, rows: &BTreeMap<K, R>, lacks: &BTreeMap<K, L>) -> Vec<K> {
-    keys.into_iter().filter(|key| view_step::row_needs_read(rows.contains_key(key), lacks.contains_key(key))).collect()
+/// A guard must read even a known row if an erase left a cell untold.
+fn still_unread<K: Ord, R, L>(key: &K, rows: &BTreeMap<K, R>, lacks: &BTreeMap<K, L>) -> bool {
+    view_step::row_needs_read(rows.contains_key(key), lacks.contains_key(key))
 }
 
 #[cfg(test)]
@@ -305,12 +304,38 @@ mod read_tests {
         assert!(!share_changes_step(false, || Err::<Option<u8>, _>(())));
     }
 
-    /// Unrun. The rows of an erase are read ahead of the guards inside an arm. Row 2 does not tell a cell, and a guard of the arm asks
-    /// for rows 1 to 3.
     #[test]
     fn a_guard_reads_a_row_again_that_an_erase_read_without_a_cell() {
         let (rows, lacks) = (BTreeMap::from([(1, "whole"), (2, "without a cell")]), BTreeMap::from([(2, "amount")]));
-        assert_eq!(still_unread([1, 2, 3].into(), &rows, &lacks), [2, 3]);
+        assert!(!still_unread(&1, &rows, &lacks));
+        assert!(still_unread(&2, &rows, &lacks));
+        assert!(still_unread(&3, &rows, &lacks));
+    }
+
+    #[test]
+    fn a_round_requests_every_miss_and_prioritizes_the_write() {
+        let mut asked = Vec::new();
+        let error = read_round(0..5, |key| {
+            asked.push(key);
+            match key {
+                0 | 3 => Err(rtdb_erase_ledger::erase_ledger::unit_not_known()),
+                2 => Err(db_writer::need_reads()),
+                _ => Ok(()),
+            }
+        }).unwrap_err();
+        assert_eq!(asked, [0, 1, 2, 3, 4]);
+        assert!(db_writer::needs_reads(&error));
+        assert_eq!(all_read([Ok(4), Ok(1), Ok(3)]).unwrap(), [4, 1, 3]);
+    }
+
+    #[test]
+    fn a_fatal_error_ends_a_round_even_after_a_miss() {
+        let error = all_read((0..3).map(|key| match key {
+            0 => Err::<(), _>(db_writer::need_reads()),
+            1 => Err(invalid_record()),
+            _ => panic!(),
+        })).unwrap_err();
+        assert_eq!(error.code, invalid_record().code);
     }
 }
 
@@ -358,20 +383,22 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn read_closed_units(predecessor: &mut Self, submit: &adapter::Submit) -> Result<()> {
         let view = predecessor.view;
-        let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
-        let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units)
-            .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
-        let closed_units = all_read(unique_units.into_iter().map(|unit| {
+        let mut unique_units = BTreeSet::<Vec<u8>>::new();
+        let mut add = |unit: &[u8]| {
+            if !predecessor.erased.contains_key(unit) && !unique_units.contains(unit) {
+                unique_units.insert(unit.to_vec());
+            }
+        };
+        submit.visit_put_units(&mut add);
+        for unit in predecessor.rows.values().flatten().flat_map(|row| &row.units) { add(unit); }
+        read_round(unique_units, |unit| {
             let closed = if_known(erased_unit(view, &unit))?;
-            Ok((unit, closed))
-        }))?;
-        for (unit, closed) in closed_units {
             match closed {
                 Some(closed) => { predecessor.erased.insert(unit, closed); }
                 None => { predecessor.not_known.insert(unit); }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub(super) fn read<S: std::borrow::Borrow<adapter::Submit>>(
@@ -487,12 +514,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn read_predicate_guard<S>(
         &mut self,
         request: &super::super::AdapterSubmissionOf<S>,
+        definitions: &crate::typed::derive::DefinitionsMap,
         guard: &adapter::Guard,
         assigned: Option<Timestamp>,
         ids: &mut BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
-        let definitions = self.definitions.clone();
-        let Some((predicate, def)) = defined_guard(guard, &definitions) else { return Ok(()); };
+        let Some((predicate, def)) = defined_guard(guard, definitions) else { return Ok(()); };
         let resolved;
         let predicate = if let Some((indexed, since)) = guard.indexed_basis() {
             let Some(data) = self.resolve_indexed_predicate(request, def, indexed, since, assigned)? else { return Ok(()); };
@@ -605,6 +632,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         mut ids: BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
+        let definitions = self.definitions.clone();
         for guard in guards {
             match guard {
                 adapter::Guard::Query(dependency) => {
@@ -614,7 +642,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     self.read_witnessed_guard(request, sealed)?;
                 }
                 _ => {
-                    self.read_predicate_guard(request, guard, assigned, &mut ids)?;
+                    self.read_predicate_guard(request, &definitions, guard, assigned, &mut ids)?;
                 }
             }
         }
@@ -625,24 +653,20 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     /// refused where a cell of it does not decode. A row that only an erase takes is read without such a cell.
     fn read_erased_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
         let view = self.view;
-        let read = all_read(keys.into_iter().filter(|key| !self.rows.contains_key(key)).filter_map(|key| {
-            let defined = self.definitions.get(&key.0)?;
-            Some(erased_rows(view, defined, &key.1).map(|read| (key, read)))
-        }))?;
-        let whole = self.install_erased_rows(read);
-        self.read_rows(whole, assigned)
-    }
-
-    fn install_erased_rows(
-        &mut self, read: Vec<((TableName, Vec<u8>), (Vec<typed::Row>, BTreeSet<String>))>,
-    ) -> BTreeSet<(TableName, Vec<u8>)> {
         let mut whole = BTreeSet::new();
-        for (key, (rows, lacks)) in read {
-            if lacks.is_empty() { whole.insert(key); continue; }
-            self.unread_cells.insert(key.clone(), lacks);
-            self.rows.insert(key, rows);
-        }
-        whole
+        read_round(keys, |key| {
+            if self.rows.contains_key(&key) { return Ok(()); }
+            let Some(defined) = self.definitions.get(&key.0) else { return Ok(()); };
+            let (rows, lacks) = erased_rows(view, defined, &key.1)?;
+            if lacks.is_empty() {
+                whole.insert(key);
+            } else {
+                self.unread_cells.insert(key.clone(), lacks);
+                self.rows.insert(key, rows);
+            }
+            Ok(())
+        })?;
+        self.read_rows(whole, assigned)
     }
 
     /// What the rows that `writes` erase at `at` leave counted wrong, because they do not tell a cell.
@@ -658,31 +682,20 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         left
     }
 
-    fn read_one_row_with_expiry(
-        &self, table: TableName, id: Vec<u8>, assigned: Option<Timestamp>,
-    ) -> Result<(TableName, Vec<u8>, Vec<typed::Row>, Option<rtdb_index::projection::VersionId>)> {
-        let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
-        let rows = entity_rows(self.view, def, &id)?;
-        let expiry = match assigned.filter(|time| needs_expiry_event(def, &rows, *time)) {
-            Some(time) => Some(expired_event(self.view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?.version),
-            None => None,
-        };
-        Ok((table, id, rows, expiry))
-    }
-
     /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names. A cell that
     /// no reader decodes refuses the read.
     fn read_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
-        let missing_ids: Vec<_> = still_unread(keys, &self.rows, &self.unread_cells).into_iter()
-            .filter(|key| self.definitions.contains_key(&key.0)).collect();
-        let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| self.read_one_row_with_expiry(table, id, assigned)))?;
-        for (table, id, rows, expiry) in loaded_rows {
-            if let Some(version) = expiry {
-                self.expiry_versions.insert((table.clone(), id.clone()), version);
+        read_round(keys, |key| {
+            if !still_unread(&key, &self.rows, &self.unread_cells) { return Ok(()); }
+            let Some(def) = self.definitions.get(&key.0) else { return Ok(()); };
+            let rows = entity_rows(self.view, def, &key.1)?;
+            if let Some(time) = assigned.filter(|time| needs_expiry_event(def, &rows, *time)) {
+                let version = expired_event(self.view, &key.0.table_ref(), &key.1, time)?.ok_or_else(invalid_record)?.version;
+                self.expiry_versions.insert(key.clone(), version);
             }
-            self.rows.insert((table, id), rows);
-        }
-        Ok(())
+            self.rows.insert(key, rows);
+            Ok(())
+        })
     }
 
     fn now(&self) -> i64 { read_pieces::clock(self.head.time.map(|time: Timestamp| time.0)) }
