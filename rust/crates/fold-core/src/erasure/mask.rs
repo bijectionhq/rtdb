@@ -178,15 +178,29 @@ fn name_row(rows: &mut BTreeMap<Iid, RowBoundaries>, iid: Iid, boundary: LedgerB
 struct ClosedKeys(Arc<[[u8; 32]]>);
 
 impl ClosedKeys {
-    fn extend(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
-        let mut joined: BTreeSet<[u8; 32]> = self.0.iter().copied().collect();
-        joined.extend(units);
-        if joined.len() != self.0.len() { self.0 = joined.into_iter().collect(); }
+    fn from_units(units: impl IntoIterator<Item = [u8; 32]>) -> Option<Self> {
+        let mut units = units.into_iter();
+        let first = units.next()?;
+        let Some(second) = units.next() else { return Some(Self(Arc::new([first]))); };
+        let mut keys: Vec<_> = [first, second].into_iter().chain(units).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        Some(Self(keys.into()))
     }
 
-    /// Adds the units of `other`, and shares its list where this one has none yet.
+    /// Both lists are strictly ascending. Keep a shared list if it already contains the union.
     fn join(&mut self, other: &Self) {
-        if self.0.is_empty() { self.0 = Arc::clone(&other.0); } else { self.extend(other.0.iter().copied()); }
+        if self.0.is_empty() { self.0 = Arc::clone(&other.0); return; }
+        if other.0.is_empty() || self.0 == other.0 { return; }
+        let mut joined = Vec::with_capacity(self.0.len() + other.0.len());
+        let mut held = self.0.iter().copied().peekable();
+        for unit in other.0.iter() {
+            while let Some(before) = held.next_if(|key| key < unit) { joined.push(before); }
+            if held.peek() != Some(unit) { joined.push(*unit); }
+        }
+        joined.extend(held);
+        if joined.len() == self.0.len() { return; }
+        self.0 = if joined.len() == other.0.len() { Arc::clone(&other.0) } else { joined.into() };
     }
 
     fn contains(&self, unit: &[u8; 32]) -> bool { self.0.binary_search(unit).is_ok() }
@@ -748,9 +762,8 @@ impl LineageErasures {
     /// Records the erase by unit `issuer` issued at `position`, closing `units` and due by `erase_by`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
     pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, erase_by: Timestamp, units: impl IntoIterator<Item = [u8; 32]>) {
-        let mut units = units.into_iter().peekable();
-        if units.peek().is_some() {
-            self.family.entry((issuer, position)).or_default().extend(units);
+        if let Some(keys) = ClosedKeys::from_units(units) {
+            self.family.entry((issuer, position)).and_modify(|held| held.join(&keys)).or_insert(keys);
             self.due_family((issuer, position), erase_by);
         }
     }
@@ -1869,6 +1882,27 @@ mod tests {
         fork.extend(&own);
         assert!(!fork.has_unresolved());
         assert!(fork.unresolved().iter().all(|erase| erase.issuer != member));
+    }
+
+    #[test]
+    fn closed_unit_lists_merge_in_order_and_reuse_a_containing_list() {
+        let keys = |bits: u8| (0..4u8).filter(move |&i| bits & (1u8 << i) != 0).map(|i| [i; 32]);
+        let list = |bits| ClosedKeys::from_units(keys(bits).rev().flat_map(|key| [key, key])).unwrap_or_default();
+        assert!(ClosedKeys::from_units([]).is_none());
+        assert_eq!(ClosedKeys::from_units([[1; 32]]).unwrap(), list(2));
+        for left in 0..16 {
+            for right in 0..16 {
+                let (mut held, incoming) = (list(left), list(right));
+                let original = Arc::clone(&held.0);
+                held.join(&incoming);
+                assert!(held.0.iter().copied().eq(keys(left | right)));
+                if left != 0 && (left | right) == left {
+                    assert!(Arc::ptr_eq(&held.0, &original));
+                } else if (left | right) == right {
+                    assert!(Arc::ptr_eq(&held.0, &incoming.0));
+                }
+            }
+        }
     }
 
     #[test]
