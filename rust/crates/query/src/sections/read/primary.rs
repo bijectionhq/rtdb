@@ -344,7 +344,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
 
     /// Refuses a window whose slices are not in the order of the page, or that holds one twice.
     pub fn check_order<'s>(&self, slices: impl Iterator<Item = (&'s [u8], i64)>) -> Result<()> {
-        in_walk(self.reverse, &slices.collect::<Vec<_>>()).then_some(()).ok_or_else(disordered)
+        check_slice_order(self.reverse, slices)
     }
 
     pub fn compare_slices(&self, a: (&[u8], i64), b: (&[u8], i64)) -> std::cmp::Ordering {
@@ -371,7 +371,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         Ok(position_keyset(key, start))
     }
 
-    fn prefix_end(&self, walk: &PrimaryWalk<'_>, more: bool, shown: usize, has_successor: bool, last: Option<Keyset>) -> Result<PrefixEnd> {
+    fn prefix_end(&self, frontier: Option<Vec<u8>>, more: bool, shown: usize, has_successor: bool, last: Option<Keyset>) -> Result<PrefixEnd> {
         if has_successor {
             return Ok(PrefixEnd::Page(PrimaryProgress::Successor(
                 last.ok_or_else(|| unbounded("A matching successor requires a page position"))?,
@@ -379,12 +379,12 @@ impl<'a> PrimaryColumnarPlan<'a> {
         }
         match after_window(more, self.restricted) {
             AfterWindow::GoesOn => Ok(PrefixEnd::Window {
-                frontier: walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?.to_vec(),
+                frontier: frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?,
                 shown,
                 last,
             }),
             AfterWindow::Exhausted | AfterWindow::EndsEarly => {
-                let looked = walk.frontier().filter(|_| more);
+                let looked = frontier.filter(|_| more);
                 Ok(PrefixEnd::Page(PrimaryProgress::end_of_window(
                     more, looked.map(|key| after_key(key, self.defined.def.valid_time())),
                 )?))
@@ -408,7 +408,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
             Some(last) => Some(self.resume_keyset(batch, last)?),
             None => self.last_shown.clone(),
         };
-        let end = self.prefix_end(&walk, more, cut.shown, cut.successor.is_some(), last)?;
+        let end = self.prefix_end(walk.frontier, more, cut.shown, cut.successor.is_some(), last)?;
         Ok(PrimaryPrefix { output_end, examined_end, mask, end })
     }
 
@@ -460,7 +460,11 @@ impl<'a> PrimaryWalk<'a> {
         if !self.count.hold(counts) {
             return Err(unbounded("Primary seek exceeded its window"));
         }
-        self.frontier = Some(key.to_vec());
+        if let Some(frontier) = &mut self.frontier {
+            key.clone_into(frontier);
+        } else {
+            self.frontier = Some(key.to_vec());
+        }
         Ok(())
     }
 
@@ -549,6 +553,15 @@ impl RowWindow {
     }
 }
 
+fn check_slice_order<'s>(reverse: bool, mut slices: impl Iterator<Item = (&'s [u8], i64)>) -> Result<()> {
+    let Some(mut previous) = slices.next() else { return Ok(()); };
+    for next in slices {
+        if !in_walk(reverse, &[previous, next]) { return Err(disordered()); }
+        previous = next;
+    }
+    Ok(())
+}
+
 fn disordered() -> Anomaly {
     Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A window of rows is not in the order of its page")
 }
@@ -573,13 +586,14 @@ pub fn primary_keyset(row: &Row, temporal: bool) -> Keyset {
 }
 
 fn position_keyset(key: Vec<u8>, start: Option<i64>) -> Keyset {
-    let mut values = vec![Value::Binary(key)];
-    if let Some(from) = start { values.push(Value::Timestamp(from)); }
-    Keyset(values)
+    Keyset(match start {
+        Some(from) => vec![Value::Binary(key), Value::Timestamp(from)],
+        None => vec![Value::Binary(key)],
+    })
 }
 
 /// The position after every slice of `key`, for a page that ends with the last key that it looked at.
-fn after_key(key: &[u8], temporal: bool) -> Keyset { position_keyset(key.to_vec(), temporal.then_some(i64::MAX)) }
+fn after_key(key: Vec<u8>, temporal: bool) -> Keyset { position_keyset(key, temporal.then_some(i64::MAX)) }
 
 fn initial_row_ranges(
     query: &Query, placed: bool, destinations: Option<&BTreeSet<Vec<u8>>>, reverse: bool,
@@ -636,13 +650,6 @@ struct PrimaryAnswerCtx<'a> {
 }
 
 impl<'a> PrimaryAnswerCtx<'a> {
-    fn keyset(&self, row: &Row) -> Keyset {
-        match self.id_order {
-            Some(order) => Keyset::of_page(order, row, self.spans_places, self.temporal),
-            None => primary_keyset(row, self.temporal),
-        }
-    }
-
     fn row_expiry(&self, row: &Row) -> Option<Timestamp> {
         let expiry = row.expires.map(Timestamp).filter(|expiry| *expiry > self.expiry_instant)?;
         (self.has_destinations && self.query.predicate.valid.admits(&row.valid)).then_some(expiry)
@@ -721,18 +728,17 @@ fn split_window_staged<'a>(
 
 fn filter_window_candidates<'a>(
     ctx: &PrimaryAnswerCtx<'a>,
-    candidates: Vec<CandidateRow<'a>>,
+    mut candidates: Vec<CandidateRow<'a>>,
     expiry: &mut Option<Timestamp>,
     work: &mut Option<&mut QueryWork>,
 ) -> Vec<CandidateRow<'a>> {
-    let mut kept = Vec::with_capacity(candidates.len());
-    for (key, version, (row, origin)) in candidates {
-        if ctx.id_order.is_none() { *expiry = [*expiry, ctx.row_expiry(&row)].into_iter().flatten().min(); }
-        if ctx.skip_candidate(&key, &row) { continue; }
+    candidates.retain(|(key, _, (row, _))| {
+        if ctx.id_order.is_none() { *expiry = [*expiry, ctx.row_expiry(row)].into_iter().flatten().min(); }
+        if ctx.skip_candidate(key, row) { return false; }
         if let Some(work) = work { work.examined(1, false); }
-        kept.push((key, version, (row, origin)));
-    }
-    kept
+        true
+    });
+    candidates
 }
 
 fn prepare_window_candidates<'a>(
@@ -756,8 +762,7 @@ fn prepare_window_candidates<'a>(
         candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
             primary_cmp(ctx.reverse, left, a.valid.from, (right, Some(b.valid.from)))
         });
-        let batch: Vec<_> = candidates.iter().map(|(key, _, (row, _))| (key.as_slice(), row.valid.from)).collect();
-        if !in_walk(ctx.reverse, &batch) { return Err(disordered()); }
+        check_slice_order(ctx.reverse, candidates.iter().map(|(key, _, (row, _))| (key.as_slice(), row.valid.from)))?;
         (candidates, 0)
     };
     Ok((filter_window_candidates(ctx, ordered, expiry, work), kept))
@@ -775,7 +780,11 @@ fn prepare_cross_place_candidates<'a>(
         .fold(0u64, |bytes, (_, _, (row, _))| bytes.saturating_add(row.held_bytes() as u64));
     cross.ordered_keys = cross.ordered_keys.saturating_add(fetched.window_keys);
     cross.ordered_slices = cross.ordered_slices.saturating_add(fetched.window_slices);
-    cross.unordered.append(&mut candidates);
+    if cross.unordered.is_empty() {
+        std::mem::swap(&mut cross.unordered, &mut candidates);
+    } else {
+        cross.unordered.append(&mut candidates);
+    }
     let ends_early = matches!(after_window(fetched.more_keys, ctx.restricted), AfterWindow::EndsEarly);
     if !primary_step::cross_place_order_within_window(cross.ordered_keys, cross.ordered_slices, ctx.limit, ends_early) {
         return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
@@ -783,7 +792,9 @@ fn prepare_cross_place_candidates<'a>(
     if let Some((_, error)) = fetched.too_large.take() { return Err(error); }
     if !fetched.more_keys {
         candidates = std::mem::take(&mut cross.unordered);
-        candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow { key: ctx.keyset(row), order });
+        candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow {
+            key: Keyset::of_page(order, row, ctx.spans_places, ctx.temporal), order,
+        });
         *expiry = candidates.iter().filter_map(|(_, _, (row, _))| ctx.row_expiry(row)).min();
     }
     Ok((candidates, kept))
@@ -872,14 +883,20 @@ async fn answer_fetch_window<'a, S: SectionSource>(
     let window_charge = budget.charged().saturating_sub(charged);
     if let Some(work) = work { work.path(ctx.path, None); }
     let more_keys = if too_large.is_some() { true } else { walk.unresolved()? };
-    let frontier = walk.frontier().map(<[u8]>::to_vec);
     let (window_keys, window_slices) = (walk.candidates(), window.rows.len());
-    drop(walk);
+    let frontier = walk.frontier;
     let candidates = window.rows.into_iter().filter_map(|(version, (row, origin))| {
         let key = row.key();
         (!query.staged.edits(&key)).then_some((key, Some(version), (Cow::Owned(row), origin)))
     }).collect();
     Ok((takes, WindowFetched { more_keys, frontier, too_large, window_charge, window_keys, window_slices, candidates }))
+}
+
+fn project_candidate(project: &Projection, row: Cow<'_, Row>) -> Row {
+    match row {
+        Cow::Owned(row) => project.apply(row),
+        Cow::Borrowed(row) => project.copy(row),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -890,13 +907,14 @@ fn answer_admit_page_row<'a>(
     last: &mut Option<Keyset>,
     erasure: &mut AnswerErasure,
     expiry: Option<Timestamp>,
-    version: Option<VersionId>,
-    row: Cow<'a, Row>,
-    origin: rtdb_read::read::AdapterOrigin,
+    (key, version, (row, origin)): CandidateRow<'a>,
     system_from_out: &mut Option<&mut Vec<Option<i64>>>,
     kept: &mut u64,
 ) -> std::result::Result<(), PageBreak> {
-    let next_key = ctx.keyset(&row);
+    let next_key = match ctx.id_order {
+        Some(order) => Keyset::of_page(order, &row, ctx.spans_places, ctx.temporal),
+        None => position_keyset(key, ctx.temporal.then_some(row.valid.from)),
+    };
     if let Some(bytes) = page_bytes {
         let extra = primary_step::system_from_extra_bytes(system_from_out.is_some());
         let row_bytes = rtdb_read::query::checked_projected_hit_bytes(&row, ctx.project)
@@ -910,7 +928,7 @@ fn answer_admit_page_row<'a>(
     *last = Some(next_key);
     if let Some(times) = system_from_out { times.push(version.map(|v| v.system_from)); }
     if version.is_some() { *kept = kept.saturating_add(row.held_bytes() as u64); }
-    page.push((ctx.project.apply(row.into_owned()), origin));
+    page.push((project_candidate(ctx.project, row), origin));
     Ok(())
 }
 
@@ -955,7 +973,7 @@ async fn answer_loop<'a, S: SectionSource>(
         let (returned, mut fetched) = answer_fetch_window(source, ctx, takes, budget, &mut work).await?;
         takes = returned;
         let (candidates, mut kept) = prepare_window_candidates(ctx, &mut cross, &mut fetched, &mut expiry, &mut work)?;
-        for (_, version, (row, origin)) in candidates {
+        for (key, version, (row, origin)) in candidates {
             match version {
                 Some(version) => erasure.add_version(&table, version, &row.units, budget)?,
                 None => erasure.add_units(&row, budget)?,
@@ -965,7 +983,10 @@ async fn answer_loop<'a, S: SectionSource>(
                 let (answer, erasure) = PrimaryProgress::at_last_row(last)?.project(page, erasure);
                 return Ok((answer, expiry, erasure));
             }
-            answer_admit_page_row(ctx, &mut page_bytes, &mut page, &mut last, &mut erasure, expiry, version, row, origin, &mut system_from_out, &mut kept)?;
+            answer_admit_page_row(
+                ctx, &mut page_bytes, &mut page, &mut last, &mut erasure, expiry,
+                (key, version, (row, origin)), &mut system_from_out, &mut kept,
+            )?;
         }
         check_too_large(fetched.too_large, &mut last, &mut page, &mut erasure, expiry)?;
         let (more_keys, frontier) = (fetched.more_keys, fetched.frontier);
@@ -993,7 +1014,7 @@ fn answer_finish(
     frontier: Option<Vec<u8>>,
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<RowEvidence>)> {
     let last = if more_keys {
-        let looked = after_key(&frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, ctx.temporal);
+        let looked = after_key(frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, ctx.temporal);
         match &page_bytes {
             Some(bytes) if !bytes.ends_with(rtdb_read::query::checked_keyset_bytes(&looked)) => {
                 Some(last.ok_or_else(|| rtdb_schema::errors::read_page_bytes_exceeded(bytes.cap()))?)
@@ -1043,6 +1064,62 @@ impl PrimaryProgress {
         let (resume, evidence) = self.parts(Some(erasure));
         (Answer::Rows { rows, resume }, evidence)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn streamed_order_agrees_with_the_window_for_each_key_and_valid_time() {
+    let (a, b): (&[u8], &[u8]) = (b"a", b"b");
+    let slices = [(a, i64::MIN), (a, 2), (b, 0), (b, i64::MAX)];
+    for reverse in [false, true] {
+        assert!(check_slice_order(reverse, std::iter::empty()).is_ok());
+        for first in slices {
+            assert!(check_slice_order(reverse, std::iter::once(first)).is_ok());
+            for second in slices {
+                for third in slices {
+                    let window = [first, second, third];
+                    assert_eq!(check_slice_order(reverse, window.into_iter()).is_ok(), in_walk(reverse, &window));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn primary_walk_reuses_its_last_key_and_moves_it_into_the_cursor() {
+    let ranges = [RowRange { place: None, keys: (b"a".to_vec(), b"z".to_vec()), reverse: false }];
+    let mut walk = PrimaryWalk::new(&ranges, NonZeroUsize::MIN).unwrap();
+    walk.observe(b"b-with-a-long-key", false).unwrap();
+    let storage = walk.frontier().unwrap().as_ptr();
+    walk.observe(b"c", true).unwrap();
+    assert!(walk.observe(b"c", false).is_err());
+    assert_eq!(walk.frontier(), Some(b"c".as_slice()));
+    let cursor = after_key(walk.frontier.unwrap(), true);
+    let [Value::Binary(key), Value::Timestamp(i64::MAX)] = cursor.0.as_slice() else { panic!() };
+    assert_eq!(key.as_ptr(), storage);
+    assert_eq!(key.as_slice(), b"c");
+}
+
+#[cfg(test)]
+#[test]
+fn staged_and_owned_candidates_agree_on_projection_and_move_owned_cells() {
+    let row = Row {
+        key: rtdb_schema::model::PrimaryKey { prefix: vec![0, 1], suffix: vec![2] },
+        valid: rtdb_schema::model::ValidTime { from: 4, to: Some(9) },
+        expires: Some(8), units: [vec![5]].into(),
+        columns: [("kept".into(), Value::Binary(vec![9; 32])), ("unused".into(), Value::Utf8("x".repeat(8192)))].into(),
+    };
+    let projection = Projection::Columns(["kept".into(), "absent".into()].into());
+    let staged = project_candidate(&projection, Cow::Borrowed(&row));
+    assert_eq!(row.columns.len(), 2);
+    assert_eq!(staged.columns.len(), 1);
+    let Value::Binary(bytes) = &row.columns["kept"] else { panic!() };
+    let storage = bytes.as_ptr();
+    let owned = project_candidate(&projection, Cow::Owned(row));
+    assert_eq!(staged, owned);
+    let Value::Binary(bytes) = &owned.columns["kept"] else { panic!() };
+    assert_eq!(bytes.as_ptr(), storage);
 }
 
 #[cfg(test)]
