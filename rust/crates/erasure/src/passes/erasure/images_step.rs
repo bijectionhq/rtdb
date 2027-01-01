@@ -141,3 +141,72 @@ pub(super) fn unregistered(claimed: bool, superseded: bool) -> bool {
 pub(super) fn closure_exceeds(members: usize, most: usize) -> bool {
     members > most
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match newest { None => true, Some(same) => own && same }),
+))]
+pub(super) fn current_turn(own: bool, newest: Option<bool>) -> bool {
+    match newest {
+        None => true,
+        Some(same) => same && own,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Retirement {
+    Empty,
+    Superseded,
+    Review,
+    Held,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Empty <==> count == 0,
+        out is Superseded <==> (count > 0 && follows),
+        out is Review <==> (count > 0 && !follows && ended),
+        out is Held <==> (count > 0 && !follows && !ended),
+))]
+pub(super) fn retirement(count: usize, follows: bool, ended: bool) -> Retirement {
+    if count == 0 { Retirement::Empty }
+    else if follows { Retirement::Superseded }
+    else if ended { Retirement::Review }
+    else { Retirement::Held }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Resolution {
+    Named,
+    Missing,
+    CheckShared,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Named <==> last is Some,
+        out is Missing <==> (last is None && unnamed),
+        out is CheckShared <==> (last is None && !unnamed),
+))]
+pub(super) fn resolution_source(last: Option<u64>, unnamed: bool) -> Resolution {
+    match last {
+        Some(_) => Resolution::Named,
+        None if unnamed => Resolution::Missing,
+        None => Resolution::CheckShared,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_ended_member_still_requires_retired_key_review() {
+    assert_eq!(retirement(1, false, true), Retirement::Review);
+    assert_eq!(retirement(1, false, false), Retirement::Held);
+    assert_eq!(retirement(1, true, true), Retirement::Superseded);
+    assert_eq!(retirement(0, false, false), Retirement::Empty);
+    assert!(current_turn(false, None));
+    assert!(!current_turn(false, Some(true)));
+    assert_eq!(resolution_source(None, true), Resolution::Missing);
+    assert_eq!(resolution_source(None, false), Resolution::CheckShared);
+    assert_eq!(resolution_source(Some(1), true), Resolution::Named);
+}

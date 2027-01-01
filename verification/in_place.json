@@ -60723,7 +60723,10 @@
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::expected_version": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::hold_current": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::log_finding": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_start": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs"
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_start": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+        "rtdb_erasure::passes::erasure::images::images_step::current_turn": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+        "rtdb_erasure::passes::erasure::images::images_step::resolution_source": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+        "rtdb_erasure::passes::erasure::images::images_step::retirement": "rust/crates/erasure/src/passes/erasure/images_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63943,6 +63946,27 @@
           "find": "if through == end => Some(first)",
           "replace": "if through != end => Some(first)",
           "defect": "Accept a gap below the end as tail evidence."
+        },
+        "erasure_current_turn_mutant": {
+          "function": "rtdb_erasure::passes::erasure::images::images_step::current_turn",
+          "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+          "find": "        Some(same) => same && own,",
+          "replace": "        Some(same) => same || own,",
+          "defect": "Classify an older local root as current."
+        },
+        "erasure_resolution_source_mutant": {
+          "function": "rtdb_erasure::passes::erasure::images::images_step::resolution_source",
+          "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+          "find": "None if unnamed => Resolution::Missing,",
+          "replace": "None if unnamed => Resolution::CheckShared,",
+          "defect": "Allow a shared erase to stand for unnamed rows."
+        },
+        "erasure_retirement_mutant": {
+          "function": "rtdb_erasure::passes::erasure::images::images_step::retirement",
+          "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+          "find": "else if ended { Retirement::Review }",
+          "replace": "else if ended { Retirement::Superseded }",
+          "defect": "Skip the retired keys of an ended member."
         }
       },
       "left_out": {

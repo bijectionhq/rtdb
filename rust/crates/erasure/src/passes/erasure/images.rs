@@ -109,6 +109,10 @@ impl Resolutions {
             .map(|(_, &at)| at).min();
         let ordered = super::frame_bound::ordered(shared, self.position, mask, self.entries.is_some(), resolution)?;
         // A history that shares the erase shares its closed units, which only hide the rows until entries name them.
+        self.named_order(image, ordered, resolution)
+    }
+
+    fn named_order(&self, image: &DbHead, ordered: u64, resolution: Option<u64>) -> Option<u64> {
         let named = match self.issued {
             IssuedRows::Whole => return Some(ordered),
             IssuedRows::Through(last) => image.erase_on_history(*self.issuer.as_bytes(), last)?.0,
@@ -251,12 +255,16 @@ fn unproven_objects(
         let proven = clean(claims, reflected_at, issuer, position, audit_failed);
         if images_w34_step::holds_upload(holds_rows(key)?, proven) { unproven.insert(key.clone(), ImagesHeld::Upload); }
     }
+    add_unregistered(stored, superseded, &mut unproven);
+    Ok(unproven)
+}
+
+fn add_unregistered(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>, unproven: &mut BTreeMap<ObjectKey, ImagesHeld>) {
     for page in &stored.pages {
         if step::unregistered(stored.claims.contains_key(page), superseded.contains(page)) {
             unproven.insert(page.clone(), ImagesHeld::Unregistered);
         }
     }
-    Ok(unproven)
 }
 
 /// The names that a review commits to: of each claimed object, of each superseded one and of each stored page.
@@ -290,6 +298,14 @@ fn image_inventory(
     hash.finalize().into()
 }
 
+fn undamaged<T>(read: Result<T>) -> Result<Option<T>> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.code == crate::errors::ROOT_DAMAGED => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 impl Collector {
     /// Where `member` and its ancestors resolved the erase at `position` of `issuer`. A resolution stays in its ledger while
     /// the erase it names is open, since an entry retires only after every erase it resolves.
@@ -297,15 +313,21 @@ impl Collector {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let entry = erase_ledger::entry(store, domain, issuer, position).await?;
         if owes_no_resolution(&entry) { return Ok(Resolutions { issuer, position, entries: None, issued: IssuedRows::Whole }); }
-        let mut entries = BTreeMap::new();
-        for database in self.ancestors(member).await?.into_iter().chain([member]).filter(|database| *database != issuer) {
-            if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await?.last { entries.insert(database, at); }
-        }
+        let entries = self.resolution_positions(member, issuer, position).await?;
         let issued = if entry.rows_owed { self.issued_rows(issuer, position).await? } else { IssuedRows::Whole };
         Ok(Resolutions { issuer, position, entries: Some(entries), issued })
     }
 
     /// How far `issuer` named the rows of its own erase at `position`, which it closed before it named them.
+    async fn resolution_positions(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<BTreeMap<Uuid, u64>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let mut entries = BTreeMap::new();
+        for database in self.ancestors(member).await?.into_iter().chain([member]).filter(|database| *database != issuer) {
+            if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await?.last { entries.insert(database, at); }
+        }
+        Ok(entries)
+    }
+
     async fn issued_rows(&self, issuer: Uuid, position: u64) -> Result<IssuedRows> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         Ok(match erase_ledger::resolution(store, domain, issuer, issuer, position).await?.last {
@@ -346,16 +368,36 @@ impl Collector {
     ) -> Result<Option<Vec<(Uuid, u64)>>> {
         let mut entries = vec![(issuer, position)];
         if owes_no_resolution(entry) { return Ok(Some(entries)); }
-        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let Some(unnamed) = self.extend_issuer(issuer, position, entry, &mut entries).await? else { return Ok(None) };
+        if member == issuer { return Ok(Some(entries)); }
+        self.member_entries(member, issuer, position, unnamed, entries).await
+    }
+
+    async fn extend_issuer(
+        &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, entries: &mut Vec<(Uuid, u64)>,
+    ) -> Result<Option<bool>> {
         let mut unnamed = false;
         if entry.rows_owed {
             let Some((named, owed)) = self.issuer_entries(issuer, position).await? else { return Ok(None) };
             entries.extend(named);
             unnamed = owed;
         }
-        if member == issuer { return Ok(Some(entries)); }
+        Ok(Some(unnamed))
+    }
+
+    async fn member_entries(
+        &self, member: Uuid, issuer: Uuid, position: u64, unnamed: bool, mut entries: Vec<(Uuid, u64)>,
+    ) -> Result<Option<Vec<(Uuid, u64)>>> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let resolution = erase_ledger::resolution(store, domain, member, issuer, position).await?;
-        if resolution.last.is_none() && (unnamed || !self.shares_erase(member, issuer, position).await?) { return Ok(None); }
+        use step::Resolution;
+        match step::resolution_source(resolution.last, unnamed) {
+            Resolution::Named => {}
+            Resolution::Missing => return Ok(None),
+            Resolution::CheckShared => {
+                if !self.shares_erase(member, issuer, position).await? { return Ok(None); }
+            }
+        }
         entries.extend(resolution.parts.into_iter().chain(resolution.last).map(|at| (member, at)));
         entries.extend(self.inherited_entries(member, issuer, position).await?);
         Ok(Some(entries))
@@ -405,13 +447,19 @@ impl Collector {
         let newest = cut.published.last().copied();
         let mut held = None;
         for &(owner, at, digest) in &cut.live {
-            let current = newest.is_none_or(|newest| owner == member && newest == (at, digest));
-            let holds = self.root_image(owner, at, digest, &cache).await?
-                .is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at));
-            if holds && current { return Ok(Some(ImagesHeld::Turns { current })); }
-            if holds { held = Some(ImagesHeld::Turns { current }); }
+            let current = step::current_turn(owner == member, newest.map(|root| root == (at, digest)));
+            let holds = self.holds_turn((owner, at, digest), &cache, reflected_at).await?;
+            if holds {
+                held = Some(ImagesHeld::Turns { current });
+                if current { break; }
+            }
         }
         Ok(held)
+    }
+
+    async fn holds_turn(&self, (owner, at, digest): CatalogRoot, cache: &Arc<PageCache>, reflected_at: u64) -> Result<bool> {
+        Ok(self.root_image(owner, at, digest, cache).await?
+            .is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at)))
     }
 
     /// Records that `member` stores no catalog image, census page or unrooted upload the erase at `position` of
@@ -427,6 +475,11 @@ impl Collector {
             return Ok(Standing::owed(ImagesHeld::Unaudited, due, now));
         }
         let review = ImageReview { asked: Asked { member, issuer, position, now }, entry: &entry, evidence: &evidence, due };
+        self.review_audited_images(review).await
+    }
+
+    async fn review_audited_images(&self, review: ImageReview<'_>) -> Result<ImageStanding> {
+        let ImageReview { asked: Asked { member, issuer, position, now }, entry, evidence, due } = review;
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok(images) => {
                 if !evidence.reader_leases_expired(now.lower().0) {
@@ -545,12 +598,18 @@ impl Collector {
         let destroyed = step::state_destroyed(evidence.frames_destroyed(member), evidence.images_retired(member));
         if destroyed && !self.owes_puncture_record(issuer, position, member).await? { return Ok(false); }
         let Standing::Owed { drive, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { return Ok(false) };
+        let asked = Asked { member, issuer, position, now };
+        self.wake_writer(asked, drive, evidence.covered.contains_key(&member), destroyed).await
+    }
+
+    async fn wake_writer(&self, asked: Asked, drive: Drive, covered: bool, destroyed: bool) -> Result<bool> {
+        let Asked { member, issuer, position, .. } = asked;
         let (waits, pressing) = match drive {
             Drive::Waits => (true, false),
             Drive::Unresolved => (false, false),
             Drive::Pressing => (false, true),
         };
-        match step::wake_due(waits, pressing, evidence.covered.contains_key(&member), destroyed) {
+        match step::wake_due(waits, pressing, covered, destroyed) {
             Some(due) => Ok(due),
             None => self.awaits_writer(issuer, position, member).await,
         }
@@ -576,22 +635,31 @@ impl Collector {
     /// As [`Self::waits_for_collection`], for the erase at `position` of `issuer` alone.
     async fn collection_late(&self, issuer: Uuid, position: u64, member: Uuid, now: Observation) -> Result<Option<bool>> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(None) };
+        let Some(late) = Self::pressing_collection(&entry, &evidence, member, now) else { return Ok(None) };
+        let images = self.images_through(member, issuer, position, now, &entry.units).await?;
+        Ok(self.collection_holds(member, images.err()).await?.then_some(late))
+    }
+
+    fn pressing_collection(entry: &erase_ledger::Entry, evidence: &EraseEvidence, member: Uuid, now: Observation) -> Option<bool> {
         if !step::asks_collection(
             evidence.images_retired(member), evidence.covered.contains_key(&member), evidence.audits.passed(),
             evidence.reader_leases_expired(now.lower().0),
         ) {
-            return Ok(None);
+            return None;
         }
-        let Standing::Owed { drive: Drive::Pressing, late, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else {
-            return Ok(None);
+        let Standing::Owed { drive: Drive::Pressing, late, .. } = Standing::owed((), MemberDue::of(entry, member), now) else {
+            return None;
         };
-        let collected = match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Err(ImagesHeld::Retired | ImagesHeld::Upload) => true,
-            // The disposal of a member that ended takes its root objects and its pages too.
-            Err(ImagesHeld::Root | ImagesHeld::Unregistered) => self.ended(member).await?,
-            _ => false,
-        };
-        Ok(collected.then_some(late))
+        Some(late)
+    }
+
+    async fn collection_holds(&self, member: Uuid, held: Option<ImagesHeld>) -> Result<bool> {
+        Ok(match held {
+            Some(ImagesHeld::Retired | ImagesHeld::Upload) => true,
+            Some(ImagesHeld::Root | ImagesHeld::Unregistered) => self.ended(member).await?,
+            Some(ImagesHeld::Unaudited | ImagesHeld::Unpublished | ImagesHeld::KeyLease | ImagesHeld::ExpiryIndex
+                | ImagesHeld::Turns { .. } | ImagesHeld::Model { .. }) | None => false,
+        })
     }
 
     /// The database state of `owner`'s root published through `at`.
@@ -627,6 +695,18 @@ impl Collector {
         }))
     }
 
+    async fn disposed_roots_remain(&self, member: Uuid, disposed: bool) -> Result<bool> {
+        if !disposed { return Ok(false); }
+        let prefix = rtdb_unit_store::passthrough::Passthrough::roots(member)?;
+        Ok(!self.storage.store().list(Some(&prefix)).await?.is_empty())
+    }
+
+    async fn newest_hold(&self, member: Uuid, retained: &MemberRoots) -> Result<Option<ImagesHeld>> {
+        let store = self.storage.store().as_ref();
+        let Covered::Image(root) = covered_root(store, member, &retained.cut).await? else { return Ok(Some(ImagesHeld::Root)) };
+        Ok(step::root_owes(root.map(|root| root.owed().len())).then_some(ImagesHeld::Root))
+    }
+
     /// Reads what the member stores, in the order an object moves in. `None` where one of its roots is damaged.
     async fn stored_images(&self, asked: Asked) -> Result<Option<StoredImages>> {
         let Asked { member, issuer, position, .. } = asked;
@@ -634,10 +714,7 @@ impl Collector {
         let records = CollectionRecords::new(store.as_ref());
         let pages = store.list(Some(&page_directory(database_id(member))?)).await?.into_iter().map(|page| page.key).collect();
         let claims = records.claims(member).await?;
-        let ancestors = match self.ancestors(member).await {
-            Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(None),
-            ancestors => ancestors?,
-        };
+        let Some(ancestors) = undamaged(self.ancestors(member).await)? else { return Ok(None) };
         let mut inherited = Vec::new();
         for &ancestor in &ancestors {
             inherited.push(records.claims(ancestor).await?);
@@ -647,28 +724,23 @@ impl Collector {
         // can have found one replaced that a takeover dropped, whose files are in no root any more.
         let progress = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name());
         let judged_before = progress.evidence(issuer, position).await?;
-        let retained = match current_roots_unbounded(store.as_ref(), member, disposed).await {
-            Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(None),
-            retained => retained?,
-        };
+        let Some(retained) = undamaged(current_roots_unbounded(store.as_ref(), member, disposed).await)? else { return Ok(None) };
         Ok(Some(StoredImages { pages, claims, ancestors, inherited, disposed, judged_before, retained }))
     }
 
     /// What holds the erase before any kept root is opened.
     async fn roots_hold(&self, member: Uuid, stored: &StoredImages, ended: bool) -> Result<Option<ImagesHeld>> {
-        let store = self.storage.store();
         let StoredImages { disposed, retained, .. } = stored;
         if step::unpublished(retained.cut.published.len(), retained.birth.is_some(), ended, *disposed) {
             return Ok(Some(ImagesHeld::Unpublished));
         }
-        if *disposed && !store.list(Some(&rtdb_unit_store::passthrough::Passthrough::roots(member)?)).await?.is_empty() {
+        if self.disposed_roots_remain(member, *disposed).await? {
             return Ok(Some(ImagesHeld::Root));
         }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
         // One that does not open cannot say what it owes, so it holds the erase too until another root replaces it.
         if images_w34_step::newest_root_answers(ended, *disposed) {
-            let Covered::Image(root) = covered_root(store.as_ref(), member, &retained.cut).await? else { return Ok(Some(ImagesHeld::Root)) };
-            if step::root_owes(root.map(|root| root.owed().len())) { return Ok(Some(ImagesHeld::Root)); }
+            return self.newest_hold(member, retained).await;
         }
         Ok(None)
     }
@@ -686,11 +758,20 @@ impl Collector {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(None) };
             let clean_from = resolved(&image, &resolutions, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
-            if owner == member { own_versions.insert(at, Version(image_version(&image))); }
+            Self::remember_image(owner == member, at, image, clean_from, &mut own_versions, &mut model_head);
             if clean_from.is_none() { break; }
-            if step::replaces_model_root(model_head.as_ref().map(|(own, _)| *own)) { model_head = Some((owner == member, image)); }
         }
         Ok(Retained::of(&kept).map(|bounds| KeptRoots { bounds, own_versions, model_head }))
+    }
+
+    fn remember_image(
+        own: bool, at: u64, image: DbHead, clean_from: Option<u64>,
+        versions: &mut BTreeMap<u64, Version>, model: &mut Option<(bool, DbHead)>,
+    ) {
+        if own { versions.insert(at, Version(image_version(&image))); }
+        if clean_from.is_some() && step::replaces_model_root(model.as_ref().map(|(own, _)| *own)) {
+            *model = Some((own, image));
+        }
     }
 
     /// The objects that the retirement records name. `ended` is the record of the member's end.
@@ -702,17 +783,29 @@ impl Collector {
         let mut superseded = BTreeSet::new();
         let mut retired_keys: Vec<ObjectKey> = ended.into_iter().flat_map(FinalRetirement::retired_keys).collect();
         for (_, record) in CollectionRecords::new(self.storage.store().as_ref()).retirements(member).await? {
-            if record.retired.is_empty() { continue; }
-            if !bounds.follows(record.at) {
-                if ended.is_some() {
-                    retired_keys.extend(record.retired_keys());
-                    continue;
-                }
+            if !Self::collect_retirement(record, bounds, ended.is_some(), &mut superseded, &mut retired_keys) {
                 return Ok(Err(ImagesHeld::Retired));
             }
-            superseded.extend(record.retired_keys());
         }
         self.review_retired_keys(member, retired_keys, superseded).await
+    }
+
+    fn collect_retirement(
+        record: rtdb_reclaim_ledger::collection::Retirement, bounds: &Retained, ended: bool,
+        superseded: &mut BTreeSet<ObjectKey>, retired_keys: &mut Vec<ObjectKey>,
+    ) -> bool {
+        use step::Retirement;
+        match step::retirement(record.retired.len(), bounds.follows(record.at), ended) {
+            Retirement::Empty => {}
+            Retirement::Superseded => superseded.extend(record.retired_keys()),
+            Retirement::Review => retired_keys.extend(record.retired_keys()),
+            Retirement::Held => return false,
+        }
+        true
+    }
+
+    async fn retired_rows_remain(&self, key: &ObjectKey) -> Result<bool> {
+        Ok(holds_rows(key)? && (self.stores(key).await? || !self.removal_settled(key).await?))
     }
 
     async fn shared_retired_rows(&self, member: Uuid, retired_keys: &[ObjectKey]) -> Result<BTreeSet<ObjectKey>> {
@@ -722,16 +815,20 @@ impl Collector {
         live_relative_reads(&self.storage, self.time.clone(), member, &row_keys).await
     }
 
+    async fn shared_key_stored(&self, shared: &BTreeSet<ObjectKey>, key: &ObjectKey) -> Result<bool> {
+        Ok(shared.contains(key) && self.stores(key).await?)
+    }
+
     async fn review_retired_keys(
         &self, member: Uuid, retired_keys: Vec<ObjectKey>, mut superseded: BTreeSet<ObjectKey>,
     ) -> Result<std::result::Result<BTreeSet<ObjectKey>, ImagesHeld>> {
         let shared = self.shared_retired_rows(member, &retired_keys).await?;
         for key in retired_keys {
-            if shared.contains(&key) && self.stores(&key).await? {
+            if self.shared_key_stored(&shared, &key).await? {
                 superseded.insert(key);
                 continue;
             }
-            if holds_rows(&key)? && (self.stores(&key).await? || !self.removal_settled(&key).await?) {
+            if self.retired_rows_remain(&key).await? {
                 return Ok(Err(ImagesHeld::Retired));
             }
         }
@@ -765,26 +862,23 @@ impl Collector {
     async fn open_upload(
         &self, roots: &BTreeSet<CatalogRoot>, unproven: BTreeMap<ObjectKey, ImagesHeld>,
     ) -> Result<Option<ImagesHeld>> {
-        let mut open = None;
-        if unproven.is_empty() { return Ok(open); }
+        if unproven.is_empty() { return Ok(None); }
         let mut reach = BTreeSet::new();
         let roots: Vec<_> = roots.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
         reach_catalogs_in(&self.storage, &roots, &mut reach).await?;
         for (key, held) in unproven {
             if reach.contains(&key) { continue; }
-            // A claim outlives an upload that never arrived, and the upload can still arrive.
-            if held == ImagesHeld::Upload {
-                open = Some(held);
-                break;
-            }
-            if !self.stores(&key).await? { continue; }
-            // A late-completed ciphertext catalog page whose upload keyring is already tombstoned in
-            // both regions cannot open once its recorded RetiredKeyLease expires.
-            if self.retired_sealed_object(&key).await? { continue; }
-            open = Some(held);
-            break;
+            if self.upload_holds(&key, &held).await? { return Ok(Some(held)); }
         }
-        Ok(open)
+        Ok(None)
+    }
+
+    async fn upload_holds(&self, key: &ObjectKey, held: &ImagesHeld) -> Result<bool> {
+        // A claim outlives an upload that never arrived, and the upload can still arrive.
+        if *held == ImagesHeld::Upload { return Ok(true); }
+        if !self.stores(key).await? { return Ok(false); }
+        // A tombstoned upload keyring leaves the page unreadable once its recorded lease expires.
+        Ok(!self.retired_sealed_object(key).await?)
     }
 
     /// What holds the erase although each stored object is clean of it: a lease on a retired key, or a learned model.
@@ -800,6 +894,10 @@ impl Collector {
         for &ancestor in ancestors {
             if records.retired_key_leases(ancestor).await?.holds_unbounded(now) { return Ok(Some(ImagesHeld::KeyLease)); }
         }
+        self.model_hold(member, issuer, position, kept).await
+    }
+
+    async fn model_hold(&self, member: Uuid, issuer: Uuid, position: u64, kept: &KeptRoots) -> Result<Option<ImagesHeld>> {
         if let Some((_, image)) = &kept.model_head
             && let Some((database, position)) = Box::pin(self.stored_model(member, issuer, position, image)).await?
         {
@@ -819,9 +917,16 @@ impl Collector {
         let ended = records.final_retirement(member).await?;
         if let Some(held) = self.roots_hold(member, &stored, ended.is_some()).await? { return Ok(Err(held)); }
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
+        self.review_live_images(asked, &stored, units, ended.as_ref()).await
+    }
+
+    async fn review_live_images(
+        &self, asked: Asked, stored: &StoredImages, units: &[[u8; 32]], ended: Option<&FinalRetirement>,
+    ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
+        let member = asked.member;
         let Some(kept) = self.kept_roots(asked, &stored.retained.cut.live, units).await? else { return Ok(Err(ImagesHeld::Root)) };
-        match self.superseded(member, &kept.bounds, ended.as_ref()).await? {
-            Ok(superseded) => self.kept_images(asked, &stored, &kept, &superseded).await,
+        match self.superseded(member, &kept.bounds, ended).await? {
+            Ok(superseded) => self.kept_images(asked, stored, &kept, &superseded).await,
             Err(held) => Ok(Err(held)),
         }
     }
@@ -838,8 +943,9 @@ impl Collector {
         let reflected_at = kept.bounds.reflected_at();
         let unproven = unproven_objects(asked, reflected_at, audit_failed, stored, superseded)?;
         let open = self.open_upload(roots, unproven).await?;
-        let Some(uploads) = NoOlderUploads::of(false, &judged, open.is_some()) else {
-            return Ok(Err(open.unwrap_or(ImagesHeld::Upload)));
+        let uploads = match Self::confirmed_uploads(&judged, open) {
+            Ok(uploads) => uploads,
+            Err(held) => return Ok(Err(held)),
         };
         if let Some(held) = self.keys_or_model_hold(asked, &stored.ancestors, kept).await? { return Ok(Err(held)); }
         Ok(Ok(KeptImages {
@@ -847,6 +953,10 @@ impl Collector {
             inventory: image_inventory(member, roots, stored_names(stored, superseded)),
             read: Some(ReadRoots::of(member, own_roots(member, roots), uploads)),
         }))
+    }
+
+    fn confirmed_uploads(judged: &[bool], open: Option<ImagesHeld>) -> std::result::Result<NoOlderUploads, ImagesHeld> {
+        NoOlderUploads::of(false, judged, open.is_some()).ok_or_else(|| open.unwrap_or(ImagesHeld::Upload))
     }
 
     /// An erase of `member`'s lineage that took a learned model before the erase at `position` of `issuer` did, by its issuer and
@@ -857,20 +967,28 @@ impl Collector {
     /// (`WriterCore::apply_lineage_masks`), and it writes the entry first. So once a root is past that record the ledgers name
     /// every such model, and a fork that names none holds none.
     async fn stored_model(&self, member: Uuid, issuer: Uuid, position: u64, image: &DbHead) -> Result<Option<(Uuid, u64)>> {
-        let turn = |database: Uuid, position: u64| {
-            let id = *database.as_bytes();
-            let ancestor = image.ancestors().iter().position(|ancestor| ancestor.database_id == id).map(|index| index as u64);
-            let distance = step::lineage_distance(image.head().basis.database_id() == id, ancestor);
-            image.erase_on_history(id, position).map(|mask| super::frame_bound::EraseTurn { mask: mask.0, distance, position })
-        };
-        let Some(this) = turn(issuer, position) else { return Ok(None) };
+        let Some(this) = Self::model_turn(image, issuer, position) else { return Ok(None) };
         let mut databases = self.ancestors(member).await?;
         databases.insert(member);
         for database in databases {
-            for at in self.storage.purge_positions(database).await?.0 {
-                if !turn(database, at).is_some_and(|other| super::frame_bound::takes_before(other, this)) { continue; }
-                if self.owes_model(database, at, member).await? { return Ok(Some((database, at))); }
-            }
+            if let Some(at) = self.earlier_model(database, member, image, this).await? { return Ok(Some((database, at))); }
+        }
+        Ok(None)
+    }
+
+    fn model_turn(image: &DbHead, database: Uuid, position: u64) -> Option<super::frame_bound::EraseTurn> {
+        let id = *database.as_bytes();
+        let ancestor = image.ancestors().iter().position(|ancestor| ancestor.database_id == id).map(|index| index as u64);
+        let distance = step::lineage_distance(image.head().basis.database_id() == id, ancestor);
+        image.erase_on_history(id, position).map(|mask| super::frame_bound::EraseTurn { mask: mask.0, distance, position })
+    }
+
+    async fn earlier_model(
+        &self, database: Uuid, member: Uuid, image: &DbHead, this: super::frame_bound::EraseTurn,
+    ) -> Result<Option<u64>> {
+        for at in self.storage.purge_positions(database).await?.0 {
+            if !Self::model_turn(image, database, at).is_some_and(|other| super::frame_bound::takes_before(other, this)) { continue; }
+            if self.owes_model(database, at, member).await? { return Ok(Some(at)); }
         }
         Ok(None)
     }
@@ -895,6 +1013,11 @@ impl Collector {
         let mut pending = vec![(member, false)];
         let chain = ErasePlan::over(&self.storage).member(member).await?.into_iter().flat_map(|member| member.chain);
         pending.extend(chain.map(|database| (database, false)));
+        let seen = self.trace_parents(pending).await?;
+        Ok(seen.into_iter().map(|(database, _)| database).filter(|database| *database != member).collect())
+    }
+
+    async fn trace_parents(&self, mut pending: Vec<(Uuid, bool)>) -> Result<BTreeSet<(Uuid, bool)>> {
         let mut seen = BTreeSet::new();
         while let Some((database, led_to)) = pending.pop() {
             if seen.insert((database, led_to)) {
@@ -906,7 +1029,7 @@ impl Collector {
                 pending.extend(parent.map(|parent| (parent, true)));
             }
         }
-        Ok(seen.into_iter().map(|(database, _)| database).filter(|database| *database != member).collect())
+        Ok(seen)
     }
 
     /// Whether the collection removed `key`. An ended database loses the key of an object before the object, so then no copy of
@@ -926,6 +1049,10 @@ impl Collector {
         if !rtdb_unit_contract::unit_name::is_unit(key) {
             return Ok(false);
         }
+        self.sealed_unit_retired(key).await
+    }
+
+    async fn sealed_unit_retired(&self, key: &ObjectKey) -> Result<bool> {
         let seal = match self.storage.units().seal_of(key).await {
             Ok(seal) => seal,
             Err(rtdb_unit_contract::error::Error::MissingObject(_)) => return self.removal_settled(key).await,

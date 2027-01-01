@@ -12723,6 +12723,31 @@ rust/crates/erasure/src/passes/erasure/images.rs	unproven_objects	shell	passes e
 rust/crates/erasure/src/passes/erasure/images.rs	waits_for_collection	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due_at	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/images.rs	add_unregistered	shell	Adds pages selected by unregistered from the stored inventory.
+rust/crates/erasure/src/passes/erasure/images.rs	collect_retirement	shell	Accumulates keys for the action selected by retirement.
+rust/crates/erasure/src/passes/erasure/images.rs	collection_holds	shell	Checks ending evidence for a held root or unregistered page.
+rust/crates/erasure/src/passes/erasure/images.rs	confirmed_uploads	shell	Maps NoOlderUploads refusal to the observed hold or an outstanding upload.
+rust/crates/erasure/src/passes/erasure/images.rs	disposed_roots_remain	shell	Lists remaining root names only for a disposed member.
+rust/crates/erasure/src/passes/erasure/images.rs	earlier_model	shell	Reads purge positions selected by takes_before and checks for an outstanding model.
+rust/crates/erasure/src/passes/erasure/images.rs	extend_issuer	shell	Collects the issuer's additional naming entries and outstanding row state.
+rust/crates/erasure/src/passes/erasure/images.rs	holds_turn	shell	Reads the image reservation register and retains a turn for a missing image.
+rust/crates/erasure/src/passes/erasure/images.rs	member_entries	shell	Uses resolution_source to request shared history only for an unresolved member.
+rust/crates/erasure/src/passes/erasure/images.rs	model_hold	shell	Reports any earlier outstanding model found on the retained head.
+rust/crates/erasure/src/passes/erasure/images.rs	model_turn	shell	Projects lineage and mask readings into an EraseTurn.
+rust/crates/erasure/src/passes/erasure/images.rs	named_order	shell	Reads the last naming position of the issued rows after frame_bound orders the resolution.
+rust/crates/erasure/src/passes/erasure/images.rs	newest_hold	shell	Reads the covered image for root_owes and preserves damaged roots as blockers.
+rust/crates/erasure/src/passes/erasure/images.rs	pressing_collection	shell	Applies asks_collection and projects the deadline status of pressing work.
+rust/crates/erasure/src/passes/erasure/images.rs	remember_image	shell	Records own root versions and replaces the model head according to replaces_model_root.
+rust/crates/erasure/src/passes/erasure/images.rs	resolution_positions	shell	Reads the final resolution position of each nonissuer ancestor and member.
+rust/crates/erasure/src/passes/erasure/images.rs	retired_rows_remain	shell	Checks storage and settled removal only for row-bearing retired keys.
+rust/crates/erasure/src/passes/erasure/images.rs	review_audited_images	shell	Checks reader leases before settling a successful image review.
+rust/crates/erasure/src/passes/erasure/images.rs	review_live_images	shell	Checks retained roots and superseded objects before reviewing the remaining images.
+rust/crates/erasure/src/passes/erasure/images.rs	sealed_unit_retired	shell	Reads seal and keyring settlement or checks confirmed removal for a missing object.
+rust/crates/erasure/src/passes/erasure/images.rs	shared_key_stored	shell	Checks object presence for a key shared by a live relative.
+rust/crates/erasure/src/passes/erasure/images.rs	trace_parents	shell	Follows recorded parents under the verified closure limit.
+rust/crates/erasure/src/passes/erasure/images.rs	undamaged	shell	Translates damaged roots to absent evidence and propagates other failures.
+rust/crates/erasure/src/passes/erasure/images.rs	upload_holds	shell	Checks unregistered object retirement while preserving upload claims that may still arrive.
+rust/crates/erasure/src/passes/erasure/images.rs	wake_writer	shell	Projects the drive into wake_due and reads writer evidence only when requested.
 rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole object keys with the key projection of every overlay page
 rust/crates/erasure/src/passes/erasure/patch.rs	derived_objects	shell	gathers the keys and seals of a file, and refuses an unsealed one
 rust/crates/erasure/src/passes/erasure/patch.rs	fresh	shell	draws one identity and maps failed entropy to its anomaly
