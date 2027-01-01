@@ -45,23 +45,22 @@ pub struct EmbeddedDatabase {
     scope: ScopeFilter,
 }
 
-/// Only a supplied continuation changes a query. Keep those replacements in request order.
-struct LookupQueries<'a> {
-    asks: &'a [Ask],
-    resumed: Vec<(usize, Query)>,
+/// Validate every continuation before preparing any owned query.
+enum LookupQueries<'a> {
+    Plain(PlainAsks<'a>),
+    After(&'a Query, SectionCursor),
+    Resumed { asks: &'a [Ask], cursors: Vec<(usize, SectionCursor)> },
 }
 
-impl ReadQueries for LookupQueries<'_> {
+struct PlainAsks<'a>(&'a [Ask]);
+
+impl ReadQueries for PlainAsks<'_> {
     fn queries(&self) -> impl ExactSizeIterator<Item = &Query> + Clone + Send + Sync {
-        self.asks.iter().enumerate().map(move |(number, ask)| {
-            let at = self.resumed.partition_point(|(index, _)| resumed_before(*index, number));
-            let candidate = self.resumed.get(at).map(|(index, query)| (*index, query));
-            query_at(number, &ask.query, candidate)
-        })
+        self.0.iter().map(|ask| &ask.query)
     }
 
     fn contiguous(&self) -> Option<&[Query]> {
-        match query_slice(self.asks.len()) {
+        match query_slice(self.0.len()) {
             QuerySlice::Empty => Some(&[]),
             QuerySlice::Singleton => self.queries().next().map(std::slice::from_ref),
             QuerySlice::Scattered => None,
@@ -254,20 +253,37 @@ impl EmbeddedDatabase {
 
     fn lookup_queries(asks: &[Ask]) -> Result<LookupQueries<'_>, Anomaly> {
         let plain = |ask: &Ask| crate::turn_step::borrow_query(ask.after.is_some(), ask.query.section_after.is_some());
-        let mut resumed = Vec::new();
-        if let Some(start) = asks.iter().position(|ask| !plain(ask)) {
-            resumed.reserve_exact(asks.iter().skip(start).filter(|ask| ask.after.is_some()).count());
-            for (number, ask) in asks.iter().enumerate().skip(start) {
-                if let Some(query) = continued(ask)? { resumed.push((number, query)); }
-            }
+        let Some(start) = asks.iter().position(|ask| !plain(ask)) else {
+            return Ok(LookupQueries::Plain(PlainAsks(asks)));
+        };
+        if let [ask] = asks && let Some(cursor) = continued(ask)? {
+            return Ok(LookupQueries::After(&ask.query, cursor));
         }
-        Ok(LookupQueries { asks, resumed })
+        let mut cursors = Vec::with_capacity(asks.iter().skip(start).filter(|ask| ask.after.is_some()).count());
+        for (number, ask) in asks.iter().enumerate().skip(start) {
+            if let Some(cursor) = continued(ask)? { cursors.push((number, cursor)); }
+        }
+        Ok(LookupQueries::Resumed { asks, cursors })
     }
 
     /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
     fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(Page, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
         let plan = Self::lookup_plan(request)?;
-        let queries = Self::lookup_queries(&request.asks)?;
+        match Self::lookup_queries(&request.asks)? {
+            LookupQueries::Plain(queries) => self.read_lookup(request, budget, plan, &queries),
+            LookupQueries::After(query, cursor) => {
+                let one = [Query { section_after: Some(cursor), ..query.clone() }];
+                self.read_lookup(request, budget, plan, &one)
+            }
+            LookupQueries::Resumed { asks, cursors } => {
+                self.read_lookup(request, budget, plan, resumed_batch(asks, cursors).as_slice())
+            }
+        }
+    }
+
+    fn read_lookup(
+        &self, request: &ReadRequest, budget: usize, plan: session_step::ReadPlan, queries: &(impl ReadQueries + ?Sized),
+    ) -> Result<(Page, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
         let asked = asked(request.at);
         let read = |database: &mut Standalone, witness| {
             let options = ReadOptions { max_page_bytes: request.max_page_bytes, witness };
@@ -275,7 +291,7 @@ impl EmbeddedDatabase {
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
             let versions = versions(database, request.expect_versions.as_ref(), asked)?;
-            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, budget, options, None))
+            let read = run_inline(database.read(queries, session_step::exact(asked), &self.scope, budget, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
@@ -428,15 +444,24 @@ fn rebuild(expired: ExpiredFeed) -> Rebuild {
     Rebuild { at_least: Some(Version(at)), last_restore: expired.last_restore }
 }
 
-fn continued(ask: &Ask) -> Result<Option<Query>, Anomaly> {
-    let section_after = match session_step::start(ask.query.section_after.is_some(), ask.after.as_ref()) {
+fn continued(ask: &Ask) -> Result<Option<SectionCursor>, Anomaly> {
+    match session_step::start(ask.query.section_after.is_some(), ask.after.as_ref()) {
         Start::Twice => {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A continuation stands beside its query"));
+            Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A continuation stands beside its query"))
         }
-        Start::First => return Ok(None),
-        Start::After(after) => Some(SectionCursor::decode(after.as_bytes())?),
-    };
-    Ok(Some(Query { section_after, ..ask.query.clone() }))
+        Start::First => Ok(None),
+        Start::After(after) => SectionCursor::decode(after.as_bytes()).map(Some),
+    }
+}
+
+/// A continuation needs joint evaluation. Move its decoded position into the final slice once.
+fn resumed_batch(asks: &[Ask], cursors: Vec<(usize, SectionCursor)>) -> Vec<Query> {
+    let mut cursors = cursors.into_iter().peekable();
+    asks.iter().enumerate().map(|(number, ask)| {
+        let candidate = cursors.next_if(|(index, _)| !resumed_before(number, *index));
+        let section_after = query_at(number, None, candidate.map(|(index, cursor)| (index, Some(cursor))));
+        Query { section_after, ..ask.query.clone() }
+    }).collect()
 }
 
 fn unavailable(message: &str) -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message) }
@@ -680,8 +705,7 @@ mod lookup_tests {
     fn a_prefetch_borrows_every_query_and_predicate_in_order() {
         let asks = [1, 2, 1, 3].map(ask);
         for count in 0..=asks.len() {
-            let queries = EmbeddedDatabase::lookup_queries(&asks[..count]).unwrap();
-            assert_eq!(queries.resumed.capacity(), 0);
+            let LookupQueries::Plain(queries) = EmbeddedDatabase::lookup_queries(&asks[..count]).unwrap() else { panic!() };
             assert_eq!(queries.contiguous().is_some(), count <= 1);
             assert_eq!(queries.queries().len(), count);
             for (query, ask) in queries.queries().zip(&asks) {
@@ -692,22 +716,27 @@ mod lookup_tests {
     }
 
     #[test]
-    fn only_a_resumed_ask_needs_a_replacement_query() {
+    fn a_mixed_lookup_borrows_every_query_and_moves_each_cursor_to_its_own_slot() {
         let mut asks = [0, 1, 2, 3, 4].map(ask);
         for index in [1, 3] {
             asks[index].after = Some(Continuation::from_bytes(cursor(index as u8).encode().unwrap()));
         }
-        let queries = EmbeddedDatabase::lookup_queries(&asks).unwrap();
-        assert_eq!(queries.resumed.len(), 2);
-        assert_eq!(queries.queries().nth(3).unwrap().section_after, Some(cursor(3)));
-        for (index, (query, ask)) in queries.queries().zip(&asks).enumerate() {
-            assert_eq!(std::ptr::eq(query, &ask.query), ask.after.is_none());
+        let LookupQueries::Resumed { asks: borrowed, cursors } = EmbeddedDatabase::lookup_queries(&asks).unwrap() else { panic!() };
+        assert!(std::ptr::eq(borrowed, asks.as_slice()));
+        assert_eq!(cursors.len(), 2);
+        let SectionPosition::Rows { suffix, .. } = &cursors[1].1.position else { panic!() };
+        let payload = suffix.as_ptr();
+        let batch = resumed_batch(borrowed, cursors);
+        let SectionPosition::Rows { suffix, .. } = &batch[3].section_after.as_ref().unwrap().position else { panic!() };
+        assert_eq!(payload, suffix.as_ptr());
+        for (index, (query, ask)) in batch.iter().zip(&asks).enumerate() {
             assert_eq!(query.predicate, ask.query.predicate);
             assert_eq!(query.section_after, ask.after.as_ref().map(|_| cursor(index as u8)));
             assert!(ask.query.section_after.is_none());
         }
-        let one = EmbeddedDatabase::lookup_queries(&asks[1..2]).unwrap();
-        assert_eq!(one.contiguous().unwrap()[0].section_after, Some(cursor(1)));
+        let LookupQueries::After(one, after) = EmbeddedDatabase::lookup_queries(&asks[1..2]).unwrap() else { panic!() };
+        assert!(std::ptr::eq(one, &asks[1].query));
+        assert_eq!(after, cursor(1));
         asks[2].after = Some(Continuation::from_bytes(Vec::new()));
         assert!(EmbeddedDatabase::lookup_queries(&asks).is_err());
         asks[2].after = None;
