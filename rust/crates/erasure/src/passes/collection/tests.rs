@@ -3017,6 +3017,41 @@ fn catalog_candidates_shrink_on_reach_and_disappear_on_incomplete_walks() {
 }
 
 #[tokio::test]
+async fn catalog_claim_walk_keeps_only_the_pages_asked_for_and_rechecks_after_probing() {
+    use rtdb_unit_contract::collection_kind::CollectionKind;
+    use std::collections::BTreeSet;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let prefix = super::page_directory(super::database_id(CHILD)).unwrap();
+    let page = |n: u64| ObjectKey::new(format!("{prefix}/{n:016x}")).unwrap();
+    let many = (1..=64).map(page).collect::<Vec<_>>();
+    records.claim_log_tail(CHILD, Lsn(1), &many).await.unwrap();
+    records.claim_log_tail(CHILD, Lsn(2), &[page(5)]).await.unwrap();
+    let mut listed = [65, 5, 65, 1, 0, 5].map(page);
+    let first = Reclamation::claimed_pages(&records, CHILD, &mut listed, |key| key).await.unwrap();
+    assert_eq!(first.into_value(), BTreeSet::from([page(1), page(5)]));
+    assert!(listed.is_sorted());
+
+    let mut probed = Vec::new();
+    for key in [page(0), page(65)] {
+        let probe = RetirementProbe::begin(store.as_ref(), &key).await.unwrap();
+        probed.push((key, probe));
+    }
+    records.claim_log_tail(CHILD, Lsn(3), &[page(65)]).await.unwrap();
+    let at = rtdb_blob::Observed::now();
+    let second = Reclamation::claimed_pages(&records, CHILD, &mut probed, |entry| &entry.0).await.unwrap();
+    assert!(second.since().follows(at));
+    assert_eq!(second.into_value(), BTreeSet::from([page(65)]));
+    assert!(probed.iter().all(|(key, probe)| probe.object() == key));
+    let malformed = CollectionKind::Claim.of(CHILD).unwrap().object("zz/-/x").unwrap();
+    store.put(&malformed, Bytes::from_static(&[1])).await.unwrap();
+    let error = Reclamation::claimed_pages(&records, CHILD, &mut [page(1)], |key| key).await.unwrap_err();
+    assert_eq!(error.code, rtdb_reclaim_ledger::errors::COLLECTION_KEY);
+}
+
+#[tokio::test]
 async fn catalog_accounting_subtracts_every_source_and_refuses_a_bad_record_after_the_last_hit() {
     use rtdb_reclaim_ledger::collection::CollectionKey;
     use std::collections::BTreeSet;

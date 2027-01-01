@@ -4420,11 +4420,24 @@ impl Reclamation<'_> {
         self.delete_retired_pages(family, db, ended, probed).await
     }
 
+    /// Only the pages in this pass need claim evidence. The directory can arrive in any order,
+    /// while probes already follow the ordered candidate set. Validate the entire claim walk in both cases.
+    async fn claimed_pages<P: Send + Sync>(
+        collection: &CollectionRecords<'_>, db: Uuid, pages: &mut [P], key: impl Fn(&P) -> &ObjectKey + Send + Sync,
+    ) -> Result<Listing<BTreeSet<ObjectKey>>> {
+        if !pages.is_sorted_by(|left, right| key(left) <= key(right)) {
+            pages.sort_unstable_by(|left, right| key(left).cmp(key(right)));
+        }
+        collection.fold_claim_names(db, BTreeSet::new(), |claimed, claim| {
+            if pages.binary_search_by(|page| key(page).cmp(&claim.object)).is_ok() { claimed.insert(claim.object); }
+        }).await
+    }
+
     /// Only listed pages can survive the subtraction.
     /// Even an empty remainder still requires the whole retirement walk to succeed.
-    async fn unaccounted_pages(&self, db: Uuid, listed: Vec<ObjectKey>) -> Result<BTreeSet<ObjectKey>> {
+    async fn unaccounted_pages(&self, db: Uuid, mut listed: Vec<ObjectKey>) -> Result<BTreeSet<ObjectKey>> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let claimed = collection.claimed_objects(db).await?.into_value();
+        let claimed = Self::claimed_pages(&collection, db, &mut listed, |key| key).await?.into_value();
         let mut candidates = catalog_candidates::unaccounted(listed, &claimed);
         drop(claimed);
         Self::visit_retirement_names(&collection, db, |key| { candidates.remove(&key); }).await?;
@@ -4506,12 +4519,12 @@ impl Reclamation<'_> {
 
     /// Deletes each of the `probed` pages that nothing claims or reaches, and answers how many went.
     async fn delete_retired_pages(
-        &self, family: &mut Reachability<'_>, db: Uuid, ended: bool, probed: Vec<(ObjectKey, UnitSeal, RetirementProbe)>,
+        &self, family: &mut Reachability<'_>, db: Uuid, ended: bool, mut probed: Vec<(ObjectKey, UnitSeal, RetirementProbe)>,
     ) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let (mut deleted, mut leases) = (0usize, RetirementLeases::new(db));
         if !probed.is_empty() {
-            let current_claims = CollectionRecords::new(store).claimed_objects(db).await?;
+            let current_claims = Self::claimed_pages(&CollectionRecords::new(store), db, &mut probed, |page| &page.0).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
             // A claimed page stays below, so the decision is about pages without one.
