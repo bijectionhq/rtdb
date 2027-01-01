@@ -34,7 +34,7 @@ use rtdb_plan::{CandidateIids, IidScope};
 use crate::{invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
-    file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
+    file_iid_range, gather, gather_with_funded_columns, history_column,
     observation::visit_arrow_buffers, projection::no_batch, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
@@ -901,8 +901,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     fn test_leaf(
         &self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest, visibility: Option<&PageTest>,
     ) -> Result<bool> {
-        Ok(self.pushdown_leaf_matches(columns)? && may_satisfy_not_null(&self.read.scan, columns)
-            && page_test.matches(columns)? && Self::visibility_leaf_matches(visibility, columns)?)
+        Ok(self.pushdown_leaf_matches(columns)? && page_test.matches(columns)?
+            && Self::visibility_leaf_matches(visibility, columns)?)
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<RangeReadBatch>> {
         let [first, _, ..] = selected else { return Ok(None) };

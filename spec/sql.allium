@@ -404,6 +404,9 @@
 -- A positive case-sensitive text LIKE without escapes may exclude a page by the literal prefix before its first wildcard.
 -- The prefix range uses the page's truncated byte order, even when the last retained byte falls inside a character.
 -- Only a complete literal may probe the whole-value Bloom filter, and the full pattern still decides each candidate.
+-- An IS NOT NULL test of a stored user column can exclude a page with one unambiguous root summary counting zero values.
+-- This evidence can refute a conjunction, and a disjunction requires evidence against every arm.
+-- A missing summary, a child count or an unknown count cannot refute IS NOT NULL.
 -- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
 -- SQL and XTQL show the backfill of a typed column in every version written before the definition that added the column, and the stored cell, null included, in every later one.
 -- The definitions are those at the cut of the statement, so a definition later than the cut fills nothing.

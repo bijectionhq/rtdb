@@ -71,6 +71,8 @@ pub enum ColumnTest {
         unit_digest: Option<[u8; 32]>,
     },
     Presence { column: String, leg: &'static str },
+    /// The row has a stored value of any kind.
+    Present { column: String },
     /// The row has no value in the column.
     Missing { column: String },
 }
@@ -93,7 +95,10 @@ impl PageTest {
     where F: Future<Output = Result<Value>> {
         if let Some(decided) = Self::constant(expr, evaluate).await { return Ok(decided); }
         match expr {
-            Expr::Unary { op: UnaryOp::IsNull, expr } => Ok(Self::missing(tested_column(scan, expr))),
+            Expr::Unary { op: UnaryOp::IsNull, expr } =>
+                Ok(Self::null_test(scan, expr, |column| ColumnTest::Missing { column })),
+            Expr::Unary { op: UnaryOp::IsNotNull, expr } =>
+                Ok(Self::null_test(scan, expr, |column| ColumnTest::Present { column })),
             Expr::Like { expr, pattern, escape: None, case_insensitive: false, negated: false } =>
                 Self::like(tested_column(scan, expr), pattern, seed, zone, evaluate).await,
             Expr::In { expr, values, negated: false } => Self::member(tested_column(scan, expr), values, seed, zone, evaluate).await,
@@ -124,12 +129,13 @@ impl PageTest {
         Some(if page_metadata_step::leaves_rows(truth) { Self::Always } else { Self::Never })
     }
 
-    /// The test of `column IS NULL`.
-    fn missing(column: Option<&Field>) -> Self {
-        match column {
-            Some(column) if page_counts_nulls(column) => Self::Column(ColumnTest::Missing { column: column.name.clone() }),
-            _ => Self::Always,
-        }
+    /// Resolve a direct stored field once. A computed value has no corresponding root count.
+    fn null_test(scan: &Scan, expr: &Expr, test: impl FnOnce(String) -> ColumnTest) -> Self {
+        let Some(id) = expr.direct_column_id() else { return Self::Always };
+        let mut fields = scan.columns.iter().filter(|field| field.id == id);
+        let Some(field) = page_metadata_step::unique(fields.next(), fields.next().is_some()) else { return Self::Always };
+        if !page_counts_nulls(field) { return Self::Always; }
+        Self::Column(test(field.name.clone()))
     }
 
     /// A matching string starts with the literal run before the first wildcard.
@@ -335,22 +341,25 @@ fn holds_beside(root: Option<ColumnStatistics<'_>>, flavour: &str) -> bool {
 impl ColumnTest {
     /// What the page's `columns` say to this test.
     fn seen<'page>(&self, columns: &'page LeafStatistics<'_>) -> Seen<ColumnStatistics<'page>> {
-        let root = columns.root_column(self.column());
-        let (column, beside) = match self {
-            Self::Missing { .. } => return missing_of(columns, root),
-            Self::Numeric { flavour, ordering, .. } => (root, page_metadata_step::numeric_beside(*ordering, holds_beside(root, flavour))),
-            Self::ByteRange { .. } | Self::BytePrefix { .. } => (root, holds_beside(root, "bytes")),
-            Self::ListElementByteEq { column, .. } => element_summary(columns, root, column),
-            Self::ByteEq { .. } | Self::Presence { .. } => (root, false),
+        let (root, beside) = match self {
+            Self::Missing { column } => return missing_of(columns, columns.root_column(column)),
+            Self::Present { column } => return present_of(columns, column),
+            Self::Numeric { column, flavour, ordering, .. } => {
+                let root = columns.root_column(column);
+                (root, page_metadata_step::numeric_beside(*ordering, holds_beside(root, flavour)))
+            }
+            Self::ByteRange { column, .. } | Self::BytePrefix { column, .. } => {
+                let root = columns.root_column(column);
+                (root, holds_beside(root, "bytes"))
+            }
+            Self::ListElementByteEq { column, .. } => {
+                let root = columns.root_column(column);
+                let (element, beside) = element_summary(columns, root, column);
+                return value_summary(columns, root, element, beside);
+            }
+            Self::ByteEq { column, .. } | Self::Presence { column, .. } => (columns.root_column(column), false),
         };
-        value_summary(columns, root, column, beside)
-    }
-
-    /// The name of the tested column.
-    fn column(&self) -> &str {
-        let (Self::Numeric { column, .. } | Self::ByteRange { column, .. } | Self::BytePrefix { column, .. } | Self::ByteEq { column, .. }
-            | Self::ListElementByteEq { column, .. } | Self::Presence { column, .. } | Self::Missing { column }) = self;
-        column
+        value_summary(columns, root, root, beside)
     }
 
     /// Whether the values of the tested kind that `column` summarizes may satisfy this test.
@@ -368,7 +377,7 @@ impl ColumnTest {
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,
             Self::Presence { leg, .. } => column.may_hold(leg),
-            Self::Missing { .. } => true,
+            Self::Missing { .. } | Self::Present { .. } => true,
         })
     }
 
@@ -378,7 +387,7 @@ impl ColumnTest {
                 page_metadata_step::unit_probe(column == COL_UNITS, unit_digest.as_ref())
                     .is_none_or(|digest| zm.may_contain_any_erasure_unit(salt, std::slice::from_ref(digest))),
             Self::Numeric { .. } | Self::ByteRange { .. } | Self::BytePrefix { .. } | Self::ByteEq { .. }
-                | Self::Presence { .. } | Self::Missing { .. } => true,
+                | Self::Presence { .. } | Self::Missing { .. } | Self::Present { .. } => true,
         }
     }
 }
@@ -414,6 +423,18 @@ fn page_counts_nulls(column: &Field) -> bool {
 fn missing_of<'page>(columns: &LeafStatistics<'_>, root: Option<ColumnStatistics<'page>>) -> Seen<ColumnStatistics<'page>> {
     let every = holds_every_row(columns.rows(), root.and_then(|column| column.count()));
     Seen { summarized: every, column: None, empty: false, beside: false }
+}
+
+/// Only one unambiguous root with a known count of zero can refute IS NOT NULL.
+fn present_of<'page>(columns: &'page LeafStatistics<'_>, name: &str) -> Seen<ColumnStatistics<'page>> {
+    let empty = if rtdb_buggify::buggify!("query_scan.page_metadata.bypass_not_null_prune", 120_000) {
+        false
+    } else {
+        let mut matching = columns.named(name).filter(|column| page_metadata_step::may_be_root(column.flag("root-col?")));
+        page_metadata_step::unique(matching.next(), matching.next().is_some())
+            .is_some_and(|column| page_metadata_step::holds_nothing(column.flag("root-col?"), column.count()))
+    };
+    Seen { summarized: empty, column: None, empty: false, beside: false }
 }
 
 /// The bounds of a column on the summary's scale. Legacy Date64 extrema rounded partial pre-epoch days toward zero.
@@ -545,35 +566,6 @@ fn times_of(event: EventHeader) -> Times {
         least_valid: event.valid_time.lower().0, greatest_valid: event.valid_time.upper().0,
         least_system: event.system_from.0, greatest_system: event.system_from.0,
     }
-}
-
-/// The one column of which the scan keeps only the rows with a value, where the counts of a page speak of its nulls.
-fn required_column(scan: &Scan) -> Option<&Field> {
-    let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else { return None };
-    let Expr::Column { id, .. } = expr.as_ref() else { return None };
-    let mut fields = scan.columns.iter().filter(|field| field.id == *id);
-    let field = page_metadata_step::unique(fields.next(), fields.next().is_some())?;
-    page_counts_nulls(field).then_some(field)
-}
-
-pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafStatistics<'_>) -> bool {
-    if rtdb_buggify::buggify!("query_scan.page_metadata.bypass_not_null_prune", 120_000) {
-        return true;
-    }
-    let Some(field) = required_column(scan) else { return true };
-    let mut matching = columns.named(&field.name).filter(|column| page_metadata_step::may_be_root(column.flag("root-col?")));
-    let Some(column) = page_metadata_step::unique(matching.next(), matching.next().is_some()) else { return true; };
-    nonempty_root(column)
-}
-
-fn nonempty_root(column: ColumnStatistics<'_>) -> bool {
-    let empty = page_metadata_step::holds_nothing(column.flag("root-col?"), column.count());
-    let Ok(kept) = may_match(
-        &SkipTest::Column(()),
-        |()| Seen { summarized: true, column: Some(()), empty, beside: true },
-        |(), ()| Ok::<_, Infallible>(true),
-    );
-    kept
 }
 
 #[cfg(test)]
@@ -794,6 +786,55 @@ mod tests {
             ])));
         }
         Value::Struct(fields)
+    }
+
+    #[tokio::test]
+    async fn stored_presence_prunes_nested_predicates_only_with_a_unique_zero_root() {
+        use rtdb_plan::{Binder, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
+        use rtdb_storage_encoding::id::TableRef;
+
+        let seed = rtdb_keys::memory::stats_seed();
+        let mut binder = Binder::default();
+        let mut field = |name| binder.field(name, None, LogicalType::Scalar(ScalarType::I64).maybe()).unwrap();
+        let (x, y) = (field("x"), field("y"));
+        let present = |field: &Field| Expr::unary(UnaryOp::IsNotNull, field.expression());
+        let scan = |predicates| Scan {
+            table: TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("app", "t") }, None, StructFields::new()),
+            columns: vec![x.clone(), y.clone()], nullness: Default::default(), includes_expired: false,
+            access: ScanAccess::Full { claim: None }, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, predicates,
+        };
+        let evaluate = |_: &Expr| std::future::ready(Ok(Value::Null));
+        let count = |name: &str, root: Value, cells: Value| Value::Struct(StructFields::from([
+            ("col-name".into(), Value::Utf8(name.into())), ("root-col?".into(), root), ("count".into(), cells),
+        ]));
+        let root = |name: &str, n| count(name, Value::Bool(true), Value::I64(n));
+        let x_empty = LeafColumns::new(vec![root("x", 0), root("y", 1)]);
+        let both_empty = LeafColumns::new(vec![root("x", 0), root("y", 0)]);
+        for (predicates, keep) in [
+            (vec![present(&x)], false),
+            (vec![present(&x), present(&y)], false),
+            (vec![Expr::binary(BinaryOp::And, present(&y), present(&x))], false),
+            (vec![Expr::binary(BinaryOp::Or, present(&x), present(&y))], true),
+        ] {
+            let scan = scan(predicates);
+            let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap();
+            assert_eq!(test.matches(&x_empty.statistics().unwrap()).unwrap(), keep);
+            assert!(!test.matches(&both_empty.statistics().unwrap()).unwrap());
+        }
+        let mut scan = scan(vec![present(&x)]);
+        let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap();
+        for columns in [
+            vec![], vec![root("y", 0)], vec![root("x", 0), root("x", 1)],
+            vec![count("x", Value::Null, Value::I64(0))], vec![count("x", Value::Bool(false), Value::I64(0))],
+            vec![count("x", Value::Bool(true), Value::Null)],
+        ] {
+            assert!(test.matches(&LeafColumns::new(columns).statistics().unwrap()).unwrap());
+        }
+        scan.columns.push(x.clone());
+        assert!(matches!(PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap(), PageTest::Always));
+        scan.columns = vec![Field { name: "_valid_to".into(), ..x }];
+        assert!(matches!(PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap(), PageTest::Always));
     }
 
     #[tokio::test]
