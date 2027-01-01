@@ -163,3 +163,36 @@ pub(super) fn asked(named: bool, placed: bool, uniform: bool, listed: bool) -> A
 pub(super) fn asks_units(admitted: Option<bool>) -> bool {
     match admitted { Some(admitted) => admitted, None => true }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum RunVisit<T> { Skip, Offer(T), Split }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Skip) == (excluded || !alive),
+    (out is Split) == (!excluded && alive && (!intact || units is None)),
+    out matches RunVisit::Offer(held) ==> !excluded && alive && intact && units == Some(held),
+))]
+pub(super) fn visit_run<T>(excluded: bool, alive: bool, intact: bool, units: Option<T>) -> RunVisit<T> {
+    if excluded || !alive { return RunVisit::Skip; }
+    match units {
+        Some(held) if intact => RunVisit::Offer(held),
+        Some(_) | None => RunVisit::Split,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match children { None => None, Some(pair) => Some((common > depth, pair)) },
+))]
+pub(super) fn insert_left<T>(common: u32, depth: u32, children: Option<T>) -> Option<(bool, T)> {
+    match children {
+        Some(pair) => Some((goes_left(common, depth), pair)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == !retained,
+))]
+pub(super) fn check_closed(retained: bool) -> bool {
+    !retained
+}

@@ -205,6 +205,97 @@ pub(super) fn met(reading: Reading, turn: Turn, stood: Ordering, streams: bool) 
     (Turn { found: true, shown: turn.shown, more: true }, false, then)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match next {
+        Then::Refused => Err(()),
+        Then::PageEnds => Ok(Some(true)),
+        Then::NextProbe => Ok(Some(false)),
+        Then::NextStart => Ok(None),
+    },
+))]
+pub(super) fn probe_stop(next: Then) -> Result<Option<bool>, ()> {
+    match next {
+        Then::Refused => Err(()),
+        Then::PageEnds => Ok(Some(true)),
+        Then::NextProbe => Ok(Some(false)),
+        Then::NextStart => Ok(None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((next is NextStart) || (point && next is NextProbe)),
+))]
+pub(super) fn retain_sample(next: Then, point: bool) -> bool {
+    match next {
+        Then::NextStart => true,
+        Then::NextProbe => point,
+        Then::Refused | Then::PageEnds => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if reverse { Then::NextProbe } else { Then::NextStart },
+))]
+pub(super) fn fold_turn(reverse: bool) -> Then {
+    if reverse { Then::NextProbe } else { Then::NextStart }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (reading.point && reading.recorded),
+))]
+pub(super) fn point_boundary(reading: Reading) -> bool {
+    reading.recorded && reading.point
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!point && descending),
+))]
+pub(super) fn reverse_page(point: bool, descending: bool) -> bool {
+    descending && !point
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if point { None } else { digest },
+))]
+pub(super) fn record_range<T>(point: bool, digest: Option<T>) -> Option<T> {
+    if point { None } else { digest }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (recorded, recorded && reverse),
+))]
+pub(super) fn fold_evidence(recorded: bool, reverse: bool) -> (bool, bool) {
+    (recorded, reverse && recorded)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if turn.found { Some(turn.more) } else { None },
+))]
+pub(super) fn finish_page(turn: Turn) -> Option<bool> {
+    if turn.found { Some(turn.more) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum OverlayFault { Address, Closed }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ok) == (same_table && place && erased != Some(true)),
+    (out == Err(OverlayFault::Address)) == (!same_table || !place),
+    (out == Err(OverlayFault::Closed)) == (same_table && place && erased == Some(true)),
+))]
+pub(super) fn keep_overlay(same_table: bool, place: bool, erased: Option<bool>) -> Result<(), OverlayFault> {
+    if !same_table || !place { return Err(OverlayFault::Address); }
+    if erased.unwrap_or(false) { return Err(OverlayFault::Closed); }
+    Ok(())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if replay { source } else { None },
+))]
+pub(super) fn cover_fold<T>(replay: bool, source: Option<T>) -> Option<T> {
+    if replay { source } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

@@ -281,13 +281,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
     fn overlays<'q>(&mut self, query: &'q Query, budget: &mut impl Admission) -> Result<Overlays<'q>> {
         let mut overlays = BTreeMap::<_, Reduction<&Sample>>::new();
         for edit in &query.staged.instant_series {
-            if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
-                return Err(invalid_predicate("Series edits must belong to the selected table and places"));
-            }
-            if let rtdb_series::instant::Op::Put(sample) = &edit.op {
-                if sample.is_erased(&self.closed) { return Err(invalid_predicate("A staged series unit is closed")); }
-                self.erasure.add_unit_refs(&sample.units, budget)?;
-            }
+            self.retain_edit(query, edit, budget)?;
             if selects(query, &edit.place, &edit.series_id) {
                 use rtdb_value::model::entry_bytes;
                 // The query owns staged samples. Only the address, mask and survivor reference are copied.
@@ -298,6 +292,20 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
             }
         }
         Ok(overlays)
+    }
+
+    fn retain_edit(
+        &mut self, query: &Query, edit: &rtdb_series::instant::Edit, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let same = edit.table == query.predicate.table;
+        let place = same && query.predicate.admits_place(&edit.place);
+        let sample = match &edit.op {
+            rtdb_series::instant::Op::Put(sample) => Some(sample),
+            rtdb_series::instant::Op::Point(_) | rtdb_series::instant::Op::Span { .. } => None,
+        };
+        let erased = sample.filter(|_| place).map(|row| row.is_erased(&self.closed));
+        pages::keep_overlay(same, place, erased).map_err(overlay_error)?;
+        sample.map_or(Ok(()), |row| self.erasure.add_unit_refs(&row.units, budget))
     }
 
     fn boundary(&mut self, key: &Address, at: i64, budget: &mut impl Admission) -> Result<()> {
@@ -311,9 +319,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>, overlays: &Overlays<'_>, budget: &mut impl Admission,
     ) -> Result<Selection> {
         let support = query.check_series_reduction(plan)?;
-        let place = query.predicate.partition_in.first().ok_or_else(cursor_error)?;
-        let id = ids.first().ok_or_else(cursor_error)?;
-        let key = (place.clone(), id.clone());
+        let key = reduction_address(query, ids)?;
         let mut source = exact_source(lower_bound(&key), &key);
         let empty = Reduction::default();
         let overlay = overlays.get(&key).unwrap_or(&empty);
@@ -321,14 +327,23 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         let fold = if self.purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
         let (prior, main) = fold_probes(plan, support);
         let mut walk = FoldWalk { plan, fold, stream: range::Stream::default() };
-        if let Some(index) = source.as_ref().filter(|_| self.purpose == Purpose::Replay).and_then(Seek::index) {
-            walk.stream = self.fold_cover(index, overlay, &key, prior, main, budget)?;
+        self.fold_inputs(&mut walk, &mut source, overlay, &key, prior, main, budget).await?;
+        self.finish_fold(walk, key, budget)
+    }
+
+    async fn fold_inputs<S: Seek>(
+        &mut self, walk: &mut FoldWalk<'_>, source: &mut Option<S>, overlay: &Reduction<&Sample>,
+        key: &Address, prior: Option<window::Probe>, main: window::Probe, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let replay = self.purpose == Purpose::Replay;
+        if let Some(index) = pages::cover_fold(replay, source.as_ref()).and_then(Seek::index) {
+            walk.stream = self.fold_cover(index, overlay, key, prior, main, budget)?;
         } else {
             for probe in [prior, Some(main)].into_iter().flatten() {
-                self.probe(&mut source, overlay, &key, probe, Visit::Fold(&mut walk), budget).await?;
+                self.probe(source, overlay, key, probe, Visit::Fold(walk), budget).await?;
             }
         }
-        self.finish_fold(walk, key, budget)
+        Ok(())
     }
 
     fn finish_fold(self, walk: FoldWalk<'_>, key: Address, budget: &mut impl Admission) -> Result<Selection> {
@@ -364,12 +379,19 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
             accumulator.visit(reference.map_or(sample.value.len() as u64, |(_, len)| len))?;
         }
         self.erasure.add_unit_refs(&sample.units, budget)?;
-        if self.purpose != Purpose::Page {
-            push_evidence(&mut walk.stream, reference, version, sample);
-            if reverse { self.boundary(key, sample.at_micros, budget)?; }
-        }
+        self.fold_evidence(walk, key, version, sample, reference, reverse, budget)?;
         walk.push(self.values, sample, reference, budget).await?;
-        Ok(if reverse { Then::NextProbe } else { Then::NextStart })
+        Ok(pages::fold_turn(reverse))
+    }
+
+    fn fold_evidence(
+        &mut self, walk: &mut FoldWalk<'_>, key: &Address, version: Version, sample: &Sample,
+        reference: Option<ValueRef>, reverse: bool, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let (record, boundary) = pages::fold_evidence(self.purpose != Purpose::Page, reverse);
+        if record { push_evidence(&mut walk.stream, reference, version, sample); }
+        if boundary { self.boundary(key, sample.at_micros, budget)?; }
+        Ok(())
     }
 
     async fn visit_sample(
@@ -387,21 +409,24 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         (mut lo, mut hi, reverse): window::Probe, mut visit: Visit<'_, '_>, budget: &mut impl Admission,
     ) -> Result<bool> {
         while lo <= hi {
-            let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut self.scratch, budget)? else { break };
-            let at = sample.at_micros;
-            if visible(sample, self.time, self.access, &self.closed) {
-                let then = self.visit_sample(&mut visit, key, version, sample, reverse, budget).await?;
-                match then {
-                    Then::Refused => return Err(cursor_error()),
-                    Then::PageEnds => return Ok(true),
-                    Then::NextProbe => break,
-                    Then::NextStart => {}
-                }
-            }
+            let Some((at, then)) = self.next_sample(source, overlay, key, (lo, hi, reverse), &mut visit, budget).await? else { break };
+            if let Some(done) = pages::probe_stop(then).map_err(|()| cursor_error())? { return Ok(done); }
             let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
             (lo, hi) = rest;
         }
         Ok(false)
+    }
+
+    async fn next_sample<S: Seek>(
+        &mut self, source: &mut Option<S>, overlay: &Reduction<&Sample>, key: &Address,
+        (lo, hi, reverse): window::Probe, visit: &mut Visit<'_, '_>, budget: &mut impl Admission,
+    ) -> Result<Option<(i64, Then)>> {
+        let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut self.scratch, budget)?
+            else { return Ok(None); };
+        let then = if visible(sample, self.time, self.access, &self.closed) {
+            self.visit_sample(visit, key, version, sample, reverse, budget).await?
+        } else { Then::NextStart };
+        Ok(Some((sample.at_micros, then)))
     }
 
     async fn scan_page<S: Seek>(
@@ -410,22 +435,21 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
     ) -> Result<Selection> {
         let first = keys.first_id()?;
         let mut lower = keys.start(first, &page.cursor, self.purpose);
-        while let Some((key, mut source)) = keys.pick(lower_bound(&lower), overlays, &lower) {
-            if !selects(keys.query, &key.0, &key.1) {
-                let Some(next) = keys.skip(&key, first) else { break };
-                lower = next;
-                continue;
-            }
+        while let Some((key, mut source)) = keys.next_selected(&mut lower_bound, overlays, &lower, first) {
             lower = (key.0.clone(), after_row(&key.1));
             let empty = Reduction::default();
             let overlay = overlays.get(&key).unwrap_or(&empty);
             if self.address(&mut page, &key, &mut source, overlay, keys.query.predicate.valid, budget).await? { break; }
         }
+        self.finish_page(page, budget)
+    }
+
+    fn finish_page(self, page: PageWalk, budget: &mut impl Admission) -> Result<Selection> {
         budget.release(self.scratch);
-        if !page.turn.found { return Err(cursor_error()); }
+        let more = pages::finish_page(page.turn).ok_or_else(cursor_error)?;
         Ok(Selection {
             rows: page.rows, groups: None, digest: page.digest.map(|hash| hash.finalize().into()),
-            erasure: self.erasure, boundaries: self.boundaries, more: page.turn.more,
+            erasure: self.erasure, boundaries: self.boundaries, more,
         })
     }
 
@@ -435,7 +459,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         lo: i64, hi: i64, budget: &mut impl Admission,
     ) -> Result<std::ops::ControlFlow<(), Option<range::Stream>>> {
         use std::ops::ControlFlow::{Break, Continue};
-        if !page.reading.point && let Some(hash) = &mut page.digest {
+        if let Some(hash) = pages::record_range(page.reading.point, page.digest.as_mut()) {
             let Some(index) = source.and_then(Seek::index) else {
                 return Ok(Continue(Some(range::Stream::ordered(page.descending))));
             };
@@ -452,13 +476,21 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         valid: ValidSelect, budget: &mut impl Admission,
     ) -> Result<bool> {
         let (first, second) = window::probes(valid);
-        for (lo, hi, reverse) in [first, second].into_iter().flatten() {
-            let std::ops::ControlFlow::Continue(mut stream) =
-                self.range_evidence(page, key, source.as_ref(), overlay, lo, hi, budget)? else { continue };
-            let Some(probe) = page.resume(key, (lo, hi, reverse), stream.is_some()) else { continue };
-            if self.probe(source, overlay, key, probe, Visit::Page(page, &mut stream), budget).await? { return Ok(true); }
-            if let (Some(stream), Some(hash)) = (stream, &mut page.digest) { stream.commit(hash, key); }
+        for probe in [first, second].into_iter().flatten() {
+            if self.page_probe(page, key, source, overlay, probe, budget).await? { return Ok(true); }
         }
+        Ok(false)
+    }
+
+    async fn page_probe<S: Seek>(
+        &mut self, page: &mut PageWalk, key: &Address, source: &mut Option<S>, overlay: &Reduction<&Sample>,
+        bounds: window::Probe, budget: &mut impl Admission,
+    ) -> Result<bool> {
+        let std::ops::ControlFlow::Continue(mut stream) =
+            self.range_evidence(page, key, source.as_ref(), overlay, bounds.0, bounds.1, budget)? else { return Ok(false); };
+        let Some(probe) = page.resume(key, bounds, stream.is_some()) else { return Ok(false); };
+        if self.probe(source, overlay, key, probe, Visit::Page(page, &mut stream), budget).await? { return Ok(true); }
+        if let (Some(stream), Some(hash)) = (stream, &mut page.digest) { stream.commit(hash, key); }
         Ok(false)
     }
 
@@ -470,20 +502,24 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         let stood = page.stood(key, at);
         let (next, deliver, then) = pages::met(page.reading, page.turn, stood, stream.is_some());
         page.turn = next;
-        match then {
-            Then::Refused | Then::PageEnds => return Ok(then),
-            Then::NextProbe if !page.reading.point => return Ok(then),
-            Then::NextProbe | Then::NextStart => {}
-        }
-        if page.reading.point && page.reading.recorded { self.boundary(key, at, budget)?; }
-        if let Some(stream) = stream {
-            push_evidence(stream, self.values.reference(version, sample)?, version, sample);
-            self.erasure.add_unit_refs(&sample.units, budget)?;
-        }
+        if !pages::retain_sample(then, page.reading.point) { return Ok(then); }
+        self.page_evidence(page.reading, stream, key, version, sample, budget)?;
         if series_w50_step::materialize(deliver, page.reading.point, page.reading.recorded) {
             self.row(page, key, version, sample, deliver, budget).await?;
         }
         Ok(then)
+    }
+
+    fn page_evidence(
+        &mut self, reading: Reading, stream: &mut Option<range::Stream>, key: &Address,
+        version: Version, sample: &Sample, budget: &mut impl Admission,
+    ) -> Result<()> {
+        if pages::point_boundary(reading) { self.boundary(key, sample.at_micros, budget)?; }
+        if let Some(stream) = stream {
+            push_evidence(stream, self.values.reference(version, sample)?, version, sample);
+            self.erasure.add_unit_refs(&sample.units, budget)?;
+        }
+        Ok(())
     }
 
     async fn row(
@@ -496,9 +532,16 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
         let reference = self.values.reference(version, sample)?;
         let mut row = sample.clone().into_row(place.clone(), id.clone());
         self.erasure.add_units(&row, budget)?;
-        if page.reading.point && let Some(hash) = &mut page.digest {
+        if let Some(hash) = page.digest.as_mut().filter(|_| page.reading.point) {
             hash_point(hash, version, sample, reference, &mut row, bytes, budget)?;
         }
+        self.deliver_row(page, version, row, reference, bytes, deliver, budget).await
+    }
+
+    async fn deliver_row(
+        &mut self, page: &mut PageWalk, version: Version, mut row: rtdb_schema::model::Row, reference: Option<ValueRef>,
+        bytes: u64, deliver: bool, budget: &mut impl Admission,
+    ) -> Result<()> {
         if deliver {
             if let Some((id, len)) = reference {
                 load_value(self.values, &mut row, id, len, budget).await?;
@@ -514,8 +557,21 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
     }
 }
 
+fn overlay_error(fault: pages::OverlayFault) -> rtdb_value::error::Anomaly {
+    match fault {
+        pages::OverlayFault::Address => invalid_predicate("Series edits must belong to the selected table and places"),
+        pages::OverlayFault::Closed => invalid_predicate("A staged series unit is closed"),
+    }
+}
+
 fn exact_source<S>(next: Option<(Address, S)>, key: &Address) -> Option<S> {
     next.filter(|(address, _)| address == key).map(|(_, source)| source)
+}
+
+fn reduction_address(query: &Query, ids: &std::collections::BTreeSet<Vec<u8>>) -> Result<Address> {
+    let place = query.predicate.partition_in.first().ok_or_else(cursor_error)?;
+    let id = ids.first().ok_or_else(cursor_error)?;
+    Ok((place.clone(), id.clone()))
 }
 
 fn fold_probes(plan: &rtdb_series::series_query::Reduction, (from, to): (i64, i64)) -> (Option<window::Probe>, window::Probe) {
@@ -579,7 +635,7 @@ impl PageWalk {
         let digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(domain));
         let reading = Reading { recorded: purpose != Purpose::Page, replay: purpose == Purpose::Replay, point, room: effective_limit(limit) };
         let turn = pages::begun(cursor.is_some());
-        let descending = !point && matches!(direction, crate::query::SeriesDirection::Descending);
+        let descending = pages::reverse_page(point, matches!(direction, crate::query::SeriesDirection::Descending));
         Self { reading, turn, descending, cursor, digest, rows: Vec::new() }
     }
 
@@ -631,12 +687,30 @@ impl SeriesKeys<'_> {
         }
     }
 
+    fn next_selected<S>(
+        &self, lower_bound: &mut impl FnMut(&Address) -> Option<(Address, S)>, overlays: &Overlays<'_>,
+        lower: &Address, first: &[u8],
+    ) -> Option<(Address, Option<S>)> {
+        let mut candidate = self.pick(lower_bound(lower), overlays, lower);
+        while let Some((key, source)) = candidate {
+            if selects(self.query, &key.0, &key.1) { return Some((key, source)); }
+            let next = self.skip(&key, first)?;
+            drop(source);
+            candidate = self.pick(lower_bound(&next), overlays, &next);
+        }
+        None
+    }
+
     fn skip(&self, (place, id): &Address, first: &[u8]) -> Option<Address> {
         if self.query.predicate.admits_place(place)
             && let Some(next) = self.prefix.filter(|prefix| pages::waits(id, prefix)).or_else(|| self.ids.range(id.clone()..).next())
         {
             return Some((place.clone(), next.clone()));
         }
+        self.next_place(place, first)
+    }
+
+    fn next_place(&self, place: &[u8], first: &[u8]) -> Option<Address> {
         let mut next = after_row(place);
         if let Some(places) = self.query.predicate.closed_partitions() {
             next = places.range(next..).next()?.clone();
@@ -664,6 +738,14 @@ fn depends(valid: ValidSelect, times: Option<&Vec<i64>>, extent: (i64, i64)) -> 
     window::dependency(valid, back, ahead).is_some_and(|depends| window::touches(depends, extent))
 }
 
+fn cursor_context(binding: &impl serde::Serialize, after: Option<&Keyset>) -> Result<Vec<u8>> {
+    let mut writer = rtdb_storage_encoding::digest::Sha256Writer::new(Sha256::new());
+    bincode::serialize_into(&mut writer, binding).map_err(|_| cursor_error())?;
+    let context = writer.finalize().to_vec();
+    let matches = after.map(|key| key.0.first() == Some(&Value::Binary(context.clone())));
+    series_step::cursor_matches(matches).then_some(context).ok_or_else(cursor_error)
+}
+
 impl Selection {
     pub fn holds_at(&self, valid: ValidSelect, commit: Timestamp) -> bool {
         let ValidSelect::Present(t) = valid else { return true; };
@@ -678,11 +760,11 @@ impl Selection {
     /// committed winner cannot restore its version. Points may be purged puts.
     pub fn intersects(&self, query: &Query, edit: &rtdb_series::instant::Edit, agrees: bool) -> bool {
         use rtdb_series::instant::Op;
-        if !series_step::edit_address(edit.table == query.predicate.table, selects(query, &edit.place, &edit.series_id)) { return false; }
-        let Some((first, last)) = edit.op.extent() else { return false; };
-        if !series_step::check_extent(matches!(&edit.op, Op::Span { .. }), agrees) { return false; }
+        let address = series_step::edit_address(edit.table == query.predicate.table, selects(query, &edit.place, &edit.series_id));
+        let span = matches!(&edit.op, Op::Span { .. });
+        let Some((first, last)) = series_step::affected_extent(address, span, agrees, edit.op.extent()) else { return false; };
         let relevant = self.touches(query, edit, (first, last));
-        let masked = relevant && series_step::probe_mask(first, last)
+        let masked = series_step::needs_mask(relevant, first, last)
             && rtdb_series::instant::Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_some();
         series_step::disturbs(relevant, first, last, masked)
     }
@@ -699,12 +781,7 @@ impl Selection {
         if let Some(groups) = self.groups { return Ok((Answer::Groups(groups), self.erasure)); }
         let binding = ("rtdb.instant.cursor/v3", direction, &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
-        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::new(Sha256::new());
-        bincode::serialize_into(&mut writer, &binding).map_err(|_| cursor_error())?;
-        let context = writer.finalize().to_vec();
-        if !series_step::cursor_matches(after.as_ref().map(|key| key.0.first() == Some(&Value::Binary(context.clone())))) {
-            return Err(cursor_error());
-        }
+        let context = cursor_context(&binding, after.as_ref())?;
         let resume = series_step::resume_row(self.rows.last(), self.more).map(|(row, _)| Keyset(vec![
             Value::Binary(context), Value::Binary(row.key.prefix.clone()), Value::Binary(row.key.suffix.clone()), Value::Timestamp(row.valid.from),
         ]));

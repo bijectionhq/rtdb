@@ -148619,6 +148619,21 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::query::series_step::affected_extent": "rust/crates/read/src/query/series_step.rs",
+        "rtdb_read::read::series::range::range_step::check_closed": "rust/crates/read/src/read/series/range/range_step.rs",
+        "rtdb_read::read::series::pages::cover_fold": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::finish_page": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::fold_evidence": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::fold_turn": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::range::range_step::insert_left": "rust/crates/read/src/read/series/range/range_step.rs",
+        "rtdb_read::read::series::pages::keep_overlay": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::query::series_step::needs_mask": "rust/crates/read/src/query/series_step.rs",
+        "rtdb_read::read::series::pages::point_boundary": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::probe_stop": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::record_range": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::retain_sample": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::pages::reverse_page": "rust/crates/read/src/read/series/pages.rs",
+        "rtdb_read::read::series::range::range_step::visit_run": "rust/crates/read/src/read/series/range/range_step.rs",
         "rtdb_read::filter::decision::branch": "rust/crates/read/src/filter/decision.rs",
         "rtdb_read::filter::decision::composed_value": "rust/crates/read/src/filter/decision.rs",
         "rtdb_read::filter::decision::interval_step": "rust/crates/read/src/filter/decision.rs",
@@ -149159,6 +149174,111 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_affected_extent": {
+          "function": "rtdb_read::query::series_step::affected_extent",
+          "file": "rust/crates/read/src/query/series_step.rs",
+          "find": "    if address && check_extent(span, agrees) { extent } else { None }\n",
+          "replace": "    if address { extent } else { None }\n",
+          "defect": "Treat an agreed span as a new winner."
+        },
+        "read_check_closed": {
+          "function": "rtdb_read::read::series::range::range_step::check_closed",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
+          "find": "    !retained\n",
+          "replace": "    retained\n",
+          "defect": "Skip a unit whose closure has never been checked."
+        },
+        "read_cover_fold": {
+          "function": "rtdb_read::read::series::pages::cover_fold",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    if replay { source } else { None }\n",
+          "replace": "    source\n",
+          "defect": "Skip aggregation during delivery with an index."
+        },
+        "read_finish_page": {
+          "function": "rtdb_read::read::series::pages::finish_page",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    if turn.found { Some(turn.more) } else { None }\n",
+          "replace": "    Some(turn.more)\n",
+          "defect": "Publish a page that never reached its cursor."
+        },
+        "read_fold_evidence": {
+          "function": "rtdb_read::read::series::pages::fold_evidence",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    (recorded, reverse && recorded)\n",
+          "replace": "    (recorded, reverse)\n",
+          "defect": "Keep predecessor evidence on an unrecorded fold."
+        },
+        "read_fold_turn": {
+          "function": "rtdb_read::read::series::pages::fold_turn",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    if reverse { Then::NextProbe } else { Then::NextStart }\n",
+          "replace": "    if reverse { Then::NextStart } else { Then::NextProbe }\n",
+          "defect": "Continue past the single predecessor."
+        },
+        "read_insert_left": {
+          "function": "rtdb_read::read::series::range::range_step::insert_left",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
+          "find": "Some(pair) => Some((goes_left(common, depth), pair))",
+          "replace": "Some(pair) => Some((!goes_left(common, depth), pair))",
+          "defect": "Insert below the wrong subtree."
+        },
+        "read_keep_overlay": {
+          "function": "rtdb_read::read::series::pages::keep_overlay",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    if erased.unwrap_or(false) { return Err(OverlayFault::Closed); }\n",
+          "replace": "    if erased.unwrap_or(false) { return Ok(()); }\n",
+          "defect": "Accept staged samples from a closed unit."
+        },
+        "read_needs_mask": {
+          "function": "rtdb_read::query::series_step::needs_mask",
+          "file": "rust/crates/read/src/query/series_step.rs",
+          "find": "    relevant && probe_mask(first, last)\n",
+          "replace": "    relevant\n",
+          "defect": "Use a point mask for a multi-instant edit."
+        },
+        "read_point_boundary": {
+          "function": "rtdb_read::read::series::pages::point_boundary",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    reading.recorded && reading.point\n",
+          "replace": "    reading.point\n",
+          "defect": "Retain a boundary during unrecorded delivery."
+        },
+        "read_probe_stop": {
+          "function": "rtdb_read::read::series::pages::probe_stop",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    match next {\n        Then::Refused => Err(()),\n        Then::PageEnds => Ok(Some(true)),\n        Then::NextProbe => Ok(Some(false)),",
+          "replace": "    match next {\n        Then::Refused => Err(()),\n        Then::PageEnds => Ok(Some(true)),\n        Then::NextProbe => Ok(Some(true)),",
+          "defect": "End the whole page after one probe."
+        },
+        "read_record_range": {
+          "function": "rtdb_read::read::series::pages::record_range",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    if point { None } else { digest }\n",
+          "replace": "    digest\n",
+          "defect": "Hash a point probe as a range."
+        },
+        "read_retain_sample": {
+          "function": "rtdb_read::read::series::pages::retain_sample",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "        Then::NextProbe => point,\n",
+          "replace": "        Then::NextProbe => false,\n",
+          "defect": "Discard the winner of a point probe."
+        },
+        "read_reverse_page": {
+          "function": "rtdb_read::read::series::pages::reverse_page",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    descending && !point\n",
+          "replace": "    descending\n",
+          "defect": "Reverse a point probe."
+        },
+        "read_visit_run": {
+          "function": "rtdb_read::read::series::range::range_step::visit_run",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
+          "find": "Some(held) if intact => RunVisit::Offer(held)",
+          "replace": "Some(held) => RunVisit::Offer(held)",
+          "defect": "Offer a run cut by a staged edit."
+        },
         "read_branch_contains": {
           "function": "rtdb_read::filter::decision::branch",
           "file": "rust/crates/read/src/filter/decision.rs",

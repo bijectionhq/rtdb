@@ -103,6 +103,20 @@ pub(crate) fn resume_row<T>(last: Option<T>, more: bool) -> Option<T> {
     if more { last } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if address && relevant_span(span, agrees) { extent } else { None },
+))]
+pub(crate) fn affected_extent(address: bool, span: bool, agrees: bool, extent: Option<(i64, i64)>) -> Option<(i64, i64)> {
+    if address && check_extent(span, agrees) { extent } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (relevant && first == last),
+))]
+pub(crate) fn needs_mask(relevant: bool, first: i64, last: i64) -> bool {
+    relevant && probe_mask(first, last)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

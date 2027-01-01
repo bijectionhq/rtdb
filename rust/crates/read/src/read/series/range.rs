@@ -118,6 +118,30 @@ impl Stream {
         Piece { span: Span { lo: previous.span.lo, hi: top.span.hi }, hash: top.branch(previous).hash }
     }
 
+    fn append_run<'a>(
+        &mut self, node: &Node, units: &[KeyId], policy: Judged,
+        staged: &mut std::iter::Peekable<impl Iterator<Item = &'a Sample>>,
+        erasure: &mut AnswerErasure, budget: &mut impl Admission,
+    ) -> Result<Visit> {
+        match policy {
+            Judged::Unseen => Ok(Visit::Done),
+            Judged::Mixed => Ok(Visit::Descend),
+            Judged::Seen => self.append_seen(node.piece, units, staged, erasure, budget),
+        }
+    }
+
+    fn append_seen<'a>(
+        &mut self, piece: Piece, units: &[KeyId], staged: &mut std::iter::Peekable<impl Iterator<Item = &'a Sample>>,
+        erasure: &mut AnswerErasure, budget: &mut impl Admission,
+    ) -> Result<Visit> {
+        while let Some(row) = staged.next_if(|row| range_step::precedes(row.at_micros, piece.span.lo)) {
+            self.push(Version(0), row);
+        }
+        units.iter().try_for_each(|&unit| erasure.add_unit_digest(unit, budget))?;
+        self.append(piece);
+        Ok(Visit::Done)
+    }
+
     fn append(&mut self, piece: Piece) {
         if let Some(mut top) = self.top.take() {
             let last = top.span.hi;
@@ -174,15 +198,17 @@ impl Node {
         let span = self.piece.span;
         let common = shared(span.lo, at);
         match range_step::place(common, span.depth(), at, span.lo) {
-            Place::Before => return Self::branch(leaf, self.clone()),
-            Place::After => return Self::branch(self.clone(), leaf),
-            Place::Below => {}
+            Place::Before => Self::branch(leaf, self.clone()),
+            Place::After => Self::branch(self.clone(), leaf),
+            Place::Below => self.put_below(leaf, common),
         }
-        let Some((left, right)) = &self.children else { return leaf };
-        if range_step::goes_left(common, span.depth()) {
-            Self::branch(left.put(leaf), right.clone())
-        } else {
-            Self::branch(left.clone(), right.put(leaf))
+    }
+
+    fn put_below(&self, leaf: Arc<Self>, common: u32) -> Arc<Self> {
+        match range_step::insert_left(common, self.piece.span.depth(), self.children.as_ref()) {
+            None => leaf,
+            Some((true, (left, right))) => Self::branch(left.put(leaf), right.clone()),
+            Some((false, (left, right))) => Self::branch(left.clone(), right.put(leaf)),
         }
     }
 
@@ -217,12 +243,28 @@ impl Node {
     }
 
     fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[KeyId]) -> Result<Visit>) -> Result<()> {
-        if gap.excludes(self.piece.span) || !stands(self.latest, time.0) { return Ok(()); }
-        if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
-            && let Visit::Done = visit(self, units)?
-        {
-            return Ok(());
+        let route = range_step::visit_run(
+            gap.excludes(self.piece.span), stands(self.latest, time.0),
+            self.piece.span.intact_in(gap, window), self.units.as_deref(),
+        );
+        match route {
+            range_step::RunVisit::Skip => Ok(()),
+            range_step::RunVisit::Offer(units) => self.offer(window, gap, time, units, visit),
+            range_step::RunVisit::Split => self.descend(window, gap, time, visit),
         }
+    }
+
+    fn offer(
+        &self, window: Span, gap: Span, time: Timestamp, units: &[KeyId],
+        visit: &mut impl FnMut(&Self, &[KeyId]) -> Result<Visit>,
+    ) -> Result<()> {
+        match visit(self, units)? {
+            Visit::Done => Ok(()),
+            Visit::Descend => self.descend(window, gap, time, visit),
+        }
+    }
+
+    fn descend(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[KeyId]) -> Result<Visit>) -> Result<()> {
         let (left, right) = self.children.as_ref().ok_or_else(|| {
             super::invalid_predicate("A covered series leaf has exact policy and dependencies")
         })?;
@@ -305,19 +347,10 @@ impl Index {
         let mut staged = overlay.append.range(lo..=hi).map(|(_, &row)| row)
             .filter(|row| super::visible(row, time, access, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
-            match node.policy(time, access, &|unit| !erasure.contains_unit(unit) && closed(unit)) {
-                Judged::Unseen => return Ok(Visit::Done),
-                Judged::Mixed => return Ok(Visit::Descend),
-                Judged::Seen => {}
-            }
-            while let Some(row) = staged.next_if(|row| range_step::precedes(row.at_micros, node.piece.span.lo)) {
-                stream.push(Version(0), row);
-            }
-            units.iter().try_for_each(|&unit| erasure.add_unit_digest(unit, budget))?;
-            stream.append(node.piece);
-            Ok(Visit::Done)
+            let policy = node.policy(time, access, &|unit| range_step::check_closed(erasure.contains_unit(unit)) && closed(unit));
+            stream.append_run(node, units, policy, &mut staged, erasure, budget)
         })?;
-        for row in staged { stream.push(Version(0), row); }
+        staged.for_each(|row| stream.push(Version(0), row));
         Ok(stream)
     }
 }

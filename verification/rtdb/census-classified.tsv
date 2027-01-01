@@ -41417,3 +41417,21 @@ rust/crates/read/src/filter/operand.rs	operand_target	shell	Renders the item qua
 rust/crates/read/src/filter/operand.rs	probe_fault	shell	Selects the kind or containment check for a classified single-column probe.
 rust/crates/read/src/filter/operand.rs	spatial_operand	shell	Maps spatial_fault to the declared spatial field.
 rust/crates/read/src/filter/operand.rs	time_name	shell	Names a classified validity or expiry timestamp.
+rust/crates/read/src/read/series.rs	cursor_context	shell	Serializes the binding and passes its comparison with the offered key to cursor_matches.
+rust/crates/read/src/read/series.rs	deliver_row	shell	Loads a referenced value for delivery or releases the temporary row charge.
+rust/crates/read/src/read/series.rs	finish_page	shell	Releases scratch and finalizes evidence only after finish_page accepts the cursor.
+rust/crates/read/src/read/series.rs	fold_evidence	shell	Appends the recorded sample and any predecessor boundary requested by pages::fold_evidence.
+rust/crates/read/src/read/series.rs	fold_inputs	shell	Uses a replay index when available, otherwise visits the predecessor and main probes in order.
+rust/crates/read/src/read/series.rs	next_place	shell	Seeks the next closed partition or uses the lexical place successor.
+rust/crates/read/src/read/series.rs	next_sample	shell	Seeks one candidate and applies the visitor only to a visible sample.
+rust/crates/read/src/read/series.rs	next_selected	shell	Merges available keys using pick and seeks past unselected addresses.
+rust/crates/read/src/read/series.rs	overlay_error	shell	Maps overlay refusals to invalid predicate anomalies.
+rust/crates/read/src/read/series.rs	page_evidence	shell	Records the requested point boundary and retains streamed units.
+rust/crates/read/src/read/series.rs	page_probe	shell	Consults range evidence and cursor resumption before probing and committing any stream.
+rust/crates/read/src/read/series.rs	reduction_address	shell	Borrows the first declared id and place of an admitted reduction.
+rust/crates/read/src/read/series.rs	retain_edit	shell	Retains sample dependencies after the address and closure checks.
+rust/crates/read/src/read/series/range.rs	append_run	shell	Routes the node policy to skip, descend or append a visible run.
+rust/crates/read/src/read/series/range.rs	append_seen	shell	Flushes preceding staged rows and retains units before appending the run.
+rust/crates/read/src/read/series/range.rs	descend	shell	Visits the left and right children in order.
+rust/crates/read/src/read/series/range.rs	offer	shell	Presents a uniform run to the visitor and descends on request.
+rust/crates/read/src/read/series/range.rs	put_below	shell	Rebuilds the selected child path or replaces a leaf according to insert_left.
