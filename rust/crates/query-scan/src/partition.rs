@@ -1040,7 +1040,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             count += 1;
         }
         let (candidates, _) = candidates.split_at(count);
-        data.read_grouped(candidates, self.decode_projection()?, self.read.evaluator.memory()).await
+        data.read_grouped(candidates, self.decode_columns()?, self.read.evaluator.memory()).await
     }
 
     fn lookahead_entry_page(
@@ -1122,7 +1122,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    fn decode_projection(&self) -> Result<&ScanProjection> {
+    fn decode_columns(&self) -> Result<&ScanProjection> {
         if let Some(projection) = self.files.projection.get() { return Ok(&projection.scan); }
         let scan = &self.read.scan;
         let masks = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
@@ -1145,9 +1145,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
     ) -> Result<ActiveRows> {
         let context = &self.read.evaluator;
-        let projection = self.decode_projection()?;
+        let columns = self.decode_columns()?;
         let batch = self.files.file(file).lock().await.decode(RangePageRead {
-            page: page_index, projection, wire, memory: context.memory(),
+            page: page_index, projection: columns, wire, memory: context.memory(),
         }).await?;
         if partition_step::published_rows_mismatch(published, batch.arrow().num_rows()) {
             return Err(self.files.file(file).lock().await.damaged("Data page differs from its published row count"));
@@ -2806,19 +2806,19 @@ mod pruning_tests {
         let worker = scan.task_worker();
         let before = memory.used_bytes();
         let pressure = memory.reserve(memory.limit_bytes() - before).unwrap();
-        assert!(worker.decode_projection().unwrap_err().is_memory_exhausted());
+        assert!(worker.decode_columns().unwrap_err().is_memory_exhausted());
         drop(pressure);
-        let projection = scan.decode_projection().unwrap();
+        let projection = scan.decode_columns().unwrap();
         let columns = projection.columns();
         assert_eq!(columns, ["val", "_id"]);
         assert_eq!(scan.visibility.put_columns(&scan.read.scan), columns);
         assert_eq!(scan.visibility.put_column_names(&scan.read.scan, &["val", COL_UNITS]).collect::<Vec<_>>(), ["val", "_id", COL_UNITS]);
         let held = memory.used_bytes();
         assert!(held > before);
-        assert!(std::ptr::eq(projection, worker.decode_projection().unwrap()));
+        assert!(std::ptr::eq(projection, worker.decode_columns().unwrap()));
         assert_eq!(memory.used_bytes(), held);
         drop(scan);
-        assert_eq!(worker.decode_projection().unwrap().columns(), ["val", "_id"]);
+        assert_eq!(worker.decode_columns().unwrap().columns(), ["val", "_id"]);
         drop(worker);
         assert_eq!(memory.used_bytes(), 0);
     }
