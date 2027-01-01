@@ -44,17 +44,17 @@ fn cover_reply(reply: &mut proto::ServingScopeReply, cell: &str, cut: &recovery_
     if matches!(&reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(scope)) if scope.cell == cell)
         && let Ok(database) = uuid::Uuid::from_slice(&reply.database_id)
     {
-        reply.recovery_coverage = recovery_certificate::covered_cut(cut, database).ok();
+        reply.recovery_coverage = directory_step::coverage_attachment(recovery_certificate::covered_cut(cut, database));
     }
 }
 
 pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageRead>, replies: &mut [proto::ServingScopeReply]) {
-    let Some(port) = coverage else { return };
-    let Some(cell) = scoped_cell(replies) else { return };
-    let Ok(Some((certificate, view))) = port.latest(&cell).await else { return };
+    let Some((port, cell)) = coverage.and_then(|port| scoped_cell(replies).map(|cell| (port, cell))) else { return };
+    let Some((certificate, view)) = directory_step::coverage_candidate(port.latest(&cell).await) else { return };
     if view.fence().is_some() { return; }
-    let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) else { return };
-    for reply in replies { cover_reply(reply, &cell, &cut); }
+    if let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) {
+        replies.iter_mut().for_each(|reply| cover_reply(reply, &cell, &cut));
+    }
 }
 
 /// A refused scope states neither a class nor a birth.
@@ -98,11 +98,9 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
     let invalid = || internal("invalid adapter sealed read page");
     super::data::read_page(page, queries, report_work)?;
     let cut = page.cut.as_ref().ok_or_else(invalid)?;
-    if !directory_step::exact_cut(cut.database_id.as_ref() == database_id, cut.position, at, page.complete) {
-        return Err(invalid());
-    }
+    let fits = directory_step::exact_cut(cut.database_id.as_ref() == database_id, cut.position, at, page.complete);
     let evidence = page.evidence.as_ref().ok_or_else(invalid)?;
-    match directory_step::anchoring(anchor_of(evidence), at, evidence.sealed.is_some()) {
+    match directory_step::sealed_anchor(fits, directory_step::anchoring(anchor_of(evidence), at, evidence.sealed.is_some())) {
         Anchoring::Genesis => Ok(()),
         Anchoring::Exact => {
             sealed_at(evidence.sealed.as_ref(), evidence.frame.as_ref(), cut)?;
@@ -179,8 +177,10 @@ pub(super) fn owner_change_evidence(
         timed: progress.time_micros.is_some(),
         witnessed: progress.time_witness.is_some(),
     });
-    super::change_step::owner_proves(claim, through, limit) && page.certificate.is_none() && page.sealed.is_none() && page.frame.is_none() && page.inherited.is_none()
-        && page.range_completeness.is_empty()
+    directory_step::owner_alone(
+        super::change_step::owner_proves(claim, through, limit), page.certificate.is_some(), page.sealed.is_some(),
+        page.frame.is_some(), page.inherited.is_some(), !page.range_completeness.is_empty(),
+    )
 }
 
 pub(crate) fn indexed_sealed_change_page<'a>(
@@ -194,15 +194,15 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     let base = rtdb_adapter_api::evidence::certificate::verify_registry_comparison_base(
         indexed.comparison_birth.as_ref(), request.database.0, request.after,
     ).map_err(|_| invalid())?;
-    if !directory_step::frontier_fits(
+    let fits = directory_step::frontier_fits(
         request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
         at, base, rtdb_query::interest::INDEXED_CHANGE_WINDOW,
-    ) || !directory_step::frontier_endpoints(request.after, base, at, request.through)
-        || !page.groups.iter().all(|group| directory_step::group_after_base(group.at, base))
-        || !page.range_completeness.iter().all(|mark| directory_step::range_outside_skip(request.after, base, mark.complete_through))
-    {
-        return Err(invalid());
-    }
+    );
+    require_evidence(directory_step::indexed_page(
+        fits, directory_step::frontier_endpoints(request.after, base, at, request.through),
+        page.groups.iter().all(|group| directory_step::group_after_base(group.at, base)),
+        page.range_completeness.iter().all(|mark| directory_step::range_outside_skip(request.after, base, mark.complete_through)),
+    ), invalid)?;
     sealed_change_page(page, request, interests)?;
     Ok((pin, base))
 }
@@ -316,15 +316,17 @@ fn head_restores(head: &ConsistentHead<'_>, facts: &dyn FrameFacts) -> Result<()
 /// The seal of a parked head ends its batch at the parked cut.
 fn parked_head(head: &ConsistentHead<'_>, parked: &proto::ParkedHead) -> Result<(), Status> {
     use proto::parked_head::Evidence;
-    if !directory_step::parked_fits(parked.opaque_root_digest.len(), parked.through, head.at) { return Err(invalid_head()); }
-    match &parked.evidence {
-        Some(Evidence::Exact(sealed)) => match seal_evidence::batch_end(&head.database, sealed) {
-            Ok(end) if end.0 == parked.through => Ok(()),
-            Ok(_) | Err(_) => Err(invalid_head()),
+    require_evidence(directory_step::parked_fits(parked.opaque_root_digest.len(), parked.through, head.at), invalid_head)?;
+    use directory_step::ParkedProof;
+    let end = match &parked.evidence {
+        Some(Evidence::Exact(sealed)) => {
+            let end = seal_evidence::batch_end(&head.database, sealed).map_err(|_| invalid_head())?;
+            ParkedProof::Batch(end.0)
         },
-        Some(Evidence::FenceBacked(_)) => Err(invalid_head()),
-        None => Ok(()),
-    }
+        Some(Evidence::FenceBacked(_)) => ParkedProof::Fence,
+        None => ParkedProof::Missing,
+    };
+    require_evidence(directory_step::parked_end(end, parked.through), invalid_head)
 }
 
 fn placed_head(head: &ConsistentHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
@@ -378,26 +380,29 @@ pub(crate) fn head_birth(
     database_id: &[u8], scope: &proto::ServingScope, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
 ) -> Result<(), Status> {
     let (header, opened) = seal_evidence::verify_birth(birth).map_err(|_| invalid_birth())?;
-    if !directory_step::birth_scope(header.database().0.as_slice() == database_id, opened.cell() == scope.cell.as_str()) {
-        return Err(invalid_birth());
-    }
-    use directory_step::FloorOrigin;
-    use proto::restorable_floor::Evidence;
+    require_birth(directory_step::birth_scope(header.database().0.as_slice() == database_id, opened.cell() == scope.cell.as_str()))?;
     use rtdb_history::lineage::Birth;
-
-    let origin = match &floor.evidence {
-        Some(Evidence::Genesis(_)) => FloorOrigin::Genesis,
-        Some(Evidence::ForkBirth(proof)) => FloorOrigin::Fork(match &header {
-            Birth::Forked(fork) => seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| &birth == fork),
-            Birth::Created { .. } => false,
-        }),
-        None | Some(Evidence::Exact(_)) => FloorOrigin::Independent,
-    };
+    let origin = floor_origin(floor, &header);
     let epoch = scope.r#ref.as_ref().ok_or_else(invalid_birth)?.writer_epoch;
     require_birth(match header {
         Birth::Created { writer_epoch, .. } => directory_step::created_fits(writer_epoch.0, epoch, origin),
         Birth::Forked(_) => directory_step::forked_fits(origin),
     })
+}
+
+fn floor_origin(floor: &proto::RestorableFloor, header: &rtdb_history::lineage::Birth) -> directory_step::FloorOrigin {
+    use directory_step::FloorOrigin;
+    use proto::restorable_floor::Evidence;
+    use rtdb_history::lineage::Birth;
+
+    match &floor.evidence {
+        Some(Evidence::Genesis(_)) => FloorOrigin::Genesis,
+        Some(Evidence::ForkBirth(proof)) => FloorOrigin::Fork(directory_step::same_fork(match header {
+            Birth::Forked(fork) => Some(seal_evidence::verify_fork_birth(proof).map(|birth| &birth == fork)),
+            Birth::Created { .. } => None,
+        })),
+        None | Some(Evidence::Exact(_)) => FloorOrigin::Independent,
+    }
 }
 
 fn require_birth(valid: bool) -> Result<(), Status> {

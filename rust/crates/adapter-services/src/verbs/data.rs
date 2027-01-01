@@ -70,8 +70,6 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
 }
 
 pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work: bool) -> Result<(), Status> {
-    use reply_step::AnswerWork;
-
     let invalid = || internal("invalid adapter read page");
     if !reply_step::page_is_whole(
         query_count, page.answers.len(), report_work, page.work.len(),
@@ -80,15 +78,21 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
     }
     for (index, answer) in page.answers.iter().enumerate() {
         let described = answer.answer.as_ref().map(|value| matches!(value, proto::answer::Answer::Described(_)));
-        match reply_step::answer_work(described, report_work, page.work.get(index)) {
-            AnswerWork::Unreported => {}
-            AnswerWork::Check(work, expect_plan) => {
-                rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).map(drop).map_err(|_| invalid())?;
-            }
-            AnswerWork::Invalid => return Err(invalid()),
-        }
+        check_work(reply_step::answer_work(described, report_work, page.work.get(index)))?;
     }
     Ok(())
+}
+
+fn check_work(action: reply_step::AnswerWork<&proto::QueryWork>) -> Result<(), Status> {
+    use reply_step::AnswerWork;
+    let invalid = || internal("invalid adapter read page");
+    match action {
+        AnswerWork::Unreported => Ok(()),
+        AnswerWork::Check(work, expect_plan) => {
+            rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).map(drop).map_err(|_| invalid())
+        }
+        AnswerWork::Invalid => Err(invalid()),
+    }
 }
 
 /// What a page says of its cut.
@@ -102,19 +106,28 @@ pub(crate) fn page_cut(page: &proto::ReadPage) -> Result<PageCut, Status> {
 fn surviving_cut(reason: &proto::Reason) -> Result<Option<&proto::Cut>, Status> {
     use proto::Reason;
     let invalid = || internal("invalid adapter read surviving cut");
-    Ok(Some(match reason {
-        Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
-        Reason::HistoryTruncated(cut) => cut,
-        Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
+    let (required, cut) = match reason {
         Reason::CutUnsealable(unsealable) => {
             let cut = unsealable.cut.as_ref().ok_or_else(invalid)?;
-            if !reply_step::within_inheritance(cut.position, unsealable.inherited_through) { return Err(invalid()); }
-            cut
+            require_evidence(reply_step::within_inheritance(cut.position, unsealable.inherited_through), invalid)?;
+            return Ok(Some(cut));
         }
-        Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
-        Reason::VersionMismatch(mismatch) => return Ok(mismatch.cut.as_ref()),
-        _ => return Ok(None),
-    }))
+        Reason::VersionMismatch(mismatch) => (false, mismatch.cut.as_ref()),
+        _ => (true, match required_survivor(reason) { Some(field) => field, None => return Ok(None) }),
+    };
+    reply_step::surviving(required, cut).ok_or_else(invalid)
+}
+
+fn required_survivor(reason: &proto::Reason) -> Option<Option<&proto::Cut>> {
+    use proto::Reason;
+    let cut = match reason {
+        Reason::LogRegressed(event) => event.head.as_ref(),
+        Reason::HistoryTruncated(cut) => Some(cut),
+        Reason::CutRetired(retired) => retired.cut.as_ref(),
+        Reason::CertificateRequired(required) => required.cut.as_ref(),
+        _ => return None,
+    };
+    Some(cut)
 }
 
 pub(crate) fn read_refusal(
@@ -139,15 +152,10 @@ pub(crate) fn read_refusal(
             }
             return Ok(());
         }
-        _ => match surviving_cut(reason)? {
-            Some(cut) => cut,
-            None => return Ok(()),
-        },
+        _ => surviving_cut(reason)?,
     };
-    if !reply_step::is_of_database(valid_read_cut(cut), database.map(|expected| expected == cut.database_id.as_ref())) {
-        return Err(invalid());
-    }
-    Ok(())
+    let facts = cut.map(|cut| (valid_read_cut(cut), database.map(|expected| expected == cut.database_id.as_ref())));
+    require_evidence(reply_step::refusal_cut(facts), invalid)
 }
 
 fn change_frontier<'a>(
@@ -156,23 +164,20 @@ fn change_frontier<'a>(
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.told().map_err(|_| invalid())?.position;
-    if cut.database_id.as_ref() != open.database.0
-        || !page_fits(
-            FeedTerms { after, end: open.through, groups: open.limit_groups as usize, evidence: open.cut_evidence },
-            PageClaim {
-                through,
-                certificate: page.certificate.as_ref().map(|proof| proof.version),
-                owner: page.owner_complete_through.as_ref().map(|owner| owner.version),
-                inherited: page.inherited.is_some(),
-                framed: page.frame.is_some(),
-                sealed: page.sealed.is_some(),
-                exact: page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact),
-                groups: page.groups.len(),
-            },
-        )
-    {
-        return Err(invalid());
-    }
+    let fits = page_fits(
+        FeedTerms { after, end: open.through, groups: open.limit_groups as usize, evidence: open.cut_evidence },
+        PageClaim {
+            through,
+            certificate: page.certificate.as_ref().map(|proof| proof.version),
+            owner: page.owner_complete_through.as_ref().map(|owner| owner.version),
+            inherited: page.inherited.is_some(),
+            framed: page.frame.is_some(),
+            sealed: page.sealed.is_some(),
+            exact: page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact),
+            groups: page.groups.len(),
+        },
+    );
+    require_evidence(reply_step::feed_frontier(cut.database_id.as_ref() == open.database.0, fits), invalid)?;
     Ok((cut, through))
 }
 
@@ -187,25 +192,32 @@ pub(crate) fn change_page<A>(
     let window = rtdb_changes::changes::page::Window { after, through: open.through, groups: open.limit_groups };
     let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
         .map_err(|_| invalid())?;
-    match live_proof(
-        open.owner_scope.is_some(), page.owner_complete_through.is_some(), page.inherited.is_some(), admitted.advances,
-    ) {
-        LiveProof::Refuse => return Err(invalid()),
-        LiveProof::Owner => {
-            if !super::directory::owner_change_evidence(page, through, open.through) { return Err(invalid()); }
-        }
-        LiveProof::Inheritance => {
-            rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, open.database.0, after).map_err(|_| invalid())?;
-        }
-        LiveProof::Seal => {
-            sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
-            if reply_step::needs_exact_seal(page.inherited.is_some(), open.cut_evidence, page.certificate.is_some(), through) {
-                seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
-            }
-        }
-    }
+    check_live_proof(page, open, cut, through, after, admitted.advances)?;
     change_groups(page, interests, through)?;
     Ok(through)
+}
+
+fn check_live_proof(
+    page: &proto::RowChangePage, open: &DecodedChangesOpen, cut: &proto::Cut, through: u64, after: u64, advances: bool,
+) -> Result<(), Status> {
+    let invalid = || internal("invalid adapter changes page");
+    match live_proof(
+        open.owner_scope.is_some(), page.owner_complete_through.is_some(), page.inherited.is_some(), advances,
+    ) {
+        LiveProof::Refuse => Err(invalid()),
+        LiveProof::Owner => require_evidence(super::directory::owner_change_evidence(page, through, open.through), invalid),
+        LiveProof::Inheritance => rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, open.database.0, after)
+            .map(drop).map_err(|_| invalid()),
+        LiveProof::Seal => live_seal(page, cut, open.cut_evidence, through),
+    }
+}
+
+fn live_seal(page: &proto::RowChangePage, cut: &proto::Cut, requested: bool, through: u64) -> Result<(), Status> {
+    sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
+    if reply_step::needs_exact_seal(page.inherited.is_some(), requested, page.certificate.is_some(), through) {
+        seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
+    }
+    Ok(())
 }
 
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in

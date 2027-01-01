@@ -24,6 +24,11 @@ use crate::protocol::{
     status::{internal_status, limit_exceeded_status},
 };
 
+/// Render a failed reply check with its evidence-specific status.
+pub(crate) fn require_evidence(valid: bool, invalid: fn() -> Status) -> Result<(), Status> {
+    valid.then_some(()).ok_or_else(invalid)
+}
+
 pub fn require(valid: bool, message: &'static str) -> Result<(), Status> {
     valid
         .then_some(())
@@ -121,14 +126,11 @@ pub fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -
     let form = match sealed {
         None => step::SealForm::Absent,
         Some(seal) => match seal.kind() {
-            proto::SealKind::Exact => step::SealForm::Exact(seal.batch_fields().map_or(0, |[_, genesis, _]| genesis.len())),
+            proto::SealKind::Exact => step::exact_form(seal.batch_fields().map(|[_, genesis, _]| genesis.len())),
             proto::SealKind::Covering => step::SealForm::Covering,
         },
     };
-    match step::seal_kind_admitted(wants_exact, form) {
-        true => Ok(()),
-        false => Err(internal("adapter seal evidence is not of the kind asked for")),
-    }
+    require_evidence(step::seal_kind_admitted(wants_exact, form), || internal("adapter seal evidence is not of the kind asked for"))
 }
 
 /// One interest's selection, checked within the request's byte budget.
@@ -149,17 +151,12 @@ pub fn read_provenance(
 ) -> Result<(), Status> {
     use proto::read_cut_evidence::Anchor;
 
-    if !valid_read_cut(cut) {
-        return Err(invalid_provenance());
+    require_evidence(valid_read_cut(cut), invalid_provenance)?;
+    if let Some(birth @ proto::ReadCutEvidence { anchor: Some(Anchor::Birth(_)), .. }) = evidence {
+        return birth_provenance(cut, birth);
     }
-    let valid_anchor = match evidence {
-        None => !require_cut,
-        Some(evidence) if matches!(evidence.anchor, Some(Anchor::Birth(_))) => return birth_provenance(cut, evidence),
-        Some(evidence) => anchored(cut, evidence),
-    };
-    if !valid_anchor {
-        return Err(invalid_provenance());
-    }
+    let anchor = evidence.map(|proof| anchored(cut, proof));
+    require_evidence(step::provenance_present(anchor, require_cut), invalid_provenance)?;
     sealed_at(
         evidence.and_then(|evidence| evidence.sealed.as_ref()), evidence.and_then(|evidence| evidence.frame.as_ref()), cut,
     )
@@ -195,24 +192,21 @@ fn invalid_changes() -> Status { internal("invalid adapter changes page") }
 /// The shared RTDB wire fold has checked the page. Bind the remaining
 /// disclosure decisions to the server's live interest registry.
 pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64) -> Result<(), Status> {
-    if !page.range_completeness.is_empty() && !interests.range_completeness(through, page.through_event.is_some())
-        .eq(page.range_completeness.iter().cloned())
-    {
-        return Err(invalid_changes());
-    }
+    let comparison = (!page.range_completeness.is_empty()).then(|| {
+        interests.range_completeness(through, page.through_event.is_some()).eq(page.range_completeness.iter().cloned())
+    });
+    require_evidence(step::ranges_agree(comparison), invalid_changes)?;
     for event in page.groups.iter().flat_map(|group| &group.events) {
         let interest = event.interest.ok_or_else(invalid_changes)?;
         let selection = interests.get(interest).ok_or_else(invalid_changes)?;
-        let of_table = event.table.as_ref().is_some_and(|table| typed_wire::table_to_wire(&selection.table) == *table);
+        let of_table = event.table.as_ref() == Some(&typed_wire::table_to_wire(&selection.table));
         let transition = event.transition.as_ref().map(|_| {
             matches!(interests.target(interest), Some(super::interests::Target::Selection(_)))
         });
         let ids_only = selection.projection == rtdb_changes::interest::ChangeProjection::Ids;
-        if !step::event_disclosed(
+        require_evidence(step::event_disclosed(
             of_table, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),
-        ) {
-            return Err(invalid_changes());
-        }
+        ), invalid_changes)?;
     }
     Ok(())
 }

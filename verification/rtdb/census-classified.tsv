@@ -2465,7 +2465,7 @@ rust/crates/adapter-services/src/protocol/errors.rs	unusable_cursor	shell	Constr
 rust/crates/adapter-services/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-services/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
 rust/crates/adapter-services/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
-rust/crates/adapter-services/src/protocol/fields.rs	change_groups	shell	Compares live range marks and projects each registered table, transition target, receipt and image grant into event_disclosed.
+rust/crates/adapter-services/src/protocol/fields.rs	change_groups	shell	Checks optional range marks with ranges_agree and passes each event to event_disclosed.
 rust/crates/adapter-services/src/protocol/fields.rs	database_id	shell	fields_step::id_sized decides
 rust/crates/adapter-services/src/protocol/fields.rs	event_images	shell	Projects the event arm, erased place and id widths, before images and projection into images_asked.
 rust/crates/adapter-services/src/protocol/fields.rs	feed_interval	shell	fields_step::interval_fits decides
@@ -2477,7 +2477,7 @@ rust/crates/adapter-services/src/protocol/fields.rs	invalid_provenance	shell	for
 rust/crates/adapter-services/src/protocol/fields.rs	outcome_cut	shell	compares the database of a cut with the asked one
 rust/crates/adapter-services/src/protocol/fields.rs	pool_feed_scope	shell	asks for the pool, the count, the lengths and distinct intervals in turn
 rust/crates/adapter-services/src/protocol/fields.rs	pool_watch_position	shell	asks for the scope and the intervals, and decodes the position
-rust/crates/adapter-services/src/protocol/fields.rs	read_provenance	shell	judges the cut, its origin and its seal in turn
+rust/crates/adapter-services/src/protocol/fields.rs	read_provenance	shell	Dispatches births to the birth verifier and checks ordinary evidence with provenance_present and sealed_at.
 rust/crates/adapter-services/src/protocol/fields.rs	require	shell	turns a false into the refusal
 rust/crates/adapter-services/src/protocol/fields.rs	require_at_most	shell	shape_step::at_most decides
 rust/crates/adapter-services/src/protocol/fields.rs	require_pair	shell	shape_step::pair decides; open callees: require (this file)
@@ -2485,11 +2485,12 @@ rust/crates/adapter-services/src/protocol/fields.rs	require_token	shell	shape_st
 rust/crates/adapter-services/src/protocol/fields.rs	reserved_uuid	shell	refuses the nil id
 rust/crates/adapter-services/src/protocol/fields.rs	retry_identity	shell	passes the call on with its own arguments; open callees: retry_key_from_wire (adapter-api/src/typed/submit.rs)
 rust/crates/adapter-services/src/protocol/fields.rs	retry_key	shell	fields_step::retry_key_sized decides
-rust/crates/adapter-services/src/protocol/fields.rs	seal_kind	shell	Projects the requested kind and the offered seal with its inline genesis length to seal_kind_admitted.
+rust/crates/adapter-services/src/protocol/fields.rs	seal_kind	shell	Projects the requested kind and genesis length into exact_form and seal_kind_admitted.
 rust/crates/adapter-services/src/protocol/fields.rs	sealed_at	shell	opens the frame at the cut, or judges the seal alone where no frame is given
 rust/crates/adapter-services/src/protocol/fields.rs	serving_scope_reply	shell	fields_step::both_named decides
 rust/crates/adapter-services/src/protocol/fields.rs	table	shell	fields_step::both_named decides
 rust/crates/adapter-services/src/protocol/fields.rs	valid_read_cut	shell	fields_step::time_stated decides
+rust/crates/adapter-services/src/protocol/fields.rs	require_evidence	shell	Renders the supplied status for a failed evidence check.
 rust/crates/adapter-services/src/protocol/interests.rs	active_authorities	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	add_scope	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	admission	shell	gives back what it holds
@@ -2787,29 +2788,33 @@ rust/crates/adapter-services/src/verbs.rs	suspend	shell	Decodes the request and 
 rust/crates/adapter-services/src/verbs.rs	through	shell	Reads the last observation position in the ordered pending invalidations.
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
-rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Decodes the through cut and checks the requested database and page_fits before disclosure.
-rust/crates/adapter-services/src/verbs/data.rs	change_page	shell	Returns the cut position from change_frontier only after admit_page, live_proof, the corresponding evidence check and change_groups accept the page.
+rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Projects the page claim and database identity into page_fits and feed_frontier.
+rust/crates/adapter-services/src/verbs/data.rs	change_page	shell	Admits the delivery window before checking live proof and group disclosure.
 rust/crates/adapter-services/src/verbs/data.rs	erased_late	shell	filters by names_erasures then delegates to the applied frame verifier
 rust/crates/adapter-services/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
 rust/crates/adapter-services/src/verbs/data.rs	raised_floor	shell	passes the requested database and floor to admit_raise and preserves the unsettled effect on rejection
-rust/crates/adapter-services/src/verbs/data.rs	read_page	shell	projects counts into page_is_whole and each original work slot into answer_work then runs the plan and clock decoders
-rust/crates/adapter-services/src/verbs/data.rs	read_refusal	shell	extracts the surviving cut fields by refusal variant for valid_read_cut, within_inheritance, is_of_database and undo_fits and renders invalid replies as internal errors
+rust/crates/adapter-services/src/verbs/data.rs	read_page	shell	Checks page cardinality and sends each original indexed work receipt through answer_work.
+rust/crates/adapter-services/src/verbs/data.rs	read_refusal	shell	Checks undo endpoints with undo_fits and other surviving cuts with refusal_cut.
 rust/crates/adapter-services/src/verbs/data.rs	recorded_refusal	shell	checks database identity and the timed position via outcome_cut and outcome_position
-rust/crates/adapter-services/src/verbs/data.rs	surviving_cut	shell	Projects required and optional wire cut fields for the database and read cut checks in read_refusal.
+rust/crates/adapter-services/src/verbs/data.rs	surviving_cut	shell	Projects optional and required cuts into surviving and checks unsealable inheritance.
+rust/crates/adapter-services/src/verbs/data.rs	check_live_proof	shell	Dispatches live_proof to owner, inheritance or seal verification.
+rust/crates/adapter-services/src/verbs/data.rs	check_work	shell	Dispatches AnswerWork and validates the requested plan on the supplied receipt.
+rust/crates/adapter-services/src/verbs/data.rs	live_seal	shell	Checks the page seal and dispatches needs_exact_seal to the kind verifier.
+rust/crates/adapter-services/src/verbs/data.rs	required_survivor	shell	Projects the cut fields of refusals that require a surviving cut.
 rust/crates/adapter-services/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
-rust/crates/adapter-services/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
+rust/crates/adapter-services/src/verbs/directory.rs	attach_recovery_coverage	shell	Reads the coverage_candidate and verifies its unfenced cut before attaching it to each reply.
 rust/crates/adapter-services/src/verbs/directory.rs	challenge_answered	shell	compares the challenge with the one of the request
 rust/crates/adapter-services/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
 rust/crates/adapter-services/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
-rust/crates/adapter-services/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was
+rust/crates/adapter-services/src/verbs/directory.rs	cover_reply	shell	Applies coverage_attachment to the lookup for a scope in the selected cell.
 rust/crates/adapter-services/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-services/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
-rust/crates/adapter-services/src/verbs/directory.rs	head_birth	shell	projects verified birth and floor evidence into created_fits or forked_fits after checking the requested database and cell
+rust/crates/adapter-services/src/verbs/directory.rs	head_birth	shell	Opens birth evidence and passes the same_fork verdict to the created and forked floor checks.
 rust/crates/adapter-services/src/verbs/directory.rs	head_evidence	shell	pairs each answer with its query; head_answers decides
 rust/crates/adapter-services/src/verbs/directory.rs	head_last_restore	shell	projects the verified opening into restore_matches and opening_reaches
 rust/crates/adapter-services/src/verbs/directory.rs	head_restores	shell	restorable_floor and head_last_restore decide
 rust/crates/adapter-services/src/verbs/directory.rs	incarnation_stands	shell	generation_stands decides; refuses a generation without a name and a name without one
-rust/crates/adapter-services/src/verbs/directory.rs	indexed_sealed_change_page	shell	projects the signed comparison origin into frontier_fits and excludes skipped positions from the groups and frontier before sealed_change_page
+rust/crates/adapter-services/src/verbs/directory.rs	indexed_sealed_change_page	shell	Verifies the comparison base and passes the pin, endpoints, groups and marks to indexed_page.
 rust/crates/adapter-services/src/verbs/directory.rs	inherited_registry	shell	verify_inherited_cut decides; refuses a second proof
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_birth	shell	builds one refusal
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_changes_page	shell	builds one refusal
@@ -2817,9 +2822,9 @@ rust/crates/adapter-services/src/verbs/directory.rs	invalid_floor	shell	builds o
 rust/crates/adapter-services/src/verbs/directory.rs	invalid_head	shell	builds one refusal
 rust/crates/adapter-services/src/verbs/directory.rs	observed_head	shell	verify_head_observation and head_numbers_stand decide; refuses absent fields
 rust/crates/adapter-services/src/verbs/directory.rs	own_cut	shell	the decoder of the cut decides; compares the database with the asked one
-rust/crates/adapter-services/src/verbs/directory.rs	owner_change_evidence	shell	owner_proves decides; asks that the page has no other proof
+rust/crates/adapter-services/src/verbs/directory.rs	owner_change_evidence	shell	Projects the owner claim and competing evidence into owner_proves and owner_alone.
 rust/crates/adapter-services/src/verbs/directory.rs	owner_page	shell	passes owner_change_evidence and the two positions to owner_advances
-rust/crates/adapter-services/src/verbs/directory.rs	parked_head	shell	parked_fits and head_restores precede dispatch to the parked evidence verifier
+rust/crates/adapter-services/src/verbs/directory.rs	parked_head	shell	Opens the batch for parked_end after parked_fits checks the root and position.
 rust/crates/adapter-services/src/verbs/directory.rs	placed_head	shell	head_birth, awake_head and parked_head decide
 rust/crates/adapter-services/src/verbs/directory.rs	refusal_told	shell	asks whether a refusal has its reason and its effect
 rust/crates/adapter-services/src/verbs/directory.rs	refused_head	shell	projects field presence and refusal_told for refusal_fits
@@ -2833,20 +2838,21 @@ rust/crates/adapter-services/src/verbs/directory.rs	restore_marks	shell	own_cut 
 rust/crates/adapter-services/src/verbs/directory.rs	retained_floor_reply	shell	maps admit_retained failure to the internal directory status
 rust/crates/adapter-services/src/verbs/directory.rs	scoped_cell	shell	takes the cell of the first served scope
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_change_page	shell	Checks the requested page and owner or seal evidence, then calls admit_page on the whole-commit window before change_groups.
-rust/crates/adapter-services/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
+rust/crates/adapter-services/src/verbs/directory.rs	sealed_read_page	shell	Checks the page and dispatches sealed_anchor to the corresponding evidence verifier.
 rust/crates/adapter-services/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix and comparison origin, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
-rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	Opens the surviving source, verifies custody of the signed marker and supplies physical and logical coordinates to marker_batch and marker_versions.
-rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_restore_source	shell	Uses proof_fits to admit the anchor shape and checks the verified opening with source_frame or delegates to read_provenance.
+rust/crates/adapter-services/src/verbs/directory.rs	floor_origin	shell	Projects the floor evidence and verified fork comparison into FloorOrigin.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	Opens the signed marker and projects placement, ordering and coordinates into the marker checks.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_restore_source	shell	Opens exact evidence and renders proof_fits and source_frame failures.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	invalid_restore_evidence	shell	Renders the shared internal status for an invalid restore marker or surviving cut.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-services/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_frame	shell	Passes the wire digest and opened header digest to same_evidence_bytes.
-rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	Projects pool and cell agreement to restore_scope and passes the evidence selected by restore_proof and restores_cut to cold_restore_marker.
-rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Opens exact, declared-loss or fork evidence and checks the source through source_frame, loss_source or source_covers.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	Dispatches scoped_restore to the unchanged or cold marker path and checks the requested cut.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Checks source_shape and dispatches the supplied proof to the exact, loss or fork verifier.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	Projects the key, writer epochs, fence and named cut into resumes before calling sealed_version.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
-rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
+rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	Renders suspension errors in key and head order before checking the sealed fence and anchor.
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-services/src/verbs/submitted.rs	refusal_outcome	shell	Checks the recorded cut against the database or passes the unrecorded exchange effect and append flag through to the refusal.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.

@@ -241,3 +241,36 @@ pub(super) fn feed_name(name: &[u8]) -> bool {
     }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match length { Some(n) => SealForm::Exact(n), None => SealForm::Exact(0) },
+))]
+pub(super) fn exact_form(length: Option<usize>) -> SealForm {
+    match length { Some(n) => SealForm::Exact(n), None => SealForm::Exact(0) }
+}
+
+/// The birth verifier replaces the ordinary anchor check only for an explicit birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (match anchor { Some(valid) => valid, None => !required }),
+))]
+pub(super) fn provenance_present(anchor: Option<bool>, required: bool) -> bool {
+    match anchor { Some(valid) => valid, None => !required }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> comparison != Some(false),
+))]
+pub(super) fn ranges_agree(comparison: Option<bool>) -> bool {
+    !matches!(comparison, Some(false))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn optional_evidence_may_be_absent_but_may_not_contradict_the_page() {
+    assert!(!seal_kind_admitted(true, exact_form(None)));
+    assert!(provenance_present(None, false));
+    assert!(!provenance_present(None, true));
+    assert!(!provenance_present(Some(false), false));
+    assert!(ranges_agree(None));
+    assert!(!ranges_agree(Some(false)));
+}

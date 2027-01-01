@@ -289,8 +289,88 @@ pub(super) fn birth_scope(same_database: bool, same_cell: bool) -> bool {
     same_database && same_cell
 }
 
+/// A failed coverage lookup clears the attachment for this database alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match result { Ok(cut) => out == Some(cut), Err(_) => out is None },
+))]
+pub(super) fn coverage_attachment<T, E>(result: Result<T, E>) -> Option<T> {
+    match result { Ok(cut) => Some(cut), Err(_) => None }
+}
+
+/// A missing or unreadable certificate leaves all replies unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match latest { Ok(found) => out == found, Err(_) => out is None },
+))]
+pub(super) fn coverage_candidate<T, E>(latest: Result<Option<T>, E>) -> Option<T> {
+    match latest { Ok(found) => found, Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (valid_claim && !certificate && !sealed && !framed && !inherited && !ranges),
+))]
+pub(super) fn owner_alone(
+    valid_claim: bool, certificate: bool, sealed: bool, framed: bool, inherited: bool, ranges: bool,
+) -> bool {
+    valid_claim && !(certificate || sealed || framed || inherited || ranges)
+}
+
+/// An indexed page cannot fill the skipped prefix with either groups or range marks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (pin && endpoints && groups && ranges),
+))]
+pub(super) fn indexed_page(pin: bool, endpoints: bool, groups: bool, ranges: bool) -> bool {
+    pin && endpoints && groups && ranges
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fits { anchor } else { Anchoring::Refused },
+))]
+pub(super) fn sealed_anchor(fits: bool, anchor: Anchoring) -> Anchoring {
+    if fits { anchor } else { Anchoring::Refused }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum ParkedProof {
+    Missing,
+    Batch(u64),
+    Fence,
+}
+
+/// An absent proof is allowed. A supplied proof must open exactly at the parked tip.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (end is Missing || end == ParkedProof::Batch(through)),
+))]
+pub(super) fn parked_end(end: ParkedProof, through: u64) -> bool {
+    match end {
+        ParkedProof::Missing => true,
+        ParkedProof::Batch(at) => at == through,
+        ParkedProof::Fence => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (verified == Some(Ok::<bool, E>(true))),
+))]
+pub(super) fn same_fork<E>(verified: Option<Result<bool, E>>) -> bool {
+    matches!(verified, Some(Ok(true)))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_foreign_cut_or_an_incomplete_proof_cannot_authorize_a_page() {
+        use super::*;
+        assert!(matches!(sealed_anchor(false, Anchoring::Exact), Anchoring::Refused));
+        assert!(!owner_alone(true, false, false, false, false, true));
+        assert!(!indexed_page(true, true, true, false));
+        assert!(!parked_end(ParkedProof::Fence, 8));
+        assert!(!parked_end(ParkedProof::Batch(7), 8));
+        assert!(parked_end(ParkedProof::Missing, 8));
+        assert!(!same_fork::<()>(Some(Ok(false))));
+        assert_eq!(coverage_candidate::<_, ()>(Ok(Some(7))), Some(7));
+        assert_eq!(coverage_attachment::<u8, _>(Err(())), None);
+    }
+
     #[test]
     fn only_a_stationary_endpoint_can_equal_the_skipped_base() {
         use super::{frontier_endpoints, group_after_base, range_outside_skip};

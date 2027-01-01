@@ -128,9 +128,48 @@ pub(super) fn needs_exact_seal(inherited: bool, requested: bool, certified: bool
     !inherited && requested && !certified && through != 0
 }
 
+/// Required cuts cannot be omitted. An optional mismatch cut still has to be checked if present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if required && cut is None { None } else { Some(cut) },
+))]
+pub(super) fn surviving<T>(required: bool, cut: Option<T>) -> Option<Option<T>> {
+    match cut {
+        Some(value) => Some(Some(value)),
+        None if required => None,
+        None => Some(None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_database && fits),
+))]
+pub(super) fn feed_frontier(same_database: bool, fits: bool) -> bool {
+    same_database && fits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (match cut { None => true, Some((valid, same)) => valid && same != Some(false) }),
+))]
+pub(super) fn refusal_cut(cut: Option<(bool, Option<bool>)>) -> bool {
+    match cut {
+        None => true,
+        Some((valid, same)) => is_of_database(valid, same),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_optional_survivor_may_be_missing_but_must_name_the_right_database() {
+        assert_eq!(surviving::<u8>(false, None), Some(None));
+        assert_eq!(surviving::<u8>(true, None), None);
+        assert_eq!(surviving(true, Some(7)), Some(Some(7)));
+        assert!(!refusal_cut(Some((true, Some(false)))));
+        assert!(refusal_cut(None));
+        assert!(!feed_frontier(false, true));
+    }
 
     #[test]
     fn a_completed_reply_names_the_frame_and_the_whole_decision() {

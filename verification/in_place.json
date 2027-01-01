@@ -8687,7 +8687,25 @@
         "rtdb_adapter_services::verbs::verbs_step::sealed_feed_continues": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
         "rtdb_adapter_services::verbs::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
         "rtdb_adapter_services::verbs::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
-        "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
+        "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::coverage_attachment": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::coverage_candidate": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::owner_alone": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::indexed_page": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::sealed_anchor": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::parked_end": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::verbs::directory::directory_step::same_fork": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_services::protocol::fields::fields_step::exact_form": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+        "rtdb_adapter_services::protocol::fields::fields_step::provenance_present": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+        "rtdb_adapter_services::protocol::fields::fields_step::ranges_agree": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::suspension": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::scoped_restore": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_shape": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_identity": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_agrees": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_services::verbs::data::reply_step::surviving": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_services::verbs::data::reply_step::feed_frontier": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_services::verbs::data::reply_step::refusal_cut": "rust/crates/adapter-services/src/verbs/data/reply_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -13404,6 +13422,132 @@
           "find": "None => (after, receipt),",
           "replace": "None => (after, None),",
           "defect": "Lose the receipt when a scan reads no row."
+        },
+        "adapter_coverage_attachment": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::coverage_attachment",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "Ok(cut) => Some(cut), Err(_) => None",
+          "replace": "Ok(_) => None, Err(_) => None",
+          "defect": "Discard successful coverage."
+        },
+        "adapter_coverage_candidate": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::coverage_candidate",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "Ok(found) => found, Err(_) => None",
+          "replace": "Ok(_) => None, Err(_) => None",
+          "defect": "Discard the current certificate."
+        },
+        "adapter_owner_alone": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::owner_alone",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "sealed || framed || inherited || ranges",
+          "replace": "sealed || framed || inherited",
+          "defect": "Allow range marks beside owner evidence."
+        },
+        "adapter_indexed_page": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::indexed_page",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "    pin && endpoints && groups && ranges",
+          "replace": "    pin && endpoints && groups",
+          "defect": "Ignore range marks in the skipped prefix."
+        },
+        "adapter_sealed_anchor": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::sealed_anchor",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "    if fits { anchor } else { Anchoring::Refused }",
+          "replace": "    anchor",
+          "defect": "Accept an anchor at the wrong cut."
+        },
+        "adapter_parked_end": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::parked_end",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "ParkedProof::Batch(at) => at == through",
+          "replace": "ParkedProof::Batch(at) => at <= through",
+          "defect": "Accept an earlier batch end."
+        },
+        "adapter_same_fork": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::same_fork",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "matches!(verified, Some(Ok(true)))",
+          "replace": "matches!(verified, Some(Ok(_)))",
+          "defect": "Accept a different fork."
+        },
+        "adapter_exact_form": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::exact_form",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "    match length { Some(n) => SealForm::Exact(n), None => SealForm::Exact(0) }",
+          "replace": "    match length { Some(n) => SealForm::Exact(n), None => SealForm::Exact(1) }",
+          "defect": "Fabricate genesis bytes for missing fields."
+        },
+        "adapter_provenance_present": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::provenance_present",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "    match anchor { Some(valid) => valid, None => !required }",
+          "replace": "    match anchor { Some(valid) => valid, None => true }",
+          "defect": "Permit missing required provenance."
+        },
+        "adapter_ranges_agree": {
+          "function": "rtdb_adapter_services::protocol::fields::fields_step::ranges_agree",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+          "find": "!matches!(comparison, Some(false))",
+          "replace": "!matches!(comparison, Some(true))",
+          "defect": "Accept inconsistent range marks."
+        },
+        "adapter_suspension": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::suspension",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if !key_answers(same) { return Suspension::WrongKey; }",
+          "replace": "if key_answers(same) { return Suspension::WrongKey; }",
+          "defect": "Reject the matching retry key."
+        },
+        "adapter_scoped_restore": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::scoped_restore",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if scope { proof } else { RestoreProof::Invalid }",
+          "replace": "proof",
+          "defect": "Ignore an invalid restore scope."
+        },
+        "adapter_source_shape": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_shape",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "    !framed || exact",
+          "replace": "    !framed || !exact",
+          "defect": "Allow a birth with an exact frame."
+        },
+        "adapter_marker_identity": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_identity",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "    pool && cell",
+          "replace": "    pool || cell",
+          "defect": "Accept a match on just the pool or the cell."
+        },
+        "adapter_marker_agrees": {
+          "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_agrees",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "    ordered && versions",
+          "replace": "    ordered || versions",
+          "defect": "Accept a marker that passes only one check."
+        },
+        "adapter_surviving": {
+          "function": "rtdb_adapter_services::verbs::data::reply_step::surviving",
+          "file": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+          "find": "None if required => None",
+          "replace": "None if !required => None",
+          "defect": "Allow missing required cuts."
+        },
+        "adapter_feed_frontier": {
+          "function": "rtdb_adapter_services::verbs::data::reply_step::feed_frontier",
+          "file": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+          "find": "    same_database && fits",
+          "replace": "    fits",
+          "defect": "Accept a frontier from another database."
+        },
+        "adapter_refusal_cut": {
+          "function": "rtdb_adapter_services::verbs::data::reply_step::refusal_cut",
+          "file": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+          "find": "Some((valid, same)) => is_of_database(valid, same)",
+          "replace": "Some((valid, _)) => valid",
+          "defect": "Ignore the requested database."
         }
       },
       "left_out": {

@@ -59,17 +59,19 @@ fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option
 pub(crate) fn suspension_receipt(
     receipt: &proto::SuspensionReceipt, asked: Option<&proto::ScopeRef>, retry_key: Option<&[u8]>, facts: &dyn FrameFacts,
 ) -> Result<Version, Status> {
-    matching_scope(receipt.scope.as_ref(), asked)?;
-    if !receipt_step::key_answers(retry_key.map(|key| key == &receipt.retry_key[..])) {
-        return Err(internal("adapter suspend answered another scope or retry key"));
+    let asked = asked.ok_or_else(|| internal("adapter request omitted its scope reference"))?;
+    matching_scope(receipt.scope.as_ref(), Some(asked))?;
+    use receipt_step::Suspension;
+    match receipt_step::suspension(retry_key.map(|key| key == receipt.retry_key.as_ref()), receipt.fence_head_version) {
+        Suspension::WrongKey => return Err(internal("adapter suspend answered another scope or retry key")),
+        Suspension::MissingHead => return Err(internal("adapter suspension receipt has no matching fence head version")),
+        Suspension::CheckFence => {}
     }
-    let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
-    if !receipt_step::fence_stands(receipt.fence_head_version) {
-        return Err(internal("adapter suspension receipt has no matching fence head version"));
-    }
+    let database = asked.database_id.as_ref();
     let evidence = receipt.cut_evidence.as_ref().ok_or_else(|| internal("adapter suspension receipt has no cut evidence"))?;
     let fence = sealed_version(receipt.fence_cut.as_ref(), receipt.sealed.as_ref(), evidence.frame.as_ref(), database, facts)?;
-    if !is_anchored(evidence.anchor.as_ref(), fence.opened.as_ref()) { return Err(internal("adapter suspension receipt names another frame than its fence")); }
+    require_evidence(is_anchored(evidence.anchor.as_ref(), fence.opened.as_ref()),
+        || internal("adapter suspension receipt names another frame than its fence"))?;
     Ok(fence.version)
 }
 
@@ -127,18 +129,18 @@ pub(crate) fn restore_done(
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
         .map(|(before, after)| (before.pool == after.pool, before.cell == after.cell));
     let invalid = || internal("adapter restore returned invalid scopes or cut evidence");
-    if !receipt_step::restore_scope(scope.writer_epoch, predecessor.writer_epoch, placement) {
-        return Err(invalid());
-    }
-    match receipt_step::restore_proof(
+    let valid_scope = receipt_step::restore_scope(scope.writer_epoch, predecessor.writer_epoch, placement);
+    let proof = receipt_step::restore_proof(
         predecessor.writer_epoch, successor.writer_epoch,
         done.restored.as_ref(), done.cut_evidence.as_ref(), done.marker_evidence.as_ref(),
-    ) {
+    );
+    match receipt_step::scoped_restore(valid_scope, proof) {
         receipt_step::RestoreProof::Unchanged => Ok(()),
         receipt_step::RestoreProof::Cold(marker, evidence, marker_evidence) => {
-            let cut = evidence.surviving_cut.as_ref().filter(|cut| receipt_step::restores_cut(
+            let cut = evidence.surviving_cut.as_ref().ok_or_else(invalid)?;
+            require_evidence(receipt_step::restores_cut(
                 cut.database_id.as_ref() == database.as_slice(), to.position, cut.position, to.time_micros, cut.time_micros,
-            )).ok_or_else(invalid)?;
+            ), invalid)?;
             let successor = done.successor.as_ref().ok_or_else(invalid)?;
             cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)
         }
@@ -163,10 +165,7 @@ fn exact_restore_source(
     let sealed = exact.sealed.as_ref().ok_or_else(invalid)?;
     let Some(Anchor::Record(record)) = &exact.anchor else { return Err(invalid()); };
     let opened = seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| invalid())?;
-    if !receipt_step::source_frame(names_frame(record, &opened), opened.at().0, source_through.0) {
-        return Err(invalid());
-    }
-    Ok(())
+    require_evidence(receipt_step::source_frame(names_frame(record, &opened), opened.at().0, source_through.0), invalid)
 }
 
 fn restore_source(
@@ -177,26 +176,23 @@ fn restore_source(
     let invalid = invalid_restore_evidence;
     let version = Version(cut.told().map_err(|_| invalid())?.position);
     let source_through = Lsn(evidence.source_through);
-    match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
-        (Some(Proof::Exact(exact)), frame) => {
-            exact_restore_source(exact, frame, cut, version, database, source_through, facts)?;
-        }
-        (Some(Proof::DeclaredLossBirth(proof)), None) => {
+    let proof = evidence.proof.as_ref().ok_or_else(invalid)?;
+    let frame = evidence.exact_frame.as_ref();
+    require_evidence(receipt_step::source_shape(matches!(proof, Proof::Exact(_)), frame.is_some()), invalid)?;
+    match proof {
+        Proof::Exact(exact) => exact_restore_source(exact, frame, cut, version, database, source_through, facts)?,
+        Proof::DeclaredLossBirth(proof) => {
             let birth = rtdb_adapter_api::evidence::recovery_certificate::decode_birth(proof).map_err(|_| invalid())?;
-            if !receipt_step::loss_source(
+            require_evidence(receipt_step::loss_source(
                 birth.binding.replacement_database.as_bytes() == database, birth.binding.fence.loss.replacement_cell == successor.cell,
                 birth.binding.covered_version, version.0, source_through.0,
-            ) {
-                return Err(invalid());
-            }
+            ), invalid)?;
         }
-        (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
+        Proof::ForkBirth(birth) => {
+            require_evidence(fork_birth_proves(cut, birth), invalid)?;
             let (_, opened) = seal_evidence::opened_fork_birth(birth).map_err(|_| invalid())?;
-            if !receipt_step::source_covers(opened.at().0, source_through.0) {
-                return Err(invalid());
-            }
+            require_evidence(receipt_step::source_covers(opened.at().0, source_through.0), invalid)?;
         }
-        _ => return Err(invalid()),
     }
     Ok((version, source_through))
 }
@@ -222,17 +218,18 @@ fn cold_restore_marker(
     let frame = exact.frame.as_ref().ok_or_else(invalid)?;
     let opening = marker_evidence.opening.as_ref().ok_or_else(invalid)?;
     let (signed, opened) = seal_evidence::verify_restored_opening(database, sealed, frame, opening, facts).map_err(|_| invalid())?;
-    if !receipt_step::marker_follows(
-        source_through.0, opened.at().0, evidence.source_root.len(),
-        successor.pool == opened.pool() && successor.cell == opened.cell(), names_frame(record, &opened),
-    ) || !receipt_step::marker_versions(
+    let identity = receipt_step::marker_identity(
+        successor.pool == opened.pool(), successor.cell == opened.cell(),
+    );
+    let ordered = receipt_step::marker_follows(
+        source_through.0, opened.at().0, evidence.source_root.len(), identity, names_frame(record, &opened),
+    );
+    let versions = receipt_step::marker_versions(
         (signed.cap_position.0, signed.marker_version.0, signed.cap_time_micros),
         (restored.cap, restored.at, restored.cap_time),
         (version.0, cut.time_micros), (marker_cut.position, marker_cut.time_micros),
-    ) {
-        return Err(invalid());
-    }
-    Ok(())
+    );
+    require_evidence(receipt_step::marker_agrees(ordered, versions), invalid)
 }
 
 #[cfg(test)]

@@ -184,9 +184,68 @@ pub(super) fn source_frame(same_digest: bool, at: u64, through: u64) -> bool {
     same_digest && source_covers(at, through)
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Suspension {
+    WrongKey,
+    MissingHead,
+    CheckFence,
+}
+
+/// A mismatched retry key takes priority over an absent fence head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is WrongKey <==> same == Some(false),
+    out is MissingHead <==> same != Some(false) && head == 0,
+    out is CheckFence <==> same != Some(false) && head > 0,
+))]
+pub(super) fn suspension(same: Option<bool>, head: u64) -> Suspension {
+    if !key_answers(same) { return Suspension::WrongKey; }
+    if fence_stands(head) { Suspension::CheckFence } else { Suspension::MissingHead }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if scope { proof } else { RestoreProof::<M, C, E>::Invalid },
+))]
+pub(super) fn scoped_restore<M, C, E>(scope: bool, proof: RestoreProof<M, C, E>) -> RestoreProof<M, C, E> {
+    if scope { proof } else { RestoreProof::Invalid }
+}
+
+/// Neither kind of birth may borrow the frame of an exact proof.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (exact || !framed),
+))]
+pub(super) fn source_shape(exact: bool, framed: bool) -> bool {
+    !framed || exact
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (pool && cell),
+))]
+pub(super) fn marker_identity(pool: bool, cell: bool) -> bool {
+    pool && cell
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (ordered && versions),
+))]
+pub(super) fn marker_agrees(ordered: bool, versions: bool) -> bool {
+    ordered && versions
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suspension_and_restore_keep_their_scope_checks() {
+        assert!(matches!(suspension(Some(false), 0), Suspension::WrongKey));
+        assert!(matches!(suspension(None, 0), Suspension::MissingHead));
+        assert!(matches!(suspension(Some(true), 1), Suspension::CheckFence));
+        assert_eq!(scoped_restore(false, RestoreProof::Cold(1, 2, 3)), RestoreProof::Invalid);
+        assert!(!source_shape(false, true));
+        assert!(source_shape(true, true));
+        assert!(!marker_identity(true, false));
+        assert!(!marker_agrees(false, true));
+    }
 
     #[test]
     fn exact_source_binds_both_the_digest_and_the_inclusive_end() {
