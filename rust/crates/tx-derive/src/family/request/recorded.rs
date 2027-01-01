@@ -86,19 +86,34 @@ fn encode_optional_instant(tag: u32, instant: Option<rtdb_submit::submit::Instan
     }
 }
 
-fn encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
-    // RequestArm.ops = tag 1 -> Mutation.put = tag 3 -> Put { table = 1, row = 2 }
-    write_submessage(1, out, |op| write_submessage(3, op, |put| {
-        write_submessage(1, put, |named| encode_table(table, named));
-        write_submessage(2, put, |buf| encode_put_row(row, buf));
+/// A RequestArm operation whose mutation starts with its table.
+fn encode_named_mutation(
+    tag: u32, table: &rtdb_schema::model::TableName, out: &mut Vec<u8>, body: impl FnOnce(&mut Vec<u8>),
+) {
+    write_submessage(1, out, |op| write_submessage(tag, op, |buf| {
+        write_submessage(1, buf, |named| encode_table(table, named));
+        body(buf);
     }))
+}
+
+pub(crate) fn encode_byte_set(tag: u32, keys: &std::collections::BTreeSet<Vec<u8>>, out: &mut Vec<u8>) {
+    for key in keys { encode_bytes_field(tag, key, out); }
+}
+
+pub(crate) fn encode_versions(tag: u32, versions: &[rtdb_submit::submit::VersionAt], out: &mut Vec<u8>) {
+    for version in versions { encode_length_delimited_msg(tag, &words::version_at(version), out); }
+}
+
+pub(crate) fn encode_set_global(tag: u32, key: &[u8], digest: &Digest, out: &mut Vec<u8>) {
+    write_submessage(tag, out, |global| {
+        encode_bytes_field(1, key, global);
+        encode_bytes_field(2, digest, global);
+    });
 }
 
 /// Ascending prost tag order for `PutRow`: scope_keys(3), valid_from(4), valid_to(5), expires(6), columns(7), primary_key(8).
 fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
-    for unit in &row.units {
-        encode_bytes_field(3, unit, out);
-    }
+    encode_byte_set(3, &row.units, out);
     encode_optional_instant(4, row.valid_from, out);
     encode_optional_instant(5, row.valid_to, out);
     encode_optional_instant(6, row.expires, out);
@@ -143,11 +158,47 @@ pub(crate) fn encode_valid_time(valid: rtdb_schema::model::ValidTime, out: &mut 
 }
 
 fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
-    if let Mutation::Put { table, row } = op {
-        return encode_put_mutation(table, row, out);
+    use crate::family::kept_fields::bound_message;
+
+    match op {
+        Mutation::Put { table, row } => encode_named_mutation(3, table, out, |put| {
+            write_submessage(2, put, |buf| encode_put_row(row, buf));
+        }),
+        Mutation::Delete { table, key, units } => encode_named_mutation(4, table, out, |deleted| {
+            encode_byte_set(4, units, deleted);
+            encode_row_key(5, key, deleted);
+        }),
+        Mutation::Retract { table, key, from, to, units } => encode_named_mutation(9, table, out, |retracted| {
+            encode_byte_set(6, units, retracted);
+            encode_length_delimited_msg(7, &bound_message(*from), retracted);
+            encode_length_delimited_msg(8, &bound_message(*to), retracted);
+            encode_row_key(9, key, retracted);
+        }),
+        Mutation::AtomicAdd(delta) => encode_named_mutation(28, &delta.table, out, |add| {
+            encode_bytes_field(4, delta.column.as_bytes(), add);
+            encode_varint_field(5, zigzag(delta.delta), add);
+            encode_optional_varint(6, delta.min.map(zigzag), add);
+            encode_optional_varint(7, delta.max.map(zigzag), add);
+            encode_row_key(13, &delta.key, add);
+        }),
+        Mutation::RequireUnique(condition) => encode_named_mutation(12, &condition.table, out, |unique| {
+            encode_bytes_field(2, condition.index.as_bytes(), unique);
+            for value in &condition.values { write_submessage(4, unique, |buf| encode_typed_value(value, buf)); }
+            encode_bytes_field(5, &condition.partition_key, unique);
+        }),
+        Mutation::SetGlobal { key, value_digest } => write_submessage(1, out, |entry| {
+            encode_set_global(17, key, value_digest, entry);
+        }),
+        Mutation::Erase(erase) => write_submessage(1, out, |entry| {
+            write_submessage(6, entry, |buf| encode_byte_set(1, &erase.scope_keys, buf));
+        }),
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::InstantSeries(_)
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => {
+            encode_length_delimited_msg(1, &typed::mutation(op), out);
+        }
     }
-    let msg = typed::mutation(op);
-    encode_length_delimited_msg(1, &msg, out);
 }
 
 fn encode_history_window(window: rtdb_submit::submit::HistoryWindow, out: &mut Vec<u8>) {
@@ -361,12 +412,8 @@ fn encode_predicate_raw(predicate: &rtdb_read::filter::Predicate, out: &mut Vec<
     if let Some(filter) = &predicate.filter && !try_write_submessage(5, out, |buf| try_encode_filter(filter, buf)) {
         return false;
     }
-    for place in &predicate.partition_in {
-        encode_bytes_field(50, place, out);
-    }
-    for prefix in &predicate.partition_prefixes {
-        encode_bytes_field(51, prefix, out);
-    }
+    encode_byte_set(50, &predicate.partition_in, out);
+    encode_byte_set(51, &predicate.partition_prefixes, out);
     true
 }
 
@@ -1062,6 +1109,52 @@ mod tests {
             typed::value(&value).encode_raw(&mut expected);
             assert_eq!(bytes, expected, "{count} components");
         }
+    }
+
+    #[test]
+    fn streamed_mutations_preserve_bounds_scope_order_and_optional_zeroes() {
+        use rtdb_schema::model::{PrimaryKey, Value};
+        use rtdb_submit::submit::{AtomicAdd, Blinding, EraseScope, Instant, UniqueCondition};
+        use std::collections::BTreeSet;
+
+        let table = TableName::new("app", "orders").unwrap();
+        let key = PrimaryKey { prefix: vec![1, 0, 0, 2], suffix: vec![0, 255] };
+        let units = BTreeSet::from([vec![7; 128], vec![7], vec![1, 0]]);
+        let submit = Submit {
+            blinding: Some(Blinding::new([0xab; 32])),
+            database_id: [1; 32],
+            retry_key: RetryIdentity::perpetual([9; 16]).unwrap(),
+            guards: vec![],
+            ops: vec![
+                Mutation::Delete { table: table.clone(), key: key.clone(), units: units.clone() },
+                Mutation::Retract {
+                    table: table.clone(), key: key.clone(), units: units.clone(),
+                    from: Some(Instant::At(i64::MIN)), to: Some(Instant::CommitTime { plus_micros: 0 }),
+                },
+                Mutation::Retract {
+                    table: table.clone(), key: key.clone(), units: BTreeSet::new(), from: None, to: None,
+                },
+                Mutation::AtomicAdd(AtomicAdd {
+                    table: table.clone(), key: key.clone(), column: "n".into(), delta: 0, min: Some(0), max: None,
+                }),
+                Mutation::AtomicAdd(AtomicAdd {
+                    table: table.clone(), key, column: "n".into(), delta: i64::MIN, min: None, max: Some(i64::MAX),
+                }),
+                Mutation::RequireUnique(UniqueCondition {
+                    table, index: "by_pair".into(), partition_key: vec![4, 0],
+                    values: vec![Value::Null, Value::List(vec![Value::Bool(false), Value::Int64(3)])],
+                }),
+                Mutation::SetGlobal { key: vec![2; 255], value_digest: [0; 32] },
+                Mutation::Erase(EraseScope { scope_keys: units }),
+            ],
+            within: None,
+        };
+        let (parts, bytes) = commitments_and_arm(&submit);
+        let expected = typed::primary_arm(&submit);
+        let blinding = submit.blinding.map(|blinding| blinding.of_part(Part::Primary));
+        assert_eq!(bytes, expected.encode_to_vec());
+        assert_eq!(parts.primary, arm_commitment(&submit.retry_key, blinding.as_ref(), &expected));
+        assert_eq!(parts.primary, commit_primary_ops(&submit.retry_key, blinding.as_ref(), &submit.ops));
     }
 
     #[test]

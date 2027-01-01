@@ -427,32 +427,73 @@ fn encode_applied(writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]], o
 }
 
 fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
-    use crate::family::request::recorded::{encode_bytes_field, encode_length_delimited_msg, encode_table, write_submessage};
+    use crate::family::request::recorded::{
+        encode_byte_set, encode_bytes_field, encode_length_delimited_msg, encode_set_global, encode_table,
+        encode_valid_time, encode_varint_field, encode_versions, write_submessage,
+    };
+    use rtdb_submit::submit::DeleteValidTime;
+
     match write {
+        Write::Drop(table) => write_submessage(2, out, |entry| {
+            write_submessage(3, entry, |named| encode_table(table, named));
+        }),
         Write::Put { table, row } => write_submessage(2, out, |entry| write_submessage(4, entry, |put| {
             write_submessage(1, put, |named| encode_table(table, named));
             write_submessage(2, put, |buf| encode_typed_row(row, buf));
         })),
-        Write::SetGlobal { key, value_digest } => write_submessage(2, out, |entry| write_submessage(9, entry, |global| {
-            encode_bytes_field(1, key, global);
-            encode_bytes_field(2, value_digest, global);
+        Write::Delete { table, key, valid, units } => write_submessage(2, out, |entry| write_submessage(5, entry, |buf| {
+            write_submessage(1, buf, |named| encode_table(table, named));
+            encode_bytes_field(2, key, buf);
+            // Prost places the entire valid oneof at its first tag (4), before units (5).
+            match valid {
+                DeleteValidTime::Interval(span) => write_submessage(4, buf, |nested| encode_valid_time(*span, nested)),
+                DeleteValidTime::All => encode_bytes_field(6, &[], buf),
+                DeleteValidTime::FromCommit => encode_bytes_field(7, &[], buf),
+            }
+            encode_byte_set(5, units, buf);
+            encode_varint_field(8, units.len() as u64, buf);
         })),
-        Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::Delete { .. }
-        | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::Erase { .. } => {
+        Write::Erase { table, key, units, versions, ends_visible, expiries } => write_submessage(2, out, |entry| {
+            write_submessage(6, entry, |buf| {
+                write_submessage(1, buf, |named| encode_table(table, named));
+                encode_bytes_field(2, key, buf);
+                encode_byte_set(4, units, buf);
+                encode_versions(5, versions, buf);
+                encode_varint_field(6, u64::from(*ends_visible), buf);
+                encode_packed_expiries(7, expiries, buf);
+                encode_varint_field(8, units.len() as u64, buf);
+                encode_varint_field(9, versions.len() as u64, buf);
+                encode_varint_field(10, expiries.len() as u64, buf);
+            });
+        }),
+        Write::EndExpiries { table, key, expiries } => write_submessage(2, out, |entry| write_submessage(7, entry, |buf| {
+            write_submessage(1, buf, |named| encode_table(table, named));
+            encode_bytes_field(2, key, buf);
+            encode_packed_expiries(3, expiries, buf);
+        })),
+        Write::SetGlobal { key, value_digest } => write_submessage(2, out, |entry| {
+            encode_set_global(9, key, value_digest, entry);
+        }),
+        Write::InstantSeries(_) | Write::Define { .. } | Write::FoldExpired { .. } => {
             encode_length_delimited_msg(2, &typed::write(write), out);
         }
     }
 }
 
+fn encode_packed_expiries(tag: u32, expiries: &std::collections::BTreeSet<i64>, out: &mut Vec<u8>) {
+    if expiries.is_empty() { return; }
+    crate::family::request::recorded::write_submessage(tag, out, |buf| {
+        for &time in expiries { prost::encoding::encode_varint(rtdb_scalar::varint::zigzag(time), buf); }
+    });
+}
+
 /// Ascending prost tag order for `TypedRow`: 3 units, 4 valid, 5 expires, 6 columns, 7 units_count, 8 primary_key.
 fn encode_typed_row(row: &rtdb_schema::model::Row, out: &mut Vec<u8>) {
     use crate::family::request::recorded::{
-        encode_bytes_field, encode_optional_varint, encode_row_key, encode_typed_field, encode_valid_time,
+        encode_byte_set, encode_optional_varint, encode_row_key, encode_typed_field, encode_valid_time,
         encode_varint_field, write_submessage,
     };
-    for unit in &row.units {
-        encode_bytes_field(3, unit, out);
-    }
+    encode_byte_set(3, &row.units, out);
     write_submessage(4, out, |buf| encode_valid_time(row.valid, buf));
     encode_optional_varint(5, row.expires.map(rtdb_scalar::varint::zigzag), out);
     for (name, value) in &row.columns { encode_typed_field(6, name, value, out); }
@@ -718,6 +759,41 @@ mod tests {
         assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));
         assert_eq!(frame.encode().unwrap(), bytes);
         assert!(matches!(frame.evidence(rtdb_submit::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
+    }
+
+    #[test]
+    fn direct_removals_keep_valid_fields_before_units_and_pack_expiries() {
+        use rtdb_schema::model::ValidTime;
+        use rtdb_submit::submit::{DeleteValidTime, VersionAt};
+        use std::collections::BTreeSet;
+
+        let table = TableName::new("app", "orders").unwrap();
+        let mut writes = Vec::new();
+        let units = BTreeSet::from([vec![9; 128], vec![2], vec![2, 0]]);
+        for valid in [
+            DeleteValidTime::FromCommit, DeleteValidTime::All,
+            DeleteValidTime::Interval(ValidTime { from: -5, to: Some(0) }),
+            DeleteValidTime::Interval(ValidTime { from: 0, to: None }),
+        ] {
+            writes.push(Write::Delete { table: table.clone(), key: vec![0, 1, 7], valid, units: units.clone() });
+        }
+        let expiries: BTreeSet<i64> = (-100..100).chain([i64::MIN, i64::MAX]).collect();
+        writes.push(Write::EndExpiries { table: table.clone(), key: vec![0, 1, 8], expiries: expiries.clone() });
+        writes.push(Write::Erase {
+            table: table.clone(), key: vec![0, 1, 9], units, ends_visible: true, expiries,
+            versions: vec![
+                VersionAt { system_from: Timestamp(-7), version: 3, ordinal: 8 },
+                VersionAt { system_from: Timestamp(0), version: u64::MAX, ordinal: 0 },
+            ],
+        });
+        writes.push(Write::Erase {
+            table: table.clone(), key: vec![0, 1, 10], units: BTreeSet::new(), ends_visible: false,
+            expiries: BTreeSet::new(), versions: Vec::new(),
+        });
+        writes.push(Write::Drop(table));
+        let expected = applied(writes, vec![]).encode_to_vec();
+        let frame = SubmitFrame::decode(&expected).unwrap();
+        assert_eq!(frame.encode().unwrap(), expected);
     }
 
     #[test]
