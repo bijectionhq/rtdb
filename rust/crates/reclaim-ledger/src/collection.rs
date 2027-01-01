@@ -1583,6 +1583,16 @@ impl<'a> CollectionRecords<'a> {
         }).await?.into_value())
     }
 
+    /// Project the decoded names without keeping the claim records or their release keys.
+    /// Only a whole, validated walk returns the accumulator and its observation.
+    pub async fn fold_claim_names<T>(
+        &self, database: Uuid, initial: T, note: impl Fn(&mut T, ClaimName),
+    ) -> Result<rtdb_blob::Listing<T>> {
+        self.fold_claims(database, initial, move |state, claim| {
+            note(state, ClaimName { database: claim.db, claimant: claim.claimant, ring: claim.ring, object: claim.object });
+        }).await
+    }
+
     /// Keep the observation of the whole walk and only the result the caller needs.
     /// A failed listing takes precedence over a malformed name, even on a later page.
     async fn fold_claims<T>(
@@ -3247,6 +3257,11 @@ mod tests {
         assert!(names.since().follows(claims.answered()));
         assert!(!names.since().follows(rtdb_blob::Observed::now()));
         assert_eq!(names.into_value(), claims.keys().cloned().collect());
+        let folded = records.fold_claim_names(db, BTreeSet::new(), |names, name| {
+            names.insert(ClaimName::encode(name.database, name.claimant, name.ring, &name.object).unwrap());
+        }).await.unwrap();
+        assert!(folded.since().follows(claims.answered()));
+        assert_eq!(folded.into_value(), claims.values().flatten().map(|claim| claim.key().clone()).collect());
         let other = ObjectKey::new("~objects/ab/0000000000000003").unwrap();
         let candidates = [b.clone(), other.clone(), a.clone()].into();
         assert_eq!(records.unclaimed_candidates(db, candidates).await.unwrap(), BTreeSet::from([other]));
@@ -3263,6 +3278,7 @@ mod tests {
         assert_eq!(records.log_tail_claims(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.claims_listing(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.claimed_objects(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.fold_claim_names(db, (), |_, _| {}).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.unclaimed_candidates(db, BTreeSet::new()).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
     }
 

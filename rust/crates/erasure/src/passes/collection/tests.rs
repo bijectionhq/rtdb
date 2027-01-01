@@ -983,7 +983,7 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
 
 #[test]
 fn discard_claim_index_requires_the_exact_object_database_lease_and_ring() {
-    use super::{Claim, ClaimName, Claimant, DiscardClaims};
+    use super::{ClaimName, Claimant, DiscardClaims, SwapOwners};
     use rtdb_keys::names::{KeyringId, LineageId};
 
     let ring = |i| KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [i; 16] };
@@ -993,13 +993,14 @@ fn discard_claim_index_requires_the_exact_object_database_lease_and_ring() {
         database: CHILD, object: object(i), claimant: job(10), ring: Some(ring(1)),
     }).collect();
     names.push(ClaimName { database: CHILD, object: object(90), claimant: job(20), ring: Some(ring(1)) });
+    names.push(ClaimName { database: CHILD, object: object(90), claimant: job(20), ring: Some(ring(2)) });
     names.push(names[0].clone());
     let claims = DiscardClaims::of(&names);
     for db in [DATABASE, CHILD] {
         for expires in [10, 20, 30] {
             for ring in [None, Some(ring(1)), Some(ring(2))] {
                 for i in [0, 89, 90, 91, 255, 256] {
-                    let listed = Claim::assumed(db, job(expires), ring, object(i)).unwrap();
+                    let listed = ClaimName { database: db, claimant: job(expires), ring, object: object(i) };
                     let expected = names.iter().any(|name| name.database == db && name.claimant == job(expires)
                         && name.ring == ring && name.object == listed.object);
                     assert_eq!(claims.owns(&listed), expected);
@@ -1007,14 +1008,23 @@ fn discard_claim_index_requires_the_exact_object_database_lease_and_ring() {
             }
         }
     }
-    let one = Claim::assumed(CHILD, job(10), Some(ring(1)), object(90)).unwrap();
-    let other = Claim::assumed(CHILD, job(20), Some(ring(1)), object(90)).unwrap();
     let selected = &names[256];
-    let mut owners = vec![one, other];
-    assert_eq!(Reclamation::swap_owners(selected, &claims, None), (false, false));
-    assert_eq!(Reclamation::swap_owners(selected, &claims, Some(&owners)), (true, true));
-    owners.push(Claim::assumed(CHILD, job(30), Some(ring(1)), object(90)).unwrap());
-    assert_eq!(Reclamation::swap_owners(selected, &claims, Some(&owners)), (true, false));
+    let first = ClaimName { claimant: job(10), ..selected.clone() };
+    let foreign = ClaimName { claimant: job(30), ..selected.clone() };
+    let different_ring = &names[257];
+    let summarize = |listed: &[&ClaimName]| {
+        let mut owners = SwapOwners::Missing;
+        for owner in listed { owners.note(&claims, owner); }
+        Reclamation::swap_owners(selected, Some(&owners))
+    };
+    assert_eq!(Reclamation::swap_owners(selected, None), (false, false));
+    assert_eq!(summarize(&[]), (false, false));
+    assert_eq!(summarize(&[&first, selected, &first]), (true, true));
+    assert_eq!(summarize(&[different_ring]), (true, false));
+    for rival in [different_ring, &foreign] {
+        assert_eq!(summarize(&[&first, selected, rival]), (true, false));
+        assert_eq!(summarize(&[rival, &first, selected]), (true, false));
+    }
 }
 
 #[tokio::test]

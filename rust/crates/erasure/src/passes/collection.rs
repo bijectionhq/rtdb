@@ -162,12 +162,31 @@ impl<'a> DiscardClaims<'a> {
         (&claim.object, &claim.database, &claim.claimant, &claim.ring)
     }
 
-    fn owns(&self, owner: &Claim) -> bool {
-        let wanted = (&owner.object, &owner.db, &owner.claimant, &owner.ring);
+    fn owns(&self, owner: &ClaimName) -> bool {
+        let wanted = Self::identity(owner);
         let index = self.0.partition_point(|own| Self::identity(own) < wanted);
         self.0.get(index).is_some_and(|own| ring_step::swap_claim_matches_owned(
-            owner.db == own.database, owner.claimant == own.claimant, owner.ring == own.ring, owner.object == own.object,
+            owner.database == own.database, owner.claimant == own.claimant, owner.ring == own.ring, owner.object == own.object,
         ))
+    }
+}
+
+/// One name needs a nonempty set of exact owners that all agree on its ring.
+#[derive(Clone, Copy)]
+enum SwapOwners {
+    Missing,
+    Owned(Option<KeyringId>),
+    Contested,
+}
+
+impl SwapOwners {
+    fn note(&mut self, claims: &DiscardClaims<'_>, owner: &ClaimName) {
+        let agrees = match *self {
+            Self::Missing => true,
+            Self::Owned(ring) => ring == owner.ring,
+            Self::Contested => return,
+        };
+        *self = if agrees && claims.owns(owner) { Self::Owned(owner.ring) } else { Self::Contested };
     }
 }
 
@@ -3233,10 +3252,10 @@ impl Reclamation<'_> {
     }
 
     async fn verify_swap_claim_exclusive(
-        &self, claim: &ClaimName, claims: &DiscardClaims<'_>, owners: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
+        &self, claim: &ClaimName, owners: &Listing<BTreeMap<&ObjectKey, SwapOwners>>,
     ) -> Result<Listing<bool>> {
         let key = &claim.object;
-        let (has_owners, all_owned) = Self::swap_owners(claim, claims, owners.get(key));
+        let (has_owners, all_owned) = Self::swap_owners(claim, owners.get(key));
         let seal_conflicts = collection_step::competes(self.seal_of(key).await?.map(|seal| Some(seal.ring()) == claim.ring));
         if matches!(ring_step::judge_swap_exclusive(has_owners, all_owned, seal_conflicts), ring_step::SwapDiscardCheck::Conflict) {
             return Err(StorageError::ConflictingObject(key.to_string()).into());
@@ -3244,21 +3263,20 @@ impl Reclamation<'_> {
         Ok(owners.with(true))
     }
 
-    fn swap_owners(
-        claim: &ClaimName, claims: &DiscardClaims<'_>, owners: Option<&Vec<Claim>>,
-    ) -> (bool, bool) {
-        let owned = |owner: &Claim| owner.ring == claim.ring && owner.object == claim.object && claims.owns(owner);
-        let Some(list) = owners else { return (false, false) };
-        (!list.is_empty(), list.iter().all(owned))
+    fn swap_owners(claim: &ClaimName, owners: Option<&SwapOwners>) -> (bool, bool) {
+        match owners {
+            None | Some(SwapOwners::Missing) => (false, false),
+            Some(SwapOwners::Owned(ring)) => (true, *ring == claim.ring),
+            Some(SwapOwners::Contested) => (true, false),
+        }
     }
 
     async fn reserve_one_swap_claim(
-        &self, issuer: Uuid, (claim, probe): (&ClaimName, RetirementProbe), claims: &DiscardClaims<'_>,
-        owners: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
+        &self, issuer: Uuid, (claim, probe): (&ClaimName, RetirementProbe), owners: &Listing<BTreeMap<&ObjectKey, SwapOwners>>,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let key = &claim.object;
-        let alone = self.verify_swap_claim_exclusive(claim, claims, owners).await?;
+        let alone = self.verify_swap_claim_exclusive(claim, owners).await?;
         let mut family = Reachability::of(self, issuer).await?;
         let closed = match family.erase_reader(issuer, key).await? {
             Reader::Found(_) => false,
@@ -3279,19 +3297,24 @@ impl Reclamation<'_> {
         &self, issuer: Uuid, claims: &DiscardClaims<'_>, probed: &mut Vec<(&ClaimName, RetirementProbe)>,
     ) -> Result<()> {
         if !collection_w50_step::needs_swap_listing(probed.len()) { return Ok(()); }
-        let owners = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
+        let candidates: BTreeMap<_, _> = probed.iter().map(|&(claim, _)| (&claim.object, SwapOwners::Missing)).collect();
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let owners = records.fold_claim_names(issuer, candidates, |owners, owner| {
+            if let Some(state) = owners.get_mut(&owner.object) { state.note(claims, &owner); }
+        }).await?;
         for sample in probed.drain(..) {
-            self.reserve_one_swap_claim(issuer, sample, claims, &owners).await?;
+            self.reserve_one_swap_claim(issuer, sample, &owners).await?;
         }
         Ok(())
     }
 
     async fn discarded_rings_after(&self, issuer: Uuid, claims: &DiscardClaims<'_>) -> Result<DiscardedRings> {
-        let listed = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let listed = records.fold_claim_names(issuer, BTreeSet::new(), |others, owner| {
+            if let Some(ring) = owner.ring && !claims.owns(&owner) { others.insert(ring); }
+        }).await?;
         let answered = listed.answered();
-        let others = listed.into_value().into_values().flatten().filter(|owner| !claims.owns(owner))
-            .filter_map(|owner| owner.ring).collect();
-        Ok(DiscardedRings { others, answered })
+        Ok(DiscardedRings { others: listed.into_value(), answered })
     }
 
     /// A failed swap owns only the exact attempt's unshared uploads.
