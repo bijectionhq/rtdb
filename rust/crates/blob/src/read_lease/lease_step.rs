@@ -38,6 +38,14 @@ pub(crate) fn nearer(held: i64, other: i64) -> i64 {
     if held <= other { held } else { other }
 }
 
+/// The joined deadline of two cutoffs. Readings of two clocks have no order, so their deadlines never join.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_clock { Some(sooner(held, other)) } else { None },
+))]
+pub(crate) fn joined_deadline(same_clock: bool, held: i64, other: i64) -> Option<i64> {
+    if same_clock { Some(nearer(held, other)) } else { None }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == end(from, window)))]
 pub(crate) fn window_end(from: u128, window: u128) -> u128 {
     if window <= u128::MAX - from { from + window } else { u128::MAX }

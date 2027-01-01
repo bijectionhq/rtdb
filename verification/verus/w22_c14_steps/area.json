@@ -46,7 +46,6 @@
     "proof::publish_step::keep_prior": "rust/crates/blob/src/publish_step.rs",
     "proof::publish_step::failure": "rust/crates/blob/src/publish_step.rs",
     "proof::publish_step::source_size": "rust/crates/blob/src/publish_step.rs",
-    "proof::publish_step::ended_facts": "rust/crates/blob/src/publish_step.rs",
     "proof::publish_step::observed": "rust/crates/blob/src/publish_step.rs",
     "proof::publish_step::rival_content": "rust/crates/blob/src/publish_step.rs",
     "proof::publish_step::stable_read": "rust/crates/blob/src/publish_step.rs",
@@ -466,23 +465,6 @@
         {
           "file": "rust/crates/blob/src/publish_step.rs",
           "function": "source_size",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c14_publish_ended_facts": {
-      "defect": "Interchanges content and operation evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/publish_step.rs",
-          "find": "        Some((content, operation)) => (true, content, operation),\n",
-          "replace": "        Some((content, operation)) => (true, operation, content),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/publish_step.rs",
-          "function": "ended_facts",
           "category": "postcondition not satisfied"
         }
       ]

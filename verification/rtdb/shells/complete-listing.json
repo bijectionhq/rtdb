@@ -5,7 +5,7 @@
         "rust/crates/blob/src/object/reading.rs"
       ],
       "require": {
-        "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), walk: ListingWalk::begin\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?self\\.progress = after_page\\(self\\.progress, match &page \\{\\s*Err\\(_\\) => Page::Refused,\\s*Ok\\(page\\) if page\\.next\\.is_some\\(\\) => Page::More,\\s*Ok\\(_\\) => Page::Last,\\s*\\}\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
+        "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), walk: ListingWalk::begin\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?let\\s+more\\s+=\\s+page\\.as_ref\\(\\)\\.ok\\(\\)\\.map\\(\\|page\\|\\s+page\\.next\\.is_some\\(\\)\\);\\s+self\\.progress\\s+=\\s+after_page\\(self\\.progress,\\s+page_seen\\(more\\)\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
       },
       "forbid": {
         "no reading states its own place": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:ReadSince|Dated|Listing)"

@@ -504,11 +504,12 @@ class ReclamationShellTests(ShellCase):
         )
         law = "content creation charges the first send and stops on exhausted attempts"
         self.check_rejected_replacements(
-            "shared-reach", law, "let mut attempts = 1;", ("let mut attempts = 0;",),
+            "shared-reach", law, "step::Resend { sent: 1, pause_ms: FIRST_RESEND_PAUSE_MS }",
+            ("step::Resend { sent: 0, pause_ms: FIRST_RESEND_PAUSE_MS }",),
         )
         self.check_rejected_replacements(
-            "shared-reach", law, "step::next_send(attempts, sends_limit)",
-            ("step::next_send(attempts, PUBLISH_SENDS)",),
+            "shared-reach", law, "step::next_resend(turn, sends_limit)",
+            ("step::next_resend(turn, PUBLISH_SENDS)",),
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
@@ -794,7 +795,7 @@ class ReclamationShellTests(ShellCase):
             ("the evidence of a deletion forms only where the kernel step deletes", "if !matches!(step, Removal::Delete) { return Err(step); }", ""),
             (after, "let at = rtdb_blob::Observed::now();\n        Ok(Self", "Ok(Self"),
             (whole, "if !is_whole(self.progress) {", "if false {"),
-            (whole, "Err(_) => Page::Refused,", "Err(_) => Page::Last,"),
+            (whole, "page.as_ref().ok().map(|page| page.next.is_some())", "Some(page.as_ref().is_ok_and(|page| page.next.is_some()))"),
             (whole, "Self { since: ReadSince(draw()), walk: ListingWalk::begin()", "Self { since: ReadSince(u64::MAX), walk: ListingWalk::begin()"),
             ("a listed directory has a known family", "if KeyFamily::directory_space(directory).is_none() || KeyFamily::archive_manifest_in(directory)?.is_some() {", "if false {"),
             ("the birth index is whole or refused", "while let Some(after) = pages.asks() {", "if let Some(after) = pages.asks() {"),

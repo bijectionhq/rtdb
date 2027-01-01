@@ -43,6 +43,20 @@ pub(crate) fn holds(wanted: &[u8; 32], length: Option<u64>, digest: &[u8; 32], s
     fits && same_digest(digest, wanted)
 }
 
+/// Whether the metadata alone settles the content. `None` asks for the bytes, and `reread` asks for them where the
+/// metadata agrees. A stated difference stands without a read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(false) <==> head is Other,
+    out == Some(true) <==> head is Same && !reread,
+))]
+pub(crate) fn settled_by_head(head: ByHead, reread: bool) -> Option<bool> {
+    match head {
+        ByHead::Other => Some(false),
+        ByHead::Same => if reread { None } else { Some(true) },
+        ByHead::Unsaid => None,
+    }
+}
+
 /// A foreign handle supplies no comparison. Only an explicit match releases the reply.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if request_mismatch == Some(false) { Some(outcome) } else { None },

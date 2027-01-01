@@ -11,7 +11,7 @@ mod reading_step;
 use std::{future::Future, ops::Deref, sync::atomic::{AtomicU64, Ordering}};
 
 pub use super::gathering::{Observed, ReadSince};
-use super::{ListContinuation, ListPage, ListingWalk, gathering::{self, Page, Progress, after_page, is_whole}};
+use super::{ListContinuation, ListPage, ListingWalk, gathering::{self, Progress, after_page, is_whole, page_seen}};
 use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use reading_step::{Span, began, ended, narrowed, spanned};
 
@@ -100,11 +100,8 @@ impl<T> Gathering<T> {
             self.walk.advance(page.next.clone(), prefix)?;
             Ok(page)
         });
-        self.progress = after_page(self.progress, match &page {
-            Err(_) => Page::Refused,
-            Ok(page) if page.next.is_some() => Page::More,
-            Ok(_) => Page::Last,
-        });
+        let more = page.as_ref().ok().map(|page| page.next.is_some());
+        self.progress = after_page(self.progress, page_seen(more));
         page
     }
 

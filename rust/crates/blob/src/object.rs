@@ -191,6 +191,15 @@ fn listed_directory<'a>(raw: Option<&'a str>, physical_prefix: &str, observed: &
     listed_entry(name.is_some_and(|name| !observed.insert(name)), name.is_some())
 }
 
+fn listed_object<'a>(
+    raw: Option<&'a str>, base: Option<&ObjectKey>, physical_prefix: &str, prefix: &ObjectKey,
+    observed: &mut BTreeSet<&'a str>,
+) -> (Entry, Option<ObjectKey>) {
+    let twice = raw.is_some_and(|raw| !observed.insert(raw));
+    let child = ObjectKey::listed_child(raw, base, physical_prefix, prefix);
+    (listed_entry(twice, child.is_some()), child)
+}
+
 impl ChildPage {
     pub fn from_provider_entries<'a>(
         entries: impl IntoIterator<Item = ProviderChild<'a>>,
@@ -209,9 +218,7 @@ impl ChildPage {
             let beyond = object_step::beyond_page(index, limit.get());
             match entry {
                 ProviderChild::Object(raw) => {
-                    let twice = raw.is_some_and(|raw| !observed_objects.insert(raw));
-                    let child = ObjectKey::listed_child(raw, base, physical_prefix, prefix);
-                    let seen = listed_entry(twice, child.is_some());
+                    let (seen, child) = listed_object(raw, base, physical_prefix, prefix, &mut observed_objects);
                     if unsaid.object(seen, beyond) { keys.extend(child); }
                 }
                 ProviderChild::Prefix(raw) => {

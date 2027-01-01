@@ -10,6 +10,10 @@ use vstd::prelude::*;
 verus! {
 pub open spec fn can_resend(sent: u32, limit: u32) -> bool { sent < limit }
 
+pub open spec fn longer(pause_ms: u64) -> int {
+    if pause_ms * 4 <= u64::MAX { pause_ms * 4 } else { u64::MAX as int }
+}
+
 pub open spec fn preserves(settling: bool, conflict: bool) -> bool {
     settling && !conflict
 }
@@ -29,6 +33,26 @@ pub open spec fn rival(won: bool, conflict: bool) -> Option<bool> {
 ))]
 pub(crate) fn next_send(sent: u32, limit: u32) -> Option<u32> {
     if sent < limit { Some(sent + 1) } else { None }
+}
+
+/// The sends so far, and the pause before the next one.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Resend {
+    pub(crate) sent: u32,
+    pub(crate) pause_ms: u64,
+}
+
+/// The state after one more send, whose pause is four times longer. `None` where the limit admits no further send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> can_resend(turn.sent, limit),
+        out matches Some(next) ==> next.sent == turn.sent + 1 && next.sent <= limit
+            && next.pause_ms == longer(turn.pause_ms),
+))]
+pub(crate) fn next_resend(turn: Resend, limit: u32) -> Option<Resend> {
+    let Some(sent) = next_send(turn.sent, limit) else { return None; };
+    let pause_ms = if turn.pause_ms <= u64::MAX / 4 { turn.pause_ms * 4 } else { u64::MAX };
+    Some(Resend { sent, pause_ms })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -56,19 +80,6 @@ pub(crate) fn failure<T>(settling: bool, conflict: bool, prior: Option<T>, curre
 ))]
 pub(crate) fn source_size(actual: u64, expected: u64) -> bool {
     actual == expected
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match seen {
-        Some(pair) => (true, pair.0, pair.1),
-        None => (false, false, false),
-    },
-))]
-pub(crate) fn ended_facts(seen: Option<(bool, bool)>) -> (bool, bool, bool) {
-    match seen {
-        Some((content, operation)) => (true, content, operation),
-        None => (false, false, false),
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

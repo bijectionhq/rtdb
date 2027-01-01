@@ -8,14 +8,14 @@ use crate::Tag;
 use std::time::Duration;
 
 use bytes::Bytes;
-use crate::mutation::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
-use crate::upload::{StagedUploadSettlement, settle_staged_upload};
+use crate::mutation::{Attempt, ImmutableSettlement, MutationSends, PendingSend, Sent, failed_send, settle_immutable};
+use crate::upload::{StagedReceipt, staged_receipt};
 use rtdb_storage_encoding::position::PhysicalObjectVersion;
 
 use rtdb_unit_contract::{error::{Error, Result}, key::ObjectKey};
 use crate::{
     io_region::ReadContext, object::{BlobMeta, CreateOutcome, UploadToken, sha256},
-    read_back::{ByHead, by_head, holds}, store::BlobStore,
+    read_back::{by_head, holds, settled_by_head}, store::BlobStore,
 };
 
 /// Verified receipt of an immutable content-addressed publication.
@@ -29,7 +29,7 @@ pub struct Published {
 
 /// Sends of one immutable create before its unknown outcome reaches the caller.
 const PUBLISH_SENDS: u32 = 3;
-const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
+const FIRST_RESEND_PAUSE_MS: u64 = 100;
 
 /// Creates `key` holding `bytes`, whose digest is `digest`. An adapter sends a create once and answers an unknown
 /// outcome with an error satisfying [`Error::is_unknown_write`] (`Error::Remote`, non-denial `Error::Io`, or
@@ -38,8 +38,7 @@ const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
 /// refusal or unsettled/interrupted read-back speaks for that attempt only and never downgrades the call from unknown
 /// (`MutationSends`). A register create has no such identity and is never sent again.
 pub(crate) async fn create_content(clock: &dyn bijection_effects::Monotonic, store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32], sends_limit: u32) -> Result<Published> {
-    let mut pause = FIRST_RESEND_PAUSE;
-    let mut attempts = 1;
+    let mut turn = step::Resend { sent: 1, pause_ms: FIRST_RESEND_PAUSE_MS };
     let mut sends = MutationSends::default();
     let mut prior = None;
     loop {
@@ -47,15 +46,18 @@ pub(crate) async fn create_content(clock: &dyn bijection_effects::Monotonic, sto
             CreateSend::Done(result) => return result,
             CreateSend::Unknown(error) => error,
         };
-        let Some(next) = step::next_send(attempts, sends_limit) else { return Err(error); };
+        let Some(next) = step::next_resend(turn, sends_limit) else { return Err(error); };
         prior = Some(error);
-        if rtdb_buggify::buggify!("blob::delay_resend") {
-            rtdb_effects::yield_now().await;
-        }
-        clock.sleep(pause).await;
-        pause *= 4;
-        attempts = next;
+        pause_before_resend(clock, turn.pause_ms).await;
+        turn = next;
     }
+}
+
+async fn pause_before_resend(clock: &dyn bijection_effects::Monotonic, pause_ms: u64) {
+    if rtdb_buggify::buggify!("blob::delay_resend") {
+        rtdb_effects::yield_now().await;
+    }
+    clock.sleep(Duration::from_millis(pause_ms)).await;
 }
 
 enum CreateSend {
@@ -72,25 +74,24 @@ async fn send_content(
     if rtdb_buggify::buggify!("blob::race_content_create") {
         rtdb_effects::yield_now().await;
     }
-    let result = match store.create(key, bytes).await {
+    match store.create(key, bytes).await {
         Ok(CreateOutcome::Created(tag)) => {
             pending.finish(Sent::Committed);
-            Ok(Published { digest, size, tag, version: None })
+            CreateSend::Done(Ok(Published { digest, size, tag, version: None }))
         }
         Ok(CreateOutcome::Occupied) => {
             let attempt = pending.finish(Sent::Refused);
-            settle_occupied(store, key, digest, size, attempt, prior).await
+            CreateSend::Done(settle_occupied(store, key, digest, size, attempt, prior).await)
         }
-        Err(error) if error.is_unknown_write() => {
-            pending.finish(Sent::Unknown);
-            return CreateSend::Unknown(error);
-        }
-        Err(error) => {
-            let attempt = pending.finish(Sent::Refused);
-            Err(step::failure(attempt == Attempt::Settle, false, prior, error))
-        }
-    };
-    CreateSend::Done(result)
+        Err(error) => settle_failed_send(pending, prior, error),
+    }
+}
+
+fn settle_failed_send(pending: PendingSend<'_>, prior: Option<Error>, error: Error) -> CreateSend {
+    let unknown = error.is_unknown_write();
+    let attempt = pending.finish(failed_send(unknown));
+    if unknown { return CreateSend::Unknown(error); }
+    CreateSend::Done(Err(step::failure(attempt == Attempt::Settle, false, prior, error)))
 }
 
 async fn settle_occupied(
@@ -138,10 +139,10 @@ pub enum EndedUploadObservation {
 }
 
 /// Pure shared ended-upload settlement over [`crate::upload::settle_staged_upload`]:
-/// - [`StagedUploadSettlement::Owned`] -> `Ok(CreateOutcome::Created(tag))`
-/// - [`StagedUploadSettlement::OtherOperation`] -> `Err(Error::Closed(..))`
-/// - [`StagedUploadSettlement::Conflict`] -> `Err(Error::ConflictingObject(..))`
-/// - [`StagedUploadSettlement::Unsettled`] -> `Err(Error::Remote { .. })`
+/// - `Owned` -> `Ok(CreateOutcome::Created(tag))`
+/// - `OtherOperation` -> `Err(Error::Closed(..))`
+/// - `Conflict` -> `Err(Error::ConflictingObject(..))`
+/// - `Unsettled` -> `Err(Error::Remote { .. })`
 ///
 /// Provider adapters gather provider-specific facts (HTTP status, ETag stability, CRC32C,
 /// `rtdb_upload_op`, SHA-256) and delegate classification here so no competing decision tables
@@ -152,22 +153,19 @@ pub fn settle_ended_upload_observation(
     closed_message: impl Into<String>,
     absent_message: impl Into<String>,
 ) -> Result<CreateOutcome> {
-    let (seen, tag) = match observation {
-        EndedUploadObservation::Absent => (None, None),
-        EndedUploadObservation::Present { tag, content_matches, operation_matches } => {
-            (Some((content_matches, operation_matches)), Some(tag))
-        }
-    };
-    let (observed_present, content_matches, operation_matches) = step::ended_facts(seen);
-    match (settle_staged_upload(observed_present, content_matches, operation_matches), tag) {
-        (StagedUploadSettlement::Owned, Some(tag)) => Ok(CreateOutcome::Created(tag)),
-        (StagedUploadSettlement::OtherOperation, _) => Err(Error::Closed(closed_message.into())),
-        (StagedUploadSettlement::Conflict, _) => Err(Error::ConflictingObject(key.to_string())),
-        // The rule owns only an object that was seen. Without its tag nothing is settled.
-        (StagedUploadSettlement::Owned, None) | (StagedUploadSettlement::Unsettled, _) => Err(Error::Remote {
-            key: key.to_string(),
-            message: absent_message.into(),
-        }),
+    match ended_receipt(observation) {
+        StagedReceipt::Owned(tag) => Ok(CreateOutcome::Created(tag)),
+        StagedReceipt::OtherOperation => Err(Error::Closed(closed_message.into())),
+        StagedReceipt::Conflict => Err(Error::ConflictingObject(key.to_string())),
+        StagedReceipt::Unsettled => Err(Error::Remote { key: key.to_string(), message: absent_message.into() }),
+    }
+}
+
+fn ended_receipt(observation: EndedUploadObservation) -> StagedReceipt<Tag> {
+    match observation {
+        EndedUploadObservation::Absent => staged_receipt(None, None),
+        EndedUploadObservation::Present { tag, content_matches, operation_matches } =>
+            staged_receipt(Some(content_matches), operation_matches.then_some(tag)),
     }
 }
 
@@ -177,7 +175,7 @@ pub fn settle_ended_upload_observation(
 ///   via [`settle_immutable`] (`verify_occupied`).
 /// - **Operation-bound unknown settlement (`Error::is_unknown_write`)**: the provider reply was
 ///   lost or uncertain; settlement routes through [`BlobStore::completed`] and
-///   [`settle_staged_upload`], returning `Ok(Published)` iff [`StagedUploadSettlement::Owned`]
+///   `staged_receipt`, returning `Ok(Published)` iff it is `Owned`
 ///   (THIS exact upload token committed matching size, tag, and SHA-256), `ConflictingObject`
 ///   on rival bytes, and preserving the original unknown error on `OtherOperation`, `Unsettled`,
 ///   or interrupted read-back.
@@ -198,29 +196,26 @@ pub async fn publish_staged(
             Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
         }
         Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
-        Err(error) if error.is_unknown_write() => {
-            settle_completion(store, token, expected_digest, expected_size, error).await
-        }
-        Err(error) => Err(error),
+        Err(error) => settle_completion(store, token, expected_digest, expected_size, error).await,
     }
 }
 
 async fn settle_completion(
-    store: &dyn BlobStore, token: &UploadToken, digest: [u8; 32], size: u64, unknown: Error,
+    store: &dyn BlobStore, token: &UploadToken, digest: [u8; 32], size: u64, error: Error,
 ) -> Result<Published> {
-    let key = token.key();
-    let (meta, evidence) = match observe_completion(store, token, digest, size).await {
-        Ok(observation) => observation,
-        Err(_) => return Err(unknown),
-    };
-    let (present, same) = step::observed(evidence);
-    match (settle_staged_upload(present, same, meta.is_some()), meta) {
-        (StagedUploadSettlement::Owned, Some(meta)) => {
-            Ok(Published { digest, size, tag: meta.tag, version: meta.version })
-        }
-        (StagedUploadSettlement::Conflict, _) => Err(Error::ConflictingObject(key.to_string())),
-        (StagedUploadSettlement::Owned, None)
-        | (StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Unsettled, _) => Err(unknown),
+    if !error.is_unknown_write() { return Err(error); }
+    let Ok((meta, evidence)) = observe_completion(store, token, digest, size).await else { return Err(error) };
+    published_by(staged_receipt(evidence, meta), token.key(), digest, size, error)
+}
+
+/// The publication that the receipt proves. Evidence of no outcome leaves the write with its `unknown` error.
+fn published_by(
+    receipt: StagedReceipt<BlobMeta>, key: &ObjectKey, digest: [u8; 32], size: u64, unknown: Error,
+) -> Result<Published> {
+    match receipt {
+        StagedReceipt::Owned(meta) => Ok(Published { digest, size, tag: meta.tag, version: meta.version }),
+        StagedReceipt::Conflict => Err(Error::ConflictingObject(key.to_string())),
+        StagedReceipt::OtherOperation | StagedReceipt::Unsettled => Err(unknown),
     }
 }
 
@@ -229,19 +224,29 @@ async fn observe_completion(
 ) -> Result<(Option<BlobMeta>, Option<bool>)> {
     let meta = store.completed(token).await?;
     let evidence = match &meta {
-        Some(owned) => completion_evidence(store, token.key(), digest, size, owned).await?,
+        Some(owned) => content_evidence(store, token.key(), digest, size, owned, false).await?,
         None => rival_evidence(store, token.key(), digest, size).await,
     };
     Ok((meta, evidence))
 }
 
-async fn completion_evidence(
-    store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64, meta: &BlobMeta,
+/// Whether the object of `meta` holds the content, by its metadata or by its bytes. `reread` asks for the bytes where
+/// the metadata agrees.
+async fn content_evidence(
+    store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64, meta: &BlobMeta, reread: bool,
 ) -> Result<Option<bool>> {
-    match by_head(&digest, Some(size), meta.sha256.as_ref(), meta.size) {
-        ByHead::Same => Ok(Some(true)),
-        ByHead::Other => Ok(Some(false)),
-        ByHead::Unsaid => read_evidence(store, key, digest, size, meta, &ReadContext::foreground()).await,
+    match settled_by_head(by_head(&digest, Some(size), meta.sha256.as_ref(), meta.size), reread) {
+        Some(same) => Ok(Some(same)),
+        None => read_evidence(store, key, digest, size, meta).await,
+    }
+}
+
+/// An object that is missing is an answer. Every other error stays one.
+pub(crate) fn found(read: Result<BlobMeta>) -> Result<Option<BlobMeta>> {
+    match read {
+        Ok(meta) => Ok(Some(meta)),
+        Err(Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -251,9 +256,9 @@ async fn rival_evidence(store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32]
 }
 
 async fn read_evidence(
-    store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64, meta: &BlobMeta, ctx: &ReadContext,
+    store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64, meta: &BlobMeta,
 ) -> Result<Option<bool>> {
-    let Some((bytes, tag)) = store.get_tagged(key, ctx).await? else { return Ok(None); };
+    let Some((bytes, tag)) = store.get_tagged(key, &ReadContext::foreground()).await? else { return Ok(None); };
     Ok(step::stable_read(tag == meta.tag, bytes).map(|stored| {
         holds(&digest, Some(size), &sha256(&stored), stored.len() as u64)
     }))
@@ -282,24 +287,16 @@ pub(crate) async fn verify_occupied(
 async fn occupied_evidence(
     store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64,
 ) -> Result<(Option<BlobMeta>, bool)> {
-    let ctx = ReadContext::foreground();
-    let meta = match store.head(key, &ctx).await {
-        Ok(meta) => meta,
-        Err(Error::MissingObject(_)) => return Ok((None, false)),
-        Err(error) => return Err(error),
-    };
-    let evidence = match by_head(&digest, Some(size), meta.sha256.as_ref(), meta.size) {
-        ByHead::Other => Some(false),
-        ByHead::Same if !rtdb_buggify::buggify!("blob::verify_occupied_by_read") => Some(true),
-        ByHead::Same | ByHead::Unsaid => read_evidence(store, key, digest, size, &meta, &ctx).await?,
-    };
+    let Some(meta) = found(store.head(key, &ReadContext::foreground()).await)? else { return Ok((None, false)) };
+    let reread = rtdb_buggify::buggify!("blob::verify_occupied_by_read");
+    let evidence = content_evidence(store, key, digest, size, &meta, reread).await?;
     let (present, same) = step::observed(evidence);
     Ok((present.then_some(meta), same))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::step;
+    use super::*;
 
     #[test]
     fn only_a_conflict_displaces_an_unknown_during_settlement() {
@@ -310,5 +307,31 @@ mod tests {
         assert_eq!(step::next_send(1, 0), None);
         assert_eq!(step::next_send(u32::MAX - 1, u32::MAX), Some(u32::MAX));
         assert_eq!(step::next_send(u32::MAX, u32::MAX), None);
+    }
+
+    #[test]
+    fn each_resend_waits_four_times_longer_until_the_limit() {
+        let first = step::Resend { sent: 1, pause_ms: 100 };
+        let second = step::next_resend(first, 3).unwrap();
+        assert_eq!(second, step::Resend { sent: 2, pause_ms: 400 });
+        let third = step::next_resend(second, 3).unwrap();
+        assert_eq!(third, step::Resend { sent: 3, pause_ms: 1_600 });
+        assert_eq!(step::next_resend(third, 3), None);
+        let long = step::Resend { sent: 1, pause_ms: u64::MAX / 4 + 1 };
+        assert_eq!(step::next_resend(long, 2).unwrap().pause_ms, u64::MAX);
+    }
+
+    #[test]
+    fn an_upload_owns_its_name_only_by_its_own_operation_and_content() {
+        let settle = |observation| {
+            settle_ended_upload_observation(&ObjectKey::new("a").unwrap(), observation, "closed", "absent")
+        };
+        let seen = |content_matches, operation_matches| EndedUploadObservation::Present {
+            tag: Tag("t".into()), content_matches, operation_matches,
+        };
+        assert_eq!(settle(seen(true, true)).unwrap(), CreateOutcome::Created(Tag("t".into())));
+        assert!(matches!(settle(seen(true, false)), Err(Error::Closed(_))));
+        for own in [false, true] { assert!(matches!(settle(seen(false, own)), Err(Error::ConflictingObject(_)))); }
+        assert!(matches!(settle(EndedUploadObservation::Absent), Err(Error::Remote { .. })));
     }
 }

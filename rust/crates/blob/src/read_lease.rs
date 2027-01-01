@@ -48,9 +48,19 @@ fn provider_ends(deadline: Tick, since: HeldSince, start: Tick) -> Ends {
     }
 }
 
+/// Joins two cutoffs of one clock, and answers no for two clocks.
+fn tighten_clocked(same_clock: bool, deadline: &mut i64, other: i64) -> bool {
+    let Some(joined) = lease_step::joined_deadline(same_clock, *deadline, other) else { return false };
+    *deadline = joined;
+    true
+}
+
 /// Joins two cutoffs of one provider clock. Each keeps the suspend count of its own sample. Two that can end in either
-/// order both stay, and then it answers no.
-fn tighten_provider((deadline, since): (&mut Tick, &mut HeldSince), (other_deadline, other_since): (Tick, HeldSince)) -> bool {
+/// order, or that are on two clocks, both stay, and then it answers no.
+fn tighten_provider(
+    same_clock: bool, (deadline, since): (&mut Tick, &mut HeldSince), (other_deadline, other_since): (Tick, HeldSince),
+) -> bool {
+    if !same_clock { return false; }
     let start = since.tick().min(other_since.tick());
     match join(&provider_ends(*deadline, *since, start), &provider_ends(other_deadline, other_since, start)) {
         Join::Keep => true,
@@ -78,29 +88,19 @@ impl Cutoff {
         }
     }
 
+    /// Every cutoff of a joined lease holds: one that tightens none of `cutoffs` stays beside them.
+    fn join_into(cutoffs: &mut Vec<Self>, other: &Self) {
+        if !cutoffs.iter_mut().any(|cutoff| cutoff.tighten(other)) { cutoffs.push(other.clone()); }
+    }
+
     fn tighten(&mut self, other: &Self) -> bool {
         match (self, other) {
-            (
-                Self::Clocked { deadline, clock },
-                Self::Clocked {
-                    deadline: other,
-                    clock: other_clock,
-                },
-            ) if Arc::ptr_eq(clock, other_clock) => {
-                *deadline = lease_step::nearer(*deadline, *other);
-                true
-            }
-            (
-                Self::Provider { deadline, since, monotonic },
-                Self::Provider {
-                    deadline: other_deadline,
-                    since: other_since,
-                    monotonic: other_clock,
-                },
-            ) if Arc::ptr_eq(monotonic, other_clock) => {
-                tighten_provider((deadline, since), (*other_deadline, *other_since))
-            }
-            _ => false,
+            (Self::Clocked { deadline, clock }, Self::Clocked { deadline: other, clock: other_clock }) =>
+                tighten_clocked(Arc::ptr_eq(clock, other_clock), deadline, *other),
+            (Self::Provider { deadline, since, monotonic },
+                Self::Provider { deadline: other, since: other_since, monotonic: other_clock }) =>
+                tighten_provider(Arc::ptr_eq(monotonic, other_clock), (deadline, since), (*other, *other_since)),
+            (Self::Clocked { .. }, Self::Provider { .. }) | (Self::Provider { .. }, Self::Clocked { .. }) => false,
         }
     }
 }
@@ -141,11 +141,7 @@ impl ReadLease {
             return self;
         }
         let mut cutoffs = self.cutoffs.clone();
-        for other in &other.cutoffs {
-            if !cutoffs.iter_mut().any(|cutoff| cutoff.tighten(other)) {
-                cutoffs.push(other.clone());
-            }
-        }
+        for other in &other.cutoffs { Cutoff::join_into(&mut cutoffs, other); }
         Arc::new(Self { cutoffs })
     }
 

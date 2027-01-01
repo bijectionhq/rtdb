@@ -7,7 +7,9 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod upload_step;
 
-pub(crate) use upload_step::{Attachment, attachment, committed_first, fenced_content, recheck_after_cancel};
+pub(crate) use upload_step::{
+    Attachment, StagedReceipt, attachment, committed_first, fenced_content, recheck_after_cancel, staged_receipt,
+};
 
 pub use upload_step::{
     CancelSettlement, ForkCancellation, StagedUploadSettlement, cancel_physically_settled, settle_cancelled_upload,

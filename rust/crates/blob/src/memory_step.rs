@@ -22,6 +22,21 @@ pub(super) fn fits(limit: usize, retained: usize, incoming: usize, released: usi
     kept <= limit && incoming <= limit - kept
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn held_after(retained: usize, released: usize, incoming: usize) -> int {
+    let kept = if released >= retained { 0 } else { retained - released };
+    if kept + incoming <= usize::MAX { kept + incoming } else { usize::MAX as int }
+}
+}
+
+/// The bytes that the store holds once `released` went and `incoming` came. An overflow is never read as free space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == held_after(retained, released, incoming)))]
+pub(super) fn retained_after(retained: usize, released: usize, incoming: usize) -> usize {
+    let kept = if released >= retained { 0 } else { retained - released };
+    if incoming <= usize::MAX - kept { kept + incoming } else { usize::MAX }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> start <= end && end <= size,
 ))]

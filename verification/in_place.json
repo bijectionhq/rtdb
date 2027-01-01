@@ -16172,7 +16172,6 @@
         "rtdb_blob::provider::versions::versions_w51_step::fresh_cursor": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::provider::versions::versions_w51_step::placement": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::provider::versions::versions_w51_step::select_target": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
-        "rtdb_blob::publish::publish_step::ended_facts": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::publish::publish_step::failure": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::publish::publish_step::keep_prior": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::publish::publish_step::next_send": "rust/crates/blob/src/publish_step.rs",
@@ -16224,7 +16223,16 @@
         "rtdb_blob::upload::upload_step::operation_projection": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::recheck_after_cancel": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
-        "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
+        "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Head::or_reserved": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::starts_now": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::memory::memory_step::retained_after": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::mutation::mutation_step::failed_send": "rust/crates/blob/src/mutation/mutation_step.rs",
+        "rtdb_blob::object::gathering::page_seen": "rust/crates/blob/src/object/gathering.rs",
+        "rtdb_blob::publish::publish_step::next_resend": "rust/crates/blob/src/publish_step.rs",
+        "rtdb_blob::read_back::settled_by_head": "rust/crates/blob/src/read_back.rs",
+        "rtdb_blob::read_lease::lease_step::joined_deadline": "rust/crates/blob/src/read_lease/lease_step.rs",
+        "rtdb_blob::upload::upload_step::staged_receipt": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
         "listing_rejects_string_equality": {
@@ -17101,12 +17109,6 @@
           "find": "    if window <= u128::MAX - from { from + window } else { u128::MAX }\n",
           "replace": "    from\n"
         },
-        "w22_c14_publish_ended_facts": {
-          "function": "rtdb_blob::publish::publish_step::ended_facts",
-          "file": "rust/crates/blob/src/publish_step.rs",
-          "find": "        Some((content, operation)) => (true, content, operation),\n",
-          "replace": "        Some((content, operation)) => (true, operation, content),\n"
-        },
         "w22_c14_publish_failure": {
           "function": "rtdb_blob::publish::publish_step::failure",
           "file": "rust/crates/blob/src/publish_step.rs",
@@ -17678,6 +17680,90 @@
           "find": "AbortSeen::Revoked | AbortSeen::Unconfirmed => true,",
           "replace": "AbortSeen::Revoked | AbortSeen::Unconfirmed => false,",
           "defect": "Refuse a first abort that revokes the upload."
+        },
+        "blob_lane_overtakes_waiters": {
+          "function": "rtdb_blob::io_lane::io_lane_step::starts_now",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "    idle && member_fits && space_fits",
+          "replace": "    member_fits && space_fits",
+          "defect": "Start a request past the ones that already wait."
+        },
+        "blob_lane_ignores_full_capacity": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Head::or_reserved",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "if fits { Some(self) } else { reserved }\n    }\n",
+          "replace": "if fits { Some(self) } else { Some(self) }\n    }\n",
+          "defect": "Start the earliest head although the shared capacity is full."
+        },
+        "blob_memory_forgets_kept_bytes": {
+          "function": "rtdb_blob::memory::memory_step::retained_after",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "if incoming <= usize::MAX - kept { kept + incoming } else { usize::MAX }",
+          "replace": "if incoming <= usize::MAX - kept { incoming } else { usize::MAX }",
+          "defect": "Count only the newest object against the capacity."
+        },
+        "blob_lease_joins_two_clocks": {
+          "function": "rtdb_blob::read_lease::lease_step::joined_deadline",
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "if same_clock { Some(nearer(held, other)) } else { None }",
+          "replace": "Some(nearer(held, other))",
+          "defect": "Order deadlines that were read on two clocks."
+        },
+        "blob_refused_page_reads_as_last": {
+          "function": "rtdb_blob::object::gathering::page_seen",
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "        None => Page::Refused,",
+          "replace": "        None => Page::Last,",
+          "defect": "Take a refused page as the end of the listing."
+        },
+        "blob_unknown_send_reads_as_refused": {
+          "function": "rtdb_blob::mutation::mutation_step::failed_send",
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "if unknown { Sent::Unknown } else { Sent::Refused }",
+          "replace": "if unknown { Sent::Refused } else { Sent::Refused }",
+          "defect": "Take a send without an answer as one that did not land."
+        },
+        "blob_metadata_settles_without_digest": {
+          "function": "rtdb_blob::read_back::settled_by_head",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "        ByHead::Unsaid => None,",
+          "replace": "        ByHead::Unsaid => Some(true),",
+          "defect": "Credit an object whose provider states no digest without reading it."
+        },
+        "blob_reread_is_skipped": {
+          "function": "rtdb_blob::read_back::settled_by_head",
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "if reread { None } else { Some(true) }",
+          "replace": "Some(true)",
+          "defect": "Answer from the metadata although a read of the bytes was asked for."
+        },
+        "blob_receipt_credits_other_operation": {
+          "function": "rtdb_blob::upload::upload_step::staged_receipt",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "matches!(content, Some(true)), owner.is_some());",
+          "replace": "matches!(content, Some(true)), content.is_some());",
+          "defect": "Settle a seen object as owned without evidence of the operation."
+        },
+        "blob_receipt_hides_conflict": {
+          "function": "rtdb_blob::upload::upload_step::staged_receipt",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "(StagedUploadSettlement::Conflict, _) => StagedReceipt::Conflict,",
+          "replace": "(StagedUploadSettlement::Conflict, _) => StagedReceipt::Unsettled,",
+          "defect": "Report rival bytes at the key as an unsettled upload."
+        },
+        "blob_resend_keeps_its_count": {
+          "function": "rtdb_blob::publish::publish_step::next_resend",
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "Some(Resend { sent, pause_ms })",
+          "replace": "Some(Resend { sent: turn.sent, pause_ms })",
+          "defect": "Charge no send, so the limit never ends the loop."
+        },
+        "blob_resend_keeps_its_pause": {
+          "function": "rtdb_blob::publish::publish_step::next_resend",
+          "file": "rust/crates/blob/src/publish_step.rs",
+          "find": "{ turn.pause_ms * 4 } else { u64::MAX }",
+          "replace": "{ turn.pause_ms } else { u64::MAX }",
+          "defect": "Send again without a longer pause."
         }
       },
       "left_out": {

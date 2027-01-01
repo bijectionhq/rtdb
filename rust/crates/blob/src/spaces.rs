@@ -12,8 +12,8 @@ use crate::{
         ExpectedObject, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
         ReplaceOutcome, StagePayload, UploadToken,
     },
-    profile::ProviderProfile, publish::{Published, publish, publish_staged, verify_occupied},
-    read_back::{ByHead, by_head, holds, matches_transfer}, spaces_step::{self, Resume},
+    profile::ProviderProfile, publish::{Published, found, publish, publish_staged, verify_occupied},
+    read_back::{ByHead, by_head, holds, matches_transfer, settled_by_head}, spaces_step::{self, Resume},
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
@@ -22,6 +22,9 @@ fn unqualify_listed(prefix: &ObjectKey, meta: BlobMeta) -> Result<BlobMeta> {
     let key = meta.key.strip_prefix(prefix).ok_or_else(|| Error::InvalidInventory { key: meta.key.to_string() })?;
     Ok(BlobMeta { key, ..meta })
 }
+
+/// What a store answered about the completion of one exact fork upload.
+type Completion = Result<Option<BlobMeta>>;
 
 fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
     meta.key = meta.key.strip_prefix(prefix)?;
@@ -320,27 +323,14 @@ impl ForkSpace<'_> {
         &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, digest: [u8; 32], length: u64,
     ) -> Result<crate::upload::CancelSettlement> {
         use crate::upload::{self, Attachment, CancelSettlement};
-        use futures::future::{Either, select};
 
         let expected = ExpectedObject { sha256: digest, length: Some(length) };
-        let lookup = || self.completed_fork(key, id, token, expected);
-        let (cancelled, concurrent) = {
-            let cancel = std::pin::pin!(self.cancel_fork(key, id, token));
-            let completion = std::pin::pin!(lookup());
-            match select(cancel, completion).await {
-                Either::Left((result, pending)) => {
-                    let seen = if upload::recheck_after_cancel(&result) { None } else { Some(pending.await) };
-                    (result, seen)
-                }
-                Either::Right((result, pending)) => {
-                    if upload::committed_first(&result) { return Ok(CancelSettlement::Committed); }
-                    (pending.await, None)
-                }
-            }
+        let Some((cancelled, concurrent)) = self.cancel_racing_completion(key, id, token, expected).await else {
+            return Ok(CancelSettlement::Committed);
         };
         let completed = match concurrent {
             Some(result) => result,
-            None => lookup().await,
+            None => self.completed_fork(key, id, token, expected).await,
         };
         match upload::attachment(cancelled, completed)? {
             Attachment::Answer(answer) => Ok(answer),
@@ -348,27 +338,41 @@ impl ForkSpace<'_> {
         }
     }
 
+    /// The cancellation, and the lookup that ran beside it where that one still counts. `None` says that this exact
+    /// upload had committed before the cancellation answered.
+    async fn cancel_racing_completion(
+        &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, expected: ExpectedObject,
+    ) -> Option<(Result<ForkCancellation>, Option<Completion>)> {
+        use crate::upload;
+        use futures::future::{Either, select};
+
+        let cancel = std::pin::pin!(self.cancel_fork(key, id, token));
+        let completion = std::pin::pin!(self.completed_fork(key, id, token, expected));
+        match select(cancel, completion).await {
+            Either::Left((result, pending)) => {
+                let seen = if upload::recheck_after_cancel(&result) { None } else { Some(pending.await) };
+                Some((result, seen))
+            }
+            Either::Right((result, pending)) => {
+                if upload::committed_first(&result) { return None; }
+                Some((pending.await, None))
+            }
+        }
+    }
+
     async fn fenced_evidence(&self, key: &ObjectKey, digest: [u8; 32], length: u64) -> Result<Option<bool>> {
         use crate::object::sha256;
 
         let ctx = ReadContext::foreground();
-        let meta = match self.head(key, &ctx).await {
-            Ok(meta) => meta,
-            Err(Error::MissingObject(_)) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        match by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size) {
-            ByHead::Same => Ok(Some(true)),
-            ByHead::Other => Ok(Some(false)),
-            ByHead::Unsaid => {
-                let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else { return Ok(None); };
-                let bytes = crate::publish::stable_read(tag == meta.tag, bytes).ok_or_else(|| Error::Remote {
-                    key: key.to_string(),
-                    message: "Object tag changed during fork settlement read-back".into(),
-                })?;
-                Ok(Some(holds(&digest, Some(length), &sha256(&bytes), bytes.len() as u64)))
-            }
-        }
+        let Some(meta) = found(self.head(key, &ctx).await)? else { return Ok(None); };
+        let said = settled_by_head(by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size), false);
+        if said.is_some() { return Ok(said); }
+        let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else { return Ok(None); };
+        let bytes = crate::publish::stable_read(tag == meta.tag, bytes).ok_or_else(|| Error::Remote {
+            key: key.to_string(),
+            message: "Object tag changed during fork settlement read-back".into(),
+        })?;
+        Ok(Some(holds(&digest, Some(length), &sha256(&bytes), bytes.len() as u64)))
     }
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
@@ -567,13 +571,16 @@ impl LeaseSpace {
         match spaces_step::resume_marker(stored, &nonce) {
             Resume::Reuse => Ok(Some(tag)),
             Resume::Refuse => Ok(None),
-            Resume::Replace => {
-                let marker = spaces_step::pending_marker(Self::MARKER, &nonce);
-                match self.0.store.replace(&self.0.qualify(key)?, &tag, marker.into()).await? {
-                    ReplaceOutcome::Replaced(fresh) => Ok(Some(fresh)),
-                    ReplaceOutcome::Conflict => Ok(None),
-                }
-            }
+            Resume::Replace => self.take_over(key, &tag, nonce).await,
+        }
+    }
+
+    /// Replaces the older marker that `tag` names. Only the replacement gives a tag to fill.
+    async fn take_over(&self, key: &ObjectKey, tag: &Tag, nonce: [u8; 32]) -> Result<Option<Tag>> {
+        let marker = spaces_step::pending_marker(Self::MARKER, &nonce);
+        match self.0.store.replace(&self.0.qualify(key)?, tag, marker.into()).await? {
+            ReplaceOutcome::Replaced(fresh) => Ok(Some(fresh)),
+            ReplaceOutcome::Conflict => Ok(None),
         }
     }
 

@@ -3243,7 +3243,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "ByHead::Other => Ok(Some(false)),", ("ByHead::Other => Ok(Some(true)),",),
+            "settled_by_head(by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size), false)",
+            ("settled_by_head(by_head(&digest, None, meta.sha256.as_ref(), meta.size), false)",),
         )
         self.check_rejected_replacements(
             shell, "S3 fork allocation writes only the marker and transfer checks it before replacing it",

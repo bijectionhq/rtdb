@@ -121,22 +121,25 @@ impl MemoryBlobStore {
         let previous = state.versions.get(key).map_or(0, |version| version.bytes.len());
         let incoming = bytes.len();
         self.admit_bytes(state, incoming, previous.saturating_add(already_charged))?;
-        let revision = state.next()?;
-        let size = incoming as u64;
-        let digest = sha256(&bytes);
-        let tag = match self.tags {
-            Tags::Generation | Tags::ReadBack => Tag(format!("etag-{revision}")),
-            Tags::Content => Tag(format!("\"{:x}\"", <sha2::Sha256 as sha2::Digest>::digest(&bytes))),
+        let meta = self.describe(key, &bytes, state.next()?);
+        let tag = meta.tag.clone();
+        state.versions.insert(key.clone(), Version { bytes, meta, hold: None, creator });
+        state.retained_bytes = memory_step::retained_after(state.retained_bytes, previous, incoming);
+        Ok(tag)
+    }
+
+    fn describe(&self, key: &ObjectKey, bytes: &Bytes, revision: u64) -> BlobMeta {
+        let digest = sha256(bytes);
+        let (tag, stated) = match self.tags {
+            Tags::Generation => (Tag(format!("etag-{revision}")), Some(digest)),
+            Tags::ReadBack => (Tag(format!("etag-{revision}")), None),
+            Tags::Content => (Tag(format!("\"{:x}\"", <sha2::Sha256 as sha2::Digest>::digest(bytes))), Some(digest)),
         };
         let version = PhysicalObjectVersion {
             namespace: ObjectNamespace { bucket: self.namespace.to_string(), endpoint: Some("memory:".into()), region: None },
             key: key.to_string(), version: format!("v-{revision}"),
         };
-        let meta = BlobMeta { key: key.clone(), size, tag: tag.clone(), version: Some(version),
-            sha256: (!matches!(self.tags, Tags::ReadBack)).then_some(digest) };
-        state.versions.insert(key.clone(), Version { bytes, meta, hold: None, creator });
-        state.retained_bytes = state.retained_bytes.saturating_sub(previous).saturating_add(incoming);
-        Ok(tag)
+        BlobMeta { key: key.clone(), size: bytes.len() as u64, tag, sha256: stated, version: Some(version) }
     }
 
     fn create_as(
@@ -229,7 +232,7 @@ impl BlobStore for MemoryBlobStore {
         let Some(version) = state.versions.get(key) else { return Ok(DeleteOutcome::Missing) };
         if version.meta.tag != *tag { return Ok(DeleteOutcome::Conflict); }
         if let Some(removed) = state.versions.remove(key) {
-            state.retained_bytes = state.retained_bytes.saturating_sub(removed.bytes.len());
+            state.retained_bytes = memory_step::retained_after(state.retained_bytes, removed.bytes.len(), 0);
         }
         Ok(DeleteOutcome::Deleted)
     }
@@ -272,7 +275,7 @@ impl BlobStore for MemoryBlobStore {
         self.admit_bytes(&state, incoming, 0)?;
         let id = Uuid::from_u128(u128::from(state.next()?));
         state.stages.insert(id, (key.clone(), Stage::Ready(bytes)));
-        state.retained_bytes = state.retained_bytes.saturating_add(incoming);
+        state.retained_bytes = memory_step::retained_after(state.retained_bytes, 0, incoming);
         Ok(UploadToken::mint(self.namespace.clone(), key.clone(), STAGED_UPLOAD, id.as_bytes()))
     }
 
@@ -290,9 +293,9 @@ impl BlobStore for MemoryBlobStore {
         };
         let staged_len = bytes.len();
         let outcome = self.create_as(&mut state, key, bytes, Some(creator), staged_len)?;
-        if matches!(outcome, CreateOutcome::Created(_)) {
+        if let CreateOutcome::Created(_) = &outcome {
             state.stages.insert(id, (key.clone(), Stage::Published));
-            state.retained_bytes = state.retained_bytes.saturating_sub(staged_len);
+            state.retained_bytes = memory_step::retained_after(state.retained_bytes, staged_len, 0);
         }
         Ok(outcome)
     }
@@ -304,7 +307,7 @@ impl BlobStore for MemoryBlobStore {
         if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
         let staged_len = match stage { Stage::Ready(bytes) => bytes.len(), _ => 0 };
         if memory_step::revoke(stage) {
-            state.retained_bytes = state.retained_bytes.saturating_sub(staged_len);
+            state.retained_bytes = memory_step::retained_after(state.retained_bytes, staged_len, 0);
             return Ok(AbortOutcome::Revoked);
         }
         Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)) })
@@ -370,7 +373,7 @@ impl BlobRetirement for MemoryBlobStore {
                 return Ok(EraseOutcome::Held { until: Timestamp(until) });
             }
             if let Some(removed) = state.versions.remove(key) {
-                state.retained_bytes = state.retained_bytes.saturating_sub(removed.bytes.len());
+                state.retained_bytes = memory_step::retained_after(state.retained_bytes, removed.bytes.len(), 0);
             }
         }
         Ok(EraseOutcome::Settled)

@@ -99,19 +99,10 @@ impl IoLane {
         let charge = io_lane_step::charge(bytes, maximum.bytes);
         let ready = {
             let mut state = self.state.lock();
-            let arrived = state.time;
-            if state.classes.iter().all(|class| class.waiting.is_empty())
-                && self.deployment_fits(&state, deployment)
-                && self.fits(&state, class, charge)
-            {
-                Self::start(&mut state, class, bytes, charge, arrived, deployment);
-                return Ok(Admission {
-                    lane: Some(self.clone()),
-                    deployment: deployment.cloned(),
-                    class,
-                    charge,
-                });
+            if let Some(admission) = self.start_now(&mut state, class, bytes, charge, deployment) {
+                return Ok(admission);
             }
+            let arrived = state.time;
             let queue = &mut state.classes[class].waiting;
             Self::check_queue(queue, charge, deployment, maximum.bytes)?;
             let (send, ready) = oneshot::channel();
@@ -127,6 +118,17 @@ impl IoLane {
         let mut waiting = Waiting { lane: self, class, ready };
         self.dispatch();
         (&mut waiting.ready).await.map_err(|_| Error::IoLaneFull)
+    }
+
+    fn start_now(
+        self: &Arc<Self>, state: &mut State, class: usize, bytes: u64, charge: u64, deployment: Option<&Arc<str>>,
+    ) -> Option<Admission> {
+        let idle = state.classes.iter().all(|class| class.waiting.is_empty());
+        let (member, space) = (self.deployment_fits(state, deployment), self.fits(state, class, charge));
+        if !io_lane_step::starts_now(idle, member, space) { return None; }
+        let arrived = state.time;
+        Self::start(state, class, bytes, charge, arrived, deployment);
+        Some(Admission { lane: Some(self.clone()), deployment: deployment.cloned(), class, charge })
     }
 
     fn maximum(&self, class: usize) -> Capacity {
@@ -197,39 +199,34 @@ impl IoLane {
         }
     }
 
+    /// The first request of `class` that still waits and whose deployment has room.
+    fn head(&self, state: &State, class: usize) -> Option<Head> {
+        let (index, request) = state.classes[class].waiting.iter().enumerate().find(|(_, request)| {
+            !request.ready.is_closed() && self.deployment_fits(state, request.deployment.as_ref())
+        })?;
+        let finish = Self::finish(state, class, request.bytes, request.arrived);
+        Some(Head { finish, class, index, charge: request.charge })
+    }
+
     fn choose(&self, state: &State) -> Option<(usize, usize)> {
-        let heads = || {
-            state.classes.iter().enumerate().filter_map(|(class, queue)| {
-                let (index, request) = queue.waiting.iter().enumerate().find(|(_, request)| {
-                    !request.ready.is_closed()
-                        && self.deployment_fits(state, request.deployment.as_ref())
-                })?;
-                Some(Head {
-                    finish: Self::finish(state, class, request.bytes, request.arrived),
-                    class,
-                    index,
-                    charge: request.charge,
-                })
-            })
-        };
-        let preferred = heads().reduce(Head::earlier)?;
-        let selected = if self.fits(state, preferred.class, preferred.charge) {
-            preferred
-        } else {
-            heads()
-                .filter(|head| head.fits_reserve(self.reserved[head.class], state.classes[head.class].used))
-                .reduce(Head::earlier)?
-        };
+        let heads: [Option<Head>; 3] = std::array::from_fn(|class| self.head(state, class));
+        let preferred = heads.into_iter().flatten().reduce(Head::earlier)?;
+        let reserved = heads.into_iter().flatten()
+            .filter(|head| head.fits_reserve(self.reserved[head.class], state.classes[head.class].used))
+            .reduce(Head::earlier);
+        let selected = preferred.or_reserved(self.fits(state, preferred.class, preferred.charge), reserved)?;
         Some((selected.class, selected.index))
+    }
+
+    fn prune(queue: &mut VecDeque<Request>) {
+        while queue.front().is_some_and(|request| request.ready.is_closed()) {
+            queue.pop_front();
+        }
     }
 
     fn next(self: &Arc<Self>) -> Option<(oneshot::Sender<Admission>, Admission)> {
         let mut state = self.state.lock();
-        for class in &mut state.classes {
-            while class.waiting.front().is_some_and(|request| request.ready.is_closed()) {
-                class.waiting.pop_front();
-            }
-        }
+        for class in &mut state.classes { Self::prune(&mut class.waiting); }
         let (class, index) = self.choose(&state)?;
         let request = state.classes[class].waiting.remove(index)?;
         Self::start(

@@ -3608,10 +3608,10 @@ rust/crates/blob/src/durable.rs	sync	shell	flushes the written file through the 
 rust/crates/blob/src/durable.rs	sync_directory	shell	opens the directory and flushes its handle; on Windows it refuses a handle that is no directory
 rust/crates/blob/src/durable.rs	sync_entry	shell	flushes the parent of the path, or the working directory for a bare name; the barriers of a policy forward to it
 rust/crates/blob/src/durable.rs	sync_file	shell	uses fsync alone on Apple under SyncPolicy::Fsync and sync_all everywhere else; the barriers of a policy forward to it
-rust/crates/blob/src/io_lane.rs	admit	shell	holds the queue lock through immediate admission or enqueue and awaits delivery outside it
+rust/crates/blob/src/io_lane.rs	admit	shell	Holds the queue lock through start_now or the enqueue that check_queue admits, and awaits delivery outside it.
 rust/crates/blob/src/io_lane.rs	cell	shell	constructs the cell lane with its class reservations
 rust/crates/blob/src/io_lane.rs	check_queue	shell	Prunes canceled receivers and folds the live charges through QueueLoad before applying QueueLoad::admits.
-rust/crates/blob/src/io_lane.rs	choose	shell	Reads eligible queue heads under the lane lock and reduces them with Head::earlier, restricting the second scan to Head::fits_reserve.
+rust/crates/blob/src/io_lane.rs	choose	shell	Collects one head of each class under the lane lock, reduces them with Head::earlier and lets or_reserved choose between the earliest and a reserved one.
 rust/crates/blob/src/io_lane.rs	deployment_fits	shell	looks up the deployment count for the active limit decision
 rust/crates/blob/src/io_lane.rs	dispatch	shell	delivers admissions and releases those whose recipients left
 rust/crates/blob/src/io_lane.rs	drop	shell	releases an admission or cancels a waiter and dispatches again
@@ -3619,10 +3619,13 @@ rust/crates/blob/src/io_lane.rs	finish	shell	combines the class start and weight
 rust/crates/blob/src/io_lane.rs	fits	shell	Supplies unused shares to Capacity::after_reservation and passes the result to has_space.
 rust/crates/blob/src/io_lane.rs	maximum	shell	Folds the three class reservations through Capacity::after_reservation.
 rust/crates/blob/src/io_lane.rs	new	shell	Builds the shared lane with the supplied limits and a fresh queue state.
-rust/crates/blob/src/io_lane.rs	next	shell	prunes canceled heads and transfers the selected request to an admission
+rust/crates/blob/src/io_lane.rs	next	shell	Prunes the queues and transfers the request that choose selected to an admission.
 rust/crates/blob/src/io_lane.rs	priority	shell	Translates the shared I/O class by name and delegates its queue index to priority_index.
 rust/crates/blob/src/io_lane.rs	release	shell	takes the lane handle once and returns class, lane and deployment capacity
 rust/crates/blob/src/io_lane.rs	start	shell	records the selected finish and updates active counters under the lock
+rust/crates/blob/src/io_lane.rs	start_now	shell	Asks starts_now over the idle queues, the share of the deployment and the free capacity, then records the admission.
+rust/crates/blob/src/io_lane.rs	head	shell	Finds the first live request of a class whose deployment active_fits admits.
+rust/crates/blob/src/io_lane.rs	prune	shell	Removes canceled requests from the front of a queue.
 rust/crates/blob/src/io_region.rs	admit	shell	checks admission and retains parent and task ownership under the lock
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants
 rust/crates/blob/src/io_region.rs	admit_scheduled	shell	obtains a lane permit and rechecks the lease
@@ -3657,18 +3660,20 @@ rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has
 rust/crates/blob/src/io_region.rs	run_async_admitted_unclassified	shell	Keeps the admission on the spawned task through the final send and maps join or channel failure to Task.
 rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it
 rust/crates/blob/src/io_region.rs	run_sized	shell	admits the work through admit_scheduled and runs it
-rust/crates/blob/src/io_region.rs	run_until_cancelled	shell	Uses unrestricted and sole_signal for zero or one signal, checks already cancelled tokens and races the remaining signals against work.
+rust/crates/blob/src/io_region.rs	run_until_cancelled	shell	Uses unrestricted and sole_signal for zero or one signal and passes more of them on.
 rust/crates/blob/src/io_region.rs	wait	shell	waits for the tasks of the region
 rust/crates/blob/src/io_region.rs	with_class	shell	joins the class using the existing ordering
 rust/crates/blob/src/io_region.rs	with_held_view	shell	nests distinct views
 rust/crates/blob/src/io_region.rs	with_lease	shell	merges the new and parent lease
 rust/crates/blob/src/io_region.rs	with_retained_owner	shell	keeps distinct owner handles together
+rust/crates/blob/src/io_region.rs	run_until_any_cancelled	shell	Checks already cancelled tokens and races the signals against the work.
+rust/crates/blob/src/io_region.rs	unsubscribed	shell	Names the one refusal of a cancelled read.
 rust/crates/blob/src/memory.rs	abort	shell	Validates the handle and key under the lock, runs revoke and reports ownership when the stage already ended.
 rust/crates/blob/src/memory.rs	admit_bytes	shell	Refuses with the limit and the retained bytes where fits does not hold; a store without a capacity takes everything.
 rust/crates/blob/src/memory.rs	allocate_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	cancel_fork	shell	Applies permits_fork to the held token comparison before removing the handle and returning the fence.
 rust/crates/blob/src/memory.rs	certifies_tagged_absence	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	complete	shell	Looks up the handle and key, follows completion to publish or check ownership, and records publication only on Created.
+rust/crates/blob/src/memory.rs	complete	shell	Follows completion to publish or check ownership, and records publication only on Created.
 rust/crates/blob/src/memory.rs	completed	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	completed_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	content_tagged	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
@@ -3699,7 +3704,8 @@ rust/crates/blob/src/memory.rs	transfer_fork	shell	Validates bytes and applies p
 rust/crates/blob/src/memory.rs	version	shell	looks up the key, or names the missing object
 rust/crates/blob/src/memory.rs	with_capacity	shell	mounts an empty store with generation tags and the byte capacity that it is given
 rust/crates/blob/src/memory.rs	without_native_sha256	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	write	shell	asks Condition::holds of the current tag, then stores the bytes under the next version with the tag of its mode
+rust/crates/blob/src/memory.rs	write	shell	Asks Condition::holds and admit_bytes, stores the version and counts it with retained_after.
+rust/crates/blob/src/memory.rs	describe	shell	Builds the metadata of a new version, with the tag and the stated digest of the tag mode.
 rust/crates/blob/src/mutation.rs	begin	shell	latches the doubt before the send is polled and keeps the earlier doubt for finish, where after_send decides
 rust/crates/blob/src/namespace.rs	fmt	shell	writes the identity as its text is written
 rust/crates/blob/src/namespace.rs	from_probe	shell	names_something decides whether the identity is refused
@@ -3710,7 +3716,7 @@ rust/crates/blob/src/object.rs	check	shell	passes the digest and size to holds a
 rust/crates/blob/src/object.rs	completed	shell	Returns the borrowed metadata selected by AbortSeen::publication.
 rust/crates/blob/src/object.rs	digest_mismatch	shell	constructs the payload corruption error
 rust/crates/blob/src/object.rs	fmt	shell	writes the public token or cursor fields
-rust/crates/blob/src/object.rs	from_provider_entries	shell	Collects direct keys from ObjectKey::listed_child and reports duplicates, unreadable names and page overflow to Unsaid.
+rust/crates/blob/src/object.rs	from_provider_entries	shell	Reads each listed object or directory and reports duplicates, unreadable names and page overflow to Unsaid.
 rust/crates/blob/src/object.rs	into_verified_bytes	shell	reads the payload and checks its digest and size
 rust/crates/blob/src/object.rs	is_fenced	shell	Delegates the borrowed abort observation to AbortSeen::fenced.
 rust/crates/blob/src/object.rs	listed_directory	shell	Borrows the component selected by directory_bounds and reports duplicate names through listed_entry.
@@ -3721,13 +3727,17 @@ rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuat
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
 rust/crates/blob/src/object.rs	verify_namespace	shell	checks the stored namespace and reports a foreign token
 rust/crates/blob/src/object.rs	wrong_size	shell	constructs the immutable length error
+rust/crates/blob/src/object.rs	listed_object	shell	Reads the child key of one listed name and passes its repetition and presence to entry_kind.
+rust/crates/blob/src/object.rs	new	shell	Takes the token text that the caller worded.
+rust/crates/blob/src/object.rs	body	shell	One call of format_tag::body, or of it through the native token.
+rust/crates/blob/src/object.rs	parse_hex	shell	One call of ordered_hex::parse_simple_uuid.
 rust/crates/blob/src/object/reading.rs	begin	shell	Draws the initial read position and starts a fresh ListingWalk with open progress.
 rust/crates/blob/src/object/reading.rs	draw	shell	takes the next number of the process-wide order from its atomic counter
 rust/crates/blob/src/object/reading.rs	finish	shell	refuses a listing that verified `is_whole` refuses, and dates the rest
 rust/crates/blob/src/object/reading.rs	map	shell	gives the value to the caller's function and keeps the span
 rust/crates/blob/src/object/reading.rs	now	shell	takes the next draw
 rust/crates/blob/src/object/reading.rs	read	shell	draws before and after one read
-rust/crates/blob/src/object/reading.rs	take	shell	moves the walk over one answer; verified `after_page` decides what the pages amount to
+rust/crates/blob/src/object/reading.rs	take	shell	Moves the walk over one answer. page_seen and after_page decide what the pages amount to.
 rust/crates/blob/src/probe.rs	abort	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	allocate_fork	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	cancel_fork	shell	passes the call to the inner store
@@ -3763,24 +3773,24 @@ rust/crates/blob/src/profile.rs	fmt	shell	Redacts version cursors and formats ca
 rust/crates/blob/src/profile.rs	format_report	shell	write an observed value or a redacted port using the profile labels
 rust/crates/blob/src/profile.rs	read	shell	one read of the file
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
-rust/crates/blob/src/provider.rs	abort	shell	Reads the stage, dispatches abort_action and looks up completion only for a published receipt.
+rust/crates/blob/src/provider.rs	abort	shell	Ends the stage and looks up completion only for a published receipt.
 rust/crates/blob/src/provider.rs	allocate_fork	shell	Uses fork_fits before minting the token and storing the allocation marker.
 rust/crates/blob/src/provider.rs	cancel_fork	shell	Aborts the native upload and translates is_fenced into the corresponding fork cancellation reply.
 rust/crates/blob/src/provider.rs	certifies_tagged_absence	shell	The remote provider never certifies tagged absence.
 rust/crates/blob/src/provider.rs	check_precondition	shell	Runs the tag check of an S3 source and accepts every tag of the others.
-rust/crates/blob/src/provider.rs	children	shell	Deduplicates borrowed child_listing_name results, filters by precedes and after_cursor, and emits the page and its continuation.
+rust/crates/blob/src/provider.rs	children	shell	Deduplicates child_listing_name results, filters them by after_cursor and emits the page and its continuation.
 rust/crates/blob/src/provider.rs	complete	shell	Claims the generation accepted by ready_start, publishes the suffix at that offset and conditionally persists its receipt.
-rust/crates/blob/src/provider.rs	completed	shell	Reads the receipt and current object, checking the tag before hashing and the digest afterward with field_matches.
+rust/crates/blob/src/provider.rs	completed	shell	Reads the receipt and the current object and compares them with receipted.
 rust/crates/blob/src/provider.rs	completed_fork	shell	Checks the completed metadata against the requested content through read_back::by_head.
 rust/crates/blob/src/provider.rs	create	shell	Sends one absent-only put through the provider and maps only a lost precondition to Occupied.
-rust/crates/blob/src/provider.rs	delete_tagged	shell	Forwards retirement to the tagged delete, which checks the generation and maps the conditional delete reply.
+rust/crates/blob/src/provider.rs	delete_tagged	shell	Checks that the observed tag is unchanged before delete_observed, and forwards retirement to the same delete.
 rust/crates/blob/src/provider.rs	erase	shell	Deletes the physical key without a tag and reports settlement after acknowledgement.
 rust/crates/blob/src/provider.rs	failure	shell	Translates each register failure to its storage error and preserves the provider message or object name.
 rust/crates/blob/src/provider.rs	fork_upload	shell	Checks the token namespace, decodes its nonce and derives the upload handle from the fork identity.
 rust/crates/blob/src/provider.rs	get_if_changed	shell	Checks the known tag and submits the conditional read under I/O admission.
 rust/crates/blob/src/provider.rs	get_tagged	shell	Reads the physical key under I/O admission and translates provider errors.
 rust/crates/blob/src/provider.rs	head	shell	Reads the tagged body and constructs metadata with its size and digest.
-rust/crates/blob/src/provider.rs	inventory	shell	Lists the physical prefix, rejects out-of-prefix entries and decodes each relative key.
+rust/crates/blob/src/provider.rs	inventory	shell	Lists the physical prefix and collects the key of each entry.
 rust/crates/blob/src/provider.rs	list_children	shell	Lists the prefix and passes its keys to children.
 rust/crates/blob/src/provider.rs	list_page	shell	Pages the inventory and reads metadata for each returned key.
 rust/crates/blob/src/provider.rs	objects	shell	Clones the unversioned store or waits for the current store of a cloud source.
@@ -3798,39 +3808,57 @@ rust/crates/blob/src/provider.rs	run	shell	Acquires the current driver store ins
 rust/crates/blob/src/provider.rs	stage	shell	Mints a token and sends its marked body in an absent-only write.
 rust/crates/blob/src/provider.rs	stage_key	shell	Decodes the upload handle and formats the staging key under the physical target digest.
 rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload and exchanges the generation accepted by fork_allocated for the ready body before completing it.
+rust/crates/blob/src/provider.rs	listed	shell	Names an entry that ends in a slash as a directory and any other as an object.
+rust/crates/blob/src/provider.rs	versioning	shell	Names the versioning that the opened storage was probed with.
+rust/crates/blob/src/provider.rs	version_source	shell	Gives the version source of a bucket that can hold more than the current version.
+rust/crates/blob/src/provider.rs	inventoried	shell	Refuses a name outside the listed prefix and decodes its relative key.
+rust/crates/blob/src/provider.rs	delete_observed	shell	Sends one delete under the observed tag and translates the conditional reply.
+rust/crates/blob/src/provider.rs	end_stage	shell	Reads the stage and dispatches abort_action.
+rust/crates/blob/src/provider.rs	receipted	shell	Checks the tag before hashing and the digest afterward with field_matches.
 rust/crates/blob/src/provider/versions.rs	check_selector	shell	Runs the selector check of an S3 source and accepts every selector of a bearer source.
 rust/crates/blob/src/provider/versions.rs	current	shell	Clones the pinned S3 store or runs the opener of a bearer source for one with a fresh token.
-rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty across missing versions and confirms absence by listing again.
-rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing, rejects a memory cursor and translates provider entries and the next cursor into inventory evidence.
+rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty and confirms absence by listing again.
+rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing and collects its entries and the next cursor.
 rust/crates/blob/src/provider/versions.rs	observe_head	shell	Reads the rooted object and restores the requested key in the metadata.
 rust/crates/blob/src/provider/versions.rs	observe_read	shell	Reads the rooted range without attaching a version from a separate listing.
 rust/crates/blob/src/provider/versions.rs	record	shell	Tracks distinct key and version pairs, checks selectors for select_target matches and applies placement to the deletion order.
 rust/crates/blob/src/provider/versions.rs	targets	shell	Walks version pages under fresh_cursor and returns deletion_order only after the terminal page.
-rust/crates/blob/src/publish.rs	completion_evidence	shell	uses head evidence or a tagged read when the provider supplies no digest
-rust/crates/blob/src/publish.rs	create_content	shell	drives send_content with next_send and the existing resend pause
+rust/crates/blob/src/provider/versions.rs	cloud_cursor	shell	Takes the cloud cursor of a continuation and refuses one of the memory store.
+rust/crates/blob/src/provider/versions.rs	listed_version	shell	Translates one provider entry into inventory evidence.
+rust/crates/blob/src/provider/versions.rs	told_after	shell	Turns an error after an accepted deletion into an unknown outcome.
+rust/crates/blob/src/provider/versions.rs	retire_version	shell	Sends one version deletion and tells whether the provider accepted it.
+rust/crates/blob/src/publish.rs	create_content	shell	Drives send_content with next_resend and waits between two sends.
 rust/crates/blob/src/publish.rs	observe_completion	shell	reads token ownership and obtains the associated content evidence
-rust/crates/blob/src/publish.rs	occupied_evidence	shell	combines provider metadata and the tagged read for immutable settlement
+rust/crates/blob/src/publish.rs	occupied_evidence	shell	Combines the head answer with content_evidence for immutable settlement.
 rust/crates/blob/src/publish.rs	publish	shell	hashes the bytes and dispatches the limited create
-rust/crates/blob/src/publish.rs	publish_staged	shell	checks the namespace and routes the provider completion to its settlement path
+rust/crates/blob/src/publish.rs	publish_staged	shell	Checks the namespace and routes the provider completion to its settlement path.
 rust/crates/blob/src/publish.rs	read_evidence	shell	checks bytes against the digest only for a stable tag
 rust/crates/blob/src/publish.rs	rival_evidence	shell	maps immutable verification to the rival content observation
-rust/crates/blob/src/publish.rs	send_content	shell	records each provider outcome and returns only unknown writes for resend
-rust/crates/blob/src/publish.rs	settle_completion	shell	routes token evidence or rival evidence to staged settlement and preserves unresolved errors
-rust/crates/blob/src/publish.rs	settle_ended_upload_observation	shell	passes the observed facts to staged settlement and maps its answer
+rust/crates/blob/src/publish.rs	send_content	shell	Sends once and records the outcome. Only an unknown one is returned for a resend.
+rust/crates/blob/src/publish.rs	settle_completion	shell	Passes a definite refusal on, and otherwise gives the gathered evidence to staged_receipt.
+rust/crates/blob/src/publish.rs	settle_ended_upload_observation	shell	Answers the outcome or the error that staged_receipt names.
 rust/crates/blob/src/publish.rs	settle_occupied	shell	checks the occupied object and delegates error precedence to failure
 rust/crates/blob/src/publish.rs	verify_occupied	shell	maps immutable settlement to a receipt or a typed object error
 rust/crates/blob/src/publish.rs	verify_source	shell	Checks the sealed byte length through step::source_size and compares the SHA-256 digest before upload.
+rust/crates/blob/src/publish.rs	pause_before_resend	shell	Waits for the pause of next_resend on the monotonic clock.
+rust/crates/blob/src/publish.rs	settle_failed_send	shell	Records the send as failed_send judges it and keeps the earlier doubt through failure.
+rust/crates/blob/src/publish.rs	ended_receipt	shell	Passes the observed content and the tag of an owned object to staged_receipt.
+rust/crates/blob/src/publish.rs	published_by	shell	Answers the publication, the conflict or the unknown error that staged_receipt names.
+rust/crates/blob/src/publish.rs	content_evidence	shell	Answers by settled_by_head, or reads the bytes where the metadata leaves it open.
+rust/crates/blob/src/publish.rs	found	shell	Turns a missing object into an absent one and passes every other error on.
 rust/crates/blob/src/read_lease.rs	check	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	classify	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
-rust/crates/blob/src/read_lease.rs	earlier	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
+rust/crates/blob/src/read_lease.rs	earlier	shell	Joins each cutoff of the other lease into a copy of the held ones.
 rust/crates/blob/src/read_lease.rs	kind	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	next_cutoff	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	provider_ends	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	provider_time_left	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	remaining	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
-rust/crates/blob/src/read_lease.rs	tighten	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
-rust/crates/blob/src/read_lease.rs	tighten_provider	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
+rust/crates/blob/src/read_lease.rs	tighten	shell	Pairs two cutoffs of one kind and passes on whether they share a clock.
+rust/crates/blob/src/read_lease.rs	tighten_provider	shell	Keeps, takes or refuses the other cutoff of the same clock as join answers.
 rust/crates/blob/src/read_lease.rs	until	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
+rust/crates/blob/src/read_lease.rs	tighten_clocked	shell	Takes the deadline of joined_deadline where the two cutoffs share a clock.
+rust/crates/blob/src/read_lease.rs	join_into	shell	Adds a cutoff that tightens none of the held ones.
 rust/crates/blob/src/read_reservation.rs	check_range	shell	names the refusal of a range; read_reservation_step::range_fits decides
 rust/crates/blob/src/read_reservation.rs	finish	shell	names the refusal of a short or long read; read_reservation_step::passed_on decides
 rust/crates/blob/src/read_reservation.rs	read_context	shell	hands the charges of a read to its provider tasks
@@ -3850,7 +3878,7 @@ rust/crates/blob/src/spaces.rs	covers_registers	shell	thin mounted blob-space wr
 rust/crates/blob/src/spaces.rs	create	shell	one conditional create of the qualified key
 rust/crates/blob/src/spaces.rs	delete_tagged	shell	one conditional delete of the qualified key
 rust/crates/blob/src/spaces.rs	erase	shell	Builds the physical family key through space_key and submits one erase to the retirement port.
-rust/crates/blob/src/spaces.rs	fenced_evidence	shell	Reads the fenced key and delegates size, digest and tag checks to by_head, holds and stable_read.
+rust/crates/blob/src/spaces.rs	fenced_evidence	shell	Reads the fenced key and delegates size, digest and tag checks to settled_by_head, holds and stable_read.
 rust/crates/blob/src/spaces.rs	fill	shell	one conditional replace of the qualified key
 rust/crates/blob/src/spaces.rs	from_probed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	get_if_changed	shell	Passes the qualified key, known tag and read context to the mounted conditional read.
@@ -3871,12 +3899,15 @@ rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	read	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	replace	shell	Qualifies the register key and forwards the supplied tag and bytes to one conditional replacement.
 rust/crates/blob/src/spaces.rs	reserve	shell	Creates the qualified key once with the exact prefix and nonce encoded by pending_marker.
-rust/crates/blob/src/spaces.rs	resume	shell	Reads one tagged value and follows resume_marker on its pending_generation. Only a successful conditional replacement supplies a fresh tag.
-rust/crates/blob/src/spaces.rs	settle_attached	shell	Races cancellation with the ownership lookup, follows committed_first and recheck_after_cancel, then performs only the read-back authorized by attachment.
+rust/crates/blob/src/spaces.rs	resume	shell	Reads one tagged value and follows resume_marker on its pending_generation.
+rust/crates/blob/src/spaces.rs	settle_attached	shell	Follows attachment over the cancellation and the lookup, and reads back only what it authorizes.
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
 rust/crates/blob/src/spaces.rs	transfer_fork	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	unqualify_listed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	within	shell	Polls work before the deadline in the biased select and returns the winning answer.
+rust/crates/blob/src/spaces.rs	cancel_racing_completion	shell	Races cancellation with the ownership lookup and follows committed_first and recheck_after_cancel.
+rust/crates/blob/src/spaces.rs	take_over	shell	Replaces the older marker under its tag. Only a successful replacement supplies a fresh tag.
+rust/crates/blob/src/spaces.rs	unqualify_meta	shell	Takes the key that ObjectKey::strip_prefix leaves, or answers nothing where it leaves none.
 rust/crates/blob/src/store.rs	abort	shell	the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	allocate_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	cancel_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds

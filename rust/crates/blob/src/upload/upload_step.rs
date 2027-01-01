@@ -100,6 +100,41 @@ pub fn settle_staged_upload(
     }
 }
 
+/// What the read-back of one exact upload leaves its caller to answer.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum StagedReceipt<T> {
+    /// This upload placed the object, which its evidence names.
+    Owned(T),
+    OtherOperation,
+    Conflict,
+    Unsettled,
+}
+
+/// `content` is `None` where no object was read, and `owner` is the evidence that this exact upload placed the object.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (content, owner) {
+        (None, _) => StagedReceipt::Unsettled,
+        (Some(same), held) => if !same {
+            StagedReceipt::Conflict
+        } else {
+            match held {
+                Some(evidence) => StagedReceipt::Owned(evidence),
+                None => StagedReceipt::OtherOperation,
+            }
+        },
+    },
+))]
+pub(crate) fn staged_receipt<T>(content: Option<bool>, owner: Option<T>) -> StagedReceipt<T> {
+    let settlement = settle_staged_upload(content.is_some(), matches!(content, Some(true)), owner.is_some());
+    match (settlement, owner) {
+        (StagedUploadSettlement::Owned, Some(evidence)) => StagedReceipt::Owned(evidence),
+        (StagedUploadSettlement::OtherOperation, _) => StagedReceipt::OtherOperation,
+        (StagedUploadSettlement::Conflict, _) => StagedReceipt::Conflict,
+        // The rule owns only an upload whose evidence was read.
+        (StagedUploadSettlement::Owned, None) | (StagedUploadSettlement::Unsettled, _) => StagedReceipt::Unsettled,
+    }
+}
+
 /// Content convergence credits the same bytes from any operation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if settlement is Unsettled { unsettled }

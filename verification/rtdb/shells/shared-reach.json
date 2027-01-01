@@ -105,7 +105,7 @@
         "rust/crates/blob/src/publish.rs"
       ],
       "require": {
-        "content creation charges the first send and stops on exhausted attempts": "async fn create_content\\([^{]*sends_limit: u32\\) -> Result<Published> \\{\\s*let mut pause = FIRST_RESEND_PAUSE;\\s*let mut attempts = 1;\\s*let mut sends = MutationSends::default\\(\\);\\s*let mut prior = None;\\s*loop \\{\\s*let error = match send_content\\(store, key, bytes\\.clone\\(\\), digest, &mut sends, prior\\)\\.await \\{\\s*CreateSend::Done\\(result\\) => return result,\\s*CreateSend::Unknown\\(error\\) => error,\\s*\\};\\s*let Some\\(next\\) = step::next_send\\(attempts, sends_limit\\) else \\{ return Err\\(error\\); \\};"
+        "content creation charges the first send and stops on exhausted attempts": "async fn create_content\\([^{]*sends_limit: u32\\) -> Result<Published> \\{\\s*let\\s+mut\\s+turn\\s+=\\s+step::Resend\\s+\\{\\s+sent:\\s+1,\\s+pause_ms:\\s+FIRST_RESEND_PAUSE_MS\\s+\\};\\s*let mut sends = MutationSends::default\\(\\);\\s*let mut prior = None;\\s*loop \\{\\s*let error = match send_content\\(store, key, bytes\\.clone\\(\\), digest, &mut sends, prior\\)\\.await \\{\\s*CreateSend::Done\\(result\\) => return result,\\s*CreateSend::Unknown\\(error\\) => error,\\s*\\};\\s*let\\s+Some\\(next\\)\\s+=\\s+step::next_resend\\(turn,\\s+sends_limit\\)\\s+else\\s+\\{\\s+return\\s+Err\\(error\\);\\s+\\};\\s+prior\\s+=\\s+Some\\(error\\);\\s+pause_before_resend\\(clock,\\s+turn\\.pause_ms\\)\\.await;\\s+turn\\s+=\\s+next;"
       }
     },
     {

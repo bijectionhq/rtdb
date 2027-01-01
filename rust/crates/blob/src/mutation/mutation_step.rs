@@ -64,6 +64,15 @@ pub enum Sent { Committed, Refused, Unknown }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attempt { Committed, Refused, Settle }
 
+/// What an error says of its send. Only a definite refusal excludes that the write landed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unknown <==> unknown,
+    out is Refused <==> !unknown,
+))]
+pub(crate) fn failed_send(unknown: bool) -> Sent {
+    if unknown { Sent::Unknown } else { Sent::Refused }
+}
+
 /// The doubt that a send leaves, and what its caller may conclude. `prior` says that an earlier send has no answer.
 /// A refusal speaks for its own send alone, so it decides the write only where no earlier send is in doubt.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

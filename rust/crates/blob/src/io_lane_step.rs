@@ -136,6 +136,22 @@ impl Head {
         let spare = reserved.remaining(used);
         has_space(spare.requests, spare.bytes, self.charge)
     }
+
+    /// The earliest head waits while shared capacity lacks room for it. Only a head within its own reserve passes it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if fits { Some(self) } else { reserved },
+    ))]
+    pub(super) fn or_reserved(self, fits: bool, reserved: Option<Self>) -> Option<Self> {
+        if fits { Some(self) } else { reserved }
+    }
+}
+
+/// A request overtakes no waiter, and starts only within its deployment's share and the free capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (idle && member_fits && space_fits),
+))]
+pub(super) fn starts_now(idle: bool, member_fits: bool, space_fits: bool) -> bool {
+    idle && member_fits && space_fits
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

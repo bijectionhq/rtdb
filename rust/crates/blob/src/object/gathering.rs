@@ -21,6 +21,21 @@ pub(super) enum Progress {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Page { Refused, More, Last }
 
+/// The answer for one page, where `more` says whether it names another and is `None` for a refused one.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Refused <==> more is None,
+    out is More <==> more == Some(true),
+    out is Last <==> more == Some(false),
+))]
+pub(super) fn page_seen(more: Option<bool>) -> Page {
+    match more {
+        None => Page::Refused,
+        Some(true) => Page::More,
+        Some(false) => Page::Last,
+    }
+}
+
 /// The caller relies on `Ended` standing for all pages of one listing: a refusal never reads as an empty page.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

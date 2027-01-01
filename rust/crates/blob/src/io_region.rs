@@ -216,19 +216,25 @@ async fn run_until_cancelled<F: std::future::Future>(
         return Ok(work.await);
     }
     if let Some(only) = io_region_step::sole_signal(cancellations) {
-        return only.run_until_cancelled(work).await
-            .ok_or_else(|| Error::Closed("provider read has no subscribers".into()));
+        return only.run_until_cancelled(work).await.ok_or_else(unsubscribed);
     }
-    if cancellations.iter().any(CancellationToken::is_cancelled) {
-        return Err(Error::Closed("provider read has no subscribers".into()));
-    }
+    run_until_any_cancelled(cancellations, work).await
+}
+
+fn unsubscribed() -> Error { Error::Closed("provider read has no subscribers".into()) }
+
+/// `cancellations` has at least two tokens. A token that was cancelled before the work began stops it first.
+async fn run_until_any_cancelled<F: std::future::Future>(
+    cancellations: &[CancellationToken], work: F,
+) -> Result<F::Output> {
+    if cancellations.iter().any(CancellationToken::is_cancelled) { return Err(unsubscribed()); }
     let signal = futures::future::select_all(
         cancellations.iter().map(|token| Box::pin(token.cancelled())),
     );
     tokio::select! {
         biased;
         output = work => Ok(output),
-        _ = signal => Err(Error::Closed("provider read has no subscribers".into())),
+        _ = signal => Err(unsubscribed()),
     }
 }
 

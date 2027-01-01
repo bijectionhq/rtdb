@@ -61,6 +61,10 @@ pub(crate) fn page(
     (page, next)
 }
 
+fn listed(name: &str) -> ProviderChild<'_> {
+    if name.ends_with('/') { ProviderChild::Prefix(Some(name)) } else { ProviderChild::Object(Some(name)) }
+}
+
 pub(crate) fn children<'a>(
     keys: impl Iterator<Item = &'a ObjectKey>, prefix: &ObjectKey, request: ChildRequest,
 ) -> Result<ChildPage> {
@@ -76,12 +80,7 @@ pub(crate) fn children<'a>(
         Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(*last))),
         None => ChildTail::End,
     };
-    let entries = page.into_iter().map(|name| if name.ends_with('/') {
-        ProviderChild::Prefix(Some(name))
-    } else {
-        ProviderChild::Object(Some(name))
-    });
-    Ok(ChildPage::from_provider_entries(entries, prefix, None, &dir, limit, tail, false))
+    Ok(ChildPage::from_provider_entries(page.into_iter().map(listed), prefix, None, &dir, limit, tail, false))
 }
 
 const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upload/v1\0");
@@ -159,8 +158,8 @@ impl Provider {
         self.physical(&ObjectKey::new(format!("staging/{target:x}/{}", id.simple()))?)
     }
 
-    pub fn open(self: Arc<Self>, root: &StorageRoot) -> Result<OpenedProvider> {
-        let versioning = match &self.storage {
+    fn versioning(self: &Arc<Self>, _root: &StorageRoot) -> crate::Versioning {
+        match &self.storage {
             Storage::Unversioned(_) => crate::Versioning::Unversioned { observed: format!("{}:unversioned", self.provider) },
             #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
             Storage::Cloud(source, history) => match history {
@@ -168,13 +167,16 @@ impl Provider {
                 #[cfg(feature = "gcs")]
                 versions::History::Generations => crate::Versioning::Unversioned { observed: "gcs:versioning-disabled".into() },
                 versions::History::Versions(namespace) => crate::Versioning::Versioned(Arc::new(versions::Inventory {
-                    provider: self.clone(), source: source.clone(), namespace: namespace.clone(), root: root.clone(),
+                    provider: self.clone(), source: source.clone(), namespace: namespace.clone(), root: _root.clone(),
                 })),
             },
-        };
+        }
+    }
+
+    pub fn open(self: Arc<Self>, root: &StorageRoot) -> Result<OpenedProvider> {
         let profile = ProviderProfile {
             namespace: self.namespace.clone(),
-            versioning,
+            versioning: self.versioning(root),
             holds: crate::Holds::None { observed: self.holds.clone() },
             locality: crate::Locality::Remote { observed: self.provider.into() },
             durability: crate::Durability::ProviderDurable { observed: self.provider.into() },
@@ -189,6 +191,17 @@ impl Provider {
 
     fn physical(&self, key: &ObjectKey) -> Result<ObjectKey> {
         match &self.prefix { None => Ok(key.clone()), Some(base) => base.join(key) }
+    }
+
+    /// The source of every version that a retirement has to delete, where the bucket can hold more than the current one.
+    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+    fn version_source(&self) -> Option<versions::Source> {
+        match &self.storage {
+            Storage::Unversioned(_) | Storage::Cloud(_, versions::History::Current) => None,
+            #[cfg(feature = "gcs")]
+            Storage::Cloud(source, versions::History::Generations) => Some(source.clone()),
+            Storage::Cloud(source, versions::History::Versions(_)) => Some(source.clone()),
+        }
     }
 
     async fn run<T, F, Fut>(&self, ctx: &ReadContext, cost: u64, work: F) -> Result<T>
@@ -208,15 +221,16 @@ impl Provider {
             let entries = store.list_prefix(&physical).await.map_err(|error| failure(&physical, error))?;
             let mut keys = Vec::new();
             for (name, _) in entries {
-                if !name.starts_with(&physical) { return Err(Error::InvalidInventory { key: name }); }
-                let relative = ObjectKey::from_provider_listing(
-                    Some(&name), base.as_ref(), Some(&physical), &ObjectKey::new("inventory")?,
-                )?;
-                if let Some(key) = relative { keys.push(key); }
+                keys.extend(inventoried(name, base.as_ref(), &physical)?);
             }
             Ok(keys)
         }).await
     }
+}
+
+fn inventoried(name: String, base: Option<&ObjectKey>, physical: &str) -> Result<Option<ObjectKey>> {
+    if !name.starts_with(physical) { return Err(Error::InvalidInventory { key: name }); }
+    ObjectKey::from_provider_listing(Some(&name), base, Some(physical), &ObjectKey::new("inventory")?)
 }
 
 fn ready_body(bytes: Bytes) -> Result<Bytes> {
@@ -228,11 +242,34 @@ fn ready_body(bytes: Bytes) -> Result<Bytes> {
     Ok(ready.freeze())
 }
 
+/// Deletes only the version of `tag`, which the caller has just observed.
+async fn delete_observed(store: &dyn ObjectStore, name: &str, tag: Tag) -> Result<DeleteOutcome> {
+    match store.delete(name, Some(tag)).await {
+        Ok(()) => Ok(DeleteOutcome::Deleted),
+        Err(RegisterError::Lost) => Ok(DeleteOutcome::Conflict),
+        Err(RegisterError::Unprovisioned { .. }) => Ok(DeleteOutcome::Missing),
+        Err(error) => Err(failure(name, error)),
+    }
+}
+
 async fn revoke(store: &dyn ObjectStore, name: &str, tag: Tag) -> Result<AbortOutcome> {
     match store.put_if_match(name, Bytes::from_static(b"A"), tag).await {
         Ok(_) => Ok(AbortOutcome::Revoked),
         Err(RegisterError::Lost) => Ok(AbortOutcome::Unconfirmed),
         Err(error) => Err(failure(name, error)),
+    }
+}
+
+/// Ends the stage where it still can. `None` says that the stage holds a receipt, which names the published object.
+async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<Option<AbortOutcome>> {
+    let Some((bytes, tag)) = store.get(name).await.map_err(|e| failure(name, e))? else {
+        return Ok(Some(AbortOutcome::Unconfirmed));
+    };
+    match provider_w47_step::abort_action(bytes.first().copied()) {
+        AbortAction::Revoke => revoke(store, name, tag).await.map(Some),
+        AbortAction::Ended => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
+        AbortAction::ReadReceipt => Ok(None),
+        AbortAction::Unconfirmed => Ok(Some(AbortOutcome::Unconfirmed)),
     }
 }
 
@@ -261,6 +298,14 @@ async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, bytes: Bytes) -
 struct PublishedReceipt<'a> {
     digest: &'a [u8],
     tag: &'a [u8],
+}
+
+/// The object at `key` where it is the one that the receipt names, by its tag and by its digest.
+fn receipted(receipt: &PublishedReceipt<'_>, key: &ObjectKey, bytes: &Bytes, current: Tag) -> Option<BlobMeta> {
+    if !provider_w47_step::field_matches(receipt.tag, current.0.as_bytes()) { return None; }
+    let digest = sha256(bytes);
+    if !provider_w47_step::field_matches(receipt.digest, &digest) { return None; }
+    Some(BlobMeta { key: key.clone(), size: bytes.len() as u64, tag: current, sha256: Some(digest), version: None })
 }
 
 fn published_receipt<'a>(key: &ObjectKey, receipt: &'a [u8]) -> Result<Option<PublishedReceipt<'a>>> {
@@ -304,15 +349,9 @@ impl BlobStore for Provider {
         self.run(&ReadContext::foreground(), 0, move |store| async move {
             let name = key.as_str();
             match store.get_if_changed(name, Some(&tag)).await.map_err(|e| failure(name, e))? {
-                TaggedObject::Missing => return Ok(DeleteOutcome::Missing),
-                TaggedObject::Changed(..) => return Ok(DeleteOutcome::Conflict),
-                TaggedObject::Unchanged => {}
-            }
-            match store.delete(name, Some(tag)).await {
-                Ok(()) => Ok(DeleteOutcome::Deleted),
-                Err(RegisterError::Lost) => Ok(DeleteOutcome::Conflict),
-                Err(RegisterError::Unprovisioned { .. }) => Ok(DeleteOutcome::Missing),
-                Err(error) => Err(failure(name, error)),
+                TaggedObject::Missing => Ok(DeleteOutcome::Missing),
+                TaggedObject::Changed(..) => Ok(DeleteOutcome::Conflict),
+                TaggedObject::Unchanged => delete_observed(store.as_ref(), name, tag).await,
             }
         }).await
     }
@@ -442,18 +481,8 @@ impl BlobStore for Provider {
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let stage = self.stage_key(token)?;
-        let ctx = ReadContext::foreground();
-        let state = self.run(&ctx, 0, move |store| async move {
-            let name = stage.as_str();
-            let Some((bytes, tag)) = store.get(name).await.map_err(|e| failure(name, e))? else {
-                return Ok(Some(AbortOutcome::Unconfirmed));
-            };
-            match provider_w47_step::abort_action(bytes.first().copied()) {
-                AbortAction::Revoke => revoke(store.as_ref(), name, tag).await.map(Some),
-                AbortAction::Ended => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
-                AbortAction::ReadReceipt => Ok(None),
-                AbortAction::Unconfirmed => Ok(Some(AbortOutcome::Unconfirmed)),
-            }
+        let state = self.run(&ReadContext::foreground(), 0, move |store| async move {
+            end_stage(store.as_ref(), stage.as_str()).await
         }).await?;
         match state {
             Some(outcome) => Ok(outcome),
@@ -468,13 +497,9 @@ impl BlobStore for Provider {
             store.get(stage.as_str()).await.map_err(|e| failure(stage.as_str(), e))
         }).await?;
         let Some((receipt, _)) = receipt else { return Ok(None) };
-        let Some(PublishedReceipt { digest, tag }) = published_receipt(token.key(), &receipt)? else { return Ok(None) };
+        let Some(receipt) = published_receipt(token.key(), &receipt)? else { return Ok(None) };
         let Some((bytes, current)) = self.get_tagged(token.key(), &ctx).await? else { return Ok(None) };
-        if !provider_w47_step::field_matches(tag, current.0.as_bytes()) { return Ok(None); }
-        let current_digest = sha256(&bytes);
-        if !provider_w47_step::field_matches(digest, &current_digest) { return Ok(None); }
-        Ok(Some(BlobMeta { key: token.key().clone(), size: bytes.len() as u64, tag: current,
-            sha256: Some(current_digest), version: None }))
+        Ok(receipted(&receipt, token.key(), &bytes, current))
     }
 }
 
@@ -486,10 +511,7 @@ impl BlobRetirement for Provider {
         let key = self.physical(key)?;
         let ctx = ReadContext::foreground();
         #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-        if let Storage::Cloud(source, history) = &self.storage
-            && !matches!(history, versions::History::Current)
-        {
-            let source = source.clone();
+        if let Some(source) = self.version_source() {
             return self.io.run_async(&ctx, async move { versions::erase(&source, key.as_str()).await }).await;
         }
         self.run(&ctx, 0, move |store| async move {

@@ -13,7 +13,7 @@ use versions_w51_step::{after_deletion, deletion_order, fresh_cursor};
 use {
     std::{ops::Range, sync::Arc},
     async_trait::async_trait,
-    bijection_object_store::{ObjectStore, VersionCursor, VersionDeletion, VersionedObjects},
+    bijection_object_store::{ObjectStore, ObjectVersion, VersionCursor, VersionDeletion, VersionedObjects},
     bytes::Bytes,
     rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion},
     rtdb_unit_contract::{ObjectKey, StorageRoot},
@@ -84,6 +84,27 @@ pub(super) struct Inventory {
 }
 
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+fn cloud_cursor(continuation: Option<&VersionContinuation>, physical: &str) -> Result<Option<VersionCursor>> {
+    match continuation {
+        None => Ok(None),
+        Some(VersionContinuation::Cloud(cursor)) => Ok(Some(cursor.clone())),
+        Some(VersionContinuation::Memory(_)) => Err(Error::InvalidInventory { key: physical.into() }),
+    }
+}
+
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+fn listed_version(
+    item: ObjectVersion, base: Option<&ObjectKey>, physical: &str, namespace: &ObjectNamespace,
+) -> Result<VersionEntry> {
+    let key = ObjectKey::from_provider_listing(Some(&item.key), base, Some(physical), &ObjectKey::new("inventory")?)?
+        .ok_or_else(|| Error::InvalidInventory { key: item.key.clone() })?;
+    let version = PhysicalObjectVersion { namespace: namespace.clone(), key: item.key, version: item.version };
+    Ok(VersionEntry {
+        key, version, size: item.size, is_latest: item.is_latest, is_delete_marker: item.is_delete_marker,
+    })
+}
+
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 #[async_trait]
 impl VersionInventory for Inventory {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
@@ -103,28 +124,14 @@ impl VersionInventory for Inventory {
     ) -> Result<VersionPage> {
         let base = self.root.object_prefix(self.provider.prefix.as_ref().map(ObjectKey::as_str))?;
         let physical = ObjectKey::provider_directory_prefix(base.as_ref(), prefix)?.unwrap_or_default();
-        let cursor = match continuation {
-            None => None,
-            Some(VersionContinuation::Cloud(cursor)) => Some(cursor.clone()),
-            Some(VersionContinuation::Memory(_)) => return Err(Error::InvalidInventory { key: physical }),
-        };
+        let cursor = cloud_cursor(continuation, &physical)?;
         let source = self.source.clone();
         let namespace = self.namespace.clone();
         self.provider.io.run_async(&ReadContext::foreground(), async move {
             let store = source.current().await?;
             let page = store.list_versions(&physical, cursor.as_ref(), limit).await.map_err(|e| failure(&physical, e))?;
-            let mut entries = Vec::with_capacity(page.entries.len());
-            let request = ObjectKey::new("inventory")?;
-            for item in page.entries {
-                let key = ObjectKey::from_provider_listing(Some(&item.key), base.as_ref(), Some(&physical), &request)?
-                    .ok_or_else(|| Error::InvalidInventory { key: item.key.clone() })?;
-                let version = PhysicalObjectVersion {
-                    namespace: namespace.clone(), key: item.key, version: item.version,
-                };
-                entries.push(VersionEntry {
-                    key, version, size: item.size, is_latest: item.is_latest, is_delete_marker: item.is_delete_marker,
-                });
-            }
+            let entries = page.entries.into_iter()
+                .map(|item| listed_version(item, base.as_ref(), &physical, &namespace)).collect::<Result<_>>()?;
             Ok(VersionPage { entries, next: page.next.map(VersionContinuation::Cloud) })
         }).await
     }
@@ -143,7 +150,7 @@ impl RetirementTargets {
         check_selector: impl FnOnce(&str) -> Result<()>,
     ) -> Result<()> {
         let in_prefix = name.starts_with(key);
-        let fresh = in_prefix && self.seen.insert((name.clone(), version.clone()));
+        let fresh = self.seen.insert((name.clone(), version.clone()));
         let selected = versions_w51_step::select_target(in_prefix, name == key, fresh)
             .map_err(|()| Error::InvalidInventory { key: name })?;
         if !selected { return Ok(()); }
@@ -176,21 +183,30 @@ async fn targets(source: &Source, key: &str) -> Result<Vec<String>> {
     }
 }
 
+/// An error after an accepted deletion leaves the outcome unknown.
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+fn told_after(changed: bool, error: Error) -> Error { if changed { error.after_change() } else { error } }
+
+/// Whether the provider accepted the deletion of a version that it still had.
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+async fn retire_version(source: &Source, key: &str, version: &str) -> Result<bool> {
+    let store = source.current().await?;
+    match store.delete_version(key, version).await.map_err(|e| failure(key, e))? {
+        VersionDeletion::Accepted => Ok(true),
+        VersionDeletion::Missing => Ok(false),
+    }
+}
+
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 pub(super) async fn erase(source: &Source, key: &str) -> Result<EraseOutcome> {
     let versions = targets(source, key).await?;
     if versions.is_empty() { return Ok(EraseOutcome::Settled); }
     let mut changed = false;
     for version in versions {
-        let classify = |error: Error| if changed { error.after_change() } else { error };
-        let store = source.current().await.map_err(classify)?;
-        let accepted = match store.delete_version(key, &version).await.map_err(|e| classify(failure(key, e)))? {
-            VersionDeletion::Accepted => true,
-            VersionDeletion::Missing => false,
-        };
+        let accepted = retire_version(source, key, &version).await.map_err(|error| told_after(changed, error))?;
         changed = after_deletion(changed, accepted);
     }
-    if !targets(source, key).await.map_err(|e| if changed { e.after_change() } else { e })?.is_empty() {
+    if !targets(source, key).await.map_err(|error| told_after(changed, error))?.is_empty() {
         return Err(Error::Remote { key: key.into(), message: "Versions remain after retirement".into() });
     }
     Ok(EraseOutcome::Settled)

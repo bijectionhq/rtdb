@@ -3,6 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mutation_step;
 
+pub(crate) use mutation_step::failed_send;
 pub use mutation_step::{Attempt, ImmutableSettlement, Sent, TaggedSettlement, settle_immutable, settle_tagged_mutation};
 
 #[derive(Default, Debug, PartialEq, Eq)]
