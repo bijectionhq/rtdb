@@ -6015,7 +6015,11 @@
         "rtdb_adapter_feeds::feeds::adapter_read_step::observed_pages": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::count_window_allowed": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::needs_base_origin": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_read_step::section_answers": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
+        "rtdb_adapter_feeds::feeds::adapter_read_step::section_answers": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::plain_arrow_cell": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::range_progress": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::stored_layout::layout": "rust/crates/adapter-feeds/src/feeds/adapter_read/stored_layout.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::stored_layout::plain_column": "rust/crates/adapter-feeds/src/feeds/adapter_read/stored_layout.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8258,6 +8262,34 @@
           "find": "    complete && !evaluator\n}",
           "replace": "    !evaluator\n}",
           "defect": "Uses an incomplete covering section."
+        },
+        "feeds_plain_arrow_cell": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::plain_arrow_cell",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    !extension && compatible\n}",
+          "replace": "    compatible\n}",
+          "defect": "Shares buffers or reads raw floats despite extension metadata."
+        },
+        "feeds_range_progress": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::range_progress",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    (consumed && exhausted, consumed && !exhausted)\n}",
+          "replace": "    (exhausted, consumed && !exhausted)\n}",
+          "defect": "Drains a range despite a deferred key."
+        },
+        "feeds_stored_layout": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::stored_layout::layout",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/stored_layout.rs",
+          "find": "ColumnType::Id => Layout::Bytes(Bytes::Id),",
+          "replace": "ColumnType::Id => Layout::Bytes(Bytes::Binary),",
+          "defect": "Decodes an identifier as ordinary bytes."
+        },
+        "feeds_stored_plain_column": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::stored_layout::plain_column",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/stored_layout.rs",
+          "find": "Layout::Bytes(Bytes::Geometry) | Layout::Decimal | Layout::Nested(_) => false,",
+          "replace": "Layout::Bytes(Bytes::Geometry) | Layout::Decimal | Layout::Nested(_) => true,",
+          "defect": "Accepts extension and nested columns for raw sharing."
         }
       }
     },

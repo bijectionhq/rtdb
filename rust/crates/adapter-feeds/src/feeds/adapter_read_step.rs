@@ -557,3 +557,32 @@ fn coverage_requires_complete_evidence() {
     assert!(!section_answers(true, true));
     assert!(section_answers(true, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> (consumed && exhausted),
+        out.1 <==> (consumed && !exhausted),
+))]
+pub fn range_progress(consumed: bool, exhausted: bool) -> (bool, bool) {
+    (consumed && exhausted, consumed && !exhausted)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (extension || !compatible),
+))]
+pub fn plain_arrow_cell(extension: bool, compatible: bool) -> bool {
+    !extension && compatible
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn deferred_keys_do_not_end_or_drain_ranges() {
+    assert_eq!(range_progress(false, true), (false, false));
+    assert_eq!(range_progress(false, false), (false, false));
+    assert_eq!(range_progress(true, false), (false, true));
+    assert_eq!(range_progress(true, true), (true, false));
+    assert!(plain_arrow_cell(false, true));
+    assert!(!plain_arrow_cell(true, true));
+    assert!(!plain_arrow_cell(false, false));
+}
