@@ -317,7 +317,7 @@ fn ordered_gather_keeps_missing_fixed_binary_as_positions() {
 
 #[test]
 fn a_flat_gather_admits_many_matches_at_arrow_width() {
-    let memory = MemoryBudget::new(16 << 20);
+    let memory = MemoryBudget::new(1 << 20);
     let column = Column::Arrow {
         array: Arc::new(arrow_array::Int64Array::from(vec![42])),
         field: Arc::new(ArrowField::new("value", DataType::Int64, false)),
@@ -326,12 +326,70 @@ fn a_flat_gather_admits_many_matches_at_arrow_width() {
     let page = ColumnBatch::settled(vec![column], 1, memory.reserve(256).unwrap()).unwrap();
     let rows = vec![(0, 0); 65_536];
 
+    let short = MemoryBudget::new(1 << 18);
+    let refused = gather_rows(&[&page], &rows, &[0], GatherCustody::Compact, &short);
+    assert!(matches!(refused, Err(error) if error.is_memory_exhausted()));
+    assert_eq!(short.used_bytes(), 0);
+
     let output = gather_rows(&[page], &rows, &[0], GatherCustody::Compact, &memory).unwrap();
 
     let Column::Arrow { array, .. } = &output.columns[0] else { panic!("Expected an Arrow vector") };
     let array = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
     assert_eq!(array.len(), rows.len());
     assert!(array.values().iter().all(|&value| value == 42));
+    drop(output);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn compact_gather_preserves_scalar_types_nulls_and_source_order() {
+    let memory = MemoryBudget::new(1 << 20);
+    let input = |n: i64| ColumnBatch::from_rows(&[
+        vec![Value::I64(n), Value::Utf8(format!("row-{n}")), Value::Bool(n == 1)],
+        vec![Value::Null, Value::Null, Value::Null],
+    ], &memory).unwrap();
+    let sources = [input(1), input(2)];
+    let rows = [(1, 0), (0, 1), (0, 0), (1, 0), (1, 1)];
+    let projection = [2, 1, 0, 1];
+    for custody in [GatherCustody::Compact, GatherCustody::RetainSources] {
+        let output = gather_rows(&sources, &rows, &projection, custody, &memory).unwrap();
+        assert_eq!(output.len, rows.len());
+        assert_eq!(output.columns.len(), projection.len());
+        for (&position, column) in projection.iter().zip(&output.columns) {
+            assert_eq!(matches!(column, Column::Arrow { .. }), custody == GatherCustody::Compact);
+            for (index, &(source, row)) in rows.iter().enumerate() {
+                assert_eq!(column.value(index).unwrap(), sources[source].columns[position].value(row).unwrap());
+            }
+        }
+    }
+    drop(sources);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn compact_gather_keeps_positions_only_for_picked_text_with_bytes_behind_a_null() {
+    use arrow_buffer::{NullBuffer, OffsetBuffer};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let array = arrow_array::StringArray::new(
+        OffsetBuffer::new(vec![0, 2, 8, 8].into()), b"okhidden".to_vec().into(),
+        Some(NullBuffer::from(vec![true, false, false])),
+    );
+    let column = Column::Arrow {
+        array: Arc::new(array),
+        field: Arc::new(ArrowField::new("text", DataType::Utf8, true)),
+        logical: None,
+    };
+    let sources = [ColumnBatch::settled(vec![column], 3, memory.reserve(256).unwrap()).unwrap()];
+    let clean = gather_rows(&sources, &[(0, 2), (0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
+    assert!(matches!(clean.columns[0], Column::Arrow { .. }));
+    assert_eq!(clean.columns[0].value(0).unwrap(), Value::Null);
+    assert_eq!(clean.columns[0].value(1).unwrap(), Value::Utf8("ok".into()));
+    let dirty = gather_rows(&sources, &[(0, 1), (0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
+    assert!(matches!(dirty.columns[0], Column::Selected(_)));
+    drop(sources);
+    assert_eq!(dirty.columns[0].value(0).unwrap(), Value::Null);
+    assert_eq!(dirty.columns[0].value(1).unwrap(), Value::Utf8("ok".into()));
 }
 
 #[test]
