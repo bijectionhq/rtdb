@@ -591,8 +591,14 @@ impl<A: Clone> DerivedFootprint<A> {
             for place in places {
                 let range = place_key_range(place);
                 for held in keys.ranges_in(&range) {
-                    let shared = intersection(held.clone(), range.clone());
-                    if KeySpan::of(&shared).is_open() { visit(section, &shared); }
+                    if crate::cover::encloses(&range, held) {
+                        visit(section, held);
+                    } else if crate::cover::encloses(held, &range) {
+                        visit(section, &range);
+                    } else {
+                        let shared = intersection(held.clone(), range.clone());
+                        if KeySpan::of(&shared).is_open() { visit(section, &shared); }
+                    }
                 }
             }
         }
@@ -1470,6 +1476,32 @@ mod tests {
             assert_eq!(footprint.parts_at(place), [
                 Part::Rows(here), Part::Entries(here), Part::Entries(place == b"a"), Part::Entries(here),
             ]);
+        }
+    }
+
+    #[test]
+    fn partition_visits_borrow_contained_intervals_and_clip_crossing_ones() {
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [2; 32], generation: 1 };
+        let place = b"a\0\xff".to_vec();
+        let partitions = BTreeMap::from([(section.clone(), BTreeSet::from([place.clone()]))]);
+        let range = place_key_range(&place);
+        let suffix = |n: u8| [range.0.as_slice(), &[n]].concat();
+        let ends = [Vec::new(), range.0.clone(), suffix(0), suffix(1), range.1.clone(), ordered_component(b"b")];
+        for lo in &ends {
+            for hi in &ends {
+                let held = (lo.clone(), hi.clone());
+                let shared = intersection(held.clone(), range.clone());
+                let keys = Footprint::keys(vec![held]);
+                let mut visits = 0;
+                DerivedFootprint::<()>::visit_partitioned_ranges(&partitions, &keys, &mut |key, actual| {
+                    visits += 1;
+                    assert_eq!(key, &section);
+                    assert_eq!(actual, &shared);
+                    let original = keys.ranges().next().unwrap();
+                    if original == &shared { assert!(std::ptr::eq(original, actual)); }
+                });
+                assert_eq!(visits, usize::from(KeySpan::of(&shared).is_open()));
+            }
         }
     }
 
