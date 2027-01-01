@@ -11830,6 +11830,7 @@ rust/crates/embedded/src/checkpoint.rs	check_delta	shell	Checks entry versions a
 rust/crates/embedded/src/checkpoint.rs	collect_table_keys	shell	Reads compact binary identifiers or page put_id values and inserts each key and its decoded place, when present, into the survivor sets.
 rust/crates/embedded/src/checkpoint.rs	compact_volatile	shell	Checks matches_cut and can_compact_volatile against the oldest held answer, masks live tables, filters covered entries, prunes metadata and rebuilds the census when rebuild_after_compaction selects it.
 rust/crates/embedded/src/checkpoint.rs	covers	shell	Resolves the index, reads the target selected by index_target for an index_candidate and passes optional membership to omit_index_entry.
+rust/crates/embedded/src/checkpoint.rs	covers_compact	shell	Reads the compact header and binary ID for index_candidate and put_column, checks membership at index_target, and passes the result to omit_index_entry.
 rust/crates/embedded/src/checkpoint.rs	install	shell	Checks image_tip and matches_cut, reinstalls batches, census, erase masks and answers, then rebuilds declared sections.
 rust/crates/embedded/src/checkpoint.rs	layout	shell	Collects the field names and reserves a validity bitmap and buffer alignment for every node of the captured Arrow batch.
 rust/crates/embedded/src/checkpoint.rs	measure	shell	Measures the captured successor with the checkpoint bincode options and retains its stream layouts.
