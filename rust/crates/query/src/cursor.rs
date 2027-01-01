@@ -974,11 +974,11 @@ struct RowBatchedColumns {
 }
 
 impl RowBatchedColumns {
-    async fn take_or_fetch(&mut self) -> Result<Option<(rtdb_columnar::ColumnBatch, bool)>> {
+    async fn next_readable_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         while let Some(batch) = self.input.next_batch().await? {
             if batch.len == 0 { continue; }
             batch.validate_readable(&self.context)?;
-            return Ok(Some((batch, false)));
+            return Ok(Some(batch));
         }
         Ok(None)
     }
@@ -998,7 +998,7 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             let (batch, offset) = match self.pending.take() {
                 Some(pending) => pending,
                 None => {
-                    let Some((batch, _)) = self.take_or_fetch().await? else { break; };
+                    let Some(batch) = self.next_readable_batch().await? else { break; };
                     if cursor_step::row_batch_passthrough(rows, batch.len, limit) { return Ok(Some(batch)); }
                     (Arc::new(batch), 0)
                 }
