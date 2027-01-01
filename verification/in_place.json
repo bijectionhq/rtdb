@@ -42386,7 +42386,15 @@
         "rtdb_columnar::conform::physical::physical_step::follows_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::conform::physical::physical_step::padded_size": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::conform::physical::physical_step::run_action": "rust/crates/columnar/src/conform/physical/physical_step.rs",
-        "rtdb_columnar::conform::physical::physical_step::same_input": "rust/crates/columnar/src/conform/physical/physical_step.rs"
+        "rtdb_columnar::conform::physical::physical_step::same_input": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+        "rtdb_columnar::read_check::read_check_step::decoded_present": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::fixed_range": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::flat_admitted": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+        "rtdb_columnar::read_check::read_check_step::named_type_differs": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_check::read_check_step::numeric_sequence": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_check::read_check_step::reject_stored_null": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_check::read_check_step::requires_read": "rust/crates/columnar/src/read_check/read_check_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::single_payload": "rust/crates/columnar/src/read_allocation/allocation_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47210,6 +47218,62 @@
           "find": "    same_field && same_array\n",
           "replace": "    same_array\n",
           "defect": "Conflate fields sharing an array."
+        },
+        "columnar_decoded_present_mutant": {
+          "function": "rtdb_columnar::read_check::read_check_step::decoded_present",
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    !null && !undefined\n",
+          "replace": "    !null\n",
+          "defect": "Count undefined as present."
+        },
+        "columnar_fixed_range_mutant": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::fixed_range",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "    primitive || boolean\n",
+          "replace": "    primitive\n",
+          "defect": "Omit Boolean ranges from the fixed path."
+        },
+        "columnar_flat_admitted_mutant": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::flat_admitted",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "    empty || scalar\n",
+          "replace": "    scalar\n",
+          "defect": "Reject null storage in flat schema estimates."
+        },
+        "columnar_named_type_differs_mutant": {
+          "function": "rtdb_columnar::read_check::read_check_step::named_type_differs",
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    named && !same\n",
+          "replace": "    named\n",
+          "defect": "Reject a correctly named union leg."
+        },
+        "columnar_numeric_sequence_mutant": {
+          "function": "rtdb_columnar::read_check::read_check_step::numeric_sequence",
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    ordinary && numeric && same_type\n",
+          "replace": "    ordinary && numeric\n",
+          "defect": "Skip validation for mismatched numeric elements."
+        },
+        "columnar_reject_stored_null_mutant": {
+          "function": "rtdb_columnar::read_check::read_check_step::reject_stored_null",
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    bottom && funded\n",
+          "replace": "    bottom\n",
+          "defect": "Reject unfunded bottom storage checks."
+        },
+        "columnar_requires_read_mutant": {
+          "function": "rtdb_columnar::read_check::read_check_step::requires_read",
+          "file": "rust/crates/columnar/src/read_check/read_check_step.rs",
+          "find": "    extension || bottom\n",
+          "replace": "    extension\n",
+          "defect": "Skip bottom reads outside structs."
+        },
+        "columnar_single_payload_mutant": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::single_payload",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "    copy && !view\n",
+          "replace": "    copy\n",
+          "defect": "Undercharge variable-width views."
         }
       },
       "left_out": {

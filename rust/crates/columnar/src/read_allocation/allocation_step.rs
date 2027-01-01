@@ -226,3 +226,31 @@ mod tests {
         assert!(!fresh_field(3, |at| at == 2));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (copy && !view),
+))]
+pub(crate) fn single_payload(copy: bool, view: bool) -> bool {
+    copy && !view
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (primitive || boolean),
+))]
+pub(crate) fn fixed_range(primitive: bool, boolean: bool) -> bool {
+    primitive || boolean
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (empty || scalar),
+))]
+pub(crate) fn flat_admitted(empty: bool, scalar: bool) -> bool {
+    empty || scalar
+}
+
+#[test]
+fn only_copies_of_non_views_charge_one_payload() {
+    assert!(single_payload(true, false));
+    assert!(!single_payload(false, false));
+    assert!(!single_payload(true, true));
+}

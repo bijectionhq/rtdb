@@ -8860,6 +8860,16 @@ rust/crates/columnar/src/read_allocation.rs	struct_schema	shell	Supplies Arrow n
 rust/crates/columnar/src/read_allocation.rs	value_bytes	shell	maps each type to the bytes of its values; span_length and ByteSum decide
 rust/crates/columnar/src/read_allocation.rs	with_child	shell	deeper decides
 rust/crates/columnar/src/read_allocation.rs	zone_bytes	shell	takes the length of a zone
+rust/crates/columnar/src/read_allocation.rs	admit_estimate	shell	Renders row, layout and bottom failures selected by admit_cell.
+rust/crates/columnar/src/read_allocation.rs	encoded_null_bytes	shell	Follows the run child or union leg selected by padding.
+rust/crates/columnar/src/read_allocation.rs	encoded_or_flat_schema	shell	Visits encoded children or checks scalar storage.
+rust/crates/columnar/src/read_allocation.rs	fixed_payload	shell	Projects zone and decimal payload sizes from Arrow types.
+rust/crates/columnar/src/read_allocation.rs	list_bytes	shell	Reads the selected Arrow child span and calls range.
+rust/crates/columnar/src/read_allocation.rs	map_bytes	shell	Charges a selected entry span and the owned map slots.
+rust/crates/columnar/src/read_allocation.rs	null_children_bytes	shell	Folds child estimates under null parents with count_of and checked arithmetic.
+rust/crates/columnar/src/read_allocation.rs	payload_bytes	shell	Charges a raw value using single_payload and copied_bytes.
+rust/crates/columnar/src/read_allocation.rs	range_places	shell	Charges listed_bytes only for owned reads.
+rust/crates/columnar/src/read_allocation.rs	run_facts	shell	Projects run metadata for runs_stand.
 rust/crates/columnar/src/read_check.rs	admit	shell	Delegates to read_check_step::cell_admitted
 rust/crates/columnar/src/read_check.rs	ambiguous_legs	shell	Arrow traversal and typed error handling around read_check_step and read_rules
 rust/crates/columnar/src/read_check.rs	ambiguous_union	shell	Arrow traversal and typed error handling around read_check_step and read_rules
@@ -8906,6 +8916,26 @@ rust/crates/columnar/src/read_check.rs	validate_readable_cell	shell	Arrow traver
 rust/crates/columnar/src/read_check.rs	validate_readable_column	shell	Arrow traversal and typed error handling around read_check_step and read_rules
 rust/crates/columnar/src/read_check.rs	validate_stored	shell	Arrow traversal and typed error handling around read_check_step and read_rules
 rust/crates/columnar/src/read_check.rs	value_plan	shell	Delegates to read_check_step::bottom_storage
+rust/crates/columnar/src/read_check.rs	accepted_scalar	shell	Marks accepted timestamp scalars for range checks.
+rust/crates/columnar/src/read_check.rs	ambiguous_container	shell	Recurses on encoded and nested children for ambiguous union names.
+rust/crates/columnar/src/read_check.rs	ambiguous_struct	shell	Walks corresponding struct fields for ambiguous unions.
+rust/crates/columnar/src/read_check.rs	any_struct_field	shell	Walks Arrow struct fields with the caller's period or read predicate.
+rust/crates/columnar/src/read_check.rs	check_child_periods	shell	Walks struct or sequence children checking period values.
+rust/crates/columnar/src/read_check.rs	check_physical_periods	shell	Checks bounds for a physical period or visits its children.
+rust/crates/columnar/src/read_check.rs	check_present_children	shell	Dispatches struct and list validation to the physical child readers.
+rust/crates/columnar/src/read_check.rs	check_sequence_shape	shell	Applies reads_as to timestamp ranges and map entries.
+rust/crates/columnar/src/read_check.rs	check_union_plan	shell	Resolves the selected Arrow leg and applies its plan.
+rust/crates/columnar/src/read_check.rs	children_need_check	shell	Traverses physical child fields for read validation.
+rust/crates/columnar/src/read_check.rs	decoded_presence	shell	Maps a decoded value to decoded_present.
+rust/crates/columnar/src/read_check.rs	invalid_scalar	shell	Renders the decimal_width refusal or a layout anomaly.
+rust/crates/columnar/src/read_check.rs	list_values	shell	Borrows the child field and slices the selected Arrow list.
+rust/crates/columnar/src/read_check.rs	member_plan	shell	Plans the corresponding struct field when it has storage.
+rust/crates/columnar/src/read_check.rs	named_leg	shell	Locates a logical leg by its declared Arrow name.
+rust/crates/columnar/src/read_check.rs	nested_period	shell	Visits nested fields looking for a period extension.
+rust/crates/columnar/src/read_check.rs	null_read_kind	shell	Maps reject_stored_null to a bottom refusal or absence.
+rust/crates/columnar/src/read_check.rs	numeric_sequence	shell	Projects list metadata into numeric_sequence.
+rust/crates/columnar/src/read_check.rs	present_leaf	shell	Checks a physical leaf and delegates converted values to the declared layout.
+rust/crates/columnar/src/read_check.rs	run_plan	shell	Builds the read plan for a run value.
 rust/crates/columnar/src/row_runs.rs	full_capacity	shell	reads the vector length and capacity for filled_runs
 rust/crates/columnar/src/row_runs.rs	reserve_to	shell	asks Vec::reserve_exact for the increment determined by additional_runs
 rust/crates/columnar/src/rows_only.rs	array_holds_only_rows	shell	rows_only_step::can_skip_buffers gates Arrow layout dispatch and the fallback to holds_only_rows

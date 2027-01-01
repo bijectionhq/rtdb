@@ -50,12 +50,7 @@ pub fn estimate_event_copy_cell_bytes(field: &Field, array: &dyn Array, row: usi
 }
 
 fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
-    match allocation_step::admit_cell(row, array.len(), field.data_type() == array.data_type(), reads_nothing(field, copy)) {
-        CellAdmission::Outside => return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")),
-        CellAdmission::Mismatch => return Err(layout()),
-        CellAdmission::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
-        CellAdmission::Inspect => {}
-    }
+    admit_estimate(field, array, row, copy)?;
     if let Some(held) = crate::parts::held(field, array, row)? {
         return add(cell_bytes(&DataType::Null, copy), estimate_cell_bytes(held.field, held.array, held.row, copy)?);
     }
@@ -66,6 +61,15 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
     }
 }
 
+fn admit_estimate(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<()> {
+    match allocation_step::admit_cell(row, array.len(), field.data_type() == array.data_type(), reads_nothing(field, copy)) {
+        CellAdmission::Outside => return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")),
+        CellAdmission::Mismatch => return Err(layout()),
+        CellAdmission::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
+        CellAdmission::Inspect => Ok(()),
+    }
+}
+
 fn reads_nothing(field: &Field, copy: Option<Padding>) -> bool {
     allocation_step::reads_nothing(field.data_type() == &DataType::Null, field.is_nullable(), copy.is_some())
 }
@@ -73,19 +77,23 @@ fn reads_nothing(field: &Field, copy: Option<Padding>) -> bool {
 /// What a cell that is not null takes beside its own place.
 fn value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
     match field.data_type() {
-        DataType::Timestamp(_, timezone) => Ok(if copy.is_some() { 0 } else { zone_bytes(timezone.as_deref()) }),
+        DataType::Timestamp(..) => Ok(fixed_payload(field.data_type(), copy)),
         DataType::Struct(fields) => struct_bytes(fields, array, row, copy),
-        DataType::List(child) | DataType::FixedSizeList(child, _) => {
-            let (values, span) = crate::parts::children(array, row)?;
-            range(child, values, span.start, span.end, copy)
-        }
-        DataType::Map(child, _) => {
-            let (entries, span) = crate::parts::children(array, row)?;
-            let cells = range(child, entries, span.start, span.end, copy)?;
-            if copy.is_some() { Ok(cells) } else { add(cells, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?) }
-        }
+        DataType::List(child) | DataType::FixedSizeList(child, _) => list_bytes(child, array, row, copy),
+        DataType::Map(child, _) => map_bytes(child, array, row, copy),
         _ => raw_bytes(array, row, copy),
     }
+}
+
+fn list_bytes(child: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
+    let (values, span) = crate::parts::children(array, row)?;
+    range(child, values, span.start, span.end, copy)
+}
+
+fn map_bytes(child: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
+    let (entries, span) = crate::parts::children(array, row)?;
+    let cells = range(child, entries, span.start, span.end, copy)?;
+    if copy.is_some() { Ok(cells) } else { add(cells, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?) }
 }
 
 fn zone_bytes(timezone: Option<&str>) -> usize { timezone.map_or(0, str::len) }
@@ -106,12 +114,17 @@ fn field_value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<
 
 /// A selection writes a text once into room that it sizes first. A read, and a selection of views, may write it twice.
 fn raw_bytes(array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
-    let once = copy.is_some() && !matches!(array.data_type(), DataType::Utf8View | DataType::BinaryView);
+    let view = matches!(array.data_type(), DataType::Utf8View | DataType::BinaryView);
+    let once = allocation_step::single_payload(copy.is_some(), view);
+    payload_bytes(raw_cell::read(array, row)?.map(|(_, raw)| raw), once)
+}
+
+fn payload_bytes(raw: Option<Raw<'_>>, once: bool) -> Result<usize> {
     let payload = |length: usize| if once { Ok(length) } else { allocation_step::copied_bytes(length).ok_or_else(overflow) };
-    match raw_cell::read(array, row)? {
-        Some((_, Raw::Text(text))) => payload(text.len()),
-        Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => payload(bytes.len()),
-        Some((_, Raw::Coefficient { .. })) => Ok(64),
+    match raw {
+        Some(Raw::Text(text)) => payload(text.len()),
+        Some(Raw::Bytes(bytes) | Raw::Fixed(bytes)) => payload(bytes.len()),
+        Some(Raw::Coefficient { .. }) => Ok(64),
         _ => Ok(0),
     }
 }
@@ -127,46 +140,61 @@ pub fn estimate_event_null_cell_bytes(field: &Field) -> Result<usize> {
 }
 
 pub(crate) fn null_copy_bytes(field: &Field, padding: Padding) -> Result<usize> {
-    let base = COPY_CELL_BYTES + field.data_type().primitive_width().unwrap_or(0);
-    let children = match field.data_type() {
+    let base = COPY_CELL_BYTES + field.data_type().primitive_width().map_or(0, |width| width);
+    add(base, null_children_bytes(field, padding)?)
+}
+
+fn null_children_bytes(field: &Field, padding: Padding) -> Result<usize> {
+    Ok(match field.data_type() {
         DataType::Struct(fields) => fields.iter().try_fold(0, |bytes, field| add(bytes, null_copy_bytes(field, padding.under_null_parent())?))?,
         DataType::FixedSizeList(child, count) => mul(allocation_step::count_of(*count).ok_or_else(layout)?, null_copy_bytes(child, padding.under_null_parent())?)?,
         DataType::FixedSizeBinary(width) => mul(allocation_step::count_of(*width).ok_or_else(layout)?, 2)?,
+        _ => return encoded_null_bytes(field, padding),
+    })
+}
+
+fn encoded_null_bytes(field: &Field, padding: Padding) -> Result<usize> {
+    Ok(match field.data_type() {
         DataType::RunEndEncoded(_, values) => null_copy_bytes(values, padding)?,
         DataType::Union(fields, UnionMode::Dense) => {
             let (_, field) = padding.union_leg(fields).ok_or_else(layout)?;
             null_copy_bytes(field, padding)?
         }
         _ => 0,
-    };
-    add(base, children)
+    })
 }
 
 fn range(field: &Field, values: &dyn Array, start: usize, end: usize, copy: Option<Padding>) -> Result<usize> {
     let length = allocation_step::span_length(start, end, values.len()).ok_or_else(layout)?;
-    // The cells of a copy already count their places. A read lists values.
-    let places = if copy.is_some() { 0 } else {
-        allocation_step::listed_bytes(length, 2 * std::mem::size_of::<Value>()).ok_or_else(overflow)?
-    };
+    let places = range_places(length, copy)?;
     if length == 0 { return Ok(places); }
     if field.data_type() != values.data_type() { return Err(layout()); }
-    if field.data_type().primitive_width().is_some() || field.data_type() == &DataType::Boolean {
+    if allocation_step::fixed_range(field.data_type().primitive_width().is_some(), field.data_type() == &DataType::Boolean) {
         return add(places, fixed_range_bytes(field.data_type(), values, start, length, copy)?);
     }
     (start..end).try_fold(places, |bytes, row| add(bytes, estimate_cell_bytes(field, values, row, copy)?))
 }
 
+fn range_places(length: usize, copy: Option<Padding>) -> Result<usize> {
+    if copy.is_some() { return Ok(0); }
+    allocation_step::listed_bytes(length, 2 * std::mem::size_of::<Value>()).ok_or_else(overflow)
+}
+
 /// The cells of a type with one width. Only those that are there have a zone or a coefficient.
 fn fixed_range_bytes(ty: &DataType, values: &dyn Array, start: usize, length: usize, copy: Option<Padding>) -> Result<usize> {
     let cells = mul(length, cell_bytes(ty, copy))?;
-    let payload = match ty {
-        DataType::Timestamp(_, zone) if copy.is_none() => zone_bytes(zone.as_deref()),
-        DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => 64,
-        _ => 0,
-    };
+    let payload = fixed_payload(ty, copy);
     if payload == 0 { return Ok(cells); }
     let present = values.nulls().map_or(length, |nulls| nulls.inner().slice(start, length).count_set_bits());
     add(cells, mul(present, payload)?)
+}
+
+fn fixed_payload(ty: &DataType, copy: Option<Padding>) -> usize {
+    match ty {
+        DataType::Timestamp(_, zone) if copy.is_none() => zone_bytes(zone.as_deref()),
+        DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => 64,
+        _ => 0,
+    }
 }
 
 /// The bytes of a schema and its depth.
@@ -189,6 +217,12 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<Schema> {
         DataType::Struct(fields) => struct_schema(own, fields, in_union),
         DataType::List(field) | DataType::FixedSizeList(field, _) => with_child(own, field, in_union),
         DataType::Map(field, _) => map_schema(own, field, in_union),
+        _ => encoded_or_flat_schema(own, field, in_union),
+    }
+}
+
+fn encoded_or_flat_schema(own: Schema, field: &Field, in_union: bool) -> Result<Schema> {
+    match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => fields.iter().try_fold(own, |schema, (_, field)| with_child(schema, field, true)),
         DataType::RunEndEncoded(ends, values) => encoded_schema(own, field, ends, values, in_union),
         data_type => flat_schema(own, data_type),
@@ -220,23 +254,25 @@ fn map_schema(own: Schema, field: &Field, in_union: bool) -> Result<Schema> {
 
 fn encoded_schema(own: Schema, field: &Field, ends: &Field, values: &Field, in_union: bool) -> Result<Schema> {
     if in_union { return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth")); }
-    let runs = Runs {
+    if !allocation_step::runs_stand(run_facts(field, ends, values)) { return Err(layout()); }
+    with_child(with_child(own, ends, false)?, values, false)
+}
+
+fn run_facts(field: &Field, ends: &Field, values: &Field) -> Runs {
+    Runs {
         nullable: field.is_nullable(),
         ends_nullable: ends.is_nullable(),
         ends_named: ends.name() == "run_ends",
         values_named: values.name() == "values",
         ends_count: matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64),
         values_nested: matches!(values.data_type(), DataType::Null | DataType::RunEndEncoded(_, _)),
-    };
-    if !allocation_step::runs_stand(runs) { return Err(layout()); }
-    with_child(with_child(own, ends, false)?, values, false)
+    }
 }
 
 fn flat_schema((bytes, depth): Schema, data_type: &DataType) -> Result<Schema> {
     match data_type {
         DataType::Timestamp(_, timezone) => Ok((add(bytes, mul(zone_bytes(timezone.as_deref()), 4)?)?, depth)),
-        DataType::Null => Ok((bytes, depth)),
-        data_type if ColumnKind::of(data_type).is_some_and(has_scalar) => Ok((bytes, depth)),
+        ty if allocation_step::flat_admitted(*ty == DataType::Null, ColumnKind::of(ty).is_some_and(has_scalar)) => Ok((bytes, depth)),
         _ => Err(Anomaly::from_code(crate::errors::ARROW_TYPE, "Unsupported XTDB Arrow type")),
     }
 }

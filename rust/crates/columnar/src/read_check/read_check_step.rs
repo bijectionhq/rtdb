@@ -103,3 +103,52 @@ pub(crate) fn absent_layout(null_type: bool, nullable: bool, masked: bool, logic
         None
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ordinary && numeric && same_type),
+))]
+pub(crate) fn numeric_sequence(ordinary: bool, numeric: bool, same_type: bool) -> bool {
+    ordinary && numeric && same_type
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bottom && funded),
+))]
+pub(crate) fn reject_stored_null(bottom: bool, funded: bool) -> bool {
+    bottom && funded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!null && !undefined),
+))]
+pub(crate) fn decoded_present(null: bool, undefined: bool) -> bool {
+    !null && !undefined
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named && !same),
+))]
+pub(crate) fn named_type_differs(named: bool, same: bool) -> bool {
+    named && !same
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (extension || bottom),
+))]
+pub(crate) fn requires_read(extension: bool, bottom: bool) -> bool {
+    extension || bottom
+}
+
+#[test]
+fn numeric_sequences_need_the_same_physical_element() {
+    assert!(numeric_sequence(true, true, true));
+    assert!(!numeric_sequence(true, true, false));
+    assert!(!numeric_sequence(false, true, true));
+}
+
+#[test]
+fn missing_and_undefined_values_are_not_present() {
+    assert!(decoded_present(false, false));
+    assert!(!decoded_present(true, false));
+    assert!(!decoded_present(false, true));
+}
