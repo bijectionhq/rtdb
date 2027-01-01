@@ -5,7 +5,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "H.15.4 the instance's ticket is updated by CAS, below Granted only (\u00a72.10-H.15.4)": "if\\s*!matches!\\(instance\\.phase,\\s*FencePhase::Arming\\s*\\|\\s*FencePhase::Capturing\\s*\\|\\s*FencePhase::Captured\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(false\\)\\);\\s*\\}\\s*if\\s*instance\\.ticket\\s*==\\s*Some\\(ticket\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(true\\)\\);\\s*\\}\\s*instance\\.ticket\\s*=\\s*Some\\(ticket\\);"
+        "H.15.4 the instance's ticket is updated by CAS, below Granted only (\u00a72.10-H.15.4)": "fn instance_mut\\(&mut self, identity: &FenceIdentity\\) -> Option<&mut FenceInstance> \\{\\s*self\\.instances\\.iter_mut\\(\\)\\.find\\(\\|instance\\| instance\\.identity == \\*identity\\)\\s*\\}[\\s\\S]*?let Some\\(instance\\) = slot\\.instance_mut\\(&identity\\) else \\{\\s*return Ok\\(SlotEdit::Keep\\(false\\)\\);\\s*\\};\\s*let allowed = matches!\\(instance\\.phase, FencePhase::Arming \\| FencePhase::Capturing \\| FencePhase::Captured\\);\\s*let edit = fork_fence_step::ticket_edit\\(allowed, instance\\.ticket == Some\\(ticket\\)\\);\\s*if let SlotEdit::Write\\(_\\) = edit \\{ instance\\.ticket = Some\\(ticket\\); \\}\\s*Ok\\(edit\\)"
       }
     }
   ]

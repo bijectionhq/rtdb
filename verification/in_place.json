@@ -226039,7 +226039,22 @@
         "rtdb_unit_store::unit_store_step::scan_span": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::sealing_rounds": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::tiles_source": "rust/crates/unit-store/src/unit_store_step.rs",
-        "rtdb_unit_store::unit_store_step::view_copy": "rust/crates/unit-store/src/unit_store_step.rs"
+        "rtdb_unit_store::unit_store_step::view_copy": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::final_record": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::hold_evidence": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::mask_moved": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::drain_step::observed_mark": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::overtaken": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::phase_edit": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::publication_matches": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_step::publish_generation": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::queue_turn": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::release_slot": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::same_hold": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_busy": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::stamp_added": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::standing_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::ticket_edit": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -229314,6 +229329,111 @@
           "find": "    match verified_header {\n        Some(false) => None,\n        Some(true) | None => Some(bytes),\n    }\n}",
           "replace": "    Some(bytes)\n}",
           "defect": "Serve patches placed by a stale header."
+        },
+        "unit_store_final_record": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::final_record",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    matches!(decision, Some(true))\n}",
+          "replace": "    decision.is_some()\n}",
+          "defect": "Stop checking an unresolved record."
+        },
+        "unit_store_hold_evidence": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::hold_evidence",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "    if !held { return None; }\n    match record {\n        Some(hold) => Some(hold),\n        None => Some(HoldRecord { told: true, handed: false, decided: false }),\n    }\n}",
+          "replace": "    if !held { return None; }\n    record\n}",
+          "defect": "Lose a hold when the record cannot be read."
+        },
+        "unit_store_mask_moved": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::mask_moved",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    match (mask, read) {\n        (None, _) => false,\n        (Some(_), None) => true,\n        (Some(m), Some(r)) => m > r,\n    }\n}",
+          "replace": "    match (mask, read) {\n        (None, _) => false,\n        (Some(_), None) => false,\n        (Some(m), Some(r)) => m > r,\n    }\n}",
+          "defect": "Skip a closure when the frame had no prior mark."
+        },
+        "unit_store_observed_mark": {
+          "function": "rtdb_unit_store::lineage::fork_fence::drain_step::observed_mark",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+          "find": "    match read {\n        Some(mark) => mark,\n        None => ReadMark { erase: None, closed: false },\n    }\n}",
+          "replace": "    match read {\n        Some(mark) => mark,\n        None => ReadMark { erase: None, closed: true },\n    }\n}",
+          "defect": "Count an absent mark as closed."
+        },
+        "unit_store_overtaken": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::overtaken",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    match timed { Some(version) => version != current, None => false }\n}",
+          "replace": "    match timed { Some(version) => version == current, None => false }\n}",
+          "defect": "Overtake a waiter still on its observed version."
+        },
+        "unit_store_phase_edit": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::phase_edit",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    match advance_phase_action(true, already, admits) {\n        AdvancePhaseAction::AlreadyTarget => SlotEdit::Keep(true),\n        AdvancePhaseAction::Transition => SlotEdit::Write(true),\n        AdvancePhaseAction::NotFound | AdvancePhaseAction::Disallowed => SlotEdit::Keep(false),\n    }\n}",
+          "replace": "    SlotEdit::Keep(true)\n}",
+          "defect": "Treat a forbidden phase advance as complete."
+        },
+        "unit_store_publication_matches": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::publication_matches",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    issuer && phase\n}",
+          "replace": "    phase\n}",
+          "defect": "Use a publication from another issuer."
+        },
+        "unit_store_publish_generation": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_step::publish_generation",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+          "find": "    match seen { None => true, Some(old) => old != current }\n}",
+          "replace": "    match seen { None => false, Some(old) => old != current }\n}",
+          "defect": "Leave an opening lease unpublished."
+        },
+        "unit_store_queue_turn": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::queue_turn",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    if claimed { return QueueTurn::Wait; }\n    match deadline {\n        None => QueueTurn::Observe,\n        Some(d) => if now >= d { QueueTurn::Expire } else { QueueTurn::Wait },\n    }\n}",
+          "replace": "    QueueTurn::Wait\n}",
+          "defect": "Never expire a stalled queue head."
+        },
+        "unit_store_release_slot": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::release_slot",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    !hold || recorded\n}",
+          "replace": "    !hold || !recorded\n}",
+          "defect": "Release an unrecorded hold from the slot."
+        },
+        "unit_store_same_hold": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::same_hold",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    issuer && request\n}",
+          "replace": "    issuer || request\n}",
+          "defect": "Treat another request as the same hold."
+        },
+        "unit_store_slot_busy": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_busy",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    match counts {\n        None => false,\n        Some((instances, waiters)) => slot_retire_blocked(true, instances != 0, waiters != 0),\n    }\n}",
+          "replace": "    false\n}",
+          "defect": "Retire a slot with standing instances."
+        },
+        "unit_store_stamp_added": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::stamp_added",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    if known { prior } else { generation }\n}",
+          "replace": "    prior\n}",
+          "defect": "Fail to stamp a newly added instance."
+        },
+        "unit_store_standing_action": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::standing_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    queue_head_busy_action(!foreign || queued, superseded)\n}",
+          "replace": "    queue_head_busy_action(queued, superseded)\n}",
+          "defect": "Queue a request behind its own standing hold."
+        },
+        "unit_store_ticket_edit": {
+          "function": "rtdb_unit_store::lineage::fork_fence::fork_fence_step::ticket_edit",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    if allowed && !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) }\n}",
+          "replace": "    if !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) }\n}",
+          "defect": "Rebind an instance after grant."
         }
       },
       "left_out": {

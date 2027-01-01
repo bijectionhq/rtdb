@@ -138,3 +138,28 @@ pub(super) fn wakes_recovery(unseen: bool, unsettled: bool) -> bool {
 pub(super) fn is_judged(instances: usize, decided: bool) -> bool {
     instances == 0 && decided
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (mask matches Some(m) && (read is None || (read matches Some(r) && r < m))),
+))]
+pub(crate) fn mask_moved(mask: Option<u64>, read: Option<u64>) -> bool {
+    match (mask, read) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(m), Some(r)) => m > r,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> seen != Some(current),
+))]
+pub(crate) fn publish_generation(seen: Option<u64>, current: u64) -> bool {
+    match seen { None => true, Some(old) => old != current }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> decision == Some(true),
+))]
+pub(crate) fn final_record(decision: Option<bool>) -> bool {
+    matches!(decision, Some(true))
+}

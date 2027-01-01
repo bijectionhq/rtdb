@@ -138,3 +138,27 @@ pub(crate) fn gates(drained: bool, hold: Option<HoldRecord>, named: bool) -> Gat
         Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures read matches Some(mark) ==> out == mark,
+        read is None ==> out.erase is None && !out.closed,
+))]
+pub(crate) fn observed_mark(read: Option<ReadMark>) -> ReadMark {
+    match read {
+        Some(mark) => mark,
+        None => ReadMark { erase: None, closed: false },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> held,
+        held && record is Some ==> out == record,
+        held && record is None ==> out == Some(HoldRecord { told: true, handed: false, decided: false }),
+))]
+pub(crate) fn hold_evidence(held: bool, record: Option<HoldRecord>) -> Option<HoldRecord> {
+    if !held { return None; }
+    match record {
+        Some(hold) => Some(hold),
+        None => Some(HoldRecord { told: true, handed: false, decided: false }),
+    }
+}

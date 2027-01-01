@@ -288,3 +288,98 @@ pub fn slot_retire_blocked(
 ) -> bool {
     slot_present && (instances_nonempty || queue_nonempty)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum SlotEdit<T> {
+    Keep(T),
+    Write(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+pub(super) enum QueueTurn { Wait, Observe, Expire }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Observe <==> !claimed && deadline is None,
+        out is Expire <==> !claimed && (deadline matches Some(d) && now >= d),
+        out is Wait <==> claimed || (deadline matches Some(d) && now < d),
+))]
+pub(super) fn queue_turn(claimed: bool, deadline: Option<i64>, now: i64) -> QueueTurn {
+    if claimed { return QueueTurn::Wait; }
+    match deadline {
+        None => QueueTurn::Observe,
+        Some(d) => if now >= d { QueueTurn::Expire } else { QueueTurn::Wait },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if known { prior } else { generation },
+))]
+pub(crate) fn stamp_added(known: bool, prior: u64, generation: u64) -> u64 {
+    if known { prior } else { generation }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> issuer && request,
+))]
+pub(crate) fn same_hold(issuer: bool, request: bool) -> bool {
+    issuer && request
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (timed matches Some(v) && v != current),
+))]
+pub(crate) fn overtaken(timed: Option<u64>, current: u64) -> bool {
+    match timed { Some(version) => version != current, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is PushAndWrite <==> foreign && !queued,
+        out is WriteOnly <==> (!foreign || queued) && superseded,
+        out is KeepOnly <==> (!foreign || queued) && !superseded,
+))]
+pub(super) fn standing_action(foreign: bool, queued: bool, superseded: bool) -> QueueBusyAction {
+    queue_head_busy_action(!foreign || queued, superseded)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if allowed && !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) },
+))]
+pub(super) fn ticket_edit(allowed: bool, same: bool) -> SlotEdit<bool> {
+    if allowed && !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> issuer && phase,
+))]
+pub(crate) fn publication_matches(issuer: bool, phase: bool) -> bool {
+    issuer && phase
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if already { SlotEdit::Keep(true) } else if admits { SlotEdit::Write(true) } else { SlotEdit::Keep(false) },
+))]
+pub(super) fn phase_edit(already: bool, admits: bool) -> SlotEdit<bool> {
+    match advance_phase_action(true, already, admits) {
+        AdvancePhaseAction::AlreadyTarget => SlotEdit::Keep(true),
+        AdvancePhaseAction::Transition => SlotEdit::Write(true),
+        AdvancePhaseAction::NotFound | AdvancePhaseAction::Disallowed => SlotEdit::Keep(false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !hold || recorded,
+))]
+pub(crate) fn release_slot(hold: bool, recorded: bool) -> bool {
+    !hold || recorded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (counts matches Some((instances, waiters)) && (instances != 0 || waiters != 0)),
+))]
+pub(crate) fn slot_busy(counts: Option<(usize, usize)>) -> bool {
+    match counts {
+        None => false,
+        Some((instances, waiters)) => slot_retire_blocked(true, instances != 0, waiters != 0),
+    }
+}

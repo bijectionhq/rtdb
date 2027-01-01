@@ -401,7 +401,7 @@ class HistoryShellTests(ShellCase):
             ('ledger-partition-follows-place', 'each owner of the Home mask register writes only what its step answered over the register it was shown',
              'masking_mark_key(domain, db)?, closing)', 'masking_mark_key(domain, db)?, opening)'),
             ('lazy-mask-per-unit', 'a moved ancestor mask fences every written unit',
-             'if units.iter().any(|unit| (mask.closes)(unit)) {', 'if false {'),
+             'if mask.closes_any(units) {', 'if false {'),
             ('lazy-mask-per-unit', 'retirement commits the exact unit set before eligibility',
              'digest.update(unit);', 'digest.update([0; 32]);'),
         ):

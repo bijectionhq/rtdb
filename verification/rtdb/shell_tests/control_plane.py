@@ -390,7 +390,7 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "a firing overtakes every opening timed before it, and only then looks for what stands",
              'ForkFence::overtake(self.store.as_ref(), self.family_lineage()).await?;', ('',)),
             ('hold-close-due', "a hold opens only over the slot version it was timed over",
-             'version != slot.version', ('version > slot.version',)),
+             'fork_fence_step::overtaken(self.timed_over, slot.version)', ('false',)),
             ('hold-close-due', "a firing always writes the slot",
              '|_| Ok(SlotEdit::Write(())))', ('|_| Ok(SlotEdit::Keep(())))',)),
             ('hold-close-due', "H.2.5 the pool fires the due at the issuer's Home",

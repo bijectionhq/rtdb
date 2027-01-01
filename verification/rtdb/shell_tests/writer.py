@@ -1097,14 +1097,14 @@ class WriterShellTests(ShellCase):
         """\u00a72.10-H-f3 (H.19 G7, G8, G10, U7, U9; H.17): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-undone-everywhere', 'G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (§2.10-H.19 G10, U13)',
-             'let busy = match slot.instances.iter().find(|instance| instance.is_hold()) {',
+             'let busy = match slot.standing_hold() {',
              ('let busy = match None::<&FenceInstance> {',)),
             ('hold-undone-everywhere', 'G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (§2.10-H.19 G10, U13)',
              '.filter(|head| !head.is_restore(issuer))',
              ('.filter(|_| false)',)),
             ('hold-undone-everywhere', "G10 a restore's party is never dropped by age, only by its issuer's own actor (§2.10-H.19 G10, U6)",
-             'let FenceParty::Create { eligibility, .. } = &mut head.party else { return false };',
-             ('let FenceParty::Create { eligibility, .. } = &mut head.party else { self.fence_queue.remove(0); return true };',)),
+             'let FenceParty::Create { eligibility, .. } = &mut self.party else { return QueueTurn::Wait };',
+             ('let FenceParty::Create { eligibility, .. } = &mut self.party else { return QueueTurn::Expire };',)),
             ('hold-undone-everywhere', 'G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (§2.10-H.19 G10, U13)',
              "let party = self.database.take_restore_hold_party().await?;\n        let restored = Box::pin(self.rewind(Order::AsOf(time))).await;\n        party.release().await;",
              ("let restored = Box::pin(self.rewind(Order::AsOf(time))).await;",
@@ -1139,8 +1139,8 @@ class WriterShellTests(ShellCase):
              'for ancestor in &self.ancestors {',
              ('for ancestor in &slot.issuers() {',)),
             ('hold-issuer-handoff', "G8 an ancestor absent from a frame's mark read reads as never published, so its closures refuse (§2.10-H.19 G8)",
-             'if mask.mark <= mark_read(*index, *ancestor) { continue; }',
-             ('if mark_read(*index, *ancestor).is_none() || mask.mark <= mark_read(*index, *ancestor) { continue; }',)),
+             'if !gate_step::mask_moved(mask.mark, mark_read(index, *ancestor)) { continue; }',
+             ('if mark_read(index, *ancestor).is_none() || !gate_step::mask_moved(mask.mark, mark_read(index, *ancestor)) { continue; }',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (

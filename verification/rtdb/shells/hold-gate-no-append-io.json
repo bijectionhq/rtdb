@@ -5,7 +5,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
-        "HG4 a current lease returns an in-memory ticket before renewal (\u00a72.10-H.1.2, H.13.1)": "if self\\.current\\(&state\\) \\{(?:(?!\\.await)[\\s\\S])*?return Ok\\(GateCheck::Admitted\\(GateTicket[\\s\\S]*?drop\\(state\\);[\\s\\S]*?self\\.renew\\(\\)\\.await",
+        "HG4 a current lease returns an in-memory ticket before renewal (\u00a72.10-H.1.2, H.13.1)": "let state = self\\.current_state\\(\\)\\.await\\?;\\s*frames\\.check_gating\\(&state\\.gating\\(\\)\\)\\?;\\s*self\\.check_marks\\(&state, frames, &mark_read\\)\\?;\\s*Ok\\(GateCheck::Admitted\\(GateTicket \\{\\s*sent_through: Arc::clone\\(&self\\.sent_through\\),\\s*last_gated: Arc::clone\\(&self\\.last_gated\\),\\s*monotonic: Arc::clone\\(&self\\.monotonic\\),\\s*last: Some\\(last\\),\\s*_state: state,\\s*\\}\\)\\)\\s*\\}[\\s\\S]*?async fn current_state\\(&self\\) -> Result<OwnedRwLockReadGuard<GateState>> \\{\\s*let mut backoff = self\\.store\\.cas_backoff\\(\\);\\s*loop \\{\\s*let state = Arc::clone\\(&self\\.state\\)\\.read_owned\\(\\)\\.await;\\s*if self\\.current\\(&state\\) \\{ return Ok\\(state\\); \\}\\s*drop\\(state\\);[\\s\\S]*?backoff\\.wait\\(\\)\\.await;\\s*self\\.renew\\(\\)\\.await\\.map_err\\(gate_error\\)\\?;",
         "HG4 restore admission only uses memory (\u00a72.10-H.1.2)": "pub async fn admits_restore\\(&self\\) -> Result<\\(\\)> \\{\\s*let state = self\\.state\\.read\\(\\)\\.await;\\s*if !state\\.gating\\(\\)\\.is_open\\(\\) \\{\\s*return Err\\(fenced\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     }

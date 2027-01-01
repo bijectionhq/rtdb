@@ -13,7 +13,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "a hold opens only over the slot version it was timed over": "pub async fn open_hold\\([\\s\\S]*?if self\\.timed_over\\.is_some_and\\(\\|version\\| version != slot\\.version\\) \\{\\s*return Ok\\(SlotEdit::Keep\\(Some\\(HoldOpen::Overtaken\\)\\)\\);\\s*\\}[\\s\\S]*?slot\\.instances\\.push\\(",
+        "a hold opens only over the slot version it was timed over": "pub async fn open_hold[\\s\\S]*?if let Some\\(answer\\) = self\\.standing_answer\\(slot, identity\\) \\{ return Ok\\(answer\\); \\}\\s*let superseded[\\s\\S]*?fn standing_answer\\(&self, slot: &SlotRecord, identity: FenceIdentity\\) -> Option<SlotEdit<Option<HoldOpen>>> \\{\\s*if slot\\.instance\\(&identity\\)\\.is_some\\(\\) \\{ return Some\\(SlotEdit::Keep\\(None\\)\\); \\}\\s*if fork_fence_step::overtaken\\(self\\.timed_over, slot\\.version\\) \\{\\s*return Some\\(SlotEdit::Keep\\(Some\\(HoldOpen::Overtaken\\)\\)\\);\\s*\\}\\s*let v = Self::own_wait_version\\(slot, identity\\.issuer, identity\\.request_id\\)\\?;\\s*Some\\(SlotEdit::Keep\\(Some\\(HoldOpen::Wait \\{ v \\}\\)\\)\\)\\s*\\}[\\s\\S]*?slot\\.instances\\.push\\(",
         "a firing always writes the slot": "pub async fn overtake\\([^)]*\\) -> Result<\\(\\)> \\{\\s*SlotRecord::update\\(store, family, SlotDuty::Settlement, \\|_\\| Ok\\(SlotEdit::Write\\(\\(\\)\\)\\)\\)\\.await\\?;"
       }
     },

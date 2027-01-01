@@ -20,7 +20,7 @@ use drain_step::{SlotPart, enters, settled};
 pub use drain_step::{HoldRecord, HoldRuling, ReadMark, hold_over, leaves_slot, releases};
 pub use gate::{Closes, GateCheck, GateTicket, FenceGate, FenceMarks, FENCE_LEASE, fence_poll};
 use fork_fence_step::{
-    AdvancePhaseAction, CasRetryAction, GroupGate, HeldUnitsKind, QueueBusyAction, RestoreEditAction,
+    QueueTurn, SlotEdit, CasRetryAction, GroupGate, HeldUnitsKind, QueueBusyAction, RestoreEditAction,
 };
 
 const SLOT_FORMAT: u8 = 7;
@@ -77,6 +77,19 @@ enum FenceEligibility {
 }
 
 impl FenceWaiter {
+    fn turn(&mut self, claimed: bool, now: i64) -> QueueTurn {
+        let FenceParty::Create { eligibility, .. } = &mut self.party else { return QueueTurn::Wait };
+        let deadline = match *eligibility {
+            FenceEligibility::Unobserved => None,
+            FenceEligibility::ExpiresAt(at) => Some(at),
+        };
+        let turn = fork_fence_step::queue_turn(claimed, deadline, now);
+        if let QueueTurn::Observe = turn {
+            *eligibility = FenceEligibility::ExpiresAt(now.saturating_add(FENCE_HEAD_GRACE_MICROS));
+        }
+        turn
+    }
+
     fn is_create(&self, issuer: Uuid, request: [u8; 32]) -> bool {
         let (is_create, same_request) = match &self.party {
             FenceParty::Create { request_id, .. } => (true, *request_id == request),
@@ -113,14 +126,6 @@ pub struct SlotRecord {
     closed: BTreeSet<Uuid>,
 }
 
-/// What one edit of the slot did.
-enum SlotEdit<T> {
-    /// Nothing changes, and nothing is written.
-    Keep(T),
-    /// The edited record is written by one CAS.
-    Write(T),
-}
-
 enum SlotDuty {
     /// Admission may refuse a caller before it takes ownership.
     Admission,
@@ -129,6 +134,18 @@ enum SlotDuty {
 }
 
 impl SlotRecord {
+    fn take_head(&mut self) {
+        if !self.fence_queue.is_empty() { self.fence_queue.remove(0); }
+    }
+
+    fn instance_mut(&mut self, identity: &FenceIdentity) -> Option<&mut FenceInstance> {
+        self.instances.iter_mut().find(|instance| instance.identity == *identity)
+    }
+
+    fn standing_hold(&self) -> Option<&FenceInstance> {
+        self.instances.iter().find(|instance| instance.is_hold())
+    }
+
     pub async fn read(store: &UnitStore, family: Uuid) -> Result<Option<(Self, Tag)>> {
         let read = read_fence_record::<Self>(store, &slot_key(family)?, SLOT_FORMAT, "A family fence slot").await?;
         if read.as_ref().is_some_and(|(slot, _)| !slot.is_sound()) { return Err(malformed()); }
@@ -162,20 +179,11 @@ impl SlotRecord {
     /// the head from scratch, and restore parties never acquire deadlines.
     fn advance_fence_queue(&mut self, now_micros: i64, claimant: Option<(Uuid, [u8; 32])>) -> bool {
         let Some(head) = self.fence_queue.first_mut() else { return false };
-        if claimant.is_some_and(|(issuer, request)| head.is_create(issuer, request)) {
-            return false;
-        }
-        let FenceParty::Create { eligibility, .. } = &mut head.party else { return false };
-        match *eligibility {
-            FenceEligibility::Unobserved => {
-                *eligibility = FenceEligibility::ExpiresAt(now_micros.saturating_add(FENCE_HEAD_GRACE_MICROS));
-                true
-            }
-            FenceEligibility::ExpiresAt(deadline) if now_micros >= deadline => {
-                self.fence_queue.remove(0);
-                true
-            }
-            FenceEligibility::ExpiresAt(_) => false,
+        let claimed = claimant.is_some_and(|(issuer, request)| head.is_create(issuer, request));
+        match head.turn(claimed, now_micros) {
+            QueueTurn::Wait => false,
+            QueueTurn::Observe => true,
+            QueueTurn::Expire => { self.fence_queue.remove(0); true }
         }
     }
 
@@ -186,9 +194,7 @@ impl SlotRecord {
         if after != before {
             slot.gating_gen = rtdb_storage_encoding::counter::next_u64(slot.gating_gen, malformed)?;
             for instance in &mut slot.instances {
-                if !before.contains(&instance.identity) {
-                    instance.added_at = slot.gating_gen;
-                }
+                instance.added_at = fork_fence_step::stamp_added(before.contains(&instance.identity), instance.added_at, slot.gating_gen);
             }
         }
         Ok(())
@@ -231,18 +237,22 @@ impl SlotRecord {
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
-            let (mut slot, tag) = Self::read_for_update(store, family).await?;
-            let before: BTreeSet<FenceIdentity> = slot.instances.iter().map(|instance| instance.identity).collect();
-            let answer = match edit(&mut slot)? {
-                SlotEdit::Keep(answer) => return Ok((answer, slot)),
-                SlotEdit::Write(answer) => answer,
-            };
-            Self::stamp_slot_write(&mut slot, before)?;
-            if Self::commit_slot_cas(store, &key, tag.as_ref(), &slot).await? {
-                return Ok((answer, slot));
-            }
+            if let Some(done) = Self::try_edit(store, family, &key, &mut edit).await? { return Ok(done); }
             Self::record_cas_conflict(&duty, &mut budget)?;
         }
+    }
+
+    async fn try_edit<T>(store: &UnitStore, family: Uuid, key: &ObjectKey, edit: &mut impl FnMut(&mut Self) -> Result<SlotEdit<T>>)
+        -> Result<Option<(T, Self)>>
+    {
+        let (mut slot, tag) = Self::read_for_update(store, family).await?;
+        let before = slot.instances.iter().map(|instance| instance.identity).collect();
+        let answer = match edit(&mut slot)? {
+            SlotEdit::Keep(answer) => return Ok(Some((answer, slot))),
+            SlotEdit::Write(answer) => answer,
+        };
+        Self::stamp_slot_write(&mut slot, before)?;
+        Ok(Self::commit_slot_cas(store, key, tag.as_ref(), &slot).await?.then_some((answer, slot)))
     }
 }
 
@@ -404,7 +414,7 @@ impl ForkFence {
 
     fn own_wait_version(slot: &SlotRecord, issuer: Uuid, request: [u8; 32]) -> Option<Version> {
         for instance in slot.instances.iter() {
-            if instance.identity.issuer != issuer || instance.identity.request_id != request { continue; }
+            if !fork_fence_step::same_hold(instance.identity.issuer == issuer, instance.identity.request_id == request) { continue; }
             match instance.phase {
                 FencePhase::Granted { v } => return Some(v),
                 FencePhase::Publishing { mark } => return Some(Version(mark)),
@@ -416,7 +426,7 @@ impl ForkFence {
 
     fn supersede_own_holds(slot: &mut SlotRecord, issuer: Uuid, request: [u8; 32]) -> bool {
         let before = slot.instances.len();
-        slot.instances.retain(|instance| !(instance.identity.issuer == issuer && instance.identity.request_id == request));
+        slot.instances.retain(|instance| !fork_fence_step::same_hold(instance.identity.issuer == issuer, instance.identity.request_id == request));
         fork_fence_step::slot_retain_changed(before, slot.instances.len())
     }
 
@@ -437,19 +447,31 @@ impl ForkFence {
         let request = identity.request_id;
         let (open, slot) = SlotRecord::update(store, self.family, SlotDuty::Admission, |slot| {
             slot.admit(issuer)?;
-            if slot.instance(&identity).is_some() { return Ok(SlotEdit::Keep(None)); }
-            if self.timed_over.is_some_and(|version| version != slot.version) {
-                return Ok(SlotEdit::Keep(Some(HoldOpen::Overtaken)));
-            }
-            if let Some(v) = Self::own_wait_version(slot, issuer, request) {
-                return Ok(SlotEdit::Keep(Some(HoldOpen::Wait { v })));
-            }
+            if let Some(answer) = self.standing_answer(slot, identity) { return Ok(answer); }
             let superseded = Self::supersede_own_holds(slot, issuer, request);
             self.open_hold_standing_or_admit(slot, identity, &subtree, coordinator, ticket, &now_micros, superseded)
         }).await?;
         match open {
             Some(open) => Ok(open),
             None => slot.instance(&identity).cloned().map(HoldOpen::Opened).ok_or_else(fenced),
+        }
+    }
+
+    fn standing_answer(&self, slot: &SlotRecord, identity: FenceIdentity) -> Option<SlotEdit<Option<HoldOpen>>> {
+        if slot.instance(&identity).is_some() { return Some(SlotEdit::Keep(None)); }
+        if fork_fence_step::overtaken(self.timed_over, slot.version) {
+            return Some(SlotEdit::Keep(Some(HoldOpen::Overtaken)));
+        }
+        let v = Self::own_wait_version(slot, identity.issuer, identity.request_id)?;
+        Some(SlotEdit::Keep(Some(HoldOpen::Wait { v })))
+    }
+
+    fn busy_edit(slot: &mut SlotRecord, waiter: FenceWaiter, issuer: Uuid, action: QueueBusyAction) -> SlotEdit<Option<HoldOpen>> {
+        let busy = Some(HoldOpen::Busy { issuer, foreign: issuer != waiter.issuer });
+        match action {
+            QueueBusyAction::PushAndWrite => { slot.fence_queue.push(waiter); SlotEdit::Write(busy) }
+            QueueBusyAction::WriteOnly => SlotEdit::Write(busy),
+            QueueBusyAction::KeepOnly => SlotEdit::Keep(busy),
         }
     }
 
@@ -464,14 +486,10 @@ impl ForkFence {
         let waiter = FenceWaiter {
             issuer, party: FenceParty::Create { request_id: request, eligibility: FenceEligibility::Unobserved },
         };
-        if let Some(standing) = slot.instances.iter().find(|instance| instance.is_hold()) {
-            let foreign = standing.identity.issuer != issuer;
-            let busy = Some(HoldOpen::Busy { issuer: standing.identity.issuer, foreign });
-            if foreign && !queued {
-                slot.fence_queue.push(waiter);
-                return Ok(SlotEdit::Write(busy));
-            }
-            return Ok(if superseded { SlotEdit::Write(busy) } else { SlotEdit::Keep(busy) });
+        if let Some(standing) = slot.standing_hold() {
+            let owner = standing.identity.issuer;
+            let action = fork_fence_step::standing_action(owner != issuer, queued, superseded);
+            return Ok(Self::busy_edit(slot, waiter, owner, action));
         }
         self.open_hold_queue_or_push(slot, identity, subtree, coordinator, ticket, now_micros, superseded, queued, waiter)
     }
@@ -483,18 +501,15 @@ impl ForkFence {
         now_micros: &impl Fn() -> i64, superseded: bool, queued: bool, waiter: FenceWaiter,
     ) -> Result<SlotEdit<Option<HoldOpen>>> {
         let (issuer, request) = (identity.issuer, identity.request_id);
-        let changed = slot.advance_fence_queue(now_micros(), Some((issuer, request))) || superseded;
+        let progressed = slot.advance_fence_queue(now_micros(), Some((issuer, request)));
         if let Some(head) = slot.fence_queue.first()
             && !head.is_create(issuer, request)
         {
-            let busy = Some(HoldOpen::Busy { issuer: head.issuer, foreign: head.issuer != issuer });
-            return Ok(match fork_fence_step::queue_head_busy_action(queued, changed) {
-                QueueBusyAction::PushAndWrite => { slot.fence_queue.push(waiter); SlotEdit::Write(busy) }
-                QueueBusyAction::WriteOnly => SlotEdit::Write(busy),
-                QueueBusyAction::KeepOnly => SlotEdit::Keep(busy),
-            });
+            let owner = head.issuer;
+            let action = fork_fence_step::queue_head_busy_action(queued, progressed || superseded);
+            return Ok(Self::busy_edit(slot, waiter, owner, action));
         }
-        if !slot.fence_queue.is_empty() { slot.fence_queue.remove(0); }
+        slot.take_head();
         slot.instances.push(FenceInstance {
             identity, added_at: 0, phase: FencePhase::Arming, held: self.held.clone(),
             subtree: subtree.to_vec(), coordinator, ticket,
@@ -507,17 +522,13 @@ impl ForkFence {
     pub async fn follow_ticket(&self, store: &UnitStore, ticket: (u64, u64)) -> Result<bool> {
         let identity = self.identity()?;
         let (followed, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
-            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == identity) else {
+            let Some(instance) = slot.instance_mut(&identity) else {
                 return Ok(SlotEdit::Keep(false));
             };
-            if !matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured) {
-                return Ok(SlotEdit::Keep(false));
-            }
-            if instance.ticket == Some(ticket) {
-                return Ok(SlotEdit::Keep(true));
-            }
-            instance.ticket = Some(ticket);
-            Ok(SlotEdit::Write(true))
+            let allowed = matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured);
+            let edit = fork_fence_step::ticket_edit(allowed, instance.ticket == Some(ticket));
+            if let SlotEdit::Write(_) = edit { instance.ticket = Some(ticket); }
+            Ok(edit)
         }).await?;
         Ok(followed)
     }
@@ -544,6 +555,10 @@ impl ForkFence {
         Ok(())
     }
 
+    fn publishable(slot: &SlotRecord, identity: FenceIdentity, from: &impl Fn(&FencePhase) -> bool) -> Option<usize> {
+        slot.instances.iter().position(|instance| instance.identity == identity && from(&instance.phase))
+    }
+
     fn has_published_mark(slot: &SlotRecord, issuer: Uuid, request: [u8; 32], publishing: FencePhase) -> bool {
         slot.instances.iter().any(|instance| instance.identity.issuer == issuer
             && instance.identity.request_id == request && instance.phase == publishing)
@@ -562,7 +577,7 @@ impl ForkFence {
             if Self::has_published_mark(slot, issuer, request, publishing) {
                 return Ok(SlotEdit::Keep(true));
             }
-            let Some(at) = slot.instances.iter().position(|instance| instance.identity == identity && from(&instance.phase)) else {
+            let Some(at) = Self::publishable(slot, identity, &from) else {
                 return Ok(SlotEdit::Keep(false));
             };
             let hold = slot.instances.remove(at);
@@ -607,7 +622,7 @@ impl ForkFence {
             let queued = slot.fence_queue.iter().any(|waiter| waiter.is_restore(issuer));
             let waiter = FenceWaiter { issuer, party: FenceParty::Restore };
             let mut progressed = false;
-            let busy = match slot.instances.iter().find(|instance| instance.is_hold()) {
+            let busy = match slot.standing_hold() {
                 Some(standing) => Some(RestoreParty::Busy { issuer: standing.identity.issuer }),
                 None => {
                     progressed = slot.advance_fence_queue(now_micros(), None);
@@ -642,7 +657,7 @@ impl ForkFence {
         let (identity, slot) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             slot.admit(identity.issuer)?;
             if let Some(standing) = slot.instances.iter()
-                .find(|instance| instance.identity.issuer == identity.issuer && instance.phase == wanted)
+                .find(|instance| fork_fence_step::publication_matches(instance.identity.issuer == identity.issuer, instance.phase == wanted))
             {
                 return Ok(SlotEdit::Keep(standing.identity));
             }
@@ -670,17 +685,10 @@ impl ForkFence {
             rtdb_effects::yield_now().await;
         }
         let (moved, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
-            let found = slot.instances.iter_mut().find(|instance| instance.identity == identity);
-            let already = found.as_ref().is_some_and(|instance| instance.phase == to);
-            let admits = found.as_ref().is_some_and(|instance| from(&instance.phase));
-            match (fork_fence_step::advance_phase_action(found.is_some(), already, admits), found) {
-                (AdvancePhaseAction::AlreadyTarget, _) => Ok(SlotEdit::Keep(true)),
-                (AdvancePhaseAction::Transition, Some(instance)) => {
-                    instance.phase = to;
-                    Ok(SlotEdit::Write(true))
-                }
-                _ => Ok(SlotEdit::Keep(false)),
-            }
+            let Some(instance) = slot.instance_mut(&identity) else { return Ok(SlotEdit::Keep(false)) };
+            let edit = fork_fence_step::phase_edit(instance.phase == to, from(&instance.phase));
+            if let SlotEdit::Write(_) = edit { instance.phase = to; }
+            Ok(edit)
         }).await?;
         Ok(moved)
     }
@@ -745,6 +753,22 @@ impl ForkFence {
         slot.instances.iter().filter(move |instance| instance.identity.issuer == issuer && instance.is_of_hold())
     }
 
+    fn keep_instance(instance: &FenceInstance, issuer: Uuid, recorded: &Result<UnconfirmedHolds>) -> bool {
+        if instance.identity.issuer != issuer { return true; }
+        let handed = recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));
+        !fork_fence_step::release_slot(instance.is_of_hold(), handed)
+    }
+
+    fn release_recorded(slot: &mut SlotRecord, issuer: Uuid, recorded: &Result<UnconfirmedHolds>) -> SlotEdit<bool> {
+        let before = (slot.part(issuer), slot.instances.len(), slot.fence_queue.len());
+        slot.instances.retain(|instance| Self::keep_instance(instance, issuer, recorded));
+        Self::drop_issuer_waiters(slot, issuer);
+        let after = settled(before.0, slot.part(issuer).stands);
+        if after.closed { slot.closed.insert(issuer); }
+        let unchanged = before == (after, slot.instances.len(), slot.fence_queue.len());
+        if unchanged { SlotEdit::Keep(after.stands) } else { SlotEdit::Write(after.stands) }
+    }
+
     fn drop_issuer_waiters(slot: &mut SlotRecord, issuer: Uuid) {
         slot.fence_queue.retain(|waiter| waiter.issuer != issuer);
     }
@@ -761,16 +785,8 @@ impl ForkFence {
             let slot = SlotRecord::current(store, family).await?;
             let of_holds = Self::issuer_hold_instances(&slot, issuer);
             let recorded = UnconfirmedHolds::hand_over(store, issuer, of_holds).await;
-            let leaves = |instance: &FenceInstance| !instance.is_of_hold()
-                || recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));
             let (left, _) = SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
-                let before = (slot.part(issuer), slot.instances.len(), slot.fence_queue.len());
-                slot.instances.retain(|instance| instance.identity.issuer != issuer || !leaves(instance));
-                Self::drop_issuer_waiters(slot, issuer);
-                let after = settled(before.0, slot.part(issuer).stands);
-                if after.closed { slot.closed.insert(issuer); }
-                let unchanged = before == (after, slot.instances.len(), slot.fence_queue.len());
-                Ok(if unchanged { SlotEdit::Keep(after.stands) } else { SlotEdit::Write(after.stands) })
+                Ok(Self::release_recorded(slot, issuer, &recorded))
             }).await?;
             let record = recorded?;
             // One that came between the two steps is not on record yet.
@@ -832,6 +848,14 @@ pub enum GatedFrame {
 }
 
 impl GatedFrame {
+    fn blocks_noncommit(&self, gating: &Gating) -> bool {
+        match self {
+            Self::Transaction(writes) => gating.meets(writes),
+            Self::Restore => true,
+            Self::Commit(_) => false,
+        }
+    }
+
     fn written_units(&self) -> Option<&BTreeSet<[u8; 32]>> {
         match self {
             Self::Transaction(writes) | Self::Commit(writes) => Some(&writes.units),
@@ -891,11 +915,7 @@ impl GatedFrames {
         fork_fence_step::gate_group(
             gating.is_open(),
             || self.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(writes) if gating.meets(writes))),
-            || self.frames.iter().any(|(_, frame)| match frame {
-                GatedFrame::Transaction(writes) => gating.meets(writes),
-                GatedFrame::Restore => true,
-                GatedFrame::Commit(_) => false,
-            }),
+            || self.frames.iter().any(|(_, frame)| frame.blocks_noncommit(gating)),
         ).answer()
     }
 }
@@ -957,11 +977,7 @@ pub(crate) async fn retire_slot(
     let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/fence-leases", family.simple()))?;
     let occupied = || Anomaly::from_code(public::ERASURE_FENCED.code(),
         "The family fence cannot retire while an instance, waiter or lease remains");
-    let blocked = fork_fence_step::slot_retire_blocked(
-        slot.is_some(),
-        slot.as_ref().is_some_and(|(s, _)| !s.instances.is_empty()),
-        slot.as_ref().is_some_and(|(s, _)| !s.fence_queue.is_empty()),
-    );
+    let blocked = fork_fence_step::slot_busy(slot.as_ref().map(|(s, _)| (s.instances.len(), s.fence_queue.len())));
     if blocked {
         return Err(occupied());
     }

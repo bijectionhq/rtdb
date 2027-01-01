@@ -37337,6 +37337,8 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	advance	shell	thin fork-fence w
 rust/crates/unit-store/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	answer	shell	maps the three GroupGate verdicts to success, hold_gated or fenced
 rust/crates/unit-store/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	blocks_noncommit	shell	Dispatch frame kinds to the noncommit gate predicate.
+rust/crates/unit-store/src/lineage/fork_fence.rs	busy_edit	shell	Apply the selected queue action and return Busy with its owner.
 rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	passes the open flag and both lazy frame scans to gate_group and returns the verdict through GroupGate::answer
 rust/crates/unit-store/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
@@ -37356,12 +37358,14 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	hold_busy	shell	thin fork-fence
 rust/crates/unit-store/src/lineage/fork_fence.rs	hold_gated	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	identity	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	instance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	instance_mut	shell	Borrow the instance with the exact fence identity.
 rust/crates/unit-store/src/lineage/fork_fence.rs	is_create	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	is_of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	is_restore	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	is_sound	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_hold_instances	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	keep_instance	shell	Project issuer and recorded evidence into release_slot.
 rust/crates/unit-store/src/lineage/fork_fence.rs	lease_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	left_by	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	meets	shell	supplies the publication and erase flags and lazy written and masked set intersections to meets_fence
@@ -37376,12 +37380,14 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	phase	shell	thin fork-fence wra
 rust/crates/unit-store/src/lineage/fork_fence.rs	previous_writer	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	publish_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	publishable	shell	Find the exact identity satisfying the supplied phase predicate.
 rust/crates/unit-store/src/lineage/fork_fence.rs	read	shell	reads the record under its key through read_fence_record
 rust/crates/unit-store/src/lineage/fork_fence.rs	read_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	read_for_update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	record_cas_conflict	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	release_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	release_published	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	release_recorded	shell	Apply the recorded removals and settled closure in the same slot edit.
 rust/crates/unit-store/src/lineage/fork_fence.rs	release_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	release_spent_lease	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	restore_fence_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
@@ -37391,9 +37397,14 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	seal_capture	shell	thin fork-fe
 rust/crates/unit-store/src/lineage/fork_fence.rs	settles	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	slot_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	stamp_slot_write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	standing_answer	shell	Return the standing identity, overtaken decision or own wait version before admission.
+rust/crates/unit-store/src/lineage/fork_fence.rs	standing_hold	shell	Locate the first hold in the slot.
 rust/crates/unit-store/src/lineage/fork_fence.rs	stands	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	supersede_own_holds	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	take_head	shell	Remove the first waiter when present.
 rust/crates/unit-store/src/lineage/fork_fence.rs	take_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	try_edit	shell	Perform one tagged read, apply the edit and CAS the stamped record on Write.
+rust/crates/unit-store/src/lineage/fork_fence.rs	turn	shell	Project create eligibility into queue_turn and install its observation deadline.
 rust/crates/unit-store/src/lineage/fork_fence.rs	units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
@@ -37402,12 +37413,18 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	written_units	shell	thin fork-f
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	acknowledge	shell	one publication; gate_step::settles_more decides
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	admits_restore	shell	one refusal under an open instance
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	answered_lease	shell	opens a lease without an answer again
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	applicable	shell	Collect instances issued by the member’s strict ancestors.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check_frame	shell	Walk masks with mask_moved and apply the closure to written units.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	classify	shell	passes the frames on
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	closed_frame	shell	Map a closed frame to the typed refusal for its kind.
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	closes_any	shell	Visit written units with the cached closure predicate.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	current	shell	reads the monotonic age and held lease state for view_current
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	current_state	shell	Acquire the guard and retry renewal until view_current admits it.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	drop	shell	raises the sent extent and the last send
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	end_answered	shell	Apply may_end to the observed extent and CAS the ended lease.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	end_idle	shell	holds the write guard across lease resolution and replacement, with interval_elapsed and may_end deciding when to end
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	fence_poll	shell	passes the two bounds to next_pause
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
@@ -37419,6 +37436,7 @@ rust/crates/unit-store/src/lineage/fork_fence/gate.rs	held	shell	one projection 
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	idle_deadline	shell	adds the interval to the last send; gate_step::is_due decides
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judge_ended	shell	parts the instances by issuer; is_judged decides which issuers are judged
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judge_instances	shell	joins what each instance and the record still gate
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judge_issuer	shell	Partition the issuer’s instances and read the record and flags for judgement.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judged	shell	drained and gates decide; maps their answer
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	keep_recorded	shell	adds the recorded holds that the slot lost
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	lacks_one_of	shell	compares the identities of two views
@@ -37427,17 +37445,23 @@ rust/crates/unit-store/src/lineage/fork_fence/gate.rs	long_standing	shell	tells 
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	opening	shell	passes the observed epoch, sequence and tag to lease_opening and attaches the sent extent or maps the refusal
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	publication_over	shell	Project publication phases into drained.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	recovered_state	shell	Rebuild each lease variant around recovered_extent.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	recovery_due	shell	subscribes once to the channel
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew	shell	checks the cached view under the write guard before calling renew_held
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_for_eraser	shell	reads the stored lease only on EraserAction::Read and passes its epoch and end state to renew_observed
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_observed	shell	Read the epoch and terminal bit for the renewal decision.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	replace_lease	shell	one conditional write of the lease
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	sent_through	shell	one atomic load
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	settle_recovered	shell	applies recovered_extent to live leases before publishing the recovered end and clearing the wake
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	still_published	shell	Search the view using is_still_published.
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	take_held	shell	Move the held lease and tag out for a fresh attempt.
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	try_open	shell	Read or reuse the observed lease and CAS the selected opening.
 rust/crates/unit-store/src/lineage/fork_fence/gate.rs	unsent	shell	forgets the reserved extent
 rust/crates/unit-store/src/lineage/fork_retention.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
 rust/crates/unit-store/src/lineage/fork_retention.rs	append_child	shell	Publishes a full predecessor without the mutable floor before appending the new child.

@@ -32,9 +32,6 @@ pub const FENCE_LEASE: Duration = Duration::from_secs(1);
 /// issuer has no writer never ends by itself.
 const FENCE_STANDS_LONG: Duration = Duration::from_secs(60);
 
-/// What counts for a hold of an ended issuer while its record is missing or can not be read.
-const UNREAD: HoldRecord = HoldRecord { told: true, handed: false, decided: false };
-
 /// `FENCE_POLL`: 1 ms doubling to 50 ms (H.15.11). Answers the pause after `pause`.
 pub fn fence_poll(pause: Option<Duration>) -> Duration {
     rtdb_domain::pause::next_pause(pause, Duration::from_millis(1), Duration::from_millis(50))
@@ -59,6 +56,12 @@ pub trait FenceMarks: Send + Sync {
 struct AncestorMask {
     mark: Option<u64>,
     closes: Closes,
+}
+
+impl AncestorMask {
+    fn closes_any(&self, units: &BTreeSet<[u8; 32]>) -> bool {
+        units.iter().any(|unit| (self.closes)(unit))
+    }
 }
 
 /// The instances of the slot that apply to this member, by its own ancestry (H.17.1, H.19 G2).
@@ -103,6 +106,13 @@ enum LeaseStand {
 }
 
 impl LeaseStand {
+    fn take_held(&mut self) -> Option<(FenceLease, Tag)> {
+        match std::mem::replace(self, Self::Unanswered) {
+            Self::Held(lease, tag) => Some((lease, tag)),
+            Self::Absent | Self::Unanswered => None,
+        }
+    }
+
     fn lease(&self) -> Lease {
         match self {
             Self::Absent => Lease::Absent,
@@ -121,6 +131,10 @@ impl LeaseStand {
 }
 
 impl SlotView {
+    fn still_published(&self, identity: FenceIdentity) -> bool {
+        self.applicable.iter().any(|standing| gate_step::is_still_published(standing.identity == identity, standing.phase.is_hold()))
+    }
+
     /// The instance as this view last saw it, or as one that is first seen at `now`.
     fn seen(&self, FenceInstance { identity, phase, held, .. }: FenceInstance, now: Tick) -> SeenFence {
         let (since, told) = self.applicable.iter().find(|seen| seen.identity == identity)
@@ -145,7 +159,7 @@ impl GateState {
         let mut draining = self.draining.clone();
         for SeenFence { identity, phase, .. } in &self.view.applicable {
             if let FencePhase::Publishing { mark } = phase
-                && !view.applicable.iter().any(|standing| gate_step::is_still_published(standing.identity == *identity, standing.phase.is_hold()))
+                && !view.still_published(*identity)
             {
                 let owed = gate_step::owed_mark(draining.get(&identity.issuer).copied(), *mark);
                 draining.insert(identity.issuer, owed);
@@ -279,20 +293,23 @@ impl FenceGate {
         &self, frames: &GatedFrames, mark_read: impl Fn(usize, Uuid) -> Option<u64>, last: Lsn,
     ) -> Result<GateCheck> {
         if frames.is_exempt() { return Ok(GateCheck::Exempt); }
+        let state = self.current_state().await?;
+        frames.check_gating(&state.gating())?;
+        self.check_marks(&state, frames, &mark_read)?;
+        Ok(GateCheck::Admitted(GateTicket {
+            sent_through: Arc::clone(&self.sent_through),
+            last_gated: Arc::clone(&self.last_gated),
+            monotonic: Arc::clone(&self.monotonic),
+            last: Some(last),
+            _state: state,
+        }))
+    }
+
+    async fn current_state(&self) -> Result<OwnedRwLockReadGuard<GateState>> {
         let mut backoff = self.store.cas_backoff();
         loop {
             let state = Arc::clone(&self.state).read_owned().await;
-            if self.current(&state) {
-                frames.check_gating(&state.gating())?;
-                self.check_marks(&state, frames, &mark_read)?;
-                return Ok(GateCheck::Admitted(GateTicket {
-                    sent_through: Arc::clone(&self.sent_through),
-                    last_gated: Arc::clone(&self.last_gated),
-                    monotonic: Arc::clone(&self.monotonic),
-                    last: Some(last),
-                    _state: state,
-                }));
-            }
+            if self.current(&state) { return Ok(state); }
             drop(state);
             // A renewal never waits on a send: every ticket is released once its group is handed to the keeper
             // (H.15.1, H.19 U1). H.15.10: a renewal that fails refuses gated sends `Busy` until one succeeds.
@@ -304,18 +321,25 @@ impl FenceGate {
     /// K9 per unit (H.1.3, H.17.2(1)): a written unit closed by an ancestor whose mark moved past the frame's read.
     fn check_marks(&self, state: &GateState, frames: &GatedFrames, mark_read: &impl Fn(usize, Uuid) -> Option<u64>) -> Result<()> {
         for (index, frame) in &frames.frames {
-            let Some(units) = frame.written_units() else { continue };
-            for (ancestor, mask) in &state.masks {
-                if mask.mark <= mark_read(*index, *ancestor) { continue; }
-                if units.iter().any(|unit| (mask.closes)(unit)) {
-                    return Err(match frame {
-                        GatedFrame::Commit(_) => hold_gated(),
-                        _ => self.marks.unit_erased(),
-                    });
-                }
-            }
+            self.check_frame(state, *index, frame, mark_read)?;
         }
         Ok(())
+    }
+
+    fn check_frame(&self, state: &GateState, index: usize, frame: &GatedFrame, mark_read: &impl Fn(usize, Uuid) -> Option<u64>) -> Result<()> {
+        let Some(units) = frame.written_units() else { return Ok(()) };
+        for (ancestor, mask) in &state.masks {
+            if !gate_step::mask_moved(mask.mark, mark_read(index, *ancestor)) { continue; }
+            if mask.closes_any(units) { return Err(self.closed_frame(frame)); }
+        }
+        Ok(())
+    }
+
+    fn closed_frame(&self, frame: &GatedFrame) -> Anomaly {
+        match frame {
+            GatedFrame::Commit(_) => hold_gated(),
+            GatedFrame::Transaction(_) | GatedFrame::Restore => self.marks.unit_erased(),
+        }
     }
 
     fn current(&self, state: &GateState) -> bool {
@@ -348,13 +372,7 @@ impl FenceGate {
     pub async fn settle_recovered(&self, through: Lsn) -> Result<()> {
         let mut state = self.state.write().await;
         if let Some(lease) = self.answered_lease(&mut state).await? {
-            let recovered = match lease.state {
-                FenceLeaseState::Open { fence_seen, sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
-                    .map(|next| FenceLeaseState::Open { fence_seen, sent_through: Lsn(next) }),
-                FenceLeaseState::Opening { sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
-                    .map(|next| FenceLeaseState::Opening { sent_through: Lsn(next) }),
-                FenceLeaseState::Ended { .. } => None,
-            };
+            let recovered = Self::recovered_state(lease, through);
             if let Some(next) = recovered {
                 self.replace_lease(&mut state, FenceLease { state: next, ..lease }).await?;
             }
@@ -363,6 +381,16 @@ impl FenceGate {
         self.acknowledge(through);
         self.recovery_due.send_replace(false);
         Ok(())
+    }
+
+    fn recovered_state(lease: FenceLease, through: Lsn) -> Option<FenceLeaseState> {
+        match lease.state {
+            FenceLeaseState::Open { fence_seen, sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
+                .map(|next| FenceLeaseState::Open { fence_seen, sent_through: Lsn(next) }),
+            FenceLeaseState::Opening { sent_through } => gate_w33_step::recovered_extent(sent_through.0, through.0)
+                .map(|next| FenceLeaseState::Opening { sent_through: Lsn(next) }),
+            FenceLeaseState::Ended { .. } => None,
+        }
     }
 
     fn sent_through(&self) -> Lsn {
@@ -396,11 +424,7 @@ impl FenceGate {
     pub async fn renew_for_eraser(&self) -> Result<bool> {
         let mut state = self.state.write().await;
         let renew = match gate_w33_step::eraser_action(state.lease.lease()) {
-            EraserAction::Read => {
-                let observed = FenceLease::read(&self.store, self.family, self.stream).await?
-                    .map(|(lease, _)| (lease.epoch, matches!(lease.state, FenceLeaseState::Ended { .. })));
-                gate_w33_step::renew_observed(self.epoch, observed)
-            }
+            EraserAction::Read => self.renew_observed().await?,
             EraserAction::Renew => true,
             EraserAction::Skip => false,
         };
@@ -409,6 +433,12 @@ impl FenceGate {
             self.renew_held(&mut state).await?;
         }
         Ok(!self.has_unsettled_tail())
+    }
+
+    async fn renew_observed(&self) -> Result<bool> {
+        let observed = FenceLease::read(&self.store, self.family, self.stream).await?
+            .map(|(lease, _)| (lease.epoch, matches!(lease.state, FenceLeaseState::Ended { .. })));
+        Ok(gate_w33_step::renew_observed(self.epoch, observed))
     }
 
     /// Publishing a lease never waits on the stream (H.15.1): it records the sent extent every released ticket raised.
@@ -422,7 +452,7 @@ impl FenceGate {
     async fn still_draining(&self, draining: BTreeMap<Uuid, u64>, read: &BTreeMap<Uuid, ReadMark>) -> Result<BTreeMap<Uuid, u64>> {
         let mut waiting = BTreeMap::new();
         for (issuer, published) in draining {
-            let mark = read.get(&issuer).copied().unwrap_or(ReadMark { erase: None, closed: false });
+            let mark = drain_step::observed_mark(read.get(&issuer).copied());
             let flagged = mark.closed && owed_erase::of(&self.store, issuer).await?.is_some();
             if !drained(mark, published, flagged) { waiting.insert(issuer, published); }
         }
@@ -432,17 +462,21 @@ impl FenceGate {
     /// Stores the generation of `view` in the lease, where the lease does not state it yet.
     async fn publish_view(&self, state: &mut GateState, view: &SlotView) -> Result<()> {
         let (lease, _) = state.lease.held().ok_or_else(fenced)?;
-        let open = match lease.state {
-            FenceLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,
-            FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. } => Some(FenceLease {
-                state: FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: self.sent_through() }, ..*lease
-            }),
+        let seen = match lease.state {
+            FenceLeaseState::Open { fence_seen, .. } => Some(fence_seen),
+            FenceLeaseState::Opening { .. } => None,
             FenceLeaseState::Ended { .. } => return Err(fenced()),
         };
-        if let Some(open) = open {
-            self.replace_lease(state, open).await?;
+        if gate_step::publish_generation(seen, view.gating_gen) {
+            let open = FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: self.sent_through() };
+            let next = FenceLease { state: open, ..*lease };
+            self.replace_lease(state, next).await?;
         }
         Ok(())
+    }
+
+    fn applicable(&self, slot: &SlotRecord) -> Vec<FenceInstance> {
+        slot.instances.iter().filter(|instance| self.ancestors.contains(&instance.identity.issuer)).cloned().collect()
     }
 
     async fn renew_held(&self, state: &mut GateState) -> Result<()> {
@@ -453,8 +487,7 @@ impl FenceGate {
         let begun = HeldSince::now(self.monotonic.as_ref());
         let slot = SlotRecord::current(&self.store, self.family).await?;
         let now = self.monotonic.now();
-        let mut standing: Vec<FenceInstance> =
-            slot.instances.iter().filter(|instance| self.ancestors.contains(&instance.identity.issuer)).cloned().collect();
+        let mut standing = self.applicable(&slot);
         let (masks, read) = self.read_marks(state).await?;
         self.judge_ended(&read, state, &mut standing).await?;
         let view = SlotView {
@@ -501,30 +534,31 @@ impl FenceGate {
         &self, read: &BTreeMap<Uuid, ReadMark>, state: &mut GateState, standing: &mut Vec<FenceInstance>,
     ) -> Result<()> {
         for (&issuer, &mark) in read.iter().filter(|(_, mark)| mark.closed) {
-            let (own, others): (Vec<_>, Vec<_>) = std::mem::take(standing).into_iter().partition(|instance| instance.identity.issuer == issuer);
-            *standing = others;
-            if gate_step::is_judged(own.len(), state.final_holds.contains(&issuer)) { continue; }
-            let record = self.handed_over(issuer, &own).await?;
-            if record.as_ref().is_some_and(UnconfirmedHolds::is_final) { state.final_holds.insert(issuer); }
-            let flagged = self.flags_publication(issuer, &own).await?;
-            judge_instances(issuer, mark, flagged, &record, own, standing);
+            self.judge_issuer(issuer, mark, state, standing).await?;
         }
+        Ok(())
+    }
+
+    async fn judge_issuer(&self, issuer: Uuid, mark: ReadMark, state: &mut GateState, standing: &mut Vec<FenceInstance>) -> Result<()> {
+        let (own, others): (Vec<_>, Vec<_>) = std::mem::take(standing).into_iter().partition(|instance| instance.identity.issuer == issuer);
+        *standing = others;
+        if gate_step::is_judged(own.len(), state.final_holds.contains(&issuer)) { return Ok(()); }
+        let record = self.handed_over(issuer, &own).await?;
+        if gate_step::final_record(record.as_ref().map(UnconfirmedHolds::is_final)) { state.final_holds.insert(issuer); }
+        let flagged = self.flags_publication(issuer, &own).await?;
+        judge_instances(issuer, mark, flagged, &record, own, standing);
         Ok(())
     }
 
     /// The record of an ended issuer, with the holds of `own` put on it where it still takes them. `None` while it is missing or
     /// can not be read.
     async fn handed_over(&self, issuer: Uuid, own: &[FenceInstance]) -> Result<Option<UnconfirmedHolds>> {
-        match UnconfirmedHolds::hand_over(&self.store, issuer, own.iter().filter(|instance| instance.is_of_hold())).await {
-            Ok(record) => Ok(Some(record)),
-            // It takes no more, or it can not be read. In the first case it still says what it keeps.
-            Err(error) if error.fate().turn() == Turn::Stop => match UnconfirmedHolds::of(&self.store, issuer).await {
-                Ok(record) => Ok(record),
-                Err(error) if error.fate().turn() == Turn::Stop => Ok(None),
-                Err(error) => Err(error),
-            },
-            Err(error) => Err(error),
+        let result = UnconfirmedHolds::hand_over(&self.store, issuer, own.iter().filter(|instance| instance.is_of_hold())).await;
+        if let Some(record) = crate::answer_step::unless(result, |error| error.fate().turn() == Turn::Stop)? {
+            return Ok(Some(record));
         }
+        let read = UnconfirmedHolds::of(&self.store, issuer).await;
+        Ok(crate::answer_step::unless(read, |error| error.fate().turn() == Turn::Stop)?.flatten())
     }
 
     /// Whether the stored record of an issuer flags this member with a publication among `own`.
@@ -548,23 +582,24 @@ impl FenceGate {
     /// Announces the lease before the slot is read (H.8). It CASes over a lower epoch's record in any state, over
     /// absent or `Ended` at its own epoch, and over its own epoch's lease, there being one writer per epoch (H.19 U2).
     async fn open_lease(&self, state: &mut GateState) -> Result<()> {
-        let mut previous = match std::mem::replace(&mut state.lease, LeaseStand::Unanswered) {
-            LeaseStand::Held(lease, tag) => Some((lease, tag)),
-            LeaseStand::Absent | LeaseStand::Unanswered => None,
-        };
+        let mut previous = state.lease.take_held();
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if previous.is_none() {
-                previous = FenceLease::read(&self.store, self.family, self.stream).await?;
-            }
-            let (next, expected) = self.opening(previous.as_ref())?;
-            if let Some(tag) = next.write(&self.store, self.family, self.stream, expected).await? {
-                state.lease = LeaseStand::Held(next, tag);
+            if let Some(held) = self.try_open(previous.take()).await? {
+                state.lease = held;
                 return Ok(());
             }
-            previous = None;
         }
+    }
+
+    async fn try_open(&self, previous: Option<(FenceLease, Tag)>) -> Result<Option<LeaseStand>> {
+        let previous = match previous {
+            Some(held) => Some(held),
+            None => FenceLease::read(&self.store, self.family, self.stream).await?,
+        };
+        let (next, expected) = self.opening(previous.as_ref())?;
+        Ok(next.write(&self.store, self.family, self.stream, expected).await?.map(|tag| LeaseStand::Held(next, tag)))
     }
 
     /// The writer's idle tick: ends the lease once its sent extent settled and no gated frame went out for L. A lease
@@ -576,14 +611,18 @@ impl FenceGate {
             return Ok(());
         }
         let Some(lease) = self.answered_lease(&mut state).await? else { return Ok(()); };
-        if matches!(lease.state, FenceLeaseState::Ended { .. }) { return Ok(()); }
+        self.end_answered(&mut state, lease).await
+    }
+
+    async fn end_answered(&self, state: &mut GateState, lease: FenceLease) -> Result<()> {
+        if let FenceLeaseState::Ended { .. } = lease.state { return Ok(()); }
         let last = self.sent_through();
         let settled = self.settled.borrow().0;
         if !gate_w33_step::may_end(settled, last.0, *self.recovery_due.borrow()) {
             return Ok(());
         }
         let ended = FenceLease { state: FenceLeaseState::Ended { last }, ..lease };
-        self.replace_lease(&mut state, ended).await?;
+        self.replace_lease(state, ended).await?;
         state.read_at = None;
         Ok(())
     }
@@ -608,13 +647,17 @@ fn judge_instances(
     keep_recorded(record, standing);
 }
 
+fn publication_over(mark: ReadMark, flagged: bool, phase: FencePhase) -> bool {
+    match phase {
+        FencePhase::Publishing { mark: published } => drained(mark, published, flagged),
+        FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured | FencePhase::Granted { .. } => true,
+    }
+}
+
 /// What one instance of an ended issuer still gates, if anything. [`drained`] and [`gates`] decide.
 fn judged(mark: ReadMark, flagged: bool, record: &Option<UnconfirmedHolds>, instance: FenceInstance) -> Option<FenceInstance> {
-    let over = match instance.phase {
-        FencePhase::Publishing { mark: published } => drained(mark, published, flagged),
-        _ => true,
-    };
-    let hold = instance.is_of_hold().then(|| record.as_ref().map_or(UNREAD, |record| record.says(&instance.identity)));
+    let over = publication_over(mark, flagged, instance.phase);
+    let hold = drain_step::hold_evidence(instance.is_of_hold(), record.as_ref().map(|record| record.says(&instance.identity)));
     let units = instance.hold_units();
     match gates(over, hold, !units.is_empty()) {
         Gates::Everything if over => Some(kept_instance(instance.identity, HeldUnits::All)),
