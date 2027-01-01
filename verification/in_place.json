@@ -223403,6 +223403,8 @@
         "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::db_writer::writer_step::oid_stable": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
         "rtdb_tx::transact::db_writer::writer_step::route_read_failure": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+        "rtdb_tx::transact::state::rebind_step::census_action": "rust/crates/tx/src/transact/state/rebind_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::extend_fields_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::state::rebind_step::advance_posting": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::receipts::receipts_w35_step::attachable_units": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
         "rtdb_tx::transact::db_writer::db_writer_w50_step::binary_key_suffices": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs",
@@ -230198,6 +230200,20 @@
           "find": "if missed { Ok(key) } else { Err(error) }",
           "replace": "if !missed { Ok(key) } else { Err(error) }",
           "defect": "Retries a non-miss and propagates a prefetch miss."
+        },
+        "tx-census-action": {
+          "function": "rtdb_tx::transact::state::rebind_step::census_action",
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "EventOp::Erase => None,",
+          "replace": "EventOp::Erase => Some(CensusAction::CountDelete),",
+          "defect": "Allows an erased row to rebind as a deletion."
+        },
+        "tx-extend-fields-len": {
+          "function": "rtdb_tx::transact::outcome::wire_step::extend_fields_len",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "prefix.saturating_add(payload_len(1, entry))",
+          "replace": "prefix.saturating_add(entry)",
+          "defect": "Omits the struct entry header from the measured length."
         },
         "tx-advance-posting": {
           "function": "rtdb_tx::transact::state::rebind_step::advance_posting",

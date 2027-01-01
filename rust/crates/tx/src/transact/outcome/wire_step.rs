@@ -109,6 +109,14 @@ pub(super) fn entry_len(name: usize, value: usize) -> usize {
     payload_len(1, name).saturating_add(payload_len(2, value))
 }
 
+/// Add one length-delimited entry to a struct body, including its field header.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(prefix + payload_size(1, entry)),
+))]
+pub(super) fn extend_fields_len(prefix: usize, entry: usize) -> usize {
+    prefix.saturating_add(payload_len(1, entry))
+}
+
 /// The length of a timestamp's body. Only a zoned timestamp has a third field.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == capped(number(1, varint::encoded_signed(value)).len() + number(2, unit).len() + zone_size(zone)),
@@ -217,6 +225,10 @@ mod record_tests {
 
     #[test]
     fn nested_fields_cross_varint_boundaries_and_saturate() {
+        assert_eq!(extend_fields_len(7, 127), 136);
+        assert_eq!(extend_fields_len(7, 128), 138);
+        assert_eq!(extend_fields_len(usize::MAX - 1, 0), usize::MAX);
+        assert_eq!(extend_fields_len(0, usize::MAX), usize::MAX);
         for size in [0, 124, 125, 126, 127, 128, 16383] {
             let mut item = Vec::new();
             write_payload(16, &vec![0; size], &mut item);

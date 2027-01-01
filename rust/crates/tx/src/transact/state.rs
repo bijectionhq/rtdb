@@ -94,15 +94,15 @@ fn measure_rebind_rows(
     table: &TableRef, definition: Option<&BranchTable>, batch: &IndexBatch, offsets: Option<&[usize]>,
 ) -> Result<Option<Vec<MeasuredCensusRow>>> {
     use rtdb_fold_persisted::census::{measure_compact_batch_put, measure_event_batch_put};
-    use rtdb_storage_encoding::time::EventOp;
+    use rebind_step::CensusAction;
 
     let mut rows = Vec::with_capacity(batch.len());
     for (row, header) in batch.headers().iter().enumerate() {
         let Some(pos) = header.position else { return Ok(None) };
-        let change = match header.op {
-            EventOp::Erase => return Ok(None),
-            EventOp::Delete | EventOp::Redacted => MeasuredCensusChange::Counted(CountedChange::Delete),
-            EventOp::Put => {
+        let change = match rebind_step::census_action(header.op) {
+            None => return Ok(None),
+            Some(CensusAction::CountDelete) => MeasuredCensusChange::Counted(CountedChange::Delete),
+            Some(CensusAction::MeasurePut) => {
                 let size = if batch.is_compact() {
                     measure_compact_batch_put(batch, row, table, definition)?
                 } else {

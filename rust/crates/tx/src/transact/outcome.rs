@@ -437,7 +437,7 @@ mod wire_encode {
         for (name, val) in cells {
             let v_len = value_body_len(val)?;
             let f_len = entry_len(name.len(), v_len);
-            fields_len = fields_len.saturating_add(payload_len(1, f_len));
+            fields_len = wire_step::extend_fields_len(fields_len, f_len);
         }
         Some(fields_len)
     }

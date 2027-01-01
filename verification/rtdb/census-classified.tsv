@@ -36611,6 +36611,14 @@ rust/crates/tx/src/transact/outcome.rs	timestamp_field	shell	Uses timestamp_len 
 rust/crates/tx/src/transact/outcome.rs	transaction_length_error	shell	Reports failure to encode the measured transaction.
 rust/crates/tx/src/transact/outcome.rs	unit_fields	shell	Streams dated units, receipt units, labels and request bytes.
 rust/crates/tx/src/transact/outcome.rs	value_fields	shell	Routes scalar tags through the common measuring and writing visitor.
+rust/crates/tx/src/transact/outcome.rs	fields_len	shell	Folds borrowed cells through entry_len and extend_fields_len after measuring each value.
+rust/crates/tx/src/transact/outcome.rs	fixed_field	shell	Dispatches fixed-width bytes to prost key sizing or key emission and a slice copy.
+rust/crates/tx/src/transact/outcome.rs	list_items	shell	Walks borrowed list cells using binary_item_len for packed bytes and the nested visitor for text and general values.
+rust/crates/tx/src/transact/outcome.rs	map_items	shell	Streams each borrowed key and value through nested fields and appends the protobuf sorted flag.
+rust/crates/tx/src/transact/outcome.rs	nested	shell	Measures the callback body and uses payload_len or write_header before replaying it into the output buffer.
+rust/crates/tx/src/transact/outcome.rs	scalar_fields	shell	Delegates scalar sizing and emission to the generated protobuf message.
+rust/crates/tx/src/transact/outcome.rs	struct_field	shell	Dispatches the measured struct body to payload_len or write_fields.
+rust/crates/tx/src/transact/outcome.rs	write_fields	shell	Streams names and nested values under the entry_len and value headers in cell order.
 rust/crates/tx/src/transact/outcome.rs	visit	shell	Visits the transaction tail in protobuf tag order.
 rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks its recorded and canonical commitments against the supplied payload
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
@@ -40422,6 +40430,7 @@ rust/crates/tx/src/transact/state.rs	reserve_plain_rows	shell	Reserves retained 
 rust/crates/tx/src/transact/state.rs	stage_author	shell	Stages the authored record and applies retry_decision before returning the append.
 rust/crates/tx/src/transact/state.rs	staged_change_key	shell	Borrows the affected table and materializes its change key.
 rust/crates/tx/src/transact/state.rs	staged_group_change	shell	Checks one frame against the predecessor and selects its successor head.
+rust/crates/tx/src/transact/state.rs	measure_rebind_rows	shell	Applies census_action to positioned batch headers and reads physical put sizes and any required posting keys and offsets.
 rust/crates/tx/src/transact/state.rs	take_index_reads	shell	Takes prefetched reads only at the current cut.
 rust/crates/tx-derive/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry	shell	Hands the metadata and snapshot of the head to cached_registry_parts.

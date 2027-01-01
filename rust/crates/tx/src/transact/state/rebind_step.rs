@@ -6,6 +6,34 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use rtdb_storage_encoding::time::EventOp;
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CensusAction { MeasurePut, CountDelete }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == None) <==> (op is Erase),
+        (out == Some(CensusAction::MeasurePut)) <==> (op is Put),
+        (out == Some(CensusAction::CountDelete)) <==> (op is Delete || op is Redacted),
+))]
+pub(super) fn census_action(op: EventOp) -> Option<CensusAction> {
+    match op {
+        EventOp::Erase => None,
+        EventOp::Put => Some(CensusAction::MeasurePut),
+        EventOp::Delete | EventOp::Redacted => Some(CensusAction::CountDelete),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_puts_need_measurement_and_erases_prevent_rebinding() {
+    assert_eq!(census_action(EventOp::Erase), None);
+    assert_eq!(census_action(EventOp::Put), Some(CensusAction::MeasurePut));
+    assert_eq!(census_action(EventOp::Delete), Some(CensusAction::CountDelete));
+    assert_eq!(census_action(EventOp::Redacted), Some(CensusAction::CountDelete));
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (no_manifest && no_intent && no_settlement && no_deadline),
