@@ -1096,7 +1096,7 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     assert!(layout.cached_builder_bound().is_none());
     let builder_bound = layout.add_builder_bound(0).unwrap();
     for page in 0..2 {
-        reader.decode_scan_page(page, &warmup, None, Vec::new).await.unwrap();
+        reader.decode_scan_page(page, &warmup, None, &[]).await.unwrap();
         assert_eq!(layout.cached_builder_bound(), Some(Some(builder_bound)));
     }
     assert_eq!(iids, [0, 0, 0, 1, 2].map(|index| events[index].iid));

@@ -566,14 +566,14 @@ use super::*;
             for _ in 0..2 {
                 let scanned = visit_full_trie_events(&storage, &memory, &cancel, &slug, &trie, |_| Ok(())).await;
                 assert_eq!(scanned.err().map(|error| error.code), refused);
-                let indexed = file.decode_scan_page(0, &memory, None, || vec!["_id".into(), "sum".into()]).await;
+                let indexed = file.decode_scan_page(0, &memory, None, &["_id".into(), "sum".into()]).await;
                 assert_eq!(indexed.err().map(|error| error.code), refused);
                 // The erase leaves the page in the cache, where the next query is refused as well.
                 let erase = memory.overdraft();
                 file.decode_opened_event_batch(0, &erase, DataProjection::Full, true).await.unwrap();
                 file.decode_event_page_uncached(0, &memory, DataProjection::Full, true).await.unwrap();
             }
-            file.decode_scan_page(0, &memory, None, || vec!["_id".into()]).await.unwrap();
+            file.decode_scan_page(0, &memory, None, &["_id".into()]).await.unwrap();
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -672,7 +672,7 @@ use super::*;
             let (_, base) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, false).await.unwrap();
             let (_, built) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert!(built.bytes() > base.bytes() && base.bytes() > 0);
-            file.decode_scan_page(0, &memory, None, || vec!["_id".into(), "payload".into()]).await.unwrap();
+            file.decode_scan_page(0, &memory, None, &["_id".into(), "payload".into()]).await.unwrap();
             assert_eq!(PageReader::page_decodes(&storage), 1);
 
             // A pool for another store cannot borrow a page through a shared budget,

@@ -881,24 +881,22 @@ mod decoding {
         }
 
         pub async fn decode_scan_page(
-            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: &[String],
         ) -> Result<Arc<IndexBatch>> {
             self.load_scan_page(page, memory, wire, put_columns).await.map_err(|error| self.told(error))
         }
 
         async fn load_scan_page(
-            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: &[String],
         ) -> Result<Arc<IndexBatch>> {
             self.storage.record_batch_requested();
             #[cfg(feature = "parquet")]
             if let Some(parquet) = self.ensure_parquet(memory).await? {
-                let selected = put_columns();
-                let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(&selected))?;
+                let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(put_columns))?;
                 return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
             }
             self.open(memory).await?;
-            let selected = put_columns();
-            let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(&selected);
+            let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(put_columns);
             let Some(projection) = narrow else {
                 let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
                 return IndexBatch::from_page(&entry, charged, memory);

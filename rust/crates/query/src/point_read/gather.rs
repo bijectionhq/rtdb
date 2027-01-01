@@ -79,8 +79,14 @@ impl PointGatherer<'_> {
         let inputs = selected_pages(rows);
         if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
         if inputs.is_empty() { return Ok(Vec::new()); }
-        let put_columns = visibility.put_columns(scan);
-        let put_columns = put_columns.as_slice();
+        let selected;
+        let put_columns = match point_pages {
+            Some(pages) => pages.put_columns(),
+            None => {
+                selected = visibility.put_columns(scan);
+                selected.as_slice()
+            }
+        };
         futures::stream::iter(inputs)
             .map(|(trie, pages)| async move { self.load_file(scan, &trie, pages, put_columns, point_pages).await })
             .buffered(8).try_collect().await

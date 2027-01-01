@@ -12,6 +12,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
+use rtdb_schema_vocab::SystemColumn;
 use {
     rtdb_storage_encoding::time::{EventHeader, EventOp},
     rtdb_value::{error::{Anomaly, Result}, time::TemporalBounds, timestamp::Timestamp},
@@ -109,12 +110,22 @@ impl RowVisibility {
         visibility_step::read_expiry(self.live_at.map(|at| at.0)).then_some(EXPIRES).into_iter()
     }
 
-    /// The put columns `scan` decodes: those it yields and those that decide whether it may.
+    /// Event headers and resolved times do not live in the put struct.
+    pub(crate) fn put_column_names<'a>(&'a self, scan: &'a Scan, masks: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
+        let projected = scan.columns.iter().map(|field| field.name.as_str()).filter(|name| {
+            !name.starts_with('_') || !matches!(SystemColumn::from_name(name), Some(SystemColumn::Iid | SystemColumn::ValidFrom |
+                SystemColumn::ValidTo | SystemColumn::SystemFrom | SystemColumn::SystemTo | SystemColumn::RangeEventPosition))
+        });
+        let required = self.required_columns().filter(move |name| !masks.contains(name)).chain(masks.iter().copied());
+        projected.chain(required.filter(move |name| {
+            visibility_step::append_column(scan.columns.iter().any(|field| visibility_step::same_column(&field.name, name)))
+        }))
+    }
+
+    /// The projected put columns and those needed to check the winner.
     pub fn put_columns(&self, scan: &Scan) -> Vec<String> {
-        let mut columns: Vec<String> = scan.columns.iter().map(|field| field.name.clone()).collect();
-        for required in self.required_columns() {
-            if visibility_step::append_column(columns.iter().any(|column| visibility_step::same_column(column, required))) { columns.push(required.to_owned()); }
-        }
+        let mut columns = Vec::with_capacity(scan.columns.len() + self.required_columns().count());
+        columns.extend(self.put_column_names(scan, &[]).map(str::to_owned));
         columns
     }
 

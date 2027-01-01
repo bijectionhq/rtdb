@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use futures::{future::{Either, join_all, select}, lock::Mutex};
 use tokio_util::sync::CancellationToken;
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::{Arc, OnceLock}};
 
 use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
@@ -20,6 +20,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_storage_encoding::algebra::cut;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use {
     rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::{Iid, StatsSeed}},
     rtdb_value::{time::TemporalBounds, error::{Anomaly, Result}, timestamp::Timestamp},
@@ -177,11 +178,16 @@ struct ScanReadAhead {
     batch: RangeReadBatch,
 }
 
-/// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
-/// `None` once more than `max_rows` rows would be inspected.
+struct ScanProjection {
+    columns: Vec<String>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+/// Every file and parallel worker of a partition reads the same put fields.
 #[derive(Default)]
 struct FileDescriptors {
     entries: Vec<Mutex<Box<dyn RangeFile>>>,
+    projection: OnceLock<ScanProjection>,
     _reservation: Option<Arc<MemoryReservation>>,
 }
 
@@ -973,23 +979,28 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    fn decode_columns(&self) -> Vec<String> {
+    fn decode_columns(&self) -> Result<&[String]> {
+        if let Some(projection) = self.files.projection.get() { return Ok(&projection.columns); }
         let scan = &self.read.scan;
-        let mask_cols = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
-        let mut columns = self.visibility.put_columns(scan);
-        for &column in mask_cols {
-            if !columns.iter().any(|name| name.as_str() == column) {
-                columns.push(column.to_owned());
-            }
-        }
-        columns
+        let masks = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
+        let names = || self.visibility.put_column_names(scan, masks);
+        let (count, bytes) = names().fold((0usize, ByteSum::of(0)), |(count, bytes), name| {
+            (count + 1, bytes.plus(size_of::<String>()).plus(name.len()))
+        });
+        let bytes = bytes.bytes_or(|| invalid(crate::errors::SCAN_FILE_SIZE, "Scan projection exceeds addressable memory"))?;
+        let reservation = self.read.evaluator.memory().reserve(bytes)?;
+        let mut columns = Vec::new();
+        columns.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_FILE_SIZE, error.to_string()))?;
+        columns.extend(names().map(str::to_owned));
+        let projection = ScanProjection { columns, _reservation: reservation };
+        Ok(&self.files.projection.get_or_init(|| projection).columns)
     }
 
     async fn decode_file_page(
         &mut self, file: usize, page_index: usize, published: Option<i64>, wire: Option<CacheLease>,
     ) -> Result<ActiveRows> {
         let context = &self.read.evaluator;
-        let columns = self.decode_columns();
+        let columns = self.decode_columns()?;
         let batch = self.files.file(file).lock().await.decode(RangePageRead {
             page: page_index, columns, wire, memory: context.memory(),
         }).await?;
@@ -2329,6 +2340,33 @@ mod pruning_tests {
             group_reservations: vec![memory.reserve(256).unwrap()],
         })));
         scan
+    }
+
+    #[test]
+    fn workers_share_one_funded_projection_after_a_retry() {
+        let memory = MemoryBudget::new(1 << 22);
+        let mut scan = scan_with_groups(&memory, &[]);
+        let fields = &mut Arc::get_mut(&mut scan.read).unwrap().scan.columns;
+        for (index, name) in ["_iid", "_valid_to", "_system_from", "_id"].into_iter().enumerate() {
+            fields.push(Field { id: ColumnId(index as u32 + 1), name: name.into(), ..fields[0].clone() });
+        }
+        let worker = scan.task_worker();
+        let before = memory.used_bytes();
+        let pressure = memory.reserve(memory.limit_bytes() - before).unwrap();
+        assert!(worker.decode_columns().unwrap_err().is_memory_exhausted());
+        drop(pressure);
+        let columns = scan.decode_columns().unwrap();
+        assert_eq!(columns, ["val", "_id"]);
+        assert_eq!(scan.visibility.put_columns(&scan.read.scan), columns);
+        assert_eq!(scan.visibility.put_column_names(&scan.read.scan, &["val", COL_UNITS]).collect::<Vec<_>>(), ["val", "_id", COL_UNITS]);
+        let held = memory.used_bytes();
+        assert!(held > before);
+        assert!(std::ptr::eq(columns, worker.decode_columns().unwrap()));
+        assert_eq!(memory.used_bytes(), held);
+        drop(scan);
+        assert_eq!(worker.decode_columns().unwrap(), ["val", "_id"]);
+        drop(worker);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

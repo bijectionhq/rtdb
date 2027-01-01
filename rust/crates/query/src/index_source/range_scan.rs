@@ -71,7 +71,7 @@ impl RangeFile for PrimaryRangeFile {
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
         let RangePageRead { page, columns, wire, memory } = read;
-        self.0.decode_scan_page(page, memory, wire, || columns).await
+        self.0.decode_scan_page(page, memory, wire, columns).await
     }
 }
 

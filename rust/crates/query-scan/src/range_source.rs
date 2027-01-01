@@ -33,7 +33,7 @@ pub struct OpenedRange {
 
 pub struct RangePageRead<'a> {
     pub page: usize,
-    pub columns: Vec<String>,
+    pub columns: &'a [String],
     pub wire: Option<CacheLease>,
     pub memory: &'a Arc<MemoryBudget>,
 }
