@@ -244,13 +244,13 @@ impl SourceCuts {
         loop {
             through.insert(ancestor.name, shared);
             let Some((parent, cut)) = ancestor.above(&paths)? else { break };
-            shared = shared.min(cut);
+            shared = search_step::shared_prefix(shared, cut);
             ancestor = parent;
         }
         for line in &paths {
             let Some((parent, cut)) = line.above(&paths)? else { continue };
             if let Some(&prefix) = through.get(&parent.name) {
-                through.entry(line.name).or_insert(prefix.min(cut));
+                through.entry(line.name).or_insert(search_step::shared_prefix(prefix, cut));
             }
         }
         let lines = paths.iter().enumerate().map(|(index, line)| (line.name, index)).collect();
@@ -352,7 +352,7 @@ struct RootVisibility {
 }
 
 fn protected_floor(floor: Timestamp, pin: Option<Timestamp>, hold: Option<Timestamp>) -> Timestamp {
-    [pin, hold].into_iter().flatten().fold(floor, |first, held| first.min(held))
+    Timestamp(search_step::earliest_read(floor.0, pin.map(|at| at.0), hold.map(|at| at.0)))
 }
 
 impl Erased<'_> {
@@ -413,7 +413,10 @@ impl Erased<'_> {
 
     /// A posting file has no unit evidence and must always be searched.
     fn may_name_unit(&self, file: &publication::File, posting: bool) -> Result<bool> {
-        Ok(posting || file.may_contain_units(self.closed_units.iter().copied().map(KeyId))?)
+        match search_step::unit_search(posting) {
+            search_step::UnitSearch::Unconditional => Ok(true),
+            search_step::UnitSearch::CheckEvidence => file.may_contain_units(self.closed_units.iter().copied().map(KeyId)),
+        }
     }
 
     fn file_undone(

@@ -39,6 +39,12 @@ pub(crate) open spec fn unseen(roots: Seq<Shown>, version: u64, starts: i64) -> 
 
 }
 
+/// Only views other than the inline first view enter the additional membership index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (first != view)))]
+pub(super) fn additional_view(first: Shown, view: Shown) -> bool {
+    first.from != view.from || first.to != view.to || first.until != view.until
+}
+
 /// A section without a generation can name any version, including zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

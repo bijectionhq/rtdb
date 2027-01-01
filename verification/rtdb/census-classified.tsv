@@ -13833,6 +13833,7 @@ rust/crates/erasure/src/passes/erasure/patch.rs	unpatched_leaf	shell	Resolves an
 rust/crates/erasure/src/passes/erasure/patch.rs	update_statistics	shell	Writes replacement statistics or invokes the original page builder under refresh_original.
 rust/crates/erasure/src/passes/erasure/patch.rs	write_metadata	shell	Stores rebuilt metadata with the pager selected by has_fixed_pages.
 rust/crates/erasure/src/passes/erasure/patch.rs	write_section	shell	Seals the retained index entries and writes their replacement descriptor.
+rust/crates/erasure/src/passes/erasure/plan.rs	above	shell	Borrows the recorded parent by checked slice lookup, returning the stored cut or reporting a missing parent as corruption.
 rust/crates/erasure/src/passes/erasure/plan.rs	add_closed_unit_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	add_retired_router_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	again	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -13849,6 +13850,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	end_recorded	shell	thin erasure p
 rust/crates/erasure/src/passes/erasure/plan.rs	erased_data_pages	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	family	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	files_with_units	shell	keeps the files whose unit evidence may_contain_units reads
+rust/crates/erasure/src/passes/erasure/plan.rs	from_parents	shell	Walks the packed birth forest and stores shared_prefix results in the per-line map, preserving issuer ancestry on the downward traversal.
 rust/crates/erasure/src/passes/erasure/plan.rs	held	shell	selects the artefacts planned before the erase, pinned by page-successors
 rust/crates/erasure/src/passes/erasure/plan.rs	held_artefacts	shell	footprint decides the reach; held takes it; open callees: footprint (erasure/src/footprint.rs), held (this file)
 rust/crates/erasure/src/passes/erasure/plan.rs	held_subjects	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -13865,6 +13867,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	losses	shell	passes the call to l
 rust/crates/erasure/src/passes/erasure/plan.rs	may_hold	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	may_hold_attachment_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	may_hold_emptied	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	may_name_unit	shell	Dispatches unit_search to unconditional inclusion or the catalog unit filter, propagating its error.
 rust/crates/erasure/src/passes/erasure/plan.rs	member	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	members	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	new	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -13883,6 +13886,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	outgoing_page	shell	passes the ca
 rust/crates/erasure/src/passes/erasure/plan.rs	outside_reach	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	over	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	pinned_image	shell	Opens the exact catalog and rechecks publication only on a missing object, pinned by erase-shards.
+rust/crates/erasure/src/passes/erasure/plan.rs	protected_floor	shell	Projects signed timestamp values into earliest_read and wraps the resulting microseconds.
 rust/crates/erasure/src/passes/erasure/plan.rs	reach_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	read	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	read_parents	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -13892,6 +13896,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	retained_catalogs	shell	thin eras
 rust/crates/erasure/src/passes/erasure/plan.rs	retired_router_section	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	retired_router_sections	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	rewrite_owed	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	routes_retired	shell	Short-circuits the empty set and scans section descriptors for any retired_router_section match.
 rust/crates/erasure/src/passes/erasure/plan.rs	scope	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	searched_by_attachment	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	shared	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -13931,6 +13936,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unnamed_for_member	shell	Traverse
 rust/crates/erasure/src/passes/erasure/plan.rs	unposted_in_catalog	shell	Load tries for unposted_table_eligible entries and index matches.
 rust/crates/erasure/src/passes/erasure/plan.rs	unseen_roots	shell	Open heads for retained catalogs in traversal order.
 rust/crates/erasure/src/passes/erasure/plan.rs	version_sources	shell	Walk version marks and feed their earliest sources to the digest index.
+rust/crates/erasure/src/passes/erasure/plan.rs	visible_name_key	shell	Borrows the optional wire database bytes and copies the optional sequence without normalizing missing fields.
 rust/crates/erasure/src/passes/erasure/plan.rs	visible_names	shell	Borrow the followed artefact names used for hidden_artefact_included.
 rust/crates/erasure/src/passes/erasure/plan.rs	catalog_reads_condemned	shell	Read the fork birth and probe tables of the eligible catalog.
 rust/crates/erasure/src/passes/erasure/plan.rs	disposal_expired	shell	Observe the lease deadline of a settled disposal.
@@ -13962,10 +13968,16 @@ rust/crates/erasure/src/passes/erasure/posting_wait.rs	read_resolution	shell	Pro
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	record_edges	shell	Project a declared-loss predecessor and non-loss fork attempts from one lineage.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	rooted_member	shell	Read the resolution when needs_evidence requires it.
 rust/crates/erasure/src/passes/erasure/retractions.rs	add	shell	Folds section and backfill generations through oldest_generation and root caps through newest_cap, deduplicating identical views. ViewVersions appends only nonempty maps to the existential scan.
+rust/crates/erasure/src/passes/erasure/retractions.rs	as_slice	shell	Borrows the inline view as a singleton slice or the existing vector in insertion order.
+rust/crates/erasure/src/passes/erasure/retractions.rs	contains	shell	Dispatches exact EraseMark membership to the file set or binary search over the sorted marks for one IID.
+rust/crates/erasure/src/passes/erasure/retractions.rs	get	shell	VersionsOnLine uses the first inclusive run end at or above the IID. VersionRun borrows the tree entry or the contiguous equal-IID slice from the sorted joined marks.
+rust/crates/erasure/src/passes/erasure/retractions.rs	indexed	shell	Sorts and groups held file maps by exact SourceCut and borrows each group through VersionsOnLine::of, propagating reservation errors.
 rust/crates/erasure/src/passes/erasure/retractions.rs	named_beside	shell	Scans each eligible section and calls section_error for every failed read. The page-successors law binds the KeyPunctured projection and decode failure path
 rust/crates/erasure/src/passes/erasure/retractions.rs	names	shell	Projects the slice and exact IID, time, version and ordinal to starts_at, hidden and means_one_commit with a page-successors control on mark equality
 rust/crates/erasure/src/passes/erasure/retractions.rs	of	shell	Looks up the exact table and file pair and borrows its retained views or an empty slice.
 rust/crates/erasure/src/passes/erasure/retractions.rs	on	shell	Collects each file with its SourceCuts::shared result and propagates any failed lookup.
+rust/crates/erasure/src/passes/erasure/retractions.rs	push	shell	Promotes inline storage to a two-element vector on first append, otherwise appends to the existing vector.
+rust/crates/erasure/src/passes/erasure/retractions.rs	record	shell	Folds generations with oldest_generation and caps with newest_cap, then inserts additional_view candidates once per file and view tuple.
 rust/crates/erasure/src/passes/erasure/retractions.rs	section_objects	shell	Projects the original objects and all backfilled runs, excluding failure markers. The page-successors law binds both sources
 rust/crates/erasure/src/passes/erasure/retractions.rs	settled	shell	Retains each file exactly when may_hide accepts its views and accumulated bounds.
 rust/crates/erasure/src/passes/erasure/retractions.rs	tables	shell	Projects the table from every retained file key.

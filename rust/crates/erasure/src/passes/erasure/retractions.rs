@@ -17,7 +17,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::{id::Iid, object::ObjectName};
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
-use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide, newest_cap, oldest_generation, search_needed}};
+use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, additional_view, hidden, may_hide, newest_cap, oldest_generation, search_needed}};
 
 /// The object of each index section beside `file`: those written with it, and those that a backfill built later. A failed
 /// backfill's marker is not a section.
@@ -83,7 +83,9 @@ impl UnseenFiles {
             .or_insert_with(|| Roots { shown: RootViews::One(shown), oldest: u64::MAX, newest: 0 });
         roots.oldest = generations.fold(roots.oldest, oldest_generation);
         roots.newest = newest_cap(roots.newest, cap);
-        if roots.shown.as_slice().first() != Some(&shown) && self.additional.insert((name, shown.from, shown.to, shown.until)) {
+        if roots.shown.as_slice().first().is_none_or(|first| additional_view(*first, shown))
+            && self.additional.insert((name, shown.from, shown.to, shown.until))
+        {
             roots.shown.push(shown);
         }
     }

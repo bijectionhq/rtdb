@@ -62352,6 +62352,10 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "required": {
+        "rtdb_erasure::passes::erasure::unseen::additional_view": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+        "rtdb_erasure::passes::erasure::plan::search_step::earliest_read": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+        "rtdb_erasure::passes::erasure::plan::search_step::shared_prefix": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+        "rtdb_erasure::passes::erasure::plan::search_step::unit_search": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
         "rtdb_erasure::asked_step::asked_at": "rust/crates/erasure/src/asked_step.rs",
         "rtdb_erasure::audits::Audits::default": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::Audits::failures": "rust/crates/erasure/src/audits.rs",
@@ -62826,6 +62830,34 @@
         "rtdb_erasure::passes::erasure::patch::ReachedPages::contains": "rust/crates/erasure/src/passes/erasure/patch.rs"
       },
       "controls": {
+        "erase_additional_view_mutant": {
+          "function": "rtdb_erasure::passes::erasure::unseen::additional_view",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "first.from != view.from || first.to != view.to || first.until != view.until",
+          "replace": "first.from != view.from || first.to != view.to",
+          "defect": "Drop views differing only in valid time."
+        },
+        "erase_earliest_read_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::search_step::earliest_read",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "if at < first { at } else { first }",
+          "replace": "if at > first { at } else { first }",
+          "defect": "Ignore a hold before the pinned floor."
+        },
+        "erase_shared_prefix_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::search_step::shared_prefix",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "if cut < prefix { cut } else { prefix }",
+          "replace": "if cut > prefix { cut } else { prefix }",
+          "defect": "Extend a shared prefix past the earlier cut."
+        },
+        "erase_unit_search_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::search_step::unit_search",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "if posting { UnitSearch::Unconditional }",
+          "replace": "if !posting { UnitSearch::Unconditional }",
+          "defect": "Consult unit evidence for a posting file."
+        },
         "a_recorded_destruction_is_forgotten": {
           "function": "rtdb_erasure::progress::progress_step::frames_destroyed_time",
           "file": "rust/crates/erasure/src/progress/progress_step.rs",

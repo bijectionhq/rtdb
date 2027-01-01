@@ -66,9 +66,59 @@ pub(super) fn ordered_below(position: u64, through: u64, descends: bool, reflect
     match reflected { Some(at) => at, None => u64::MAX }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum UnitSearch {
+    Unconditional,
+    CheckEvidence,
+}
+
+/// Posting files carry no evidence that could rule a unit out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Unconditional) == posting,
+    (out is CheckEvidence) == !posting,
+))]
+pub(super) fn unit_search(posting: bool) -> UnitSearch {
+    if posting { UnitSearch::Unconditional } else { UnitSearch::CheckEvidence }
+}
+
+/// A birth edge preserves exactly the versions present on both sides of the cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= prefix, out <= cut, out == prefix || out == cut,
+))]
+pub(super) fn shared_prefix(prefix: u64, cut: u64) -> u64 {
+    if cut < prefix { cut } else { prefix }
+}
+
+/// Absent protections impose no earlier read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= floor,
+    pin matches Some(at) ==> out <= at,
+    hold matches Some(at) ==> out <= at,
+    out == floor || pin == Some(out) || hold == Some(out),
+))]
+pub(super) fn earliest_read(floor: i64, pin: Option<i64>, hold: Option<i64>) -> i64 {
+    let first = match pin {
+        Some(at) => if at < floor { at } else { floor },
+        None => floor,
+    };
+    match hold {
+        Some(at) => if at < first { at } else { first },
+        None => first,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cuts_and_read_protections_only_shorten_the_bound() {
+        assert_eq!(shared_prefix(u64::MAX, 7), 7);
+        assert_eq!(shared_prefix(7, 9), 7);
+        assert_eq!(earliest_read(3, None, None), 3);
+        assert_eq!(earliest_read(3, Some(-2), Some(-1)), -2);
+        assert_eq!(earliest_read(3, Some(4), Some(i64::MIN)), i64::MIN);
+    }
 
     #[test]
     fn a_line_orders_the_erase_at_its_own_version_or_past_what_is_shared() {
