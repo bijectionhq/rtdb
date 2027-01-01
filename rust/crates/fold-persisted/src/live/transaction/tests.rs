@@ -992,3 +992,44 @@ fn a_batch_after_another_of_its_table_pays_for_its_rows_alone() {
     drop(second);
     assert_eq!(memory.used_bytes(), 0);
 }
+
+#[test]
+fn joining_compact_batches_stays_compact_and_preserves_every_cell() {
+    use rtdb_storage_encoding::{list_value::ListValue, position::TxId, time::EventPosition};
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let event = |id: i64, units: &[&[u8]]| {
+        let doc = StructFields::from([
+            ("_id".to_string(), Value::Binary(format!("row-{id}").into_bytes())),
+            ("_units".to_string(), Value::List(ListValue::from_binary_slices(units.iter().copied()))),
+            ("body".to_string(), Value::Utf8(format!("payload-{id}"))),
+        ]);
+        StoredEvent {
+            position: Some(EventPosition { transaction: TxId(id), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: test_iid(&table, &EntityId::Integer(id)),
+            system_from: Timestamp(id),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(doc),
+            recency: None,
+        }
+    };
+    let none = StructFields::new();
+    let template = IndexBatch::copy_events_with_template(&[event(1, &[b"u0"])], &none, None, None, &memory).unwrap();
+    let first = IndexBatch::copy_events_with_template(&[event(2, &[b"u1", b"u2"])], &none, Some(&template), None, &memory).unwrap();
+    let second = IndexBatch::copy_events_with_template(&[event(3, &[b"u3"])], &none, Some(&template), None, &memory).unwrap();
+    assert!(first.is_compact() && second.is_compact());
+
+    let packed = IndexBatch::try_join_live_run(&[&first, &second]).unwrap();
+    assert!(packed.is_compact(), "joining compact batches must stay compact without Arrow materialization");
+    assert_eq!(packed.len(), 2);
+    assert_eq!(packed.read_event(0).unwrap(), event(2, &[b"u1", b"u2"]));
+    assert_eq!(packed.read_event(1).unwrap(), event(3, &[b"u3"]));
+    assert_eq!(packed.put_binary_cell(0, "_id").unwrap(), Some(b"row-2".as_slice()));
+    assert_eq!(packed.put_binary_cell(1, "_id").unwrap(), Some(b"row-3".as_slice()));
+    // Lazy Arrow materialization on the joined compact batch must reproduce identical events.
+    assert_eq!(packed.view().read_event(0).unwrap(), event(2, &[b"u1", b"u2"]));
+    assert_eq!(packed.view().read_event(1).unwrap(), event(3, &[b"u3"]));
+}

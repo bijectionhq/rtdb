@@ -120,7 +120,7 @@ pub(super) struct CompactPuts {
     list_spans: CompactSpans,
     num_cols: usize,
     id_col: Option<usize>,
-    retry_horizons: Option<[Option<Timestamp>; MAX_COMPACT_ROWS]>,
+    retry_horizons: Option<Box<[Option<Timestamp>]>>,
     schema: Arc<EventSchema>,
     materialized: OnceLock<Box<(FundedBatch, EventBatch)>>,
 }
@@ -274,20 +274,20 @@ impl CompactPuts {
         };
 
         let stored_horizons = if has_retry_horizons {
-            let mut arr = [None; MAX_COMPACT_ROWS];
+            let mut vec = vec![None; rows];
             match retry_horizons {
                 Some(horizons) => {
-                    for (slot, &h) in arr.iter_mut().zip(horizons.iter()) {
+                    for (slot, &h) in vec.iter_mut().zip(horizons.iter()) {
                         *slot = h;
                     }
                 }
                 None => {
-                    for (slot, event) in arr.iter_mut().zip(events.iter()) {
+                    for (slot, event) in vec.iter_mut().zip(events.iter()) {
                         *slot = event.retry_horizon();
                     }
                 }
             }
-            Some(arr)
+            Some(vec.into_boxed_slice())
         } else {
             None
         };
@@ -415,6 +415,126 @@ impl CompactPuts {
             id_col,
             retry_horizons: stored_horizons,
             schema: Arc::clone(schema),
+            materialized: OnceLock::new(),
+        };
+        Ok(Some((compact, headers, reservation, slab_upper)))
+    }
+
+    /// Concatenates a non-empty run of compact batches sharing one `EventSchema` and `num_cols`
+    /// directly into a single [`CompactPuts`] without materializing intermediate Arrow batches.
+    pub(super) fn try_concat(
+        parts: &[(&Self, &[EventHeader])],
+        header_bytes: usize,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Self, Headers, Arc<MemoryReservation>, usize)>> {
+        let Some(&(first, _)) = parts.first() else { return Ok(None); };
+        let num_cols = first.num_cols;
+        let id_col = first.id_col;
+        let has_retry_horizons = parts.iter().any(|(c, _)| c.retry_horizons.is_some());
+        if !first.schema.is_plain_positioned_put(has_retry_horizons) {
+            return Ok(None);
+        }
+
+        let mut total_rows = 0usize;
+        let mut total_bytes = 0usize;
+        let mut total_list_items = 0usize;
+        for &(compact, headers) in parts {
+            if compact.num_cols != num_cols || compact.id_col != id_col {
+                return Ok(None);
+            }
+            if !Arc::ptr_eq(&compact.schema, &first.schema) && compact.schema.schema() != first.schema.schema() {
+                return Ok(None);
+            }
+            let Some(next_rows) = total_rows.checked_add(headers.len()) else { return Ok(None); };
+            let Some(next_bytes) = total_bytes.checked_add(compact.bytes.as_slice().len()) else { return Ok(None); };
+            let Some(next_spans) = total_list_items.checked_add(compact.list_spans.as_slice().len()) else { return Ok(None); };
+            total_rows = next_rows;
+            total_bytes = next_bytes;
+            total_list_items = next_spans;
+        }
+        if total_rows == 0 || total_bytes > u32::MAX as usize || total_list_items > u32::MAX as usize {
+            return Ok(None);
+        }
+        let Some(total_cells) = total_rows.checked_mul(num_cols) else { return Ok(None); };
+
+        let slab_upper = total_bytes
+            .saturating_add(total_list_items.saturating_mul(8))
+            .saturating_add(num_cols.saturating_mul(total_rows.saturating_mul(16).saturating_add(32)))
+            .saturating_add(64);
+        let Some(bound) = event_charges_bound(total_rows) else { return Ok(None); };
+        if !rows_step::compact_fits(slab_upper, bound, total_bytes) {
+            return Ok(None);
+        }
+        let Some(peak) = bound.checked_add(header_bytes) else { return Ok(None); };
+        let Some(settled) = slab_upper.checked_add(header_bytes) else { return Ok(None); };
+
+        let mut reservation = budget.reserve(peak)?;
+        Arc::get_mut(&mut reservation)
+            .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
+            .settle_to(settled)?;
+
+        let mut all_headers = Vec::with_capacity(total_rows);
+        let mut all_cells = Vec::with_capacity(total_cells);
+        let mut all_bytes = Vec::with_capacity(total_bytes);
+        let mut all_spans = Vec::with_capacity(total_list_items);
+        let mut all_horizons = if has_retry_horizons { Some(Vec::with_capacity(total_rows)) } else { None };
+
+        for &(compact, headers) in parts {
+            let byte_off = all_bytes.len() as u32;
+            let span_off = all_spans.len() as u32;
+            all_headers.extend_from_slice(headers);
+            all_bytes.extend_from_slice(compact.bytes.as_slice());
+            for &(start, len) in compact.list_spans.as_slice() {
+                all_spans.push((start + byte_off, len));
+            }
+            for &cell in compact.cells.as_slice() {
+                let shifted = match cell {
+                    CompactCell::Bytes(start, len) => CompactCell::Bytes(start + byte_off, len),
+                    CompactCell::BinaryList(start, len) => CompactCell::BinaryList(start + span_off, len),
+                    CompactCell::BinarySet(start, len) => CompactCell::BinarySet(start + span_off, len),
+                    other => other,
+                };
+                all_cells.push(shifted);
+            }
+            if let Some(dst) = all_horizons.as_mut() {
+                match compact.retry_horizons.as_deref() {
+                    Some(src) => dst.extend_from_slice(&src[..headers.len()]),
+                    None => dst.resize(dst.len() + headers.len(), None),
+                }
+            }
+        }
+
+        let headers = if all_headers.len() == 1 {
+            Headers::One([all_headers[0]])
+        } else {
+            Headers::Many(all_headers.into_boxed_slice())
+        };
+        let compact = Self {
+            cells: if all_cells.len() <= INLINE_CELLS {
+                let mut buf = [CompactCell::Null; INLINE_CELLS];
+                buf[..all_cells.len()].copy_from_slice(&all_cells);
+                CompactCells::Inline { len: all_cells.len() as u8, buf }
+            } else {
+                CompactCells::Heap(all_cells.into_boxed_slice())
+            },
+            bytes: if all_bytes.len() <= INLINE_BYTES {
+                let mut buf = [0u8; INLINE_BYTES];
+                buf[..all_bytes.len()].copy_from_slice(&all_bytes);
+                CompactBytes::Inline { len: all_bytes.len() as u8, buf }
+            } else {
+                CompactBytes::Heap(all_bytes.into_boxed_slice())
+            },
+            list_spans: if all_spans.len() <= INLINE_SPANS {
+                let mut buf = [(0u32, 0u32); INLINE_SPANS];
+                buf[..all_spans.len()].copy_from_slice(&all_spans);
+                CompactSpans::Inline { len: all_spans.len() as u8, buf }
+            } else {
+                CompactSpans::Heap(all_spans.into_boxed_slice())
+            },
+            num_cols,
+            id_col,
+            retry_horizons: all_horizons.map(Vec::into_boxed_slice),
+            schema: Arc::clone(&first.schema),
             materialized: OnceLock::new(),
         };
         Ok(Some((compact, headers, reservation, slab_upper)))

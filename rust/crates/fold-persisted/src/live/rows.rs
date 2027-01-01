@@ -992,10 +992,52 @@ impl IndexBatch {
         parts: impl Iterator<Item = &'a IndexBatch> + Clone, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
         let first = parts.clone().next().ok_or_else(|| invalid("Live batch concatenation requires an input"))?;
+        if let Some(joined) = Self::try_concat_compact(first, parts.clone(), budget)? {
+            return Ok(joined);
+        }
         let schema = first.arrow().schema_ref();
         let inputs = parts.clone().map(IndexBatch::funded).collect::<Vec<_>>();
         let funded = rtdb_columnar::kernel::concat_batches(schema, &inputs, budget)?;
         Self::from_funded_rows_of(funded, parts, budget)
+    }
+
+    fn try_concat_compact<'a>(
+        first: &'a IndexBatch,
+        parts: impl Iterator<Item = &'a IndexBatch>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<Self>>> {
+        let Some(event_schema) = first.schema.as_ref() else { return Ok(None); };
+        let mut compact_parts = Vec::new();
+        let mut total_rows = 0usize;
+        for part in parts {
+            let BatchStorage::Compact(compact) = &part.storage else { return Ok(None); };
+            if !Arc::ptr_eq(&part.put_types, &first.put_types) && part.put_types != first.put_types {
+                return Ok(None);
+            }
+            let Some(next) = total_rows.checked_add(part.headers().len()) else { return Ok(None); };
+            total_rows = next;
+            compact_parts.push((compact, part.headers()));
+        }
+        let Ok(header_bytes) = Self::header_bytes(total_rows) else { return Ok(None); };
+        let Some((compact, headers, reservation, slab_upper)) =
+            CompactPuts::try_concat(&compact_parts, header_bytes, budget)?
+        else {
+            return Ok(None);
+        };
+        let system_times = header_times(headers.as_slice());
+        let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
+        Ok(Some(Arc::new(Self {
+            storage: BatchStorage::Compact(compact),
+            schema: Some(Arc::clone(event_schema)),
+            put_types: Arc::clone(&first.put_types),
+            put_field_types: Arc::clone(&first.put_field_types),
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers, reservation),
+        })))
     }
 
     pub fn funded(&self) -> &FundedBatch {
