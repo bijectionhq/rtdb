@@ -143,13 +143,13 @@ struct FinalWriter<'a> {
 
 impl FinalWriter<'_> {
     fn leaf<E: rtdb_format::event::EncodedEvent>(&mut self, events: &[E]) -> Result<usize> {
-        if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(self.cancellation)?;
         let batch = self.schema.batch(events, self.memory)?;
         self.page(batch.as_record_batch())
     }
 
     fn page(&mut self, batch: &arrow_array::RecordBatch) -> Result<usize> {
-        if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(self.cancellation)?;
         self.units.observe_page(batch, self.memory)?;
         let events = EventBatch::new(batch.clone())?;
         let is_receipts = *self.table == rtdb_fold_core::temporal::time_map::receipts_table();
@@ -212,7 +212,7 @@ impl FinalWriter<'_> {
     }
 
     fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, limit: PageLimit) -> Result<usize> {
-        if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(self.cancellation)?;
         let total = total_rows(leaves, "Page tree row count overflow")?;
         let bytes = leaves.iter().fold(0usize, |bytes, leaf| bytes.saturating_add(leaf.bytes));
         let at_depth = leaves.first().is_some_and(|leaf| leaf.path.len() == depth);
@@ -460,7 +460,7 @@ pub(super) fn normalize(input: &MergeOutput, table: &TableRef, config: &MergeCon
 
 pub(super) fn normalize_with_target(input: &MergeOutput, table: &TableRef, target: ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken) -> Result<Normalized> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(cancellation)?;
     let limit = PageLimit::of_rows(target.row_group_rows.max(1));
     match &input.pages {
         MergePages::Retained(retained) => normalize_to_files(input, table, target, memory, seed, cancellation, |output| {
@@ -644,7 +644,7 @@ struct Cell {
 
 impl Cell {
     fn add_leaf(&mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -> Result<()> {
-        if output.cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(output.cancellation)?;
         let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
             else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
         let (first, last) = (cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?);

@@ -4459,3 +4459,17 @@ It still requires both bodies, and it requires the call that joins them with its
 | `view-cache`: replay binds the actual log producer and the transaction guard keeps its base | `open_captured_context` with `open_transaction_context` |
 | `view-cache`: both session paths check their sole durable partition before token issuance | `build_captured_admission` up to its call of `captured_token` |
 | `window-pending`: each monotonic interval is consumed once and a completed wait charges its full request | `execute_action` with `slept_through` |
+
+## The split maintenance shells
+
+Each law below quoted one body of a merge that is two functions now.
+It still requires both bodies, and it requires the call that joins them with its arguments.
+
+| Law | What it joins now |
+| --- | --- |
+| `erasure-removal`: the closed-unit predicate runs in every merge under a mask that closes a unit | `unmasked_rows` with `mask_leaves` |
+| `erasure-removal`: mixed compaction selects a mixed position layout when input layouts differ | `merged_schema` with `output_positions` |
+| `held-image-erasure`: K11 persists the shared operation using the held attachment selection | `unmasked_rows` with `mask_leaves` |
+| `fold-subfolds`: a merge judges a row behind a drop before the rows of one time meet | `living_rows` with `undropped_rows` |
+| `signed-slice-replacement`: a row an archived run holds keeps every version | `deal_rows` with `kept_whole` |
+| `section-coverage`: compaction opens each selected run or discards the partial input before repair | `read_carried` with `unless_closed` |

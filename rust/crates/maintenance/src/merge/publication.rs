@@ -242,7 +242,7 @@ impl SegmentCompactor {
             carried.push(runs);
         }
         for input in &job.inputs {
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            crate::unless_closed(cancellation)?;
             let FileSection::Advertised(objects) = file_section(input.trie(), key) else { continue };
             for object in objects {
                 let Some(section) = read_section(&self.store, object, key, input.cap(), &self.memory).await? else { return Ok(None) };

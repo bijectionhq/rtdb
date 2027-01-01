@@ -122786,7 +122786,10 @@
         "rtdb_maintenance::job_plan_step::at_roll_up_root": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::rolls_up": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::joins_roll_up": "rust/crates/maintenance/src/job_plan_step.rs",
-        "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs"
+        "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::merge_step::after_refusal": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge_step::stays_in_memory": "rust/crates/maintenance/src/merge_step.rs",
+        "rtdb_maintenance::merge::merge_w33_step::reads_archive": "rust/crates/maintenance/src/merge/merge_w33_step.rs"
       },
       "controls": {
         "a_file_admitted_at_the_last_erase_waits": {
@@ -125494,6 +125497,41 @@
           "find": "fn joins_window(historical: bool, withheld: bool, capped: bool, beside: bool) -> bool {\n    historical && !withheld && beside && !capped\n}",
           "replace": "fn joins_window(historical: bool, withheld: bool, capped: bool, beside: bool) -> bool {\n    historical && !withheld && beside\n}",
           "defect": "Consolidate a capped file under its old date."
+        },
+        "an_exhausted_normalization_leaves_the_cold_form": {
+          "function": "rtdb_maintenance::merge_step::after_refusal",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "fn after_refusal(retained: bool, exhausted: bool, differs: bool, refused: bool) -> Renormalize {\n    if spills_to_normalize(retained, exhausted) {\n        Renormalize::Spilled\n    } else if leaves_cold_form(differs, refused) {\n        Renormalize::Otherwise\n    } else {\n        Renormalize::GiveUp\n    }\n}",
+          "replace": "fn after_refusal(retained: bool, exhausted: bool, differs: bool, refused: bool) -> Renormalize {\n    if spills_to_normalize(exhausted, exhausted) && !differs {\n        Renormalize::Spilled\n    } else if leaves_cold_form(differs, refused) {\n        Renormalize::Otherwise\n    } else {\n        Renormalize::GiveUp\n    }\n}",
+          "defect": "Change the form of an output that only ran out of memory."
+        },
+        "a_refused_form_is_given_up": {
+          "function": "rtdb_maintenance::merge_step::after_refusal",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "fn after_refusal(retained: bool, exhausted: bool, differs: bool, refused: bool) -> Renormalize {\n    if spills_to_normalize(retained, exhausted) {\n        Renormalize::Spilled\n    } else if leaves_cold_form(differs, refused) {\n        Renormalize::Otherwise\n    } else {\n        Renormalize::GiveUp\n    }\n}",
+          "replace": "fn after_refusal(retained: bool, exhausted: bool, differs: bool, refused: bool) -> Renormalize {\n    if spills_to_normalize(retained, exhausted) {\n        Renormalize::Spilled\n    } else if leaves_cold_form(differs, refused) {\n        Renormalize::GiveUp\n    } else {\n        Renormalize::GiveUp\n    }\n}",
+          "defect": "Refuse a job whose value only the cold form cannot hold."
+        },
+        "an_unlike_page_stays_in_memory": {
+          "function": "rtdb_maintenance::merge_step::stays_in_memory",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "fn stays_in_memory(rows: usize, page: usize, used: usize, limit: usize, bytes: usize, alike: bool) -> bool {\n    one_page(rows, page) && page_has_room(used, limit, bytes) && alike\n}",
+          "replace": "fn stays_in_memory(rows: usize, page: usize, used: usize, limit: usize, bytes: usize, alike: bool) -> bool {\n    one_page(rows, page) && page_has_room(used, limit, bytes)\n}",
+          "defect": "Hold pages of two schemas for one file."
+        },
+        "two_pages_stay_as_one": {
+          "function": "rtdb_maintenance::merge_step::stays_in_memory",
+          "file": "rust/crates/maintenance/src/merge_step.rs",
+          "find": "fn stays_in_memory(rows: usize, page: usize, used: usize, limit: usize, bytes: usize, alike: bool) -> bool {\n    one_page(rows, page) && page_has_room(used, limit, bytes) && alike\n}",
+          "replace": "fn stays_in_memory(rows: usize, page: usize, used: usize, limit: usize, bytes: usize, alike: bool) -> bool {\n    page_has_room(used, limit, bytes) && alike\n}",
+          "defect": "Hold more rows than one page as a single page."
+        },
+        "an_ordinary_merge_reads_the_archive": {
+          "function": "rtdb_maintenance::merge::merge_w33_step::reads_archive",
+          "file": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+          "find": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && pruning && archived\n}",
+          "replace": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && archived\n}",
+          "defect": "Read the archive for a merge that resolves its predecessors from the root."
         }
       }
     },

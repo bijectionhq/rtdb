@@ -62,7 +62,7 @@ impl JobDispatcher {
     async fn dispatch_held(
         &self, request: &JobRequest, renewals: &mut Renewals<'_>, cancellation: &CancellationToken,
     ) -> Result<Option<JobReply>> {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let workers = self.workers.workers(self.jobs.domain()).await?;
         if dispatch_step::local_build(workers.len()) {
             return build_held(self.jobs.as_ref(), request, renewals, cancellation).await.map(Some);
@@ -357,7 +357,7 @@ async fn dispatch_remote(
 ) -> Result<Option<JobReply>> {
     let mut unusable = None;
     for node in ranked(&request.affinity(), candidates) {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let started = renewals.begin(request).await?;
         match workers.request(node.clone(), &started, renewals, cancellation).await {
             Ok(reply) => return Ok(Some(reply)),

@@ -163,7 +163,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "a merge judges a row behind a drop by its recorded version, before the rows of one time meet": "Found::Generation \\{ dead: header\\.position\\.is_some\\(\\) && header\\.version\\(\\)\\.transaction_version\\(\\) < below \\}\\)\\s*\\}\\);\\s*\\}\\s*if input\\.key\\.level\\(\\) == 0 && needs_same_time_resolution"
+        "a merge judges a row behind a drop by its recorded version, before the rows of one time meet": "Found::Generation \\{ dead: header\\.position\\.is_some\\(\\) && header\\.version\\(\\)\\.transaction_version\\(\\) < below \\}\\)\\s*\\}\\);\\s*\\}\\s*events\\s*\\}[\\s\\S]*?let mut events = undropped_rows\\(job, events, tally\\);\\s*let mut stays = [^;]*;\\s*if input\\.key\\.level\\(\\) == 0 && needs_same_time_resolution"
       }
     },
     {

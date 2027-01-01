@@ -31,6 +31,16 @@ pub(super) fn resolves_predecessors(paired: bool, pruning: bool) -> bool {
     paired && !pruning
 }
 
+/// Whether a pruning merge reads what the archive holds of its rows. Where nothing is retracted or archived, it has nothing to ask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (paired && pruning && archived),
+        out ==> !predecessors(paired, pruning),
+))]
+pub(super) fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {
+    paired && pruning && archived
+}
+
 /// Whether the merge notes the time of each erase, to keep an erase that shares its time with another event.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> parts_erases(dated, pruning)))]
 pub(super) fn notes_erase_times(dated: bool, pruning: bool) -> bool {

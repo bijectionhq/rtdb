@@ -93,7 +93,7 @@ pub(crate) async fn open_metadata(
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(cancellation)?;
     if let Ok(count) = usize::try_from(size)
         && input_step::is_retained(count, retained_memory.limit_bytes())
         && let Some(reservation) = try_reserve_input_read(store, key, count, retained_memory, memory)?
@@ -127,7 +127,7 @@ fn open_retained_metadata(
     let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
         Some(layout) => {
             if let Some(reservation) = memory.try_reserve(layout.full_allocation_bound()?) {
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                crate::unless_closed(cancellation)?;
                 let buffer = Bytes::from_owner(InputBytes(bytes)).into();
                 let file = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
                 return InputMetadata::new(read_nodes(file, key)?, None, reservation, memory).map(RetainedMetadata::Opened);
@@ -136,7 +136,7 @@ fn open_retained_metadata(
         }
         layout => layout,
     };
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(cancellation)?;
     Ok(RetainedMetadata::Spilled(spill_bytes(spill, bytes.as_slice())?, inspected))
 }
 
@@ -145,7 +145,7 @@ fn open_spilled_metadata(
     file: SpilledFile, inspected: Option<rtdb_ipc::FileLayout>, key: &ObjectKey, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken, publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(cancellation)?;
     let mut file = file.open().map_err(crate::invalid)?;
     if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
         return open_run_metadata(file, memory, publication);
@@ -286,7 +286,7 @@ impl RangedInput {
     fn lend(&mut self, range: Range<u64>) -> Result<Option<Bytes>> {
         let start = input_step::window_start(range.start);
         if !input_step::is_in_window(start, range.end, self.size) { return Ok(None); }
-        if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(&self.cancellation)?;
         let offset = input_step::window_offset(start, range.start)..input_step::window_offset(start, range.end);
         let retention = Arc::clone(&self.retention);
         let window = self.window_at(start)?;
@@ -378,7 +378,7 @@ impl PrimaryData {
         store: &UnitStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<Self>> {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         if let Ok(count) = usize::try_from(size)
             && input_step::is_retained(count, retained.limit_bytes())
         {
@@ -395,17 +395,17 @@ impl PrimaryData {
         self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
         mut consume: impl FnMut(PrimaryReader) -> Result<T>,
     ) -> Result<T> {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let (file, published) = match self {
             Self::Spilled { file, published } => (file, published),
             Self::Ranged(ranged) => return consume(ranged.into_reader(memory)?),
             Self::Retained { bytes, spill, published } => {
                 if let Some(value) = read_retained(&bytes, published, memory, &mut consume)? { return Ok(value); }
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                crate::unless_closed(cancellation)?;
                 (spill_bytes(&spill, &bytes)?, published)
             }
         };
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let (reader, opening) = open_event_input(file.open().map_err(crate::invalid)?, memory)?;
         consume(PrimaryReader { reader, _opening: opening, published })
     }

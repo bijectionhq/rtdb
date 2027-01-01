@@ -147,15 +147,15 @@ fn write_history(
     memory: &Arc<MemoryBudget>,
     token: &CancellationToken,
 ) -> Result<(ScratchFile, Vec<u8>)> {
-    let pages = (0..reader.page_count()).map(|page| {
-        if token.is_cancelled() { return Err(crate::closed()); }
+    let pages = (0..reader.page_count()).map(|page| -> Result<_> {
+        crate::unless_closed(token)?;
         let number = u32::try_from(page).map_err(crate::invalid)?;
         Ok((number, read_event_page(reader, page, memory)?))
     });
     let output = ScratchRegion::new(entropy, parent, u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
     let (output, receipt) = EntityHistoryBuilder.build(output, owner, pages, memory)?;
     let file = output.finish().map_err(crate::invalid)?;
-    if token.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(token)?;
     Ok((file, receipt.encode()))
 }
 

@@ -22951,49 +22951,50 @@ rust/crates/maintenance/src/lib.rs	anomaly	shell	Constructs the typed anomaly fr
 rust/crates/maintenance/src/lib.rs	closed	shell	Supplies the two maintenance codes to closed_report and constructs its anomaly.
 rust/crates/maintenance/src/lib.rs	invalid	shell	Renders the detail and supplies the two maintenance codes to invalid_report.
 rust/crates/maintenance/src/lib.rs	snapshot	shell	Returns the value that the partition state holds.
+rust/crates/maintenance/src/lib.rs	unless_closed	shell	Turns a cancelled scope into the closed anomaly.
 rust/crates/maintenance/src/merge.rs	any_has	shell	looks for one column in the schemas of the inputs
 rust/crates/maintenance/src/merge.rs	close	shell	ends the file that is being written
 rust/crates/maintenance/src/merge.rs	dated_output	shell	opens one output with what the first one carries
-rust/crates/maintenance/src/merge.rs	deal_rows	shell	judge decides on each row; output_of names its output
+rust/crates/maintenance/src/merge.rs	deal_rows	shell	judge decides on each row; place_row names its output.
 rust/crates/maintenance/src/merge.rs	derived_keys	shell	leaves out the sections that an erase masks
 rust/crates/maintenance/src/merge.rs	event_reservation	shell	row_size decides; adds up the rows and reserves their bytes
 rust/crates/maintenance/src/merge.rs	execute	shell	pins the snapshot and its units and runs the job
 rust/crates/maintenance/src/merge.rs	execute_job	shell	prunes_blind decides; merges and publishes
 rust/crates/maintenance/src/merge.rs	extend_sections	shell	the maintained derivation decides; resolves the histories that it needs
 rust/crates/maintenance/src/merge.rs	finish	shell	ends_empty decides; closes the file
-rust/crates/maintenance/src/merge.rs	first_output	shell	names the first output and its sections; records_written decides
+rust/crates/maintenance/src/merge.rs	first_output	shell	records_written decides; opens the first output as plan_merge planned it.
 rust/crates/maintenance/src/merge.rs	fresh_unit_salt	shell	draws one salt; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/maintenance/src/merge.rs	granted_losses	shell	copies what the job and the input allow; Grants::of_receipts narrows it
-rust/crates/maintenance/src/merge.rs	has_redacted_leg	shell	looks for the redacted leg of the operation in the schemas
+rust/crates/maintenance/src/merge.rs	has_redacted_leg	shell	Asks tells_redaction of the operation column of each input.
 rust/crates/maintenance/src/merge.rs	historical_partition	shell	recency_partition, date_holds and dated decide
 rust/crates/maintenance/src/merge.rs	index_outputs	shell	derives the entries of each output and stores what passes the limit
-rust/crates/maintenance/src/merge.rs	collect_index_page	shell	Reads events through inspect_index_row and masked_event_op and records surviving keys and places.
+rust/crates/maintenance/src/merge.rs	collect_index_page	shell	inspect_index_row and masked_event_op decide on each row; records the key of a survivor.
 rust/crates/maintenance/src/merge.rs	index_source_tries	shell	Collects snapshot tries and reads the cold manifests for the indexed table.
 rust/crates/maintenance/src/merge.rs	index_survivors	shell	Resolves the index, mask and storage and delegates the scan to scan_index_tries.
 rust/crates/maintenance/src/merge.rs	keeps	shell	Decodes a place or row reference and passes its membership to keep_index_entry.
 rust/crates/maintenance/src/merge.rs	readable_index_unit	shell	Maps only UNIT_UNREADABLE to an absent index file or page and propagates every other error.
 rust/crates/maintenance/src/merge.rs	scan_index_tries	shell	Opens each trie, skips unreadable units and passes pages to collect_index_page with cancellation checks.
-rust/crates/maintenance/src/merge.rs	judge_unread	shell	row_fate and met_cell decide; tells or refuses the file
-rust/crates/maintenance/src/merge.rs	keep_page	shell	one_page and page_has_room decide
-rust/crates/maintenance/src/merge.rs	keep_rows_held_outside	shell	holds_none_below decides; moves the events of the other rows out
+rust/crates/maintenance/src/merge.rs	judge_unread	shell	undecoded_column and met_cell decide; tells or refuses the file.
+rust/crates/maintenance/src/merge.rs	keep_page	shell	one_page and retain_page decide; encodes a page to keep.
+rust/crates/maintenance/src/merge.rs	keep_rows_held_outside	shell	Applies held_outside to each row and keeps the whole histories apart from the later events.
 rust/crates/maintenance/src/merge.rs	kept_row	shell	told_recency decides; copies the row with that recency
-rust/crates/maintenance/src/merge.rs	living_rows	shell	judge decides on each row; leaves out dropped rows and resolves those of one time
+rust/crates/maintenance/src/merge.rs	living_rows	shell	judge decides on each row; resolves the rows of one time in a level-0 file.
 rust/crates/maintenance/src/merge.rs	masked_page	shell	asks each rule of the rows of one page, in order
 rust/crates/maintenance/src/merge.rs	max_recency	shell	takes the greatest bound of the leaves
-rust/crates/maintenance/src/merge.rs	merge_inputs	shell	plans the tasks and repeats them with spilled pages; retains_tasks, retains_pages and spills_retained decide
+rust/crates/maintenance/src/merge.rs	merge_inputs	shell	Runs the planned tasks, and once more with spilled pages where spills_retained says so.
 rust/crates/maintenance/src/merge.rs	merge_retaining	shell	gives_up_retention decides; repeats the merge without retained inputs
 rust/crates/maintenance/src/merge.rs	merge_task	shell	reads, deals and writes the rows of one task
 rust/crates/maintenance/src/merge.rs	merge_tasks	shell	merges each task in turn and settles the account of the rows
 rust/crates/maintenance/src/merge.rs	merged_schema	shell	reads which columns the inputs have; keeps_retry_horizons decides on that of the receipts
 rust/crates/maintenance/src/merge.rs	names_its_input	shell	finds the input that holds the row that the error names
 rust/crates/maintenance/src/merge.rs	new	shell	MergeConfig supplies defaults for the given scratch directory. SegmentCompactor wires its ports after merge_step::limits_positive checks both limits.
-rust/crates/maintenance/src/merge.rs	normalize_with_target	shell	spills_to_normalize and leaves_cold_form decide
+rust/crates/maintenance/src/merge.rs	normalize_with_target	shell	after_refusal decides how the output is written again.
 rust/crates/maintenance/src/merge.rs	note_erase_times	shell	charges one entry for the time of each erase
 rust/crates/maintenance/src/merge.rs	note_units	shell	notes the units of each row, or refuses the file by a row without readable ones
 rust/crates/maintenance/src/merge.rs	open_input	shell	opens the data and the metadata of one input
-rust/crates/maintenance/src/merge.rs	open_inputs	shell	opens each input in order
-rust/crates/maintenance/src/merge.rs	output_of	shell	dated, date_holds and takes_another_task decide; opens an output where none takes the row
-rust/crates/maintenance/src/merge.rs	output_projections	shell	names the snapshots that the sections need; resolves_predecessors decides
+rust/crates/maintenance/src/merge.rs	open_inputs	shell	Opens the inputs in order and refuses the retired event layout.
+rust/crates/maintenance/src/merge.rs	output_of	shell	dealt_date and takes_more decide; opens an output where none takes the row.
+rust/crates/maintenance/src/merge.rs	output_projections	shell	resolves_predecessors and reads_archive decide; names the snapshots that the sections need.
 rust/crates/maintenance/src/merge.rs	precedence_of	shell	sorts the inputs by their scan precedence
 rust/crates/maintenance/src/merge.rs	preserved_recency	shell	kept_date::kept decides; words its refusals
 rust/crates/maintenance/src/merge.rs	read_pages	shell	reads the pages of a task off the executor; job_path_leads decides the path
@@ -23013,11 +23014,41 @@ rust/crates/maintenance/src/merge.rs	unmasked_rows	shell	judge decides on each m
 rust/crates/maintenance/src/merge.rs	unplaced	shell	names the refusal of a place that the job does not hold
 rust/crates/maintenance/src/merge.rs	unread_files	shell	collects the unread inputs
 rust/crates/maintenance/src/merge.rs	unread_rows	shell	collect unread cells and read errors for judge_unread in retained row order
-rust/crates/maintenance/src/merge.rs	write	shell	keep_page and the state of the output decide; writes the page
+rust/crates/maintenance/src/merge.rs	write	shell	keep_page decides; spills the rows that it does not keep and records the leaf.
 rust/crates/maintenance/src/merge.rs	write_dealt_page	shell	encodes, reads back and writes one page
 rust/crates/maintenance/src/merge.rs	write_indexed_pages	shell	writes the dealt pages, joins their histories and derives the index entries
-rust/crates/maintenance/src/merge.rs	write_page	shell	one_page and page_has_room decide; keeps or writes the page
+rust/crates/maintenance/src/merge.rs	write_page	shell	retain_page decides; keeps or writes the page.
 rust/crates/maintenance/src/merge.rs	partition_ceiling	shell	Passes the year and the epoch day of a partition date to ceiling_micros.
+rust/crates/maintenance/src/merge.rs	held_outside	shell	holds_none_below decides; takes the events that the merge did not read out of a history.
+rust/crates/maintenance/src/merge.rs	scan_index_file	shell	Reads each page of a file and passes the readable ones to collect_index_page.
+rust/crates/maintenance/src/merge.rs	shown_under	shell	Asks the fork cap whether it leaves the interval of a put.
+rust/crates/maintenance/src/merge.rs	keep_key_of	shell	Records the decoded key of a row and the place that the key names.
+rust/crates/maintenance/src/merge.rs	keep_shared_times	shell	Counts the events at each erase time; is_shared_time decides which times stay.
+rust/crates/maintenance/src/merge.rs	tells_redaction	shell	Looks for the redacted leg in the type of an operation column.
+rust/crates/maintenance/src/merge.rs	output_positions	shell	Takes the one layout of the inputs, or the mixed one.
+rust/crates/maintenance/src/merge.rs	undropped_rows	shell	judge decides on each row by whether a drop hides its version.
+rust/crates/maintenance/src/merge.rs	judge_receipt	shell	Records the horizon of a receipt and passes its expiry to judge.
+rust/crates/maintenance/src/merge.rs	undecoded_column	shell	row_fate decides; names the column or returns the error.
+rust/crates/maintenance/src/merge.rs	kept_whole	shell	Looks a row up among the whole histories held outside the merge.
+rust/crates/maintenance/src/merge.rs	end_output	shell	Closes the last output of a date and counts the next.
+rust/crates/maintenance/src/merge.rs	histories_outside	shell	Takes the histories out of the rows held outside the merge.
+rust/crates/maintenance/src/merge.rs	complete_histories	shell	Joins three maps of histories and sorts each history by precedence.
+rust/crates/maintenance/src/merge.rs	retained_inputs	shell	Opens the budget scope of retained inputs, which a fault can empty.
+rust/crates/maintenance/src/merge.rs	metadata_length	shell	Takes the recorded length or asks the store.
+rust/crates/maintenance/src/merge.rs	empty_sections	shell	Opens one empty section for each derived key.
+rust/crates/maintenance/src/merge.rs	index_pool	shell	Lends the pool of the projections or opens one without room.
+rust/crates/maintenance/src/merge.rs	plan_merge	shell	retains_tasks and retains_pages decide; plans the tasks and the first output.
+rust/crates/maintenance/src/merge.rs	mask_leaves	shell	Applies the mask to one row and asks the index survivors of it.
+rust/crates/maintenance/src/merge.rs	tell_unread	shell	Names the file of an undecoded cell to the observer and remembers it.
+rust/crates/maintenance/src/merge.rs	place_row	shell	Charges a kept row and copies it as the output that output_of names holds it.
+rust/crates/maintenance/src/merge.rs	takes_more	shell	takes_another_task decides on the bytes of one output.
+rust/crates/maintenance/src/merge.rs	dealt_date	shell	historical_partition gives the date where the job deals rows by date.
+rust/crates/maintenance/src/merge.rs	write_plain_pages	shell	Writes the rows dealt to each output and blames an unread input for a failure.
+rust/crates/maintenance/src/merge.rs	holder_of	shell	Finds the page that holds a named row.
+rust/crates/maintenance/src/merge.rs	is_retained	shell	Matches the state of the pages.
+rust/crates/maintenance/src/merge.rs	spill_retained	shell	Starts the file of an output that still holds its pages.
+rust/crates/maintenance/src/merge.rs	spill_events	shell	Encodes rows where no page was encoded and writes them to the file.
+rust/crates/maintenance/src/merge.rs	retain_page	shell	stays_in_memory decides; adds the page to those in memory or gives it back.
 rust/crates/maintenance/src/merge/publication.rs	add_sections	shell	stores the sections of each output and names them in its file
 rust/crates/maintenance/src/merge/publication.rs	carried_keys	shell	carry_step::carries decides for each key that an input advertises
 rust/crates/maintenance/src/merge/publication.rs	carry_sections	shell	Checks carry_step::none_lacks for each carried key and attaches its runs only after read_carried returns the complete set

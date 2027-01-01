@@ -80,6 +80,11 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
     anomaly(maintenance_step::invalid_report(message.to_string(), INVALID_STATE, MAINTENANCE_CLOSED))
 }
 
+/// Refuses to go on once the scope of the work has ended.
+fn unless_closed(cancellation: &tokio_util::sync::CancellationToken) -> rtdb_value::error::Result<()> {
+    if cancellation.is_cancelled() { Err(closed()) } else { Ok(()) }
+}
+
 fn closed() -> Anomaly {
     anomaly(maintenance_step::closed_report(INVALID_STATE, MAINTENANCE_CLOSED))
 }

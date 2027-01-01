@@ -267,7 +267,7 @@ async fn section_outcome(
         return section_failure(input, key, store, names, cold, cancellation.is_cancelled(), fault).await;
     }
     let objects = runs.finish(store, names).await?.into_iter().filter_map(|run| run.object).collect();
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    crate::unless_closed(cancellation)?;
     Ok(Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects })))
 }
 
@@ -1145,7 +1145,7 @@ impl DomainJobs {
         let Some(Picked { runs, inputs, asked, .. }) = self.select_table_cold_offload(database, head, table, policy, now, &hits, request.root.turn).await? else {
             return Ok(None);
         };
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let names = store.object_allocator()?;
         let manifest_name = names.allocate()?;
         let manifest_key = rtdb_unit_contract::key::ObjectKey::new(manifest_name.to_string()).map_err(crate::invalid)?;
@@ -1157,7 +1157,7 @@ impl DomainJobs {
             runs,
             manifest_key,
         ).await?;
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         let publication = PublishRecord::offload(entry.oid, rtdb_storage_encoding::coord::Lsn(catalog.at().0), &inputs, ColdPlan {
             database: request.database_id, table, root: request.root.planned(),
             manifest_key: &outcome.summary.manifest_key, manifest: &outcome.manifest,
@@ -1228,7 +1228,7 @@ impl DomainJobs {
         let cold = record.cold_successor()
             .ok_or_else(|| crate::invalid("A cold manifest's publication names no successor"))?;
         rtdb_catalog::put_cold_manifest(store, cold.successor_summary.manifest_key.clone(), &cold.successor).await?;
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         Ok(record)
     }
 
@@ -1490,7 +1490,7 @@ impl JobBuilder for DomainJobs {
 
     async fn build_under(&self, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken) -> Result<JobReply> {
         let db_id = Uuid::from_bytes(request.database_id);
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        crate::unless_closed(cancellation)?;
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
         self.execute_job(db_id, request, uploads, cancellation).await
     }

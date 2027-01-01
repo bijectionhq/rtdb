@@ -137,6 +137,41 @@ pub(super) fn leaves_cold_form(differs: bool, refused: bool) -> bool {
     differs && refused
 }
 
+/// How an output is written again after its form refused it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Renormalize {
+    /// From a file instead of the pages in memory.
+    Spilled,
+    /// In its other form.
+    Otherwise,
+    GiveUp,
+}
+
+/// Memory is freed before the form is changed, so an output leaves the cold form only for a value that it cannot hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Spilled <==> (retained && exhausted),
+        out is Otherwise <==> (!(retained && exhausted) && differs && refused),
+        out is GiveUp <==> (!(retained && exhausted) && !(differs && refused)),
+))]
+pub(super) fn after_refusal(retained: bool, exhausted: bool, differs: bool, refused: bool) -> Renormalize {
+    if spills_to_normalize(retained, exhausted) {
+        Renormalize::Spilled
+    } else if leaves_cold_form(differs, refused) {
+        Renormalize::Otherwise
+    } else {
+        Renormalize::GiveUp
+    }
+}
+
+/// A page stays in memory if its rows are one page, it is like the others and the limit holds them together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows <= page && room(used, limit, bytes) && alike),
+))]
+pub(super) fn stays_in_memory(rows: usize, page: usize, used: usize, limit: usize, bytes: usize, alike: bool) -> bool {
+    one_page(rows, page) && page_has_room(used, limit, bytes) && alike
+}
+
 /// Only a decoded index reference known to have no survivor authorizes removal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (membership == Some(false)),
