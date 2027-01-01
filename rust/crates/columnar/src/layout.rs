@@ -1,6 +1,7 @@
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
+use arrow_array::{Array, ArrayRef, FixedSizeListArray, GenericByteArray, ListArray, MapArray, StructArray, UnionArray};
+use arrow_array::types::{BinaryType, ByteArrayType, LargeBinaryType, LargeUtf8Type, Utf8Type};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
 use crate::{copy_selected_cells, scalar_layout};
 use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::is_nested};
@@ -60,19 +61,57 @@ pub fn nested_layout(data_type: &DataType) -> bool {
     step::known_layout(ColumnKind::of(data_type).map(is_nested))
 }
 
-pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,
+/// Compact a range. Scalar output detaches even when the input is itself a slice of a larger allocation.
+pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: Range<usize>,
     memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
+    let rows = crate::row_window::rows_below(&(0..array.len()), &rows)
+        .ok_or_else(|| crate::invalid(crate::errors::ROW_INDEX, "Cell index exceeds array length"))?;
+    if array.data_type() != field.data_type() { return Err(crate::parts::layout()); }
     let base = crate::rows_only::base_charge(field.size(), 0).ok_or_else(size_error)?;
-    let bound = rows.clone().try_fold(base, |bytes, row| {
-        let cell = crate::estimate_copy_cell_bytes(field, array, row)?;
-        crate::rows_only::cell_charge(bytes, cell).ok_or_else(size_error)
-    })?;
-    let mut reservation = memory.reserve(bound)?;
-    let picks = rows.map(step::compact_pick).collect::<Vec<_>>();
-    let output = copy_selected_cells(&[array], &picks)?;
+    let mut reservation = memory.reserve(base)?;
     let lease = crate::memory::sole_charge(&mut reservation)?;
+    let output = if scalar_layout(array.data_type()) {
+        let view = array.slice(rows.start, rows.len());
+        let held = scalar_range_bytes(view.as_ref())?;
+        lease.cover(crate::rows_only::cell_charge(base, held).ok_or_else(size_error)?)?;
+        crate::interleave::copy_rows(view.as_ref())?
+    } else {
+        let bound = rows.clone().try_fold(base, |bytes, row| {
+            let cell = crate::estimate_copy_cell_bytes(field, array, row)?;
+            crate::rows_only::cell_charge(bytes, cell).ok_or_else(size_error)
+        })?;
+        lease.cover(bound)?;
+        let picks = rows.map(step::compact_pick).collect::<Vec<_>>();
+        copy_selected_cells(&[array], &picks)?
+    };
     lease.settle_to(output.get_array_memory_size())?;
     Ok((output, reservation))
+}
+
+fn scalar_range_bytes(view: &dyn Array) -> Result<usize> {
+    match view.data_type() {
+        DataType::Utf8 => byte_range_bytes::<Utf8Type>(view, crate::page::row_span),
+        DataType::Binary => byte_range_bytes::<BinaryType>(view, crate::page::row_span),
+        DataType::LargeUtf8 => byte_range_bytes::<LargeUtf8Type>(view, crate::page::long_row_span),
+        DataType::LargeBinary => byte_range_bytes::<LargeBinaryType>(view, crate::page::long_row_span),
+        _ => {
+            let _ = crate::Cells::open(view)?;
+            view.to_data().get_slice_memory_size().map_err(crate::arrow_error)
+        }
+    }
+}
+
+fn byte_range_bytes<T: ByteArrayType>(
+    view: &dyn Array, span: impl Fn(&[T::Offset], usize, usize) -> Option<Range<usize>>,
+) -> Result<usize> {
+    let view = crate::parts::cast::<GenericByteArray<T>>(view)?;
+    // Validate the offsets even for nulls. The range writer omits any bytes behind them.
+    let offsets = crate::gather_step::scalar_offsets(view.len()).ok_or_else(size_error)?;
+    let base = crate::rows_only::add_estimate(offsets, crate::gather_step::validity_bytes(view.len())).ok_or_else(size_error)?;
+    (0..view.len()).try_fold(base, |bytes, row| {
+        let range = span(view.value_offsets(), row, view.value_data().len()).ok_or_else(crate::parts::layout)?;
+        crate::rows_only::add_estimate(bytes, if view.is_null(row) { 0 } else { range.len() }).ok_or_else(size_error)
+    })
 }
 
 pub fn primitive_numeric(ty: &LogicalType) -> bool {
@@ -128,5 +167,58 @@ pub fn may_have_date64(ty: &LogicalType) -> bool {
         LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => may_have_date64(value),
         LogicalType::Union(legs) => legs.iter().any(may_have_date64),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_array::{BooleanArray, FixedSizeBinaryArray, Int64Array, StringArray};
+    use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
+
+    #[test]
+    fn compacting_every_row_of_a_sliced_column_releases_the_original_allocation() {
+        let source = Int64Array::from_iter_values(0..65_536);
+        let view = source.slice(125, 1024);
+        let field = ArrowField::new("x", DataType::Int64, false);
+        let memory = MemoryBudget::new(48 << 10);
+        let (output, charge) = compact_arrow_rows(&view, &field, 0..view.len(), &memory).unwrap();
+        let copy = output.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(copy, &view);
+        assert_ne!(copy.values().as_ptr(), view.values().as_ptr());
+        assert_eq!(charge.bytes(), output.get_array_memory_size());
+        assert!(memory.used_bytes() < 12 << 10);
+        drop((output, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn scalar_ranges_drop_payloads_behind_nulls_and_check_both_ends() {
+        let source = StringArray::new(OffsetBuffer::new(vec![0, 1, 2, 8, 9, 10].into()),
+            Buffer::from(b"xaSECRETby"), Some(NullBuffer::from(vec![true, true, false, true, true])));
+        let field = ArrowField::new("s", DataType::Utf8, true);
+        let memory = MemoryBudget::new(1 << 20);
+        let (output, charge) = compact_arrow_rows(&source, &field, 1..4, &memory).unwrap();
+        let copy = output.as_any().downcast_ref::<StringArray>().unwrap();
+        assert_eq!(copy.value_data(), b"ab");
+        assert_eq!(copy.value_offsets(), &[0, 1, 1, 2]);
+        assert!(copy.is_null(1));
+        assert!(compact_arrow_rows(&source, &field, 4..6, &memory).is_err());
+        assert!(compact_arrow_rows(&source, &ArrowField::new("s", DataType::Binary, true), 1..3, &memory).is_err());
+        assert_eq!(memory.used_bytes(), charge.bytes());
+    }
+
+    #[test]
+    fn compacting_bits_and_zero_width_values_preserves_the_logical_range() {
+        let memory = MemoryBudget::new(1 << 20);
+        let bits = BooleanArray::from(vec![Some(true), None, Some(false), Some(true), None]);
+        let zero = FixedSizeBinaryArray::try_new_with_len(0, Buffer::from(Vec::<u8>::new()), None, 5).unwrap();
+        for array in [&bits as &dyn Array, &zero] {
+            let field = ArrowField::new("x", array.data_type().clone(), true);
+            let (output, _charge) = compact_arrow_rows(array, &field, 1..4, &memory).unwrap();
+            assert_eq!(output.len(), 3);
+            assert_eq!(output.to_data(), array.slice(1, 3).to_data());
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 }
