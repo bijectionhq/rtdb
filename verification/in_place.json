@@ -240604,6 +240604,7 @@
         "rtdb_writer::pipeline::erasure::erasure_step::lost_mark_is_silent": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::overdue_step": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::publish_unmasked_due": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+        "rtdb_writer::pipeline::erasure::erasure_step::report_stall": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::resolution_part_matches": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -244611,6 +244612,13 @@
           "find": "    has_reading && all_own && !has_unresolved",
           "replace": "    has_reading && !has_unresolved",
           "defect": "Reuses a reading whose mark covers erases of a relative."
+        },
+        "writer_report_stall": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::report_stall",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !flush_unsettled\n",
+          "replace": "    flush_unsettled\n",
+          "defect": "Report only unsettled flushes instead of stalled erasures."
         },
         "a_report_needs_no_authority": {
           "function": "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid",

@@ -508,17 +508,17 @@ impl ErasureWork<'_> {
     /// this database names some already. An attempt that met a write in flight did not fail: it is made again when the write
     /// lands.
     fn report_parts_stalled(&self, error: &Anomaly) {
-        if error.code == crate::errors::FLUSH_UNSETTLED { return; }
+        if !erasure_step::report_stall(error.code == crate::errors::FLUSH_UNSETTLED) { return; }
         let Some(read) = self.database.erasure_reader.reading() else { return };
-        for erase in read.erasures().unresolved() {
+        let database = self.database.options.database;
+        read.erasures().unresolved().into_iter().for_each(|erase| {
             let named = resolved_parts(read.erasures(), &erase);
-            let database = self.database.options.database;
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
                 format!("The erase at {} of {} has {named}: {error}. The database takes no write until an attempt succeeds. The due \
                     finish_erase tries again", erase.position, Uuid::from_bytes(erase.issuer)),
             ).with_database(database.to_string()));
-        }
+        });
     }
 
     /// Commits the records that name this database's versions under `erase`, each with its ledger entry and its mark before

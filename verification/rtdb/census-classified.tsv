@@ -42525,6 +42525,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	capture_member	shell	Captures o
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	check_member_order	shell	Propagates the acknowledged entry and stream version checks as local order errors.
 rust/crates/writer/src/pipeline/writer/append.rs	client_append	shell	reads the group while is_erasure_work of the verified append_w33_step holds and names the class
+rust/crates/writer/src/pipeline/writer/append.rs	erasure_write	shell	Reads the record facts and delegates reserve eligibility to takes_reserve and is_erasure_work.
 rust/crates/writer/src/pipeline/writer/append.rs	collect_effects	shell	Collects row expiry, bound work, text places and count reports from the accepted frames before their admissions drop.
 rust/crates/writer/src/pipeline/writer/append.rs	commit_group	shell	passes the call on with its own arguments; open callees: land (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	commit_one	shell	hands the sealed group and its evidence to the publication pipeline

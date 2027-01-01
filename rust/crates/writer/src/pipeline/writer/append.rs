@@ -506,10 +506,9 @@ impl Authority {
         let tail = sealed_tail(first, group_size, &sealed).map_err(AttemptError::Local)?;
         let (frames, records, restore_opening) = split_sealed(sealed);
         // Read here, because the sections of a decided record are empty until its frame is sealed.
-        for Frame { write, .. } in &frames {
+        frames.iter().try_for_each(|Frame { write, .. }| {
             crate::pipeline::suspension::require_append_admitted(self.admission, &self.place, self.db_log.codec(), &write.entry.record, write.sections())
-                .map_err(AttemptError::BeforeAppend)?;
-        }
+        }).map_err(AttemptError::BeforeAppend)?;
         let lower = self.witnessed_lower();
         let cutoff = earliest_cutoff(&frames);
         // A replay folds the witnesses of a frame before its record, so a decision must not follow a witness that settled its
@@ -536,17 +535,20 @@ impl Authority {
     /// Whether the client work of a group is only erasure, which has a reserve of its own.
     fn client_append(&self, frames: &[Frame<Append>]) -> std::result::Result<LogAppend, AttemptError> {
         // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
-        let mut erasure = !self.budget.evidence_has_room;
+        if self.budget.evidence_has_room { return Ok(LogAppend::Client); }
         for Frame { write, .. } in frames {
-            if !erasure { break; }
-            let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.codec().record_facts());
-            let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
-            let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
-            erasure = append_w33_step::is_erasure_work(
-                write.records_client_command(), crate::pipeline::cut_evidence::takes_reserve(beyond, erases),
-            );
+            if !self.erasure_write(write)? { return Ok(LogAppend::Client); }
         }
-        Ok(if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client })
+        Ok(LogAppend::Erasure { records: frames.len() as u64 })
+    }
+
+    fn erasure_write(&self, write: &Append) -> std::result::Result<bool, AttemptError> {
+        let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.codec().record_facts());
+        let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+        let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+        Ok(append_w33_step::is_erasure_work(
+            write.records_client_command(), crate::pipeline::cut_evidence::takes_reserve(beyond, erases),
+        ))
     }
 
     /// The class of a group without client work, by what its first record holds.

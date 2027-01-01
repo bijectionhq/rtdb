@@ -11,6 +11,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An unsettled flush is retried without reporting a stalled erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !flush_unsettled))]
+pub(super) fn report_stall(flush_unsettled: bool) -> bool {
+    !flush_unsettled
+}
+
 /// Choice between reusing a previous failure's retry deadline or acting immediately.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
