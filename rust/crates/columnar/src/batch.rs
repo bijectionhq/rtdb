@@ -2626,8 +2626,7 @@ impl Column {
     }
 }
 
-/// Projects batches through expressions computed over whole columns where their plan-time binding against the schema
-/// allows, and row by row through the evaluator otherwise.
+/// The bytes retained by a projected column that owns its storage.
 pub fn owned_projection_bytes(column: &Column) -> Result<usize> {
     let bytes = column.retained_bytes()?;
     match column {
@@ -2639,27 +2638,6 @@ pub fn owned_projection_bytes(column: &Column) -> Result<usize> {
             bytes.checked_add(if owner.is_none() { field.size() } else { 0 }).ok_or_else(size_error)
         }),
     }
-}
-
-pub fn finish_expression_page(
-    columns: Vec<Column>, owners: Vec<Option<Arc<MemoryReservation>>>, len: usize, base: usize,
-    mut reservation: Arc<MemoryReservation>, _memory: &Arc<MemoryBudget>,
-) -> Result<ColumnBatch> {
-    let bytes = columns.iter().zip(&owners).filter(|(_, owner)| owner.is_none()).try_fold(base, |bytes, (column, _)| {
-        bytes.checked_add(owned_projection_bytes(column)?).ok_or_else(size_error)
-    })?;
-    let lease = sole_charge(&mut reservation)?;
-    lease.settle_to(bytes)?;
-
-    let mut appended = Vec::with_capacity(columns.len());
-    for (column, owner) in columns.iter().zip(owners) {
-        let owner = match owner {
-            Some(owner) => owner,
-            None => lease.split_off(owned_projection_bytes(column)?)?,
-        };
-        appended.push(owner);
-    }
-    Ok(ColumnBatch { columns, len, reservation, appended })
 }
 
 #[cfg(test)]

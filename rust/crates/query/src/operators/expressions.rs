@@ -20,7 +20,7 @@ use rtdb_eval::{LoweredNode, Program, ProgramNode, RowInput};
 use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
-    expression_value, finish_expression_page, poll_nested_batch, projection_page_bytes, size_error,
+    expression_value, poll_nested_batch, projection_page_bytes, size_error,
 };
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
@@ -425,13 +425,7 @@ impl BatchCursor for BatchExpressions {
 pub(crate) fn project_batch(programs: &[Program], passthrough: usize, execution: &ExpressionExecution, batch: &ColumnBatch) -> Result<ColumnBatch> {
     let memory = execution.context.memory();
     let width = programs.len();
-    let base = projection_page_bytes(width)?;
-    let reservation = memory.reserve(base)?;
-    let _owner_slots = memory.reserve(
-        width
-            .checked_mul(size_of::<Option<Arc<MemoryReservation>>>())
-            .ok_or_else(size_error)?,
-    )?;
+    let reservation = memory.reserve(projection_page_bytes(width)?)?;
     let mut owners = Vec::with_capacity(width);
     let mut columns = Vec::with_capacity(width);
     for (index, program) in programs.iter().enumerate() {
@@ -450,9 +444,9 @@ pub(crate) fn project_batch(programs: &[Program], passthrough: usize, execution:
             projected
         };
         columns.push(column);
-        owners.push(Some(owner));
+        owners.push(owner);
     }
-    finish_expression_page(columns, owners, batch.len, base, reservation, memory)
+    Ok(ColumnBatch::from_funded_parts(columns, batch.len, reservation, owners))
 }
 
 type ProjectedColumn = (Column, Arc<MemoryReservation>);
@@ -728,6 +722,39 @@ mod tests {
         drop((predicates, projections));
         assert!(list.upgrade().is_none());
         drop(cursor);
+    }
+
+    #[test]
+    fn a_repeated_arrow_projection_fits_just_the_column_and_owner_slots() {
+        let memory = MemoryBudget::new(1 << 20);
+        let execution = ExpressionExecution {
+            context: fixture_context(Arc::clone(&memory), "UTC", Timestamp(0)),
+            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: super::super::expression_execution::OuterRows::empty(&memory).unwrap(),
+        };
+        let ty = LogicalType::Scalar(ScalarType::I64);
+        let schema = Schema::new(vec![Field {
+            id: ColumnId(4), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone(),
+        }]).unwrap();
+        let program = Program::bind_builtin(&schema.fields()[0].expression(), &schema).unwrap();
+        let programs = [program.clone(), program];
+        let array: ArrayRef = Arc::new(Int64Array::from(vec![4, 8, 15, 16]));
+        let column = Column::Arrow { array: Arc::clone(&array), field: Arc::new(rtdb_columnar::to_field("v", &ty).unwrap()), logical: Some(ty) };
+        let input = ColumnBatch::settled(vec![column], 4, memory.reserve(0).unwrap()).unwrap();
+        let owner = Arc::downgrade(input.column_reservation(0));
+        let slots = projection_page_bytes(programs.len()).unwrap();
+        let pressure = memory.reserve(memory.available_bytes() - slots).unwrap();
+        let output = project_batch(&programs, 0, &execution, &input).unwrap();
+        assert_eq!(memory.available_bytes(), 0);
+        drop(input);
+        assert_eq!((output.columns.len(), output.len), (2, 4));
+        for (at, column) in output.columns.iter().enumerate() {
+            let Column::Arrow { array: projected, .. } = column else { panic!() };
+            assert!(Arc::ptr_eq(projected, &array));
+            assert!(Arc::ptr_eq(output.column_reservation(at), &owner.upgrade().unwrap()));
+        }
+        drop((output, pressure));
+        assert!(owner.upgrade().is_none());
     }
 
     #[test]
