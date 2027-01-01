@@ -5,7 +5,7 @@ use rtdb_storage_encoding::coord::Lsn;
 use vstd::prelude::*;
 
 /// One root of one database: where its image ends in the log of that database, and the digest of its reference bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct RootCut<D> {
     pub database: D,

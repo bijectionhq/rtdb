@@ -1,28 +1,25 @@
-#![allow(clippy::disallowed_types, reason = "entries are looked up by key; eviction follows the ordered index, and `retain` judges each entry alone")]
-
 #[path = "lru_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lru_step;
 
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, HashMap};
-use std::hash::Hash;
+use std::collections::BTreeMap;
 
 use lru_step::{Insertion, compact_to, insertion, next_age, used_without};
 
 /// A least-recently-used cache with a caller-defined weight budget.
 #[derive(Debug)]
 pub struct Lru<K, V> {
-    entries: HashMap<K, (V, u128, usize)>,
+    entries: BTreeMap<K, (V, u128, usize)>,
     order: BTreeMap<u128, K>,
     next: u128,
     used: usize,
     capacity: usize,
 }
 
-impl<K: Clone + Eq + Hash, V> Lru<K, V> {
+impl<K: Clone + Ord, V> Lru<K, V> {
     pub fn new(capacity: usize) -> Self {
-        Self { entries: HashMap::new(), order: BTreeMap::new(), next: 0, used: 0, capacity }
+        Self { entries: BTreeMap::new(), order: BTreeMap::new(), next: 0, used: 0, capacity }
     }
 
     /// Keep the two indexes in agreement when the next age would collide with the latest one.
@@ -37,7 +34,7 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         self.next = base;
     }
 
-    pub fn get_mut<Q: ?Sized + Eq + Hash>(&mut self, key: &Q) -> Option<&mut V>
+    pub fn get_mut<Q: ?Sized + Ord>(&mut self, key: &Q) -> Option<&mut V>
     where K: Borrow<Q> {
         self.compact_ages();
         let (value, age, _) = self.entries.get_mut(key)?;
@@ -70,7 +67,7 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         self.used = total;
     }
 
-    pub fn remove<Q: ?Sized + Eq + Hash>(&mut self, key: &Q)
+    pub fn remove<Q: ?Sized + Ord>(&mut self, key: &Q)
     where K: Borrow<Q> {
         if let Some((_, age, weight)) = self.entries.remove(key) {
             self.order.remove(&age);
