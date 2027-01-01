@@ -11011,6 +11011,7 @@ rust/crates/dr-recovery/src/family_head/recovery.rs	check_recovery_image_for_tes
 rust/crates/dr-recovery/src/family_head/recovery.rs	confirm_checked_head	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	covers	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	facts	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	fault	shell	constructs a KEY_HOME_FAULT anomaly from the supplied message
 rust/crates/dr-recovery/src/family_head/recovery.rs	from_frozen_shipments	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	merge_region	shell	tracks locators within one region and applies the registration verdict to the full certificate map under recovery-certificate
@@ -11042,6 +11043,7 @@ rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	epoch_generations	sh
 rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	generation_name	shell	Encodes the database in the recovery bucket series and carries the checked generation number unchanged.
 rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	new	shell	BucketSchedule orders the two names after schedule_allowed accepts them. BucketGenerations stores its two inputs.
 rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	require_domain	shell	Projects the two domain names into same_name and translates disagreement into the recovery fault.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	service	shell	borrows the key service held by retirement
 rust/crates/dr-recovery/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
 rust/crates/dr-recovery/src/family_head/recovery/cell.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
 rust/crates/dr-recovery/src/family_head/recovery/cell.rs	keep_after	shell	takes one clock round and passes it to admit_reader, which decides
@@ -11096,7 +11098,10 @@ rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	settle	shell	th
 rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	stage	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	successor	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	unavailable	shell	formats the regional register failure as a KEY_HOME anomaly
 rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	write	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	write_closure	shell	writes the closure domain and delegates the link encoding to write_link
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	write_link	shell	serializes the predecessor, position and effect in link order
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	apply_closure	shell	checks issuer progression and records the decoded erase effect
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	birth_closures	shell	reads or writes canonical image fields in certificate order
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	build	shell	decodes the inventory in order and advances only on a contiguous suffix record
@@ -11127,6 +11132,7 @@ rust/crates/dr-recovery/src/family_head/recovery/image.rs	through	shell	projects
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	through_version	shell	projects the latest extent version through capture_version
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	write	shell	reads or writes canonical image fields in certificate order
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_birth	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_cut	shell	serializes database id, version and system time as a CBOR triple
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_founder	shell	reads or writes canonical image fields in certificate order
 rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_selector	shell	reads or writes canonical image fields in certificate order
 rust/crates/dr-recovery/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (dr-recovery/src/family_head/recovery.rs)
@@ -26683,6 +26689,7 @@ rust/crates/query-scan/src/bound_merge.rs	new	shell	refuses a merge that `has_or
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/bound_merge.rs	remaining	shell	reads the bound of the head that `leading_head` names
 rust/crates/query-scan/src/bound_merge.rs	turn	shell	reads each head for `head_of` and asks verified `bound_tie::turn`
+rust/crates/query-scan/src/errors.rs	invalid	shell	forwards the typed code and wording to Anomaly::from_code
 rust/crates/query-scan/src/fragment.rs	decode_wire	shell	checks the format tag and portability around typed CBOR decoding
 rust/crates/query-scan/src/fragment.rs	encode_wire	shell	checks predicate portability and writes tagged CBOR into charged storage
 rust/crates/query-scan/src/fragment.rs	evaluate_fragment_batches	shell	checks the snapshot and transaction before opening and encoding batches
@@ -26691,6 +26698,7 @@ rust/crates/query-scan/src/fragment.rs	new	shell	checks the trie length, bucket 
 rust/crates/query-scan/src/fragment.rs	of	shell	keeps portable conjunctions together and caps system time at the admitted head
 rust/crates/query-scan/src/fragment.rs	portable	shell	folds expression portability over the visited nodes
 rust/crates/query-scan/src/fragment.rs	portable_node	shell	checks local expression dependencies and object names by node kind
+rust/crates/query-scan/src/fragment.rs	prefixes	shell	wraps paths_of_length output as trie prefixes
 rust/crates/query-scan/src/fragment.rs	range	shell	asks the trie for the inclusive range of this prefix
 rust/crates/query-scan/src/fragment.rs	try_from	shell	delegates construction to the checked trie prefix constructor
 rust/crates/query-scan/src/iid_path.rs	file_iid_range	shell	recorded_or and within_both decide; reads the partition of the file and the prefixes of its summary
@@ -26740,6 +26748,7 @@ rust/crates/query-scan/src/page_metadata.rs	slack_of	shell	adds the room that `n
 rust/crates/query-scan/src/page_metadata.rs	summarize_headers	shell	folds the times of the events by `widened`
 rust/crates/query-scan/src/page_metadata.rs	tested_column	shell	finds the column that an expression names
 rust/crates/query-scan/src/page_metadata.rs	time_double	shell	the seconds of each kind of time, one arm each
+rust/crates/query-scan/src/page_metadata.rs	times_of	shell	projects valid and system endpoints from one event
 rust/crates/query-scan/src/partition.rs	absent_row	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit_head_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -26769,6 +26778,7 @@ rust/crates/query-scan/src/partition.rs	emit_head_fragments	shell	thin partition
 rust/crates/query-scan/src/partition.rs	evaluate_group_filter	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	extend_dependent_cold_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	file	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	file_descriptor_bytes	shell	reads the file reservation size when present
 rust/crates/query-scan/src/partition.rs	gather_group	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	gather_nullness_column	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -26802,8 +26812,10 @@ rust/crates/query-scan/src/partition.rs	next_standing_head	shell	thin partition 
 rust/crates/query-scan/src/partition.rs	note_loaded_rows	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	open_selected_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	page_descriptor_bytes	shell	reads the page reservation size when present
 rust/crates/query-scan/src/partition.rs	parallel_reservation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	path_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/point_settling.rs	admits	shell	passes temporal summary fields and the system upper endpoint to page_counts
 rust/crates/query-scan/src/point_settling.rs	point_resolver	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_deferred_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_prefetched_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -26837,6 +26849,7 @@ rust/crates/query-scan/src/partition.rs	select_task_pages	shell	thin partition s
 rust/crates/query-scan/src/partition.rs	select_trie_indices	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	single_file_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	skip_filtered_lookahead	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	standing	shell	pairs an event header with its rank at the supplied place
 rust/crates/query-scan/src/partition.rs	step_metadata_visit	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	subtract_batch_buffers	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	summary_bytes	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -26852,8 +26865,10 @@ rust/crates/query-scan/src/point_settling.rs	new	shell	opens the rows of a read 
 rust/crates/query-scan/src/point_settling.rs	next_round	shell	places each page where turn puts it
 rust/crates/query-scan/src/point_settling.rs	of_file	shell	copies where the asked rows stop
 rust/crates/query-scan/src/point_settling.rs	offer	shell	holds a version that keeps accepts
+rust/crates/query-scan/src/point_settling.rs	resolution_order	shell	projects reverse event precedence and the lower valid endpoint
 rust/crates/query-scan/src/point_settling.rs	settle	shell	moves the stop of each pending row to the first version that ends its resolver
 rust/crates/query-scan/src/point_settling.rs	share_a_row	shell	asks is_repeated of each row of the pages
+rust/crates/query-scan/src/point_settling.rs	stand	shell	projects event precedence to raw time and order
 rust/crates/query-scan/src/point_settling.rs	stop	shell	looks up where a row stops
 rust/crates/query-scan/src/point_settling.rs	take_unresolved	shell	hands on the row where take_pending finds its mark
 rust/crates/query-scan/src/point_settling.rs	takes_file	shell	hands the stop of a row to file_reaches
@@ -26869,6 +26884,7 @@ rust/crates/query-scan/src/projection.rs	resolve_cell	shell	projects the union l
 rust/crates/query-scan/src/projection.rs	size_error	shell	constructs the column size anomaly
 rust/crates/query-scan/src/projection.rs	stored	shell	uses the slice bound and header charge to lend a contiguous column or gather the selected cells
 rust/crates/query-scan/src/projection.rs	stored_child	shell	looks up the requested Arrow field and attaches the source reservation
+rust/crates/query-scan/src/range_source.rs	page_directory	shell	borrows the sealed directory from the opened point index
 rust/crates/query-scan/src/scan_parts.rs	answered	shell	awaits the dispatch and decodes the chosen peer reply
 rust/crates/query-scan/src/scan_parts.rs	dispatch	shell	starts peer work only for a pending fragment
 rust/crates/query-scan/src/scan_parts.rs	dispatch_fragments	shell	takes the fragmenter once and starts all pending requests
@@ -26883,6 +26899,7 @@ rust/crates/query-scan/src/scan_parts.rs	refusal	shell	projects typed errors int
 rust/crates/query-scan/src/scan_parts.rs	remaining	shell	reads the bound of an ordered merge
 rust/crates/query-scan/src/scan_parts.rs	try_filter	shell	checks each filter_target before filter_union admits building and sharing one filter across all local partitions
 rust/crates/query-scan/src/scan_tasks.rs	advance	shell	partitions the top range and funds intersecting children in stack order
+rust/crates/query-scan/src/scan_tasks.rs	child	shell	wraps child_ends bounds as an IID page range
 rust/crates/query-scan/src/scan_tasks.rs	index_bytes	shell	uses checked byte accounting for the page index allocation
 rust/crates/query-scan/src/scan_tasks.rs	look_ahead	shell	observes the bounded queue and requests one append at its end
 rust/crates/query-scan/src/scan_tasks.rs	new	shell	funds the range stack and queues a root for nonempty input
@@ -26890,18 +26907,24 @@ rust/crates/query-scan/src/scan_tasks.rs	next	shell	drains the ready queue befor
 rust/crates/query-scan/src/scan_tasks.rs	prefetch_one	shell	funds the optional queue and appends the next available task
 rust/crates/query-scan/src/scan_tasks.rs	size	shell	constructs the scan allocation anomaly
 rust/crates/query-scan/src/side_index/capture.rs	admission	shell	opens the admission of a read against the partition budget
+rust/crates/query-scan/src/side_index/capture.rs	budget	shell	borrows the budget of the admission reservation
 rust/crates/query-scan/src/side_index/capture.rs	charge	shell	passes the charge to its admission
 rust/crates/query-scan/src/side_index/capture.rs	has_overlays	shell	asks the snapshot of the partition
 rust/crates/query-scan/src/side_index/capture.rs	is_home	shell	asks the placement of a table in the snapshot
+rust/crates/query-scan/src/side_index/capture.rs	places	shell	exposes the places held by the captured sections
+rust/crates/query-scan/src/side_index/capture.rs	read	shell	borrows the index reader of the held projection or router sections
 rust/crates/query-scan/src/side_index/capture.rs	read_charge	shell	wraps the catalog admission for a read
+rust/crates/query-scan/src/side_index/capture.rs	recorded_time	shell	reads the recorded time of the captured partition cut
 rust/crates/query-scan/src/side_index/capture.rs	release	shell	passes the release to its admission
 rust/crates/query-scan/src/side_index/capture.rs	router_sections	shell	opens the cells of one router and names its place
 rust/crates/query-scan/src/side_index/capture.rs	routers	shell	reads committed routers at the timed cut and hands their admission to the reader
 rust/crates/query-scan/src/side_index/capture.rs	section_key	shell	gives back the key of a captured target
 rust/crates/query-scan/src/side_index/capture.rs	sections	shell	passes the target to captured_sections
+rust/crates/query-scan/src/side_index/capture.rs	version	shell	reads the basis version of the captured partition cut
 rust/crates/query-scan/src/source.rs	check_page_order	shell	reads adjacent headers and reports path and ordering violations
 rust/crates/query-scan/src/source.rs	clear	shell	drops all cached pages under the lock
 rust/crates/query-scan/src/source.rs	finish_reads	shell	drains pending reads before propagating memory exhaustion
+rust/crates/query-scan/src/source.rs	invalid	shell	constructs an anomaly from the given code and message
 rust/crates/query-scan/src/source.rs	keep	shell	charges the point cache before retaining a funded batch
 rust/crates/query-scan/src/source.rs	keep_selected	shell	retains selected pages under the cache lock
 rust/crates/query-scan/src/source.rs	take	shell	removes a funded page and transfers its reservation to the index batch
@@ -26912,6 +26935,8 @@ rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	passes the last wi
 rust/crates/query-scan/src/visibility.rs	for_scan	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	hides_redacted_assertions	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	index_holds_shown_rows	shell	asks the captured snapshot for generations and lifetime bounds at the statement instant
+rust/crates/query-scan/src/visibility.rs	is_hidden	shell	forwards the statement scope table filter
+rust/crates/query-scan/src/visibility.rs	last_instant	shell	passes the upper system endpoint to preceding_or_first
 rust/crates/query-scan/src/visibility.rs	project_operation	shell	adapts the read scope and label metadata to scan visibility decisions
 rust/crates/query-scan/src/visibility.rs	put_columns	shell	appends missing label and expiry columns to the requested projection
 rust/crates/query-scan/src/visibility.rs	required_columns	shell	appends missing label and expiry columns to the requested projection
