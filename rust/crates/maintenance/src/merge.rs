@@ -1029,9 +1029,11 @@ impl SegmentCompactor {
             survivors: survivors.cloned(),
         };
         for input in inputs.iter_mut() { input.units.restart(); }
-        for task in &plan.tasks {
+        let mut carried = std::collections::VecDeque::new();
+        for (number, task) in plan.tasks.iter().enumerate() {
             crate::unless_closed(cancellation)?;
-            self.merge_task(inputs, plan, task, &mut run, rebuild, cancellation).await?;
+            let requests = task.requests(number, &mut carried)?;
+            self.merge_task(inputs, plan, (&task.path, requests), &mut run, rebuild, cancellation).await?;
         }
         self.tell_missed_units(job, inputs);
         let accounted = self.settle_rows(job, inputs, run.tallies, run.marker)?;
@@ -1041,7 +1043,7 @@ impl SegmentCompactor {
     /// Reads the pages of a task, each with its input and its place there.
     /// The synchronous reader can wait for a ranged fetch. Move it off the executor,
     /// then return every cursor even on a budget refusal so the spill retry can reuse it.
-    async fn read_pages(&self, inputs: &mut Vec<InputSegment>, task: &planner::Task, run: &mut MergeRun, indexed: bool,
+    async fn read_pages(&self, inputs: &mut Vec<InputSegment>, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun, indexed: bool,
         cancellation: &CancellationToken) -> Result<(Vec<PageOfRows>, Vec<Arc<MemoryReservation>>)> {
         let mut readers = std::mem::take(inputs);
         let mut tallies = std::mem::take(&mut run.tallies);
@@ -1049,8 +1051,7 @@ impl SegmentCompactor {
         let read_job = Arc::clone(&run.job);
         let survivors = run.survivors.clone();
         let positions = run.positions;
-        let path = if merge_w35_step::job_path_leads(read_job.part.len(), task.path.len()) { read_job.part.clone() } else { task.path.clone() };
-        let requests = task.pages.clone();
+        let path = if merge_w35_step::job_path_leads(read_job.part.len(), path.len()) { read_job.part.clone() } else { path.to_vec() };
         let token = cancellation.clone();
         let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
             let mut charges = Vec::new();
@@ -1121,7 +1122,7 @@ impl SegmentCompactor {
     }
 
     /// Deals each row that the merge keeps to one output, charging the task before copying each row.
-    fn deal_rows(&self, inputs: &[InputSegment], task: &planner::Task, taken: &TaskRows, outside: Option<&OutsideRows>,
+    fn deal_rows(&self, inputs: &[InputSegment], taken: &TaskRows, outside: Option<&OutsideRows>,
         run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Arc<MemoryReservation>)> {
         let mut heap = planner::RowHeap::new(&taken.rows)?;
         let mut step = MergeStep::new(run.job.horizon);
@@ -1131,7 +1132,7 @@ impl SegmentCompactor {
         let mut dealt = Dealt::none();
         while let Some((stream, row)) = heap.next() {
             let event = taken.rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
-            let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
+            let segment = taken.sources.get(stream).ok_or_else(unplaced)?.0;
             let tally = run.tallies.get_mut(segment).ok_or_else(unplaced)?;
             let step = if kept_whole(outside, event) { &mut whole } else { &mut step };
             let found = step.visit(event, || taken.erase_times.contains_key(&same_time_key(event)), &self.memory)?;
@@ -1204,21 +1205,21 @@ impl SegmentCompactor {
     }
 
     /// Merges the pages of one path into the outputs of the run. Its rows stay charged until they are written.
-    async fn merge_task(&self, inputs: &mut Vec<InputSegment>, plan: &MergePlan, task: &planner::Task, run: &mut MergeRun,
+    async fn merge_task(&self, inputs: &mut Vec<InputSegment>, plan: &MergePlan, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun,
         rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<()> {
         let job = Arc::clone(&run.job);
-        let (pages, _charges) = self.read_pages(inputs, task, run, rebuild.is_some(), cancellation).await?;
+        let (pages, _charges) = self.read_pages(inputs, (path, requests), run, rebuild.is_some(), cancellation).await?;
         let taken = self.take_rows(&job, plan, pages, &mut run.marker)?;
         let mut outside = self.rows_outside(&job, rebuild, &taken, cancellation).await
             .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
-        let (dealt, _row_charge) = self.deal_rows(inputs, task, &taken, outside.as_ref(), run, cancellation)?;
+        let (dealt, _row_charge) = self.deal_rows(inputs, &taken, outside.as_ref(), run, cancellation)?;
         match rebuild {
             Some(projections) => {
                 let (outside, later) = histories_outside(outside.as_mut());
-                self.write_indexed_pages(projections, &job.table, &mut run.outputs, dealt, outside, later, &task.path, cancellation).await
+                self.write_indexed_pages(projections, &job.table, &mut run.outputs, dealt, outside, later, path, cancellation).await
                     .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
             }
-            None => self.write_plain_pages(inputs, &mut run.outputs, dealt, &task.path, cancellation)?,
+            None => self.write_plain_pages(inputs, &mut run.outputs, dealt, path, cancellation)?,
         }
         self.monotonic.yield_now().await;
         Ok(())

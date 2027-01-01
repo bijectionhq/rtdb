@@ -3,6 +3,8 @@
 mod planner_step;
 use planner_step::{self as step, Route};
 
+use std::collections::VecDeque;
+
 use rtdb_format::event::EncodedEvent;
 use rtdb_format::{LeafTimes, event::PageEvent, metadata::MetadataNode};
 use rtdb_storage_encoding::id::Iid;
@@ -20,17 +22,47 @@ impl Page {
     }
 }
 
-pub(super) struct Task { pub path: Vec<u8>, pub pages: Vec<Page> }
+/// An unsplit leaf occurs in a contiguous run of tasks in the depth-first walk.
+/// Record the page once, in its slot in the first task, and carry it through the last.
+pub(super) struct PageStart { slot: usize, through: usize, page: Page }
+
+pub(super) struct Task { pub path: Vec<u8>, width: usize, starts: Box<[PageStart]> }
+
+impl Task {
+    /// Expanding a branch never reorders the leaves beside it.
+    /// Interleave newly reached pages with the surviving ones in their previous order.
+    pub(super) fn requests<'a>(&'a self, number: usize, carried: &mut VecDeque<&'a PageStart>) -> Result<Vec<Page>> {
+        if carried.len() + self.starts.len() != self.width { return Err(super::unplaced()); }
+        let mut starts = self.starts.iter().peekable();
+        let mut pages = Vec::with_capacity(self.width);
+        for slot in 0..self.width {
+            let entry = starts.next_if(|entry| entry.slot == slot).or_else(|| carried.pop_front()).ok_or_else(super::unplaced)?;
+            pages.push(entry.page);
+            if entry.through > number { carried.push_back(entry); }
+        }
+        if starts.next().is_some() { return Err(super::unplaced()); }
+        Ok(pages)
+    }
+
+    #[cfg(test)]
+    pub(super) fn starting_pages(&self) -> usize { self.starts.len() }
+
+    #[cfg(test)]
+    pub(super) fn single(pages: Vec<Page>) -> Self {
+        let starts = pages.into_iter().enumerate().map(|(slot, page)| PageStart { slot, through: 0, page }).collect::<Box<[_]>>();
+        Self { path: Vec::new(), width: starts.len(), starts }
+    }
+}
 
 /// A node of the metadata of one input, which is at place `segment` in the job.
 #[derive(Clone, Copy)]
-struct Found<'a> { segment: usize, input: &'a InputMetadata, node: &'a MetadataNode }
+struct Found<'a> { segment: usize, input: &'a InputMetadata, node: &'a MetadataNode, shared: Option<usize> }
 
 fn expand<'a>(segment: usize, input: &'a InputMetadata, index: usize, output: &mut Vec<Found<'a>>) -> Result<()> {
     match input.file.nodes().get(index).ok_or_else(|| crate::invalid("A merge input's metadata has no such node"))? {
         MetadataNode::Nil => (),
         MetadataNode::RecencyBranch(children) => for (_, child) in children { expand(segment, input, *child, output)?; },
-        node => output.push(Found { segment, input, node }),
+        node => output.push(Found { segment, input, node, shared: None }),
     }
     Ok(())
 }
@@ -45,19 +77,38 @@ pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
 pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
     let mut stack = vec![(Vec::new(), roots(inputs, part)?)];
     let mut tasks = Vec::new();
-    while let Some((path, nodes)) = stack.pop() {
+    let mut shared = Vec::new();
+    while let Some((path, mut nodes)) = stack.pop() {
         match step::route(nodes.len(), has_branches(&nodes), &path, part) {
             Route::Pass => {}
-            Route::Branch => push_buckets(&mut stack, &path, &nodes)?,
-            Route::Task => tasks.push(Task { path, pages: nodes.into_iter().map(leaf_page).collect::<Result<_>>()? }),
+            Route::Branch => push_buckets(&mut stack, &path, &mut nodes, &mut shared)?,
+            Route::Task => {
+                let width = nodes.len();
+                let mut starts = Vec::with_capacity(if shared.is_empty() { width } else { 0 });
+                for (slot, found) in nodes.into_iter().enumerate() {
+                    leaf_page(found, slot, &mut shared, &mut tasks, &mut starts)?;
+                }
+                tasks.push(Task { path, width, starts: starts.into_boxed_slice() });
+            }
         }
     }
     Ok(tasks)
 }
 
+/// The first task and the index in its starts of a leaf carried across a split.
+type FirstUse = Option<(usize, usize)>;
+
 /// Puts the four buckets below `path` on `stack`, the first one on top.
-fn push_buckets<'a>(stack: &mut Vec<(Vec<u8>, Vec<Found<'a>>)>, path: &[u8], nodes: &[Found<'a>]) -> Result<()> {
+fn push_buckets<'a>(
+    stack: &mut Vec<(Vec<u8>, Vec<Found<'a>>)>, path: &[u8], nodes: &mut [Found<'a>], shared: &mut Vec<FirstUse>,
+) -> Result<()> {
     if !step::can_branch(path.len()) { return Err(crate::invalid("Metadata trie exceeds IID width")); }
+    for found in nodes.iter_mut() {
+        if found.shared.is_none() && matches!(found.node, MetadataNode::Leaf { .. }) {
+            found.shared = Some(shared.len());
+            shared.push(None);
+        }
+    }
     for bucket in (0u8..4).rev() {
         let mut child_path = path.to_vec();
         child_path.push(bucket);
@@ -95,11 +146,23 @@ fn branch_children<'a>(nodes: &[Found<'a>], bucket: u8) -> Result<Vec<Found<'a>>
     Ok(children)
 }
 
-fn leaf_page(found: Found<'_>) -> Result<Page> {
+fn leaf_page(found: Found<'_>, slot: usize, shared: &mut [FirstUse], tasks: &mut [Task], starts: &mut Vec<PageStart>) -> Result<()> {
+    let number = tasks.len();
+    if let Some(index) = found.shared {
+        let first = shared.get_mut(index).ok_or_else(super::unplaced)?;
+        if let Some((at, entry)) = *first {
+            let start = tasks.get_mut(at).and_then(|task| task.starts.get_mut(entry)).ok_or_else(super::unplaced)?;
+            start.through = number;
+            return Ok(());
+        }
+        *first = Some((number, starts.len()));
+    }
     let MetadataNode::Leaf { data_page_index, columns } = found.node else {
         return Err(crate::invalid("Merge task has a non-leaf node"));
     };
-    Ok(Page { segment: found.segment, page: *data_page_index, times: columns.statistics()?.times() })
+    let page = Page { segment: found.segment, page: *data_page_index, times: columns.statistics()?.times() };
+    starts.push(PageStart { slot, through: number, page });
+    Ok(())
 }
 
 pub(super) struct PageRows {

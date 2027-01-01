@@ -200,12 +200,11 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
         rows: vec![planner::PageRows { source_precedence: 0, events: page(&events) }],
         sources: vec![(0, 0)], erase_times: BTreeMap::new(),
     };
-    let task = planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] };
     let bytes = 2 * KEPT_ROW_BYTES;
     let memory = MemoryBudget::new(bytes);
     let (compactor, mut run) = task_run(Arc::clone(&memory), RecencyMode::Preserve)?;
     let token = CancellationToken::new();
-    let (dealt, charge) = compactor.deal_rows(&[], &task, &taken, None, &mut run, &token)?;
+    let (dealt, charge) = compactor.deal_rows(&[], &taken, None, &mut run, &token)?;
     assert_eq!(dealt.into_outputs()[0].1.len(), 2);
     assert_eq!(charge.bytes(), bytes);
     assert_eq!(memory.used_bytes(), bytes);
@@ -214,7 +213,7 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
 
     let limited = MemoryBudget::new(bytes - 1);
     let (compactor, mut run) = task_run(Arc::clone(&limited), RecencyMode::Preserve)?;
-    let error = compactor.deal_rows(&[], &task, &taken, None, &mut run, &token).err().unwrap();
+    let error = compactor.deal_rows(&[], &taken, None, &mut run, &token).err().unwrap();
     assert!(error.is_memory_exhausted());
     assert_eq!(limited.used_bytes(), 0);
     Ok(())
@@ -240,9 +239,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
     let batch = build_event_batch(&rows, None, None)?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task {
-            path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }],
-        }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
@@ -357,7 +354,7 @@ async fn merged_recording(
     let batch = stored_page(rows, None)?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
@@ -458,7 +455,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let batch = stored_page(&rows, None)?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
@@ -565,7 +562,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let original = (0..input_page.len()).map(|row| input_page.read_event(row)).collect::<Result<Vec<_>>>()?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
@@ -651,7 +648,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
@@ -714,7 +711,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
-        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
+        tasks: vec![planner::Task::single(vec![planner::Page { segment: 0, page: 0, times: Default::default() }])],
         source_precedence: vec![0],
     };
     let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
@@ -1172,6 +1169,47 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
 }
 
 #[tokio::test]
+async fn spanning_leaf_bounds_are_planned_once_and_replayed_in_recency_order() -> Result<()> {
+    use rtdb_format::metadata::{LeafColumns, MetadataNode};
+
+    let leaf = |data_page_index| MetadataNode::Leaf { data_page_index, columns: LeafColumns::new(Vec::new()) };
+    let file = MetadataFile::from_nodes(vec![
+        leaf(0), leaf(1), leaf(2),
+        MetadataNode::IidBranch(vec![Some(1), None, Some(2), None]),
+        leaf(3), leaf(4), leaf(5),
+        MetadataNode::IidBranch(vec![None, Some(5), None, Some(6)]),
+        MetadataNode::IidBranch(vec![None, None, Some(7), None]),
+        MetadataNode::RecencyBranch(vec![(Timestamp(1), 0), (Timestamp(2), 3), (Timestamp(3), 8), (Timestamp::MAX, 4)]),
+    ], true)?;
+    let memory = MemoryBudget::new(32 << 20);
+    let bytes = Bytes::from(file.write(&memory)?);
+    let size = bytes.len() as u64;
+    let (store, key, object) = published_input(bytes).await?;
+    let input = open_metadata(&store, &key, &object, &spill_region(0), size, &memory, &memory, &CancellationToken::new(), None).await?;
+    let tasks = planner::plan(std::slice::from_ref(&input), &[])?;
+    let restricted = planner::plan(std::slice::from_ref(&input), &[2])?;
+    drop(input);
+    assert_eq!(tasks.iter().map(planner::Task::starting_pages).sum::<usize>(), 6);
+    let expected: [(Vec<u8>, Vec<usize>); 7] = [
+        (vec![0], vec![0, 1, 3]), (vec![1], vec![0, 3]),
+        (vec![2, 0], vec![0, 2, 3]), (vec![2, 1], vec![0, 2, 4, 3]),
+        (vec![2, 2], vec![0, 2, 3]), (vec![2, 3], vec![0, 2, 5, 3]),
+        (vec![3], vec![0, 3]),
+    ];
+    for (plan, wanted) in [(&tasks, &expected[..]), (&restricted, &expected[2..6]), (&tasks, &expected[..])] {
+        let mut carried = std::collections::VecDeque::new();
+        assert_eq!(plan.len(), wanted.len());
+        for (number, (task, (path, pages))) in plan.iter().zip(wanted).enumerate() {
+            let requests = task.requests(number, &mut carried)?;
+            assert_eq!(&task.path, path);
+            assert_eq!(&requests.iter().map(|request| request.page).collect::<Vec<_>>(), pages);
+        }
+        assert!(carried.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Result<()> {
     use rtdb_format::metadata::{LeafColumns, MetadataNode};
 
@@ -1197,7 +1235,7 @@ async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Res
     let inputs = [first, second];
     let tasks = planner::plan(&inputs, &[])?;
     assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].pages.iter().map(|page| (page.segment, page.page)).collect::<Vec<_>>(), [(0, 3), (1, 3)]);
+    assert_eq!(tasks[0].requests(0, &mut Default::default())?.iter().map(|page| (page.segment, page.page)).collect::<Vec<_>>(), [(0, 3), (1, 3)]);
     drop(inputs);
     assert_eq!(retained.used_bytes(), 0);
     assert_eq!(memory.used_bytes(), 0);
@@ -1250,7 +1288,7 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
             &memory, &metadata_budget, &cancellation, None).await?;
         let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].pages[0].page, 0);
+        assert_eq!(tasks[0].requests(0, &mut Default::default())?[0].page, 0);
         assert_eq!(batch.as_record_batch(), &page);
         assert_eq!(data_budget.used_bytes(), data_len);
         drop((batch, primary, metadata));
@@ -2372,13 +2410,10 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     };
     let mut inputs = vec![seg_parquet, seg_arrow];
     let plan = MergePlan {
-        tasks: vec![planner::Task {
-            path: Vec::new(),
-            pages: vec![
-                planner::Page { segment: 0, page: 0, times: Default::default() },
-                planner::Page { segment: 1, page: 0, times: Default::default() },
-            ],
-        }],
+        tasks: vec![planner::Task::single(vec![
+            planner::Page { segment: 0, page: 0, times: Default::default() },
+            planner::Page { segment: 1, page: 0, times: Default::default() },
+        ])],
         source_precedence: vec![0, 1],
     };
     let output_key = TrieKey::compacted(2, Some(old_day), Vec::new(), [&inputs[0].key, &inputs[1].key])?;
