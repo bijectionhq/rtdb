@@ -15448,6 +15448,7 @@ rust/crates/fold-core/src/erasure/mask.rs	family_advanced_since	shell	thin erasu
 rust/crates/fold-core/src/erasure/mask.rs	family_due	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	first_resolution	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	for_family_resolution_reads	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	from_units	shell	Collects nonempty unit iterators into shared storage, using a singleton allocation or Vec sorting and deduplication.
 rust/crates/fold-core/src/erasure/mask.rs	has_closed_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	has_inherited_unit_masks	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	held	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -15505,6 +15506,7 @@ rust/crates/fold-core/src/erasure/mask.rs	table	shell	thin erasure-mask shell ov
 rust/crates/fold-core/src/erasure/mask.rs	table_refs	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	tombstoned_at	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	unresolved	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	update_local	shell	Invalidates cached dependents and applies the supplied erase to local, ledger and any bound table storage via BTreeMap and Arc.
 rust/crates/fold-core/src/erasure/mask.rs	versions_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	with_left_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	within_source_prefix	shell	thin erasure-mask shell over verified mask_step and erasure steps
