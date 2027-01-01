@@ -56,6 +56,7 @@ pub open spec fn image_cut_matches_spec(
 }
 
 /// Where the first `n` extents end when each begins right after the one before it. `None` once one does not.
+#[verifier::opaque]
 pub open spec fn extent_end(base: u64, extents: Seq<(u64, u64)>, n: int) -> Option<u64>
     decreases n,
 {
@@ -77,6 +78,7 @@ pub proof fn gap_stays(base: u64, extents: Seq<(u64, u64)>, n: int, m: int)
 {
     if n < m {
         gap_stays(base, extents, n, m - 1);
+        reveal(extent_end);
     }
 }
 
@@ -89,6 +91,7 @@ pub proof fn extent_within(base: u64, extents: Seq<(u64, u64)>, n: int, i: int)
         extents[i].1 <= extent_end(base, extents, n)->0,
     decreases n,
 {
+    reveal(extent_end);
     assert(extent_end(base, extents, n - 1) is Some);
     if i < n - 1 {
         extent_within(base, extents, n - 1, i);
@@ -105,6 +108,7 @@ pub proof fn extent_holding(base: u64, extents: Seq<(u64, u64)>, n: int, positio
     ensures 0 <= at < n, extents[at].0 <= position <= extents[at].1,
     decreases n,
 {
+    reveal(extent_end);
     if n == 0 {
         0
     } else {
@@ -125,6 +129,7 @@ pub proof fn extents_apart(base: u64, extents: Seq<(u64, u64)>, n: int, i: int, 
     if extent_end(base, extents, j + 1) is None {
         gap_stays(base, extents, j + 1, n);
     }
+    reveal(extent_end);
     assert(extent_end(base, extents, j) is Some);
     extent_within(base, extents, j, i);
 }
@@ -311,6 +316,8 @@ pub(crate) fn suffix_reaches_cut(through: u64, certified: u64) -> bool {
 pub(crate) fn suffix(base: u64, extents: &[(u64, u64)], certified: u64) -> Suffix {
     let mut through = base;
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(extent_end); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= extents@.len(),
@@ -319,6 +326,8 @@ pub(crate) fn suffix(base: u64, extents: &[(u64, u64)], certified: u64) -> Suffi
     ))]
     while i < extents.len() {
         let extent = extents[i];
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(extent_end); }
         through = match advance_extent(through, extent.0, extent.1) {
             Some(end) => end,
             None => {
