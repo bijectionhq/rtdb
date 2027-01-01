@@ -67301,7 +67301,14 @@
         "rtdb_flight_sql::upload::upload_step::rows_to_admit": "rust/crates/flight-sql/src/upload_step.rs",
         "rtdb_flight_sql::upload::upload_step::shared_charge": "rust/crates/flight-sql/src/upload_step.rs",
         "rtdb_flight_sql::upload::upload_step::total_rows": "rust/crates/flight-sql/src/upload_step.rs",
-        "rtdb_flight_sql::upload::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs"
+        "rtdb_flight_sql::upload::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs",
+        "rtdb_flight_sql::service_step::session_takeup": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::credential_accepted": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::asks_stateless_port": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::stateless_port": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::database_check": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::next_reply": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service::service_w50_step::claimed": "rust/crates/flight-sql/src/service_w50_step.rs"
       },
       "controls": {
         "flight_sql_value_starts_at_its_sign": {
@@ -68106,6 +68113,55 @@
           "find": "None => false,",
           "replace": "None => true,",
           "defect": "Close a handle that nobody is known to own."
+        },
+        "flight_l2_session_takeup": {
+          "function": "rtdb_flight_sql::service_step::session_takeup",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "        Some(false) => return SessionTakeup::OtherCertificate,",
+          "replace": "        Some(false) => {}",
+          "defect": "Take up a session from another client certificate."
+        },
+        "flight_l2_credential_accepted": {
+          "function": "rtdb_flight_sql::service_step::credential_accepted",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "        Some(same) => same,\n        None => false,",
+          "replace": "        Some(same) => same,\n        None => true,",
+          "defect": "Accept credentials for a session that was opened without any."
+        },
+        "flight_l2_asks_stateless_port": {
+          "function": "rtdb_flight_sql::service_step::asks_stateless_port",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    is_stateless_analytical && !has_verified_attachment\n}",
+          "replace": "    is_stateless_analytical\n}",
+          "defect": "Place a session with a verified attachment through the analytical port."
+        },
+        "flight_l2_stateless_port": {
+          "function": "rtdb_flight_sql::service_step::stateless_port",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "catalog_missing, port.is_some()) {\n        port",
+          "replace": "catalog_missing, port.is_some()) {\n        None",
+          "defect": "Lose the port that places a stateless session."
+        },
+        "flight_l2_database_check": {
+          "function": "rtdb_flight_sql::service_step::database_check",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "if is_session_close_route { DatabaseCheck::Settled } else { DatabaseCheck::Grant(id) }",
+          "replace": "DatabaseCheck::Settled",
+          "defect": "Serve a stateless call without asking for its grant again."
+        },
+        "flight_l2_next_reply": {
+          "function": "rtdb_flight_sql::service_step::next_reply",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "        ActionStreamStep::YieldThenStop => Some((reply, true)),",
+          "replace": "        ActionStreamStep::YieldThenStop => Some((reply, false)),",
+          "defect": "Send more replies after a refusal."
+        },
+        "flight_l2_claimed": {
+          "function": "rtdb_flight_sql::service::service_w50_step::claimed",
+          "file": "rust/crates/flight-sql/src/service_w50_step.rs",
+          "find": "if session_shaped { (Bearer::Session, Some(id)) }",
+          "replace": "if session_shaped { (Bearer::Login, Some(id)) }",
+          "defect": "Treat the name of a session as a login token."
         }
       }
     },

@@ -35,6 +35,13 @@ impl Service {
             "EndTransaction" => self.end_transaction(call, body).await,
             "CreatePreparedStatement" => self.create_prepared(call, body).await,
             "ClosePreparedStatement" => self.close_prepared(call, body),
+            name => self.answer_session(call, name, body).await,
+        }
+    }
+
+    /// The actions on the session itself, which hold no handle.
+    async fn answer_session(&self, call: &Call, name: &str, body: &[u8]) -> Result<Replies, Status> {
+        match name {
             "GetSessionOptions" => self.get_options(call, body).await,
             "SetSessionOptions" => self.set_options(call, body).await,
             CLOSE_SESSION => end_session(call, body).await,

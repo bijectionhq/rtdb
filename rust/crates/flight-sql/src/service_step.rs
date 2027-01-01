@@ -271,3 +271,126 @@ pub(crate) fn stateless_tx_refused(
 ) -> bool {
     is_stateless_placement && has_transaction_id
 }
+
+/// Whether a call may take up a session that exists.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SessionTakeup {
+    Admitted,
+    OtherCertificate,
+    Closed,
+}
+
+/// Judges the certificate before the state of the session. `same_certificate` is `None` for a session without one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is OtherCertificate <==> same_certificate == Some(false),
+        out is Closed <==> (same_certificate != Some(false) && session_closed && !is_session_close_route),
+))]
+pub(crate) fn session_takeup(
+    same_certificate: Option<bool>,
+    session_closed: bool,
+    is_session_close_route: bool,
+) -> SessionTakeup {
+    match same_certificate {
+        Some(false) => return SessionTakeup::OtherCertificate,
+        Some(true) | None => {}
+    }
+    if existing_session_closed_refused(session_closed, is_session_close_route) {
+        SessionTakeup::Closed
+    } else {
+        SessionTakeup::Admitted
+    }
+}
+
+/// Whether the credentials shown are those of the session. `same` is `None` for a session that was opened without any.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same == Some(true),
+))]
+pub(crate) fn credential_accepted(same: Option<bool>) -> bool {
+    match same {
+        Some(same) => same,
+        None => false,
+    }
+}
+
+/// Whether a new session may be placed through the analytical port, before the catalog is asked for its database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_stateless_analytical && !has_verified_attachment),
+))]
+pub(crate) fn asks_stateless_port(is_stateless_analytical: bool, has_verified_attachment: bool) -> bool {
+    is_stateless_analytical && !has_verified_attachment
+}
+
+/// The port that places a new session, or none where the catalog places it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        is_stateless_analytical && !has_verified_attachment && catalog_missing ==> out == port,
+        !(is_stateless_analytical && !has_verified_attachment && catalog_missing) ==> out is None,
+))]
+pub(crate) fn stateless_port<P>(
+    is_stateless_analytical: bool,
+    has_verified_attachment: bool,
+    catalog_missing: bool,
+    port: Option<P>,
+) -> Option<P> {
+    if stateless_placement_eligible(is_stateless_analytical, has_verified_attachment, catalog_missing, port.is_some()) {
+        port
+    } else {
+        None
+    }
+}
+
+/// What a call must still prove about the database that its session resolved.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum DatabaseCheck<A, E> {
+    /// The caller is a member of the tenant of the attachment.
+    Membership(A),
+    /// The analytical port still grants the database that the session was placed on.
+    Grant(E),
+    /// Nothing is left to prove.
+    Settled,
+}
+
+/// An attachment always asks for membership. Without one, only a call that closes its session goes unchecked by the port.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        attachment matches Some(held) ==> out == DatabaseCheck::<A, E>::Membership(held),
+        attachment is None && !is_session_close_route ==> (expected matches Some(id) ==> out == DatabaseCheck::<A, E>::Grant(id)),
+        attachment is None && (is_session_close_route || expected is None) ==> out is Settled,
+))]
+pub(crate) fn database_check<A, E>(
+    attachment: Option<A>,
+    is_session_close_route: bool,
+    expected: Option<E>,
+) -> DatabaseCheck<A, E> {
+    match attachment {
+        Some(held) => DatabaseCheck::Membership(held),
+        None => match expected {
+            Some(id) => if is_session_close_route { DatabaseCheck::Settled } else { DatabaseCheck::Grant(id) },
+            None => DatabaseCheck::Settled,
+        },
+    }
+}
+
+/// The reply to send and whether the stream stops after it. A stream that has stopped sends nothing more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        stopped || next is None ==> out is None,
+        !stopped ==> (next matches Some(reply) ==> out == Some((reply, reply is Err))),
+))]
+pub(crate) fn next_reply<T, E>(stopped: bool, next: Option<Result<T, E>>) -> Option<(Result<T, E>, bool)> {
+    let reply = match next {
+        Some(reply) => reply,
+        None => return None,
+    };
+    let refused = match &reply {
+        Ok(_) => false,
+        Err(_) => true,
+    };
+    match action_stream_step(stopped, true, refused) {
+        ActionStreamStep::Stop => None,
+        ActionStreamStep::YieldContinue => Some((reply, false)),
+        ActionStreamStep::YieldThenStop => Some((reply, true)),
+    }
+}

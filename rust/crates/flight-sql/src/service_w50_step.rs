@@ -51,3 +51,17 @@ pub(super) fn conflict(bearer: Bearer, cookie: bool, mismatch: bool, forwarded: 
     }
     None
 }
+
+/// What a bearer token claims, and the session that it names. A token without the shape of a session name is a login.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        named is None ==> out.0 == Bearer::Absent && out.1 is None,
+        named is Some && session_shaped ==> out.0 == Bearer::Session && out.1 == named,
+        named is Some && !session_shaped ==> out.0 == Bearer::Login && out.1 is None,
+))]
+pub(super) fn claimed<T>(named: Option<T>, session_shaped: bool) -> (Bearer, Option<T>) {
+    match named {
+        None => (Bearer::Absent, None),
+        Some(id) => if session_shaped { (Bearer::Session, Some(id)) } else { (Bearer::Login, None) },
+    }
+}

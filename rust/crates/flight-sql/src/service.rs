@@ -4,14 +4,14 @@ mod service_w50_step;
 
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
-use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
+use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, CommandStatementQuery, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::{Authenticator, Principal, Right};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_session::node_runtime::Database;
-use service_w50_step::{Bearer, Conflict};
+use service_w50_step::Conflict;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::symmetric::same_secret;
 use rtdb_session::{host::SessionHost, node_runtime::Node};
@@ -30,7 +30,7 @@ use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::caller::Caller;
 use crate::drain_gate::{DrainGate, GateEntry};
-use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
+use crate::service_step::{self, DatabaseCheck, ResponseCookieAction, SessionErrorKind, SessionTakeup};
 use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, LeasePlace, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
@@ -328,9 +328,7 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         let lane = self.call_lane(request)?;
-        let pending = request.extensions().get::<rtdb_grpc::admission::PendingCall>()
-            .ok_or_else(|| Status::internal("Flight request arrived without admission"))?;
-        let call_bytes = wire::add(pending.header_bytes, wire::mul(body_bytes, 32)?)?;
+        let (pending, call_bytes) = pending_call(request, body_bytes)?;
         let requested_database = crate::config::single_ascii_header(
             request.metadata(), rtdb_wire::grpc::DATABASE_HEADER, crate::errors::INVALID_HEADER,
         )?;
@@ -338,10 +336,7 @@ impl Service {
         let forwarded_peer = crate::config::single_ascii_header(
             request.metadata(), FORWARDED_PEER_HEADER, crate::errors::INVALID_HEADER,
         )?;
-        let delegation = rtdb_grpc::origin::parse_delegation_with(
-            request.metadata().as_ref(),
-            crate::errors::INVALID_HEADER,
-        )?;
+        let routed_delivery = routed_delivery(request)?;
         let id = session_id(&credentials, auth::cookie(request), forwarded_peer.is_some())?;
         let (lease, minted, place) = if let Some(id) = id {
             let (lease, place) = self.resume_session(request, id, &credentials, route, call_bytes).await?;
@@ -357,14 +352,9 @@ impl Service {
         if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
         let (database, attachment) = self.call_database(&session, requested_database, route).await?;
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let isolated_watch = delegation == Some(rtdb_grpc::origin::DelegationMode::IsolatedWatch);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             lane, trace_parent: request_trace(request), admission, _share: share, _lease: Some(lease), _active_call: active_call, _reservation: reservation,
-            routed_delivery: service_step::routed_delivery_enabled(
-                isolated_watch,
-                delegation == Some(rtdb_grpc::origin::DelegationMode::Forward),
-            ),
-        };
+            routed_delivery };
         self.publish(); Ok(call)
     }
 
@@ -390,15 +380,7 @@ impl Service {
         &self, request: &Request<T>, id: &str, credentials: &login::Credentials<'_>, route: RouteAdmission, call_bytes: usize,
     ) -> Result<(AcquiredSession, CallPlace), Status> {
         let bearer = credentials.bearer().is_some();
-        let id = id.to_owned();
-        let session = match self.0.sessions.lookup(&id, true) {
-            Lookup::Found(session) => session,
-            Lookup::Expired(after) => {
-                let message = format!("session expired after {} idle", lease_duration(after));
-                return Err(session_error(bearer, message));
-            }
-            Lookup::Unknown => return Err(session_error(bearer, "unknown session")),
-        };
+        let session = self.leased_session(id, bearer)?;
         let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
         self.check_session(request, &session, credentials, route, bearer)?;
         let place = self.place_call(&session.caller.principal, call_bytes)?;
@@ -410,17 +392,23 @@ impl Service {
         Ok((lease, place))
     }
 
+    fn leased_session(&self, id: &str, bearer: bool) -> Result<Arc<FlightClientSession>, Status> {
+        match self.0.sessions.lookup(&id.to_owned(), true) {
+            Lookup::Found(session) => Ok(session),
+            Lookup::Expired(after) => Err(session_error(bearer, format!("session expired after {} idle", lease_duration(after)))),
+            Lookup::Unknown => Err(session_error(bearer, "unknown session")),
+        }
+    }
+
     fn check_session<T>(
         &self, request: &Request<T>, session: &FlightClientSession, credentials: &login::Credentials<'_>, route: RouteAdmission, bearer: bool,
     ) -> Result<(), Status> {
         let transport = request.extensions().get::<RequestOrigin>();
-        if let Some(key) = session.certificate
-            && transport.and_then(|origin| origin.proof.key()) != Some(key)
-        {
-            return Err(login::unauthenticated("Session requires its original client certificate"));
-        }
-        if service_step::existing_session_closed_refused(session.closed(), route.session_close) {
-            return Err(session_error(bearer, "session closed"));
+        let same_certificate = session.certificate.map(|key| transport.and_then(|origin| origin.proof.key()) == Some(key));
+        match service_step::session_takeup(same_certificate, session.closed(), route.session_close) {
+            SessionTakeup::OtherCertificate => return Err(login::unauthenticated("Session requires its original client certificate")),
+            SessionTakeup::Closed => return Err(session_error(bearer, "session closed")),
+            SessionTakeup::Admitted => {}
         }
         // The rules can name addresses, so whoever takes the session up is judged from where it stands. The forwarder of a proved
         // address proves it once, so the address of a later call through it is not known.
@@ -428,8 +416,14 @@ impl Service {
             transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string())
         };
         self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;
+        self.check_credentials(session, credentials)
+    }
+
+    /// Credentials beside the name of a session must be those that it was opened with.
+    fn check_credentials(&self, session: &FlightClientSession, credentials: &login::Credentials<'_>) -> Result<(), Status> {
         if let Some(raw) = credentials.raw() {
-            if session.caller.mac.is_none_or(|mac| !same_secret(&mac, &self.0.auth.keyring.credential_mac(raw))) {
+            let same = session.caller.mac.map(|mac| same_secret(&mac, &self.0.auth.keyring.credential_mac(raw)));
+            if !service_step::credential_accepted(same) {
                 return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with"));
             }
         }
@@ -481,8 +475,7 @@ impl Service {
     async fn login_caller(
         &self, transport: Option<&RequestOrigin>, credentials: &login::Credentials<'_>, peer: Option<&str>,
     ) -> Result<Arc<Caller<Principal>>, Status> {
-        let listener = transport.map(|origin| origin.listener).unwrap_or_default();
-        let proof = transport.map(|origin| origin.proof).unwrap_or_default();
+        let (listener, proof) = transport.map(|origin| (origin.listener, origin.proof)).unwrap_or_default();
         match credentials {
             login::Credentials::Bearer(token) => {
                 listener.require_secret_transport().map_err(login::auth_error)?;
@@ -497,24 +490,8 @@ impl Service {
     async fn session_placement(
         &self, caller: &Caller<Principal>, requested_database: Option<&str>, verified_attachment: Option<Arc<Database>>,
     ) -> Result<SessionPlacement<Database>, Status> {
-        let (catalog_missing, stateless_port) = if self.is_stateless_analytical() && verified_attachment.is_none() {
-            (self.0.node.catalog().database(placed_name(requested_database)?).is_err(), self.0.node.stateless_analytical())
-        } else {
-            (false, None)
-        };
-        if service_step::stateless_placement_eligible(
-            self.is_stateless_analytical(),
-            verified_attachment.is_some(),
-            catalog_missing,
-            stateless_port.is_some(),
-        ) && let Some(port) = stateless_port
-        {
-            let name = placed_name(requested_database)?;
-            let grant = port
-                .admit_database(name, &caller.principal, &self.0.cancellation)
-                .await
-                .map_err(status)?;
-            return Ok(SessionPlacement::stateless(name.into(), grant.database_id));
+        if let Some(placement) = self.stateless_placement(caller, requested_database, verified_attachment.is_some()).await? {
+            return Ok(placement);
         }
         let name = placed_name(requested_database)?;
         let attachment = ServiceAdmission::new(self.0.node.clone())
@@ -526,6 +503,20 @@ impl Service {
         Ok(SessionPlacement::catalog(attachment.name().into(), &attachment))
     }
 
+    /// The placement of a session whose database only the analytical port can open. None where the catalog places it.
+    async fn stateless_placement(
+        &self, caller: &Caller<Principal>, requested_database: Option<&str>, verified: bool,
+    ) -> Result<Option<SessionPlacement<Database>>, Status> {
+        let stateless = self.is_stateless_analytical();
+        if !service_step::asks_stateless_port(stateless, verified) { return Ok(None); }
+        let name = placed_name(requested_database)?;
+        let missing = self.0.node.catalog().database(name).is_err();
+        let port = service_step::stateless_port(stateless, verified, missing, self.0.node.stateless_analytical());
+        let Some(port) = port else { return Ok(None) };
+        let grant = port.admit_database(name, &caller.principal, &self.0.cancellation).await.map_err(status)?;
+        Ok(Some(SessionPlacement::stateless(name.into(), grant.database_id)))
+    }
+
     async fn call_database(
         &self, session: &FlightClientSession, requested_database: Option<&str>, route: RouteAdmission,
     ) -> Result<(String, Option<Arc<Database>>), Status> {
@@ -534,19 +525,76 @@ impl Service {
         } else {
             session.resolve_database(requested_database, &self.0.node)?
         };
-        if let Some(attachment) = &attachment {
-            attachment.serving().placed().authorize_provisioned(session.caller.principal.tenant_member()).map_err(status)?;
-        } else if !route.session_close && let Some(expected_id) = session.stateless_database_id() {
-            let port = self.0.node.stateless_analytical().ok_or_else(crate::state::placement_changed)?;
-            let grant = port
-                .admit_database(&database, &session.caller.principal, &self.0.cancellation)
-                .await
-                .map_err(status)?;
-            if grant.database_id != expected_id {
-                return Err(crate::state::placement_changed());
+        match service_step::database_check(attachment.as_ref(), route.session_close, session.stateless_database_id()) {
+            DatabaseCheck::Membership(attachment) => {
+                attachment.serving().placed().authorize_provisioned(session.caller.principal.tenant_member()).map_err(status)?;
             }
+            DatabaseCheck::Grant(expected) => self.check_grant(session, &database, expected).await?,
+            DatabaseCheck::Settled => {}
         }
         Ok((database, attachment))
+    }
+
+    /// Asks the analytical port again for the grant of a stateless session, which must still name the database of its login.
+    async fn check_grant(
+        &self, session: &FlightClientSession, database: &str, expected: rtdb_storage_encoding::coord::DatabaseId,
+    ) -> Result<(), Status> {
+        let port = self.0.node.stateless_analytical().ok_or_else(crate::state::placement_changed)?;
+        let grant = port.admit_database(database, &session.caller.principal, &self.0.cancellation).await.map_err(status)?;
+        if grant.database_id != expected { return Err(crate::state::placement_changed()); }
+        Ok(())
+    }
+
+    /// A stateless placement holds no transaction, so a statement that names one is refused where the service takes no write.
+    fn check_statement_transaction(&self, call: &Call, transaction: Option<&Bytes>) -> Result<(), Status> {
+        if service_step::stateless_tx_refused(call.session.is_stateless_placement(), transaction.is_some()) { self.require_writable()?; }
+        Ok(())
+    }
+
+    async fn statement_endpoints(
+        &self, call: &Call, command: &CommandStatementQuery, hints: &FlightReadHints,
+    ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
+        let transaction = command.transaction_id.as_ref();
+        self.check_statement_transaction(call, transaction)?;
+        if call.session.is_stateless_placement() {
+            return rtdb_budget::future::boxed(|| self.stateless_query_endpoints(call, &command.query, None, None, hints)).await;
+        }
+        let connection = self.tx_or_session(call, transaction).await?;
+        rtdb_budget::future::boxed(|| self.query_endpoints(call, connection, transaction, &command.query, None, None, hints)).await
+    }
+
+    async fn prepared_endpoints(
+        &self, call: &Call, handle: &Bytes, hints: &FlightReadHints,
+    ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
+        let prepared = self.prepared(call, handle)?;
+        let params = prepared.params().clone();
+        if call.session.is_stateless_placement() {
+            return rtdb_budget::future::boxed(|| self.stateless_query_endpoints(call, &prepared.sql, prepared.plan.as_ref(), params, hints)).await;
+        }
+        let connection = self.scoped(call, &prepared.scope).await?;
+        let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None };
+        rtdb_budget::future::boxed(|| self.query_endpoints(call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params, hints)).await
+    }
+
+    async fn statement_schema(
+        &self, call: &Call, command: &CommandStatementQuery, hints: &FlightReadHints,
+    ) -> Result<wire::OwnedSchema, Status> {
+        let transaction = command.transaction_id.as_ref();
+        self.check_statement_transaction(call, transaction)?;
+        if call.session.is_stateless_placement() {
+            return Ok(self.describe_stateless(call, &command.query, hints).await?.0);
+        }
+        let connection = self.tx_or_session(call, transaction).await?;
+        Ok(self.describe(connection, &command.query, hints).await?.0)
+    }
+
+    async fn prepared_schema(&self, call: &Call, handle: &Bytes, hints: &FlightReadHints) -> Result<wire::OwnedSchema, Status> {
+        let prepared = self.prepared(call, handle)?;
+        if call.session.is_stateless_placement() {
+            return self.describe_prepared_stateless(call, &prepared.sql, hints).await;
+        }
+        let connection = self.scoped(call, &prepared.scope).await?;
+        self.describe_prepared(connection, &prepared.sql, hints).await
     }
 
     fn metadata_flight_info(&self, command: Command) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
@@ -579,18 +627,37 @@ fn request_trace<T>(request: &Request<T>) -> Option<rtdb_observe::SpanContext> {
         .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent)
 }
 
+/// The admission that the transport left on the request, and the bytes that the call is charged with.
+fn pending_call<T>(request: &Request<T>, body_bytes: usize) -> Result<(&rtdb_grpc::admission::PendingCall, usize), Status> {
+    let pending = request.extensions().get::<rtdb_grpc::admission::PendingCall>()
+        .ok_or_else(|| Status::internal("Flight request arrived without admission"))?;
+    Ok((pending, wire::add(pending.header_bytes, wire::mul(body_bytes, 32)?)?))
+}
+
+fn routed_delivery<T>(request: &Request<T>) -> Result<bool, Status> {
+    use rtdb_grpc::origin::DelegationMode;
+    let delegation = rtdb_grpc::origin::parse_delegation_with(request.metadata().as_ref(), crate::errors::INVALID_HEADER)?;
+    Ok(service_step::routed_delivery_enabled(
+        delegation == Some(DelegationMode::IsolatedWatch),
+        delegation == Some(DelegationMode::Forward),
+    ))
+}
+
 fn session_id<'a>(credentials: &'a login::Credentials<'_>, cookie: Option<&'a str>, forwarded: bool) -> Result<Option<&'a str>, Status> {
-    let (kind, bearer) = match credentials.bearer() {
-        Some(id) if id.starts_with("session-") => (Bearer::Session, Some(id)),
-        Some(_) => (Bearer::Login, None),
-        None => (Bearer::Absent, None),
-    };
+    let named = credentials.bearer();
+    let (kind, bearer) = service_w50_step::claimed(named, named.is_some_and(|id| id.starts_with("session-")));
     let mismatch = cookie.zip(bearer).is_some_and(|(cookie, bearer)| !same_secret(cookie.as_bytes(), bearer.as_bytes()));
     match service_w50_step::conflict(kind, cookie.is_some(), mismatch, forwarded) {
-        Some(Conflict::Ambiguous) => Err(login::unauthenticated("Ambiguous session credentials")),
-        Some(Conflict::Mismatch) => Err(login::unauthenticated("the session cookie and bearer token name different sessions")),
-        Some(Conflict::Forwarded) => Err(login::unauthenticated("Forwarded peer proof is for a new session")),
+        Some(found) => Err(conflict_error(found)),
         None => Ok(bearer.or(cookie)),
+    }
+}
+
+fn conflict_error(conflict: Conflict) -> Status {
+    match conflict {
+        Conflict::Ambiguous => login::unauthenticated("Ambiguous session credentials"),
+        Conflict::Mismatch => login::unauthenticated("the session cookie and bearer token name different sessions"),
+        Conflict::Forwarded => login::unauthenticated("Forwarded peer proof is for a new session"),
     }
 }
 
@@ -622,12 +689,7 @@ pub(crate) fn action_result_stream(
     let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
         (call, values.into_iter(), false),
         move |(call, mut values, stopped)| async move {
-            let next = if stopped { None } else { values.next() };
-            match service_step::action_stream_step(stopped, next.is_some(), next.as_ref().is_some_and(Result::is_err)) {
-                ActionStreamStep::Stop => None,
-                ActionStreamStep::YieldContinue => next.map(|value| (value, (call, values, false))),
-                ActionStreamStep::YieldThenStop => next.map(|value| (value, (call, values, true))),
-            }
+            service_step::next_reply(stopped, values.next()).map(|(value, stopped)| (value, (call, values, stopped)))
         },
     ));
     let mut response = Response::new(stream);
@@ -666,24 +728,8 @@ impl FlightService for Service {
         let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
         let work = async {
             let (schema, endpoints) = match cmd {
-                Command::CommandStatementQuery(command) => if call.session.is_stateless_placement() {
-                    if service_step::stateless_tx_refused(true, command.transaction_id.is_some()) { self.require_writable()?; }
-                    rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &command.query, None, None, &hints)).await?
-                } else {
-                    let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
-                    rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None, &hints)).await?
-                },
-                Command::CommandPreparedStatementQuery(command) => {
-                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
-                    let params = prepared.params().clone();
-                    if call.session.is_stateless_placement() {
-                        rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
-                    } else {
-                        let connection = self.scoped(&call, &prepared.scope).await?;
-                        let tx = match &prepared.scope { PreparedScope::Transaction(h) => Some(h), PreparedScope::Session(_) => None };
-                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, tx, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
-                    }
-                }
+                Command::CommandStatementQuery(command) => self.statement_endpoints(&call, &command, &hints).await?,
+                Command::CommandPreparedStatementQuery(command) => self.prepared_endpoints(&call, &command.prepared_statement_handle, &hints).await?,
                 command => self.metadata_flight_info(command)?,
             };
             Ok::<_, Status>(flight::FlightInfo { schema: wire::schema_message(&schema, self.memory())?, flight_descriptor: Some(descriptor), endpoint: endpoints, total_records: -1, total_bytes: -1, ordered: false, app_metadata: Bytes::new() })
@@ -697,26 +743,8 @@ impl FlightService for Service {
         let command = command(&request.into_inner().cmd).map_err(|error| call.error(error))?;
         let work = async {
             let schema = match command {
-                Command::CommandStatementQuery(command) => {
-                    if call.session.is_stateless_placement() {
-                        if service_step::stateless_tx_refused(true, command.transaction_id.is_some()) {
-                            self.require_writable()?;
-                        }
-                        self.describe_stateless(&call, &command.query, &hints).await?.0
-                    } else {
-                        let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
-                        self.describe(connection, &command.query, &hints).await?.0
-                    }
-                }
-                Command::CommandPreparedStatementQuery(command) => {
-                    let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
-                    if call.session.is_stateless_placement() {
-                        self.describe_prepared_stateless(&call, &prepared.sql, &hints).await?
-                    } else {
-                        let connection = self.scoped(&call, &prepared.scope).await?;
-                        self.describe_prepared(connection, &prepared.sql, &hints).await?
-                    }
-                }
+                Command::CommandStatementQuery(command) => self.statement_schema(&call, &command, &hints).await?,
+                Command::CommandPreparedStatementQuery(command) => self.prepared_schema(&call, &command.prepared_statement_handle, &hints).await?,
                 command => self.metadata_schema(&command)?,
             };
             Ok::<_, Status>(flight::SchemaResult { schema: wire::schema_message(&schema, self.memory())? })
