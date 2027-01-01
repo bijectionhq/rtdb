@@ -45,6 +45,18 @@ struct Source {
 }
 
 impl Sources {
+    /// Each key in a seed names its first and only image at this cut.
+    pub(super) fn seeded(at: Version, changes: SourceDeltas) -> Result<Self> {
+        let mut history = Self::default();
+        for (version, (label, image)) in changes {
+            if let Some(image) = Source::checked_image(None, image, SourceScope::Whole)? {
+                let images = OrdMap::unit(at, Arc::new(image));
+                history.0.insert(version, Arc::new(Source { label, images }));
+            }
+        }
+        Ok(history)
+    }
+
     pub(super) fn iids(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
         self.0.keys().map(|version| version.iid)
     }
@@ -283,6 +295,10 @@ impl Source {
         let previous = last.map(|(_, image)| image.as_ref());
         let mut image = previous.cloned().unwrap_or_default();
         image.accumulate(delta);
+        Self::checked_image(previous, image, scope)
+    }
+
+    fn checked_image(previous: Option<&PartitionDelta>, mut image: PartitionDelta, scope: SourceScope) -> Result<Option<PartitionDelta>> {
         image.remove_zeros();
         if !scope.valid_image(&image) { return Err(invalid()); }
         let unchanged = previous.map(|previous| *previous == image);
@@ -325,6 +341,39 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seeding_moves_valid_images_and_matches_a_first_application() -> Result<()> {
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 0 };
+        let image = PartitionDelta {
+            corpus: CorpusDelta {
+                documents: 1, length: 5, frequencies: BTreeMap::from([(vec![1; 32], 1), (vec![2; 32], 0)]),
+            },
+            expiries: BTreeMap::from([(5, 0), (600, 1)]),
+        };
+        let boundary = PartitionDelta { expiries: BTreeMap::from([(7, 2)]), ..PartitionDelta::default() };
+        let empty = PartitionDelta { expiries: BTreeMap::from([(0, 0)]), ..PartitionDelta::default() };
+        let seed = BTreeMap::from([
+            (row(0), (None, image.clone())), (row(1), (None, image)), (row(2), (Some([2; 32]), boundary)),
+            (row(3), (Some([3; 32]), empty)),
+        ]);
+        let terms = |image: &PartitionDelta| image.corpus.frequencies.keys().next().unwrap().as_ptr();
+        let first = terms(&seed[&row(0)].1);
+        let totals = by_label(&seed);
+        let mut applied = Sources::default();
+        applied.apply(Version(7), &seed)?;
+        let seeded = Sources::seeded(Version(7), seed)?;
+        assert_eq!(terms(seeded.0[&row(0)].current().unwrap()), first);
+        assert_eq!(seeded.totals(), totals);
+        assert_eq!(bincode::serialize(&seeded).unwrap(), bincode::serialize(&applied).unwrap());
+        assert!(!seeded.contains(row(3)));
+        let bad = PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::from([(vec![0; 31], 1)]) },
+            ..PartitionDelta::default()
+        };
+        assert!(Sources::seeded(Version(7), BTreeMap::from([(row(4), (None, bad))])).is_err());
+        Ok(())
+    }
 
     #[test]
     fn row_replacement_visits_every_version_of_only_the_selected_rows() -> Result<()> {

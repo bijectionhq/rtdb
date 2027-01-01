@@ -475,9 +475,9 @@ impl PlaceEpochs {
 
     /// Seeds both the scoring image and the source histories from the same complete corpus.
     pub fn from_sources(cut: TimedCut, visibility: Option<&str>, sources: SourceDeltas) -> Result<Self> {
-        let mut history = Sources::default();
-        history.apply(cut.basis.version(), &sources)?;
-        let mut epochs = Self::from_partitions(cut, visibility, sources::by_label(&sources))?;
+        let history = Sources::seeded(cut.basis.version(), sources)?;
+        // A whole seed contains only nonempty, nonnegative images, so no sum cancels.
+        let mut epochs = Self::from_partitions(cut, visibility, history.totals())?;
         epochs.sources = Some(history);
         Ok(epochs)
     }
