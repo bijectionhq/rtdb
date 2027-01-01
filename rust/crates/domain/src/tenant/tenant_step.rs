@@ -258,3 +258,17 @@ pub(super) fn extended(entry: Option<(bool, bool)>) -> (bool, bool) {
         None => (false, false),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (distinct && stand),
+))]
+pub(crate) fn grants_valid(distinct: bool, stand: bool) -> bool {
+    distinct && stand
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if direct { None } else { key }),
+))]
+pub(crate) fn audience_lookup(direct: bool, key: Option<[u8; 32]>) -> Option<[u8; 32]> {
+    if direct { None } else { key }
+}

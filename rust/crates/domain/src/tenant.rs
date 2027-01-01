@@ -160,11 +160,7 @@ impl PrincipalIdentity {
             Self::Oidc { .. } => (SelectorKind::Issued, None),
             Self::CapabilityKey { cell, .. } => (SelectorKind::Key, Some(cell)),
         };
-        let names = match named {
-            Some(cell) if cell == from => Names::Lost,
-            Some(cell) if cell == to => Names::Replacement,
-            _ => Names::Other,
-        };
+        let names = renaming::named_cell(named == Some(from), named == Some(to));
         (kind, names)
     }
 
@@ -251,11 +247,17 @@ impl DatabaseAudience {
     /// that reads for an account is told no more of it. No holder proves a key that is an account's digest.
     pub fn admits(&self, realm: &CellName, member: TenantMember<'_>) -> bool {
         let Some(selector) = PrincipalIdentity::from_member(realm, member) else { return false };
-        self.0.contains(&selector) || match selector {
-            PrincipalIdentity::CapabilityKey { key_digest, .. } =>
-                self.0.iter().filter_map(|named| named.actor_key(realm)).any(|key| key.digest == key_digest),
-            PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. } => false,
-        }
+        let direct = self.0.contains(&selector);
+        let key = match selector {
+            PrincipalIdentity::CapabilityKey { key_digest, .. } => Some(key_digest),
+            PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. } => None,
+        };
+        let Some(key_digest) = step::audience_lookup(direct, key) else { return direct };
+        self.names_actor_key(realm, key_digest)
+    }
+
+    fn names_actor_key(&self, realm: &CellName, key_digest: [u8; 32]) -> bool {
+        self.0.iter().filter_map(|named| named.actor_key(realm)).any(|key| key.digest == key_digest)
     }
 
     pub fn contains_audience(&self, audience: &Self) -> bool {
@@ -336,7 +338,7 @@ impl TryFrom<Vec<KeyGrant>> for KeyGrants {
         let stand = entries.iter().all(|entry| step::ceiling_stands(
             matches!(entry.identity, PrincipalIdentity::CapabilityKey { .. }), entry.rights.pair(),
         ));
-        if !distinct || !stand {
+        if !step::grants_valid(distinct, stand) {
             return Err(invalid_ceilings());
         }
         Ok(Self(entries))

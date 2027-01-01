@@ -41,3 +41,14 @@ pub(super) fn is_typed(own: bool, application: bool) -> bool {
 pub(super) fn admits_untyped(engine_only: bool, typed_schema: bool) -> bool {
     !engine_only && !typed_schema
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if schema + 1 + name <= capacity { Some((schema + 1 + name) as usize) } else { None }),
+))]
+pub(crate) fn inline_length(schema: usize, name: usize, capacity: usize) -> Option<usize> {
+    if schema < capacity && name < capacity - schema {
+        Some(schema + 1 + name)
+    } else {
+        None
+    }
+}

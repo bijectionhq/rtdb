@@ -53123,7 +53123,11 @@
         "rtdb_domain::typed_tables::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
         "rtdb_domain::typed_tables::typed_tables_w40_step::is_engine_only": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
         "rtdb_domain::typed_tables::typed_tables_w40_step::is_typed": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
-        "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs"
+        "rtdb_domain::witness_key::key::spell": "rust/crates/domain/src/witness_key/key.rs",
+        "rtdb_domain::tenant::tenant_step::grants_valid": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::typed_tables::typed_tables_w40_step::inline_length": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+        "rtdb_domain::tenant::renaming::named_cell": "rust/crates/domain/src/tenant/renaming.rs",
+        "rtdb_domain::tenant::tenant_step::audience_lookup": "rust/crates/domain/src/tenant/tenant_step.rs"
       },
       "controls": {
         "the_deadline_itself_is_not_yet": {
@@ -56889,6 +56893,34 @@
           "find": "if bound_us == i64::MIN || upper.0 == i64::MAX { return None; }",
           "replace": "if bound_us == i64::MIN { return None; }",
           "defect": "Accept a window whose ceiling is the end of the range."
+        },
+        "grants_valid_mutant": {
+          "function": "rtdb_domain::tenant::tenant_step::grants_valid",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "fn grants_valid(distinct: bool, stand: bool) -> bool {\n    distinct && stand\n}",
+          "replace": "fn grants_valid(distinct: bool, stand: bool) -> bool {\n    distinct || stand\n}",
+          "defect": "Accept duplicate identities with valid ceilings."
+        },
+        "inline_length_mutant": {
+          "function": "rtdb_domain::typed_tables::typed_tables_w40_step::inline_length",
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "find": "fn inline_length(schema: usize, name: usize, capacity: usize) -> Option<usize> {\n    if schema < capacity && name < capacity - schema {\n        Some(schema + 1 + name)\n    } else {\n        None\n    }\n}",
+          "replace": "fn inline_length(schema: usize, name: usize, capacity: usize) -> Option<usize> {\n    None\n}",
+          "defect": "Reject a qualified name that fits the stack buffer."
+        },
+        "named_cell_mutant": {
+          "function": "rtdb_domain::tenant::renaming::named_cell",
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "fn named_cell(lost: bool, replacement: bool) -> Names {\n    if lost { Names::Lost } else if replacement { Names::Replacement } else { Names::Other }\n}",
+          "replace": "fn named_cell(lost: bool, replacement: bool) -> Names {\n    if !lost { Names::Lost } else if replacement { Names::Replacement } else { Names::Other }\n}",
+          "defect": "Invert lost cell membership."
+        },
+        "audience_lookup_mutant": {
+          "function": "rtdb_domain::tenant::tenant_step::audience_lookup",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "fn audience_lookup(direct: bool, key: Option<[u8; 32]>) -> Option<[u8; 32]> {\n    if direct { None } else { key }\n}",
+          "replace": "fn audience_lookup(direct: bool, key: Option<[u8; 32]>) -> Option<[u8; 32]> {\n    if direct { key } else { None }\n}",
+          "defect": "Skip account lookup on a missing direct grant."
         }
       },
       "areas_only": [

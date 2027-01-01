@@ -49,13 +49,11 @@ impl ClaimFootprint {
         for region in regions {
             let table = region.table();
             let count = tables.len();
-            let candidate = if limits::region_fits(table.schema.len(), table.table.len(), 0) {
+            let candidate = limits::region_fits(table.schema.len(), table.table.len(), 0).then(|| {
                 let entry = tables.entry(table.clone());
-                let known = matches!(&entry, Entry::Occupied(_));
-                Some((entry, known))
-            } else {
-                None
-            };
+                let known = occupied(&entry);
+                (entry, known)
+            });
             let Some(entry) = claim_step::table_allowed(candidate, count) else { return Self::default(); };
             include_region(entry.or_insert_with(|| Some(BTreeSet::new())), region);
         }
@@ -63,6 +61,10 @@ impl ClaimFootprint {
     }
 
     pub fn regions(&self) -> Option<&BTreeSet<ClaimRegion>> { self.0.as_ref() }
+}
+
+fn occupied<K, V>(entry: &Entry<'_, K, V>) -> bool {
+    matches!(entry, Entry::Occupied(_))
 }
 
 fn include_region(entry: &mut Option<BTreeSet<ClaimRegion>>, region: ClaimRegion) {

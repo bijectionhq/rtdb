@@ -88,3 +88,10 @@ pub const fn rename(kind: Kind, names: Names) -> Renaming {
         (Kind::Key, Names::Other) | (Kind::Account, Names::Lost | Names::Other) => Renaming::Stays,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lost { Names::Lost } else if replacement { Names::Replacement } else { Names::Other }),
+))]
+pub(crate) fn named_cell(lost: bool, replacement: bool) -> Names {
+    if lost { Names::Lost } else if replacement { Names::Replacement } else { Names::Other }
+}

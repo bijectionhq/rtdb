@@ -40,13 +40,13 @@ impl From<TableName> for String {
 
 impl serde::Serialize for TableName {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let len = self.schema.len().saturating_add(1).saturating_add(self.name.len());
         let mut buf = [0u8; 256];
-        if let Some(dst) = buf.get_mut(..len) {
+        let len = typed_tables_w40_step::inline_length(self.schema.len(), self.name.len(), buf.len());
+        if let Some(dst) = len.and_then(|n| buf.get_mut(..n)) {
             let schema = self.schema.as_bytes();
             let name = self.name.as_bytes();
-            if let Some((head, rest)) = dst.split_at_mut_checked(schema.len())
-                && let Some((dot, tail)) = rest.split_first_mut()
+            if let Some((head, dot, tail)) = dst.split_at_mut_checked(schema.len())
+                .and_then(|(head, rest)| rest.split_first_mut().map(|(dot, tail)| (head, dot, tail)))
             {
                 head.copy_from_slice(schema);
                 *dot = b'.';

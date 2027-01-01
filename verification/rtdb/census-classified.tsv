@@ -10746,6 +10746,7 @@ rust/crates/domain/src/birth_terms/audience.rs	admits	shell	Audience wrapper and
 rust/crates/domain/src/birth_terms/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/domain/src/birth_terms/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/domain/src/birth_terms/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/domain/src/birth_terms/statement_text.rs	from	shell	Encodes the fixed statement bytes with ordered_hex::hex_bytes.
 rust/crates/domain/src/birth_terms/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
 rust/crates/domain/src/birth_terms/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
@@ -10754,8 +10755,9 @@ rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks t
 rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	Measures the precise set and, only on failure, its table projection. claim_step::bounded selects the footprint.
 rust/crates/domain/src/claim/footprint.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/domain/src/claim/footprint.rs	flush	shell	has nothing to flush
-rust/crates/domain/src/claim/footprint.rs	from_regions	shell	claim-reads binds each region to claim_step::table_allowed and include_region, and the whole to finish_footprint
+rust/crates/domain/src/claim/footprint.rs	from_regions	shell	Opens entries only for names admitted by region_fits and applies table_allowed before inclusion.
 rust/crates/domain/src/claim/footprint.rs	include_region	shell	claim-reads binds the update of one table to claim_step::whole_table, coarsen_table and claim_step::keep_parts
+rust/crates/domain/src/claim/footprint.rs	occupied	shell	Reads the BTreeMap entry tag for table_allowed without opening a second lookup.
 rust/crates/domain/src/claim/footprint.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
 rust/crates/domain/src/claim/footprint.rs	table	shell	borrows the table that each kind of region names
 rust/crates/domain/src/claim/reads.rs	default	shell	Initializes the mutex with the empty bounded footprint built by ClaimFootprint::from_regions.
@@ -10764,6 +10766,12 @@ rust/crates/domain/src/claim/reads.rs	record_database	shell	Replaces the locked 
 rust/crates/domain/src/claim/reads.rs	record_iids	shell	Passes the row count and table limit to reads_step::iid_read and records the selected table or standing rows.
 rust/crates/domain/src/claim/reads.rs	record_table	shell	Wraps the table in a single ClaimRegion and forwards its footprint to record.
 rust/crates/domain/src/end_order.rs	recorded	shell	Hashes the record tag followed by the complete retained record.
+rust/crates/domain/src/feed_key.rs	cmp	shell	Projects FeedInterval onto scalar KeyBounds for cmp and owns any shared bounds via selection.
+rust/crates/domain/src/feed_key.rs	contains	shell	Projects FeedInterval onto scalar KeyBounds for contains and owns any shared bounds via selection.
+rust/crates/domain/src/feed_key.rs	covers	shell	Projects FeedInterval onto scalar KeyBounds for covers and owns any shared bounds via selection.
+rust/crates/domain/src/feed_key.rs	intersect	shell	Projects FeedInterval onto scalar KeyBounds for intersect and owns any shared bounds via selection.
+rust/crates/domain/src/feed_key.rs	intersects	shell	Projects FeedInterval onto scalar KeyBounds for intersects and owns any shared bounds via selection.
+rust/crates/domain/src/feed_key.rs	partial_cmp	shell	Projects FeedInterval onto scalar KeyBounds for partial_cmp and owns any shared bounds via selection.
 rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	deadline::with_rate_margin decides; passes the parts of the duration
@@ -10776,6 +10784,7 @@ rust/crates/domain/src/lapse.rs	renewal_notice_sufficient	shell	clock_step::noti
 rust/crates/domain/src/lost_erases.rs	fmt	shell	Formats counts in place of sensitive row and unit identifiers
 rust/crates/domain/src/member_endpoint.rs	check_member_endpoint	shell	Accepts a recognized memory name and dispatches literal, name and refusal outcomes from endpoint_step::advertisement.
 rust/crates/domain/src/member_endpoint.rs	member_address	shell	Projects the socket family and IPv4 mapping into endpoint_step::listener.
+rust/crates/domain/src/member_endpoint.rs	member_address_refusal	shell	Builds the anomaly from endpoint_step refusal code and message.
 rust/crates/domain/src/member_endpoint.rs	member_endpoint	shell	Parses the socket and passes the checked IPv6 address, IP flags, port and scope to endpoint_step::advertised.
 rust/crates/domain/src/member_endpoint.rs	memory_name	shell	Slices the address at the scheme boundary returned by endpoint_step::memory_offset.
 rust/crates/domain/src/member_endpoint.rs	named_member_endpoint	shell	Splits the host and port, parses the port and supplies Unicode character checks to endpoint_step::forbidden_char and endpoint_step::named_port.
@@ -10835,6 +10844,9 @@ rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key t
 rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	hands the converted bytes to IdempotencyKey::checked
 rust/crates/domain/src/retry_identity/idempotency.rs	parts	shell	lends the bytes of each class and its horizon
 rust/crates/domain/src/retry_key.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
+rust/crates/domain/src/retry_key.rs	expired_key	shell	Constructs the typed retry refusal and attaches horizon or prior-use context.
+rust/crates/domain/src/retry_key.rs	key_expired	shell	Constructs the typed retry refusal and attaches horizon or prior-use context.
+rust/crates/domain/src/retry_key.rs	key_window_too_long	shell	Constructs the typed retry refusal and attaches horizon or prior-use context.
 rust/crates/domain/src/retry_key.rs	validate_key	shell	hands the bytes to decode_ledger_bytes and words its refusal; decoded of retry_key_step decides
 rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
 rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
@@ -10864,7 +10876,7 @@ rust/crates/domain/src/table_versions.rs	tables	shell	Visits every held table wi
 rust/crates/domain/src/table_versions.rs	union	shell	either joins the flags; the shell joins the tables
 rust/crates/domain/src/table_versions.rs	without	shell	is_fresh decides the flags; the shell takes the tables away
 rust/crates/domain/src/tenant.rs	actor_key	shell	member_in decides; hashes the bytes of put_identity for an account
-rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it or for an account whose actor_key it is
+rust/crates/domain/src/tenant.rs	admits	shell	Projects the direct hit and capability digest for audience_lookup and scans only requested actor keys.
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names
 rust/crates/domain/src/tenant.rs	contains_audience	shell	asks the set whether it holds the other one
 rust/crates/domain/src/tenant.rs	covers	shell	covers_rights decides for the ceiling of the same identity
@@ -10879,22 +10891,23 @@ rust/crates/domain/src/tenant.rs	invalid_ceilings	shell	makes the refusal
 rust/crates/domain/src/tenant.rs	member	shell	copies the fields of the selector
 rust/crates/domain/src/tenant.rs	member_in	shell	admits_here decides
 rust/crates/domain/src/tenant.rs	moved	shell	copies the selector with the other Cell in a key
+rust/crates/domain/src/tenant.rs	names_actor_key	shell	Searches the audience actor keys for the digest selected by audience_lookup.
 rust/crates/domain/src/tenant.rs	names_issuer	shell	issuer_stands decides over the parts that UriParts reads
 rust/crates/domain/src/tenant.rs	names_subject	shell	subject_stands decides
-rust/crates/domain/src/tenant.rs	naming	shell	gives the kind of the selector and compares its Cell with the two that it is given
+rust/crates/domain/src/tenant.rs	naming	shell	Projects the selector and both cell comparisons for named_cell.
 rust/crates/domain/src/tenant.rs	new	shell	is_nil decides; refuses the root account's incarnation
 rust/crates/domain/src/tenant.rs	provision	shell	adds the creator to the audience; try_from judges it
 rust/crates/domain/src/tenant.rs	rebased	shell	rename decides over each selector; try_from judges the ceilings again
 rust/crates/domain/src/tenant.rs	require_within	shell	refuses a ceiling whose identity the audience does not hold
 rust/crates/domain/src/tenant.rs	rights_of	shell	extended decides over the ceiling found for the key
 rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of the key
-rust/crates/domain/src/tenant.rs	try_from	shell	Delegates admission to audience_stands, right_named and take_right, or ceiling_stands for sorted grant entries.
+rust/crates/domain/src/tenant.rs	try_from	shell	Maps audience, rights and grants_valid verdicts to typed refusals after sorting grants.
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	Passes the stem before the first dollar sign to is_typed_storage and the schema facts to is_engine_only.
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
 rust/crates/domain/src/typed_tables.rs	is_units	shell	Passes the optional suffix after the last dollar sign to is_units_suffix.
-rust/crates/domain/src/typed_tables.rs	serialize	shell	Writes schema.name to Serde using a stack buffer when possible and TableName's Display otherwise.
+rust/crates/domain/src/typed_tables.rs	serialize	shell	Uses inline_length to select stack storage and writes the qualified name to Serde.
 rust/crates/domain/src/typed_tables.rs	try_from	shell	splits a qualified name at its dot; TableName::new decides
 rust/crates/domain/src/typed_tables.rs	unit_columns	shell	Returns the fixed UNITS column for every table.
 rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	Passes the engine and typed-schema verdicts for the same table to admits_untyped.
