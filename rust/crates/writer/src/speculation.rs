@@ -379,6 +379,12 @@ impl SpeculativeHead {
         self.conflicts.retained_interval(mark, self.predecessor().basis.position())
     }
 
+    /// Validate through the predecessor even when a receipt scan will stop at the durable cut.
+    pub(crate) fn positioned_writes_since(&self, mark: SnapshotMark) -> Option<impl ExactSizeIterator<Item = (u64, &StagedWrite)>> {
+        let history = self.conflicts.retained_range(mark, self.decided_through())?;
+        Some(history.map(|entry| (entry.footprint.position(), entry.write.as_ref())))
+    }
+
     /// Advance receipt evidence only through the durable part of the retained decision history.
     /// A snapshot can include staged positions beyond either end of this interval.
     pub(crate) fn advance_receipts(
@@ -1805,13 +1811,23 @@ mod tests {
         let later = head.decision_snapshot().unwrap().mark;
         assert_eq!(later.position, next + 1);
         assert_eq!(head.staged_since(later).unwrap().0.len(), 0);
+        assert_eq!(head.positioned_writes_since(later).unwrap().len(), 0);
 
         head.acknowledge(next).unwrap();
-        assert_eq!(head.staged_since(mark).unwrap().0.len(), 2, "an acknowledgement keeps the footprints");
+        let (written, staged) = head.staged_since(mark).unwrap();
+        assert_eq!(written.len(), 2, "an acknowledgement keeps the footprints");
+        let history = head.positioned_writes_since(mark).unwrap();
+        assert_eq!(history.len(), 2);
+        for ((pos, write), (footprint, expected)) in history.zip(written.into_iter().zip(staged)) {
+            assert_eq!(pos, footprint.position());
+            assert!(std::ptr::eq(write, expected));
+        }
 
         head.withdraw();
         assert!(head.staged_since(mark).is_none());
         assert!(head.staged_since(later).is_none());
+        assert!(head.positioned_writes_since(mark).is_none());
+        assert!(head.positioned_writes_since(later).is_none());
     }
 
     #[tokio::test]
@@ -1854,6 +1870,7 @@ mod tests {
         head.acknowledge(next)?;
 
         assert!(head.staged_since(snapshot.mark).is_none());
+        assert!(head.positioned_writes_since(snapshot.mark).is_none());
         let generation = snapshot.mark.generation;
         let advanced = head.advance_receipts(generation, reads, &mut admission)?.unwrap();
         assert_eq!(advanced.cut(), head.durable().cut());

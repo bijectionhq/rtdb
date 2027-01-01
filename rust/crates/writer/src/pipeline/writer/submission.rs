@@ -1368,11 +1368,10 @@ fn scan_receipt_range(
     generation: SpeculativeGeneration,
     receipts_table: &rtdb_storage_encoding::id::TableRef,
 ) -> Option<(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)> {
-    let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
+    let writes = pipeline.positioned_writes_since(SnapshotMark { generation, position: min_pos })?;
     let mut unsafe_pos = 0u64;
     let mut receipt_pos = std::collections::BTreeMap::new();
-    for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
-        let pos = footprint.position();
+    for (pos, write) in writes {
         if submission_step::receipt_scan_past_durable(pos, durable_pos) { break; }
         scan_write(write, pos, receipts_table, &mut receipt_pos, &mut unsafe_pos);
     }
