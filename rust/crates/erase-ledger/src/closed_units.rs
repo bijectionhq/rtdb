@@ -63,6 +63,27 @@ mod runs;
 const FILTER: &[u8] = format_tag::named(b"rtdb/closed-units-filter/v1\0");
 const PAGE: &[u8] = format_tag::named(b"rtdb/closed-units-page/v1\0");
 
+/// A checked page keeps the store's bytes alive for a lookup or a join.
+struct ClosedUnitPage(Bytes);
+
+impl ClosedUnitPage {
+    fn decode(key: &ObjectKey, mut bytes: Bytes) -> Result<Self> {
+        match format_tag::body(PAGE, &bytes).map(|body| body.as_chunks::<32>()) {
+            Some((_, [])) => {
+                bytes::Buf::advance(&mut bytes, PAGE.len());
+                Ok(Self(bytes))
+            }
+            _ => Err(corrupt(format!("{key} is no page of closed units"))),
+        }
+    }
+}
+
+impl std::ops::Deref for ClosedUnitPage {
+    type Target = [[u8; 32]];
+
+    fn deref(&self) -> &Self::Target { self.0.as_chunks::<32>().0 }
+}
+
 /// The directory of the markers of `issuer`'s runs in `domain`.
 pub(crate) fn markers(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/closed"), issuer)?)
@@ -111,13 +132,10 @@ impl Run {
         Ok(stored(domain, issuer)?.object(format!("{}/{page:08x}", self.run.simple()))?)
     }
 
-    async fn read_page(&self, store: &UnitStore, domain: &str, issuer: Uuid, page: u32) -> Result<Vec<[u8; 32]>> {
+    async fn read_page(&self, store: &UnitStore, domain: &str, issuer: Uuid, page: u32) -> Result<ClosedUnitPage> {
         let key = self.page(domain, issuer, page)?;
         let bytes = store.read_object(&key, ObjectRead::Whole).await?;
-        match format_tag::body(PAGE, &bytes).map(|body| body.as_chunks::<32>()) {
-            Some((units, [])) => Ok(units.to_vec()),
-            _ => Err(corrupt(format!("{key} is no page of closed units"))),
-        }
+        ClosedUnitPage::decode(&key, bytes)
     }
 
     async fn read_filter(&self, store: &UnitStore, domain: &str, issuer: Uuid) -> Result<PackedBits> {
@@ -635,6 +653,25 @@ mod tests {
     const ISSUER: Uuid = Uuid::from_u128(1);
 
     fn unit(number: u8) -> [u8; 32] { [number; 32] }
+
+    #[test]
+    fn a_checked_page_borrows_complete_units_from_the_original_buffer() {
+        let key = stored(DOMAIN, ISSUER).unwrap().object("page").unwrap();
+        let units = [unit(1), unit(2), unit(1)];
+        let bytes = Bytes::from([PAGE, units.as_flattened()].concat());
+        let body = bytes.as_ptr().wrapping_add(PAGE.len());
+        let page = ClosedUnitPage::decode(&key, bytes).unwrap();
+        assert_eq!(page.as_flattened().as_ptr(), body);
+        assert_eq!(&*page, &units);
+        assert!(is_in(&page, &unit(2)));
+        assert!(!is_in(&page, &unit(3)));
+        let mut joined = vec![unit(0)];
+        gather(&mut joined, &page);
+        assert_eq!(joined, [unit(0), unit(1), unit(2), unit(1)]);
+        assert!(ClosedUnitPage::decode(&key, Bytes::from_static(PAGE)).unwrap().is_empty());
+        assert!(ClosedUnitPage::decode(&key, Bytes::from([PAGE, &[7]].concat())).is_err());
+        assert!(ClosedUnitPage::decode(&key, Bytes::from([FILTER, units.as_flattened()].concat())).is_err());
+    }
 
     struct Ledger {
         store: Arc<UnitStore>,
