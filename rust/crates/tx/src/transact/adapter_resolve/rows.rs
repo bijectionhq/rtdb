@@ -226,21 +226,9 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
     let changes = Index::Changes.of(table);
     let through = view.cut.basis.position();
     let mut candidates = Vec::new();
-    if predicate.partition_in.len() == 1 && predicate.partition_prefixes.is_empty() {
-        let place = predicate.partition_in.iter().next().expect("len == 1");
-        let (lo, hi) = index::changed_after(place, since.0);
-        for key in view.reads.keys(&changes, &lo, &hi)? {
-            let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
-            candidates.push((key.as_slice(), position, row));
-        }
-    } else {
-        // Every range is requested before any refuses, so one round fetches what each lacks.
-        // Scan keys only so entries at or below `since` never decode their event documents.
-        let key_ranges = keys_in_ranges(view, &changes, PartitionSeeks::change_ranges_of(predicate, since.0))?;
-        for key in key_ranges.into_iter().flatten() {
-            let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
-            candidates.push((key.as_slice(), position, row));
-        }
+    for key in changed_keys(view, &changes, predicate, since)? {
+        let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
+        candidates.push((key.as_slice(), position, row));
     }
     let witnessed = all_read(candidates.into_iter().map(|(key, position, row)| {
         let iid = view.reads.entry_iid(&changes, key)?;
@@ -248,6 +236,23 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
         Ok((position, row, events))
     }))?;
     witnessed_keys(witnessed)
+}
+
+/// The keys of the change index at a predicate's places after `since`, or at every place.
+fn changed_keys<'v>(view: &'v View<'_>, changes: &TableRef, predicate: &Predicate, since: Version) -> Result<Vec<&'v Vec<u8>>> {
+    if let Some(place) = single_place(predicate) {
+        let (lo, hi) = index::changed_after(place, since.0);
+        return Ok(view.reads.keys(changes, &lo, &hi)?.iter().collect());
+    }
+    // Every range is requested before any refuses, so one round fetches what each lacks.
+    // Scan keys only so entries at or below `since` never decode their event documents.
+    let ranges = keys_in_ranges(view, changes, PartitionSeeks::change_ranges_of(predicate, since.0))?;
+    Ok(ranges.into_iter().flatten().collect())
+}
+
+/// The only place that `predicate` can select, where its filter names one place and no family.
+fn single_place(predicate: &Predicate) -> Option<&Vec<u8>> {
+    if rows_step::names_one_place(predicate.partition_in.len(), predicate.partition_prefixes.len()) { predicate.partition_in.first() } else { None }
 }
 
 fn witnessed_keys(witnessed: Vec<(u64, Vec<u8>, &[StoredEvent])>) -> Result<BTreeSet<Vec<u8>>> {

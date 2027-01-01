@@ -45,13 +45,20 @@ pub(super) fn write_declarations<P: PutDocument>(
         let known = latest.insert(table, definition)
             .or_else(|| before.definition(table, before.head().basis));
         let previous = system_tables_step::previous(known, &undefined);
-        for ((target, name), change) in index_declaration_changes(table, previous, definition, cut.basis.position()) {
-            match change {
-                Some(declaration) => buffer.declare_index(declaration)?,
-                None => buffer.drop_index(target, name)?,
-            }
-        }
+        write_index_changes(buffer, index_declaration_changes(table, previous, definition, cut.basis.position()))?;
         write_constraints(buffer, &mut constraints_declared, table, previous, definition)?;
+    }
+    Ok(())
+}
+
+fn write_index_changes<P: PutDocument>(
+    buffer: &mut TransactionBuffer<Snapshot, P>, changes: BTreeMap<(TableRef, String), Option<IndexDeclaration>>,
+) -> Result<()> {
+    for ((target, name), change) in changes {
+        match change {
+            Some(declaration) => buffer.declare_index(declaration)?,
+            None => buffer.drop_index(target, name)?,
+        }
     }
     Ok(())
 }
@@ -69,11 +76,7 @@ pub(super) fn index_declaration_changes(
         .flat_map(|table| table.indexes.keys().chain(table.side_indexes.keys())).collect();
     for name in names {
         let was = system_tables_step::was_indexed(previous.indexes.contains_key(name), previous.side_indexes.contains_key(name));
-        let next = match (definition.side_indexes.get(name), definition.indexes.get(name)) {
-            (Some(side), _) => Some((previous.side_indexes.get(name) == Some(side), side.clone())),
-            (None, Some(index)) => Some((previous.indexes.get(name) == Some(index), index.declaration(table, position))),
-            (None, None) => None,
-        };
+        let next = next_declaration(table, previous, definition, name, position);
         let change = match index_change::change(was, next.as_ref().map(|(same, _)| *same)) {
             Change::Keep => continue,
             Change::Install => system_tables_step::install(next),
@@ -82,6 +85,17 @@ pub(super) fn index_declaration_changes(
         changes.insert((table.clone(), name.clone()), change);
     }
     changes
+}
+
+/// What `definition` declares under `name`, and whether `previous` declared the same. A side index comes before an ordered one.
+fn next_declaration(
+    table: &TableRef, previous: &BranchTable, definition: &BranchTable, name: &str, position: u64,
+) -> Option<(bool, IndexDeclaration)> {
+    match (definition.side_indexes.get(name), definition.indexes.get(name)) {
+        (Some(side), _) => Some((previous.side_indexes.get(name) == Some(side), side.clone())),
+        (None, Some(index)) => Some((previous.indexes.get(name) == Some(index), index.declaration(table, position))),
+        (None, None) => None,
+    }
 }
 
 fn text() -> LogicalType { LogicalType::Scalar(ScalarType::Utf8) }
@@ -126,21 +140,37 @@ fn write_constraints<P: PutDocument>(
     previous: &BranchTable,
     definition: &BranchTable,
 ) -> Result<()> {
-    for (name, range) in &definition.constraints {
-        if system_tables_step::same_definition(previous.constraints.get(name).map(|old| old == range)) { continue; }
-        ensure_constraints_declared(buffer, declared)?;
-        buffer.put(count_constraints(), range_row(table, name, range), Interval::ALL)?;
-    }
-    for (name, rule) in &definition.grouped_constraints {
-        if system_tables_step::same_definition(previous.grouped_constraints.get(name).map(|old| old == rule)) { continue; }
-        ensure_constraints_declared(buffer, declared)?;
-        buffer.put(count_constraints(), grouped_row(table, name, rule), Interval::ALL)?;
-    }
+    write_ranges(buffer, declared, table, previous, definition)?;
+    write_groups(buffer, declared, table, previous, definition)?;
     for name in previous.constraints.keys().chain(previous.grouped_constraints.keys()) {
         if system_tables_step::removed(definition.constraints.contains_key(name), definition.grouped_constraints.contains_key(name)) {
             ensure_constraints_declared(buffer, declared)?;
             remove(buffer, count_constraints(), constraint_id(table, name))?;
         }
+    }
+    Ok(())
+}
+
+/// Writes the row of each range constraint that `definition` adds or changes.
+fn write_ranges<P: PutDocument>(
+    buffer: &mut TransactionBuffer<Snapshot, P>, declared: &mut bool, table: &TableRef, previous: &BranchTable, definition: &BranchTable,
+) -> Result<()> {
+    for (name, range) in &definition.constraints {
+        if system_tables_step::same_definition(previous.constraints.get(name).map(|old| old == range)) { continue; }
+        ensure_constraints_declared(buffer, declared)?;
+        buffer.put(count_constraints(), range_row(table, name, range), Interval::ALL)?;
+    }
+    Ok(())
+}
+
+/// Writes the row of each grouped constraint that `definition` adds or changes.
+fn write_groups<P: PutDocument>(
+    buffer: &mut TransactionBuffer<Snapshot, P>, declared: &mut bool, table: &TableRef, previous: &BranchTable, definition: &BranchTable,
+) -> Result<()> {
+    for (name, rule) in &definition.grouped_constraints {
+        if system_tables_step::same_definition(previous.grouped_constraints.get(name).map(|old| old == rule)) { continue; }
+        ensure_constraints_declared(buffer, declared)?;
+        buffer.put(count_constraints(), grouped_row(table, name, rule), Interval::ALL)?;
     }
     Ok(())
 }

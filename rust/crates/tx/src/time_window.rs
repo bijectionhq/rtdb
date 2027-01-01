@@ -54,18 +54,26 @@ pub fn window_pending(retry_after: Duration) -> Anomaly {
 /// ([`crate::errors::ERASE_UNWITNESSED`]): a `t_e` below the ceiling could expire early
 /// (`Origin.Independence.floorAssign_cutoff_early`).
 pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_domain::lapse::Stamp, Anomaly> {
-    let unwitnessed = || Anomaly::from_code(crate::errors::ERASE_UNWITNESSED,
-        "An erase is admitted only at its keeper-witnessed ceiling, and this decision was not granted there");
     let Some(ceiling) = ceiling else { return Err(unwitnessed()) };
     match rtdb_domain::lapse::stamp(Some(ceiling), time) {
         Some(stamp) if opening::agrees(time.0, ceiling.0, stamp.time(), stamp.ceiling()) => Ok(stamp),
         Some(_) => Err(unwitnessed()),
-        None => {
-            let excess = opening::opening_wait(Some(time.0), ceiling.0).ok_or_else(unwitnessed)?;
-            Err(Anomaly::from_code(crate::errors::ERASE_STAMP_PENDING,
-                "An erase's time passed its keeper-witnessed ceiling: it waits for a later witness")
-                .with_retry_after(Duration::from_micros(excess)))
-        }
+        None => Err(stamp_pending(time, ceiling)),
+    }
+}
+
+fn unwitnessed() -> Anomaly {
+    Anomaly::from_code(crate::errors::ERASE_UNWITNESSED,
+        "An erase is admitted only at its keeper-witnessed ceiling, and this decision was not granted there")
+}
+
+/// The refusal of an erase whose time is above its ceiling, which a witness after the excess can answer.
+fn stamp_pending(time: Timestamp, ceiling: Timestamp) -> Anomaly {
+    match opening::opening_wait(Some(time.0), ceiling.0) {
+        Some(excess) => Anomaly::from_code(crate::errors::ERASE_STAMP_PENDING,
+            "An erase's time passed its keeper-witnessed ceiling: it waits for a later witness")
+            .with_retry_after(Duration::from_micros(excess)),
+        None => unwitnessed(),
     }
 }
 

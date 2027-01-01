@@ -94,6 +94,16 @@ fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<
     slot.get().map(Arc::as_ref).ok_or_else(invalid_record)
 }
 
+/// Whether a write is one that an expiry sweep makes.
+fn has_sweep_form(write: &rtdb_submit::submit::Write) -> bool {
+    use rtdb_submit::submit::Write;
+    opened_step::sweep_write(
+        matches!(write, Write::Delete { .. }),
+        matches!(write, Write::EndExpiries { .. }),
+        matches!(write, Write::FoldExpired { .. }),
+    )
+}
+
 impl ResolvedTransact {
     /// The submit frame the record carries, `None` for one without.
     pub fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
@@ -119,16 +129,10 @@ impl ResolvedTransact {
     /// under the principal that no client can submit as. [`check_sweep`](super::adapter_resolve) holds such a record to
     /// the removal of rows that had expired at its time. Its request is opened only where every write has a sweep's form.
     pub(super) fn is_expiry_sweep(&self) -> Result<bool> {
-        use rtdb_submit::submit::{BatchOutcome, Submit, Write};
+        use rtdb_submit::submit::{BatchOutcome, Submit};
 
         let Some(BatchOutcome::Writes { writes, .. }) = self.submit_frame()?.map(SubmitFrame::outcome) else { return Ok(false) };
-        if !writes.iter().all(|write| opened_step::sweep_write(
-            matches!(write, Write::Delete { .. }),
-            matches!(write, Write::EndExpiries { .. }),
-            matches!(write, Write::FoldExpired { .. }),
-        )) {
-            return Ok(false);
-        }
+        if !writes.iter().all(has_sweep_form) { return Ok(false); }
         Ok(self.decoded_request()?.submission().and_then(|submission| submission.maintenance()).and_then(Submit::sweep_entries).is_some())
     }
 

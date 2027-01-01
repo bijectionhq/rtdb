@@ -33,20 +33,26 @@ pub(in crate::transact) fn expired_event(view: &View<'_>, table: &TableRef, key:
 pub(in crate::transact) fn verify_expiry_transfers(
     view: &View<'_>, table: &TableName, projection: [u8; 32], claims: &BTreeSet<ExpiredEvent>, at: Timestamp,
 ) -> Result<bool> {
-    let table_ref = table.table_ref();
     let definitions = definitions_arc(view)?;
     let Some(defined) = definitions.get(table) else { return Ok(false); };
     for claim in claims {
-        let key = &claim.key;
-        let iid = view.reads.entity_iid(&table_ref, &entity_id(key))?;
-        let events = unmasked(view, &table_ref, view.reads.believed(&table_ref, iid, at)?);
-        let Some(ended) = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
-            else { return Ok(false); };
-        let Some(mut event) = expired_put(key, ended, at)? else { return Ok(false); };
-        event.group = expiry_group(&defined, projection, at, ended, &event)?;
-        if &event != claim { return Ok(false); }
+        let standing = standing_expiry(view, defined, projection, &claim.key, at)?;
+        if standing.as_ref() != Some(claim) { return Ok(false); }
     }
     Ok(true)
+}
+
+/// The expired row that stands under `key` at `at`, with its group of the total `projection`.
+fn standing_expiry(
+    view: &View<'_>, defined: &Defined, projection: [u8; 32], key: &[u8], at: Timestamp,
+) -> Result<Option<ExpiredEvent>> {
+    let table = defined.def.table.table_ref();
+    let iid = view.reads.entity_iid(&table, &entity_id(key))?;
+    let events = unmasked(view, &table, view.reads.believed(&table, iid, at)?);
+    let Some(ended) = rtdb_fold_persisted::persisted::selected_event(&events, at, None) else { return Ok(None); };
+    let Some(mut event) = expired_put(key, ended, at)? else { return Ok(None); };
+    event.group = expiry_group(defined, projection, at, ended, &event)?;
+    Ok(Some(event))
 }
 
 pub(super) fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestamp, ended: &StoredEvent, event: &ExpiredEvent)
@@ -68,14 +74,18 @@ pub(super) fn expiring_keys(
     let Some((from, to)) = step::scan_bounds(sought_ends(after.0, through)) else { return Ok(keys) };
     let ranges = PartitionSeeks::of(predicate).expiry_ranges(from, to);
     for (entry, _) in seeks(view, &Index::Expires.of(table), ranges)?.into_iter().flatten() {
-        let (place, expires, id) = step::decoded(index::split_expires_key(entry)).map_err(|()| invalid_record())?;
-        let admitted = ends_in(expires, after.0, through).then(|| predicate.admits_place(&place));
-        let plan = step::entry_plan(admitted, place.len(), id.len());
-        if let Some((place, id)) = step::take_address(plan, place, id).map_err(|()| invalid_record())? {
-            keys.insert(rtdb_storage_encoding::row_key::row_key(&place, id));
-        }
+        keys.extend(ending_row(entry, predicate, after.0, through)?);
     }
     Ok(keys)
+}
+
+/// The key of the row that an entry of the expiry index names, where the row ends in the window at an admitted place.
+fn ending_row(entry: &[u8], predicate: &Predicate, after: i64, through: Option<i64>) -> Result<Option<Vec<u8>>> {
+    let (place, expires, id) = step::decoded(index::split_expires_key(entry)).map_err(|()| invalid_record())?;
+    let admitted = ends_in(expires, after, through).then(|| predicate.admits_place(&place));
+    let plan = step::entry_plan(admitted, place.len(), id.len());
+    let address = step::take_address(plan, place, id).map_err(|()| invalid_record())?;
+    Ok(address.map(|(place, id)| rtdb_storage_encoding::row_key::row_key(&place, id)))
 }
 
 /// Versions visible at a predicate's places that end after `live_at`: those of `basis`, or without one those of the head.
@@ -92,10 +102,18 @@ pub(super) fn expiring_rows(
     let mut rows = Vec::new();
     for (id, events) in histories {
         let history = unmasked(view, &table, events);
-        let at_basis = history.iter().map(Cow::as_ref).filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));
-        rows.extend(cells::visible_versions(defined, &id, at_basis, |_| true)?.into_iter()
-            .filter(|(_, row)| predicate.admits_place(&row.key.prefix) && rtdb_domain::liveness::ends_by_time(row.expires, live_at.0))
+        rows.extend(cells::visible_versions(defined, &id, events_at(&history, basis), |_| true)?.into_iter()
+            .filter(|(_, row)| ends_after(predicate, row, live_at))
             .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
     }
     Ok(rows)
+}
+
+/// The events of a row that `basis` holds, or every one without a basis.
+fn events_at<'e>(history: &'e [Cow<'e, StoredEvent>], basis: Option<Cut>) -> impl Iterator<Item = &'e StoredEvent> {
+    history.iter().map(Cow::as_ref).filter(move |event| basis.is_none_or(|basis| !event_after(event, basis)))
+}
+
+fn ends_after(predicate: &Predicate, row: &typed::Row, live_at: Timestamp) -> bool {
+    predicate.admits_place(&row.key.prefix) && rtdb_domain::liveness::ends_by_time(row.expires, live_at.0)
 }

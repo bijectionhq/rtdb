@@ -149,15 +149,11 @@ impl Follower {
     }
 
     fn finish_step(&mut self, result: std::result::Result<Committed, ReplayError>) -> Result<&Committed> {
-        let (error, stop) = match result {
+        let stopped = match result {
             Ok(committed) => return Ok(self.committed.insert(committed)),
-            Err(ReplayError::Failed { error, resume }) => {
-                let equivocated = error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated));
-                (error, Stop::Failed { equivocated, resume })
-            }
-            Err(ReplayError::Extension { kind, resume, .. }) => (kind.anomaly(), Stop::Extension(resume)),
-            Err(ReplayError::Regressed(error)) => (error, Stop::Regressed),
+            Err(stopped) => stopped,
         };
+        let (error, stop) = Self::stop_of(stopped);
         let resume = match step::recovery(stop) {
             Recovery::Retry(prefix) => prefix,
             Recovery::Latch(prefix) => {
@@ -167,6 +163,18 @@ impl Follower {
         };
         self.committed = resume.map(|boxed| *boxed);
         Err(error)
+    }
+
+    /// The error of a stopped replay, and what it keeps of the prefix.
+    fn stop_of(stopped: ReplayError) -> (Anomaly, Stop<Box<Committed>>) {
+        match stopped {
+            ReplayError::Failed { error, resume } => {
+                let equivocated = error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated));
+                (error, Stop::Failed { equivocated, resume })
+            }
+            ReplayError::Extension { kind, resume, .. } => (kind.anomaly(), Stop::Extension(resume)),
+            ReplayError::Regressed(error) => (error, Stop::Regressed),
+        }
     }
 }
 

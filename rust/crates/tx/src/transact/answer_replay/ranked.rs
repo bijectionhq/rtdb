@@ -85,6 +85,25 @@ impl SignedRanks<'_> {
             Ok((row_iid(keys, class, table, id)?, point.0))
         }).collect()
     }
+
+    /// The versions of one row that the scope admits and that live at the clock. Each is charged to `budget`.
+    fn standing_rows(
+        &self, def: &Defined, id: &[u8], generation: u64, events: &[StoredEvent], budget: &mut Budget<'_>,
+    ) -> Result<Vec<(VersionId, AdapterRow)>> {
+        let access = self.scope.access();
+        let admitted = |stored: &rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>| {
+            let predates = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
+            step::is_admitted(predates, access.is_allowed())
+        };
+        let mut found = Vec::new();
+        for (event, row) in cells::visible_versions(def, id, events.iter(), admitted)? {
+            if !row.live_at(self.clock.0) { continue; }
+            let position = committed_position(event)?;
+            budget.0.charge(row.charged_bytes() as u64)?;
+            found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
+        }
+        Ok(found)
+    }
 }
 
 impl<'a> RankedPageSource for SignedRanks<'a> {
@@ -108,27 +127,14 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     }
 
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-        let table = def.def.table.table_ref();
-        let access = self.scope.access();
-        let generation = self.generation(&table);
-        let admitted = |stored: &rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>| {
-            let predates = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
-            step::is_admitted(predates, access.is_allowed())
-        };
         if ranges.is_empty() { return Ok(Vec::new()); }
+        let table = def.def.table.table_ref();
         let points = self.points(&table, ranges)?;
         // Of a row that is written again and again, only the versions that stand are read.
         let asked = points.iter().map(|(iid, _)| ReadKey::Believed { table: table.clone(), iid: *iid, from: Timestamp::MIN }).collect();
         let rows = prefetch(&self.head, self.buffers, &asked, self.head.cut(), budget.0).await?;
         points.into_iter().map(|(iid, id)| {
-            let mut found = Vec::new();
-            for (event, row) in cells::visible_versions(def, &id, rows.believed(&table, iid, Timestamp::MIN)?.iter(), admitted)? {
-                if !row.live_at(self.clock.0) { continue; }
-                let position = committed_position(event)?;
-                budget.0.charge(row.charged_bytes() as u64)?;
-                found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
-            }
-            Ok(found)
+            self.standing_rows(def, &id, self.generation(&table), rows.believed(&table, iid, Timestamp::MIN)?, budget)
         }).collect()
     }
 

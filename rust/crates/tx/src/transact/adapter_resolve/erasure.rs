@@ -131,16 +131,22 @@ fn fill_part(view: &View<'_>, rows: &[PostedRow<'_>], sought: &Sought, budget: u
         if next == 0 { return Ok((part, true)); }
         let read = read_posted(view, rows.iter().skip(done).take(next), sought)?;
         done += read.len();
-        for ((name, key, found), carriers) in read {
-            bytes = bytes.saturating_add(carriers.read);
-            if carriers.versions.is_empty() { continue; }
-            let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
-            let expiries = carriers.ends.taken(named.iter().copied(), []);
-            part.insert(((*name).clone(), key.clone()), (named, postings, expiries));
-            if !whole { return Ok((part, true)); }
-        }
+        bytes = read.iter().fold(bytes, |bytes, (_, carriers)| bytes.saturating_add(carriers.read));
+        if !name_read(&mut part, &mut left, read) { return Ok((part, true)); }
     }
     Ok((part, false))
+}
+
+/// Names versions of the rows of one round in their order, and tells whether all of them fit.
+fn name_read(part: &mut Part, left: &mut PartRoom, read: Vec<(&PostedRow<'_>, &Carriers)>) -> bool {
+    for ((name, key, found), carriers) in read {
+        if carriers.versions.is_empty() { continue; }
+        let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return false };
+        let expiries = carriers.ends.taken(named.iter().copied(), []);
+        part.insert(((*name).clone(), key.clone()), (named, postings, expiries));
+        if !whole { return false; }
+    }
+    true
 }
 
 /// The room one part has left.
@@ -204,12 +210,17 @@ fn carrying_keys<'d>(
     all_read(tables.map(|(name, defined)| {
         let units = Index::Units.of(name);
         let entries = all_read(ranges.iter().map(|(lo, hi)| view.reads.keys(&units, lo, hi)))?;
-        let mut keys = BTreeMap::<Vec<u8>, BTreeSet<usize>>::new();
-        for (at, entries) in entries.into_iter().enumerate() {
-            for key in entries.iter().filter_map(|entry| index::unit_row(entry)) { keys.entry(key).or_default().insert(at); }
-        }
-        Ok((name, defined, keys))
+        Ok((name, defined, numbered_rows(entries)))
     }))
+}
+
+/// The rows that the unit entries of each range name, each with the numbers of these ranges.
+fn numbered_rows(ranges: Vec<&[Vec<u8>]>) -> BTreeMap<Vec<u8>, BTreeSet<usize>> {
+    let mut keys = BTreeMap::<Vec<u8>, BTreeSet<usize>>::new();
+    for (at, entries) in ranges.into_iter().enumerate() {
+        for key in entries.iter().filter_map(|entry| index::unit_row(entry)) { keys.entry(key).or_default().insert(at); }
+    }
+    keys
 }
 
 /// The place and the time that name a stored version.
@@ -242,9 +253,16 @@ fn settle_ended(
         match rtdb_query::judge::settle_erased(&stored, ended.iter().copied()) {
             Ok(writes) => return Ok(writes),
             Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
-            Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
-            Err(_) => return Err(invalid_record()),
+            Err(refusal) => return Err(settle_fault(view, refusal)),
         }
+    }
+}
+
+/// A resolution has no caller to refuse, so every refusal of its settlement is a fault.
+fn settle_fault(view: &View<'_>, refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::StoredContradiction { table } => super::super::checked::stored_contradiction(view.cut.basis, &table),
+        _ => invalid_record(),
     }
 }
 
@@ -312,21 +330,14 @@ impl ErasedRow {
         let events = unmasked(view, &table_ref, crate::typed::derive::RowHistories::standing(view.reads, &table_ref, iid, Timestamp::MIN)?);
         let history = ErasedHistory { view, defined, table: &table_ref, key: &key, versions: &versions, events: &events };
         let lacks = history.lacks();
-        let ended = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
-            .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
-            .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
+        let ended = history.ended_event(at);
         let slices = history.slices()?;
         let row = history.ended_row(ended)?;
-        let mut expired = Vec::new();
         // No group of a total is guessed from a row that does not tell a cell.
-        if let Some(ended) = step::expiry_source(defined.def.expires, lacks.len(), ended)
-            && let Some(event) = expired_put(&key, ended, at)?
-        {
-            for projection in rtdb_typed_index::index_projection::expiry_fold_projections(defined, at.0) {
-                let group = expiry_group(defined, projection, at, ended, &event)?;
-                expired.push((projection, ExpiredEvent { group, ..event.clone() }));
-            }
-        }
+        let expired = match step::expiry_source(defined.def.expires, lacks.len(), ended) {
+            Some(ended) => history.expired_folds(ended, at)?,
+            None => Vec::new(),
+        };
         let (ends_visible, expires) = (row.is_some(), row.as_ref().and_then(|row| row.expires));
         let erased = erasure_w33_step::settled_rows(slices, row);
         Ok(Self { table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires })
@@ -363,6 +374,22 @@ impl ErasedHistory<'_, '_> {
         }
     }
 
+    /// The put that a reader at `at` sees, where the erase names it.
+    fn ended_event(&self, at: Timestamp) -> Option<&StoredEvent> {
+        rtdb_fold_persisted::persisted::selected_event(self.events, at, None)
+            .filter(|event| self.names(event))
+            .filter(|event| matches!(&event.operation, StoredOperation::Put(_)))
+    }
+
+    /// The folds of expired rows that lose the row of `ended`, each by its projection. None where the row had not expired at `at`.
+    fn expired_folds(&self, ended: &StoredEvent, at: Timestamp) -> Result<Vec<([u8; 32], ExpiredEvent)>> {
+        let Some(event) = expired_put(self.key, ended, at)? else { return Ok(Vec::new()) };
+        rtdb_typed_index::index_projection::expiry_fold_projections(self.defined, at.0).map(|projection| {
+            let group = expiry_group(self.defined, projection, at, ended, &event)?;
+            Ok((projection, ExpiredEvent { group, ..event.clone() }))
+        }).collect()
+    }
+
     /// A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
     fn slices(&self) -> Result<Option<Vec<typed::Row>>> {
         let def = &self.defined.def;
@@ -381,26 +408,41 @@ fn lower_erased(
     let at = cut.system_time;
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let mut batch = TypedBatch::new(cut.basis.position());
-    let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
-    let mut ended = Vec::new();
-    let mut left = LeftCounts::default();
-    for ErasedRow { table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires } in rows {
+    let (mut folded, mut ended, mut left) = (ExpiryFolds::new(), Vec::new(), LeftCounts::default());
+    for row in rows {
+        count_left(&mut left, definitions, &row, at);
+        let ErasedRow { table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, .. } = row;
         let versions: Vec<_> = versions.into_iter().collect();
         batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, ends_visible, placed(&table.table_ref()))?;
-        if step::count_debt(lacks.len(), erased.len()) && let Some(defined) = definitions.get(&table) {
-            left.row(&table, rtdb_query::judge::stays_charged(defined, &lacks), rtdb_query::judge::goes_uncounted(defined, &lacks, expires, at.0));
-        }
         ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));
-        for (projection, event) in expired {
-            let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid_record)?;
-            folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
-        }
+        fold_expired(&mut folded, &table, &key, expired)?;
     }
     for ((table, place, projection), events) in folded {
         batch = batch.other(EngineOp::FoldExpired { table, place, projection, events });
     }
     let settled = settle_ended(view, definitions, &ended, at)?;
     Ok(Named { ops: lowered(lower_onto(batch, &settled, at, &placed)?)?, more, left })
+}
+
+/// The expired rows that the folds of a part lose, by table, place and projection.
+type ExpiryFolds = BTreeMap<(TableName, Vec<u8>, [u8; 32]), BTreeSet<ExpiredEvent>>;
+
+/// Tells what the erase of `row` leaves counted wrong, where a version of it does not tell a cell.
+fn count_left(left: &mut LeftCounts, definitions: &crate::typed::derive::DefinitionsMap, row: &ErasedRow, at: Timestamp) {
+    if !step::count_debt(row.lacks.len(), row.erased.len()) { return; }
+    let Some(defined) = definitions.get(&row.table) else { return };
+    left.row(
+        &row.table, rtdb_query::judge::stays_charged(defined, &row.lacks),
+        rtdb_query::judge::goes_uncounted(defined, &row.lacks, row.expires, at.0),
+    );
+}
+
+fn fold_expired(folded: &mut ExpiryFolds, table: &TableName, key: &[u8], expired: Vec<([u8; 32], ExpiredEvent)>) -> Result<()> {
+    for (projection, event) in expired {
+        let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid_record)?;
+        folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -514,8 +556,9 @@ mod part_tests {
 /// the whole entity erased every version below it, so none of them may be found, re-erased or held again.
 pub(super) fn unerased_carriers<E: std::borrow::Borrow<StoredEvent>>(events: Vec<E>) -> impl Iterator<Item = E> {
     events.into_iter().take_while(|event| step::above_erase(matches!(event.borrow().operation, StoredOperation::Erase)))
-        .filter(|event| {
-            let operation = &event.borrow().operation;
-            step::carries_units(matches!(operation, StoredOperation::Put(_)), matches!(operation, StoredOperation::Delete(_)))
-        })
+        .filter(|event| can_carry(event.borrow()))
+}
+
+fn can_carry(event: &StoredEvent) -> bool {
+    step::carries_units(matches!(event.operation, StoredOperation::Put(_)), matches!(event.operation, StoredOperation::Delete(_)))
 }

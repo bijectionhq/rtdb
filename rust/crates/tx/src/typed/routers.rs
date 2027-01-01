@@ -55,6 +55,21 @@ pub struct RouterCommit {
     pub change: RouterChange,
 }
 
+fn hash_training(digest: &mut Sha256, scope: &RouterScope, training: &RouterTraining) -> Result<()> {
+    let scope = serde_json::to_vec(scope).map_err(|_| invalid_record())?;
+    digest.update((scope.len() as u64).to_be_bytes());
+    digest.update(scope);
+    digest.update(Sha256::digest(&training.model));
+    for unit in &training.units { digest.update(unit); }
+    Ok(())
+}
+
+/// Each key is a JSON object, which ends itself.
+fn hash_keys<'i>(digest: &mut Sha256, ids: impl IntoIterator<Item = &'i RouterGenerationId>) -> Result<()> {
+    for id in ids { digest.update(router_key(id)?.as_bytes()); }
+    Ok(())
+}
+
 impl RouterCommit {
     /// The place that the change serves. An erase of models serves none.
     pub fn scope(&self) -> Option<&RouterScope> {
@@ -87,30 +102,26 @@ impl RouterCommit {
         let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/request/v1\0");
         digest.update(self.basis.to_bytes());
         digest.update([routers_step::request_tag(self.kind())]);
+        self.hash_change(&mut digest)?;
+        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_domain::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
+    }
+
+    fn hash_change(&self, digest: &mut Sha256) -> Result<()> {
         match &self.change {
-            RouterChange::Stage { scope, training } => {
-                let scope = serde_json::to_vec(scope).map_err(|_| invalid_record())?;
-                digest.update((scope.len() as u64).to_be_bytes());
-                digest.update(scope);
-                digest.update(Sha256::digest(&training.model));
-                for unit in &training.units { digest.update(unit); }
-            }
+            RouterChange::Stage { scope, training } => hash_training(digest, scope, training),
             RouterChange::Activate { id, coverage } => {
                 digest.update(coverage.held.to_be_bytes());
                 digest.update(coverage.missing.to_be_bytes());
                 digest.update(coverage.owners.to_be_bytes());
-                digest.update(router_key(id)?.as_bytes());
+                hash_keys(digest, [id])
             }
-            // Each key is a JSON object, which ends itself. An attempt can state another deadline for the same models.
-            RouterChange::Taint { ids, erase_by: _ } => {
-                for id in ids { digest.update(router_key(id)?.as_bytes()); }
-            }
+            // An attempt can state another deadline for the same models.
+            RouterChange::Taint { ids, erase_by: _ } => hash_keys(digest, ids),
             RouterChange::Retire { id, erased_at } => {
                 digest.update(erased_at.0.to_be_bytes());
-                digest.update(router_key(id)?.as_bytes());
+                hash_keys(digest, [id])
             }
         }
-        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_domain::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
     }
 
     pub fn admission_bytes(&self) -> u64 {

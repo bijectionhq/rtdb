@@ -69,6 +69,14 @@ pub(crate) fn family_member<T>(split: Option<(T, usize)>) -> Option<T> {
     }
 }
 
+/// Whether a predicate names one place and no family of places, so that one range of the change index covers it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (places == 1 && families == 0),
+))]
+pub(crate) fn names_one_place(places: usize, families: usize) -> bool {
+    places == 1 && families == 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (addressable(place_len, id_len)),

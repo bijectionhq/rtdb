@@ -33288,6 +33288,7 @@ rust/crates/tx/src/follower.rs	catch_up_to	shell	Checks step::permit before taki
 rust/crates/tx/src/follower.rs	finish_step	shell	Installs the successful prefix or projects the replay error into step::recovery, retaining exactly its prefix and latching only on Latch.
 rust/crates/tx/src/follower.rs	from_cold	shell	Forwards the opened root to Committed::from_cold and wraps its result with from_committed.
 rust/crates/tx/src/follower.rs	set_recorded_cut	shell	Forwards the recorded cut to the loaded prefix when present.
+rust/crates/tx/src/follower.rs	stop_of	shell	Projects a stopped replay into its error and the stop that recovery judges.
 rust/crates/tx/src/index_derive.rs	apply_immediate	shell	Gathers text histories and partitions the signed deltas by target and place for the verified place decision.
 rust/crates/tx/src/index_derive.rs	carried	shell	Matches carried edits to the target, replays recorded places and delegates remaining place decisions to the step module.
 rust/crates/tx/src/index_derive.rs	clear_erased_epochs	shell	Consult correction coverage and the snapshot placement before dispatching home or maintained SQL epoch cleanup.
@@ -33704,6 +33705,7 @@ rust/crates/tx/src/restore_proof.rs	is_committed_birth	shell	Reads the first com
 rust/crates/tx/src/restore_proof.rs	is_committed_cut	shell	Looks up a nonempty committed cut and compares the opening only after the digest matches.
 rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proof kind and folded ancestry into basis::agrees. Replay separately calls authenticates_restore for the evidence.
 rust/crates/tx/src/restore_proof.rs	proves_restore	shell	Decodes the restore scope and requires evidence for a scope change before calling is_authentic.
+rust/crates/tx/src/restore_proof.rs	compared_frame	shell	Decodes a frame and compares its digest and its bytes with the sealed cut.
 rust/crates/tx-contract/src/system_time.rs	time_refusal	shell	gives each refusal of assign its registered code and message
 rust/crates/tx-derive/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx-derive/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
@@ -33721,11 +33723,14 @@ rust/crates/tx-derive/src/text_erase.rs	addressed_iid	shell	Gives the iid that t
 rust/crates/tx-derive/src/text_erase.rs	retire_partials	shell	Retires the selected sources that each own partial counts, where step::corrects admits them.
 rust/crates/tx/src/text_room.rs	counted_places	shell	Collects the union of typed and SQL projection places touched by the transaction.
 rust/crates/tx/src/text_room.rs	outgrown	shell	Groups charges by table and place and retains the largest excess per table.
+rust/crates/tx/src/text_room.rs	place_sizes	shell	Adds the count bytes of each place with combined.
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
 rust/crates/tx/src/time_window.rs	erase_by	shell	Maps an absent legal_erase_by_bound to ERASE_BY_UNARMED without saturating the deadline.
 rust/crates/tx/src/time_window.rs	erase_stamp	shell	Requires a keeper ceiling, passes the Logkeeper stamp to opening::agrees and routes opening_wait to ERASE_STAMP_PENDING under witnessed-assignment.
 rust/crates/tx/src/time_window.rs	of	shell	copies the bounds of a typed submission, or the upper bound of a plain write, under the time-window shell law
 rust/crates/tx/src/time_window.rs	window_pending	shell	Builds the pending-window anomaly with the given retry delay.
+rust/crates/tx/src/time_window.rs	unwitnessed	shell	Constructs the refusal of an erase without a witness.
+rust/crates/tx/src/time_window.rs	stamp_pending	shell	Names the wait that opening_wait gives an early erase.
 rust/crates/tx/src/transact.rs	anchor	shell	reads the place of the recorded request, else Home
 rust/crates/tx/src/transact.rs	answer_parts	shell	reads what a receipt says beside its rows
 rust/crates/tx/src/transact.rs	asked_parts	shell	reads what a request asks beside its rows
@@ -33793,6 +33798,14 @@ rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unit_versions	shell	Proje
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	untold	shell	Passes the event on to untold with its own table.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	versions	shell	Looks up the supplied row key in bound evidence and returns EvidenceUnavailable on a miss
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	version_at	shell	Projects the system time, version and ordinal of a stored event.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	name_read	shell	Names the versions of each read row until the room is taken.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	numbered_rows	shell	Groups the rows of the unit entries by key.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	settle_fault	shell	Maps a refusal of the settlement to its fault.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	ended_event	shell	Selects the visible event and keeps a put that the erase names.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	expired_folds	shell	Builds the event of each expiry fold that loses the row.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	count_left	shell	Applies count_debt and tells the counts of the row.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	fold_expired	shell	Groups expired events by table, place and projection.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	can_carry	shell	Projects the operation for carries_units.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_event	shell	Reads the unmasked predecessor at the requested time and forwards the selected event to expired_put
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_put	shell	Projects only a Put and passes its decoded deadline to expiry_live_at before attaching the version and key
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_keys	shell	Scans the ranges from sought_ends and collects expiry addresses admitted by ends_in and admits_place
@@ -33800,6 +33813,10 @@ rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_rows	shell	Select
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_group	shell	Decodes a stored put and forwards the image and version to the typed projection.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	verify_expiry_transfers	shell	Reads each selected predecessor and compares the reconstructed expiry evidence including its group.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_event_version	shell	Projects the row, system time, version and ordinal of a stored event.
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	standing_expiry	shell	Reads the event of a claimed row and derives its expiry and group.
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	ending_row	shell	Decodes an expiry entry and applies entry_plan.
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	events_at	shell	Selects the events that the basis holds.
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	ends_after	shell	Applies the place and the expiry tests to a row.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	admit_adapter	shell	Checks receipt slot, client write, retry key and incarnation_matches before publication and visibility admission.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	answer	shell	wraps a typed answer and maps the index building refusal to its receipt outcome
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	append_adapter	shell	Applies the judged writes or records the refusal and reclaim effects, then binds the answered request to the append.
@@ -33966,6 +33983,8 @@ rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_seat	shel
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the principal and submission to check_seat
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained	shell	supplies adapter and retirement evidence to comparable and requires check_adapter_receipt before exposing the stored fingerprint
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retry_adapter	shell	reads the retained row at the witnessed cutoff and passes the checked slot to SubmitJudge::compare_receipt as bound by reservation-order and native-decisions
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained_row	shell	Maps a retained row to what the judge compares.
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	is_own_key	shell	Derives the receipt key and runs matches_slot.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	add	shell	notes the rows and versions that one write ends
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	allow	shell	applies the licence and the ruling of one write; licence::licensed and ruling decide
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	apply_definition	shell	Tracks the table definition and placement in force at each lowered operation.
@@ -34163,6 +34182,8 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	retained_event	shell	Dispatc
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	stored_position	shell	Extracts the written position from a stored put.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unplaced_error	shell	Distinguishes unavailable erases from missing positions using erase_known.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnessed_keys	shell	Checks each selected change entry against its events before collecting keys.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	changed_keys	shell	Reads the change index in the ranges that names_one_place selects.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	single_place	shell	Applies names_one_place and takes that place.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	changes_clear	shell	Applies review_changes before all_clear and checks spatial nonmatches only inside the image_in_window interval.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	check_staged_guards	shell	Records the original ordinal of each certified absence or unchanged guard and attaches the mask at the same predecessor.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_staging_units_open	shell	Requests all marker reads before applying closed_reference in unit order and returning the first lookup error or erased unit.
@@ -34172,6 +34193,12 @@ rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_definition	shell	Lo
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_prefix	shell	Builds the prefix only when has_certificate accepts the two ordinal sets and records the lineage mask from the same view.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	absence_tests	shell	Applies absence_range and the age of the definition.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	checked_tests	shell	Checks a predicate against its definition and builds the tests.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	certified	shell	Dispatches a guard to its certificate check.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	guard_number	shell	Converts the place of a guard to its stored width.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	certify_guards	shell	Collects the certified guards of a part.
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_units_open	shell	Asks for every unit and applies closed_reference in order.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	add_transfers	shell	Derives signed changes, deadlines and retained transfers using the recorded place authority.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	answer_changed	shell	Check erasure and witness evidence, pass series to series_changed and recheck other answers when the witness clock or staged rows require it.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	captured_basis	shell	replays the visible members of each registry for the capture, under adapter-judge-step
@@ -34297,6 +34324,7 @@ rust/crates/tx/src/transact/answer_replay.rs	compare	shell	Delegates ranked page
 rust/crates/tx/src/transact/answer_replay.rs	read_pending	shell	extracts requests before awaiting the pinned comparison and inserts only a successful finish
 rust/crates/tx/src/transact/answer_replay.rs	request	shell	requires the read owner and same_round before consulting the cache and maps an absent answer to need_reads
 rust/crates/tx/src/transact/answer_replay.rs	sections	shell	makes the key table resident and requests signed sections at the pinned predecessor position
+rust/crates/tx/src/transact/answer_replay.rs	derivation	shell	Builds the derivation over the observed table.
 rust/crates/tx/src/transact/answer_replay/ranked.rs	admit	shell	hands the bytes to the admission charge
 rust/crates/tx/src/transact/answer_replay/ranked.rs	committed_position	shell	ranked_w35_step::row_position decides; reads the put of the event
 rust/crates/tx/src/transact/answer_replay/ranked.rs	compare	shell	builds the signed predecessor source and hands it to the replay of the answer
@@ -34313,6 +34341,7 @@ rust/crates/tx/src/transact/answer_replay/ranked.rs	vector_routing	shell	states 
 rust/crates/tx/src/transact/answer_replay/ranked.rs	applied_version	shell	Projects the version of the cut of the head.
 rust/crates/tx/src/transact/answer_replay/ranked.rs	ceiling	shell	Forwards to the admission that it borrows.
 rust/crates/tx/src/transact/answer_replay/ranked.rs	charged	shell	Forwards to the admission that it borrows.
+rust/crates/tx/src/transact/answer_replay/ranked.rs	standing_rows	shell	Charges and projects the admitted live versions of a row.
 rust/crates/tx/src/transact/candidate.rs	addressed	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	admit_put_cells	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	affect_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -34467,6 +34496,8 @@ rust/crates/tx/src/transact/candidate.rs	vacated_counted	shell	Checks the vacate
 rust/crates/tx/src/transact/candidate.rs	validate_constraint_name	shell	Reports the empty constraint name.
 rust/crates/tx/src/transact/candidate.rs	validate_side_columns	shell	Validates the side index partition and stored columns.
 rust/crates/tx/src/transact/candidate.rs	validate_stored_names	shell	Validates each user-defined column name.
+rust/crates/tx/src/transact/candidate.rs	is_marked	shell	Looks up the marker row in the own writes or at the head.
+rust/crates/tx/src/transact/candidate.rs	holds_put	shell	Looks for a put above the newest erase.
 rust/crates/tx/src/transact/candidate/tally.rs	accumulate	shell	adds the signed steps of each group
 rust/crates/tx/src/transact/candidate/tally.rs	add_segment	shell	GroupedCount::sighted decides; adds one step at each end of the segment
 rust/crates/tx/src/transact/candidate/tally.rs	after_write	shell	selects the post-write history with needs_tolerant over all missing-column sets and propagates the chosen read
@@ -34512,10 +34543,16 @@ rust/crates/tx/src/transact/checked.rs	left	shell	installs declared placements o
 rust/crates/tx/src/transact/checked.rs	units_are_posted	shell	Projects each put and both delete variants to posting::put_units or delete_units and refuses the record on the first failure under erased-units
 rust/crates/tx/src/transact/checked.rs	unrecordable	shell	returns the preserved cause or logs and formats the internal fault
 rust/crates/tx/src/transact/checked.rs	stored_contradiction	shell	Reports the incident and builds the anomaly with the message of contradiction_message.
+rust/crates/tx/src/transact/checked.rs	is_posted	shell	Dispatches an effect to put_units or delete_units.
+rust/crates/tx/src/transact/checked.rs	check_outcome	shell	Gathers the facts for is_outcome_kept and the erasure statement.
+rust/crates/tx/src/transact/checked.rs	admits_schema	shell	Looks up the admitted schema of a section.
+rust/crates/tx/src/transact/checked.rs	erased_tables	shell	Selects the tables that the erases write.
 rust/crates/tx/src/transact/dated_work.rs	admit_dated_work	shell	Projects request identity and written units, delegates to fresh_mint and admit, and installs admissions only after check_unit_mints succeeds
 rust/crates/tx/src/transact/dated_work.rs	check_unit_mints	shell	For a nonempty batch passes strict digest order and receipt coordinates to mint_header, then checks every origin, expiry and written membership through mint_member
 rust/crates/tx/src/transact/dated_work.rs	unit_message	shell	Copies the unit digest, mint time, expiry and founder into their protobuf fields
 rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the digests and times of the message, each refused by its own decoder, and pairs them with the basis of the receipt.
+rust/crates/tx/src/transact/dated_work.rs	states_mints	shell	Gathers the facts for mint_header.
+rust/crates/tx/src/transact/dated_work.rs	writes_mints	shell	Applies mint_member to each admission.
 rust/crates/tx/src/transact/db_writer.rs	address	shell	Stages ledger and row effects in order and checks row progress and required signed addresses.
 rust/crates/tx/src/transact/db_writer.rs	address_enabled	shell	Coordinates metadata, table declarations and staging of a transaction at its ordered cut.
 rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
@@ -34777,6 +34814,9 @@ rust/crates/tx/src/transact/ended_labels.rs	taking	shell	Gives each kind of effe
 rust/crates/tx/src/transact/ended_labels.rs	tell_unread	shell	Names the unknown label where a column of labels was not decoded.
 rust/crates/tx/src/transact/ended_labels.rs	unknown_label	shell	Copies the reserved UNKNOWN_LABEL bytes of the fold into the batch.
 rust/crates/tx/src/transact/ended_labels.rs	slice	shell	Passes the bounds of the interval to ValidTime::stored.
+rust/crates/tx/src/transact/ended_labels.rs	named_unknown	shell	Looks up the unknown label for a part of an erase.
+rust/crates/tx/src/transact/ended_labels.rs	standing_parts	shell	Pairs each standing event with its part.
+rust/crates/tx/src/transact/ended_labels.rs	name_replaced	shell	Names the labels of the prior images.
 rust/crates/tx/src/transact/entry.rs	addressed_table	shell	Projects the publication table from a retain command. A release has no publication row.
 rust/crates/tx/src/transact/entry.rs	carries_application_events	shell	Supplies the refusal, instant edits and a lazy scan of application_event_table to application_events.
 rust/crates/tx/src/transact/entry.rs	check_erasure_marker_effects	shell	Projects marker puts with is_marker_table and family erases into marker_put_admitted and family_erase_admitted.
@@ -34840,6 +34880,7 @@ rust/crates/tx/src/transact/opened.rs	preopened_author	shell	Seeds the frame Onc
 rust/crates/tx/src/transact/opened.rs	reframe	shell	Clears the cached frame when its bytes are replaced.
 rust/crates/tx/src/transact/opened.rs	submit_frame	shell	Decodes a present frame once and propagates the frame_result decision.
 rust/crates/tx/src/transact/opened.rs	requested	shell	Passes the length of the canonical request to requested_len.
+rust/crates/tx/src/transact/opened.rs	has_sweep_form	shell	Projects the kind of a write for sweep_write.
 rust/crates/tx/src/transact/outcome.rs	adapter_bytes	shell	preserves the adapter arm and freezes its generated protobuf bytes
 rust/crates/tx/src/transact/outcome.rs	adapter_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	adopt_frame	shell	decodes one message and refuses it by a typed anomaly
@@ -34969,6 +35010,7 @@ rust/crates/tx/src/transact/receipts/vacant.rs	read	shell	Propagates a failed lo
 rust/crates/tx/src/transact/receipts/vacant.rs	spend	shell	Projects the anchor and same_slot comparisons into can_spend and issues the single-use token on success.
 rust/crates/tx/src/transact/record_floor.rs	least_put_bytes	shell	sums the table names and plain texts of a page over proved put rows, byte sums and the final bound
 rust/crates/tx/src/transact/record_floor.rs	stated	shell	sums the lengths of the texts that the proved rule counts
+rust/crates/tx/src/transact/record_floor.rs	column_bytes	shell	Dispatches on the column type to the stated bytes.
 rust/crates/tx/src/transact/state.rs	adapter_frame_outcome_writes	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_frame_write_rebindable	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adapter_index_delta_valid	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35157,6 +35199,10 @@ rust/crates/tx/src/transact/system_tables.rs	text	shell	Constructs the Utf8 scal
 rust/crates/tx/src/transact/system_tables.rs	write_constraints	shell	Writes changed range and grouped rows and deletes absent names after declaring the table once
 rust/crates/tx/src/transact/system_tables.rs	write_declarations	shell	Looks up the latest definition for each staged table and applies the index and constraint edits to the buffer
 rust/crates/tx/src/transact/system_tables.rs	constraint_id	shell	Writes the schema and table, each behind the length that system_tables_step::key_lengths gives, and then the name.
+rust/crates/tx/src/transact/system_tables.rs	write_index_changes	shell	Writes each index change to the buffer.
+rust/crates/tx/src/transact/system_tables.rs	next_declaration	shell	Looks up the next declaration of a name and compares it with the last.
+rust/crates/tx/src/transact/system_tables.rs	write_ranges	shell	Writes the changed range constraints.
+rust/crates/tx/src/transact/system_tables.rs	write_groups	shell	Writes the changed grouped constraints.
 rust/crates/tx-derive/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map
@@ -35401,6 +35447,9 @@ rust/crates/tx/src/typed/routers.rs	router_namespace	shell	names the receipt nam
 rust/crates/tx/src/typed/routers.rs	scope	shell	selects the scope of the change
 rust/crates/tx/src/typed/routers.rs	target	shell	selects the generation that the change names
 rust/crates/tx/src/typed/routers.rs	training_cells	shell	encodes the row of a trained model
+rust/crates/tx/src/typed/routers.rs	hash_training	shell	Hashes the scope, the model and the units of a training.
+rust/crates/tx/src/typed/routers.rs	hash_keys	shell	Hashes the key of each generation.
+rust/crates/tx/src/typed/routers.rs	hash_change	shell	Dispatches a router change to the hash of its fields.
 rust/crates/query/src/bound/ledger.rs	judge	shell	follows the first move that first_move answers
 rust/crates/query/src/bound/ledger.rs	judge_exact	shell	names the answer of settle_exact
 rust/crates/query/src/bound/ledger.rs	judge_lending	shell	asks the block and then the parent; spend and borrow decide
@@ -38603,6 +38652,9 @@ rust/crates/tx/src/replay.rs	undecided_range	shell	Dispatches the verified unsee
 rust/crates/tx/src/replay.rs	undecided_since	shell	Checks retained entry sections for decisions after the cut.
 rust/crates/tx/src/reservation.rs	reopen_local_book	shell	restores each turn that live_turns names above the issued floor and the fence; Book::restore refuses an ended one
 rust/crates/tx/src/reservation.rs	widen	shell	replaces the footprint by what widened makes of it and keeps the conflict
+rust/crates/tx/src/reservation.rs	row_touch	shell	Gathers the facts for touches over one changed image.
+rust/crates/tx/src/reservation.rs	rows_changed	shell	Looks up the changes of a table and applies row_conflict.
+rust/crates/tx/src/reservation.rs	replaces_member	shell	Looks up whether the table of a membership was replaced whole.
 rust/crates/tx/src/transact/state.rs	adopt_staged_group_parts	shell	Pass each predecessor to Checked::after, bind the staged write to its receipt key and install the chained group only after all frames pass.
 rust/crates/tx/src/transact/state.rs	adopt_with_proof	shell	Takes the records of a standing append proof or checks the record again, refuses a write staged for another cut and installs the change.
 rust/crates/tx/src/transact/state.rs	adapter_publication_plain	shell	Projects which publication parts are absent to rebind_step::plain_publication, which decides.

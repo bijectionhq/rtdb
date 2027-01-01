@@ -72,31 +72,44 @@ fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
 }
 
 fn image_touch(held: &Footprint, change: &TableChanges) -> Option<bool> {
-    let predicate = held.predicate();
-    let tests = rtdb_read::filter::SpatialTests::new(predicate).ok()?;
+    let Ok(tests) = rtdb_read::filter::SpatialTests::new(held.predicate()) else { return None };
     for (_, row) in &change.images {
-        let selected = tests.check(row).ok()?;
-        let hit = match held {
-            Footprint::Predicate(_) => selected,
-            Footprint::Signed { dependency, .. } => touches(&dependency.parts_at(&row.key.prefix), Asked {
-                selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
-            }),
-        };
-        if hit { return Some(true); }
+        let Ok(selected) = tests.check(row) else { return None };
+        if row_touch(held, row, selected) { return Some(true); }
     }
     Some(false)
 }
 
+/// Whether an image of `row` changes what `held` reads, where `selected` says that its predicate selects the row.
+fn row_touch(held: &Footprint, row: &rtdb_schema::model::Row, selected: bool) -> bool {
+    let predicate = held.predicate();
+    match held {
+        Footprint::Predicate(_) => selected,
+        Footprint::Signed { dependency, .. } => touches(&dependency.parts_at(&row.key.prefix), Asked {
+            selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
+        }),
+    }
+}
+
+/// Whether the rows that `changes` has of the table of `held` change what it reads.
+fn rows_changed(held: &Footprint, changes: &BTreeMap<TableName, TableChanges>) -> bool {
+    let Some(change) = changes.get(&held.predicate().table) else { return false };
+    change.wholesale.is_some() || touch::row_conflict(image_touch(held, change))
+}
+
+/// Whether `changes` replaces the whole table of one of the `members`.
+fn replaces_member<'s>(mut members: impl Iterator<Item = &'s SectionKey>, changes: &BTreeMap<TableName, TableChanges>) -> bool {
+    members.any(|section| {
+        TableName::new(&section.table.schema, &section.table.table)
+            .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
+    })
+}
+
 /// Whether the candidate changes what this guard reads.
 fn changed(held: &Footprint, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
-    if let Some(change) = changes.get(&held.predicate().table) {
-        if change.wholesale.is_some() || touch::row_conflict(image_touch(held, change)) { return true; }
-    }
+    if rows_changed(held, changes) { return true; }
     let Footprint::Signed { dependency, .. } = held else { return false };
-    if dependency.memberships().any(|membership| {
-        TableName::new(&membership.section.table.schema, &membership.section.table.table)
-            .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
-    }) { return true; }
+    if replaces_member(dependency.memberships().map(|membership| &membership.section), changes) { return true; }
     let read = |section: &SectionKey, entry: &SignedEntry| {
         let at = dependency.live_at(section);
         let expires = at.and_then(|_| entry.temporal_bounds().map(|(_, expires)| expires));

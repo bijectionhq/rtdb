@@ -79,9 +79,8 @@ impl Served {
         let (end, applied, erased) = compared_step::head_differences(
             position(self), position(other), erases(&self.head) == erases(&other.head),
         );
-        if end { parts.push("the end of the log".to_owned()); }
-        if applied { parts.push("the applied version".to_owned()); }
-        if erased { parts.push("the last erase of a table".to_owned()); }
+        let compared = [(end, "the end of the log"), (applied, "the applied version"), (erased, "the last erase of a table")];
+        parts.extend(compared.into_iter().filter(|(differs, _)| *differs).map(|(_, part)| part.to_owned()));
         // A state that opened from a root above the erase owes no notice for it.
         if let Some((own, replayed)) = compared_step::conflict(self.owed, other.owed) {
             parts.push(format!("the owed erase: {own:?} and {replayed:?}"));

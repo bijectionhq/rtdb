@@ -126,9 +126,7 @@ pub(super) fn ended_labels(
     base: &HeadState, after: &DbHead, histories: &dyn RowHistories, table: &TableRef, iid: Iid, ended: Ended<'_>,
     labels: &mut BTreeSet<Vec<u8>>,
 ) -> Result<()> {
-    // The unknown label already counts for every scope, so a part of an erase reads no history to name the others.
-    let named_unknown = matches!(ended, Ended::Versions(_)).then(|| labels.contains(UNKNOWN_LABEL));
-    if !asks_history(base.snapshot().contains_table(table), named_unknown) { return Ok(()); }
+    if !asks_history(base.snapshot().contains_table(table), named_unknown(&ended, labels)) { return Ok(()); }
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if !has_columns(columns.len()) { return Ok(()); }
@@ -139,21 +137,38 @@ pub(super) fn ended_labels(
     Ok(())
 }
 
+/// Whether the labels of a part of an erase have the unknown one. It already counts for every scope, so such a part reads no
+/// history to name the others.
+fn named_unknown(ended: &Ended<'_>, labels: &BTreeSet<Vec<u8>>) -> Option<bool> {
+    matches!(ended, Ended::Versions(_)).then(|| labels.contains(UNKNOWN_LABEL))
+}
+
 /// Name the label of each version among `held` that `ended` takes from its readers.
 fn name_taken(row: &Row<'_>, ended: &Ended<'_>, held: &[StoredEvent], labels: &mut BTreeSet<Vec<u8>>) {
-    // Newest first: nothing below an erase of the row stands.
-    let standing = held.iter()
-        .take_while(|event| unnamed_label_step::is_standing(matches!(event.operation, StoredOperation::Erase)))
-        .map(|event| (event, row.part_of(ended, event)));
+    let standing = standing_parts(row, ended, held);
     match ended {
-        Ended::Slice(valid) => {
-            let edits = standing.filter(|(_, part)| takes_place(*part))
-                .map(|(event, part)| (slice(event.valid_time), gives_label(part).then_some(event)));
-            for (_, event) in prior_images(edits, slice(*valid)) { row.name(event, labels); }
-        }
+        Ended::Slice(valid) => name_replaced(row, standing, slice(*valid), labels),
         Ended::Row | Ended::Versions(_) =>
             standing.filter(|(_, part)| gives_label(*part)).for_each(|(event, _)| row.name(event, labels)),
     }
+}
+
+/// The versions above the newest erase of the row, newest first, each with its part. Nothing below that erase stands.
+fn standing_parts<'h>(
+    row: &Row<'_>, ended: &Ended<'_>, held: &'h [StoredEvent],
+) -> impl Iterator<Item = (&'h StoredEvent, Part)> {
+    held.iter()
+        .take_while(|event| unnamed_label_step::is_standing(matches!(event.operation, StoredOperation::Erase)))
+        .map(|event| (event, row.part_of(ended, event)))
+}
+
+/// Names the labels that the row shows over `replaced`.
+fn name_replaced<'h>(
+    row: &Row<'_>, standing: impl Iterator<Item = (&'h StoredEvent, Part)>, replaced: ValidTime, labels: &mut BTreeSet<Vec<u8>>,
+) {
+    let edits = standing.filter(|(_, part)| takes_place(*part))
+        .map(|(event, part)| (slice(event.valid_time), gives_label(part).then_some(event)));
+    for (_, event) in prior_images(edits, replaced) { row.name(event, labels); }
 }
 
 pub(super) fn slice(valid: Interval) -> ValidTime {

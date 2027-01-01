@@ -93,11 +93,10 @@ pub(crate) fn resolution_namespace() -> [u8; 32] {
 impl Request {
     pub fn kind(&self) -> RequestKind {
         match self {
-            Self::Write(_) => RequestKind::Write,
+            Self::Write(_) | Self::RouterCalibration(_) => RequestKind::Write,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) => RequestKind::Erasure,
-            Self::Router(router) if router.erases() => RequestKind::Erasure,
-            Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
+            Self::Router(router) => if router.erases() { RequestKind::Erasure } else { RequestKind::Write },
         }
     }
 

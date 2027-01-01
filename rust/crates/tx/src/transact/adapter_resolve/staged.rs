@@ -19,26 +19,33 @@ fn stage_absence(
     view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, through: u64,
 ) -> Result<bool> {
     let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
+    let Some(tests) = absence_tests(view, def, predicate, through) else { return Ok(false); };
+    Ok(staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| matches!(tests.check(row), Ok(false))))
+}
+
+/// The tests of a range whose absence this owner can certify. None where it cannot.
+fn absence_tests<'p>(view: &View<'_>, def: &Defined, predicate: &'p Predicate, through: u64) -> Option<SpatialTests<'p>> {
     if !staged_step::absence_range(predicate.has_membership(), || predicate.pinned_keys().is_some())
         || !definition_at_or_before(view, &predicate.table.table_ref(), through)
-        || predicate.check(&def.def).is_err()
     {
-        return Ok(false);
+        return None;
     }
-    let Ok(tests) = SpatialTests::new(predicate) else { return Ok(false); };
-    Ok(staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| matches!(tests.check(row), Ok(false))))
+    checked_tests(def, predicate)
+}
+
+/// The tests of a predicate that the definition admits.
+fn checked_tests<'p>(def: &Defined, predicate: &'p Predicate) -> Option<SpatialTests<'p>> {
+    if predicate.check(&def.def).is_err() { return None; }
+    let Ok(tests) = SpatialTests::new(predicate) else { return None; };
+    Some(tests)
 }
 
 fn stage_unchanged(
     view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, since: u64, through: u64,
 ) -> Result<bool> {
     let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
-    if rtdb_query::judge::judge_step::check_unchanged_basis(through, since).is_err()
-        || predicate.check(&def.def).is_err()
-    {
-        return Ok(false);
-    }
-    let Ok(tests) = SpatialTests::new(predicate) else { return Ok(false); };
+    if rtdb_query::judge::judge_step::check_unchanged_basis(through, since).is_err() { return Ok(false); }
+    let Some(tests) = checked_tests(def, predicate) else { return Ok(false); };
     let Ok(changes) = place_changes(view, def, predicate, Version(since), view.cut.system_time)? else { return Ok(false); };
     Ok(changes_clear(&changes, &tests, since, through))
 }
@@ -57,6 +64,40 @@ fn staged_prefix(view: &View<'_>, through: u64, guards: BTreeSet<u32>, absent_gu
     })
 }
 
+/// Whether `guard` is certified as one of absence, and whether it is as one without a change.
+fn certified(
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, guard: &adapter::Guard, through: u64,
+) -> Result<(bool, bool)> {
+    match guard {
+        adapter::Guard::Absent { predicate } => Ok((stage_absence(view, definitions, predicate, through)?, false)),
+        adapter::Guard::Unchanged { predicate, since } =>
+            Ok((false, stage_unchanged(view, definitions, predicate, *since, through)?)),
+        adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => Ok((false, false)),
+    }
+}
+
+fn guard_number(index: usize) -> Result<u32> { u32::try_from(index).map_err(|_| invalid_record()) }
+
+fn certify_guards(view: &View<'_>, part: &crate::publication::Part) -> Result<Option<StagedUnchangedPrefix>> {
+    let (through, definitions) = (view.cut.basis.position(), definitions_arc(view)?);
+    let (mut guards, mut absent_guards) = (BTreeSet::new(), BTreeSet::new());
+    for (index, guard) in part.guards().enumerate() {
+        let (absent, unchanged) = certified(view, &definitions, guard, through)?;
+        if absent { absent_guards.insert(guard_number(index)?); }
+        if unchanged { guards.insert(guard_number(index)?); }
+    }
+    Ok(staged_prefix(view, through, guards, absent_guards))
+}
+
+fn require_units_open(view: &View<'_>, units: &crate::publication::StageUnits) -> Result<()> {
+    // Every unit is asked for first, so one round finds all that have to be looked up. The answers are given below.
+    let asked: Vec<_> = units.units().map(|unit| (unit, erased_unit(view, unit))).collect();
+    for (unit, read) in asked {
+        if let Some(unit) = staged_step::closed_reference(unit, read)? { return Err(Anomaly::erased(unit.clone())); }
+    }
+    Ok(())
+}
+
 impl TransactState {
     /// Read only the definition registry in the first round, since only public non-expiring guards are eligible.
     pub fn staged_guard_reads() -> BTreeSet<ReadKey> { BTreeSet::from([whole_table(&cells::definitions())]) }
@@ -64,28 +105,7 @@ impl TransactState {
     pub fn check_staged_guards(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
     ) -> Result<Lookup<Option<StagedUnchangedPrefix>>> {
-        crate::transact::receipts::lookup_view(reads, self.head(), |view| {
-            let through = view.cut.basis.position();
-            let definitions = definitions_arc(view)?;
-            let mut guards = BTreeSet::new();
-            let mut absent_guards = BTreeSet::new();
-            for (index, guard) in part.guards().enumerate() {
-                match guard {
-                    adapter::Guard::Absent { predicate } => {
-                        if stage_absence(view, &definitions, predicate, through)? {
-                            absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
-                        }
-                    }
-                    adapter::Guard::Unchanged { predicate, since } => {
-                        if stage_unchanged(view, &definitions, predicate, *since, through)? {
-                            guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
-                        }
-                    }
-                    adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) | adapter::Guard::Global { .. } => {}
-                }
-            }
-            Ok(staged_prefix(view, through, guards, absent_guards))
-        })
+        crate::transact::receipts::lookup_view(reads, self.head(), |view| certify_guards(view, part))
     }
 
     /// Local closure markers this owner can judge before installing a Stage.
@@ -115,16 +135,7 @@ impl TransactState {
     ) -> Result<Lookup<()>> {
         let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
         let head = units.looked_up().map_or_else(|| head.clone(), |own| head.asking(own));
-        crate::transact::receipts::lookup_view(reads, &head, |view| {
-            // Every unit is asked for first, so one round finds all that have to be looked up. The answers are given below.
-            for unit in units.units() { erased_unit(view, unit).ok(); }
-            for unit in units.units() {
-                if let Some(unit) = staged_step::closed_reference(unit, erased_unit(view, unit))? {
-                    return Err(Anomaly::erased(unit.clone()));
-                }
-            }
-            Ok(())
-        })
+        crate::transact::receipts::lookup_view(reads, &head, |view| require_units_open(view, units))
     }
 }
 

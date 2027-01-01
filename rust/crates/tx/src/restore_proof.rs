@@ -69,13 +69,14 @@ fn is_committed_cut(exact: &ExactRestoreCut, database: [u8; 16], version: Versio
     if !authentic_step::may_have_frame(version.0) { return Ok(false); }
     let Some(packet) = committed(&exact.seal.sealed, database, log)? else { return Ok(false) };
     let Some(frame) = packet.frames().iter().find(|frame| frame.cut.version == version) else { return Ok(false) };
-    let opening = StoredFrame::decode(&frame.body)?.opening;
-    let comparison = if opening.header.digest() == exact.seal.frame_digest {
-        Some(opening.encode()? == exact.frame)
-    } else {
-        None
-    };
-    Ok(authentic_step::cut_frame_matches(comparison))
+    Ok(authentic_step::cut_frame_matches(compared_frame(exact, &frame.body)?))
+}
+
+/// Whether the frame in `body` is the one that `exact` holds. None where its digest is not the sealed one.
+fn compared_frame(exact: &ExactRestoreCut, body: &Bytes) -> Result<Option<bool>> {
+    let opening = StoredFrame::decode(body)?.opening;
+    if opening.header.digest() != exact.seal.frame_digest { return Ok(None); }
+    Ok(Some(opening.encode()? == exact.frame))
 }
 
 /// Whether `packet` holds the committed first frame of `database`, and that birth forked at `version` and `time_micros`.

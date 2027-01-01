@@ -95,19 +95,21 @@ pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, n
 /// units of a receipt are what the receipt depends on, and no index has them. In every table the cell has to list its units, since a
 /// reader refuses a stored cell of another form.
 fn units_are_posted(effects: &[Effect]) -> Result<()> {
-    use crate::erased_units::posting;
-
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-    let is_posted = |effect: &Effect| match effect {
+    if effects.iter().all(|effect| is_posted(effect, &receipts)) { Ok(()) } else { Err(invalid_record()) }
+}
+
+fn is_posted(effect: &Effect, receipts: &rtdb_storage_encoding::id::TableRef) -> bool {
+    use crate::erased_units::posting;
+    match effect {
         Effect::Put { table, cells, .. } => posting::put_units(
             rtdb_storage_encoding::key_id::attached(cells.get(rtdb_schema::model::UNITS), |_| ()).map(|listed| listed.len()),
-            *table == receipts, posts_units(table),
+            table == receipts, posts_units(table),
         ),
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>
             posting::delete_units(units.len(), posts_units(table)),
         _ => true,
-    };
-    if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }
+    }
 }
 
 /// Whether the batch committed before its census moment. A grant starts at that moment, so no writer makes one, and
@@ -174,72 +176,57 @@ fn check_with_author(
 ) -> Result<Records> {
     tx.check_owner_sections()?;
     let receipt = &tx.receipt;
-    let has_erase = tx.effects.iter().any(Effect::is_erase);
-    let erasure_stated = erasure_statement(tx)?;
     check_text_updates(before, tx)?;
-    check_text_erase(before, tx, has_erase)?;
+    check_text_erase(before, tx, tx.effects.iter().any(Effect::is_erase))?;
     check_row_addresses(position, tx)?;
     let order = crate::model::RecordOrder::check(
         before.cut(), position, receipt.timed_cut(), receipt.is_request_local(),
         before.meta.census_fold().moment_time(), tx.census_moment,
     ).ok_or_else(invalid_record)?;
-    let refused = matches!(&receipt.outcome, Outcome::Refused { .. });
-    if !erasure_stated
-        || !record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())
-    {
-        return Err(invalid_record());
-    }
+    check_outcome(tx)?;
     // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
     let records = Records::of(&order);
     super::adapter_resolve::check_record_with_author(tx, before, order, reports, author)?;
     Ok(records)
 }
 
-fn erasure_statement(tx: &ResolvedTransact) -> Result<bool> {
+/// Whether the receipt states what the record does: its erasure, and for a refusal that it keeps nothing else.
+fn check_outcome(tx: &ResolvedTransact) -> Result<()> {
+    let refused = matches!(&tx.receipt.outcome, Outcome::Refused { .. });
+    let kept = record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty());
+    if erasure_statement(tx) && kept { Ok(()) } else { Err(invalid_record()) }
+}
+
+fn erasure_statement(tx: &ResolvedTransact) -> bool {
     let receipt = &tx.receipt;
     let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-    let erasure_stated = record_shape::is_erasure_stated(
-        receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0,
-    );
-    Ok(erasure_stated)
+    record_shape::is_erasure_stated(receipt.erasure.map(|deadline| deadline.0), records_erasure, receipt.system_time.0)
+}
+
+/// Whether the folded head admits the schema of a section.
+fn admits_schema<T: rtdb_storage_encoding::schema::Schema>(before: &HeadState) -> bool {
+    before.meta.admitted_schemas().schemas().any(|(family, id)| family == T::NAME && id == T::ID)
 }
 
 fn check_text_updates(before: &HeadState, tx: &ResolvedTransact) -> Result<()> {
-    let receipt = &tx.receipt;
-    if let Some(updates) = tx.text_writes() {
-        use rtdb_fold_persisted::sections::TextWriteUpdates;
-        use rtdb_storage_encoding::schema::Schema;
-
-        if !record_shape::text_section_allowed(
-            updates.cut() == receipt.timed_cut(),
-            before.meta.admitted_schemas().schemas()
-                .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID),
-        ) {
-            return Err(invalid_record());
-        }
-    }
+    let Some(updates) = tx.text_writes() else { return Ok(()) };
+    let admitted = admits_schema::<rtdb_fold_persisted::sections::TextWriteUpdates>(before);
+    if !record_shape::text_section_allowed(updates.cut() == tx.receipt.timed_cut(), admitted) { return Err(invalid_record()); }
     Ok(())
 }
 
 fn check_text_erase(before: &HeadState, tx: &ResolvedTransact, has_erase: bool) -> Result<()> {
-    let receipt = &tx.receipt;
-    if let Some(evidence) = tx.text_erase() {
-        use rtdb_fold_persisted::sections::TextEraseCorrections;
-        use rtdb_storage_encoding::schema::Schema;
-
-        let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
-            .filter_map(Effect::written_table).collect();
-        if !record_shape::text_erase_allowed(
-            has_erase,
-            evidence.cut() == receipt.timed_cut(),
-            before.meta.admitted_schemas().schemas()
-                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID),
-            evidence.tables().all(|table| tables.contains(table)),
-        ) {
-            return Err(invalid_record());
-        }
-    }
+    let Some(evidence) = tx.text_erase() else { return Ok(()) };
+    let tables = erased_tables(tx);
+    let covered = evidence.tables().all(|table| tables.contains(table));
+    let admitted = admits_schema::<rtdb_fold_persisted::sections::TextEraseCorrections>(before);
+    let same_cut = evidence.cut() == tx.receipt.timed_cut();
+    if !record_shape::text_erase_allowed(has_erase, same_cut, admitted, covered) { return Err(invalid_record()); }
     Ok(())
+}
+
+fn erased_tables(tx: &ResolvedTransact) -> BTreeSet<&rtdb_storage_encoding::id::TableRef> {
+    tx.effects.iter().filter(|effect| effect.is_erase()).filter_map(Effect::written_table).collect()
 }
 
 fn check_row_addresses(position: u64, tx: &ResolvedTransact) -> Result<()> {

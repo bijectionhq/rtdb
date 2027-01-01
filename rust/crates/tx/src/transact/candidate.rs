@@ -215,15 +215,7 @@ mod candidate_reads {
             if candidate_step::already_closed(matches!(in_family, Ok(true)), self.closing.contains(&digest)) {
                 return Ok(true);
             }
-            let table = erased_units::marker_table_ref();
-            let marked = if self.own.get(table).is_none() {
-                let iid = self.view.head.snapshot().lineage_keys().binary_iid(table, &digest);
-                self.view.reads.point(table, iid)?.iter()
-                    .take_while(|event| !matches!(event.operation, rtdb_format::event::StoredOperation::Erase))
-                    .any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
-            } else {
-                self.stored(table, &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some())
-            };
+            let marked = self.is_marked(unit, &digest)?;
             super::super::adapter_resolve::is_closed(in_family, marked)
         }
     }
@@ -254,6 +246,16 @@ impl<'a> Candidate<'a> {
             self.meta_advanced = true;
         }
         Ok(())
+    }
+
+    /// Whether the marker row of `unit` stands, in this decision's own writes or else in what the head holds.
+    fn is_marked(&self, unit: &[u8], digest: &[u8; 32]) -> Result<bool> {
+        let table = erased_units::marker_table_ref();
+        if self.own.get(table).is_some() {
+            return Ok(self.stored(table, &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()));
+        }
+        let iid = self.view.head.snapshot().lineage_keys().binary_iid(table, digest);
+        Ok(holds_put(self.view.reads.point(table, iid)?))
     }
 
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
@@ -1366,6 +1368,12 @@ fn collect_segment_edges(history: &[Version], within: Interval) -> Vec<(Timestam
 fn segment_version<'a>(history: &'a [Version], active: &BTreeSet<usize>, from: Timestamp, to: Timestamp) -> Option<&'a Version> {
     let version = history.get(*active.first()?)?;
     candidate_step::visible_slice(from.0, to.0, version.cells.is_some()).then_some(version)
+}
+
+/// Whether the events of a marker row, newest first, hold a put above the newest erase of the row.
+fn holds_put(events: &[rtdb_format::event::StoredEvent]) -> bool {
+    events.iter().take_while(|event| !matches!(event.operation, rtdb_format::event::StoredOperation::Erase))
+        .any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
 }
 
 /// Sweep half-open intervals in time order. The smallest active ordinal is the newest

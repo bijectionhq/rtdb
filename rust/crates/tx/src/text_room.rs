@@ -33,19 +33,24 @@ pub fn counted_places(tx: &ResolvedTransact) -> TextPlaces {
 /// One record counts every index of a place, so these are added up. The bytes are those of the digests before compression, which
 /// takes little off them unless the rows share most terms.
 pub fn outgrown(meta: &DbHead, places: &TextPlaces) -> BTreeMap<TableRef, usize> {
+    let room = step::available(RecordRoom::STORED, FIRST_WRITE_BYTES);
+    let mut tables = BTreeMap::<TableRef, usize>::new();
+    for ((table, _), size) in place_sizes(meta, places).into_iter().filter(|(_, size)| step::outgrown(*size, room)) {
+        let largest = tables.entry(table.clone()).or_default();
+        *largest = step::largest(*largest, size);
+    }
+    tables
+}
+
+/// The bytes that the counts of every index take at each place.
+fn place_sizes<'p>(meta: &DbHead, places: &'p TextPlaces) -> BTreeMap<(&'p TableRef, &'p [u8]), usize> {
     let mut sizes = BTreeMap::<(&TableRef, &[u8]), usize>::new();
     for (key, place) in places {
         let Some(epochs) = meta.text_epochs(key, place) else { continue };
         let size = sizes.entry((&key.table, place.as_slice())).or_default();
         *size = step::combined(*size, bytes(epochs.counted()));
     }
-    let room = step::available(RecordRoom::STORED, FIRST_WRITE_BYTES);
-    let mut tables = BTreeMap::<TableRef, usize>::new();
-    for ((table, _), size) in sizes.into_iter().filter(|(_, size)| step::outgrown(*size, room)) {
-        let largest = tables.entry(table.clone()).or_default();
-        *largest = step::largest(*largest, size);
-    }
-    tables
+    sizes
 }
 
 fn bytes(counted: Counted) -> usize {

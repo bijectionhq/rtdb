@@ -217660,6 +217660,7 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::names_one_place": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::directory_moved": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::router_evidence": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::epochs_count": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
@@ -218592,6 +218593,13 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_rows_names_one_place_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::names_one_place",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    places == 1 && families == 0",
+          "replace": "    places == 1",
+          "defect": "Read one place for a predicate that also names a family of places."
+        },
         "tx_judgment_directory_moved_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::directory_moved",
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",

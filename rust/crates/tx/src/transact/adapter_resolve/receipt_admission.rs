@@ -13,16 +13,10 @@ pub(in crate::transact) fn retry_adapter<S: std::borrow::Borrow<adapter::Submit>
     cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWriteOf<S>,
     stored: crate::transact::receipts::Retained<StoredReceipt>, configured_retention: std::time::Duration,
 ) -> Result<Receipt> {
-    use crate::transact::receipts::Retained;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = adapter.submit.borrow();
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
-    let retained = match stored.at_floor(&request.key, retention, meta.witnessed_lower()) {
-        Retained::Expired { .. } => RetainedReceipt::Expired,
-        // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
-        Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
-        Retained::Body(stored) => retained(stored)?,
-    };
+    let retained = retained_row(stored.at_floor(&request.key, retention, meta.witnessed_lower()))?;
     let compared = check_slot(cut, adapter, &request.key).and_then(|()| {
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit))
     });
@@ -30,6 +24,17 @@ pub(in crate::transact) fn retry_adapter<S: std::borrow::Borrow<adapter::Submit>
         Ok(Some(original)) => Ok(original.into_replay()),
         Err(refusal) => Ok(answer(&request.key, cut, Evidence::Unrecorded(refusal))),
         Ok(None) => Err(invalid_record()),
+    }
+}
+
+/// What the judge compares of a row at the floor of its retention.
+fn retained_row(row: crate::transact::receipts::Retained<StoredReceipt>) -> Result<RetainedReceipt<Receipt>> {
+    use crate::transact::receipts::Retained;
+    match row {
+        Retained::Expired { .. } => Ok(RetainedReceipt::Expired),
+        // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
+        Retained::Redacted { position, .. } => Ok(RetainedReceipt::Redacted { position: Version(position) }),
+        Retained::Body(stored) => retained(stored),
     }
 }
 
@@ -52,14 +57,7 @@ pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submi
     use receipt_step::Seat;
     let log = LogId::of(cut.basis.database);
     let same_history = !receipt_admission_step::wrong_log(submit.database_id, log.bytes());
-    let same_key = same_history && {
-        let expected = rtdb_submit::submit::receipt_key(principal, &submit.retry_key);
-        receipt_admission_step::matches_slot(
-            matches!(&expected, RetryIdentity::Bounded(_)), expected.as_bytes(),
-            matches!(key, RetryIdentity::Bounded(_)), key.as_bytes(),
-        )
-    };
-    match receipt_step::seat(same_history, same_key) {
+    match receipt_step::seat(same_history, same_history && is_own_key(principal, submit, key)) {
         Seat::ForeignHistory => {
             let (log, through, time) = receipt_admission_step::regressed_head(log, cut.basis.version(), cut.system_time);
             Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through }, time } })
@@ -67,6 +65,15 @@ pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submi
         Seat::WrongKey => Err(Refusal::EvidenceUnavailable),
         Seat::Matched => Ok(()),
     }
+}
+
+/// Whether `key` is the receipt key of `submit` under `principal`.
+fn is_own_key(principal: &[u8; 32], submit: &adapter::Submit, key: &RetryIdentity) -> bool {
+    let expected = rtdb_submit::submit::receipt_key(principal, &submit.retry_key);
+    receipt_admission_step::matches_slot(
+        matches!(&expected, RetryIdentity::Bounded(_)), expected.as_bytes(),
+        matches!(key, RetryIdentity::Bounded(_)), key.as_bytes(),
+    )
 }
 
 #[cfg(test)]

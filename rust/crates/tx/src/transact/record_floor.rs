@@ -19,12 +19,17 @@ pub fn least_put_bytes(table: &TableRef, page: &RecordBatch) -> usize {
     let names = ByteSum::of(table.schema.len()).plus(table.table.len()).times(rows);
     let texts = documents.fields().iter().zip(documents.columns())
         .filter(|(field, _)| rtdb_columnar::documents::plain_scalar_field(field))
-        .fold(ByteSum::of(0), |sum, (_, column)| sum.plus(match column.data_type() {
-            DataType::Utf8 => stated(documents, column.as_string::<i32>()),
-            DataType::Binary => stated(documents, column.as_binary::<i32>()),
-            _ => 0,
-        }));
+        .fold(ByteSum::of(0), |sum, (_, column)| sum.plus(column_bytes(documents, &**column)));
     record_floor_step::least(names.with(texts).get())
+}
+
+/// The bytes that one column of texts or binaries states. A column of another type counts for nothing.
+fn column_bytes(documents: &StructArray, column: &dyn Array) -> usize {
+    match column.data_type() {
+        DataType::Utf8 => stated(documents, column.as_string::<i32>()),
+        DataType::Binary => stated(documents, column.as_binary::<i32>()),
+        _ => 0,
+    }
 }
 
 fn stated<T: ByteArrayType>(documents: &StructArray, texts: &GenericByteArray<T>) -> usize {

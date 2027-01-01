@@ -103,18 +103,19 @@ impl Observation {
             |bytes| admission.charge(bytes),
         )? else { return Ok(false); };
         let predecessor = head.cut();
+        let derivation = self.derivation(predecessor.system_time);
         let sections = match replay.range() {
-            Some(range) => {
-                let derivation = TypedDerivation {
-                    cut_time: predecessor.system_time,
-                    definitions: std::sync::Arc::new(BTreeMap::from([(query.predicate.table.clone(), self.defined.clone())])),
-                };
-                Some(self.sections(head, replay.section(), &range, &derivation, buffers, memory).await?)
-            }
+            Some(range) => Some(self.sections(head, replay.section(), &range, &derivation, buffers, memory).await?),
             None => None,
         };
         let cut = rtdb_storage_encoding::coord::TimedCut { system_time: time, ..predecessor };
         self.answer.agrees_signed_answer(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
+    }
+
+    /// Derives the sections of the observed table alone.
+    fn derivation(&self, cut_time: Timestamp) -> TypedDerivation {
+        let table = self.answer.query().predicate.table.clone();
+        TypedDerivation { cut_time, definitions: Arc::new(BTreeMap::from([(table, self.defined.clone())])) }
     }
 
     async fn sections(
