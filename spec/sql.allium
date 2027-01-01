@@ -22,6 +22,8 @@
 -- A query takes one row of arguments and refuses more.
 -- Prepared plans may share the Arrow and execution type declarations of external parameters across argument rows.
 -- Locally bound parameters do not contribute to these declarations, and each argument row supplies its own missing types and nulls.
+-- A successful result field check may be reused for the same plan, emission mode and exact argument types when it returned the plan's original fields.
+-- Every binding still admits its schema memory and performs any separately funded compilation.
 -- A prepared plan may retain its distinct table bindings in first-scan order.
 -- Each execution opens the stored tables at its own capture and checks the bindings against that catalog.
 -- Before taking ownership of Arrow C bind inputs, RTDB refuses negative child counts and child pointer arrays larger than the addressable slice limit.

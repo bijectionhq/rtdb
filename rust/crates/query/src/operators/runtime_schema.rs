@@ -1,5 +1,5 @@
 use rtdb_plan::EmissionMode;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{cell::Cell, collections::BTreeMap, sync::{Arc, OnceLock, Weak}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, Relation, RelationNode, Schema, UnaryOp};
@@ -24,15 +24,75 @@ impl super::compiled::CompiledQuery {
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
         let reservation = reserve_emission(self.allocation_bound(physical.logical())?, parameters, memory)?;
-        emit_in(physical, parameters, &reservation, mode)
+        emit_in(physical, parameters, &reservation, mode, &Cell::new(false))
     }
 
     /// Validate every node in the same scope as execution, retaining only the requested fields.
     pub(crate) fn emit_schema(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<RuntimeSchema>> {
         let reservation = reserve_emission(self.allocation_bound(physical.logical())?, parameters, memory)?;
-        let schema = emit_in(physical, parameters, &reservation, mode)?;
+        let schema = self.field_checks.resolve(physical, parameters, &reservation, mode)?;
         Ok(Arc::new(RuntimeSchema { schema, _reservation: reservation }))
+    }
+}
+
+/// One successful check per mode, with no row, catalog or execution charge retained.
+#[derive(Default)]
+pub(super) struct FieldChecks {
+    arrow: OnceLock<DeclaredFields>,
+    execution: OnceLock<DeclaredFields>,
+}
+
+struct DeclaredFields {
+    root: Weak<PhysicalNode>,
+    inputs: FieldSignature,
+}
+
+// Keep short scalar signatures inline. In particular a time zone string belongs to the caller.
+type FieldSignature = [FieldArgument; 4];
+
+#[derive(PartialEq, Eq)]
+enum FieldArgument {
+    Absent,
+    Null,
+    Scalar { ty: ScalarType, nullable: bool },
+}
+
+impl FieldChecks {
+    fn signature(parameters: &[L]) -> Option<FieldSignature> {
+        let mut inputs: FieldSignature = std::array::from_fn(|_| FieldArgument::Absent);
+        for (slot, parameter) in inputs.get_mut(..parameters.len())?.iter_mut().zip(parameters) {
+            *slot = if matches!(parameter, L::Null) {
+                FieldArgument::Null
+            } else {
+                let ty = rtdb_columnar::plain_scalar(parameter)?;
+                if matches!(ty, ScalarType::Timestamp { timezone: Some(_), .. }) { return None; }
+                FieldArgument::Scalar { ty: ty.clone(), nullable: parameter.nullable() }
+            };
+        }
+        Some(inputs)
+    }
+
+    fn resolve(
+        &self, physical: &Arc<PhysicalNode>, parameters: &[L], reservation: &Arc<MemoryReservation>, mode: EmissionMode,
+    ) -> Result<Schema> {
+        let slot = match mode { EmissionMode::ArrowFields => &self.arrow, EmissionMode::Execution => &self.execution };
+        let signature = Self::signature(parameters);
+        if let Some(checked) = slot.get()
+            && checked.root.as_ptr() == Arc::as_ptr(physical)
+            && signature.as_ref() == Some(&checked.inputs)
+        {
+            return Ok(physical.schema().clone());
+        }
+        let extra_charge = Cell::new(false);
+        let schema: Schema = emit_in(physical, parameters, reservation, mode, &extra_charge)?;
+        // Equal logical types do not guarantee identical Arrow field order.
+        if !extra_charge.get() && std::ptr::eq(schema.fields(), physical.schema().fields())
+            && let Some(inputs) = signature
+        {
+            slot.get_or_init(|| DeclaredFields { root: Arc::downgrade(physical), inputs });
+        }
+        Ok(schema)
     }
 }
 
@@ -120,6 +180,7 @@ struct Emitter<'a> {
     locals: &'a BTreeMap<usize, L>,
     outer: &'a [Schema],
     reservation: &'a Arc<MemoryReservation>,
+    extra_charge: &'a Cell<bool>,
 }
 
 pub struct EmittedRelation {
@@ -152,7 +213,7 @@ impl EmittedRelation {
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
         let reservation = reserve_emission(rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory)?;
-        emit_in(&physical, parameters, &reservation, mode)
+        emit_in(&physical, parameters, &reservation, mode, &Cell::new(false))
     }
 }
 
@@ -166,8 +227,9 @@ fn reserve_emission(relation_bytes: usize, parameters: &[L], memory: &Arc<Memory
 
 fn emit_in<T: EmissionOutput>(
     physical: &Arc<PhysicalNode>, parameters: &[L], reservation: &Arc<MemoryReservation>, mode: EmissionMode,
+    extra_charge: &Cell<bool>,
 ) -> Result<T> {
-    relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation })
+    relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation, extra_charge })
 }
 
 impl RuntimeSchema {
@@ -664,6 +726,7 @@ fn replacement_type(
         SourceRule::Text => {}
     }
     if let Some(tail) = tail.iter().map(|arg| match arg { Expr::Literal(value) => Some(value), _ => None }).collect::<Option<Vec<_>>>() {
+        emitter.extra_charge.set(true);
         let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.reservation.budget())?;
         rtdb_lang::regex::CompiledReplacement::for_call(pattern, replacement, &tail, &allocation)?;
     }
@@ -713,12 +776,71 @@ mod parameter_tests {
     }
 
     #[test]
+    fn declared_field_checks_keep_exact_slots_and_charge_each_binding() -> Result<()> {
+        let compiled = super::super::compiled::CompiledQuery::new();
+        let integer = L::Scalar(ScalarType::I64);
+        let physical = PhysicalNode::lower(parameter(0, integer.clone()));
+        let memory = MemoryBudget::new(1 << 20);
+        let fields = EmissionMode::ArrowFields;
+        let ids = std::slice::from_ref(&integer);
+        let first = compiled.emit_schema(&physical, ids, &memory, fields)?;
+        assert!(std::ptr::eq(first.schema().fields(), physical.schema().fields()));
+        let held = memory.used_bytes();
+        drop(first);
+        assert_eq!(memory.used_bytes(), 0);
+        assert!(compiled.field_checks.arrow.get().is_some());
+        assert!(compiled.field_checks.execution.get().is_none());
+        assert!(compiled.emit_schema(&physical, ids, &MemoryBudget::new(held - 1), fields).is_err());
+        let tight = MemoryBudget::new(held);
+        let again = compiled.emit_schema(&physical, ids, &tight, fields)?;
+        assert_eq!(tight.used_bytes(), held);
+        assert!(std::ptr::eq(again.schema().fields(), physical.schema().fields()));
+        drop(again);
+        assert_eq!(tight.used_bytes(), 0);
+        for ty in [L::Null, integer.clone().maybe(), L::Scalar(ScalarType::I32), L::Scalar(ScalarType::Utf8)] {
+            let changed = compiled.emit_schema(&physical, std::slice::from_ref(&ty), &memory, fields)?;
+            assert_eq!(changed.schema().fields()[0].data_type, ty);
+        }
+        let _ = compiled.emit_schema(&physical, ids, &memory, EmissionMode::Execution)?;
+        assert!(compiled.field_checks.execution.get().is_some());
+        assert!(FieldChecks::signature(&[L::list(integer)]).is_none());
+        assert!(FieldChecks::signature(&[L::Scalar(ScalarType::Timestamp {
+            unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        })]).is_none());
+        assert!(FieldChecks::signature(&[const { L::Null }; 5]).is_none());
+        assert!(FieldChecks::signature(&[]) != FieldChecks::signature(&[L::Null]));
+        assert_eq!(memory.used_bytes(), 0);
+        drop(physical);
+        assert!(compiled.field_checks.arrow.get().unwrap().root.upgrade().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn literal_regex_admission_stays_with_each_caller() -> Result<()> {
+        let compiled = super::super::compiled::CompiledQuery::new();
+        let args = ["source", "s", "S"].map(|s| Expr::Literal(Value::Utf8(s.into())));
+        let call = Expr::call(rtdb_plan::ScalarId::RegexpReplace, Vec::from(args))?;
+        let schema = Schema::new(vec![field(0, call.data_type())])?;
+        let values = Relation::new(schema, RelationNode::Values { rows: vec![vec![call]] })?;
+        let physical = PhysicalNode::lower(Arc::new(values));
+        let memory = MemoryBudget::new(1 << 24);
+        let first = compiled.emit_schema(&physical, &[], &memory, EmissionMode::ArrowFields)?;
+        assert!(std::ptr::eq(first.schema().fields(), physical.schema().fields()));
+        assert!(compiled.field_checks.arrow.get().is_none());
+        let tight = MemoryBudget::new(memory.used_bytes());
+        drop(first);
+        assert!(compiled.emit_schema(&physical, &[], &tight, EmissionMode::ArrowFields).is_err());
+        assert_eq!((memory.used_bytes(), tight.used_bytes()), (0, 0));
+        Ok(())
+    }
+
+    #[test]
     fn membership_and_bounds_use_resolved_types_and_preserve_child_error_order() {
         use rtdb_storage_encoding::{logical::ListKind, order::PredicateOrder};
         let memory = MemoryBudget::new(1 << 20);
         let reservation = memory.reserve(4096).unwrap();
         let infer = |expr: &Expr, parameters: &[L]| expression_type(expr, &Schema::default(), &Emitter {
-            parameters, locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation,
+            parameters, locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, extra_charge: &Cell::new(false),
         });
         let slot = |index| Expr::Parameter { index, data_type: L::Nothing };
         let member = |values| Expr::In { expr: Box::new(slot(0)), values, negated: true };
@@ -753,7 +875,7 @@ mod parameter_tests {
         let integer = L::Scalar(ScalarType::I64);
         let text = L::Scalar(ScalarType::Utf8);
         let types = [text.clone(), integer.clone()];
-        let emitter = Emitter { parameters: &types, locals: &BTreeMap::new(), mode: EmissionMode::ArrowFields, outer: &[], reservation: &reservation };
+        let emitter = Emitter { parameters: &types, locals: &BTreeMap::new(), mode: EmissionMode::ArrowFields, outer: &[], reservation: &reservation, extra_charge: &Cell::new(false) };
         let declared = Schema::new(vec![field(0, integer.clone()), field(1, L::Null), field(2, L::Null)]).unwrap();
         let emit = |pages: &[Vec<Vec<Expr>>]| literal_schema(&declared, pages, &emitter);
         let slot = |index| Expr::Parameter { index, data_type: L::Null };
@@ -804,7 +926,7 @@ mod parameter_tests {
         use rtdb_plan::JoinKind;
         let memory = MemoryBudget::new(1 << 20);
         let reservation = memory.reserve(4096).unwrap();
-        let emitter = Emitter { parameters: &[], locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation };
+        let emitter = Emitter { parameters: &[], locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, extra_charge: &Cell::new(false) };
         let integer = L::Scalar(ScalarType::I64);
         let left = Schema::new(vec![field(0, integer.clone().maybe())]).unwrap();
         let right = |ty| Schema::new(vec![field(1, ty)]).unwrap();
@@ -895,7 +1017,7 @@ mod parameter_tests {
         let parameters = [L::Scalar(ScalarType::I64), L::Scalar(ScalarType::Utf8)];
         let boolean = L::Scalar(ScalarType::Bool);
         let locals = BTreeMap::from([(0, boolean.clone()), (10_000, boolean.clone())]);
-        let emitter = Emitter { parameters: &parameters, locals: &locals, mode: EmissionMode::Execution, outer: &[], reservation: &reservation };
+        let emitter = Emitter { parameters: &parameters, locals: &locals, mode: EmissionMode::Execution, outer: &[], reservation: &reservation, extra_charge: &Cell::new(false) };
         let slot = |index| expression_type(&Expr::Parameter { index, data_type: L::Nothing }, &Schema::default(), &emitter).unwrap();
         assert_eq!(slot(0), boolean);
         assert_eq!(slot(1), parameters[1]);

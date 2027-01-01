@@ -18,6 +18,7 @@ use super::row_batch_policy::RowBatchPolicy;
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
     pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
+    pub(super) field_checks: super::runtime_schema::FieldChecks,
     reads: OnceLock<PlanReads>,
     parameter_projection: OnceLock<Option<ParameterProjection>>,
     row_batches: OnceLock<RowBatchPolicy>,
