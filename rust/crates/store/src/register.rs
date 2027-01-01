@@ -776,7 +776,7 @@ impl RegisterStore {
         Ok(match read.map_err(read_error)? {
             TaggedObject::Missing => RegisterRead::Missing,
             TaggedObject::Unchanged => RegisterRead::Unchanged,
-            TaggedObject::Changed(value, tag) => RegisterRead::Changed(Tagged { value, tag: Tag::answered(key, tag) }),
+            TaggedObject::Changed(value, tag) => RegisterRead::Changed(Tagged { value, tag: known.answered_again(tag) }),
         })
     }
 
@@ -801,7 +801,7 @@ impl RegisterStore {
     async fn replace(&self, tag: &Tag, bytes: impl Into<Bytes>) -> Result<CasOutcome> {
         let replaced = self.space.replace(&register_object_key(tag.key())?, tag.object(), bytes.into()).await.map_err(write_error)?;
         Ok(match replaced {
-            ReplaceOutcome::Replaced(next) => CasOutcome::Applied(Tag::answered(tag.key(), next)),
+            ReplaceOutcome::Replaced(next) => CasOutcome::Applied(tag.answered_again(next)),
             ReplaceOutcome::Conflict => CasOutcome::Conflict,
         })
     }

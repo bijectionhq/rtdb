@@ -30,6 +30,11 @@ impl Tag {
     /// The write under `key` that the provider answered as `object`. For the reads and writes of the store alone.
     pub(super) fn answered(key: &str, object: rtdb_blob::Tag) -> Self { Self { key: key.into(), object } }
 
+    /// The provider answered a conditional read or replacement of this same key.
+    pub(super) fn answered_again(&self, object: rtdb_blob::Tag) -> Self {
+        Self { key: Arc::clone(&self.key), object }
+    }
+
     /// The tag of a write under `key` that another process read, as [`Self::wire`] gave it there.
     ///
     /// Membership gossip needs it: the reader of a peer's copy polls the register, and may write over it, without a read of
@@ -86,6 +91,18 @@ impl<'a> Expected<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_answer_reuses_only_the_register_name() {
+        let held = Tag::answered("rtdb/a", rtdb_blob::Tag("before".into()));
+        let next = held.answered_again(rtdb_blob::Tag("after".into()));
+        assert!(Arc::ptr_eq(&held.key, &next.key));
+        assert_ne!(held, next);
+        assert_eq!(held.wire(), "before");
+        drop(held);
+        assert_eq!(next.at("rtdb/a").unwrap().wire(), "after");
+        assert!(next.at("rtdb/b").is_err());
+    }
 
     #[test]
     fn a_tag_is_refused_for_another_key() {
