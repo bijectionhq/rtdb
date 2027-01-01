@@ -33621,6 +33621,20 @@ rust/crates/tx/src/transact/adapter_resolve/judgment.rs	refused_answer	shell	Car
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	resolve_adapter	shell	Sequences admission, judgment, framing and append, returning any earlier answer.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	resolve_reads	shell	Retries the same admitted submission after reading the missing bound rows or unique counts and forwards the granted time and append position.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	unique_count	shell	Carries the assigned time through predecessor reads, signed coverage checks and refusal evidence.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	admit_premises	shell	Runs the slot, request, key and incarnation checks in order.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	key_refusal	shell	Maps an expired key to its typed refusal.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	assign_time	shell	Splits an ungranted time into a refusal and a fault.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	read_unique_counts	shell	Reads the counts that the judge lacks.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	digested_parts	shell	Projects the commitments and the arm of a computed fingerprint.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	refusal_fault	shell	Maps the refusals that tell of this database to their errors.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	unread_evidence	shell	Takes the awaited read before the lacking piece.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	appended_frame	shell	Places a prepared batch at its log position and frames it.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	apply_batch	shell	Dispatches the outcome of a batch to its writes or to its reclaimed bounds.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	seal_batch	shell	Encodes the request and the frame of a batch.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	batch_receipt	shell	Builds the receipt of a batch around erase_deadline.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	batch_left_counts	shell	Asks the predecessor for the counts of a batch with writes.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	counter_edit	shell	Applies valid_epoch and runs the counter checks of the head.
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	added_counter	shell	Projects the counter add of a mutation.
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	account	shell	parses the key and asks the matching parent for the legal owner's grant
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	check_block	shell	reads the block and checks its identity, lease and grant through lowering_step
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	closed_units	shell	collects units from erase operations
@@ -34276,6 +34290,17 @@ rust/crates/tx/src/transact/candidate/tally.rs	remember	shell	saves the first st
 rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the first tolerant history for erasure
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
 rust/crates/tx/src/transact/candidate/tally.rs	tolerant	shell	aligns missing columns with the read history using own_prefix and filters generation evidence through keep_version
+rust/crates/tx/src/transact/candidate/tally.rs	fold_constraint	shell	Gathers the contributions for unplaced_debt and accumulates them.
+rust/crates/tx/src/transact/candidate/tally.rs	one_more_unplaced	shell	Reports the lost group and adds one to its count.
+rust/crates/tx/src/transact/candidate/tally.rs	declared_rules	shell	Selects the constraints that keeps_group_counts does not keep.
+rust/crates/tx/src/transact/candidate/tally.rs	declared_steps	shell	Accumulates the contribution of every row of a table.
+rust/crates/tx/src/transact/candidate/tally.rs	keeps_indexes	shell	Gathers the facts for indexes_unchanged.
+rust/crates/tx/src/transact/candidate/tally.rs	counted_at	shell	Takes the valid time of a rule or that of the candidate.
+rust/crates/tx/src/transact/candidate/tally.rs	unknown_counts	shell	Constructs the refusal of a constraint with lost counts.
+rust/crates/tx/src/transact/candidate/tally.rs	moving_groups	shell	Applies moves_count to the steps of each group.
+rust/crates/tx/src/transact/candidate/tally.rs	index_segments	shell	Measures the index bytes of each visible segment.
+rust/crates/tx/src/transact/candidate/tally.rs	sweep	shell	Adds each visible segment with the steps of segment_steps.
+rust/crates/tx/src/transact/candidate/tally.rs	sighted	shell	Looks up the lacking columns of a version and asks the rule.
 rust/crates/tx/src/transact/checked.rs	after	shell	checks posting before append and reports early recorded commits after the shared record check
 rust/crates/tx/src/transact/checked.rs	after_with_author	shell	Checks posting and wraps the records returned by check_with_author, mapping failures through unrecordable.
 rust/crates/tx/src/transact/checked.rs	check	shell	Checks owner sections, text and row evidence, then passes the checked record order to adapter replay.
@@ -35150,6 +35175,25 @@ rust/crates/tx/src/typed/router_maintenance.rs	unread	shell	lists the generation
 rust/crates/tx/src/typed/router_maintenance.rs	untrained_places	shell	counts the places of each index; router_maintenance_step::needs_model decides
 rust/crates/tx/src/typed/router_maintenance.rs	activation_retired	shell	Projects the times and versions of the router and the floors of the head to step::activation_lost, which decides.
 rust/crates/tx/src/typed/router_maintenance.rs	scope	shell	Projects the scope of the generation.
+rust/crates/tx/src/typed/router_maintenance.rs	next_sample	shell	Compares a row with the last one of the sample for sample_step.
+rust/crates/tx/src/typed/router_maintenance.rs	note	shell	Dispatches one lifecycle state to the standing or taken places.
+rust/crates/tx/src/typed/router_maintenance.rs	sql_vector	shell	Projects the vector kind of an index target.
+rust/crates/tx/src/typed/router_maintenance.rs	activation_cut	shell	Builds the cut of the activation from the lifecycle row.
+rust/crates/tx/src/typed/router_maintenance.rs	section	shell	Projects the section key of the calibrated scope.
+rust/crates/tx/src/typed/router_maintenance.rs	calibrated	shell	Measures the sampled vectors and builds the commit.
+rust/crates/tx/src/typed/router_maintenance.rs	has_unflushed	shell	Looks for a live segment of any of the tables.
+rust/crates/tx/src/typed/router_maintenance.rs	sample_priority	shell	Hashes the iid of a version.
+rust/crates/tx/src/typed/router_maintenance.rs	sample_section	shell	Adds each owned entry of a section to a sample until cancelled.
+rust/crates/tx/src/typed/router_maintenance.rs	generation_phase	shell	Gathers the facts for phase.
+rust/crates/tx/src/typed/router_maintenance.rs	open_generation_step	shell	Looks up the calibrated column and dispatches on the activation.
+rust/crates/tx/src/typed/router_maintenance.rs	without_model	shell	Applies trains_again and needs_model to each large place.
+rust/crates/tx/src/typed/router_maintenance.rs	entries_after	shell	Projects the entries behind those already seen.
+rust/crates/tx/src/typed/router_maintenance.rs	train_place	shell	Samples a place and trains it unless searched_flat holds.
+rust/crates/tx/src/typed/router_maintenance.rs	staged_training	shell	Wraps a training into its staging commit.
+rust/crates/tx/src/typed/router_maintenance.rs	names_model	shell	Tests the lifecycle state and asks the caller's selection.
+rust/crates/tx/src/typed/router_maintenance.rs	keeps_model	shell	Looks up whether a masked model has a later stored version.
+rust/crates/tx/src/typed/router_maintenance.rs	sampled_vector	shell	Finds the sampled version and checks its dimensions.
+rust/crates/tx/src/typed/router_maintenance.rs	typed_sample	shell	Projects the vector and the units of a typed row.
 rust/crates/tx/src/typed/routers.rs	admission_bytes	shell	passes the sizes to carried_bytes
 rust/crates/tx/src/typed/routers.rs	calibrated_cells	shell	encodes the row of a calibrated model
 rust/crates/tx/src/typed/routers.rs	erases	shell	Passes the same change kind to router_erases as the retry tag reads, bound by suspension.json.

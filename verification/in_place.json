@@ -216944,6 +216944,7 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::directory_moved": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::router_evidence": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::epochs_count": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::judges_ends": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
@@ -217875,6 +217876,13 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_judgment_directory_moved_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::directory_moved",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "find": "        Some(stands) => !stands,\n        None => false,",
+          "replace": "        Some(_) => false,\n        None => false,",
+          "defect": "Publish a settlement that was prepared on another staging directory."
+        },
         "tx_witness_router_evidence_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::router_evidence",
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",

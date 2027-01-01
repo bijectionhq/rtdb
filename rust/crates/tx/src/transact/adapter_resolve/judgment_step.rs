@@ -39,6 +39,18 @@ pub(crate) fn missing_settlement(manifest: bool, settlement: bool) -> bool {
     manifest && !settlement
 }
 
+/// Whether the staged-publication directory is another one than the settlement was prepared on. `stands` compares the two,
+/// where the submission has a settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> stands == Some(false),
+))]
+pub(crate) fn directory_moved(stands: Option<bool>) -> bool {
+    match stands {
+        Some(stands) => !stands,
+        None => false,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !(incarnation && !publication),
 ))]

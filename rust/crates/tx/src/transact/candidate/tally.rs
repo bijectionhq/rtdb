@@ -92,32 +92,41 @@ impl Candidate<'_> {
 
     /// Folds what the remembered writes did to the grouped counts into this candidate's tallies.
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
-        let now = self.cut.system_time;
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
-        let keys = self.view.head.snapshot().lineage_keys();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.after_write(&table, &id, &before)?;
             let Some(definition) = self.meta.table(&table) else { continue; };
             for (constraint, rule) in &definition.grouped_constraints {
-                let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };
-                let (left, stays) = (contribution(rule, &before, now)?, contribution(rule, &after, now)?);
-                let debt = step::unplaced_debt(left.unplaced != stays.unplaced, || -> Result<_> {
-                    // One of the constraint's counts is wrong from here on, and nobody can say which. A version that shows
-                    // just as before is still counted where it was.
-                    let any = CountedGroup::keyed(keys, &table, constraint, epoch, &[]).unplaced();
-                    tracing::error!(table = %table, constraint = %constraint,
-                        "An erase takes a row whose group no reader decodes. The constraint's counts are not known from here on, \
-                         and it refuses each write that adds a row to a group, until it is dropped and declared again");
-                    let count = self.group_count(&any)?.one_more()?;
-                    Ok((any, count))
-                })?;
-                if let Some((any, count)) = debt { self.counts.insert(any, count); }
-                for (sign, moved) in [(-1, left), (1, stays)] {
-                    accumulate(&mut groups, moved, sign, |group| CountedGroup::keyed(keys, &table, constraint, epoch, group));
-                }
+                let debt = self.fold_constraint(&table, constraint, rule, &before, &after, &mut groups)?;
+                self.counts.extend(debt);
             }
         }
-        self.merge_tallies(groups, now)
+        self.merge_tallies(groups, self.cut.system_time)
+    }
+
+    /// Adds to `groups` what one row moves under one constraint. Answers the count of the rows that no group is known of, where the
+    /// write changes it.
+    fn fold_constraint(
+        &self, table: &TableRef, constraint: &str, rule: &GroupedCount, before: &Before, after: &Before, groups: &mut BTreeMap<CountedGroup, Steps>,
+    ) -> Result<Option<(CountedGroup, GroupCount)>> {
+        let Some(epoch) = self.meta.group_count_epoch(table, constraint) else { return Ok(None); };
+        let (now, keys) = (self.cut.system_time, self.view.head.snapshot().lineage_keys());
+        let key = |group: &[u8]| CountedGroup::keyed(keys, table, constraint, epoch, group);
+        let (left, stays) = (contribution(rule, before, now)?, contribution(rule, after, now)?);
+        let debt = step::unplaced_debt(left.unplaced != stays.unplaced, || self.one_more_unplaced(key(&[]).unplaced()))?;
+        accumulate(groups, left, -1, key);
+        accumulate(groups, stays, 1, key);
+        Ok(debt)
+    }
+
+    /// One of the constraint's counts is wrong from here on, and nobody can say which. A version that shows just as before is still
+    /// counted where it was.
+    fn one_more_unplaced(&self, any: CountedGroup) -> Result<(CountedGroup, GroupCount)> {
+        tracing::error!(table = %any.table, constraint = %any.constraint,
+            "An erase takes a row whose group no reader decodes. The constraint's counts are not known from here on, \
+             and it refuses each write that adds a row to a group, until it is dropped and declared again");
+        let count = self.group_count(&any)?.one_more()?;
+        Ok((any, count))
     }
 
     fn after_write(&self, table: &TableRef, id: &EntityId, before: &Before) -> Result<Before> {
@@ -126,9 +135,7 @@ impl Candidate<'_> {
     }
 
     fn merge_tallies(&mut self, groups: BTreeMap<CountedGroup, Steps>, now: Timestamp) -> Result<()> {
-        for (group, steps) in groups {
-            let steps = steps.into_iter().filter(|(_, delta)| step::moves_count(*delta)).collect::<Vec<_>>();
-            if steps.is_empty() { continue; }
+        for (group, steps) in moving_groups(groups) {
             let held = self.group_count(&group);
             // Asked for before the first refusal, so that one round brings both rows.
             let check = GroupCount::raises(&steps).then(|| self.group_count(&group.unplaced()).map(|_| ()));
@@ -143,29 +150,39 @@ impl Candidate<'_> {
     /// Counts every row of `table` under the grouped constraints whose counts the fold did not keep across
     /// `previous` becoming `definition`, each in the counting epoch the definition starts.
     pub(super) fn count_declared_groups(&mut self, table: &TableRef, previous: Option<&BranchTable>, definition: &BranchTable) -> Result<()> {
-        let now = self.cut.system_time;
-        let declared = definition.grouped_constraints.iter()
-            .filter(|(name, _)| !keeps_group_counts(previous, definition, name))
-            .filter_map(|(name, rule)| Some((name.clone(), self.meta.group_count_epoch(table, name)?, rule.clone())))
-            .collect::<Vec<_>>();
+        let declared = self.declared_rules(table, previous, definition);
         if !step::count_declared(declared.len(), definition.dropped) { return Ok(()); }
         self.counts.retain(|counted, _| !redeclared(counted, table, &declared));
-        let mut groups = BTreeMap::<CountedGroup, Steps>::new();
-        let keys = self.view.head.snapshot().lineage_keys();
+        let groups = self.declared_steps(table, &declared)?;
+        self.install_declared(groups, self.cut.system_time)
+    }
+
+    /// The constraints of `definition` whose counts start anew, each with its counting epoch.
+    fn declared_rules(
+        &self, table: &TableRef, previous: Option<&BranchTable>, definition: &BranchTable,
+    ) -> Vec<(String, u64, GroupedCount)> {
+        definition.grouped_constraints.iter()
+            .filter(|(name, _)| !keeps_group_counts(previous, definition, name))
+            .filter_map(|(name, rule)| Some((name.clone(), self.meta.group_count_epoch(table, name)?, rule.clone())))
+            .collect()
+    }
+
+    /// What every row of `table` adds to the groups of the `declared` constraints.
+    fn declared_steps(&self, table: &TableRef, declared: &[(String, u64, GroupedCount)]) -> Result<BTreeMap<CountedGroup, Steps>> {
+        let (now, keys) = (self.cut.system_time, self.view.head.snapshot().lineage_keys());
+        let mut groups = BTreeMap::new();
         for (_, history) in self.entities(table)? {
             let before = Before { versions: history, aside: Vec::new() };
-            for (constraint, epoch, rule) in &declared {
+            for (constraint, epoch, rule) in declared {
                 let moved = contribution(rule, &before, now)?;
                 accumulate(&mut groups, moved, 1, |group| CountedGroup::keyed(keys, table, constraint, *epoch, group));
             }
         }
-        self.install_declared(groups, now)
+        Ok(groups)
     }
 
     fn install_declared(&mut self, groups: BTreeMap<CountedGroup, Steps>, now: Timestamp) -> Result<()> {
-        for (group, steps) in groups {
-            let steps = steps.into_iter().filter(|(_, delta)| step::moves_count(*delta)).collect::<Vec<_>>();
-            if steps.is_empty() { continue; }
+        for (group, steps) in moving_groups(groups) {
             let count = GroupCount::default().merged(&steps, now)?;
             self.counts.insert(group, count);
         }
@@ -175,13 +192,8 @@ impl Candidate<'_> {
     /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table`
     /// when a declaration adds or drops an ordered or ranked secondary index.
     pub(super) fn recount_declared_indexes(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
-        let action = step::index_action(rtdb_fold_persisted::census::includes(table), definition.dropped, || {
-            match self.view.meta().table(table) {
-                Some(prior) => step::indexes_unchanged(prior.dropped, prior.indexes == definition.indexes, prior.side_indexes == definition.side_indexes),
-                None => step::indexes_unchanged(false, definition.indexes.is_empty(), definition.side_indexes.is_empty()),
-            }
-        });
-        let rows = match action {
+        let included = rtdb_fold_persisted::census::includes(table);
+        let rows = match step::index_action(included, definition.dropped, || self.keeps_indexes(table, definition)) {
             step::IndexAction::Ignore => return Ok(()),
             step::IndexAction::Clear => Vec::new(),
             step::IndexAction::Measure => self.index_rows(table, definition)?,
@@ -194,22 +206,21 @@ impl Candidate<'_> {
         Ok(())
     }
 
+    /// Whether `definition` declares the indexes that the table has at the head.
+    fn keeps_indexes(&self, table: &TableRef, definition: &BranchTable) -> bool {
+        match self.view.meta().table(table) {
+            Some(prior) => step::indexes_unchanged(prior.dropped, prior.indexes == definition.indexes, prior.side_indexes == definition.side_indexes),
+            None => step::indexes_unchanged(false, definition.indexes.is_empty(), definition.side_indexes.is_empty()),
+        }
+    }
+
     fn index_rows(&self, table: &TableRef, definition: &BranchTable) -> Result<Vec<(rtdb_storage_encoding::id::Iid, Vec<(Interval, u64)>)>> {
-        let now = self.cut.system_time;
-        let span = Interval::new(now, Timestamp::MAX)?;
+        let span = Interval::new(self.cut.system_time, Timestamp::MAX)?;
         let mut rows = Vec::new();
         for (iid, history) in self.view.reads.table_iids(table)? {
             let history = current_generation(self.view.meta(), table, history);
-            if history.is_empty() { continue; }
-            let mut segments = Vec::new();
-            for (from, to, version) in visible_segments(&history, span) {
-                let Some(cells) = &version.cells else { return Err(crate::errors::invalid_record()) };
-                let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
-                segments.push((Interval::new(from, to)?, size.index_bytes));
-            }
-            if !segments.is_empty() {
-                rows.push((iid, segments));
-            }
+            let segments = index_segments(table, definition, &history, span)?;
+            if !segments.is_empty() { rows.push((iid, segments)); }
         }
         Ok(rows)
     }
@@ -238,19 +249,45 @@ impl Candidate<'_> {
             match step::capacity(
                 self.raised.contains(counted),
                 || self.group_count(&counted.unplaced()).map(|unknown| !unknown.is_empty()),
-                || count.at(rule.valid_at.unwrap_or(self.cut.system_time)),
+                || count.at(self.counted_at(rule)),
                 rule.n,
             )? {
-                step::Capacity::Unknown => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!(
-                    "The counts of the constraint {} are not known, since an erase took a row whose group cannot be read. Drop the \
-                     constraint and declare it again, and it counts the table anew", counted.constraint,
-                )).with_table(&counted.table)),
+                step::Capacity::Unknown => return Err(unknown_counts(counted)),
                 step::Capacity::Exceeded => return Err(Anomaly::capacity_exceeded()),
                 step::Capacity::Fits => {}
             }
         }
         Ok(())
     }
+
+    /// The valid time at which `rule` is checked: its own, or that of this candidate.
+    fn counted_at(&self, rule: &GroupedCount) -> Timestamp { rule.valid_at.unwrap_or(self.cut.system_time) }
+}
+
+fn unknown_counts(counted: &CountedGroup) -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::GROUP_COUNT_UNKNOWN, format!(
+        "The counts of the constraint {} are not known, since an erase took a row whose group cannot be read. Drop the \
+         constraint and declare it again, and it counts the table anew", counted.constraint,
+    )).with_table(&counted.table)
+}
+
+/// The steps of each group that moves its count. The others are left out.
+fn moving_groups(groups: BTreeMap<CountedGroup, Steps>) -> impl Iterator<Item = (CountedGroup, Vec<(Timestamp, i64)>)> {
+    groups.into_iter().filter_map(|(group, steps)| {
+        let steps = steps.into_iter().filter(|(_, delta)| step::moves_count(*delta)).collect::<Vec<_>>();
+        (!steps.is_empty()).then_some((group, steps))
+    })
+}
+
+/// The bytes that one row takes in the indexes of `definition`, for each of its visible segments in `span`.
+fn index_segments(table: &TableRef, definition: &BranchTable, history: &[Version], span: Interval) -> Result<Vec<(Interval, u64)>> {
+    let mut segments = Vec::new();
+    for (from, to, version) in visible_segments(history, span) {
+        let cells = version.cells.as_ref().ok_or_else(crate::errors::invalid_record)?;
+        let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
+        segments.push((Interval::new(from, to)?, size.index_bytes));
+    }
+    Ok(segments)
 }
 
 fn redeclared(counted: &CountedGroup, table: &TableRef, declared: &[(String, u64, GroupedCount)]) -> bool {
@@ -270,28 +307,28 @@ fn accumulate(groups: &mut BTreeMap<CountedGroup, Steps>, moved: Contribution, s
 /// before `now` cancels out once the fold merges the steps below the head, so it is not evaluated.
 fn contribution(rule: &GroupedCount, history: &Before, now: Timestamp) -> Result<Contribution> {
     let mut found = Contribution::default();
-    let mut add = |version: &Version, from, until| add_segment(&mut found, rule, history, version, from, until);
     match step::counting(rule.valid_at.map(|at| at.0), now.0, Timestamp::MAX.0) {
         step::Counting::Fixed(at) => {
-            if let Some(version) = visible(&history.versions, Timestamp(at)) { add(version, Timestamp::MIN, None)?; }
-        }
-        step::Counting::Sweep => {
-            for (start, end, version) in visible_segments(&history.versions, Interval::new(now, Timestamp::MAX)?) {
-                let (from, until) = segment_steps::steps(start.0, end.0, now.0);
-                add(version, Timestamp(from), until.map(Timestamp))?;
+            if let Some(version) = visible(&history.versions, Timestamp(at)) {
+                add_segment(&mut found, rule, history, version, Timestamp::MIN, None)?;
             }
         }
+        step::Counting::Sweep => sweep(&mut found, rule, history, now)?,
         step::Counting::Empty => {}
     }
     Ok(found)
 }
 
+fn sweep(found: &mut Contribution, rule: &GroupedCount, history: &Before, now: Timestamp) -> Result<()> {
+    for (start, end, version) in visible_segments(&history.versions, Interval::new(now, Timestamp::MAX)?) {
+        let (from, until) = segment_steps::steps(start.0, end.0, now.0);
+        add_segment(found, rule, history, version, Timestamp(from), until.map(Timestamp))?;
+    }
+    Ok(())
+}
+
 fn add_segment(found: &mut Contribution, rule: &GroupedCount, history: &Before, version: &Version, from: Timestamp, until: Option<Timestamp>) -> Result<()> {
-    let Some(cells) = version.cells.as_ref() else { return Ok(()); };
-    let none = BTreeSet::new();
-    let lacks = history.versions.iter().position(|held| std::ptr::eq(held, version))
-        .and_then(|at| history.aside.get(at)).unwrap_or(&none);
-    match rule.sighted(cells, lacks)? {
+    match sighted(rule, history, version)? {
         Sighting::Outside => {}
         Sighting::Unread => found.unplaced.push((from, until, version.clone())),
         Sighting::In(group) => {
@@ -301,6 +338,15 @@ fn add_segment(found: &mut Contribution, rule: &GroupedCount, history: &Before, 
         }
     }
     Ok(())
+}
+
+/// Where `rule` counts one version of `history`. A deletion is outside every group.
+fn sighted<'a>(rule: &GroupedCount, history: &Before, version: &'a Version) -> Result<Sighting<'a>> {
+    let Some(cells) = version.cells.as_ref() else { return Ok(Sighting::Outside); };
+    let none = BTreeSet::new();
+    let lacks = history.versions.iter().position(|held| std::ptr::eq(held, version))
+        .and_then(|at| history.aside.get(at)).unwrap_or(&none);
+    rule.sighted(cells, lacks)
 }
 
 #[cfg(test)]

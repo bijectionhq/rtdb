@@ -80,29 +80,40 @@ pub(super) fn incarnation_matches(
 fn admit_adapter<'a, S: std::borrow::Borrow<adapter::Submit>>(
     view: &View<'_>, input: &AdapterResolve<'_, S>, adapter: &'a AdapterSubmissionOf<S>,
 ) -> Result<Judged<Admitted<'a>>> {
-    let (request, now) = (input.request, input.now);
-    let principal = &adapter.principal;
-    let submit = adapter.submit.borrow();
-    if let Err(refusal) = super::receipt_admission::check_slot(view.cut, adapter, &request.key) {
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-    }
-    let admitted = match client_write::admit(*principal, submit) {
+    let key = &input.request.key;
+    let admitted = match admit_premises(view, input, adapter)? {
         Ok(admitted) => admitted,
-        Err(refusal) => return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
+        Err(refusal) => return Ok(Judged::Answer(answer(key, view.cut, Evidence::Unrecorded(refusal)))),
     };
-    match request.admit_key(now, view.meta()) {
-        Ok(()) => {}
-        Err(crate::ledger::SubmitRefusal::KeyExpired { .. }) => {
-            return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::KeyExpired))));
-        }
-        Err(refusal) => return Err(refusal.into()),
-    }
-    if !incarnation_matches(view.meta(), adapter.expected_incarnation) {
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::IncarnationChanged))));
-    }
     check_publication(view, adapter, input.census_moment)?;
-    if let Some(receipt) = refuse_unlabelled(view, request, adapter) { return Ok(Judged::Answer(receipt)); }
-    Ok(Judged::Continue(admitted))
+    Ok(match refuse_unlabelled(adapter) {
+        Some(refusal) => Judged::Answer(answer(key, view.cut, Evidence::Unrecorded(refusal))),
+        None => Judged::Continue(admitted),
+    })
+}
+
+/// The slot, the request, the retry key and the incarnation, in this order. The first one that fails names the refusal.
+fn admit_premises<'a, S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, input: &AdapterResolve<'_, S>, adapter: &'a AdapterSubmissionOf<S>,
+) -> Result<std::result::Result<Admitted<'a>, Refusal>> {
+    let admitted = super::receipt_admission::check_slot(view.cut, adapter, &input.request.key)
+        .and_then(|()| client_write::admit(adapter.principal, adapter.submit.borrow()));
+    let admitted = match admitted {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    if let Some(refusal) = key_refusal(input.request.admit_key(input.now, view.meta()))? { return Ok(Err(refusal)); }
+    let same = incarnation_matches(view.meta(), adapter.expected_incarnation);
+    Ok(if same { Ok(admitted) } else { Err(Refusal::IncarnationChanged) })
+}
+
+/// An expired key is an answer of the submission. Any other refusal of the key is an error.
+fn key_refusal(admitted: std::result::Result<(), crate::ledger::SubmitRefusal>) -> Result<Option<Refusal>> {
+    match admitted {
+        Ok(()) => Ok(None),
+        Err(crate::ledger::SubmitRefusal::KeyExpired { .. }) => Ok(Some(Refusal::KeyExpired)),
+        Err(refusal) => Err(refusal.into()),
+    }
 }
 
 fn check_publication<S>(view: &View<'_>, adapter: &AdapterSubmissionOf<S>, census_moment: Option<Timestamp>) -> Result<()> {
@@ -116,9 +127,8 @@ fn check_publication<S>(view: &View<'_>, adapter: &AdapterSubmissionOf<S>, censu
             "A staged leg is no longer live at the Publish grant",
         ));
     }
-    if let Some(settlement) = &adapter.publication_settlement
-        && view.meta().staging_root() != &settlement.predecessor
-    {
+    let stands = adapter.publication_settlement.as_ref().map(|settlement| view.meta().staging_root() == &settlement.predecessor);
+    if judgment_step::directory_moved(stands) {
         return Err(Anomaly::publication_moved(
             rtdb_value::error::PublicationMoveCause::Root,
             "The staged-publication directory moved during preparation",
@@ -127,34 +137,26 @@ fn check_publication<S>(view: &View<'_>, adapter: &AdapterSubmissionOf<S>, censu
     Ok(())
 }
 
-fn refuse_unlabelled<S: std::borrow::Borrow<adapter::Submit>>(view: &View<'_>, request: &GuardedWriteOf<S>, adapter: &AdapterSubmissionOf<S>) -> Option<Receipt> {
+fn refuse_unlabelled<S: std::borrow::Borrow<adapter::Submit>>(adapter: &AdapterSubmissionOf<S>) -> Option<Refusal> {
     let submit = adapter.submit.borrow();
-    let visibility = &adapter.visibility;
     // The refusal comes before any global or counter is read, so it tells nothing of one.
-    if !submit.admits_unlabelled_writes(visibility) {
-        return Some(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized)));
+    if !submit.admits_unlabelled_writes(&adapter.visibility) { return Some(Refusal::Unauthorized); }
+    if !judgment_step::invalid_counter_context(adapter.publication_manifest.is_some(), adapter.expected_incarnation.is_some()) {
+        return None;
     }
-    if let Some(mutation) = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
-        && judgment_step::invalid_counter_context(adapter.publication_manifest.is_some(), adapter.expected_incarnation.is_some())
-    {
-        return Some(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::InvalidMutation { mutation })));
-    }
-    None
+    let settles = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)));
+    settles.map(|mutation| Refusal::InvalidMutation { mutation })
 }
 
 fn judge_adapter<'a, 'v, S: std::borrow::Borrow<adapter::Submit>>(
     view: &'a View<'v>, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
 ) -> Result<Judged<(ViewPredecessor<'a, 'v>, Resolution, AssignedTime, Option<adapter::Commitments>, Option<Vec<u8>>)>> {
-    let (request, position, now, time, answer_replays) = (input.request, input.position, input.now, input.time, input.answer_replays);
-    let assignment = match GrantedTime::at_head(view.cut, now, time) {
-        Ok(assigned) => Ok(assigned),
-        Err(Ungranted::Refused(refusal)) => Err(refusal),
-        Err(Ungranted::Uncovered) => return Err(invalid_record()),
-    };
+    let (request, position, now) = (input.request, input.position, input.now);
+    let assignment = assign_time(view.cut, now, input.time)?;
     let assigned = assignment.ok().map(AssignedTime::time);
     let (rows, globals) = judgment_step::read_through(request.validates_only(), position);
     let mut predecessor = ViewPredecessor::read(
-        view, request.key.clone(), adapter, assigned, answer_replays, rows.map(Version),
+        view, request.key.clone(), adapter, assigned, input.answer_replays, rows.map(Version),
     )?;
     predecessor.global_through = Version(globals);
     let (resolved, commitments, arm_bytes) = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
@@ -166,40 +168,58 @@ fn judge_adapter<'a, 'v, S: std::borrow::Borrow<adapter::Submit>>(
     Ok(Judged::Continue((predecessor, resolution, time, commitments, arm_bytes)))
 }
 
+/// The time of the decision, or the refusal of it that the judge can answer. A grant that the head does not cover is an error.
+fn assign_time(
+    head: Cut, now: Timestamp, granted: Option<GrantedTime>,
+) -> Result<std::result::Result<AssignedTime, crate::system_time::TimeRefusal>> {
+    match GrantedTime::at_head(head, now, granted) {
+        Ok(assigned) => Ok(Ok(assigned)),
+        Err(Ungranted::Refused(refusal)) => Ok(Err(refusal)),
+        Err(Ungranted::Uncovered) => Err(invalid_record()),
+    }
+}
+
 fn resolve_reads<S>(
     view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
     now: Timestamp, position: u64, assignment: std::result::Result<AssignedTime, crate::system_time::TimeRefusal>,
 ) -> Result<(std::result::Result<Resolution, Refusal>, Option<adapter::Commitments>, Option<Vec<u8>>)> {
-    let visibility = &adapter.visibility;
     let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
     let cached_fingerprint = std::cell::OnceCell::new();
     let fingerprint = |submit: &adapter::Submit| {
-        cached_fingerprint
-            .get_or_init(|| crate::adapter::ordered_fingerprint_and_commitments_with_arm(adapter, submit))
-            .as_ref()
-            .map(|(digest, _, _)| *digest)
-            .map_err(Clone::clone)
+        let computed = cached_fingerprint
+            .get_or_init(|| crate::adapter::ordered_fingerprint_and_commitments_with_arm(adapter, submit));
+        computed.as_ref().map(|(digest, _, _)| *digest).map_err(Clone::clone)
     };
     loop {
         predecessor.awaited.take();
         predecessor.lacking.take();
-        match SubmitJudge::judge_admitted(&*predecessor, visibility, admitted, now, fingerprint, assign,
+        match SubmitJudge::judge_admitted(&*predecessor, &adapter.visibility, admitted, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref()) {
-            Err(Refusal::BoundUnread { keys }) => {
-                predecessor.read_bound_rows(view, keys)?;
-            }
-            Err(Refusal::UniqueUnread(reads)) => {
-                let counts = all_read(reads.into_iter().map(|read| unique_count(view, read)))?;
-                predecessor.unique_counts.extend(counts);
-            }
+            Err(Refusal::BoundUnread { keys }) => predecessor.read_bound_rows(view, keys)?,
+            Err(Refusal::UniqueUnread(reads)) => read_unique_counts(view, predecessor, reads)?,
             resolved => {
-                let (commitments, arm_bytes) = match cached_fingerprint.into_inner().and_then(std::result::Result::ok) {
-                    Some((_, parts, arm)) => (Some(parts), Some(arm)),
-                    None => (None, None),
-                };
+                let (commitments, arm_bytes) = digested_parts(cached_fingerprint.into_inner());
                 return Ok((resolved, commitments, arm_bytes));
             }
         }
+    }
+}
+
+fn read_unique_counts(
+    view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, reads: impl IntoIterator<Item = UniqueRead>,
+) -> Result<()> {
+    let counts = all_read(reads.into_iter().map(|read| unique_count(view, read)))?;
+    predecessor.unique_counts.extend(counts);
+    Ok(())
+}
+
+/// The commitments and the arm that a fingerprint was computed from. None where the judge asked for no fingerprint.
+fn digested_parts<D>(
+    computed: Option<std::result::Result<(D, adapter::Commitments, Vec<u8>), Refusal>>,
+) -> (Option<adapter::Commitments>, Option<Vec<u8>>) {
+    match computed {
+        Some(Ok((_, parts, arm))) => (Some(parts), Some(arm)),
+        Some(Err(_)) | None => (None, None),
     }
 }
 
@@ -221,45 +241,52 @@ fn unique_count(view: &View<'_>, read: UniqueRead) -> Result<(UniqueRead, u64)> 
 fn refused_answer<S>(
     view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, request: &GuardedWriteOf<S>, submit: &adapter::Submit, refusal: Refusal,
 ) -> Result<Receipt> {
+    if let Some(fault) = refusal_fault(view.cut.basis, predecessor, submit, &refusal) { return Err(fault); }
+    let reservation_guard = match &refusal {
+        Refusal::AssertFailed { guard, .. } => submit.all_guards().nth(*guard).cloned(),
+        _ => None,
+    };
+    let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));
+    Ok(Receipt { reservation_guard, ..receipt })
+}
+
+/// The error of a refusal that tells of this database and not of the submission.
+fn refusal_fault(
+    basis: Basis, predecessor: &mut ViewPredecessor<'_, '_>, submit: &adapter::Submit, refusal: &Refusal,
+) -> Option<Anomaly> {
     match refusal {
-        Refusal::StoredContradiction { table } => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
-        Refusal::ProtectedRowUnreadable => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
-        refusal => {
-            if refusal == Refusal::EvidenceUnavailable {
-                if let Some(error) = predecessor.awaited.take() { return Err(error); }
-                if let Some((piece, table)) = predecessor.lacking.take() {
-                    return Err(super::super::checked::evidence_not_read(view.cut.basis, piece, &table, &submit.tables()));
-                }
-            }
-            let reservation_guard = match &refusal {
-                Refusal::AssertFailed { guard, .. } => submit.all_guards().nth(*guard).cloned(),
-                _ => None,
-            };
-            let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));
-            Ok(Receipt { reservation_guard, ..receipt })
-        }
+        Refusal::StoredContradiction { table } => Some(super::super::checked::stored_contradiction(basis, table)),
+        Refusal::ProtectedRowUnreadable => Some(rtdb_domain::scope::ProtectedRowUnreadable.into()),
+        Refusal::EvidenceUnavailable => unread_evidence(basis, predecessor, submit),
+        _ => None,
     }
+}
+
+/// The read that the judge waits for, before the piece that nothing read.
+fn unread_evidence(basis: Basis, predecessor: &mut ViewPredecessor<'_, '_>, submit: &adapter::Submit) -> Option<Anomaly> {
+    if let Some(error) = predecessor.awaited.take() { return Some(error); }
+    let (piece, table) = predecessor.lacking.take()?;
+    Some(super::super::checked::evidence_not_read(basis, piece, &table, &submit.tables()))
 }
 
 fn ordered_frame<S: std::borrow::Borrow<adapter::Submit>>(
     view: &View<'_>, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, resolution: Resolution, time: AssignedTime,
 ) -> Result<Judged<SubmitFrame>> {
-    let (request, position, now) = (input.request, input.position, input.now);
+    let position = Version(input.position);
     let batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
-        Resolution::Validated { head } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) => {
-            return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Validated { head })));
-        }
-        Resolution::Validated { head } => SubmitFrame::validated_publication(
-            head, Version(position), time.time(), now, adapter,
-        )?,
-        Resolution::Append(batch) => {
-            let batch = batch.at_log_position(Version(position)).ok_or_else(||
-                Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
-            crate::adapter::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
-        }
+        Resolution::Validated { head } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) =>
+            return Ok(Judged::Answer(answer(&input.request.key, view.cut, Evidence::Validated { head }))),
+        Resolution::Validated { head } => SubmitFrame::validated_publication(head, position, time.time(), input.now, adapter)?,
+        Resolution::Append(batch) => appended_frame(batch, position)?.with_publication_manifest(adapter.publication_manifest),
     };
     Ok(Judged::Continue(batch))
+}
+
+fn appended_frame(batch: rtdb_query::judge::PreparedBatch, position: Version) -> Result<SubmitFrame> {
+    let batch = batch.at_log_position(position).ok_or_else(||
+        Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
+    Ok(crate::adapter::from_batch(batch))
 }
 
 fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
@@ -267,62 +294,85 @@ fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
     admitted: Admitted<'_>, predecessor: &mut ViewPredecessor<'_, '_>, mut batch: SubmitFrame, time: AssignedTime,
     commitments: Option<&adapter::Commitments>, arm_bytes: Option<&[u8]>,
 ) -> Result<Decision<'v>> {
-    let (request, submit, position, now, census_moment) = (input.request, adapter.submit.borrow(), input.position, input.now, input.census_moment);
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
-        BatchOutcome::Writes { writes, rows_owed, .. } => {
-            let decided = match execute_writes(view, cut, input, adapter, admitted, writes, *rows_owed)? {
-                Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
-                Judged::Continue(decided) => decided,
-            };
-            (Outcome::Then, decided)
-        }
-        BatchOutcome::Refused(cause) => {
-            let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
-            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, author: Author::typed(&admitted), ..Decided::default() })
-        }
+    let (request, submit) = (input.request, adapter.submit.borrow());
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), input.position), system_time: batch.time() };
+    let (outcome, Decided { metadata, effects, author }) = match apply_batch(view, cut, input, adapter, admitted, &batch)? {
+        Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
+        Judged::Continue(applied) => applied,
     };
-    // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
-    let (recorded, _has_premises) = RecordedRequest::encode_adapter_direct(
-        request, Answered::of(batch.outcome()), commitments, arm_bytes,
-    )?;
+    let (recorded, frame) = seal_batch(&mut batch, request, &metadata, time, commitments, arm_bytes)?;
     let requested_bytes = recorded.as_bytes().len().saturating_add(submit.guards.len().saturating_mul(128));
-    batch.set_metadata_digest(metadata.submit_digest()?);
-    batch.set_time_assignment(time)?;
-    let frame = batch.encode()?;
     let evidence = batch.evidence(adapter::batch_digest(&frame));
-    let typed = TypedArtifacts {
-        publication_intent: request.retained_publication_intent(),
-    };
-    let erasure = erase_deadline(input, cut, &effects)?;
-    let receipt = Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure,
-        adapter: Some(evidence), reservation_guard: None, decision: None,
-    };
+    let receipt = batch_receipt(input, cut, &effects, outcome, evidence)?;
     let census_moment = Timestamp(judgment_step::census_time(
-        census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
+        input.census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
     ));
     let fingerprint = *batch.fingerprint();
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
-    let left = match batch.outcome() {
-        BatchOutcome::Writes { writes, .. } => predecessor.left_counts(writes, cut.system_time),
-        BatchOutcome::Refused(_) => Default::default(),
+    let left = batch_left_counts(predecessor, batch.outcome(), cut.system_time);
+    let opened = super::super::opened::Opened::preopened_author(requested_bytes, batch, commitments.cloned()).leaving(left);
+    let tx = ResolvedTransact {
+        fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: input.now, census_moment,
+        receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
+        request: Some(recorded), adapter_frame: Some(frame), opened, appended: None,
     };
-    Ok(Decision::Append {
-        tx: ResolvedTransact {
-            fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
-            receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
-            request: Some(recorded),
-            adapter_frame: Some(frame),
-            opened: super::super::opened::Opened::preopened_author(requested_bytes, batch, commitments.cloned()).leaving(left), appended: None,
-        },
-        typed: Some(typed),
-        author,
-        time,
-        vacant,
+    let typed = TypedArtifacts { publication_intent: request.retained_publication_intent() };
+    Ok(Decision::Append { tx, typed: Some(typed), author, time, vacant })
+}
+
+/// What the outcome of `batch` does to the candidate. A refusal writes only the bounds that it reclaims.
+fn apply_batch<S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, cut: Cut, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
+    batch: &SubmitFrame,
+) -> Result<Judged<(Outcome, Decided)>> {
+    match batch.outcome() {
+        BatchOutcome::Writes { writes, rows_owed, .. } => {
+            Ok(match execute_writes(view, cut, input, adapter, admitted, writes, *rows_owed)? {
+                Judged::Answer(receipt) => Judged::Answer(receipt),
+                Judged::Continue(decided) => Judged::Continue((Outcome::Then, decided)),
+            })
+        }
+        BatchOutcome::Refused(cause) => {
+            let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
+            let decided = Decided { effects, author: Author::typed(&admitted), ..Decided::default() };
+            Ok(Judged::Continue((Outcome::Refused { error: recorded_refusal(cause) }, decided)))
+        }
+    }
+}
+
+/// Binds `batch` to its metadata and its time, and answers the record of its request with the bytes of its frame.
+/// The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
+fn seal_batch<S: std::borrow::Borrow<adapter::Submit>>(
+    batch: &mut SubmitFrame, request: &GuardedWriteOf<S>, metadata: &Metadata, time: AssignedTime,
+    commitments: Option<&adapter::Commitments>, arm_bytes: Option<&[u8]>,
+) -> Result<(RecordedRequest, Vec<u8>)> {
+    let (recorded, _has_premises) = RecordedRequest::encode_adapter_direct(
+        request, Answered::of(batch.outcome()), commitments, arm_bytes,
+    )?;
+    batch.set_metadata_digest(metadata.submit_digest()?);
+    batch.set_time_assignment(time)?;
+    let frame = batch.encode()?;
+    Ok((recorded, frame))
+}
+
+fn batch_receipt<S>(
+    input: &AdapterResolve<'_, S>, cut: Cut, effects: &[Effect], outcome: Outcome, evidence: Evidence,
+) -> Result<Receipt> {
+    let erasure = erase_deadline(input, cut, effects)?;
+    Ok(Receipt {
+        key: input.request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        erasure, adapter: Some(evidence), reservation_guard: None, decision: None,
     })
+}
+
+fn batch_left_counts(
+    predecessor: &ViewPredecessor<'_, '_>, outcome: &BatchOutcome, at: Timestamp,
+) -> crate::transact::left_counts::LeftCounts {
+    match outcome {
+        BatchOutcome::Writes { writes, .. } => predecessor.left_counts(writes, at),
+        BatchOutcome::Refused(_) => Default::default(),
+    }
 }
 
 fn execute_writes<S: std::borrow::Borrow<adapter::Submit>>(
@@ -354,30 +404,36 @@ fn finish_writes<S: std::borrow::Borrow<adapter::Submit>>(
     view: &View<'_>, cut: Cut, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, writes: &[adapter::Write],
     rows_owed: usize, closed: &BTreeSet<Vec<u8>>, mut decided: Decided,
 ) -> Result<Decided> {
-    let (submit, position, witnessed_lower, counter_epoch) = (adapter.submit.borrow(), input.position, input.witnessed_lower, input.counter_epoch);
-    let selected = submit.ops.as_slice();
+    let (selected, position) = (adapter.submit.borrow().ops.as_slice(), Version(input.position));
     decided.metadata.set_globals(writes);
-    if let Some(decision) = counter_decision(selected, adapter.counter_actor, witnessed_lower)? {
-        use rtdb_fold_persisted::history::OwnerCounterEdit;
-        use rtdb_bounds::owner_counter::Tenure;
-        let epoch = counter_epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
-        let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
-        let edit = OwnerCounterEdit { tenure, decision };
-        view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
-        view.meta().require_owner_counter_room(&edit)?;
-        rtdb_fold_persisted::history::DbHead::require_owner_counter_retry_bound(&edit)?;
-        decided.metadata.set_owner_counter_edit(Some(edit));
+    if let Some(decision) = counter_decision(selected, adapter.counter_actor, input.witnessed_lower)? {
+        decided.metadata.set_owner_counter_edit(Some(counter_edit(view, cut, input.counter_epoch, decision)?));
     }
     let digests = closed.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect();
-    decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
+    decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), position)?);
     // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
     // in the ledger's readers, and each part of the erase a few more.
     if judgment_step::record_debt(rows_owed) { decided.effects.push(Effect::RowsOwed { subjects: 3 * rows_owed as u64 }); }
-    decided.metadata.set_instant_series(Version(position), writes);
+    decided.metadata.set_instant_series(position, writes);
     if let Some(settlement) = &adapter.publication_settlement {
         decided.metadata.settle_staging(settlement.clone());
     }
     Ok(decided)
+}
+
+/// The edit of the home owner's counters under the epoch of its writer, once the head has room for it.
+fn counter_edit(
+    view: &View<'_>, cut: Cut, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
+    decision: rtdb_fold_persisted::history::CounterDecision,
+) -> Result<rtdb_fold_persisted::history::OwnerCounterEdit> {
+    use rtdb_fold_persisted::history::{DbHead, OwnerCounterEdit};
+    let epoch = epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
+    let tenure = rtdb_bounds::owner_counter::Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
+    let edit = OwnerCounterEdit { tenure, decision };
+    view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
+    view.meta().require_owner_counter_room(&edit)?;
+    DbHead::require_owner_counter_retry_bound(&edit)?;
+    Ok(edit)
 }
 
 fn erase_deadline<S>(
@@ -402,12 +458,16 @@ pub(super) fn counter_decision(
         let witnessed_lo = witnessed_lo.ok_or_else(invalid_record)?;
         return Ok(Some(CounterDecision::Settle { settlement: settlement.clone(), witnessed_lo }));
     }
-    let adds = ops.iter().filter_map(|op| match op {
-        adapter::Mutation::AddOwnerCounter(add) => Some(add.clone()),
-        _ => None,
-    }).collect::<Vec<_>>();
+    let adds = ops.iter().filter_map(added_counter).collect::<Vec<_>>();
     if !judgment_step::needs_actor(adds.len()) { return Ok(None); }
     Ok(Some(CounterDecision::Add { actor: actor.ok_or_else(invalid_record)?, adds }))
+}
+
+fn added_counter(op: &adapter::Mutation) -> Option<rtdb_bounds::owner_counter::Add> {
+    match op {
+        adapter::Mutation::AddOwnerCounter(add) => Some(add.clone()),
+        _ => None,
+    }
 }
 
 /// The refusal that the receipt of a submission records beside its typed `cause`. A cause that no submission records is a
