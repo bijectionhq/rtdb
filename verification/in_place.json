@@ -127398,6 +127398,16 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::expr_step::between_stack": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::first_missing": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::nullable_pair": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::pattern_operator": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::round_extent": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::stack_pair": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::optimize::optimize_step::cheaper_selection": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::converged": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::fetch_count": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::stacked": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::expr::arithmetic_operator": "rust/crates/plan/src/expr.rs",
         "rtdb_plan::expr::bitwise_operator": "rust/crates/plan/src/expr.rs",
         "rtdb_plan::expr::comparison_operator": "rust/crates/plan/src/expr.rs",
@@ -127912,6 +127922,76 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_between_stack_mutant": {
+          "function": "rtdb_plan::expr_step::between_stack",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    (high, low, operand)",
+          "replace": "    (low, high, operand)",
+          "defect": "Reverse the order of the two BETWEEN bounds."
+        },
+        "plan_cheaper_selection_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::cheaper_selection",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "{ upper.1 < lower.1 }",
+          "replace": "{ upper.1 <= lower.1 }",
+          "defect": "Swap selections of identical rank."
+        },
+        "plan_converged_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::converged",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if same_pointer { true } else { equal() }",
+          "replace": "if same_pointer { false } else { equal() }",
+          "defect": "Continue optimizing a pointer-identical plan."
+        },
+        "plan_fetch_count_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::fetch_count",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "value >= 0 && value <= i64::MAX as i128",
+          "replace": "value > 0 && value <= i64::MAX as i128",
+          "defect": "Discard a zero row limit."
+        },
+        "plan_first_missing_mutant": {
+          "function": "rtdb_plan::expr_step::first_missing",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "Some(id) => Some(id),\n        None => inspect(),",
+          "replace": "Some(id) => None,\n        None => inspect(),",
+          "defect": "Lose the first missing column when visiting a later expression."
+        },
+        "plan_nullable_pair_mutant": {
+          "function": "rtdb_plan::expr_step::nullable_pair",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if left { true } else { right() }",
+          "replace": "if left { false } else { right() }",
+          "defect": "Ignore a nullable first operand."
+        },
+        "plan_pattern_operator_mutant": {
+          "function": "rtdb_plan::expr_step::pattern_operator",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if insensitive { ilike } else { like }",
+          "replace": "    if insensitive { like } else { ilike }",
+          "defect": "Exchange case sensitive and insensitive pattern matching."
+        },
+        "plan_round_extent_mutant": {
+          "function": "rtdb_plan::expr_step::round_extent",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "let width = if previous.1 >= next.1",
+          "replace": "let width = if previous.1 <= next.1",
+          "defect": "Shrink the decimal container to the narrowest input."
+        },
+        "plan_stack_pair_mutant": {
+          "function": "rtdb_plan::expr_step::stack_pair",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    (right, left)\n}",
+          "replace": "    (left, right)\n}",
+          "defect": "Push a binary expression's left child first and visit it last."
+        },
+        "plan_stacked_mutant": {
+          "function": "rtdb_plan::optimize::optimize_step::stacked",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if blocked { return Stacked::Keep; }",
+          "replace": "if blocked { return Stacked::Merge; }",
+          "defect": "Move a selection past a false predicate."
+        },
         "plan_arithmetic_failure_mutant": {
           "function": "rtdb_plan::expr_step::arithmetic_failure",
           "file": "rust/crates/plan/src/expr_step.rs",

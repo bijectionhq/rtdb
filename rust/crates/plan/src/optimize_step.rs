@@ -448,3 +448,42 @@ pub(crate) fn joins_sides(planned: bool, candidate: bool, covered: bool) -> bool
 pub(crate) fn consume_condition(empty: bool, covered: bool) -> bool {
     !empty && covered
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (0 <= value <= i64::MAX),
+    out matches Some(rows) ==> rows == value,
+))]
+pub(super) fn fetch_count(value: i128) -> Option<u64> {
+    if value >= 0 && value <= i64::MAX as i128 { Some(value as u64) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (upper.0 < lower.0 || (upper.0 == lower.0 && upper.1 < lower.1)),
+))]
+pub(super) fn cheaper_selection(upper: (usize, usize), lower: (usize, usize)) -> bool {
+    if upper.0 == lower.0 { upper.1 < lower.1 } else { upper.0 < lower.0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !same_pointer ==> call_requires(equal, ()),
+    ensures
+        same_pointer ==> out,
+        !same_pointer ==> call_ensures(equal, (), out),
+))]
+pub(super) fn converged<F: FnOnce() -> bool>(same_pointer: bool, equal: F) -> bool {
+    if same_pointer { true } else { equal() }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Stacked { Keep, Merge, Swap }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !blocked ==> call_requires(precedes, ()),
+    ensures
+        out is Keep <==> blocked,
+        !blocked ==> call_ensures(precedes, (), out is Swap),
+))]
+pub(super) fn stacked<F: FnOnce() -> bool>(blocked: bool, precedes: F) -> Stacked {
+    if blocked { return Stacked::Keep; }
+    if precedes() { Stacked::Swap } else { Stacked::Merge }
+}

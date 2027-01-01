@@ -334,20 +334,17 @@ impl Expr {
     fn exact_round_leg_shape(leg: &LogicalType) -> Option<(bool, (i32, i32, u16))> {
         match leg {
             LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) => Some((true, (*precision, *scale, *bit_width))),
-            LogicalType::Scalar(ScalarType::I8) => expr_step::exact_integer_decimal_precision(8, true).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::U8) => expr_step::exact_integer_decimal_precision(8, false).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::I16) => expr_step::exact_integer_decimal_precision(16, true).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::U16) => expr_step::exact_integer_decimal_precision(16, false).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::I32) => expr_step::exact_integer_decimal_precision(32, true).map(|p| (false, (p, 0, 128))),
+            LogicalType::Scalar(ScalarType::I8 | ScalarType::U8) => integer_round_shape(8, rtdb_lang::is_signed_integer(leg)),
+            LogicalType::Scalar(ScalarType::I16 | ScalarType::U16) => integer_round_shape(16, rtdb_lang::is_signed_integer(leg)),
+            LogicalType::Scalar(ScalarType::I32 | ScalarType::U32) => integer_round_shape(32, rtdb_lang::is_signed_integer(leg)),
             other => Self::exact_round_wide_int_shape(other),
         }
     }
 
     fn exact_round_wide_int_shape(leg: &LogicalType) -> Option<(bool, (i32, i32, u16))> {
         match leg {
-            LogicalType::Scalar(ScalarType::U32) => expr_step::exact_integer_decimal_precision(32, false).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::I64) => expr_step::exact_integer_decimal_precision(64, true).map(|p| (false, (p, 0, 128))),
-            LogicalType::Scalar(ScalarType::U64) => expr_step::exact_integer_decimal_precision(64, false).map(|p| (false, (p, 0, 128))),
+            LogicalType::Scalar(ScalarType::I64) => integer_round_shape(64, true),
+            LogicalType::Scalar(ScalarType::U64) => integer_round_shape(64, false),
             _ => None,
         }
     }
@@ -366,13 +363,7 @@ impl Expr {
     /// The decimal that a ROUND of exact numbers gives, as long as the longest of its types (`rounded_shape`). None where the catalogue names the type: for one decimal without a
     /// scale, and where the source can hold a DOUBLE.
     fn decimal_round_target(args: &[Self], source: &LogicalType) -> Result<Option<rtdb_lang::CastTarget>> {
-        let mut shapes = Vec::new();
-        let mut decimals = 0;
-        for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
-            let Some((is_dec, shape)) = Self::exact_round_leg_shape(&leg) else { return Ok(None); };
-            if is_dec { decimals += 1; }
-            shapes.push(shape);
-        }
+        let Some((shapes, decimals)) = round_shapes(source) else { return Ok(None) };
         if !expr_step::decimal_round_needs_target(shapes.len(), args.len(), decimals) { return Ok(None); }
         let scale = Self::decimal_round_scale(args)?;
         let (mut precision, mut bit_width) = (0, 0);
@@ -381,7 +372,7 @@ impl Expr {
                 Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION,
                     format!("ROUND of a DECIMAL({digits}, {from}) to {scale} places needs more than 76 digits"))
             })?;
-            (precision, bit_width) = (precision.max(shape.precision), bit_width.max(shape.bit_width));
+            (precision, bit_width) = expr_step::round_extent((precision, bit_width), (shape.precision, shape.bit_width));
         }
         Ok(Some(rtdb_lang::CastTarget::Decimal { precision, scale, bit_width }))
     }
@@ -532,7 +523,7 @@ impl Expr {
     fn binary_arith_or_logic_type(op: BinaryOp, left: &Self, right: &Self, builtins: &BuiltinTypes) -> LogicalType {
         use BinaryOp as B;
         match op {
-            B::And | B::Or => boolean_type(left.data_type_with(builtins).nullable() || right.data_type_with(builtins).nullable()),
+            B::And | B::Or => boolean_type(expr_step::nullable_pair(left.data_type_with(builtins).nullable(), || right.data_type_with(builtins).nullable())),
             B::Concat => LogicalType::join_all(&concatenated(builtins, &left.data_type_with(builtins), &right.data_type_with(builtins)).0),
             other => {
                 let (l, r) = (left.data_type_with(builtins), right.data_type_with(builtins));
@@ -547,7 +538,7 @@ impl Expr {
         match op {
             B::IsDistinctFrom | B::IsNotDistinctFrom => Self::distinct_from_data_type(left, right, builtins),
             B::Eq | B::NotEq => { let (l, r) = (left.data_type_with(builtins), right.data_type_with(builtins)); Self::binary_cmp_type(&l, &r, equality_nullable(&l, &r)) }
-            B::Lt | B::LtEq | B::Gt | B::GtEq => { let (l, r) = (left.data_type_with(builtins), right.data_type_with(builtins)); Self::binary_cmp_type(&l, &r, l.nullable() || r.nullable()) }
+            B::Lt | B::LtEq | B::Gt | B::GtEq => { let (l, r) = (left.data_type_with(builtins), right.data_type_with(builtins)); Self::binary_cmp_type(&l, &r, expr_step::propagates_null(l.nullable(), r.nullable())) }
             other => Self::binary_arith_or_logic_type(other, left, right, builtins),
         }
     }
@@ -564,12 +555,12 @@ impl Expr {
 
     fn composite_data_type(&self, builtins: &BuiltinTypes) -> LogicalType {
         match self {
-            Self::In { expr, values, .. } => { let input = expr.data_type_with(builtins); boolean_type(values.iter().any(|v| equality_nullable(&input, &v.data_type_with(builtins)))) }
-            Self::Like { expr, pattern, .. } => { let (l, r) = (expr.data_type_with(builtins), pattern.data_type_with(builtins)); Self::binary_cmp_type(&l, &r, l.nullable() || r.nullable()) }
+            Self::In { expr, values, .. } => membership_type(expr, values, builtins),
+            Self::Like { expr, pattern, .. } => { let (l, r) = (expr.data_type_with(builtins), pattern.data_type_with(builtins)); Self::binary_cmp_type(&l, &r, expr_step::propagates_null(l.nullable(), r.nullable())) }
             Self::Case { branches, otherwise } | Self::SimpleCase { branches, otherwise, .. } => {
                 LogicalType::join_all(&branches.iter().map(|(_, v)| v.data_type_with(builtins)).chain([otherwise.data_type_with(builtins)]).collect::<Vec<_>>())
             }
-            Self::Between { operand, low, high, .. } => boolean_type(operand.data_type_with(builtins).nullable() || low.data_type_with(builtins).nullable() || high.data_type_with(builtins).nullable()),
+            Self::Between { operand, low, high, .. } => between_type(operand, low, high, builtins),
             other => other.composite_collection_type(builtins),
         }
     }
@@ -595,14 +586,10 @@ impl Expr {
     }
 
     fn children_composite(&self) -> Vec<&Self> {
-        match self {
-            Self::SimpleCase { operand, branches, otherwise } => std::iter::once(operand.as_ref()).chain(branches.iter().flat_map(|(candidate, value)| [candidate, value])).chain([otherwise.as_ref()]).collect(),
-            Self::Subscript { expr, index, .. } => vec![expr, index],
-            Self::Struct(fields) => fields.iter().map(|(_, value)| value).collect(),
-            Self::In { expr, values, .. } => std::iter::once(expr.as_ref()).chain(values).collect(),
-            Self::Like { expr, pattern, .. } => vec![expr, pattern],
-            _ => vec![],
-        }
+        let mut children = Vec::new();
+        self.for_each_branch_child_rev(&mut |child| children.push(child));
+        children.reverse();
+        children
     }
 
     pub fn children(&self) -> Vec<&Self> {
@@ -610,8 +597,6 @@ impl Expr {
             Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. } => vec![expr],
             Self::Binary { left, right, .. } => vec![left, right],
             Self::Call { args, .. } | Self::Coalesce(args) | Self::List(args) => args.iter().collect(),
-            Self::Case { branches, otherwise } => branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect(),
-            Self::Between { operand, low, high, .. } => vec![operand, low, high],
             other => other.children_composite(),
         }
     }
@@ -628,15 +613,14 @@ impl Expr {
 
     fn for_each_branch_child_rev<'a>(&'a self, f: &mut impl FnMut(&'a Self)) {
         match self {
-            Self::Case { branches, otherwise } => {
-                f(otherwise);
-                for (condition, value) in branches.iter().rev() { f(value); f(condition); }
-            }
-            Self::Between { operand, low, high, .. } => { f(high); f(low); f(operand); }
+            Self::Case { branches, otherwise } => case_children_rev(branches, otherwise, f),
             Self::SimpleCase { operand, branches, otherwise } => {
-                f(otherwise);
-                for (candidate, value) in branches.iter().rev() { f(value); f(candidate); }
+                case_children_rev(branches, otherwise, f);
                 f(operand);
+            }
+            Self::Between { operand, low, high, .. } => {
+                let (a, b, c) = expr_step::between_stack(operand, low, high);
+                f(a); f(b); f(c);
             }
             _ => self.for_each_composite_child_rev(f),
         }
@@ -644,10 +628,9 @@ impl Expr {
 
     fn for_each_composite_child_rev<'a>(&'a self, f: &mut impl FnMut(&'a Self)) {
         match self {
-            Self::Subscript { expr, index, .. } => { f(index); f(expr); }
-            Self::Struct(fields) => { for (_, value) in fields.iter().rev() { f(value); } }
-            Self::In { expr, values, .. } => { for value in values.iter().rev() { f(value); } f(expr); }
-            Self::Like { expr, pattern, .. } => { f(pattern); f(expr); }
+            Self::Subscript { expr, index, .. } | Self::Like { expr, pattern: index, .. } => push_pair(expr, index, f),
+            Self::Struct(fields) => fields.iter().rev().for_each(|(_, value)| f(value)),
+            Self::In { expr, values, .. } => values.iter().rev().chain([expr.as_ref()]).for_each(f),
             _ => {}
         }
     }
@@ -655,51 +638,39 @@ impl Expr {
     fn for_each_child_rev<'a>(&'a self, f: &mut impl FnMut(&'a Self)) {
         match self {
             Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. } => f(expr),
-            Self::Binary { left, right, .. } => { f(right); f(left); }
+            Self::Binary { left, right, .. } => push_pair(left, right, f),
             Self::Call { args, .. } | Self::Coalesce(args) | Self::List(args) => { for arg in args.iter().rev() { f(arg); } }
             _ => self.for_each_branch_child_rev(f),
         }
     }
 
     /// Visits this expression and its subexpressions in pre-order, without recursing on the stack.
-    #[allow(clippy::indexing_slicing, reason = "`len` counts the filled slots and never passes `INLINE`. This runs for every node of an expression.")]
     pub fn visit(&self, f: &mut impl FnMut(&Self)) {
-        const INLINE: usize = 16;
-        let mut stack: [Option<&Self>; INLINE] = [None; INLINE];
-        let mut len = 1usize;
-        stack[0] = Some(self);
-        let mut spill: Vec<&Self> = Vec::new();
-        while let Some(expression) = match expr_step::visit_pop_action(spill.is_empty(), len) {
-            VisitStackPop::FromSpill => spill.pop(),
-            VisitStackPop::FromInline { next_len } => {
-                len = next_len;
-                stack[len].take()
-            }
-            VisitStackPop::Done => None,
-        } {
+        let mut stack = [None; 16];
+        let mut len = 0;
+        let mut spill = Vec::new();
+        let mut next = Some(self);
+        while let Some(expression) = next {
             f(expression);
             expression.for_each_child_rev(&mut |child| {
-                match expr_step::visit_push_action(spill.is_empty(), len, INLINE) {
-                    VisitStackPush::Inline { next_len } => {
-                        stack[len] = Some(child);
-                        len = next_len;
-                    }
-                    VisitStackPush::Spill => spill.push(child),
+                let action = expr_step::visit_push_action(spill.is_empty(), len, stack.len());
+                if let (VisitStackPush::Inline { next_len }, Some(slot)) = (action, stack.get_mut(len)) {
+                    *slot = Some(child);
+                    len = next_len;
+                } else {
+                    spill.push(child);
                 }
             });
+            next = pop_child(&mut stack, &mut len, &mut spill);
         }
     }
 
     fn rewrite_branch(&mut self, rewrite: &mut impl FnMut(&mut Self)) {
         match self {
-            Self::Case { branches, otherwise } => {
-                for (condition, value) in branches { condition.rewrite(rewrite); value.rewrite(rewrite); }
-                otherwise.rewrite(rewrite);
-            }
+            Self::Case { branches, otherwise } => rewrite_case(branches, otherwise, rewrite),
             Self::SimpleCase { operand, branches, otherwise } => {
                 operand.rewrite(rewrite);
-                for (candidate, value) in branches { candidate.rewrite(rewrite); value.rewrite(rewrite); }
-                otherwise.rewrite(rewrite);
+                rewrite_case(branches, otherwise, rewrite);
             }
             Self::Between { operand, low, high, .. } => {
                 operand.rewrite(rewrite); low.rewrite(rewrite); high.rewrite(rewrite);
@@ -710,10 +681,11 @@ impl Expr {
 
     fn rewrite_composite(&mut self, rewrite: &mut impl FnMut(&mut Self)) {
         match self {
-            Self::Subscript { expr, index, .. } => { expr.rewrite(rewrite); index.rewrite(rewrite); }
-            Self::Struct(fields) => { for (_, value) in fields { value.rewrite(rewrite); } }
-            Self::In { expr, values, .. } => { expr.rewrite(rewrite); for value in values { value.rewrite(rewrite); } }
-            Self::Like { expr, pattern, .. } => { expr.rewrite(rewrite); pattern.rewrite(rewrite); }
+            Self::Subscript { expr, index, .. } | Self::Like { expr, pattern: index, .. } => {
+                expr.rewrite(rewrite); index.rewrite(rewrite);
+            }
+            Self::Struct(fields) => fields.iter_mut().for_each(|(_, value)| value.rewrite(rewrite)),
+            Self::In { expr, values, .. } => std::iter::once(expr.as_mut()).chain(values).for_each(|v| v.rewrite(rewrite)),
             _ => {}
         }
     }
@@ -743,14 +715,7 @@ impl Expr {
     fn find_missing_column(&self, contains: &impl Fn(ColumnId) -> bool) -> Option<ColumnId> {
         let mut missing = None;
         self.visit(&mut |expr| {
-            if missing.is_some() { return; }
-            match expr {
-                Self::Column { id, .. } if !contains(*id) => { missing = Some(*id); }
-                Self::RowCopy(fields) => {
-                    if let Some(field) = fields.iter().find(|field| !contains(field.id)) { missing = Some(field.id); }
-                }
-                _ => {}
-            }
+            missing = expr_step::first_missing(missing, || missing_here(expr, contains));
         });
         missing
     }
@@ -775,17 +740,9 @@ impl Expr {
         match expr {
             Self::RowCopy(fields) => Self::validate_row_copy_names(fields),
             Self::Binary { op, left, right } => Self::validate_binary_node(*op, left, right, builtins),
-            Self::Between { operand, low, high, .. } => {
-                rtdb_lang::validate_predicate_comparison_types(&operand.data_type_with(builtins), &low.data_type_with(builtins))?;
-                rtdb_lang::validate_predicate_comparison_types(&operand.data_type_with(builtins), &high.data_type_with(builtins))
-            }
+            Self::Between { operand, low, high, .. } => validate_bounds(operand, low, high, builtins),
             Self::Unary { op: op @ (UnaryOp::BitNot | UnaryOp::Negate), expr } => check_unary_operator(builtins, *op, &expr.data_type_with(builtins)),
-            Self::Like { expr, pattern, case_insensitive, .. } => {
-                let id = if *case_insensitive { ScalarId::Ilike } else { ScalarId::Like };
-                builtins.catalog().select_scalar(id, &[expr.data_type_with(builtins), pattern.data_type_with(builtins)]).map(drop)
-            }
-            Self::Subscript { expr, index, .. } => select_subscript_with(builtins, expr, index).map(drop),
-            _ => Ok(()),
+            other => validate_lookup(other, builtins),
         }
     }
 
@@ -828,7 +785,7 @@ pub fn validate_equality_expression(expr: &Expr) -> Result<()> {
     validate_equality_expression_with(expr, &BuiltinTypes::default())
 }
 
-fn validate_equality_list(base: &LogicalType, items: &[Expr], builtins: &BuiltinTypes) -> Result<()> {
+fn validate_equality_list<'a>(base: &LogicalType, items: impl IntoIterator<Item = &'a Expr>, builtins: &BuiltinTypes) -> Result<()> {
     for item in items { rtdb_lang::validate_equality_types(base, &item.data_type_with(builtins))?; }
     Ok(())
 }
@@ -847,11 +804,7 @@ fn validate_equality_node(node: &Expr, builtins: &BuiltinTypes) -> Result<()> {
         Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => {
             rtdb_lang::validate_equality_types(&left.data_type_with(builtins), &right.data_type_with(builtins))
         }
-        Expr::SimpleCase { operand, branches, .. } => {
-            let op_ty = operand.data_type_with(builtins);
-            for (cand, _) in branches { rtdb_lang::validate_equality_types(&op_ty, &cand.data_type_with(builtins))?; }
-            Ok(())
-        }
+        Expr::SimpleCase { operand, branches, .. } => validate_case_tests(operand, branches, builtins),
         Expr::In { expr, values, .. } => validate_equality_list(&expr.data_type_with(builtins), values, builtins),
         Expr::Call { dispatch, args, .. } => validate_equality_call(dispatch, args, builtins),
         _ => Ok(()),
@@ -1155,9 +1108,117 @@ fn extract_narrowing(field: &str, source: &LogicalType) -> Result<bool> {
         Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, format!("EXTRACT {field} is unsupported for {source:?}")))
 }
 
+fn push_pair<'a>(left: &'a Expr, right: &'a Expr, f: &mut impl FnMut(&'a Expr)) {
+    let (first, second) = expr_step::stack_pair(left, right);
+    f(first);
+    f(second);
+}
+
+fn case_children_rev<'a>(branches: &'a [(Expr, Expr)], otherwise: &'a Expr, f: &mut impl FnMut(&'a Expr)) {
+    f(otherwise);
+    for (test, value) in branches.iter().rev() {
+        push_pair(test, value, f);
+    }
+}
+
+fn rewrite_case(branches: &mut [(Expr, Expr)], otherwise: &mut Expr, rewrite: &mut impl FnMut(&mut Expr)) {
+    for (test, value) in branches {
+        test.rewrite(rewrite);
+        value.rewrite(rewrite);
+    }
+    otherwise.rewrite(rewrite);
+}
+
+fn pop_child<'a>(stack: &mut [Option<&'a Expr>], len: &mut usize, spill: &mut Vec<&'a Expr>) -> Option<&'a Expr> {
+    match expr_step::visit_pop_action(spill.is_empty(), *len) {
+        VisitStackPop::FromSpill => spill.pop(),
+        VisitStackPop::FromInline { next_len } => {
+            *len = next_len;
+            stack.get_mut(next_len)?.take()
+        }
+        VisitStackPop::Done => None,
+    }
+}
+
+fn membership_type(expr: &Expr, values: &[Expr], builtins: &BuiltinTypes) -> LogicalType {
+    let input = expr.data_type_with(builtins);
+    boolean_type(values.iter().any(|v| equality_nullable(&input, &v.data_type_with(builtins))))
+}
+
+fn between_type(operand: &Expr, low: &Expr, high: &Expr, builtins: &BuiltinTypes) -> LogicalType {
+    let nullable = |expr: &Expr| expr.data_type_with(builtins).nullable();
+    boolean_type(expr_step::nullable_pair(nullable(operand), || expr_step::nullable_pair(nullable(low), || nullable(high))))
+}
+
+fn missing_here(expr: &Expr, contains: &impl Fn(ColumnId) -> bool) -> Option<ColumnId> {
+    match expr {
+        Expr::Column { id, .. } if !contains(*id) => Some(*id),
+        Expr::RowCopy(fields) => fields.iter().find(|field| !contains(field.id)).map(|field| field.id),
+        _ => None,
+    }
+}
+
+fn integer_round_shape(bits: u8, signed: bool) -> Option<(bool, (i32, i32, u16))> {
+    expr_step::exact_integer_decimal_precision(bits, signed).map(|p| (false, (p, 0, 128)))
+}
+
+fn round_shapes(source: &LogicalType) -> Option<(Vec<(i32, i32, u16)>, usize)> {
+    let mut shapes = Vec::new();
+    let mut decimals = 0;
+    for leg in non_null_legs(source) {
+        let (decimal, shape) = Expr::exact_round_leg_shape(&leg)?;
+        decimals += usize::from(decimal);
+        shapes.push(shape);
+    }
+    Some((shapes, decimals))
+}
+
+fn validate_lookup(expr: &Expr, builtins: &BuiltinTypes) -> Result<()> {
+    match expr {
+        Expr::Like { expr, pattern, case_insensitive, .. } => {
+            let id = expr_step::pattern_operator(*case_insensitive, ScalarId::Like, ScalarId::Ilike);
+            builtins.catalog().select_scalar(id, &[expr.data_type_with(builtins), pattern.data_type_with(builtins)]).map(drop)
+        }
+        Expr::Subscript { expr, index, .. } => select_subscript_with(builtins, expr, index).map(drop),
+        _ => Ok(()),
+    }
+}
+
+fn validate_bounds(operand: &Expr, low: &Expr, high: &Expr, builtins: &BuiltinTypes) -> Result<()> {
+    let ty = operand.data_type_with(builtins);
+    rtdb_lang::validate_predicate_comparison_types(&ty, &low.data_type_with(builtins))?;
+    rtdb_lang::validate_predicate_comparison_types(&ty, &high.data_type_with(builtins))
+}
+
+fn validate_case_tests(operand: &Expr, branches: &[(Expr, Expr)], builtins: &BuiltinTypes) -> Result<()> {
+    validate_equality_list(&operand.data_type_with(builtins), branches.iter().map(|(candidate, _)| candidate), builtins)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn case_children_and_spilled_visit_preserve_written_order() {
+        let parameter = |index| Expr::Parameter { index, data_type: LogicalType::Nothing };
+        let mut case = Expr::SimpleCase {
+            operand: Box::new(parameter(0)),
+            branches: (0..10).map(|i| (parameter(2 * i + 1), parameter(2 * i + 2))).collect(),
+            otherwise: Box::new(parameter(21)),
+        };
+        let expected = (0..22).collect::<Vec<_>>();
+        let mut visited = Vec::new();
+        case.visit(&mut |expr| {
+            if let Expr::Parameter { index, .. } = expr { visited.push(*index); }
+        });
+        assert_eq!(visited, expected);
+        assert!(case.children().into_iter().eq(expected.iter().map(|i| parameter(*i)).collect::<Vec<_>>().iter()));
+        let mut rewritten = Vec::new();
+        case.rewrite(&mut |expr| {
+            if let Expr::Parameter { index, .. } = expr { rewritten.push(*index); }
+        });
+        assert_eq!(rewritten, expected);
+    }
 
     #[test]
     fn comparison_operators_round_trip_without_including_distinctness() {

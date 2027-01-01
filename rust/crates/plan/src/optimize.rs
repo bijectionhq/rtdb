@@ -20,16 +20,7 @@ use crate::join_evidence::{JoinBuildReason, JoinPlanEvidence};
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     use step::Preparation;
     let rewrite = match step::preparation_step(relation_rewrite_flags(&relation), decorrelates) {
-        Preparation::Marks { decorrelate } => {
-            let mut ids = Ids::after(&relation)?;
-            let split = Rewrite::from_the_leaves(&relation, (), &|_, _, ()| Some(()),
-                &mut |query, ()| Ok(or_same(query, rules::failing_candidates_apart(query, &mut ids)?)))?;
-            if decorrelate {
-                split.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?
-            } else {
-                split
-            }
-        }
+        Preparation::Marks { decorrelate } => prepare_marks(&relation, decorrelate)?,
         Preparation::Applies => dependent_plans_as_joins(&relation, &mut Ids::after(&relation)?)?,
         Preparation::Conditions => take_conditions_apart(&relation)?,
         Preparation::Unchanged => Rewrite::same(&relation),
@@ -50,16 +41,13 @@ fn merge_rewrite_flags(seen: (bool, bool, bool), child: (bool, bool, bool)) -> (
 
 fn relation_rewrite_flags(relation: &Relation) -> (bool, bool, bool) {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        let mut flags = match relation.node() {
+        let flags = match relation.node() {
             RelationNode::Mark { .. } => (true, false, false),
             RelationNode::Apply { .. } => (false, true, false),
             RelationNode::Join { condition: Some(_), .. } => (false, false, true),
             _ => (false, false, false),
         };
-        for child in relation.children() {
-            flags = merge_rewrite_flags(flags, relation_rewrite_flags(child));
-        }
-        flags
+        relation.children().into_iter().fold(flags, |seen, child| merge_rewrite_flags(seen, relation_rewrite_flags(child)))
     })
 }
 
@@ -69,7 +57,8 @@ fn converge(mut rewrite: Rewrite) -> Result<Arc<Relation>> {
         let before = Arc::clone(rewrite.plan());
         rewrite = rewrite.then(rules::without_unused_columns)?.then(push)?;
         let after = rewrite.plan();
-        if Arc::ptr_eq(&before, after) || stacker::maybe_grow(512 * 1024, 16 * 1024 * 1024, || before == *after) { break; }
+        if step::converged(Arc::ptr_eq(&before, after), ||
+            stacker::maybe_grow(512 * 1024, 16 * 1024 * 1024, || before == *after)) { break; }
     }
     Ok(rewrite.into_plan())
 }
@@ -191,14 +180,11 @@ fn below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
 }
 
 fn stacked_selection(query: &Arc<Relation>, predicate: &Expr, existing: &Expr) -> Result<Rewrite> {
-    if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
-    // A selection that can fail does not keep one that cannot from the operators beneath it.
-    let upper_decides = decides(predicate);
-    let passes = step::selection_passes(upper_decides, upper_decides && decides(existing));
-    if !passes && rules::selection_order(existing) <= rules::selection_order(predicate) { return over_scan(query); }
-    match rules::swap_selections(query)? {
-        Some(swapped) => swapped.then(|query| Rewrite::beneath(query, push_selection))?.then(over_scan),
-        None => over_scan(query),
+    let blocked = matches!(existing, Expr::Literal(Value::Bool(false)));
+    match step::stacked(blocked, || swap_needed(predicate, existing)) {
+        step::Stacked::Keep => Ok(Rewrite::same(query)),
+        step::Stacked::Merge => over_scan(query),
+        step::Stacked::Swap => swap_and_push(query),
     }
 }
 
@@ -218,9 +204,10 @@ fn below_join(query: &Arc<Relation>, left: &Arc<Relation>, right: &Arc<Relation>
 
 /// Merges a selection into the one below it where that one stands over a scan.
 fn over_scan(query: &Arc<Relation>) -> Result<Rewrite> {
-    let scans = |relation: &Relation| matches!(relation.node(), RelationNode::Filter { input, .. } if matches!(input.node(), RelationNode::Scan(_)));
-    match query.node() {
-        RelationNode::Filter { input, .. } if scans(input) => Ok(or_same(query, rules::merge_selections(query)?)),
+    let RelationNode::Filter { input, .. } = query.node() else { return Ok(Rewrite::same(query)) };
+    let RelationNode::Filter { input: source, .. } = input.node() else { return Ok(Rewrite::same(query)) };
+    match source.node() {
+        RelationNode::Scan(_) => Ok(or_same(query, rules::merge_selections(query)?)),
         _ => Ok(Rewrite::same(query)),
     }
 }
@@ -396,7 +383,7 @@ fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, st
 
 fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
     let Expr::Literal(value) = fetch? else { return None };
-    u64::try_from(i64::try_from(rtdb_storage_encoding::numeric_list::NumericCell::from_value(value)?.integer()?).ok()?).ok()
+    step::fetch_count(rtdb_storage_encoding::numeric_list::NumericCell::from_value(value)?.integer()?)
 }
 
 /// `rows` filtered by `predicate`: an equality with a constant keeps a row per one of the column's `distinct` values,
@@ -406,14 +393,8 @@ fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(C
         Expr::Literal(Value::Bool(false) | Value::Null) => Ok(Some(0)),
         Expr::Binary { op: BinaryOp::And, left, right } =>
             Ok(smaller_estimate(filtered_rows(rows, left, distinct)?, filtered_rows(rows, right, distinct)?)),
-        Expr::Binary { op, left, right } => {
-            let divisor = match step::selectivity(*op, filter_operand(left), filter_operand(right)) {
-                step::Selectivity::Equality(id) => step::equality_divisor(distinct(id)?),
-                step::Selectivity::Half => 2,
-                step::Selectivity::All => return Ok(rows),
-            };
-            Ok(rows.map(|rows| share(rows, divisor)))
-        }
+        Expr::Binary { op, left, right } =>
+            estimate_comparison(rows, step::selectivity(*op, filter_operand(left), filter_operand(right)), distinct),
         _ => Ok(rows),
     })
 }
@@ -707,8 +688,57 @@ fn cross_groups<T: JoinTree>(
     Ok(reordered)
 }
 
+fn swap_needed(upper: &Expr, lower: &Expr) -> bool {
+    // A lower predicate that can fail must not block a deciding upper predicate.
+    let safe = decides(upper);
+    if step::selection_passes(safe, safe && decides(lower)) { return true; }
+    let lower_rank = rules::selection_order(lower);
+    step::cheaper_selection(rules::selection_order(upper), lower_rank)
+}
+
+fn prepare_marks(relation: &Arc<Relation>, decorrelate: bool) -> Result<Rewrite> {
+    let mut ids = Ids::after(relation)?;
+    let split = Rewrite::from_the_leaves(relation, (), &|_, _, ()| Some(()),
+        &mut |query, ()| Ok(or_same(query, rules::failing_candidates_apart(query, &mut ids)?)))?;
+    if !decorrelate { return Ok(split); }
+    split.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))
+}
+
+fn estimate_comparison(
+    rows: Option<u64>, selectivity: step::Selectivity<ColumnId>, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>,
+) -> Result<Option<u64>> {
+    let divisor = match selectivity {
+        step::Selectivity::Equality(id) => step::equality_divisor(distinct(id)?),
+        step::Selectivity::Half => 2,
+        step::Selectivity::All => return Ok(rows),
+    };
+    Ok(rows.map(|rows| share(rows, divisor)))
+}
+
+fn swap_and_push(query: &Arc<Relation>) -> Result<Rewrite> {
+    match rules::swap_selections(query)? {
+        Some(swapped) => swapped.then(|query| Rewrite::beneath(query, push_selection))?.then(over_scan),
+        None => over_scan(query),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fetch_estimates_require_nonnegative_signed_counts() {
+        assert_eq!(super::step::fetch_count(-1), None);
+        assert_eq!(super::step::fetch_count(0), Some(0));
+        assert_eq!(super::step::fetch_count(i64::MAX as i128), Some(i64::MAX as u64));
+        assert_eq!(super::step::fetch_count(i64::MAX as i128 + 1), None);
+    }
+
+    #[test]
+    fn equal_selection_ranks_preserve_written_order() {
+        assert!(!super::step::cheaper_selection((1, 3), (1, 3)));
+        assert!(super::step::cheaper_selection((1, 6), (2, 1)));
+        assert!(super::step::cheaper_selection((1, 2), (1, 3)));
+    }
+
     fn join_evidence(node: &PhysicalNode) -> Option<JoinPlanEvidence> {
         match node.operator() {
             crate::PhysicalOperator::Join { evidence, .. } => evidence,

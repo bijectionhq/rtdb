@@ -449,3 +449,57 @@ pub(crate) fn extract_narrowing(epoch: bool, nanos: bool, date: bool) -> Option<
     if extract_epoch_on_date_refused(epoch, date) { None }
     else { Some(extract_casts_to_i32(epoch, nanos)) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == right, out.1 == left,
+))]
+pub(crate) fn stack_pair<T>(left: T, right: T) -> (T, T) {
+    (right, left)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == high, out.1 == low, out.2 == operand,
+))]
+pub(crate) fn between_stack<T>(operand: T, low: T, high: T) -> (T, T, T) {
+    (high, low, operand)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !left ==> call_requires(right, ()),
+    ensures
+        left ==> out,
+        !left ==> call_ensures(right, (), out),
+))]
+pub(crate) fn nullable_pair<F: FnOnce() -> bool>(left: bool, right: F) -> bool {
+    if left { true } else { right() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires previous is None ==> call_requires(inspect, ()),
+    ensures
+        previous is Some ==> out == previous,
+        previous is None ==> call_ensures(inspect, (), out),
+))]
+pub(crate) fn first_missing<T, F: FnOnce() -> Option<T>>(previous: Option<T>, inspect: F) -> Option<T> {
+    match previous {
+        Some(id) => Some(id),
+        None => inspect(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if previous.0 >= next.0 { previous.0 } else { next.0 },
+    out.1 == if previous.1 >= next.1 { previous.1 } else { next.1 },
+))]
+pub(crate) fn round_extent(previous: (i32, u16), next: (i32, u16)) -> (i32, u16) {
+    let digits = if previous.0 >= next.0 { previous.0 } else { next.0 };
+    let width = if previous.1 >= next.1 { previous.1 } else { next.1 };
+    (digits, width)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if insensitive { ilike } else { like },
+))]
+pub(crate) fn pattern_operator<T>(insensitive: bool, like: T, ilike: T) -> T {
+    if insensitive { ilike } else { like }
+}

@@ -23641,6 +23641,7 @@ rust/crates/plan/src/expr.rs	arithmetic_of	shell	thin planner expression shell d
 rust/crates/plan/src/expr.rs	arithmetic_pair_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	arithmetic_type_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	between	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	between_type	shell	Supplies lazy operand and bound type checks to nullable_pair.
 rust/crates/plan/src/expr.rs	binary_arith_or_logic_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	binary_cmp_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	binary_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23652,6 +23653,7 @@ rust/crates/plan/src/expr.rs	call	shell	thin planner expression shell delegating
 rust/crates/plan/src/expr.rs	call_analyzer	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	call_named	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	call_with_catalog	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	case_children_rev	shell	Pushes the default and reversed case pairs through push_pair.
 rust/crates/plan/src/expr.rs	cast	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	cast_target	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	catalog	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23700,12 +23702,15 @@ rust/crates/plan/src/expr.rs	for_each_branch_child_rev	shell	thin planner expres
 rust/crates/plan/src/expr.rs	for_each_child_rev	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	for_each_composite_child_rev	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	from	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	integer_round_shape	shell	Renders the integer precision selected by exact_integer_decimal_precision.
 rust/crates/plan/src/expr.rs	integer_series_leg	shell	Projects list element type and nullness into the integer series leg check.
 rust/crates/plan/src/expr.rs	is_catalogued	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_null_only	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_range_multiply	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_volatile	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	leaf_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	membership_type	shell	Visits the IN candidates for the equality nullability decision.
+rust/crates/plan/src/expr.rs	missing_here	shell	Projects direct and copied field references for first_missing.
 rust/crates/plan/src/expr.rs	non_null_legs	shell	Iterates the non-null logical legs in their existing order.
 rust/crates/plan/src/expr.rs	normalize_call_args	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	normalize_series_call	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23713,12 +23718,16 @@ rust/crates/plan/src/expr.rs	null_literal	shell	Identifies literal SQL null and 
 rust/crates/plan/src/expr.rs	operator	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	parameter_count	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	parse_clock_precision_unit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	pop_child	shell	Takes the slot or spill entry selected by visit_pop_action.
 rust/crates/plan/src/expr.rs	predicate_type	shell	Renders the nullability outcome from the predicate typing steps.
+rust/crates/plan/src/expr.rs	push_pair	shell	Calls the visitor in stack_pair order.
 rust/crates/plan/src/expr.rs	referenced_columns	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	relation	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	rewrite	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	rewrite_branch	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	rewrite_case	shell	Rewrites each test and value in source order before the default.
 rust/crates/plan/src/expr.rs	rewrite_composite	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	round_shapes	shell	Collects non-null exact shapes for decimal_round_needs_target and round_extent.
 rust/crates/plan/src/expr.rs	select_subscript	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	select_subscript_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	selected_type	shell	Projects catalog compute results into compute_type with Nothing as the expression bottom type.
@@ -23728,6 +23737,8 @@ rust/crates/plan/src/expr.rs	subscript	shell	thin planner expression shell deleg
 rust/crates/plan/src/expr.rs	unary_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	unary_operator	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_binary_node	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	validate_bounds	shell	Passes the operand and bounds in source order to comparison validation.
+rust/crates/plan/src/expr.rs	validate_case_tests	shell	Passes the simple CASE test operands to validate_equality_list in source order.
 rust/crates/plan/src/expr.rs	validate_columns	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_columns_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_equality_call	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23735,6 +23746,7 @@ rust/crates/plan/src/expr.rs	validate_equality_expression	shell	thin planner exp
 rust/crates/plan/src/expr.rs	validate_equality_expression_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_equality_list	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_equality_node	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	validate_lookup	shell	Forwards LIKE and subscript arguments to catalog validation after pattern_operator selection.
 rust/crates/plan/src/expr.rs	validate_node_semantics	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	validate_row_copy_names	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	visit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23758,6 +23770,7 @@ rust/crates/plan/src/optimize.rs	decorrelate	shell	returns the decorrelated join
 rust/crates/plan/src/optimize.rs	dependent_plans_as_joins	shell	orders dependent rewrites around applied marks
 rust/crates/plan/src/optimize.rs	direct_equijoin	shell	checks conjunctions and opposing join key placement
 rust/crates/plan/src/optimize.rs	direct_join_columns	shell	Passes the binary operator, column IDs and borrowed key types to direct_pair.
+rust/crates/plan/src/optimize.rs	estimate_comparison	shell	Reads a distinct estimate only for the equality selected by selectivity and forwards the divisor to share.
 rust/crates/plan/src/optimize.rs	estimate_groups	shell	bounds group count using distinct sketches and input rows
 rust/crates/plan/src/optimize.rs	estimate_join	shell	Looks up the sketches for the keys from order_pair and passes their join_cardinality to joined_rows when literal counts are unavailable.
 rust/crates/plan/src/optimize.rs	estimate_operator	shell	dispatches aggregate, filter, limit and join estimates
@@ -23783,6 +23796,7 @@ rust/crates/plan/src/optimize.rs	order_joins	shell	lowers child plans before ord
 rust/crates/plan/src/optimize.rs	order_with_statistics	shell	lowers the prepared relation with table statistics
 rust/crates/plan/src/optimize.rs	over_scan	shell	merges adjacent selections over scans
 rust/crates/plan/src/optimize.rs	prepare	shell	Runs the passes selected by preparation_step before bounded convergence
+rust/crates/plan/src/optimize.rs	prepare_marks	shell	Runs the mark passes selected by preparation_step with one identifier allocator.
 rust/crates/plan/src/optimize.rs	projected_column	shell	resolves a projected column reference
 rust/crates/plan/src/optimize.rs	push	shell	Passes pushdown_barrier and outer_join_run decisions to the bottom-up traversal and dispatches each visited node through push_node.
 rust/crates/plan/src/optimize.rs	push_node	shell	dispatches each relational operator to its pushdown rule
@@ -23798,6 +23812,8 @@ rust/crates/plan/src/optimize.rs	select_in_sides	shell	pushes predicates into th
 rust/crates/plan/src/optimize.rs	select_memberships	shell	rewrites memberships and pushes selections below the result
 rust/crates/plan/src/optimize.rs	selected_apply	shell	tries a selected mark before the underlying apply rewrite
 rust/crates/plan/src/optimize.rs	stacked_selection	shell	orders deciding predicates before swapping stacked selections
+rust/crates/plan/src/optimize.rs	swap_and_push	shell	Applies the swap selected by stacked and descends before merging over a scan.
+rust/crates/plan/src/optimize.rs	swap_needed	shell	Combines selection_passes and cheaper_selection while delaying lower predicate analysis.
 rust/crates/plan/src/optimize.rs	take_conditions_apart	shell	splits conditions into conjuncts from the leaves
 rust/crates/plan/src/parameters.rs	bind	shell	Checks covers_slots before collecting bind_slot results in argument order
 rust/crates/plan/src/parameters.rs	bind_slot	shell	Projects supplied values and slot tags for bind_value and translates refusal to a PATCH endpoint anomaly
