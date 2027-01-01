@@ -43,6 +43,37 @@ async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
 fn inverse_equals_one(column: Expr) -> Expr { Expr::binary(BinaryOp::Eq,Expr::binary(BinaryOp::Divide,literal(1),column),literal(1)) }
 
 #[tokio::test]
+async fn correlated_apply_uses_the_same_probe_order_for_semi_anti_and_exists_bits() {
+    use rtdb_plan::ApplyKind;
+
+    let execution = execution(17);
+    let baseline = execution.context.memory.used_bytes();
+    let probes = (0..131).collect::<Vec<i64>>();
+    let hits = [0, 63, 64, 130];
+    for kind in [ApplyKind::Semi, ApplyKind::Anti, ApplyKind::Exists] {
+        let input = table(0, &probes);
+        let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
+        let dependent = Arc::new(table(1, &hits).filter(Expr::binary(BinaryOp::Eq, column(1), parameter)).unwrap());
+        let output = (kind == ApplyKind::Exists).then(|| field(2, LogicalType::Scalar(ScalarType::Bool)));
+        let schema = kind.result_schema(input.schema(), dependent.schema(), output.as_ref()).unwrap();
+        let relation = Arc::new(Relation::new(schema, RelationNode::Apply {
+            input, dependent, arguments: vec![(0, column(0))], kind, output,
+        }).unwrap());
+        let mut cursor = open(relation, &execution).await;
+        let expected = probes.iter().filter_map(|&id| {
+            let found = hits.contains(&id);
+            if kind == ApplyKind::Exists { Some(vec![Value::I64(id), Value::Bool(found)]) }
+            else { (found == (kind == ApplyKind::Semi)).then(|| vec![Value::I64(id)]) }
+        }).collect::<Vec<_>>();
+        let mut actual = Vec::new();
+        while let Some(page) = cursor.next_batch().await.unwrap() { actual.extend(page_rows(page)); }
+        assert_eq!(actual, expected);
+        drop(cursor);
+        assert_eq!(execution.context.memory.used_bytes(), baseline);
+    }
+}
+
+#[tokio::test]
 async fn correlated_mark_adds_a_nullable_boolean_to_the_original_arrow_input() {
     let execution = execution(1);
     let relation = mark(table(0, &[1, 2]), table(1, &[1]), Expr::binary(BinaryOp::Eq, column(0), column(1)), true);

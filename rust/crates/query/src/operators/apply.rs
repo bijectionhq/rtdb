@@ -16,11 +16,11 @@ use super::unnest::FilteredUnnestCounts;
 
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, StructArray};
+use arrow_array::{Array, ArrayRef, BooleanArray, StructArray, builder::BooleanBuilder};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
-    ApplyPages, Column, ColumnBatch, FundedColumn, captured_list_child, copyable, plain_scalar, poll_nested_batch,
+    ApplyPages, Column, ColumnBatch, FundedColumn, PredicateSelection, captured_list_child, copyable, plain_scalar, poll_nested_batch,
     size_error, stable_read_layout,
 };
 use rtdb_plan::Schema;
@@ -632,20 +632,22 @@ impl BatchApplyPlan {
     async fn tested(&self, batch: Arc<ColumnBatch>) -> Result<Option<ColumnBatch>> {
         let context = self.expressions.context.as_ref();
         let memory = context.memory();
-        let row_bytes = std::mem::size_of::<bool>() + std::mem::size_of::<Option<bool>>() + 1;
-        let bytes = step::page_bytes(batch.len, row_bytes, 512)
+        let bitmaps = if self.kind == ApplyKind::Mark { 2 } else { 1 };
+        let bytes = step::page_bytes(batch.len.div_ceil(8), bitmaps, 512)
             .ok_or_else(|| invalid(super::errors::ROW_SIZE, "Apply output allocation overflow"))?;
         let reservation = memory.reserve(bytes)?;
-        let mut marks = Vec::with_capacity(batch.len);
+        let mut marks = BooleanBuilder::with_capacity(batch.len);
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
-            marks.push(self.tested_row(&batch, row).await?);
+            let mark = self.tested_row(&batch, row).await?;
+            marks.append_option(mark);
         }
         let mut batch = sole_input(batch, "Apply input remains borrowed")?;
+        let marks = marks.finish();
         if matches!(self.kind, ApplyKind::Semi | ApplyKind::Anti) {
-            let selected = marks.into_iter().map(step::is_settled).collect::<Vec<bool>>();
-            if !selected.contains(&true) { return Ok(None); }
-            return batch.select(&selected, memory).map(Some);
+            let selected = PredicateSelection::from_arrow(marks, reservation)?;
+            if selected.is_empty() { return Ok(None); }
+            return batch.select_predicate(&selected, memory).map(Some);
         }
         batch.append_column(mark_column(marks, self.kind)?, reservation, memory)?;
         Ok(Some(batch))
@@ -662,8 +664,8 @@ fn sole_input(batch: Arc<ColumnBatch>, borrowed: &'static str) -> Result<ColumnB
     Arc::try_unwrap(batch).map_err(|_| invalid_input(borrowed))
 }
 
-fn mark_column(marks: Vec<Option<bool>>, kind: ApplyKind) -> Result<Column> {
-    let array = Arc::new(arrow_array::BooleanArray::from(marks));
+fn mark_column(marks: BooleanArray, kind: ApplyKind) -> Result<Column> {
+    let array = Arc::new(marks);
     let ty = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Bool);
     let ty = if kind == ApplyKind::Mark { ty.maybe() } else { ty };
     let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
