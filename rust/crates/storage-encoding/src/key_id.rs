@@ -58,11 +58,95 @@ pub fn names_receipt_dependency(unit: &[u8]) -> bool { unit.starts_with(RECEIPT_
 mod stored;
 pub use stored::KeyId;
 
+const KEY_ID_DOMAIN: &[u8] = b"rtdb.erased-unit.v1\0";
+const KEY_ID_CACHE_MAX_LEN: usize = 64;
+const KEY_ID_CACHE_SLOTS: usize = 16;
+
+#[derive(Clone, Copy)]
+struct KeyIdCacheEntry {
+    len: u8,
+    bytes: [u8; KEY_ID_CACHE_MAX_LEN],
+    digest: [u8; 32],
+}
+
+impl KeyIdCacheEntry {
+    const EMPTY: Self = Self {
+        len: 0,
+        bytes: [0u8; KEY_ID_CACHE_MAX_LEN],
+        digest: [0u8; 32],
+    };
+}
+
+struct KeyIdCache {
+    entries: [KeyIdCacheEntry; KEY_ID_CACHE_SLOTS],
+    len: usize,
+}
+
+impl KeyIdCache {
+    const fn new() -> Self {
+        Self {
+            entries: [KeyIdCacheEntry::EMPTY; KEY_ID_CACHE_SLOTS],
+            len: 0,
+        }
+    }
+
+    fn lookup_or_insert(&mut self, unit: &[u8]) -> [u8; 32] {
+        let unit_len = unit.len();
+        for idx in 0..self.len {
+            if let Some(entry) = self.entries.get(idx)
+                && usize::from(entry.len) == unit_len
+                && entry.bytes.get(..unit_len) == Some(unit)
+            {
+                let digest = entry.digest;
+                if idx != 0 {
+                    self.entries.swap(idx, idx - 1);
+                }
+                return digest;
+            }
+        }
+        let mut buf = [0u8; KEY_ID_DOMAIN.len() + KEY_ID_CACHE_MAX_LEN];
+        let total = KEY_ID_DOMAIN.len() + unit_len;
+        if let Some(head) = buf.get_mut(..KEY_ID_DOMAIN.len()) {
+            head.copy_from_slice(KEY_ID_DOMAIN);
+        }
+        if let Some(tail) = buf.get_mut(KEY_ID_DOMAIN.len()..total) {
+            tail.copy_from_slice(unit);
+        }
+        let digest: [u8; 32] = Sha256::digest(buf.get(..total).unwrap_or(&[])).into();
+        let mut entry = KeyIdCacheEntry {
+            len: unit_len as u8,
+            bytes: [0u8; KEY_ID_CACHE_MAX_LEN],
+            digest,
+        };
+        if let Some(dst) = entry.bytes.get_mut(..unit_len) {
+            dst.copy_from_slice(unit);
+        }
+        let keep = self.len.min(KEY_ID_CACHE_SLOTS - 1);
+        if let Some(slice) = self.entries.get_mut(..keep + 1) {
+            slice.rotate_right(1);
+            if let Some(first) = slice.first_mut() {
+                *first = entry;
+            }
+        }
+        if self.len < KEY_ID_CACHE_SLOTS {
+            self.len += 1;
+        }
+        digest
+    }
+}
+
+thread_local! {
+    static KEY_ID_TLS: std::cell::RefCell<KeyIdCache> = const { std::cell::RefCell::new(KeyIdCache::new()) };
+}
+
 impl KeyId {
     /// The digest of `unit`.
     pub fn of(unit: &[u8]) -> Self {
+        if unit.len() <= KEY_ID_CACHE_MAX_LEN {
+            return Self(KEY_ID_TLS.with(|cache| cache.borrow_mut().lookup_or_insert(unit)));
+        }
         let mut digest = Sha256::new();
-        digest.update(b"rtdb.erased-unit.v1\0");
+        digest.update(KEY_ID_DOMAIN);
         digest.update(unit);
         Self(digest.finalize().into())
     }

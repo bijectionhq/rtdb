@@ -1,6 +1,6 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
-use crate::erasure::compact_event_mask;
+use crate::erasure::compact_event_mask_with_table;
 use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
@@ -731,6 +731,7 @@ impl LiveTable {
         &self,
         batch: &IndexBatch,
         erased: &LineageErasures,
+        table_erased: Option<&rtdb_fold_core::erasure::ErasedIids>,
         put: ErasedPut,
         is_receipts: bool,
         memory: &Arc<MemoryBudget>,
@@ -744,12 +745,11 @@ impl LiveTable {
                     continue;
                 }
                 if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
-                    let version = header.version();
-                    if erased
-                        .slot(&self.table, header.iid, header.system_from, version.transaction_version().0, version.ordinal())
-                        .is_some()
-                    {
-                        return Ok(true);
+                    if let Some(te) = table_erased {
+                        let version = header.version();
+                        if te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some() {
+                            return Ok(true);
+                        }
                     }
                 }
                 if is_receipts {
@@ -758,7 +758,7 @@ impl LiveTable {
                         return Ok(true);
                     }
                 }
-                let mask = masked_row(compact_event_mask(erased, &self.table, batch, row)?, false, false);
+                let mask = masked_row(compact_event_mask_with_table(erased, table_erased, &self.table, batch, row)?, false, false);
                 if mask_changes_row(mask) {
                     return Ok(true);
                 }
@@ -774,12 +774,11 @@ impl LiveTable {
                 continue;
             }
             if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
-                let version = header.version();
-                if erased
-                    .slot(&self.table, header.iid, header.system_from, version.transaction_version().0, version.ordinal())
-                    .is_some()
-                {
-                    return Ok(true);
+                if let Some(te) = table_erased {
+                    let version = header.version();
+                    if te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some() {
+                        return Ok(true);
+                    }
                 }
             }
             let event = view.borrow_event(row)?;
@@ -905,6 +904,7 @@ impl LiveTable {
     /// read stays, and the flush tells it by name.
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
+        let table_erased = erased.table(&self.table);
         enum MaskSlot {
             Keep(Arc<IndexBatch>),
             Rebuilt(Vec<PageEvent>),
@@ -913,7 +913,7 @@ impl LiveTable {
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
-            if !self.batch_needs_masking(batch, erased, put, is_receipts, memory)? {
+            if !self.batch_needs_masking(batch, erased, table_erased, put, is_receipts, memory)? {
                 slots.push(MaskSlot::Keep(Arc::clone(batch)));
                 continue;
             }

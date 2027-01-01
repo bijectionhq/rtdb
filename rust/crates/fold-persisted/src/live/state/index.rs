@@ -336,12 +336,15 @@ impl LiveIndex {
                     remove_sections.push(Arc::clone(key));
                     continue;
                 }
+                let table_erased = erased.table(&key.table);
                 let local = tombstones.get(&key.table);
-                if erased.table(&key.table).is_none() && local.is_none() {
+                if table_erased.is_none() && local.is_none() {
                     continue;
                 }
                 let masked = section.entries.masking(|version| {
-                    let hidden = crate::erasure::hidden(erased, &key.table, version);
+                    let hidden = table_erased.is_some_and(|te| {
+                        te.slot(Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
+                    });
                     let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
                     index_step::section_version_hidden(hidden, tombstoned)
                 });

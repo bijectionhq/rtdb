@@ -111,19 +111,40 @@ pub fn compact_event_mask(
     batch: &crate::live::IndexBatch,
     row: usize,
 ) -> Result<EventMask> {
+    compact_event_mask_with_table(masks, masks.table(table), table, batch, row)
+}
+
+/// As [`compact_event_mask`], reusing a pre-looked-up `table_erased = masks.table(table)` across
+/// all rows of a table or batch to avoid repeated `BTreeMap<TableRef, ErasedIids>` lookups.
+pub(crate) fn compact_event_mask_with_table(
+    masks: &LineageErasures,
+    table_erased: Option<&rtdb_fold_core::erasure::ErasedIids>,
+    table: &TableRef,
+    batch: &crate::live::IndexBatch,
+    row: usize,
+) -> Result<EventMask> {
     let header = batch.header(row)?;
-    let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, header, |columns| {
-        let Some(&column) = columns.first() else { return Ok(false); };
-        let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell(row, column) else {
-            return Ok(false);
-        };
-        let closed = match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
-            Some(recorded) => list.iter().any(|unit| masks.closes_dependency(&KeyId::of(unit).0, recorded)),
-            None => list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
-        };
-        Ok(closed)
+    let version = header.version();
+    let slot = table_erased.and_then(|erased| {
+        erased.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal())
     });
-    Ok(mask)
+    let columns = unit_mask_columns(masks, table);
+    let closed = match read_op::attachments(header.op, slot.is_some(), !columns.is_empty(), masks.has_closed_units()) {
+        read_op::Attachments::Columns => {
+            if let Some(&column) = columns.first()
+                && let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell(row, column)
+            {
+                match event_step::seen_of(is_receipts_table(table), version.transaction_version().0) {
+                    Some(recorded) => list.iter().any(|unit| masks.closes_raw_dependency(unit, recorded)),
+                    None => masks.has_closed_units() && list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
+                }
+            } else {
+                false
+            }
+        }
+        read_op::Attachments::DeleteUnits | read_op::Attachments::Skip => false,
+    };
+    Ok(EventMask::of(header.op, slot, closed))
 }
 
 #[allow(clippy::unreachable, reason = "`event_mask` opens units only for a put, with its one attachment column, or a delete. A guess here would show or lose a row.")]

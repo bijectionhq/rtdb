@@ -665,6 +665,39 @@ impl LineageErasures {
         dependency_step::closes(entry, held, version, below, owes)
     }
 
+    /// Fast path of [`Self::closes_dependency`] from raw attachment bytes, avoiding SHA-256
+    /// hashing for reserved markers, non-closed raw units, and receipts recorded at or above
+    /// the latest erase version.
+    pub fn closes_raw_dependency(&self, raw: &[u8], version: u64) -> bool {
+        use rtdb_storage_encoding::key_id::{KeyId, RECEIPT_DEPENDENCY};
+
+        if let Some(suffix) = raw.strip_prefix(RECEIPT_DEPENDENCY) {
+            if let [tag] = *suffix {
+                if tag == super::attachment_step::marker_tag(super::attachment_step::Marker::Withheld) {
+                    return true;
+                }
+                if tag == super::attachment_step::marker_tag(super::attachment_step::Marker::Unresolved) {
+                    return self.has_unresolved()
+                        || (self.has_closed_units() && self.closes_in_memory(&dependency::unresolved_digest()));
+                }
+                if tag == super::attachment_step::marker_tag(super::attachment_step::Marker::Lineage) {
+                    return self.has_unresolved()
+                        || version < self.dependents().any
+                        || (self.has_closed_units() && self.closes_in_memory(&dependency::any_digest()));
+                }
+            }
+            let deps = self.dependents();
+            if version >= deps.any || deps.named.is_empty() {
+                return false;
+            }
+            return deps.named.get(&KeyId::of(raw).0).is_some_and(|&below| version < below);
+        }
+        if !self.has_closed_units() {
+            return false;
+        }
+        self.closes_in_memory(&KeyId::of(raw).0)
+    }
+
     fn dependents(&self) -> &ClosedDependencies { self.dependents.0.get_or_init(|| self.closed_dependencies()) }
 
     fn entry_standing(&self, issuer: [u8; 16], version: Version) -> Standing {
@@ -2139,4 +2172,41 @@ fn a_warmed_closure_revision_follows_every_part_of_the_admission() {
     inherited.close_units([[5; 32]], Timestamp(4));
     mask.extend_inherited(&inherited);
     change(&mask);
+}
+
+#[test]
+fn closes_raw_dependency_matches_closes_dependency_across_all_kinds() {
+    use rtdb_storage_encoding::key_id::KeyId;
+
+    let table = TableRef::new("app", "orders");
+    let other_table = TableRef::new("app", "other");
+    let iid = Iid([7; 16]);
+    let other_iid = Iid([8; 16]);
+
+    let mut mask = LineageErasures::default();
+    mask.erase_through(&table, iid, EraseMark { time: Timestamp(10), version: 5, ordinal: 0 });
+    mask.close_units([KeyId::of(b"unit/closed").0], Timestamp(20));
+
+    let mut deps = dependency::Dependencies::default();
+    deps.units([b"unit/closed".to_vec(), b"unit/open".to_vec()]);
+    deps.row(&table, iid);
+    deps.row(&table, other_iid);
+    deps.aggregate(&table);
+    deps.aggregate(&other_table);
+    let mut raw_entries: Vec<Vec<u8>> = deps.entries().into_iter().collect();
+    raw_entries.push(dependency::withheld());
+    raw_entries.push([rtdb_storage_encoding::key_id::RECEIPT_DEPENDENCY, &[0u8]].concat());
+    raw_entries.push([rtdb_storage_encoding::key_id::RECEIPT_DEPENDENCY, &[3u8]].concat());
+
+    for raw in &raw_entries {
+        let digest = KeyId::of(raw).0;
+        for version in [0u64, 4, 5, 6, 100] {
+            assert_eq!(
+                mask.closes_raw_dependency(raw, version),
+                mask.closes_dependency(&digest, version),
+                "mismatch for raw len={} at version={version}",
+                raw.len(),
+            );
+        }
+    }
 }

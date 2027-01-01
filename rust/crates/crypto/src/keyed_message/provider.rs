@@ -27,8 +27,24 @@ impl Keyed<HmacSha256Context> for HmacSha256 {
 
 fn sign_parts<R: Running, K: Keyed<R>, const N: usize>(key: &K, parts: [&[u8]; N]) -> [u8; 32] {
     let mut run = key.begin();
-    for part in parts {
-        run.take(part);
+    let total: usize = parts.iter().map(|part| part.len()).sum();
+    if total <= 128 {
+        let mut buf = [0u8; 128];
+        let mut offset = 0usize;
+        for part in parts {
+            let end = offset + part.len();
+            if let Some(dst) = buf.get_mut(offset..end) {
+                dst.copy_from_slice(part);
+            }
+            offset = end;
+        }
+        if let Some(slice) = buf.get(..total) {
+            run.take(slice);
+        }
+    } else {
+        for part in parts {
+            run.take(part);
+        }
     }
     run.end()
 }

@@ -1,6 +1,5 @@
 use aws_lc_rs::error::Unspecified;
-use rtdb_storage_encoding::id::Iid;
-use rtdb_storage_encoding::id::{EntityId, TableRef};
+use rtdb_storage_encoding::id::{Handle, Iid, TableRef};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -77,8 +76,7 @@ impl RowIidKey {
     /// The complete digest of a typed storage key under the existing IID domain.
     pub fn row_digest(&self, table: &TableRef, key: &[u8]) -> [u8; 32] {
         let mut integer = [0; 8];
-        let id = EntityId::Binary(key.to_vec());
-        let (tag, payload) = id.handle_parts(&mut integer);
+        let (tag, payload) = Handle::Binary(key).parts(&mut integer);
         self.derive_digest(Self::IID_DOMAIN, table, tag, payload)
     }
 
