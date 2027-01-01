@@ -198,7 +198,12 @@ impl<W: AggregateWork> AggregateCursor<W> {
 
     fn accumulate_page(&self, columns: &mut [AggregateColumn], rows: Rows<'_>, mapping: GroupMapping<'_>, groups: usize) -> Result<()> {
         for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
-            column.aggregate(rows, mapping, groups, aggregate, filter.as_ref(), types, &self.schema, &self.execution)?;
+            let selection = filter.as_ref().map(|filter| {
+                self.execution.check_cancelled()?;
+                self.execution.filter_selection(rows.batch, filter)
+            }).transpose()?;
+            if let Some(selection) = &selection { selection.validate_len(rows.len())?; }
+            column.aggregate(rows, mapping, groups, aggregate, selection.as_ref(), types, &self.schema, &self.execution)?;
         }
         Ok(())
     }
@@ -535,60 +540,41 @@ fn parallel_targets<'a>(
     }).collect()
 }
 
-/// Takes each selected row out of `mask` whose argument its group has already taken.
+fn kept(filter: Option<&PredicateSelection>, row: usize) -> bool {
+    filter.is_none_or(|selection| selection.contains(row))
+}
+
+/// Record first arguments in a private bitmap. The filter remains valid for the next aggregate.
 #[allow(clippy::too_many_arguments)]
 fn select_distinct(
-    seen: &mut BatchKeyIndex, input: Rows<'_>, mapping: GroupMapping<'_>, mask: &mut [bool], argument: usize,
-    types: &AggregateTypes, execution: &impl AggregateWork,
-) -> Result<()> {
-    let Rows { batch, shape, .. } = input;
-    let mut retained_source = None;
-    let mut admitted = false;
-    let positions = [argument];
-    let mut typed = None;
-    for (row, (group, selected)) in mapping.iter().zip(mask).enumerate() {
-        execution.check_cancelled()?;
-        if !*selected { continue; }
-        if !admitted {
-            rtdb_plan::validate_equality_types(types.input(), types.input())?;
-            match KeyColumns::projection(batch, &positions).bind_typed(execution) {
-                Ok(readers) => typed = readers,
-                Err(error) if error.is_memory_exhausted() => {},
-                Err(error) => return Err(error),
+    seen: &mut BatchKeyIndex, input: Rows<'_>, mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>,
+    argument: usize, types: &AggregateTypes, execution: &impl AggregateWork,
+) -> Result<PredicateSelection> {
+    let Rows { batch, shape, memory } = input;
+    PredicateSelection::build(batch.len, memory, |bits| {
+        let mut retained_source = None;
+        let mut admitted = false;
+        let positions = [argument];
+        let mut typed = None;
+        for (row, group) in mapping.iter().enumerate() {
+            execution.check_cancelled()?;
+            if !kept(filter, row) {
+                bits.append(false);
+                continue;
             }
-            admitted = true;
+            if !admitted {
+                rtdb_plan::validate_equality_types(types.input(), types.input())?;
+                match KeyColumns::projection(batch, &positions).bind_typed(execution) {
+                    Ok(readers) => typed = readers,
+                    Err(error) if error.is_memory_exhausted() => {},
+                    Err(error) => return Err(error),
+                }
+                admitted = true;
+            }
+            bits.append(seen.insert_distinct_argument(batch, argument, row, group, shape, typed.as_ref(), &mut retained_source, execution)?);
         }
-        *selected = seen.insert_distinct_argument(batch, argument, row, group, shape, typed.as_ref(), &mut retained_source, execution)?;
-    }
-    seen.finish_distinct_argument(retained_source, execution)
-}
-
-enum AggregateMask {
-    All,
-    Bitmap(PredicateSelection),
-    Flags(Vec<bool>),
-}
-
-impl AggregateMask {
-    #[allow(clippy::indexing_slicing, reason = "The flags have one entry for each row of the page.")]
-    fn contains(&self, row: usize) -> bool {
-        match self {
-            Self::All => true,
-            Self::Bitmap(selection) => selection.contains(row),
-            Self::Flags(flags) => flags[row],
-        }
-    }
-
-    fn flags(&mut self, len: usize, scope: &rtdb_budget::allocation::AllocationScope) -> Result<&mut [bool]> {
-        if !matches!(self, Self::Flags(_)) {
-            scope.reserve(len)?;
-            *self = Self::Flags((0..len).map(|row| self.contains(row)).collect());
-        }
-        match self {
-            Self::Flags(flags) => Ok(flags),
-            _ => Err(super::broken("The aggregate mask has no flags")),
-        }
-    }
+        seen.finish_distinct_argument(retained_source, execution)
+    })
 }
 
 enum Accumulation {
@@ -627,28 +613,15 @@ impl AggregateColumn {
         };
         Ok(Self { accumulation, distinct })
     }
-    fn try_counts(counts: &mut GroupStates<i64>, input: Rows<'_>, mapping: GroupMapping<'_>, all: bool,
-        argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<bool> {
-        Ok(match mask {
-            AggregateMask::All => {
-                try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, None, execution)?
-            }
-            AggregateMask::Bitmap(selection) => {
-                try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, Some(selection), execution)?
-            }
-            AggregateMask::Flags(_) => false,
-        })
-    }
 
     fn count_rows(counts: &mut GroupStates<i64>, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize,
-        aggregate: &AggregateExpr, argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<()> {
+        aggregate: &AggregateExpr, argument: Option<usize>, mask: Option<&PredicateSelection>, execution: &impl AggregateWork) -> Result<()> {
         counts.ensure(group_count)?;
         let all = aggregate.function == AggregateFunction::CountStar;
-        let fast_done = Self::try_counts(counts, input, mapping, all, argument, mask, execution)?;
-        if !fast_done {
+        if !try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, mask, execution)? {
             for (row, group) in mapping.iter().enumerate() {
                 execution.check_cancelled_at(row)?;
-                if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
+                if kept(mask, row) && (all || count_is_present(input, row, argument)?) {
                     let count = state_at(&mut counts.values, group)?;
                     *count = count.wrapping_add(1);
                 }
@@ -658,79 +631,60 @@ impl AggregateColumn {
     }
 
     fn append_vectors(vectors: &mut CollectionVectors, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize,
-        aggregate: &AggregateExpr, argument: Option<usize>, mask: &mut AggregateMask,
-        scope: &rtdb_budget::allocation::AllocationScope, execution: &impl AggregateWork) -> Result<()> {
-        let Rows { batch, shape, .. } = input;
+        aggregate: &AggregateExpr, argument: Option<usize>, mask: Option<&PredicateSelection>, execution: &impl AggregateWork) -> Result<()> {
+        let Rows { batch, shape, memory } = input;
         let argument = argument.ok_or_else(|| invalid(super::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
-        if matches!(aggregate.function, AggregateFunction::Percentile { .. }
+        let present = if matches!(aggregate.function, AggregateFunction::Percentile { .. }
             | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion | AggregateFunction::StMakeLine)
         {
-            for (row, selected) in mask.flags(input.len(), scope)?.iter_mut().enumerate() {
-                execution.check_cancelled_at(row)?;
-                if *selected { *selected = count_is_present(input, row, Some(argument))?; }
-            }
-        }
-        vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, shape, execution)?;
-        Ok(())
-    }
-
-    fn select_rows(&mut self, input: Rows<'_>, mapping: GroupMapping<'_>, aggregate: &AggregateExpr,
-        filter: Option<&rtdb_eval::Program>, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork,
-        scope: &rtdb_budget::allocation::AllocationScope) -> Result<(AggregateMask, Option<usize>)> {
-        let mut mask = AggregateMask::All;
-        if let Some(filter) = filter {
-            execution.check_cancelled()?;
-            mask = AggregateMask::Bitmap(execution.filter_selection(input.batch, filter)?);
-        }
-        let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,schema)).transpose()?;
-        if let (Some(seen), Some(argument)) = (&mut self.distinct, argument) {
-            select_distinct(seen, input, mapping, mask.flags(input.len(), scope)?, argument, types, execution)?;
-        }
-        validate_aggregate_input(aggregate,types)?;
-        Ok((mask, argument))
-    }
-
-    fn try_vectorized(vectorized: &mut VectorizedAccumulator, input: Rows<'_>, mapping: GroupMapping<'_>,
-        group_count: usize, argument: Option<usize>, mask: &AggregateMask, execution: &impl AggregateWork) -> Result<bool> {
-        Ok(match mask {
-            AggregateMask::All => {
-                vectorized.try_accumulate(input.batch, argument, mapping, None, group_count, execution)?
-            }
-            AggregateMask::Bitmap(selection) => {
-                vectorized.try_accumulate(input.batch, argument, mapping, Some(selection), group_count, execution)?
-            }
-            AggregateMask::Flags(_) => false,
-        })
+            Some(PredicateSelection::build(input.len(), memory, |bits| {
+                for row in 0..input.len() {
+                    execution.check_cancelled_at(row)?;
+                    bits.append(kept(mask, row) && count_is_present(input, row, Some(argument))?);
+                }
+                Ok(())
+            })?)
+        } else {
+            None
+        };
+        let mask = present.as_ref().or(mask);
+        vectors.append(batch, argument, mapping, |row| kept(mask, row), group_count, shape, execution)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn aggregate(
         &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize, aggregate: &AggregateExpr,
-        filter: Option<&rtdb_eval::Program>, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork,
+        filter: Option<&PredicateSelection>, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork,
     ) -> Result<()> {
-        let scope = execution.scope()?;
-        let (mut mask, argument) = self.select_rows(input, mapping, aggregate, filter, types, schema, execution, &scope)?;
+        let argument = aggregate.argument.as_ref().map(|argument| argument_position(argument, schema)).transpose()?;
+        let distinct = match (&mut self.distinct, argument) {
+            (Some(seen), Some(argument)) => Some(select_distinct(seen, input, mapping, filter, argument, types, execution)?),
+            _ => None,
+        };
+        validate_aggregate_input(aggregate, types)?;
+        let mask = distinct.as_ref().or(filter);
         match &mut self.accumulation {
             Accumulation::Counts(counts) => {
-                Self::count_rows(counts, input, mapping, group_count, aggregate, argument, &mask, execution)?;
+                Self::count_rows(counts, input, mapping, group_count, aggregate, argument, mask, execution)?;
             }
             Accumulation::Vectorized(vectorized) => {
-                let fast_done = Self::try_vectorized(vectorized, input, mapping, group_count, argument, &mask, execution)?;
-                if !fast_done {
+                if !vectorized.try_accumulate(input.batch, argument, mapping, mask, group_count, execution)? {
                     let placeholder = Accumulation::Scalar(ScalarGroups::new(execution.memory())?);
                     let Accumulation::Vectorized(vectorized) = std::mem::replace(&mut self.accumulation, placeholder) else {
                         return Err(super::broken("A vectorized accumulation changed its kind"));
                     };
                     let mut states = vectorized.into_scalar_groups()?;
-                    states.aggregate(input, mapping, |row| mask.contains(row), group_count, argument, aggregate, types, &scope, execution, execution.timezone())?;
+                    states.aggregate(input, mapping, |row| kept(mask, row), group_count, argument, aggregate, types,
+                        &execution.scope()?, execution, execution.timezone())?;
                     self.accumulation = Accumulation::Scalar(states);
                 }
             }
             Accumulation::Scalar(states) => {
-                states.aggregate(input,mapping,|row| mask.contains(row),group_count,argument,aggregate,types,&scope,execution,execution.timezone())?;
+                states.aggregate(input, mapping, |row| kept(mask, row), group_count, argument, aggregate, types,
+                    &execution.scope()?, execution, execution.timezone())?;
             }
             Accumulation::Vectors(vectors) => {
-                Self::append_vectors(vectors, input, mapping, group_count, aggregate, argument, &mut mask, &scope, execution)?;
+                Self::append_vectors(vectors, input, mapping, group_count, aggregate, argument, mask, execution)?;
             }
         }
         Ok(())
@@ -1335,6 +1289,46 @@ mod admission_tests {
                 assert_eq!(memory.used_bytes(), 0);
             }
         }
+    }
+
+    #[test]
+    fn distinct_count_intersects_first_occurrences_and_validity_without_changing_the_filter() {
+        let work = TestExecution::new(TestOptions::default(), 1 << 24);
+        let memory = &work.context.memory;
+        let baseline = memory.used_bytes();
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let field = Field {
+            id: ColumnId(0), name: "value".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: integer.clone().maybe(),
+        };
+        let agg = AggregateExpr {
+            field: Field { id: ColumnId(1), name: "n".into(), data_type: integer, ..field.clone() },
+            function: AggregateFunction::Count, argument: Some(field.expression()), distinct: true,
+            filter: Some(rtdb_plan::Expr::Literal(Value::Bool(true))), order_by: vec![],
+        };
+        let types = super::super::reduction::aggregate_types(&agg, field.data_type.clone(), false, EmissionMode::Execution).unwrap();
+        let schema = Schema::new(vec![field]).unwrap();
+        let mut column = AggregateColumn::new(&agg, &types, &schema, &work).unwrap();
+        let mut expected = [BTreeSet::new(), BTreeSet::new()];
+        for start in [0usize, 137] {
+            let rows = (start..start + 137).map(|i| {
+                vec![if i % 7 == 0 { Value::Null } else { Value::I64((i % 43) as i64) }]
+            }).collect::<Vec<_>>();
+            let batch = ColumnBatch::from_rows(&rows, memory).unwrap();
+            let input = Rows::columns(&batch, &[0], BatchShape::Native, &work).unwrap();
+            let groups = (start..start + 137).map(|i| (i % 2) as i32).collect::<Vec<_>>();
+            let filter = PredicateSelection::from_bits((0..137).map(|row| row % 3 != 0), memory).unwrap();
+            column.aggregate(input, GroupMapping::Grouped(&groups), 2, &agg, Some(&filter), &types, &schema, &work).unwrap();
+            for row in 0..137 {
+                assert_eq!(filter.contains(row), row % 3 != 0);
+                let i = start + row;
+                if row % 3 != 0 && i % 7 != 0 { expected[i % 2].insert(i % 43); }
+            }
+            let Accumulation::Counts(counts) = &column.accumulation else { panic!() };
+            assert_eq!(counts.values, expected.each_ref().map(|set| set.len() as i64));
+        }
+        drop(column);
+        assert_eq!(memory.used_bytes(), baseline);
     }
 
     #[tokio::test]
