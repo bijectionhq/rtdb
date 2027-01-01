@@ -368,12 +368,12 @@ impl<'a> Patcher<'a> {
     ) -> Result<(PatchedMetadata, Vec<PatchedLeaf>)> {
         let memory = &self.storage.options().memory;
         let (directory, decoder) = basis.pages(length)?;
-        let starts = Self::page_starts(site);
+        let mut page_at = Self::page_starts(site.header.page_count(), |page| site.header.page_range(page));
         let mut blocks = BTreeMap::new();
         let mut patched = Vec::new();
         for block in 0..decoder.page_count() {
             let range = decoder.page_range(block)?;
-            let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
+            let page = page_at(range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
             let Some(leaf) = Self::unpatched_leaf(site, page, source, leaves, &mut blocks, block, next_overlay)? else { continue };
             let Some(block) = self.patch_block(site, subjects, closed, issuer, units, &directory, &decoder,
                 block, range, &basis.blooming).await? else { continue };
@@ -409,9 +409,17 @@ impl<'a> Patcher<'a> {
         Ok(Some(leaf))
     }
 
-    fn page_starts(site: &FileView<'_>) -> BTreeMap<u64, u32> {
-        (0..site.header.page_count())
-            .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect()
+    /// The directory checks nonempty, ordered blocks and the unit header tiles the plaintext in page order.
+    /// An empty page can share the next page's start, so take the last match at each block boundary.
+    fn page_starts(count: u32, range: impl Fn(u32) -> Option<std::ops::Range<u64>>) -> impl FnMut(u64) -> Option<u32> {
+        let mut starts = (0..count).filter_map(move |page| range(page).map(|span| (span.start, page))).peekable();
+        move |offset| {
+            let mut found = None;
+            while let Some((start, page)) = starts.next_if(|(start, _)| *start <= offset) {
+                if start == offset { found = Some(page); }
+            }
+            found
+        }
     }
 
     async fn leaf_seal(&self, site: &FileView<'_>, object: &ObjectKey) -> Result<UnitSeal> {
@@ -599,6 +607,25 @@ fn published_read(expected: Option<&ExpectedObject>) -> ObjectRead<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordered_blocks_take_the_last_exact_page_start_with_one_lookahead() {
+        let pages = [0..8, 8..8, 8..8, 8..16, 16..29, 29..30, 30..35, 35..35];
+        let calls = std::cell::Cell::new(0);
+        let mut page_at = Patcher::page_starts(pages.len() as u32, |page| {
+            calls.set(calls.get() + 1);
+            pages.get(page as usize).cloned()
+        });
+        assert_eq!(page_at(8), Some(3));
+        assert_eq!(calls.get(), 5);
+        assert_eq!(page_at(9), None);
+        assert_eq!(page_at(16), Some(4));
+        assert_eq!(page_at(30), Some(6));
+        assert_eq!(page_at(35), Some(7));
+        assert_eq!(page_at(u64::MAX), None);
+        assert_eq!(calls.get(), pages.len());
+        assert_eq!(Patcher::page_starts(0, |_| None)(0), None);
+    }
 
     #[test]
     fn filtering_a_decoded_section_moves_survivor_buffers_and_rewrites_only_on_loss() {
