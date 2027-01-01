@@ -40,7 +40,7 @@ impl AppendAuthority {
 #[derive(Clone)]
 pub struct HomeLog {
     log: Arc<dyn RtdbLog>,
-    codec: RecordCodec,
+    codec: Arc<RecordCodec>,
     fence: CellFence,
     seat: Option<Arc<LogSeat>>,
     #[cfg(test)]
@@ -50,7 +50,7 @@ pub struct HomeLog {
 impl HomeLog {
     pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec, fence: CellFence) -> Self {
         Self {
-            log, codec, fence, seat: None,
+            log, codec: Arc::new(codec), fence, seat: None,
             #[cfg(test)]
             gate: None,
         }
@@ -58,6 +58,7 @@ impl HomeLog {
 
     pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
     pub fn codec(&self) -> &RecordCodec { &self.codec }
+    pub(crate) fn shared_codec(&self) -> Arc<RecordCodec> { Arc::clone(&self.codec) }
     pub fn database(&self) -> uuid::Uuid { self.codec.database() }
     pub fn database_id(&self) -> DatabaseId { self.codec.database_id() }
     /// Has the seats of this log hold back the outcomes of their appends until `gate` releases them.
@@ -77,7 +78,7 @@ impl HomeLog {
 
     /// Has the genesis of this log state `birth`.
     pub(crate) fn set_fork_birth(&mut self, birth: rtdb_history::lineage::ForkedBirth) {
-        self.codec = self.codec.clone().with_fork_birth(birth);
+        self.codec = Arc::new(self.codec().clone().with_fork_birth(birth));
     }
 
     pub(crate) async fn state(&self) -> Result<State> {

@@ -403,7 +403,7 @@ impl Authority {
         &self, writes: Vec<Append>, expected: Lsn, generation: Generation,
     ) -> std::result::Result<Vec<Sealed>, AttemptError> {
         let group_size = writes.len();
-        let codec = Arc::new(self.db_log.codec().clone());
+        let codec = self.db_log.shared_codec();
         let mut captures = Vec::with_capacity(group_size);
         for write in writes {
             match self.capture_member(&codec, write, group_size, expected, generation).await? {
@@ -1353,13 +1353,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn append_and_replay_share_one_codec_until_a_log_takes_a_fork_birth() {
+        use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, ForkOrigin, ForkedBirth};
+        use rtdb_storage_encoding::coord::Cut;
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let follower = writer.new_follower().await.unwrap();
+        let captured = authority.db_log.shared_codec();
+        assert!(Arc::ptr_eq(&captured, follower.codec()));
+        assert!(std::ptr::eq(captured.as_ref(), writer.home_log().codec()));
+
+        let mut branch = writer.home_log().unseated();
+        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
+        let birth = ForkedBirth::new(branch.database_id(), ForkOrigin::Branch { from: Cut::new([7; 16], 1) }, terms).unwrap();
+        branch.set_fork_birth(birth);
+        assert_eq!(branch.codec().fork_birth(), Some(birth));
+        assert_eq!(captured.fork_birth(), None);
+        assert!(Arc::ptr_eq(&captured, &writer.home_log().shared_codec()));
+    }
+
+    #[tokio::test]
     async fn sealed_span_rejects_missing_duplicate_and_swapped_interiors_with_the_same_tip() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let codec = Arc::new(authority.db_log.codec().clone());
+        let codec = authority.db_log.shared_codec();
         let segment = authority.seat.generation().segment();
         let mut inputs = Vec::new();
         for _ in 0..4 {
@@ -1393,7 +1417,7 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
         let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let codec = Arc::new(authority.db_log.codec().clone());
+        let codec = authority.db_log.shared_codec();
         let segment = authority.seat.generation().segment();
         for (size, misplaced) in [(4, 2), (9, 0), (9, 8)] {
             let mut inputs = Vec::new();

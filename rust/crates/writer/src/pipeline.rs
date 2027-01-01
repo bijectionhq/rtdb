@@ -757,7 +757,7 @@ impl WriterCore {
     async fn new_follower(&self) -> Result<rtdb_tx::follower::Follower> {
         let mut catalogs = self.catalogs.clone();
         catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_blob::ReadContext::new(rtdb_blob::IoClass::Replay)));
-        let (log, codec) = (Arc::clone(self.log()), Arc::new(self.db_log.codec().clone()));
+        let (log, codec) = (Arc::clone(self.log()), self.db_log.shared_codec());
         let retention = self.options.adapter_receipt_retention;
         match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(&opening.root, log, codec, catalogs, retention).await,
