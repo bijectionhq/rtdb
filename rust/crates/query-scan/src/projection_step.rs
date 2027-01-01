@@ -135,6 +135,49 @@ pub(super) fn sole_owner<T>(owners: &[T]) -> Option<&T> {
     if owners.len() == 1 { Some(&owners[0]) } else { None }
 }
 
+pub(super) enum Placement { Span(usize, usize), Spill, Append }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        picks > 0 ==> out == Some(Placement::Append),
+        picks == 0 && (source != 0 || (start < end && offset != end))
+            ==> out == Some(Placement::Spill),
+        picks == 0 && source == 0 && (start >= end || offset == end) ==> (
+            (out is Some) == (offset < usize::MAX)
+            && (out matches Some(step) ==> step == Placement::Span(
+                if start < end { start } else { offset }, (offset + 1) as usize))),
+))]
+pub(super) fn place_cell(picks: usize, start: usize, end: usize, source: usize, offset: usize) -> Option<Placement> {
+    if picks != 0 { return Some(Placement::Append); }
+    if source != 0 || (start < end && end != offset) { return Some(Placement::Spill); }
+    let first = if start >= end { offset } else { start };
+    Some(Placement::Span(first, offset.checked_add(1)?))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (if picks == 0 { span } else { picks }) == expected,
+        out matches Some(lend) ==> (lend <==> picks == 0 && expected > 0),
+))]
+pub(super) fn lend_span(span: usize, picks: usize, expected: usize) -> Option<bool> {
+    let resolved = if picks == 0 { span } else { picks };
+    if resolved != expected { return None; }
+    Some(picks == 0 && span > 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (batches <= winners && stored_only),
+))]
+pub(super) fn live_projection(batches: usize, winners: usize, stored_only: bool) -> bool {
+    batches <= winners && stored_only
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (winners == headers || !repeated),
+))]
+pub(super) fn keep_location(winners: usize, headers: usize, repeated: bool) -> bool {
+    winners == headers || !repeated
+}
+
 pub(super) enum Funding<T> { Attach(T), Begin(T), Extend, Reserve }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -189,6 +232,33 @@ pub(crate) fn reuse_iids(fixed_16: bool, nulls: usize) -> bool {
 pub(crate) fn whole_iids(start: usize, end: usize, len: usize) -> Option<bool> {
     if end > len { return None; }
     Some(start == 0 && end == len)
+}
+
+#[cfg(test)]
+#[test]
+fn span_spills_once_and_only_complete_nonempty_spans_are_lent() {
+    use Placement::*;
+    assert!(matches!(place_cell(0, 0, 0, 0, 4), Some(Span(4, 5))));
+    assert!(matches!(place_cell(0, 4, 5, 0, 5), Some(Span(4, 6))));
+    assert!(matches!(place_cell(0, 4, 5, 0, 4), Some(Spill)));
+    assert!(matches!(place_cell(0, 4, 5, 1, 5), Some(Spill)));
+    assert!(matches!(place_cell(2, 4, 5, 0, 5), Some(Append)));
+    assert!(place_cell(0, 0, 0, 0, usize::MAX).is_none());
+    assert_eq!(lend_span(0, 0, 0), Some(false));
+    assert_eq!(lend_span(2, 0, 2), Some(true));
+    assert_eq!(lend_span(2, 3, 2), None);
+    assert_eq!(lend_span(2, 3, 3), Some(false));
+}
+
+#[cfg(test)]
+#[test]
+fn live_projection_admits_stored_fields_and_skips_consecutive_losers() {
+    assert!(live_projection(2, 2, true));
+    assert!(!live_projection(3, 2, true));
+    assert!(!live_projection(1, 2, false));
+    assert!(keep_location(2, 2, true));
+    assert!(keep_location(2, 3, false));
+    assert!(!keep_location(2, 3, true));
 }
 
 #[cfg(test)]

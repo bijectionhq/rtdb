@@ -151625,6 +151625,10 @@
         "rtdb_query_scan::visibility::visibility_step::all_winners": "rust/crates/query-scan/src/visibility_step.rs",
         "rtdb_query_scan::partition_step::buffered_group": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::cached_handle": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::keep_location": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::lend_span": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::live_projection": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::place_cell": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::projection::projection_step::iid_at": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::projection::projection_step::iid_end": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::partition_step::probe_puts": "rust/crates/query-scan/src/partition_step.rs",
@@ -152886,6 +152890,34 @@
           "find": "        Some(handle) => if handle == u32::MAX { None } else { Some(handle) },\n",
           "replace": "        Some(handle) => Some(handle),\n",
           "defect": "Use an unassigned batch handle"
+        },
+        "query_scan_keep_location": {
+          "function": "rtdb_query_scan::projection::projection_step::keep_location",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    winners == headers || !repeated\n",
+          "replace": "    winners == headers || repeated\n",
+          "defect": "Keep duplicate rows instead of the first winner"
+        },
+        "query_scan_lend_span": {
+          "function": "rtdb_query_scan::projection::projection_step::lend_span",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    Some(picks == 0 && span > 0)\n",
+          "replace": "    Some(picks == 0)\n",
+          "defect": "Lend an empty span without a source"
+        },
+        "query_scan_live_projection": {
+          "function": "rtdb_query_scan::projection::projection_step::live_projection",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    batches <= winners && stored_only\n",
+          "replace": "    batches < winners && stored_only\n",
+          "defect": "Reject equal batch and winner counts"
+        },
+        "query_scan_place_cell": {
+          "function": "rtdb_query_scan::projection::projection_step::place_cell",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    if picks != 0 { return Some(Placement::Append); }\n",
+          "replace": "    if picks > 1 { return Some(Placement::Append); }\n",
+          "defect": "Allow a single sparse pick to be forgotten"
         },
         "query_scan_iid_at": {
           "function": "rtdb_query_scan::projection::projection_step::iid_at",

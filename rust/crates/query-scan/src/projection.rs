@@ -183,6 +183,7 @@ fn resolve_locations<'a>(
     len: usize, batch_count: usize, rows: impl Iterator<Item = Result<(u32, u32)>>,
     source: impl Fn(usize) -> Option<&'a IndexBatch>,
 ) -> Result<PutCells<'a>> {
+    use projection_step::Placement;
     let capacity = len.min(batch_count);
     let mut sources = Vec::with_capacity(capacity);
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
@@ -196,29 +197,27 @@ fn resolve_locations<'a>(
         let batch = match *known {
             None => {
                 let batch = source(handle as usize).ok_or_else(no_batch)?;
+                let slot = batches.len();
                 batches.push(BatchLegs { batch, op: batch.view().operations()?, first: None, others: Vec::new() });
-                *known = Some(batches.len() - 1);
-                batches.len() - 1
+                *known = Some(slot);
+                slot
             }
             Some(batch) => batch,
         };
         let batch = batches.get_mut(batch).ok_or_else(no_batch)?;
         let (source, offset) = resolve_cell(batch, &mut sources, position as usize)?;
         // Dense union offsets can be contiguous even when the event positions are not.
-        if picks.is_empty() && source == 0 && (span.is_empty() || span.end == offset) {
-            if span.is_empty() { span.start = offset; }
-            span.end = offset.checked_add(1).ok_or_else(size_error)?;
-        } else {
-            if picks.is_empty() {
+        match projection_step::place_cell(picks.len(), span.start, span.end, source, offset).ok_or_else(size_error)? {
+            Placement::Span(start, end) => span = start..end,
+            Placement::Spill => {
                 picks.reserve_exact(len);
                 picks.extend(span.clone().map(|row| (0, row)));
+                picks.push((source, offset));
             }
-            picks.push((source, offset));
+            Placement::Append => picks.push((source, offset)),
         }
     }
-    let resolved = if picks.is_empty() { span.len() } else { picks.len() };
-    if resolved != len { return Err(no_batch()); }
-    if picks.is_empty() && !span.is_empty() {
+    if projection_step::lend_span(span.len(), picks.len(), len).ok_or_else(no_batch)? {
         return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
     }
     Ok(PutCells::Picks { sources, cells: Arc::new(picks) })
@@ -269,18 +268,20 @@ pub(crate) fn gather_live_puts(
     check: impl Fn(usize) -> Result<()>,
 ) -> Result<Option<ColumnBatch>> {
     let relation = table.relation();
-    if relation.len() > winners || columns.iter().any(|field| !matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id))) {
+    let stored_only = columns.iter().all(|field| matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id)));
+    if !projection_step::live_projection(relation.len(), winners, stored_only) {
         return Ok(None);
     }
     let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<Source<'_>>();
     let base = projection_step::reserve_bytes(relation.len(), source_bytes, 0).ok_or_else(size_error)?;
     let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
-    let distinct = winners == rows.headers().len();
+    let headers = rows.headers();
     let mut previous = None;
-    let locations = rows.locations().iter().zip(rows.headers()).enumerate().filter_map(|(at, (&location, header))| {
+    let locations = rows.locations().iter().zip(headers).enumerate().filter_map(|(at, (&location, header))| {
         if let Err(error) = check(at) { return Some(Err(error)); }
-        if !distinct && previous.replace(header.iid) == Some(header.iid) { return None; }
+        let repeated = previous.replace(header.iid) == Some(header.iid);
+        if !projection_step::keep_location(winners, headers.len(), repeated) { return None; }
         Some(Ok(location))
     });
     let mut cells = resolve_locations(winners, relation.len(), locations, |handle| relation.get(handle).map(|(_, batch)| batch.as_ref()))?;

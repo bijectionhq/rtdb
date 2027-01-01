@@ -28025,6 +28025,8 @@ rust/crates/query-scan/src/point_settling.rs	takes_file	shell	hands the stop of 
 rust/crates/query-scan/src/point_settling.rs	within	shell	lists the asked rows between bounds that is_inverted does not refuse
 rust/crates/query-scan/src/projection.rs	fund_column	shell	attaches external reservations and uses the checked trailing capacity for the first one
 rust/crates/query-scan/src/projection.rs	gather	shell	adapts an unfunded derived column to the funded gather callback
+rust/crates/query-scan/src/projection.rs	gather_columns	shell	Reserves the reserve_bytes bound, invokes the column builder in field order and passes each lease to fund_column.
+rust/crates/query-scan/src/projection.rs	gather_live_puts	shell	Reads field kinds and headers for live_projection and keep_location, reserves scratch and gathers the selected locations.
 rust/crates/query-scan/src/projection.rs	gather_with_funded_columns	shell	opens operation arrays once per batch and passes resolved cells and funded columns to their builders
 rust/crates/query-scan/src/projection.rs	history_column	shell	appends nullable event positions under the projection offset limit
 rust/crates/query-scan/src/projection.rs	history_vector	shell	reserves the checked bound and settles the Arrow charge against the retained size
@@ -28034,6 +28036,7 @@ rust/crates/query-scan/src/projection.rs	no_batch	shell	constructs the missing b
 rust/crates/query-scan/src/projection.rs	position_array	shell	appends nullable positions in input order under append_position
 rust/crates/query-scan/src/projection.rs	project	shell	dispatches system columns to Arrow constructors and user columns to stored
 rust/crates/query-scan/src/projection.rs	resolve_cell	shell	projects the union leg, caches its Arrow owner and checks row and offset through projection_step
+rust/crates/query-scan/src/projection.rs	resolve_locations	shell	Caches Arrow batch legs and materializes the span or sparse picks selected by place_cell and lend_span.
 rust/crates/query-scan/src/projection.rs	resolve_sources	shell	opens each operation union once and maps rows through resolve_cell
 rust/crates/query-scan/src/projection.rs	retain	shell	Caches the operation column reservation, cloning the sole_owner result or reserving with all backing allocations
 rust/crates/query-scan/src/projection.rs	size_error	shell	constructs the column size anomaly
