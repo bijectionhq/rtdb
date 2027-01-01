@@ -32420,6 +32420,10 @@ rust/crates/tx/src/decide.rs	read_keys	shell	Fetches the keys selected by first_
 rust/crates/tx/src/decide.rs	read_keys_for_write	shell	Samples prefetch deferral and passes the write selected by prefetch_write to the state read planner.
 rust/crates/tx/src/decide.rs	read_source	shell	Projects request payloads onto the read planner variants.
 rust/crates/tx/src/decide.rs	read_valid_from	shell	Asks the bounded write for its read time and applies the complete-history default.
+rust/crates/tx/src/decide.rs	dispatched	shell	Projects a resolved state into its dispatched form.
+rust/crates/tx/src/decide.rs	dispatch_publication	shell	Builds the view of a publication and runs its dispatch.
+rust/crates/tx/src/decide.rs	decide_write	shell	Runs the write decision and binds it to its request.
+rust/crates/tx/src/decide.rs	decide_publication	shell	Builds the publication view and runs its decision.
 rust/crates/tx-derive/src/erased_units.rs	is_marker_table	shell	marker_step::is_marker decides over the bytes of both names
 rust/crates/tx-derive/src/erased_units.rs	marker_id	shell	names the digest of the unit
 rust/crates/tx-derive/src/erased_units.rs	marker_table	shell	names the marker table; erased-units holds this text and a test compares it with is_marker
@@ -32895,6 +32899,18 @@ rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and 
 rust/crates/tx/src/transact.rs	admission	shell	Projects the request key, admission time and fingerprint.
 rust/crates/tx/src/transact.rs	feature_required	shell	Builds the required-feature anomaly that names the feature.
 rust/crates/tx/src/transact.rs	tx_key	shell	Copies the receipt namespace and key.
+rust/crates/tx/src/transact.rs	open_witness	shell	Opens one sealed witness that is not opened yet and charges it.
+rust/crates/tx/src/transact.rs	open_answer	shell	Opens one guard answer that is not opened yet and charges it.
+rust/crates/tx/src/transact.rs	charge_opening	shell	Reports one checked witness to the work counter, if there is one.
+rust/crates/tx/src/transact.rs	writes_application_rows	shell	Tests the table of the first effect and the table of the batch.
+rust/crates/tx/src/transact.rs	answered	shell	Reads the kept arm of the submit frame.
+rust/crates/tx/src/transact.rs	is_version_of	shell	Matches a version guard of one table with a stated time.
+rust/crates/tx/src/transact.rs	puts_row	shell	Matches a put of one table that carries its written basis.
+rust/crates/tx/src/transact.rs	is_family_erase	shell	Matches the family erase effect.
+rust/crates/tx/src/transact.rs	next_time	shell	Takes the next valid time where the batch has any.
+rust/crates/tx/src/transact.rs	write_basis	shell	Writes the basis of the cut into each put.
+rust/crates/tx/src/transact.rs	move_to_commit	shell	Writes the interval of the commit into the indexed puts.
+rust/crates/tx/src/transact.rs	set_time	shell	Writes a valid time where there is one.
 rust/crates/tx/src/transact/adapter_resolve.rs	adapter_receipt_retention	shell	shortest decides; hands back the bound that it names
 rust/crates/tx/src/transact/adapter_resolve.rs	all_read	shell	asks every read, and note_miss says which miss the round refuses with
 rust/crates/tx/src/transact/adapter_resolve.rs	note_miss	shell	missed decides; keeps, passes over or returns the error
@@ -33728,12 +33744,16 @@ rust/crates/tx/src/transact/decide/author.rs	stages	shell	maps the staging refus
 rust/crates/tx/src/transact/decide/author.rs	typed	shell	passes the admitted clearance to the client constructor
 rust/crates/tx/src/transact/decide/author.rs	untyped_rows	shell	Collects unit and binary ID evidence for untyped_put, skipping the ID scan when a unit already decides the refusal.
 rust/crates/tx/src/transact/decide/author.rs	writes	shell	constructs the engine witness inside the decision boundary
+rust/crates/tx/src/transact/decide/author.rs	require_untyped_rows	shell	Names the refusal that untyped_put selects.
 rust/crates/tx/src/transact/decide/resolve.rs	canonical_resolution	shell	Frames the admission with request_payload and passes it to RecordedRequest::order.
 rust/crates/tx/src/transact/decide/resolve.rs	check_resolution_metadata	shell	Passes non-staging edits and the optional release to resolution_metadata and maps rejection to invalid_record.
 rust/crates/tx/src/transact/decide/resolve.rs	decide_resolution	shell	Reads the retry, applies the named operations, and projects takes_models and resolution_deadline into the record. The expiry-folded-total and erasure-removal shells pin the cut, model operation and inherited deadlines.
 rust/crates/tx/src/transact/decide/resolve.rs	is_family_erase_resolution	shell	checks the namespace before passing the admission result to the resolution step
 rust/crates/tx/src/transact/decide/resolve.rs	retry_receipt	shell	looks up the member slot and translates replay eligibility to a receipt or key conflict
 rust/crates/tx/src/transact/decide/resolve.rs	validate_admission	shell	Checks the sole effect and scoped retry through unique_resolution and resolution_receipt before checking the settlement.
+rust/crates/tx/src/transact/decide/resolve.rs	recorded_resolution	shell	Projects the one family erase that unique_resolution admits.
+rust/crates/tx/src/transact/decide/resolve.rs	resolution_due	shell	Gathers the deadlines for resolution_deadline.
+rust/crates/tx/src/transact/decide/resolve.rs	resolution_record	shell	Builds the receipt and the record of a resolution.
 rust/crates/tx/src/transact/decide/router.rs	affected_model	shell	collects unmasked versions and the identity selected by the samples
 rust/crates/tx/src/transact/decide/router.rs	append_router	shell	assembles the record with the bounded erase deadline
 rust/crates/tx/src/transact/decide/router.rs	append_taint	shell	appends the paired lifecycle and model effects unless skip_taint applies
@@ -33765,6 +33785,21 @@ rust/crates/tx/src/transact/decide/router.rs	router_fingerprint	shell	decodes a 
 rust/crates/tx/src/transact/decide/router.rs	takes	shell	resolves the table and place inputs to takes_model
 rust/crates/tx/src/transact/decide/router.rs	target_generation	shell	checks the plan basis and reads the target lifecycle row
 rust/crates/tx/src/transact/decide/router.rs	validate_admission	shell	decodes the request and dispatches admitted records to their shape checks
+rust/crates/tx/src/transact/decide/router.rs	check_row	shell	Dispatches the check of a router row by its table.
+rust/crates/tx/src/transact/decide/router.rs	require_decoded	shell	Drops a decoded field and keeps its refusal.
+rust/crates/tx/src/transact/decide/router.rs	check_staged_model	shell	Projects the model effect of a staged generation for stage_pair.
+rust/crates/tx/src/transact/decide/router.rs	change_effects	shell	Dispatches a router change to the builder of its effects.
+rust/crates/tx/src/transact/decide/router.rs	taint_effects	shell	Erases the named models and refuses where there is none.
+rust/crates/tx/src/transact/decide/router.rs	is_backfilled	shell	Gathers the residency and the coverage of a section for backfilled.
+rust/crates/tx/src/transact/decide/router.rs	require_active	shell	Looks up a generation and refuses one that is not active at the version.
+rust/crates/tx/src/transact/decide/router.rs	add	shell	Keeps the place of one version or marks it as unknown.
+rust/crates/tx/src/transact/decide/router.rs	include	shell	Gathers the facts for includes_place.
+rust/crates/tx/src/transact/decide/router.rs	erased_row	shell	Projects the row that an effect erases whole.
+rust/crates/tx/src/transact/decide/router.rs	ranges	shell	Selects the bounds of the model rows to read.
+rust/crates/tx/src/transact/decide/router.rs	append_erased	shell	Reads the lifecycle row of one affected model and appends its taint.
+rust/crates/tx/src/transact/decide/router.rs	table_stands	shell	Looks up a table and gathers the facts for standing_table.
+rust/crates/tx/src/transact/decide/router.rs	standing_model	shell	Projects a put that no erase of the lineage names.
+rust/crates/tx/src/transact/decide/router.rs	reads_back	shell	Compares the cells of a generation with the ones that it is written as.
 rust/crates/tx/src/transact/ended_labels.rs	ended_labels	shell	Leaves where asks_history or has_columns says so, and names the labels of the versions that held gives.
 rust/crates/tx/src/transact/ended_labels.rs	ends_unknown_labels	shell	Joins the unnamed effects under a history of labels with the declarations of redeclares_labels.
 rust/crates/tx/src/transact/ended_labels.rs	held	shell	Reads the versions that each kind of effect can reach, and tells the columns that no reader decodes.
@@ -33821,6 +33856,13 @@ rust/crates/tx/src/transact/entry.rs	settle_erased_staging	shell	Updates both co
 rust/crates/tx/src/transact/entry.rs	settled_entry	shell	Re-encodes the transaction and copies sections outside its rebuilt family set into the new entry.
 rust/crates/tx/src/transact/entry.rs	submit_digest	shell	Hashes the encoded edits with the metadata domain and byte length when has_stored_edits holds.
 rust/crates/tx/src/transact/entry.rs	trust_only_entry	shell	Frames the revocations as the sole authority field in a singleton batch.
+rust/crates/tx/src/transact/entry.rs	carried_refusal	shell	Names the refusal that carried_error selects.
+rust/crates/tx/src/transact/entry.rs	is_foreign	shell	Tests the family of a section against the known ones.
+rust/crates/tx/src/transact/entry.rs	push_section	shell	Encodes one section where there is one.
+rust/crates/tx/src/transact/entry.rs	registered_series	shell	Projects the table of a defined instant series.
+rust/crates/tx/src/transact/entry.rs	series_edit	shell	Projects the edit of an instant series.
+rust/crates/tx/src/transact/entry.rs	puts_marker	shell	Matches a put of a marker table.
+rust/crates/tx/src/transact/entry.rs	check_gate	shell	Looks for the anchor section and names the refusal that entry_section_gate selects.
 rust/crates/tx/src/transact/left_counts.rs	row	shell	visits the charged and the uncounted indexes; left_counts_step::one_more counts the row
 rust/crates/tx/src/transact/left_counts.rs	tell	shell	Logs the landed database, position, index and row count for each charged bound or uncounted expired total
 rust/crates/tx/src/transact/opened.rs	author_has_premises	shell	Projects presence of the nested premises field from optional cached author commitments.
@@ -33952,6 +33994,13 @@ rust/crates/tx/src/transact/receipts.rs	unknown_receipt	shell	constructs the typ
 rust/crates/tx/src/transact/receipts.rs	anchored_receipt_read_key	shell	Forwards the anchor, namespace and key to ReceiptRow::read_key_at.
 rust/crates/tx/src/transact/receipts.rs	compare	shell	Passes the retained fingerprint and the wanted one to judge_step::same_commitment, which decides.
 rust/crates/tx/src/transact/receipts.rs	receipt_read_key	shell	Forwards the namespace and key to ReceiptRow::read_key.
+rust/crates/tx/src/transact/receipts.rs	check_origin	shell	Compares the slot and the lineage of a stored body and refuses what origin_matches rejects.
+rust/crates/tx/src/transact/receipts.rs	bind_erased_units	shell	Filters the units of an acknowledgement with keeps_unit, or binds the withheld one.
+rust/crates/tx/src/transact/receipts.rs	submission_acknowledges_only	shell	Gathers the facts of the kept submission and its evidence.
+rust/crates/tx/src/transact/receipts.rs	publication_answer	shell	Maps a receipt step to an answer or its refusal.
+rust/crates/tx/src/transact/receipts.rs	matching_body	shell	Names the refusal of a body that matches_request rejects.
+rust/crates/tx/src/transact/receipts.rs	at_retention	shell	Applies the configured retention to a retained row.
+rust/crates/tx/src/transact/receipts.rs	router_retry	shell	Looks up the receipt of a router commit in the read view.
 rust/crates/tx/src/transact/receipts/vacant.rs	read	shell	Propagates a failed lookup and wraps its exact row or a vacancy scoped to the view. The decision-lookup check pins both constructors.
 rust/crates/tx/src/transact/receipts/vacant.rs	spend	shell	Projects the anchor and same_slot comparisons into can_spend and issues the single-use token on success.
 rust/crates/tx/src/transact/record_floor.rs	least_put_bytes	shell	sums the table names and plain texts of a page over proved put rows, byte sums and the final bound
@@ -41593,6 +41642,21 @@ rust/crates/tx-derive/src/model.rs	admit_key	shell	ledger::admit_key decides
 rust/crates/tx-derive/src/model.rs	typed_request	shell	lowers literal unions and puts an empty submission together
 rust/crates/tx-derive/src/model.rs	adapter_borrowed	shell	Uses Guard::predicate and literal_union to borrow the submit or clone it for resolve_literal_unions, then constructs the guarded write.
 rust/crates/tx/src/transact/decide.rs	evaluate_guard	shell	clears the read of each guard; claim_unchanged, version_stands and the count decide
+rust/crates/tx/src/transact/decide.rs	replay_plain	shell	Compares the fingerprint of a retained receipt and returns its replay.
+rust/crates/tx/src/transact/decide.rs	require_plain_feature	shell	Gathers the facts for missing_feature and names the refusal that it selects.
+rust/crates/tx/src/transact/decide.rs	answers_only	shell	Gathers the facts for answer_only.
+rust/crates/tx/src/transact/decide.rs	plain_erasure	shell	Dates an erase with erase_by where an effect records one.
+rust/crates/tx/src/transact/decide.rs	plain_receipt	shell	Builds the receipt of an ordinary request at a cut.
+rust/crates/tx/src/transact/decide.rs	require_feature	shell	Names the refusal of a feature that lacks_feature selects.
+rust/crates/tx/src/transact/decide.rs	declares_side_index	shell	Looks for a declaration of a ranked index in both arms.
+rust/crates/tx/src/transact/decide.rs	holds_before	shell	Evaluates one guard and maps the error of a resolution with failed_claim.
+rust/crates/tx/src/transact/decide.rs	take_then	shell	Checks the constraints of a non-empty arm and takes its effects.
+rust/crates/tx/src/transact/decide.rs	row_support	shell	Names the support of a row that the request writes or not.
+rust/crates/tx/src/transact/decide.rs	version_holds	shell	Gathers the facts for version_stands.
+rust/crates/tx/src/transact/decide.rs	regions_unchanged	shell	Visits the regions of a claim and stops at the first one that changed.
+rust/crates/tx/src/transact/decide.rs	writes_region	shell	Matches a row region that the request writes.
+rust/crates/tx/src/transact/decide.rs	claim_range	shell	Looks up the index of a range region and projects its column and bounds.
+rust/crates/tx/src/transact/decide.rs	meets_range	shell	Tests a history against the range of a claim, if there is one.
 rust/crates/tx-contract/src/ledger.rs	expired_publication	shell	maps publication retention and judge decisions to ledger answers
 rust/crates/tx-contract/src/ledger.rs	require_retained_staging_release	shell	maps publication retention and judge decisions to ledger answers
 rust/crates/tx-derive/src/family/request/recorded.rs	arm_commitment	shell	passes its arguments to commitment

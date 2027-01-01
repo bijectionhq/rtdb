@@ -217,6 +217,16 @@ pub(crate) fn unknown_place(already: bool, found: bool, lacks: bool) -> bool {
     already || !found || lacks
 }
 
+/// A taint is followed by the erase of its own model. A replay that resolves rows also checks the row of the model.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (models && same_id && own_row != Some(false)),
+))]
+pub(crate) fn names_own_model(models: bool, same_id: bool, own_row: Option<bool>) -> bool {
+    if !models || !same_id { return false; }
+    match own_row { Some(own) => own, None => true }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == standing_table_spec(dropped, same_generation), out == (!dropped && same_generation),
 ))]

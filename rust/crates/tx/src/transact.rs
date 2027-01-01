@@ -169,29 +169,43 @@ async fn open_adapter_guards<S: std::borrow::Borrow<rtdb_submit::submit::Submit>
     answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
     use rtdb_submit::submit::Guard;
-    use std::collections::btree_map::Entry;
 
-    let charge_opening = || {
-        if let Some(work) = &adapter.work { work.witness_checked(); }
-    };
+    let work = adapter.work.as_ref();
     for guard in adapter.submit.borrow().all_guards() {
         match guard {
-            Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;
-                charge_opening();
-                adapter.witnesses.insert(sealed.clone(), opened);
-            }
+            Guard::Witnessed { sealed } => open_witness(&mut adapter.witnesses, work, database, keys, sealed).await,
             Guard::Query(dependency) => {
-                let key = dependency.cache_key();
-                if let Entry::Vacant(slot) = adapter.answers.entry(key) {
-                    let opened = open_guard_answer(database, keys, answers, dependency, is_writer_bound).await;
-                    charge_opening();
-                    slot.insert(opened);
-                }
+                open_answer(&mut adapter.answers, work, database, keys, answers, dependency, is_writer_bound).await;
             }
             _ => {}
         }
     }
+}
+
+async fn open_witness(
+    witnesses: &mut BTreeMap<Vec<u8>, Result<rtdb_tx_derive::model::OpenedWitness>>, work: Option<&rtdb_query::submit::SubmitWork>,
+    database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, sealed: &Vec<u8>,
+) {
+    if witnesses.contains_key(sealed) { return; }
+    let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;
+    charge_opening(work);
+    witnesses.insert(sealed.clone(), opened);
+}
+
+async fn open_answer(
+    opened: &mut BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_query::sections::query_witness::QueryReplay>>,
+    work: Option<&rtdb_query::submit::SubmitWork>, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    answers: &dyn AnswerHolds, dependency: &rtdb_read::query_witness::QueryWitness, is_writer_bound: bool,
+) {
+    if let std::collections::btree_map::Entry::Vacant(slot) = opened.entry(dependency.cache_key()) {
+        let answer = open_guard_answer(database, keys, answers, dependency, is_writer_bound).await;
+        charge_opening(work);
+        slot.insert(answer);
+    }
+}
+
+fn charge_opening(work: Option<&rtdb_query::submit::SubmitWork>) {
+    if let Some(work) = work { work.witness_checked(); }
 }
 
 pub async fn open_adapter_witnesses_of<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
@@ -294,8 +308,12 @@ impl ResolvedTransact {
     fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
         if !self.is_plain_batch(request) { return None; }
         let table = self.table_of_rows(request)?;
-        let is_application = self.effects.first().is_some_and(|effect| db_writer::application_event_table(effect).is_some());
-        (is_application && !db_writer::typed_data_table(table) && guards_can_rebind(request, table)).then_some(table)
+        (self.writes_application_rows(table) && guards_can_rebind(request, table)).then_some(table)
+    }
+
+    fn writes_application_rows(&self, table: &TableRef) -> bool {
+        self.effects.first().is_some_and(|effect| db_writer::application_event_table(effect).is_some())
+            && !db_writer::typed_data_table(table)
     }
 
     /// Whether the request, its receipt and this record state rows and nothing beside them.
@@ -321,11 +339,7 @@ impl ResolvedTransact {
 
     fn puts_each(&self, table: &TableRef, rows: &[Row]) -> bool {
         step::one_effect_each(self.effects.len(), rows.len())
-            && self.effects.iter().all(|effect| matches!(
-                effect,
-                Effect::Put { table: target, cells, .. }
-                    if target == table && cells.contains_key(SystemColumn::WrittenBasis.name())
-            ))
+            && self.effects.iter().all(|effect| puts_row(effect, table))
             && rows.iter().all(states_values_only)
     }
 
@@ -353,11 +367,7 @@ impl ResolvedTransact {
             .then(|| Value::Binary(cut.basis.to_bytes().to_vec()));
         let mut valid_times = valid_times.map(|times| times.iter());
         for effect in &mut self.effects {
-            let updated = match &mut valid_times {
-                Some(times) => Some(*times.next()?),
-                None => None,
-            };
-            rebind_effect(effect, updated, basis_value.as_ref());
+            rebind_effect(effect, next_time(&mut valid_times)?, basis_value.as_ref());
         }
         Some(())
     }
@@ -386,17 +396,8 @@ impl ResolvedTransact {
         self.opened.reframe();
         // Rebuild any row addresses from the rebound staged headers.
         self.appended = None;
-        let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());
-        for effect in &mut self.effects {
-            if let Effect::Put { cells, .. } = effect {
-                cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
-            }
-        }
-        for &index in index_effect_indices {
-            if let Some(Effect::Put { valid, .. }) = self.effects.get_mut(index) {
-                *valid = from_commit;
-            }
-        }
+        write_basis(&mut self.effects, cut);
+        move_to_commit(&mut self.effects, index_effect_indices, from_commit);
         rebind_changes(&mut self.effects, cut.basis.position(), from_commit, changes_effect_offsets)
     }
 
@@ -414,8 +415,12 @@ impl ResolvedTransact {
     /// What this record would keep of `request`, had `request` received its answer. It equals
     /// [`ResolvedTransact::recorded_request`] only where every part of the two requests is the same.
     pub fn recorded_form(&self, request: &GuardedWrite) -> Option<RecordedRequest> {
-        let answered = self.submit_frame().ok()?.map_or(Answered::Refused, |frame| Answered::of(frame.outcome()));
-        RecordedRequest::of(request, answered).ok()
+        RecordedRequest::of(request, self.answered()?).ok()
+    }
+
+    /// The arm that the submit frame kept. A record without a frame kept none, and one that does not decode answers nothing.
+    fn answered(&self) -> Option<Answered> {
+        Some(self.submit_frame().ok()?.map_or(Answered::Refused, |frame| Answered::of(frame.outcome())))
     }
 
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
@@ -475,7 +480,7 @@ impl ResolvedTransact {
     pub fn ledger_subjects(&self) -> usize {
         let rows = self.effects.iter().map(row_subjects).fold(0, step::capped_sum);
         let units = crate::record_effect::closed_by(&self.effects).len();
-        let resolutions = self.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. })).count();
+        let resolutions = self.effects.iter().filter(|effect| is_family_erase(effect)).count();
         // The entry that names the last rows resolves the erase and closes its units again. Every part before it costs less
         // than the versions that it names are counted above.
         let owes_rows = self.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
@@ -527,25 +532,59 @@ fn states_values_only(row: &Row) -> bool {
 
 /// Whether the judge can check every guard of the request again in memory.
 fn guards_can_rebind(request: &GuardedWrite, table: &TableRef) -> bool {
-    let of_table = |guard: &Guard| matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table);
-    request.guards.iter().all(|guard| step::is_rebindable_guard(matches!(guard, Guard::Unchanged(_)), of_table(guard)))
-        && request.requires.iter().all(of_table)
+    request.guards.iter().all(|guard| step::is_rebindable_guard(matches!(guard, Guard::Unchanged(_)), is_version_of(guard, table)))
+        && request.requires.iter().all(|guard| is_version_of(guard, table))
+}
+
+/// Whether a guard tests one version of `table` at a stated valid time.
+fn is_version_of(guard: &Guard, table: &TableRef) -> bool {
+    matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
+}
+
+/// Whether an effect puts a row of `table` that carries its written basis.
+fn puts_row(effect: &Effect, table: &TableRef) -> bool {
+    matches!(effect, Effect::Put { table: target, cells, .. } if target == table && cells.contains_key(SystemColumn::WrittenBasis.name()))
+}
+
+fn is_family_erase(effect: &Effect) -> bool { matches!(effect, Effect::FamilyErase { .. }) }
+
+/// The next valid time of a rebound batch. Inner `None` keeps the time of each effect, and outer `None` ends short times.
+fn next_time(times: &mut Option<std::slice::Iter<'_, Interval>>) -> Option<Option<Interval>> {
+    match times {
+        Some(times) => Some(Some(*times.next()?)),
+        None => Some(None),
+    }
+}
+
+fn write_basis(effects: &mut [Effect], cut: Cut) {
+    let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());
+    for effect in effects {
+        if let Effect::Put { cells, .. } = effect {
+            cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
+        }
+    }
+}
+
+fn move_to_commit(effects: &mut [Effect], indices: &[usize], from_commit: Interval) {
+    for &index in indices {
+        if let Some(Effect::Put { valid, .. }) = effects.get_mut(index) { *valid = from_commit; }
+    }
 }
 
 /// Gives an effect its new valid time and, to a put, the new basis.
 fn rebind_effect(effect: &mut Effect, updated: Option<Interval>, basis: Option<&Value>) {
     match effect {
         Effect::Put { valid, cells, .. } => {
-            if let Some(updated) = updated { *valid = updated; }
-            if let Some(value) = basis {
-                cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
-            }
+            set_time(valid, updated);
+            if let Some(value) = basis { cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone()); }
         }
-        Effect::Delete { valid, .. } => {
-            if let Some(updated) = updated { *valid = updated; }
-        }
+        Effect::Delete { valid, .. } => set_time(valid, updated),
         _ => {}
     }
+}
+
+fn set_time(valid: &mut Interval, updated: Option<Interval>) {
+    if let Some(updated) = updated { *valid = updated; }
 }
 
 /// Writes `position` into the key of each `$changes` row, at its offset. `None` where a key holds no position there.

@@ -64,17 +64,20 @@ fn untyped_rows(rows: &[Row]) -> UntypedPut {
     author_step::untyped_put(unit, binary)
 }
 
+fn require_untyped_rows(rows: &[Row]) -> Result<()> {
+    match untyped_rows(rows) {
+        UntypedPut::Clear => Ok(()),
+        UntypedPut::Unit => Err(untyped_row_keeps_units()),
+        UntypedPut::BinaryId => Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")),
+    }
+}
+
 impl<'a> ClearedArm<'a> {
     pub(in crate::transact) fn of(effects: &'a Effects) -> Result<Self> {
         let cleared = clear_untyped(effects.tables()).ok_or_else(|| Anomaly::from_code(crate::errors::SYSTEM_TABLE,
             "A system table takes no write of a transaction, and a typed table only a typed submission's"))?;
         for effect in &effects.rows {
-            let RowEffect::Put { rows, .. } = effect else { continue };
-            match untyped_rows(rows) {
-                UntypedPut::Clear => {}
-                UntypedPut::Unit => return Err(untyped_row_keeps_units()),
-                UntypedPut::BinaryId => return Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")),
-            }
+            if let RowEffect::Put { rows, .. } = effect { require_untyped_rows(rows)?; }
         }
         Ok(Self { effects, cleared })
     }

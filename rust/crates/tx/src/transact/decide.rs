@@ -101,14 +101,7 @@ fn decide_plain<'v>(
 ) -> Result<Decision<'v>> {
     let Input { request, now, .. } = input;
     let vacant = match stored {
-        Slot::Taken(retained) => {
-            // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
-            let stored = retained.body()?;
-            if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
-                return Err(super::receipts::conflicting_key());
-            }
-            return Ok(Decision::Answer(stored.receipt.into_replay()));
-        }
+        Slot::Taken(retained) => return replay_plain(request, retained).map(Decision::Answer),
         Slot::Vacant(vacant) => vacant,
     };
     let canonical_request = request.canonical_request()?;
@@ -121,6 +114,13 @@ fn decide_plain<'v>(
     let (outcome, decided) = judge_plain(view, input, validation, cut)?;
     let attempt = PlainAttempt { canonical_request, fingerprint, receipt_namespace, vacant };
     finish_plain(view, input, cut, assigned, attempt, outcome, decided)
+}
+
+/// A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
+fn replay_plain(request: &GuardedWrite, retained: super::receipts::Retained<super::receipts::StoredReceipt>) -> Result<Receipt> {
+    let stored = retained.body()?;
+    if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) { return Err(super::receipts::conflicting_key()); }
+    Ok(stored.receipt.into_replay())
 }
 
 struct PlainAttempt<'v> {
@@ -149,22 +149,24 @@ fn admit_plain_window(view: &View<'_>, request: &GuardedWrite, now: Timestamp) -
 
 fn plain_cut(head: Cut, input: Input<'_>, validation: bool) -> Result<(Cut, Option<AssignedTime>)> {
     let Input { request, features, now, time, position, .. } = input;
-    if validation {
-        if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
-    } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
-        return Err(feature_required(TIMED_TRANSACT));
+    require_plain_feature(request, features, validation)?;
+    if validation { return Ok((head, None)); }
+    if !judge_step::can_append(position, head.basis.position()) {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
     }
-    let (cut, assigned) = if validation {
-        (head, None)
-    } else {
-        if !judge_step::can_append(position, head.basis.position()) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
-        }
-        // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
-        let assigned = GrantedTime::at_head(head, now, time)?;
-        (Cut { basis: Basis::new(head.basis.database_id(), position), system_time: assigned.time() }, Some(assigned))
-    };
-    Ok((cut, assigned))
+    // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
+    let assigned = GrantedTime::at_head(head, now, time)?;
+    Ok((Cut { basis: Basis::new(head.basis.database_id(), position), system_time: assigned.time() }, Some(assigned)))
+}
+
+fn require_plain_feature(request: &GuardedWrite, features: &[&str], validation: bool) -> Result<()> {
+    match judge_step::missing_feature(
+        validation, request.window.before.is_some(), features.contains(&LINEARIZABLE), features.contains(&TIMED_TRANSACT),
+    ) {
+        None => Ok(()),
+        Some(judge_step::PlainFeature::Linearizable) => Err(feature_required(LINEARIZABLE)),
+        Some(judge_step::PlainFeature::Timed) => Err(feature_required(TIMED_TRANSACT)),
+    }
 }
 
 fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) -> Result<(Outcome, Decided)> {
@@ -185,15 +187,17 @@ fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) ->
 }
 
 fn record_judgment(result: Result<(Outcome, Decided)>) -> Result<(Outcome, Decided)> {
-    Ok(match result {
-        Ok(decision) => decision,
-        Err(error) if judge_step::is_undecided(
-            db_writer::needs_reads(&error), error.has_detail(public::PROTECTED_ROW_UNREADABLE),
-            error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
-        ) => return Err(error),
-        Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),
-        Err(error) => return Err(error),
-    })
+    let error = match result {
+        Ok(decision) => return Ok(decision),
+        Err(error) => error,
+    };
+    if !error.is_caller_error() || judge_step::is_undecided(
+        db_writer::needs_reads(&error), error.has_detail(public::PROTECTED_ROW_UNREADABLE),
+        error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
+    ) {
+        return Err(error);
+    }
+    Ok((super::outcome::record_plain_refusal(&error)?, Decided::default()))
 }
 
 fn finish_plain<'v>(
@@ -201,24 +205,30 @@ fn finish_plain<'v>(
     attempt: PlainAttempt<'v>, outcome: Outcome, decided: Decided,
 ) -> Result<Decision<'v>> {
     let Input { request, legal_erasure_bound, .. } = input;
-    let head = view.cut;
-    let validation = assigned.is_none();
-    let effects = &decided.effects;
-    // A session owns one key for the logical intent. Its internal
-    // unchanged guard tests this resolution only, so another resolution
-    // of an unread transaction may still use the key.
-    let answer_only = claim_step::answer_only(validation, session_resolution(request), matches!(&outcome, Outcome::Otherwise { .. }));
-    let answer_cut = if answer_only { head } else { cut };
-    let receipt = Receipt {
-        key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
-        erasure: effects.iter().any(Effect::records_erasure)
-            .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
-        adapter: None, reservation_guard: None, decision: None,
-    };
+    let answer_only = answers_only(request, assigned.is_none(), &outcome);
+    let erasure = plain_erasure(cut, &decided.effects, legal_erasure_bound)?;
     let Some(time) = assigned.filter(|_| !answer_only) else {
-        return Ok(Decision::Answer(receipt));
+        return Ok(Decision::Answer(plain_receipt(request, view.cut, outcome, erasure)));
     };
-    append_plain(view, input, cut, time, attempt, receipt, decided)
+    append_plain(view, input, cut, time, attempt, plain_receipt(request, cut, outcome, erasure), decided)
+}
+
+/// A session owns one key for the logical intent. Its internal unchanged guard tests this resolution only, so another
+/// resolution of an unread transaction may still use the key.
+fn answers_only(request: &GuardedWrite, validation: bool, outcome: &Outcome) -> bool {
+    claim_step::answer_only(validation, session_resolution(request), matches!(outcome, Outcome::Otherwise { .. }))
+}
+
+fn plain_erasure(cut: Cut, effects: &[Effect], legal_erasure_bound: std::time::Duration) -> Result<Option<Timestamp>> {
+    if !effects.iter().any(Effect::records_erasure) { return Ok(None); }
+    crate::time_window::erase_by(cut.system_time, legal_erasure_bound).map(Some)
+}
+
+fn plain_receipt(request: &GuardedWrite, cut: Cut, outcome: Outcome, erasure: Option<Timestamp>) -> Receipt {
+    Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        erasure, adapter: None, reservation_guard: None, decision: None,
+    }
 }
 
 fn append_plain<'v>(
@@ -257,16 +267,18 @@ fn require_features(request: &GuardedWrite, features: &[&str]) -> Result<()> {
     if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
     }
-    if guard_step::lacks_feature(!request.requires.is_empty(), features.contains(&TRANSACT_REQUIRES)) {
-        return Err(feature_required(TRANSACT_REQUIRES));
-    }
-    let ranked_index = rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
-    let declares_index = request.then.catalog.iter().chain(&request.otherwise.catalog)
-        .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }));
-    if guard_step::lacks_feature(declares_index, features.contains(&ranked_index)) {
-        return Err(feature_required(ranked_index));
-    }
+    require_feature(!request.requires.is_empty(), features, TRANSACT_REQUIRES)?;
+    require_feature(declares_side_index(request), features, rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS)
+}
+
+fn require_feature(used: bool, features: &[&str], feature: &str) -> Result<()> {
+    if guard_step::lacks_feature(used, features.contains(&feature)) { return Err(feature_required(feature)); }
     Ok(())
+}
+
+fn declares_side_index(request: &GuardedWrite) -> bool {
+    request.then.catalog.iter().chain(&request.otherwise.catalog)
+        .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }))
 }
 
 /// Refuses a request whose window is empty, is over at `time` or is not open at `sample`.
@@ -318,26 +330,27 @@ fn judge_before(
 ) -> Result<(WrittenRows, Vec<usize>)> {
     let OpsDecisionInput { request, time, visibility, .. } = input;
     let written = WrittenRows::of(request, visibility);
-    let evaluate = |guard: &Guard| evaluate_guard(guard, view, time, claims, visibility, &written);
-    check_requirements(request, evaluate)?;
+    check_requirements(request, |guard: &Guard| evaluate_guard(guard, view, time, claims, visibility, &written))?;
     let mut failed = Vec::new();
     for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !after(guard)) {
-        let holds = if let Guard::Unchanged(token) = guard && session_resolution(request) {
-            let claim = claims.verify(token)?;
-            match claim_unchanged(view, &claim, time, visibility, &written) {
-                // A verified resolution without a usable local cut cannot establish that its inputs still hold.
-                Err(error) => claim_step::failed_claim(
-                    error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS,
-                    claim.basis.database_id() == view.cut.basis.database_id(), error,
-                )?,
-                Ok(holds) => holds,
-            }
-        } else {
-            evaluate(guard)?
-        };
-        if !holds { failed.push(i); }
+        if !holds_before(view, claims, input, guard, &written)? { failed.push(i); }
     }
     Ok((written, failed))
+}
+
+fn holds_before(
+    view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>, guard: &Guard, written: &WrittenRows,
+) -> Result<bool> {
+    let OpsDecisionInput { request, time, visibility, .. } = input;
+    let Guard::Unchanged(token) = guard else { return evaluate_guard(guard, view, time, claims, visibility, written) };
+    let claim = claims.verify(token)?;
+    let unchanged = claim_unchanged(view, &claim, time, visibility, written);
+    if !session_resolution(request) { return unchanged; }
+    // A verified resolution without a usable local cut cannot establish that its inputs still hold.
+    unchanged.or_else(|error| claim_step::failed_claim(
+        error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS,
+        claim.basis.database_id() == view.cut.basis.database_id(), error,
+    ))
 }
 
 /// The first arm, unless a guard over its writes fails. Each such guard is added to `failed`.
@@ -348,12 +361,16 @@ fn decide_then(
     let OpsDecisionInput { request, cut, time, visibility, .. } = input;
     let mut then = Candidate::new(view, cut)?;
     then.execute(arm, visibility)?;
-    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| after(guard)) {
-        if !evaluate_guard(guard, &then, time, claims, visibility, written)? { failed.push(i); }
+    for (i, guard) in request.guards.iter().enumerate() {
+        if after(guard) && !evaluate_guard(guard, &then, time, claims, visibility, written)? { failed.push(i); }
     }
     if !judge_step::takes_then(failed.len()) { return Ok(None); }
+    take_then(then, request, visibility).map(Some)
+}
+
+fn take_then(mut then: Candidate<'_>, request: &GuardedWrite, visibility: &DecisionScope) -> Result<Decided> {
     if !request.then.is_empty() { then.check_constraints(visibility)?; }
-    Ok(Some(then.into_decided()))
+    Ok(then.into_decided())
 }
 
 fn decide_otherwise(view: &View<'_>, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>) -> Result<Decided> {
@@ -375,21 +392,25 @@ fn evaluate_guard(
         Guard::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
         Guard::Version { table, id, valid_at, expect } => {
             require_written(rows.head(), expect)?;
-            let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
-            visibility.clear(support)?;
-            let row = rows.row(table, id, valid_at.unwrap_or(time))?;
-            if let Some(version) = &row {
-                require_version(visibility, version)?;
-            }
-            Ok(match expect {
-                Version::Absent | Version::Present => guard_step::version_stands(expected(expect), row.is_some(), false),
-                Version::Written(basis) => guard_step::version_stands(
-                    expected(expect), row.is_some(), row.as_ref().and_then(|version| version.written()) == Some(*basis),
-                ),
-            })
+            visibility.clear(row_support(written.names(table, id)))?;
+            version_holds(rows.row(table, id, guard_step::guard_time(*valid_at, time))?, expect, visibility)
         }
         Guard::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),
     }
+}
+
+/// A restricted caller may test only the rows that its own request writes.
+fn row_support(written: bool) -> DecisionSupport {
+    if written { DecisionSupport::Written } else { DecisionSupport::Open }
+}
+
+fn version_holds(row: Option<db_writer::Version>, expect: &Version, visibility: &DecisionScope) -> Result<bool> {
+    if let Some(version) = &row { require_version(visibility, version)?; }
+    let at_basis = match expect {
+        Version::Absent | Version::Present => false,
+        Version::Written(basis) => row.as_ref().and_then(|version| version.written()) == Some(*basis),
+    };
+    Ok(guard_step::version_stands(expected(expect), row.is_some(), at_basis))
 }
 
 fn expected(version: &Version) -> Expected {
@@ -473,45 +494,48 @@ pub(super) fn claim_unchanged(
     rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionScope, written: &WrittenRows,
 ) -> Result<bool> {
     clear_claim(rows, claim, visibility, written)?;
-    let basis = claim.basis;
-    let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
+    let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), claim.basis)?;
     let judged = claim_step::Judged {
         position: cut.basis.position(), time: cut.system_time.0, now: now.0,
         live_at: decide_w41_step::claim_clock(claim.live_at, cut.system_time).0,
         valid_at: decide_w41_step::claim_clock(claim.valid_at, cut.system_time).0,
     };
-    let changed = |table: &TableRef, history: &[db_writer::Version]| -> Result<bool> {
-        for version in history {
-            require_version(visibility, version)?;
-        }
+    let changed = |_: &TableRef, history: &[db_writer::Version]| -> Result<bool> {
+        for version in history { require_version(visibility, version)?; }
         Ok(!history_stands(&judged, history)?)
     };
-    let Some(regions) = claim.footprint.regions() else {
-        return database_unchanged(rows, claim, cut, &changed);
-    };
+    match claim.footprint.regions() {
+        None => database_unchanged(rows, claim, cut, &changed),
+        Some(regions) => regions_unchanged(rows, claim, regions, cut, &changed),
+    }
+}
+
+fn regions_unchanged(
+    rows: &dyn Rows, claim: &ClaimEvidence, regions: &BTreeSet<ClaimRegion>, cut: Cut,
+    changed: &impl Fn(&TableRef, &[db_writer::Version]) -> Result<bool>,
+) -> Result<bool> {
     for region in regions {
-        let table = region.table();
-        if is_changed(rows.meta().defined_at(table).map(|at| claim_step::covered(at.order(basis)))) { return Ok(false); }
-        if !region_unchanged(rows, region, cut, &changed)? { return Ok(false); }
+        if is_changed(rows.meta().defined_at(region.table()).map(|at| claim_step::covered(at.order(claim.basis)))) { return Ok(false); }
+        if !region_unchanged(rows, region, cut, changed)? { return Ok(false); }
     }
     Ok(true)
 }
 
 fn clear_claim(rows: &dyn Rows, claim: &ClaimEvidence, visibility: &DecisionScope, written: &WrittenRows) -> Result<()> {
     match claim.footprint.regions() {
-        None => for (table, _) in rows.meta().tables(rows.meta().head().basis) {
+        None => for _ in rows.meta().tables(rows.meta().head().basis) {
             visibility.clear(DecisionSupport::Open)?;
         },
         Some(regions) => for region in regions {
-            let table = region.table();
-            let support = match region {
-                ClaimRegion::Row { iid, .. } if written.names_iid(rows, table, *iid) => DecisionSupport::Written,
-                _ => DecisionSupport::Open,
-            };
-            visibility.clear(support)?;
+            visibility.clear(row_support(writes_region(rows, region, written)))?;
         },
     }
     Ok(())
+}
+
+/// Whether the request writes the whole of a region. Only one row can be.
+fn writes_region(rows: &dyn Rows, region: &ClaimRegion, written: &WrittenRows) -> bool {
+    matches!(region, ClaimRegion::Row { table, iid, .. } if written.names_iid(rows, table, *iid))
 }
 
 fn database_unchanged(
@@ -541,16 +565,15 @@ fn region_unchanged(
         let history = state::current_generation(meta, table, history);
         return Ok(!changed(table, &history)?);
     }
-    let range = match region {
-        ClaimRegion::IndexRange { index, lower, upper, .. } => {
-            let (definition, column) = meta.table(table).and_then(|definition| Some((definition, definition.indexes.get(index)?)))
-                .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
-            // Use a table footprint when byte comparisons cannot delimit the key.
-            column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone()))
-        }
-        _ => None,
-    };
-    table_unchanged(rows, table, cut, range, changed)
+    table_unchanged(rows, table, cut, claim_range(meta, region)?, changed)
+}
+
+/// The keys of an index range. Use a table footprint when byte comparisons cannot delimit the key.
+fn claim_range(meta: &rtdb_fold_persisted::history::DbHead, region: &ClaimRegion) -> Result<Option<ClaimRange>> {
+    let ClaimRegion::IndexRange { table, index, lower, upper } = region else { return Ok(None) };
+    let (definition, column) = meta.table(table).and_then(|definition| Some((definition, definition.indexes.get(index)?)))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
+    Ok(column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone())))
 }
 
 fn table_unchanged(
@@ -559,14 +582,14 @@ fn table_unchanged(
 ) -> Result<bool> {
     if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
     for (_, history) in rows.entities(table)? {
-        if let Some((column, lower, upper)) = &range
-            && !history_intersects(&history, column, lower.as_deref(), upper.as_deref())
-        {
-            continue;
-        }
-        if changed(table, &history)? { return Ok(false); }
+        if meets_range(&history, range.as_ref()) && changed(table, &history)? { return Ok(false); }
     }
     Ok(true)
+}
+
+/// A claim without a range covers every row of the table.
+fn meets_range(history: &[db_writer::Version], range: Option<&ClaimRange>) -> bool {
+    range.is_none_or(|(column, lower, upper)| history_intersects(history, column, lower.as_deref(), upper.as_deref()))
 }
 
 fn history_intersects(

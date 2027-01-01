@@ -24,14 +24,7 @@ const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
 /// carries nothing a client write carries.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
-    let mut resolved = tx.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. }));
-    let Some(Effect::FamilyErase { issuer, position, units, part, .. }) = resolved.next() else { return Err(invalid_record()); };
-    if !resolve_step::unique_resolution(resolved.next().is_some(), units.is_sorted_by(|left, right| left < right)) {
-        return Err(invalid_record());
-    }
-    let resolution = FamilyResolution::new(tx.receipt.basis.database_id(), rtdb_fold_core::erasure::FamilyErase {
-        issuer: *issuer, position: *position, units: units.iter().copied().collect(),
-    }, *part);
+    let resolution = recorded_resolution(tx)?;
     let (key, fingerprint) = resolution.retry();
     if !resolve_step::resolution_receipt(
         request == &canonical_resolution(&resolution),
@@ -42,6 +35,18 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         return Err(invalid_record());
     }
     check_resolution_metadata(tx)
+}
+
+/// The one resolution that the effects of a record name.
+fn recorded_resolution(tx: &ResolvedTransact) -> Result<FamilyResolution> {
+    let mut resolved = tx.effects.iter().filter(|effect| is_family_erase(effect));
+    let Some(Effect::FamilyErase { issuer, position, units, part, .. }) = resolved.next() else { return Err(invalid_record()); };
+    if !resolve_step::unique_resolution(resolved.next().is_some(), units.is_sorted_by(|left, right| left < right)) {
+        return Err(invalid_record());
+    }
+    Ok(FamilyResolution::new(tx.receipt.basis.database_id(), rtdb_fold_core::erasure::FamilyErase {
+        issuer: *issuer, position: *position, units: units.iter().copied().collect(),
+    }, *part))
 }
 
 fn check_resolution_metadata(tx: &ResolvedTransact) -> Result<()> {
@@ -65,57 +70,52 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
         Slot::Vacant(vacant) => vacant,
     };
-    let (key, fingerprint) = resolution.retry();
-    let position = frame.position.0;
     let time = frame.assigned_at(view.cut)?;
     // A resolution is an erase: its `t_e` is its witness ceiling (Logkeeper `Stamp`), so its cutoffs are bounded (R17).
     crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time.time() };
     let mut candidate = Candidate::new(view, cut)?;
     let Named { ops, more, left } = resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?;
     candidate.execute_adapter(ops, Engine::writes())?;
     candidate.resolve_family(&resolution.erase, resolution.part, more);
-    let Decided { mut metadata, mut effects, author } = candidate.into_decided();
+    let Decided { metadata, mut effects, author } = candidate.into_decided();
     // The first record of the erase in this database took the learned models with it.
     if resolve_step::takes_models(resolution.part) {
-        effects.extend(super::router::erase_models(view, &super::router::ErasedSamples::Units(&resolution.erase.units), Version(position))?);
+        effects.extend(super::router::erase_models(view, &super::router::ErasedSamples::Units(&resolution.erase.units), frame.position)?);
     }
-    // The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands
-    // later than that is due at once.
+    let erase_by = resolution_due(view, resolution, cut, legal_erasure_bound)?;
+    let opened = super::super::opened::Opened::default().leaving(left);
+    let tx = resolution_record(resolution, cut, erase_by, metadata, effects, now, census_moment, opened);
+    Ok(Decision::Append { tx, typed: None, author, time, vacant })
+}
+
+/// The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands
+/// later than that is due at once.
+fn resolution_due(view: &View<'_>, resolution: &FamilyResolution, cut: Cut, legal_erasure_bound: std::time::Duration) -> Result<Timestamp> {
     let masks = view.head.snapshot().lineage_erasures();
     let (issuer, erased_at) = (resolution.erase.issuer, resolution.erase.position);
     let first = masks.resolution_parts(issuer, erased_at).map(|first| first.erase_by.0);
     let erase_by = crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?;
-    let erase_by = Timestamp(crate::time_window::resolution_deadline(
+    Ok(Timestamp(crate::time_window::resolution_deadline(
         cut.system_time.0, erase_by.0, masks.family_due(issuer, erased_at).map(|due| due.0), first,
-    ));
+    )))
+}
+
+fn resolution_record(
+    resolution: &FamilyResolution, cut: Cut, erase_by: Timestamp, metadata: Metadata, effects: Vec<Effect>, now: Timestamp,
+    census_moment: Timestamp, opened: super::super::opened::Opened,
+) -> ResolvedTransact {
+    let (key, fingerprint) = resolution.retry();
     let receipt = Receipt {
-        key: key.key.clone(),
-        basis: cut.basis,
-        system_time: cut.system_time,
-        outcome: Outcome::Then,
-        replayed: false,
-        erasure: Some(erase_by),
-        adapter: None,
-        reservation_guard: None, decision: None,
+        key: key.key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then, replayed: false,
+        erasure: Some(erase_by), adapter: None, reservation_guard: None, decision: None,
     };
-    let request = canonical_resolution(resolution);
-    let tx = ResolvedTransact {
+    ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-        fingerprint,
-        receipt,
-        metadata,
-        effects,
-        receipt_namespace: key.namespace,
-        admitted_at: now,
-        census_moment,
-        request: Some(request),
-        adapter_frame: None,
-        opened: super::super::opened::Opened::default().leaving(left),
-        appended: None,
-    };
-    Ok(Decision::Append { tx, typed: None, author, time, vacant })
+        fingerprint, receipt, metadata, effects, receipt_namespace: key.namespace, admitted_at: now, census_moment,
+        request: Some(canonical_resolution(resolution)), adapter_frame: None, opened, appended: None,
+    }
 }
 
 impl ResolvedTransact {

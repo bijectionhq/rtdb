@@ -170,24 +170,29 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
     retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, decision), position, system_time)| {
         let mut stored = StoredReceipt::decode(body, anchor)?;
         stored.receipt.decision = decision;
-        if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
-            || !meta.contains_origin(stored.receipt.basis)
-        {
-            return Err(invalid_record());
-        }
-        // Direct adapter answers are staged at the decision itself. A valid older basis in this lineage does not authenticate a
-        // body transplanted into another event.
-        if !retained::origin_matches(
-            stored.receipt.adapter.is_some(),
-            (stored.receipt.basis.position(), stored.receipt.system_time), (position, system_time),
-        ) {
-            return Err(invalid_record().with_prior_use_unknown());
-        }
+        check_origin(&stored, meta, key, namespace, (position, system_time))?;
         Ok(stored)
     }, |stored: &StoredReceipt| {
         let position = stored.receipt.basis.position();
         (meta.receipt_undone(position), position, stored.receipt.system_time)
     })
+}
+
+/// Refuses a body of another slot, of another lineage, or of another event than the row that holds it.
+fn check_origin(
+    stored: &StoredReceipt, meta: &rtdb_fold_persisted::history::DbHead, key: &RetryIdentity, namespace: Option<[u8; 32]>,
+    event: (u64, Timestamp),
+) -> Result<()> {
+    if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
+        || !meta.contains_origin(stored.receipt.basis)
+    {
+        return Err(invalid_record());
+    }
+    // Direct adapter answers are staged at the decision itself. A valid older basis in this lineage does not authenticate a
+    // body transplanted into another event.
+    let own = (stored.receipt.basis.position(), stored.receipt.system_time);
+    if !retained::origin_matches(stored.receipt.adapter.is_some(), own, event) { return Err(invalid_record().with_prior_use_unknown()); }
+    Ok(())
 }
 
 impl ResolvedTransact {
@@ -210,15 +215,18 @@ impl ResolvedTransact {
         entries.append(&mut self.receipt_units);
         entries.extend(self.metadata.instant_units().cloned());
         extend_with_written_units(&mut entries, &self.effects);
-        if self.effects.iter().any(Effect::records_erasure) {
-            if self.acknowledges_only()? {
-                let closed: BTreeSet<KeyId> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
-                entries.retain(|entry| receipts_w35_step::keeps_unit(closed.contains(&KeyId::of(entry))));
-            } else {
-                entries.insert(rtdb_fold_core::erasure::dependency::withheld());
-            }
-        }
+        if self.effects.iter().any(Effect::records_erasure) { self.bind_erased_units(&mut entries)?; }
         self.receipt_units = entries;
+        Ok(())
+    }
+
+    fn bind_erased_units(&self, entries: &mut BTreeSet<Vec<u8>>) -> Result<()> {
+        if self.acknowledges_only()? {
+            let closed: BTreeSet<KeyId> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
+            entries.retain(|entry| receipts_w35_step::keeps_unit(closed.contains(&KeyId::of(entry))));
+        } else {
+            entries.insert(rtdb_fold_core::erasure::dependency::withheld());
+        }
         Ok(())
     }
 
@@ -228,15 +236,16 @@ impl ResolvedTransact {
     ///
     /// [`Evidence::acknowledges_only`]: rtdb_submit::submit::Evidence::acknowledges_only
     fn acknowledges_only(&self) -> Result<bool> {
-        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }))
-            || self.receipt_namespace == Some(crate::typed::routers::router_namespace())
-        {
-            return Ok(true);
-        }
+        let ordered = self.effects.iter().any(is_family_erase) || self.receipt_namespace == Some(crate::typed::routers::router_namespace());
         // A submission with a guard or a second arm is not kept whole, so it never acknowledges only.
-        if self.opened.author_has_premises() {
-            return Ok(false);
+        match receipts_w35_step::acknowledgement(ordered, self.opened.author_has_premises()) {
+            receipts_w35_step::Acknowledgement::Only => Ok(true),
+            receipts_w35_step::Acknowledgement::Withheld => Ok(false),
+            receipts_w35_step::Acknowledgement::Submission => self.submission_acknowledges_only(),
         }
+    }
+
+    fn submission_acknowledges_only(&self) -> Result<bool> {
         Ok(match (self.decoded_request()?.submission().and_then(|submission| submission.sole()), &self.receipt.adapter) {
             (Some(submit), Some(evidence)) => evidence.acknowledges_only(submit),
             _ => false,
@@ -304,6 +313,23 @@ pub(super) fn publication_step(row: Option<Retained<StoredReceipt>>, intent: [u8
     retained::publication(row, intent, |stored| (stored.publication_intent, stored.receipt))
 }
 
+/// What a retry of a publication is told: nothing yet, the original receipt, or why its key cannot answer.
+fn publication_answer(step: ReceiptStep<Receipt>) -> std::result::Result<Option<Receipt>, rtdb_submit::submit::Refusal> {
+    use rtdb_submit::submit::Refusal;
+    match step {
+        ReceiptStep::Proceed => Ok(None),
+        ReceiptStep::Replay(original) => Ok(Some(original.into_replay())),
+        ReceiptStep::KeyConflict => Err(Refusal::KeyConflict),
+        ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),
+        ReceiptStep::RetryUnverifiable { position } => Err(Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(position) }),
+    }
+}
+
+fn matching_body(stored: StoredReceipt, fingerprint: [u8; 32], typed: bool) -> Result<StoredReceipt> {
+    if !receipts_step::matches_request(stored.compare(fingerprint), typed, stored.receipt.adapter.is_some()) { return Err(conflicting_key()); }
+    Ok(stored)
+}
+
 fn project_write(lookup: Lookup<Option<RetryVerdict>>) -> Result<Lookup<Option<Receipt>>> {
     use receipts_step::{Comparison, Selection};
     let selected = match lookup {
@@ -363,23 +389,23 @@ impl TransactState {
 
     /// Compares the exact terminal request at the durable head, before touching any retired part body.
     pub fn retry_publication(&self, set: &ReadSet, key: &RetryIdentity, intent: [u8; 32]) -> Result<Lookup<Option<Receipt>>> {
-        use super::adapter_resolve::{adapter_receipt_retention, answer};
-        use rtdb_submit::submit::{Evidence, Refusal};
+        use super::adapter_resolve::answer;
+        use rtdb_submit::submit::Evidence;
 
         lookup(set, self.head(), |reads| {
-            let retained = find_receipt(reads, key, None)?;
-            let meta = &self.head().meta;
-            let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let row = retained.map(|row| row.at_floor(key, retention, meta.witnessed_lower()));
-            let refusal = match publication_step(row, intent) {
-                ReceiptStep::Proceed => return Ok(None),
-                ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),
-                ReceiptStep::KeyConflict => Refusal::KeyConflict,
-                ReceiptStep::KeyExpired => Refusal::KeyExpired,
-                ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(position) },
-            };
-            Ok(Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))))
+            let row = find_receipt(reads, key, None)?.map(|row| self.at_retention(row, key));
+            Ok(match publication_answer(publication_step(row, intent)) {
+                Ok(answer) => answer,
+                Err(refusal) => Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))),
+            })
         })
+    }
+
+    /// A retained row at the folded floor, under the retention that its database configures now.
+    fn at_retention(&self, row: Retained<StoredReceipt>, key: &RetryIdentity) -> Retained<StoredReceipt> {
+        let meta = &self.head().meta;
+        let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+        row.at_floor(key, retention, meta.witnessed_lower())
     }
 
     /// The read a `TxStatus` for `key` needs.
@@ -424,20 +450,8 @@ impl TransactState {
             let retained = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
             let stored = match wanted {
                 ReceiptMatch::Key => retained.body()?,
-                ReceiptMatch::WriteFingerprint(fingerprint) => {
-                    let stored = retained.body()?;
-                    if !stored.compare(fingerprint) { return Err(conflicting_key()); }
-                    stored
-                }
-                ReceiptMatch::AdapterFingerprint(fingerprint) => {
-                    let meta = &self.head().meta;
-                    let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-                    let stored = retained.at_floor(key, retention, meta.witnessed_lower()).body()?;
-                    if !stored.compare(fingerprint) || stored.receipt.adapter.is_none() {
-                        return Err(conflicting_key());
-                    }
-                    stored
-                }
+                ReceiptMatch::WriteFingerprint(fingerprint) => matching_body(retained.body()?, fingerprint, false)?,
+                ReceiptMatch::AdapterFingerprint(fingerprint) => matching_body(self.at_retention(retained, key).body()?, fingerprint, true)?,
             };
             Ok(stored.receipt.into_replay())
         })
@@ -460,15 +474,13 @@ impl TransactState {
             Request::Write(write) => project_write(self.retry_receipt(set, write, namespace)?),
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::Publication(_) => Ok(Lookup::Found(None)),
-            Request::Router(router) => {
-                let key = router.retry()?;
-                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key).map(Slot::taken))
-            }
-            Request::RouterCalibration(router) => {
-                let key = router.retry()?;
-                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key).map(Slot::taken))
-            }
+            Request::Router(router) => self.router_retry(set, &router.retry()?),
+            Request::RouterCalibration(router) => self.router_retry(set, &router.retry()?),
         }
+    }
+
+    fn router_retry(&self, set: &ReadSet, key: &TxKey) -> Result<Lookup<Option<Receipt>>> {
+        lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, key).map(Slot::taken))
     }
 
     /// Reads the durable receipt for a row write, catalog write or erase before admission.

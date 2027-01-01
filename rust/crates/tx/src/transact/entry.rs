@@ -29,7 +29,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry_step;
 
-use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
+use super::{BranchTable, ResolvedTransact, TransactionRecord, is_family_erase, stated};
 use crate::record_effect::Effect;
 use crate::errors::invalid_record;
 use rtdb_tx_contract::proto;
@@ -98,16 +98,8 @@ impl Metadata {
     }
 
     pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_submit::submit::Write]) {
-        use rtdb_submit::submit::Write;
-        let mut registrations = Vec::new();
-        let mut edits = Vec::new();
-        for write in writes {
-            match write {
-                Write::Define { def, .. } if def.instant_series() => registrations.push(def.table.table_ref()),
-                Write::InstantSeries(edit) => edits.push(edit.clone()),
-                _ => {}
-            }
-        }
+        let registrations: Vec<_> = writes.iter().filter_map(registered_series).collect();
+        let edits: Vec<_> = writes.iter().filter_map(series_edit).collect();
         self.instant_series = entry_step::instant_series_delta_non_empty(registrations.is_empty(), edits.is_empty())
             .then_some(InstantSeriesDelta { version, registrations, edits });
     }
@@ -360,20 +352,18 @@ impl MetadataSections {
     }
 
     fn encode_primary_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
-        if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?); }
-        if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?); }
-        if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?); }
-        if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?); }
-        if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?); }
-        Ok(())
+        push_section(sections, self.definitions.as_ref())?;
+        push_section(sections, self.hold.as_ref())?;
+        push_section(sections, self.staging.as_ref())?;
+        push_section(sections, self.instant_series.as_ref())?;
+        push_section(sections, self.set_globals.as_ref())
     }
 
     fn encode_aux_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
-        if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?); }
-        if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?); }
-        if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?); }
-        if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?); }
-        Ok(())
+        push_section(sections, self.owner_counter_edit.as_ref())?;
+        push_section(sections, self.text_erase.as_ref())?;
+        push_section(sections, self.text_writes.as_ref())?;
+        push_section(sections, self.row_addresses.as_ref())
     }
 
     fn encode(&self) -> Result<Vec<Section>> {
@@ -403,16 +393,10 @@ impl ResolvedTransact {
     fn check_erasure_marker_effects(&self) -> Result<()> {
         // Only a selected adapter erase writes local markers. A family resolution
         // authenticates the issuer, position and exact digest list in its own ticket.
-        let has_marker = self.effects.iter().any(|effect| matches!(effect,
-            Effect::Put { table, .. } if crate::erased_units::is_marker_table(table)
-        ));
-        if !entry_step::marker_put_admitted(self.adapter_frame.is_some(), has_marker) {
-            return Err(invalid_record());
-        }
-        let has_family = self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }));
-        if !entry_step::family_erase_admitted(has_family, self.is_family_erase_resolution()) {
-            return Err(invalid_record());
-        }
+        let has_marker = self.effects.iter().any(puts_marker);
+        let has_family = self.effects.iter().any(is_family_erase);
+        if !entry_step::marker_put_admitted(self.adapter_frame.is_some(), has_marker) { return Err(invalid_record()); }
+        if !entry_step::family_erase_admitted(has_family, self.is_family_erase_resolution()) { return Err(invalid_record()); }
         Ok(())
     }
 
@@ -539,15 +523,10 @@ impl TransactionRecord {
 
     /// The transaction of a record that carries its message, and beside it the owner sections that the message leaves out.
     pub fn from_carried(carried: rtdb_format_keys::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
-        let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(|error| {
-            entry_step::carried_error(error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED, error)
-                .unwrap_or_else(|| Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction"))
-        })?;
+        let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(carried_refusal)?;
         let entry = Entry::new(carried.sections.to_vec())?;
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_submit::submit::decision::Binding::from_bytes(&binding.0));
-        if let Some(section) = carried.sections.iter().find(|section| {
-            !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
-        }) {
+        if let Some(section) = carried.sections.iter().find(|section| is_foreign(section)) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown section {} beside a carried transaction", section.family())));
         }
@@ -562,6 +541,41 @@ impl TransactionRecord {
         let Self::Tx(tx) = self;
         encode_tx_entry(tx, sections)
     }
+}
+
+/// A payload that an extension wrote keeps its own refusal. Any other error says that the payload is no transaction.
+fn carried_refusal(error: Anomaly) -> Anomaly {
+    entry_step::carried_error(error.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED, error)
+        .unwrap_or_else(|| Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction"))
+}
+
+/// Whether no reader here knows a section that stands beside a carried payload.
+fn is_foreign(section: &Section) -> bool {
+    !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
+}
+
+fn push_section<T: Schema>(sections: &mut Vec<Section>, section: Option<&T>) -> Result<()> {
+    if let Some(section) = section { sections.push(Framed::encode(section)?); }
+    Ok(())
+}
+
+/// The table of an instant series that a write defines.
+fn registered_series(write: &rtdb_submit::submit::Write) -> Option<TableRef> {
+    match write {
+        rtdb_submit::submit::Write::Define { def, .. } if def.instant_series() => Some(def.table.table_ref()),
+        _ => None,
+    }
+}
+
+fn series_edit(write: &rtdb_submit::submit::Write) -> Option<Edit> {
+    match write {
+        rtdb_submit::submit::Write::InstantSeries(edit) => Some(edit.clone()),
+        _ => None,
+    }
+}
+
+fn puts_marker(effect: &Effect) -> bool {
+    matches!(effect, Effect::Put { table, .. } if crate::erased_units::is_marker_table(table))
 }
 
 pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections) -> Result<Entry> {
@@ -629,12 +643,7 @@ impl EntryBatch {
     pub(crate) fn read_with_trust_admission(
         entry: &Entry, admit_trust: impl FnOnce() -> Result<()>,
     ) -> Result<Option<Self>> {
-        match entry_step::entry_section_gate(
-            entry.section("rtdb.fold.AnchorAttempts").is_some(),
-        ) {
-            entry_step::EntrySectionGate::ExtensionUnsupported => return Err(rtdb_format_keys::log_record::extension_unsupported()),
-            entry_step::EntrySectionGate::Ok => {}
-        }
+        Self::check_gate(entry)?;
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             Self::check_no_orphan_qualifiers(entry)?;
             return Ok(None);
@@ -647,6 +656,13 @@ impl EntryBatch {
                 Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)))
             }
             entry_step::BatchRoute::Application => Ok(Some(Self::Application(Self::open_application_batch(entry, &batch)?))),
+        }
+    }
+
+    fn check_gate(entry: &Entry) -> Result<()> {
+        match entry_step::entry_section_gate(entry.section("rtdb.fold.AnchorAttempts").is_some()) {
+            entry_step::EntrySectionGate::ExtensionUnsupported => Err(rtdb_format_keys::log_record::extension_unsupported()),
+            entry_step::EntrySectionGate::Ok => Ok(()),
         }
     }
 }

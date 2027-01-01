@@ -39,6 +39,15 @@ pub(super) fn version_stands(expected: Expected, found: bool, at_basis: bool) ->
     }
 }
 
+/// A guard without a valid time tests the row at the time of the decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    valid_at matches Some(stated) ==> out == stated,
+    valid_at is None ==> out == decision,
+))]
+pub(super) fn guard_time<T>(valid_at: Option<T>, decision: T) -> T {
+    match valid_at { Some(stated) => stated, None => decision }
+}
+
 /// A request that uses a feature is refused unless its caller knows the feature.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used && !known))]
 pub(super) fn lacks_feature(used: bool, known: bool) -> bool {

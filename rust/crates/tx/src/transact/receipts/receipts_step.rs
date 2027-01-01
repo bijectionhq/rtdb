@@ -207,6 +207,14 @@ pub(crate) fn write_lookup<T, K>(lookup: Selection<Option<Comparison<T>>, K>) ->
     }
 }
 
+/// A status request names the exact submission. One of the adapter also needs a receipt that the adapter wrote.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!same_request || (typed && !has_adapter)),
+))]
+pub(crate) fn matches_request(same_request: bool, typed: bool, has_adapter: bool) -> bool {
+    same_request && (!typed || has_adapter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

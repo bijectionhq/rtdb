@@ -215109,6 +215109,11 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::receipts::receipts_step::matches_request": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+        "rtdb_tx::transact::receipts::receipts_w35_step::acknowledgement": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+        "rtdb_tx::transact::decide::decide_w29_step::guard_time": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+        "rtdb_tx::transact::decide::decide_w31_step::missing_feature": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+        "rtdb_tx::transact::decide::router::router_step::names_own_model": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::index_derive::epoch_step::immediate": "rust/crates/tx/src/index_derive/epoch_step.rs",
         "rtdb_tx::index_derive::epoch_step::erased_epochs": "rust/crates/tx/src/index_derive/epoch_step.rs",
         "rtdb_tx::index_derive::epoch_step::signed_unit": "rust/crates/tx/src/index_derive/epoch_step.rs",
@@ -216029,6 +216034,41 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_receipts_matches_request_mutant": {
+          "function": "rtdb_tx::transact::receipts::receipts_step::matches_request",
+          "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+          "find": "    same_request && (!typed || has_adapter)",
+          "replace": "    same_request",
+          "defect": "Answer a typed status request from a receipt that the adapter did not write."
+        },
+        "tx_receipts_acknowledgement_mutant": {
+          "function": "rtdb_tx::transact::receipts::receipts_w35_step::acknowledgement",
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "find": "    if premises { Acknowledgement::Withheld } else { Acknowledgement::Submission }",
+          "replace": "    if premises { Acknowledgement::Submission } else { Acknowledgement::Submission }",
+          "defect": "Let a receipt whose author has premises pass as an acknowledgement."
+        },
+        "tx_decide_guard_time_mutant": {
+          "function": "rtdb_tx::transact::decide::decide_w29_step::guard_time",
+          "file": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+          "find": "    match valid_at { Some(stated) => stated, None => decision }",
+          "replace": "    match valid_at { Some(_) => decision, None => decision }",
+          "defect": "Test a guard at the time of the decision instead of its stated time."
+        },
+        "tx_decide_missing_feature_mutant": {
+          "function": "rtdb_tx::transact::decide::decide_w31_step::missing_feature",
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "    if bounded && !timed { Some(PlainFeature::Timed) } else { None }",
+          "replace": "    if !timed { Some(PlainFeature::Timed) } else { None }",
+          "defect": "Refuse an ordinary request without a deadline for the feature of a timed one."
+        },
+        "tx_router_names_own_model_mutant": {
+          "function": "rtdb_tx::transact::decide::router::router_step::names_own_model",
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    match own_row { Some(own) => own, None => true }",
+          "replace": "    match own_row { Some(_) => true, None => true }",
+          "defect": "Admit a taint whose erase names the row of another model."
+        },
         "tx_index_epoch_immediate_mutant": {
           "function": "rtdb_tx::index_derive::epoch_step::immediate",
           "file": "rust/crates/tx/src/index_derive/epoch_step.rs",

@@ -28,6 +28,24 @@ pub(super) fn can_append(position: u64, head: u64) -> bool {
     position > head
 }
 
+/// A feature that the form of an ordinary request needs.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlainFeature { Linearizable, Timed }
+
+/// A validation reads at the durable head, which its caller has to know. Its deadline needs no further feature.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(PlainFeature::Linearizable) <==> (validation && !linearizable),
+        out == Some(PlainFeature::Timed) <==> (!validation && bounded && !timed),
+))]
+pub(super) fn missing_feature(validation: bool, bounded: bool, linearizable: bool, timed: bool) -> Option<PlainFeature> {
+    if validation {
+        return if linearizable { None } else { Some(PlainFeature::Linearizable) };
+    }
+    if bounded && !timed { Some(PlainFeature::Timed) } else { None }
+}
+
 /// Validation reads at the later clock. A write uses exactly its granted instant.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

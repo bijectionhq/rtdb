@@ -153,41 +153,46 @@ pub fn dispatch_adapter_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit
 ) -> Result<Dispatched> {
     let asking = write.looked_up().map(|own| head.asking(own));
     let head = decide_step::dispatch_head(asking.as_ref(), head);
-    let replays = context.write.answer_replays;
-    struct AdapterWriteDecision<'a, S> {
-        write: &'a crate::model::GuardedWriteOf<S>,
-        context: DecisionContext<'a>,
-    }
-    impl<S: std::borrow::Borrow<rtdb_submit::submit::Submit>> state::Decide for AdapterWriteDecision<'_, S> {
-        fn decide<'v>(self, view: &View<'v>) -> Result<TxDecision<'v>> {
-            let (witnessed_lower, witnessed_upper) = decide_step::witness(
-                self.context.frame.witnessed_lower, self.context.frame.witnessed_upper,
-            );
-            let mut decision = crate::transact::decide::decide_adapter_request(
-                view,
-                self.write,
-                self.context.frame.position.0,
-                self.context.frame.time,
-                self.context.frame.census_moment,
-                witnessed_lower,
-                witnessed_upper,
-                self.context.now,
-                self.context.write.counter_epoch,
-                self.context.write.legal_erasure_bound,
-                self.context.write.answer_replays,
-                self.context.write.adapter_receipt_retention,
-            )?;
-            state::bind_decision(&mut decision, self.write)?;
-            Ok(decision)
-        }
-    }
     let resolved = state::prepare_for_request(head, memory, reads, AdapterWriteDecision { write, context }, Some(write))?;
-    Ok(match resolved {
-        Resolved::Answered(receipt) => Dispatched::Answered(receipt),
-        Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
-        Resolved::NeedReads(keys) => Dispatched::NeedReads(progressing(keys, replays.is_some_and(|replays| replays.awaits_reads()))?),
-        Resolved::Decided(prepared) => Dispatched::Decided(prepared),
-    })
+    dispatched(resolved, context.write.answer_replays)
+}
+
+struct AdapterWriteDecision<'a, S> {
+    write: &'a crate::model::GuardedWriteOf<S>,
+    context: DecisionContext<'a>,
+}
+
+impl<S: std::borrow::Borrow<rtdb_submit::submit::Submit>> state::Decide for AdapterWriteDecision<'_, S> {
+    fn decide<'v>(self, view: &View<'v>) -> Result<TxDecision<'v>> {
+        let (witnessed_lower, witnessed_upper) = decide_step::witness(
+            self.context.frame.witnessed_lower, self.context.frame.witnessed_upper,
+        );
+        let mut decision = crate::transact::decide::decide_adapter_request(
+            view,
+            self.write,
+            self.context.frame.position.0,
+            self.context.frame.time,
+            self.context.frame.census_moment,
+            witnessed_lower,
+            witnessed_upper,
+            self.context.now,
+            self.context.write.counter_epoch,
+            self.context.write.legal_erasure_bound,
+            self.context.write.answer_replays,
+            self.context.write.adapter_receipt_retention,
+        )?;
+        state::bind_decision(&mut decision, self.write)?;
+        Ok(decision)
+    }
+}
+
+fn dispatched(resolved: Resolved, replays: Option<&crate::transact::answer_replay::AnswerReplays>) -> Result<Dispatched> {
+    match resolved {
+        Resolved::Answered(receipt) => Ok(Dispatched::Answered(receipt)),
+        Resolved::NotYet { retry_after } => Ok(Dispatched::NotYet { retry_after }),
+        Resolved::NeedReads(keys) => progressing(keys, replays.is_some_and(|replays| replays.awaits_reads())).map(Dispatched::NeedReads),
+        Resolved::Decided(prepared) => Ok(Dispatched::Decided(prepared)),
+    }
 }
 
 /// The first-round read keys needed to dispatch `request` at `head`.
@@ -197,11 +202,7 @@ pub fn read_keys(
     authority: Option<WriteAuthority>,
 ) -> Result<BTreeSet<ReadKey>> {
     let key = match decide_step::first_reads(read_source(request)) {
-        First::Write(write) => {
-            let deferred = rtdb_buggify::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
-            let Some(write) = decide_step::prefetch_write(write, deferred) else { return Ok(BTreeSet::new()); };
-            return Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority));
-        }
+        First::Write(write) => return read_keys_for_write(head, write, authority),
         First::Empty => return Ok(BTreeSet::new()),
         First::Router(router) => router.retry()?,
         First::Calibration(router) => router.retry()?,
@@ -226,27 +227,23 @@ pub fn dispatch_request(
     context: DecisionContext<'_>,
 ) -> Result<Dispatched> {
     let write = match decide_step::dispatch_route(read_source(request)) {
-        decide_step::Dispatch::Publication => {
-            let reads = db_writer::Reads::new(reads, head);
-            let view = View { head, cut: head.cut(), reads: &reads };
-            return match dispatch(&view, request, context)? {
-                DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
-                DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
-            };
-        }
+        decide_step::Dispatch::Publication => return dispatch_publication(head, reads, request, context),
         decide_step::Dispatch::Transaction(write) => write,
     };
     // The decision finds what its write looked up before. The head itself stays as it is for every other one.
     let asking = write.and_then(|write| write.looked_up()).map(|own| head.asking(own));
     let head = decide_step::dispatch_head(asking.as_ref(), head);
-    let replays = context.write.answer_replays;
     let resolved = state::prepare(head, memory, reads, RequestDecision { request, context })?;
-    Ok(match resolved {
-        Resolved::Answered(receipt) => Dispatched::Answered(receipt),
-        Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
-        Resolved::NeedReads(keys) => Dispatched::NeedReads(progressing(keys, replays.is_some_and(|replays| replays.awaits_reads()))?),
-        Resolved::Decided(prepared) => Dispatched::Decided(prepared),
-    })
+    dispatched(resolved, context.write.answer_replays)
+}
+
+fn dispatch_publication(head: &HeadState, reads: &ReadSet, request: &Request, context: DecisionContext<'_>) -> Result<Dispatched> {
+    let reads = db_writer::Reads::new(reads, head);
+    let view = View { head, cut: head.cut(), reads: &reads };
+    match dispatch(&view, request, context)? {
+        DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
+        DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
+    }
 }
 
 /// The reads of one more round. A round that names no key and no answer to replay would decide the same for ever, so it is refused.
@@ -301,31 +298,28 @@ pub(crate) fn dispatch<'v>(
     request: &Request,
     context: DecisionContext<'_>,
 ) -> Result<DispatchOutcome<'v>> {
+    use crate::transact::decide::{resolve::decide_resolution, router::{decide_calibration, decide_router}};
+    let (frame, now, bound) = (context.frame, context.now, context.write.legal_erasure_bound);
     match request {
-        Request::Write(write) => {
-            let input = write_input(write, context);
-            let mut decision = decide_request(view, input, context.write.adapter_receipt_retention)?;
-            state::bind_decision(&mut decision, write)?;
-            Ok(DispatchOutcome::Transaction(decision))
-        }
-        Request::Resolve(resolution) => {
-            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::Router(router) => {
-            crate::transact::decide::router::decide_router(view, router, context.frame, context.now, context.write.legal_erasure_bound)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::RouterCalibration(router) => {
-            crate::transact::decide::router::decide_calibration(view, router, context.frame, context.now)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::Publication(publication) => {
-            PublicationView { catalog: view.head.catalog(), meta: view.meta(), compaction_horizon: context.compaction_horizon }
-            .decide(context.frame.position, publication)
-            .map(DispatchOutcome::Publication)
-        }
+        Request::Write(write) => decide_write(view, write, context).map(DispatchOutcome::Transaction),
+        Request::Resolve(resolution) => decide_resolution(view, resolution, frame, now, bound).map(DispatchOutcome::Transaction),
+        Request::Router(router) => decide_router(view, router, frame, now, bound).map(DispatchOutcome::Transaction),
+        Request::RouterCalibration(router) => decide_calibration(view, router, frame, now).map(DispatchOutcome::Transaction),
+        Request::Publication(publication) => decide_publication(view, publication, context).map(DispatchOutcome::Publication),
     }
+}
+
+fn decide_write<'v>(view: &View<'v>, write: &crate::model::GuardedWrite, context: DecisionContext<'_>) -> Result<TxDecision<'v>> {
+    let mut decision = decide_request(view, write_input(write, context), context.write.adapter_receipt_retention)?;
+    state::bind_decision(&mut decision, write)?;
+    Ok(decision)
+}
+
+fn decide_publication(
+    view: &View<'_>, publication: &crate::request::PublicationRequest, context: DecisionContext<'_>,
+) -> Result<PublicationDecision> {
+    PublicationView { catalog: view.head.catalog(), meta: view.meta(), compaction_horizon: context.compaction_horizon }
+        .decide(context.frame.position, publication)
 }
 
 #[cfg(test)]

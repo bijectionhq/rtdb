@@ -14,6 +14,29 @@ verus! {
 pub open spec fn attached(of_receipts: bool, closed: bool) -> bool { !of_receipts && !closed }
 }
 
+/// What decides whether the receipt of an erase is only an acknowledgement.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Acknowledgement {
+    /// The writer ordered the erase itself, so its receipt tells nothing of a row.
+    Only,
+    /// A premise can tell of an erased row.
+    Withheld,
+    /// The kept submission and its evidence decide.
+    Submission,
+}
+
+/// The writer's own order comes before the premises of a submission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Only) <==> ordered,
+    (out is Withheld) <==> (!ordered && premises),
+    (out is Submission) <==> (!ordered && !premises),
+))]
+pub(crate) fn acknowledgement(ordered: bool, premises: bool) -> Acknowledgement {
+    if ordered { return Acknowledgement::Only; }
+    if premises { Acknowledgement::Withheld } else { Acknowledgement::Submission }
+}
+
 /// Whether a put gives its units to the receipt of its transaction. The receipt's own row is no row of the transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> attached(of_receipts, false)))]
 pub(crate) fn attaches_put(of_receipts: bool) -> bool {
