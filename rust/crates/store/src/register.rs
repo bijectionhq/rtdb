@@ -678,11 +678,16 @@ fn invalid_key(key: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::KEY, format!("Not a register key: {key:?}"))
 }
 
-fn register_object_key(key: &str) -> Result<ObjectKey> {
+fn validate_register_path(key: &str) -> Result<()> {
     check_key_bounds(key)?;
     if !key.split('/').all(valid_component) {
         return Err(invalid_key(key));
     }
+    Ok(())
+}
+
+fn register_object_key(key: &str) -> Result<ObjectKey> {
+    validate_register_path(key)?;
     ObjectKey::new(key).map_err(|_| invalid_key(key))
 }
 
@@ -947,7 +952,7 @@ impl RegisterStore {
         if let Some(next) = &page.next { check_continuation(continuation, next)?; }
         let entries = page.entries.into_iter().filter(|entry| entry.key.as_str().starts_with(prefix))
             .map(|entry| {
-                register_object_key(entry.key.as_str())?;
+                validate_register_path(entry.key.as_str())?;
                 Ok(Tag::answered(entry.key.as_str(), entry.tag))
             }).collect::<Result<Vec<_>>>()?;
         Ok((entries, page.next))
@@ -972,8 +977,7 @@ impl RegisterStore {
         while let Some(after) = walk.asks() {
             let page = self.space.list_page(directory.as_ref(), after, page_limit, &context).await.map_err(read_error)?;
             for meta in page.entries {
-                let key = meta.key.as_str();
-                retain_name(&mut names, limit, key, select(key))?;
+                retain_name(&mut names, limit, &meta.key, select(meta.key.as_str()))?;
             }
             walk.advance(page.next, directory.as_ref())
                 .map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))?;
@@ -982,9 +986,16 @@ impl RegisterStore {
     }
 }
 
-fn retain_name(names: &mut BTreeSet<String>, limit: usize, key: &str, selected: Option<&str>) -> Result<()> {
+fn retain_name(names: &mut BTreeSet<String>, limit: usize, key: &ObjectKey, selected: Option<&str>) -> Result<()> {
     if let Some(name) = selected {
-        register_object_key(key)?;
+        validate_register_path(key.as_str())?;
+        if names.len() == limit && names.last().is_none_or(|last| name >= last.as_str()) {
+            return Ok(());
+        }
+        // Distinct keys can project to the same directory many times.
+        if name.len() < key.as_str().len() && names.contains(name) {
+            return Ok(());
+        }
         names.insert(name.to_owned());
         if answer_step::discard_last(names.len(), limit) {
             names.pop_last();
@@ -1501,6 +1512,30 @@ mod tests {
         assert!(matches!(register.replace_observed(&first, &2).await.unwrap(), CasOutcome::Applied(_)));
         assert!(matches!(register.cas(Expected::held(&register.read(&key).await.unwrap().unwrap().tag), &1).await.unwrap(), CasOutcome::Applied(_)));
         assert_eq!(register.replace_observed(&first, &3).await.unwrap(), CasOutcome::Conflict, "an equal value written later is another object");
+    }
+
+    #[test]
+    fn bounded_inventory_validates_even_duplicates_and_names_beyond_the_cut() {
+        let paths = ["z/1", "c/1", "a/2", "b/1", "a/1", "a/3", "d/1"];
+        for limit in [0, 1, 2, 4, usize::MAX] {
+            let mut names = BTreeSet::new();
+            let mut keys = BTreeSet::new();
+            for path in paths {
+                let key = ObjectKey::new(path).unwrap();
+                retain_name(&mut names, limit, &key, path.split_once('/').map(|(name, _)| name)).unwrap();
+                retain_name(&mut keys, limit, &key, Some(path)).unwrap();
+            }
+            let expected: BTreeSet<_> = ["a", "b", "c", "d", "z"].into_iter().take(limit).map(str::to_owned).collect();
+            assert_eq!(names, expected);
+            let mut sorted = paths;
+            sorted.sort_unstable();
+            assert_eq!(keys.into_iter().collect::<Vec<_>>(), sorted.into_iter().take(limit).collect::<Vec<_>>());
+            for name in ["a", "z"] {
+                let invalid = ObjectKey::new(format!("{name}/bad!")).unwrap();
+                assert_eq!(retain_name(&mut names, limit, &invalid, Some(name)).unwrap_err().code, crate::errors::KEY);
+            }
+            assert_eq!(names, expected);
+        }
     }
 
     #[test]
