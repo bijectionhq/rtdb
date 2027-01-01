@@ -12612,7 +12612,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	covered_entry	shell	reads an entry 
 rust/crates/erase-ledger/src/erase_ledger.rs	entries_beside	shell	counts the positions other than the given one for verified may_enter
 rust/crates/erase-ledger/src/erase_ledger.rs	entry_number	shell	asks the register or the lost mark for the entry number; verified owes_entry gates a lost mark
 rust/crates/erase-ledger/src/erase_ledger.rs	entry_refusal	shell	reads one entry and maps its read error to a refusal
-rust/crates/erase-ledger/src/erase_ledger.rs	follow	shell	adopts the ledgers of the newest turn through pick_ledger
+rust/crates/erase-ledger/src/erase_ledger.rs	follow	shell	preserves the newest turn's chain and chooses each of its captured ledgers with pick_ledger
 rust/crates/erase-ledger/src/erase_ledger.rs	frontiers_stand	shell	compares each retirement frontier with the captured one
 rust/crates/erase-ledger/src/erase_ledger.rs	gather_subjects	shell	adds the subjects of one page to the maps of its table
 rust/crates/erase-ledger/src/erase_ledger.rs	give_back_runs	shell	gives back the kept answers of each open run

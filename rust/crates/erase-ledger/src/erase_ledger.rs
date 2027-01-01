@@ -1545,7 +1545,7 @@ pub struct Reading {
 
 impl Reading {
     /// What `ledgers` hide of the database `own`, with the erases that its root owes.
-    fn of(own: Uuid, ledgers: &BTreeMap<Uuid, Arc<CapturedLedger>>, birth_masks: &LineageErasures) -> Self {
+    fn of(own: Uuid, ledgers: &CapturedLedgers, birth_masks: &LineageErasures) -> Self {
         let mut merged = LineageErasures::default();
         for (db, ledger) in ledgers {
             if *db == own {
@@ -1569,9 +1569,11 @@ impl Reading {
     pub fn shared_mark(&self) -> Arc<LedgerMark> { Arc::clone(&self.mark) }
 }
 
+type CapturedLedgers = BTreeMap<Uuid, Arc<CapturedLedger>>;
+
 #[derive(Debug, Default)]
 struct LedgerCache {
-    ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
+    ledgers: Arc<CapturedLedgers>,
     /// The turn of the refresh whose chain `ledgers` follows.
     turn: u64,
     /// The last turn that a refresh took.
@@ -1594,9 +1596,13 @@ struct LedgerCache {
 
 impl LedgerCache {
     /// The turn of a refresh that starts now, and the ledgers that it need not read again.
-    fn begin(&mut self, own: Uuid) -> (u64, BTreeMap<Uuid, Arc<CapturedLedger>>) {
+    fn begin(&mut self, own: Uuid) -> (u64, Arc<CapturedLedgers>) {
         self.begun = self.begun.saturating_add(1);
-        (self.begun, self.ledgers.iter().filter(|(db, held)| self.serves(own, **db, held)).map(|(db, held)| (*db, Arc::clone(held))).collect())
+        let mut captured = Arc::clone(&self.ledgers);
+        for (db, held) in self.ledgers.iter() {
+            if !self.serves(own, *db, held) { Arc::make_mut(&mut captured).remove(db); }
+        }
+        (self.begun, captured)
     }
 
     /// Takes what the markers of the `asked` ledgers say of `root`. No later root leaves out more than one before it.
@@ -1617,47 +1623,47 @@ impl LedgerCache {
         opening::still_serves(ledger.left, self.left_through(own, db))
     }
 
-    fn merge_held(&self, own: Uuid, judged: &mut BTreeMap<Uuid, Arc<CapturedLedger>>) {
+    fn merge_held(&self, own: Uuid, judged: &mut CapturedLedgers) {
         for (db, ledger) in judged {
-            if let Some(held) = self.ledgers.get(db) && self.serves(own, *db, held) && !ledger.is_later(held) { *ledger = Arc::clone(held); }
+            if let Some(held) = self.ledgers.get(db)
+                && !Arc::ptr_eq(ledger, held) && self.serves(own, *db, held) && !ledger.is_later(held)
+            {
+                *ledger = Arc::clone(held);
+            }
         }
     }
 
-    fn shared_reading(&self, own: Uuid, next: &BTreeMap<Uuid, Arc<CapturedLedger>>) -> Reading {
-        match &self.current {
-            Some(current) if same_ledgers(next, &self.ledgers) => current.clone(),
-            _ => Reading::of(own, next, &self.birth_masks),
+    fn shared_reading(&mut self, own: Uuid, next: CapturedLedgers) -> &Reading {
+        if !same_ledgers(&next, &self.ledgers) {
+            self.ledgers = Arc::new(next);
+            self.current = None;
         }
+        self.current.get_or_insert_with(|| Reading::of(own, &self.ledgers, &self.birth_masks))
     }
 
-    /// The ledgers of the shared reading once the refresh of `turn` judged its own. The newest turn says which databases they name.
-    fn follow(&mut self, turn: u64, judged: &BTreeMap<Uuid, Arc<CapturedLedger>>) -> BTreeMap<Uuid, Arc<CapturedLedger>> {
-        let mut next = judged.clone();
-        if turn > self.turn {
-            self.turn = turn;
-        } else {
-            next = self.ledgers.iter()
-                .map(|(db, held)| (*db, pick_ledger(judged.get(db), held))).collect();
-        }
-        next
+    /// A later refresh already chose the chain. Advance just the ledgers that chain names.
+    fn follow(&self, judged: &CapturedLedgers) -> CapturedLedgers {
+        self.ledgers.iter().map(|(db, held)| (*db, pick_ledger(judged.get(db), held))).collect()
     }
 
     /// The erases of the ledgers that the refresh of `turn` judged, one for each database of its chain. The shared reading
     /// follows the chain of the newest turn, and none of its ledgers falls back.
-    fn settle(&mut self, own: Uuid, turn: u64, mut judged: BTreeMap<Uuid, Arc<CapturedLedger>>) -> Arc<LineageErasures> {
+    fn settle(&mut self, own: Uuid, turn: u64, mut judged: CapturedLedgers) -> Arc<LineageErasures> {
         self.merge_held(own, &mut judged);
         // A refresh that began under an earlier root can lack rows that the present one needs. Its reader asks again.
         if judged.iter().any(|(db, ledger)| !self.serves(own, *db, ledger)) { return Reading::of(own, &judged, &self.birth_masks).erasures; }
-        let next = self.follow(turn, &judged);
-        let shared = self.shared_reading(own, &next);
-        let erasures = if same_ledgers(&judged, &next) {
+        if turn > self.turn {
+            self.turn = turn;
+            return Arc::clone(&self.shared_reading(own, judged).erasures);
+        }
+        let next = self.follow(&judged);
+        let same = same_ledgers(&judged, &next);
+        let shared = self.shared_reading(own, next);
+        if same {
             Arc::clone(&shared.erasures)
         } else {
             Reading::of(own, &judged, &self.birth_masks).erasures
-        };
-        self.ledgers = next;
-        self.current = Some(shared);
-        erasures
+        }
     }
 
     /// Gives back the memory of the answers that the open runs kept long enough.
@@ -1693,7 +1699,7 @@ struct CapturedLedger {
 }
 
 /// Whether both name the same databases and hold the same ledger of each.
-fn same_ledgers(one: &BTreeMap<Uuid, Arc<CapturedLedger>>, other: &BTreeMap<Uuid, Arc<CapturedLedger>>) -> bool {
+fn same_ledgers(one: &CapturedLedgers, other: &CapturedLedgers) -> bool {
     one.len() == other.len() && one.iter().zip(other).all(|((a, one), (b, other))| a == b && Arc::ptr_eq(one, other))
 }
 
@@ -1876,7 +1882,7 @@ impl ErasureReader {
         self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).left_through(self.own, db)
     }
 
-    fn snapshot_confirmed(&self, chain: &[Uuid]) -> Option<(Reading, BTreeMap<Uuid, Arc<CapturedLedger>>)> {
+    fn snapshot_confirmed(&self, chain: &[Uuid]) -> Option<(Reading, Arc<CapturedLedgers>)> {
         let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let reading = cache.current.as_ref()?;
         let serves = |db: &Uuid| cache.ledgers.get(db).is_some_and(|held| cache.serves(self.own, *db, held));
@@ -1886,7 +1892,7 @@ impl ErasureReader {
         ) {
             return None;
         }
-        Some((reading.clone(), cache.ledgers.clone()))
+        Some((reading.clone(), Arc::clone(&cache.ledgers)))
     }
 
     async fn marks_current(&self, chain: &[Uuid], mark: &LedgerMark) -> Result<bool> {
@@ -1898,7 +1904,7 @@ impl ErasureReader {
     }
 
     /// Whether no ledger retired an entry since it was captured.
-    async fn frontiers_stand(&self, ledgers: &BTreeMap<Uuid, Arc<CapturedLedger>>) -> Result<bool> {
+    async fn frontiers_stand(&self, ledgers: &CapturedLedgers) -> Result<bool> {
         for (db, ledger) in ledgers {
             let retired = retirement::frontier(self.store.as_ref(), &self.domain, *db).await?.map(|record| record.through);
             if retired != ledger.retired { return Ok(false); }
@@ -1908,7 +1914,8 @@ impl ErasureReader {
 
     /// Whether the newest reading still shares the masks of `reading`.
     fn still_reads(&self, reading: &Reading) -> bool {
-        self.reading().is_some_and(|now| Arc::ptr_eq(&reading.erasures, &now.erasures))
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.current.as_ref().is_some_and(|now| Arc::ptr_eq(&reading.erasures, &now.erasures))
     }
 
     /// Confirm the exact cached mask without advancing the writer's reader or borrowing it across I/O.
@@ -2065,8 +2072,8 @@ impl ErasureReader {
     }
 
     async fn refresh_chain(
-        &self, chain: &[Uuid], masked: &BTreeMap<Uuid, MaskingMark>, captured: &BTreeMap<Uuid, Arc<CapturedLedger>>,
-    ) -> Result<BTreeMap<Uuid, Arc<CapturedLedger>>> {
+        &self, chain: &[Uuid], masked: &BTreeMap<Uuid, MaskingMark>, captured: &CapturedLedgers,
+    ) -> Result<CapturedLedgers> {
         let mut judged = BTreeMap::new();
         for db in chain {
             judged.insert(*db, self.refresh_ledger(db, masked.get(db).copied(), captured.get(db)).await?);
@@ -3284,6 +3291,28 @@ mod tests {
     }
 
     #[test]
+    fn confirming_and_refreshing_an_unchanged_chain_share_only_its_captured_ledgers() -> Result<()> {
+        crate::run(async {
+            let (reader, child, parent) = two_ledgers().await?;
+            let chain = [child, parent];
+            let (original, before) = reader.snapshot_confirmed(&chain).unwrap();
+            let held = reader.refresh(line(&chain), AncestorMarks::Fresh).await?;
+            let (same, after) = reader.snapshot_confirmed(&chain).unwrap();
+            assert!(Arc::ptr_eq(&before, &after));
+            assert!(Arc::ptr_eq(&held, original.erasures()) && reader.still_reads(&same));
+
+            reader.refresh(line(&[child]), AncestorMarks::Fresh).await?;
+            let (current, shorter) = reader.snapshot_confirmed(&[child]).unwrap();
+            assert!(!reader.still_reads(&original));
+            assert!(reader.snapshot_confirmed(&chain).is_none());
+            assert!(before.contains_key(&parent) && !shorter.contains_key(&parent));
+            assert!(original.erasures().closes_in_memory(&[4; 32]));
+            assert!(!current.erasures().closes_in_memory(&[4; 32]));
+            Ok(())
+        })
+    }
+
+    #[test]
     fn a_refresh_answers_with_every_ledger_of_its_chain_although_another_one_dropped_it_meanwhile() -> Result<()> {
         crate::run(async {
             let (reader, child, parent) = two_ledgers().await?;
@@ -3315,6 +3344,19 @@ mod tests {
             assert_eq!(refused.unwrap_err().code, crate::errors::ERASE_LEDGER);
             Ok(())
         })
+    }
+
+    #[test]
+    fn a_refresh_excludes_ledgers_that_skipped_rows_needed_by_the_present_root() {
+        let (own, parent) = (Uuid::from_u128(77), Uuid::from_u128(78));
+        let ledger = |left| Arc::new(CapturedLedger {
+            positions: vec![5], retired: None, masks: LineageErasures::default(), left, relied: None, runs: None,
+        });
+        let both = Arc::new(BTreeMap::from([(own, ledger(None)), (parent, ledger(Some(5)))]));
+        let mut cache = LedgerCache { ledgers: Arc::clone(&both), ..LedgerCache::default() };
+        let (_, captured) = cache.begin(own);
+        assert!(captured.contains_key(&own) && !captured.contains_key(&parent));
+        assert!(Arc::ptr_eq(&cache.ledgers, &both) && both.contains_key(&parent));
     }
 
     #[test]
