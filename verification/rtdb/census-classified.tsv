@@ -12271,6 +12271,11 @@ rust/crates/erasure/src/passes/collector.rs	settle_hold_instances	shell	check ho
 rust/crates/erasure/src/passes/collector.rs	settle_issuer	shell	check birth admission before settling the issuer slot
 rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that counts as a hold
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
+rust/crates/erasure/src/passes/collector.rs	fork_admission	shell	Reads lineage admission only for endings without a committed drop.
+rust/crates/erasure/src/passes/collector.rs	hold_witness	shell	Projects a successful clock observation to a retention witness and leaves failure absent.
+rust/crates/erasure/src/passes/collector.rs	prune_children	shell	Prunes settled children and warns on missing receipts without dropping the pending child.
+rust/crates/erasure/src/passes/collector.rs	retire_plan	shell	Records the admitted retirement before writing any parent tombstone and collecting.
+rust/crates/erasure/src/passes/collector.rs	settle_birth	shell	Checks for a birth record before obtaining a family slot or requiring admission.
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
@@ -12827,6 +12832,16 @@ rust/crates/erasure/src/passes/owed_erase.rs	settle_slot	shell	Reads family hold
 rust/crates/erasure/src/passes/owed_erase.rs	still_opens	shell	passes through opened entries and sends the original error with its finality to unread_entry
 rust/crates/erasure/src/passes/owed_erase.rs	tell_standing_instance	shell	tells an operator of a fence instance that still stands
 rust/crates/erasure/src/passes/owed_erase.rs	settle_lost_instances	shell	Reads the lineage for the closed mark, reports a stopped pin record and propagates other failures
+rust/crates/erasure/src/passes/owed_erase.rs	close_lost_mark	shell	Dispatches mark standing and persists lost erases and holds before closure.
+rust/crates/erasure/src/passes/owed_erase.rs	finish_recording	shell	Returns the final owed_verdict admission or reports the told_wait reason.
+rust/crates/erasure/src/passes/owed_erase.rs	incident_entry	shell	Encodes erase ordinals and unit identifiers from the available ledger entry for an incident.
+rust/crates/erasure/src/passes/owed_erase.rs	named_rows	shell	Groups whole and version-specific ledger identifiers by table for an incident.
+rust/crates/erasure/src/passes/owed_erase.rs	persist_loss	shell	Checks the stored incident with already_recorded and raises named_loss before writing.
+rust/crates/erasure/src/passes/owed_erase.rs	report_ledger_failure	shell	Alerts the operator on an unsupported ledger before propagating the read error.
+rust/crates/erasure/src/passes/owed_erase.rs	report_missing_readers	shell	Reports why the lost database still waits for its family.
+rust/crates/erasure/src/passes/owed_erase.rs	report_waiting_holds	shell	Raises a disposal wait when holds_pending reports unresolved instances.
+rust/crates/erasure/src/passes/owed_erase.rs	rooted_floor	shell	Reads the newest stored generation and applies the ledger_floor projection.
+rust/crates/erasure/src/passes/owed_erase.rs	try_publish	shell	Runs the ordered publisher and passes its result to owed_verdict before accounting.
 rust/crates/erasure/src/pending_retirements.rs	reading	shell	Samples the wall clock once and folds late::oldest over the locked entries retained by late::stands
 rust/crates/erasure/src/pending_retirements.rs	settled	shell	Removes only the supplied issuer under the metrics tracker lock
 rust/crates/erasure/src/pending_retirements.rs	waits	shell	Samples the clock, removes stale observations and applies observe and youngest to issuer pairs under the lock. The erase-retirement law binds capacity and identity

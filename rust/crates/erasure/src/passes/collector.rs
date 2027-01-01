@@ -1,5 +1,5 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod collector_w50_step;
+pub(super) mod collector_w50_step;
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
@@ -79,7 +79,7 @@ impl Collector {
         let witness = if collector_step::hold_released(tombstone_present, lineage_destroyed) {
             None
         } else {
-            self.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
+            self.hold_witness().await
         };
         (lineage_destroyed, witness)
     }
@@ -117,11 +117,7 @@ impl Collector {
         let database = ended.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement(retirement);
-        // A Dispose timer can be the only remaining visitor of the parent.
-        // A child that fails keeps its place in the family, so this disposal is not gone before it, but it goes on.
-        if let Err(error) = reclamation.prune_settled_disposing_children(database).await {
-            tracing::warn!(%database, code = error.code.name, "The disposal of a child has no receipt yet");
-        }
+        Self::prune_children(&reclamation, database).await;
         if records.finish_disposal(database, self.storage.object_retirement()).await?.is_some() {
             return reclamation.disposal_progress(database).await;
         }
@@ -138,6 +134,14 @@ impl Collector {
             return reclamation.disposal_progress(database).await;
         }
         self.apply_disposal(&reclamation, &inquiry, verdict, finding).await
+    }
+
+    async fn prune_children(reclamation: &Reclamation<'_>, database: Uuid) {
+        // A Dispose timer can be the only remaining visitor of the parent.
+        // A child that fails keeps its place in the family, so this disposal is not gone before it, but it goes on.
+        if let Err(error) = reclamation.prune_settled_disposing_children(database).await {
+            tracing::warn!(%database, code = error.code.name, "The disposal of a child has no receipt yet");
+        }
     }
 
     fn destroys(verdict: &DisposalVerdict) -> bool {
@@ -166,25 +170,34 @@ impl Collector {
         Ok((verdict, finding))
     }
 
+    async fn hold_witness(&self) -> Option<Witness> {
+        self.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
+    }
+
     async fn apply_disposal(
         &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry, verdict: DisposalVerdict, finding: Option<Finding>,
     ) -> Result<DisposalProgress> {
         let database = inquiry.ended.database();
-        let records = CollectionRecords::new(self.storage.store().as_ref());
         match verdict {
             DisposalVerdict::RecordUnread(_) => Err(self.keeps_uncertified(database, wait_of(finding, false))),
             DisposalVerdict::Await(reason) => self.await_disposal(reclamation, inquiry, finding, reason).await,
-            DisposalVerdict::Retire(plan) => {
-                let log_end = inquiry.ended.ending();
-                reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
-                if let Some(parent) = plan.parent_for_tombstone {
-                    records.write_tombstone(plan.database, parent, log_end).await?;
-                    reclamation.collect_disposed(database).await
-                } else {
-                    reclamation.disposal_progress(database).await
-                }
-            }
+            DisposalVerdict::Retire(plan) => self.retire_plan(reclamation, inquiry.ended, plan).await,
             DisposalVerdict::Gone(_) | DisposalVerdict::Sweep => reclamation.collect_disposed(database).await,
+        }
+    }
+
+    async fn retire_plan(
+        &self, reclamation: &Reclamation<'_>, ended: EndedDatabase, plan: rtdb_reclaim::FinalRetirementPlan,
+    ) -> Result<DisposalProgress> {
+        let database = ended.database();
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let log_end = ended.ending();
+        reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
+        if let Some(parent) = plan.parent_for_tombstone {
+            records.write_tombstone(plan.database, parent, log_end).await?;
+            reclamation.collect_disposed(database).await
+        } else {
+            reclamation.disposal_progress(database).await
         }
     }
 
@@ -215,10 +228,15 @@ impl Collector {
         // hold that was handed over just now.
         let store = self.storage.store().as_ref();
         match &inquiry.mark {
-            Some(mark) => match mark.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
-                Err(error) if error.fate().turn() != Turn::Stop => return Err(error),
-                Ok(_) | Err(_) => { self.release_holds(&inquiry).await?; }
-            },
+            Some(mark) => {
+                let family = birth_records::lineage_of(store, database).await?;
+                let settled = mark.settle_instances(store, family).await.map_err(|error| {
+                    let terminal = error.fate().turn() == Turn::Stop;
+                    (error, terminal)
+                });
+                collector_w50_step::review_holds(settled)?;
+                self.release_holds(inquiry).await?;
+            }
             None => super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents()),
         }
         Ok(())
@@ -287,25 +305,35 @@ impl Collector {
     ) -> Result<Option<ClosedMark>> {
         if ended.ending() == DisposalEnd::Unborn { return Ok(None); }
         let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.database(), UnreadWait::MaskingMark)) };
-        let store = self.storage.store().as_ref();
-
         let mark = self.closed_mark(marks, ended, order).await?;
-        if !birth_records::has_birth(store, ended.database()).await? {
-            self.require_birth_admission(ended).await?;
-        } else if let Some(mark) = &mark {
-            super::owed_erase::settle_slot(&self.storage, ended.database(), mark, birth_records::lineage_of(store, ended.database()).await?).await?;
-        }
+        self.settle_birth(ended, mark.as_ref()).await?;
         Ok(mark)
     }
 
-    async fn require_birth_admission(&self, ended: EndedDatabase) -> Result<()> {
+    async fn settle_birth(&self, ended: EndedDatabase, mark: Option<&ClosedMark>) -> Result<()> {
         let store = self.storage.store().as_ref();
-        let records = CollectionRecords::new(store);
+        if !birth_records::has_birth(store, ended.database()).await? {
+            self.require_birth_admission(ended).await?;
+        } else if let Some(mark) = mark {
+            super::owed_erase::settle_slot(&self.storage, ended.database(), mark, birth_records::lineage_of(store, ended.database()).await?).await?;
+        }
+        Ok(())
+    }
+
+    async fn fork_admission(&self, ended: EndedDatabase) -> Result<Option<bool>> {
+        let store = self.storage.store().as_ref();
         let fork = if matches!(ended.ending(), DisposalEnd::Dropped { .. }) {
             None
         } else {
             Some(lineage::lineage(store, ended.database()).await?.birth_admitted())
         };
+        Ok(fork)
+    }
+
+    async fn require_birth_admission(&self, ended: EndedDatabase) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let fork = self.fork_admission(ended).await?;
         let disposal = if collector_step::needs_admission(fork) {
             Some(records.disposal_admitted(ended.database()).await?)
         } else {

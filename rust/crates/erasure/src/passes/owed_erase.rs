@@ -70,25 +70,39 @@ async fn named_erase(storage: &crate::ErasureStorage, database: Uuid, position: 
             (entry, None, Some(error.code.name.to_owned()))
         }
         Err(error) => {
-            // No retry of this build ends it, so an operator is told that the disposal waits for it.
-            if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER { raise_unread(storage, database, position, &error); }
+            report_ledger_failure(storage, database, position, &error);
             return Err(error);
         }
     };
+    Ok(incident_entry(position, entry.as_ref(), named_rows(subjects.as_ref()), unread))
+}
+
+fn incident_entry(
+    position: u64, entry: Option<&erase_ledger::Entry>, rows: BTreeMap<String, BTreeSet<String>>, unread: Option<String>,
+) -> NamedErase {
+    NamedErase {
+        position,
+        erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
+            .map(|&ordinal| hex_bytes(&rtdb_submit::submit::erasure_id(Version(position), ordinal))).collect(),
+        rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
+    }
+}
+
+fn report_ledger_failure(storage: &crate::ErasureStorage, database: Uuid, position: u64, error: &Anomaly) {
+    // No retry of this build ends it, so an operator is told that the disposal waits for it.
+    if error.code == rtdb_erase_ledger::errors::ERASE_LEDGER { raise_unread(storage, database, position, error); }
+}
+
+fn named_rows(subjects: Option<&rtdb_fold_core::erasure::ErasedSubjects>) -> BTreeMap<String, BTreeSet<String>> {
     let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for subjects in &subjects {
+    if let Some(subjects) = subjects {
         let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
         let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
         for (table, iid) in whole.chain(exact) {
             rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
         }
     }
-    Ok(NamedErase {
-        position,
-        erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
-            .map(|&ordinal| hex_bytes(&rtdb_submit::submit::erasure_id(Version(position), ordinal))).collect(),
-        rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
-    })
+    rows
 }
 
 fn raise_unread(storage: &crate::ErasureStorage, database: Uuid, position: u64, error: &Anomaly) {
@@ -135,9 +149,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Co
     let relatives = match relatives(store, &CollectionRecords::new(store), database).await? {
         Relatives::Named(relatives) => relatives,
         unknown => {
-            let wait = unknown.wait().unwrap_or(UnreadWait::Family);
-            tracing::warn!(%database, %wait, "A lost database is not released, because its readers are not all known");
-            ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
+            report_missing_readers(storage, database, unknown);
             return Ok(false);
         }
     };
@@ -152,6 +164,17 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Co
         named: named_erases(storage, database, owed_erase_step::ledger_floor(erased_through)).await?,
         refusal: "declared-loss".into(), relatives,
     };
+    persist_loss(storage, incident).await
+}
+
+fn report_missing_readers(storage: &crate::ErasureStorage, database: Uuid, unknown: Relatives) {
+    let wait = unknown.wait().unwrap_or(UnreadWait::Family);
+    tracing::warn!(%database, %wait, "A lost database is not released, because its readers are not all known");
+    ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
+}
+
+async fn persist_loss(storage: &crate::ErasureStorage, incident: OwedErase) -> Result<bool> {
+    let (store, database) = (storage.store().as_ref(), incident.database);
     let same = owed_erase::of(store, database).await?.map(|stored| stored == incident);
     if owed_erase_step::already_recorded(same) { return Ok(true); }
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
@@ -169,15 +192,21 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Co
 pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid, closed: &ClosedMark, family: Uuid) -> Result<()> {
     let wait = match closed.settle_instances(storage.store().as_ref(), family).await {
         Ok(record) => {
-            let (holds, units) = record.waiting();
-            if !owed_erase_step::holds_pending(holds) { return Ok(()); }
-            UnreadWait::UnconfirmedHolds { holds, units }
+            report_waiting_holds(storage, database, record.waiting());
+            return Ok(());
         }
         Err(error) if error.fate().turn() == Turn::Stop => UnreadWait::UnconfirmedHoldsUnread { code: error.code.name.to_owned() },
         Err(error) => return Err(error),
     };
     ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
     Ok(())
+}
+
+fn report_waiting_holds(storage: &crate::ErasureStorage, database: Uuid, (holds, units): (usize, usize)) {
+    if owed_erase_step::holds_pending(holds) {
+        let wait = UnreadWait::UnconfirmedHolds { holds, units };
+        ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
+    }
 }
 
 /// Tells an operator of an instance that a database without its masking mark still has in the fence slot of its family.
@@ -206,11 +235,19 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Co
     let born = birth_records::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
     if !born && records.disposal_started(database).await? { return Ok(()); }
+    let Some(closed) = close_lost_mark(storage, lost, born).await? else { return Ok(()) };
+    // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
+    if !born { return Ok(()); }
+    settle_lost_instances(store, database, closed).await
+}
+
+async fn close_lost_mark(storage: &crate::ErasureStorage, lost: ContinuedLoss, born: bool) -> Result<Option<ClosedMark>> {
+    let (store, database) = (storage.store().as_ref(), lost.database());
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let closed = match storage.told_of_ledger(database, marks.standing(store, lost).await)? {
         MarkStanding::Closed(closed) => closed,
         MarkStanding::Open(_) => {
-            if !record_lost_erases(storage, lost).await? { return Ok(()); }
+            if !record_lost_erases(storage, lost).await? { return Ok(None); }
             UnconfirmedHolds::open(store, database, true).await?;
             marks.close(store, lost).await?
         }
@@ -218,12 +255,10 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Co
             // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
             UnconfirmedHolds::open(store, database, true).await?;
             tell_standing_instance(storage, database, born).await?;
-            return Ok(());
+            return Ok(None);
         }
     };
-    // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
-    if !born { return Ok(()); }
-    settle_lost_instances(store, database, closed).await
+    Ok(Some(closed))
 }
 
 async fn settle_lost_instances(store: &UnitStore, database: Uuid, closed: ClosedMark) -> Result<()> {
@@ -308,9 +343,7 @@ impl Collector {
         erased_through: Option<u64>, lost_mark: bool,
     ) -> Result<MarkCloseAdmission> {
         let (store, database) = (self.storage.store().as_ref(), ended.database());
-        let rooted = super::collection::newest_rooted(store, database).await?;
-        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database, self.time.as_ref(), rooted).await?.newest_root();
-        let rooted = owed_erase_step::ledger_floor(rooted);
+        let rooted = self.rooted_floor(database).await?;
         let mut facts = OwedFacts {
             readers: FamilyReaders::Unknown,
             masked: owed_erase_w34_step::masked_above(matches!(ended.ending(), DisposalEnd::Dropped { .. }), ended.last_masking().0, rooted),
@@ -322,11 +355,26 @@ impl Collector {
         facts.readers = known(&relatives(store, &records, database).await?);
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
 
+        self.try_publish(marks, ended, order, (erased_through, rooted), lost_mark, facts).await
+    }
+
+    async fn try_publish(
+        &self, marks: &MaskingMarks, ended: EndedDatabase, order: &DropOrder<'_>,
+        (erased_through, rooted): (Option<u64>, u64), lost_mark: bool, mut facts: OwedFacts,
+    ) -> Result<MarkCloseAdmission> {
+        let database = ended.database();
         let refused = publication_refused(&self.time, ended, order, lost_mark).await;
         facts.published = refused.is_none();
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
         let owed = Unpublished { marks, ended, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
         self.judge_unpublished(owed, facts).await
+    }
+
+    async fn rooted_floor(&self, database: Uuid) -> Result<u64> {
+        let store = self.storage.store().as_ref();
+        let rooted = super::collection::newest_rooted(store, database).await?;
+        let generations = StoredGenerations::read(store, self.storage.domain_name(), database, self.time.as_ref(), rooted).await?;
+        Ok(owed_erase_step::ledger_floor(generations.newest_root()))
     }
 
     /// Judges the close where the owed erase was not published, by what still opens of the log above the newest root.
@@ -344,8 +392,8 @@ impl Collector {
             return Err(kept("Another disposal pass closed its masking mark meanwhile, and the next pass goes on from there"));
         }
         let lost = history.unreadable;
-        facts.opened_clear = lost.is_empty() && !history.owes_erase;
-        facts.impossible = lost_mark || !lost.is_empty();
+        (facts.opened_clear, facts.impossible) =
+            super::collector::collector_w50_step::publication_facts(lost_mark, lost.len(), history.owes_erase);
         self.record_or_keep(ended, (erased_through, rooted), lost, refusal, facts).await
     }
 
@@ -375,6 +423,10 @@ impl Collector {
             facts.readers = known(&family);
             facts.recorded = flagged(store, database, end, &family).await?;
         }
+        self.finish_recording(database, facts, family, refusal)
+    }
+
+    fn finish_recording(&self, database: Uuid, facts: OwedFacts, family: Relatives, refusal: String) -> Result<MarkCloseAdmission> {
         match owed_verdict(database, &facts) {
             OwedVerdict::Close(admission) => Ok(admission),
             OwedVerdict::Record | OwedVerdict::Wait => {

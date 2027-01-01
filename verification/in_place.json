@@ -60294,7 +60294,9 @@
         "rtdb_erasure::settlement::settlement_step::recheck_progress": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::router_review": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::target": "rust/crates/erasure/src/settlement_step.rs",
-        "rtdb_erasure::settlement::settlement_step::unread_after_sweep": "rust/crates/erasure/src/settlement_step.rs"
+        "rtdb_erasure::settlement::settlement_step::unread_after_sweep": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::passes::collector::collector_w50_step::publication_facts": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+        "rtdb_erasure::passes::collector::collector_w50_step::review_holds": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63423,6 +63425,20 @@
           "find": "    if swept { Ok(None) } else { Err(error) }",
           "replace": "    if !swept { Ok(None) } else { Err(error) }",
           "defect": "Suppress a refusal without a sweep."
+        },
+        "erasure_publication_facts_mutant": {
+          "function": "rtdb_erasure::passes::collector::collector_w50_step::publication_facts",
+          "file": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+          "find": "    (unreadable == 0 && !owes, missing_mark || unreadable > 0)",
+          "replace": "    (unreadable == 0 && !owes, missing_mark && unreadable > 0)",
+          "defect": "Ignore loss of a mark in a readable log."
+        },
+        "erasure_review_holds_mutant": {
+          "function": "rtdb_erasure::passes::collector::collector_w50_step::review_holds",
+          "file": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+          "find": "Err((error, false)) => Err(error),",
+          "replace": "Err((_error, false)) => Ok(()),",
+          "defect": "Release despite retryable failure."
         }
       },
       "left_out": {
