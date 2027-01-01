@@ -1,5 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_step;
+pub(super) use aggregate_step::selection_reused;
 
 use super::{BatchInput, BatchShape};
 use std::{collections::BTreeSet, mem::size_of, sync::Arc};
@@ -69,7 +70,7 @@ fn bind_aggregate_filters(aggregates: &[AggregateExpr], schema: &Schema) -> Resu
             continue;
         }
         let program = rtdb_eval::Program::bind_builtin(expr, schema)?;
-        previous = (!program.draws() && !expr.is_volatile()).then_some(expr);
+        previous = aggregate_step::filter_shared(program.draws(), expr.is_volatile()).then_some(expr);
         bound.push(Some(Arc::new(program)));
     }
     Ok(bound)

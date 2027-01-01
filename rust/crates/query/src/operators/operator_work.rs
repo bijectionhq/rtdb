@@ -44,7 +44,8 @@ impl<'a, W: AggregateWork> PageFilters<'a, W> {
             return Ok(None);
         };
         self.execution.check_cancelled()?;
-        if filter.draws() || !self.last.as_ref().is_some_and(|(previous, _)| std::ptr::eq(*previous, filter)) {
+        let same = self.last.as_ref().is_some_and(|(previous, _)| std::ptr::eq(*previous, filter));
+        if !super::aggregate::selection_reused(filter.draws(), same) {
             self.last = None;
             let selection = self.execution.filter_selection(self.batch, filter)?;
             selection.validate_len(self.batch.len)?;

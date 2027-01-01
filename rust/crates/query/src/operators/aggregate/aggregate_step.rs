@@ -184,6 +184,31 @@ fn only_a_filter_that_rejects_the_row_drops_it() {
     assert!(!row_kept(Some(false)));
 }
 
+/// Adjacent aggregates share a bound filter only when evaluating it once or twice gives the same rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(draws || volatile),
+))]
+pub(super) fn filter_shared(draws: bool, volatile: bool) -> bool {
+    !draws && !volatile
+}
+
+/// A page keeps its last selection only for the same program, and never for one that draws.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(draws || !same),
+))]
+pub(crate) fn selection_reused(draws: bool, same: bool) -> bool {
+    same && !draws
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_stable_filter_is_shared_and_only_its_own_selection_is_reused() {
+    for (first, second) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert_eq!(filter_shared(first, second), (first, second) == (false, false));
+        assert_eq!(selection_reused(first, second), (first, second) == (false, true));
+    }
+}
+
 /// Only these collections read ORDER BY columns alongside the aggregate argument.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (id is ArrayAgg || id is StCollect || id is StMakeLine),

@@ -139038,6 +139038,7 @@
         "rtdb_query::operators::aggregate::aggregate_step::distinct_needed": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::factory_count_matches": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::uniform_destination": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+        "rtdb_query::operators::aggregate::aggregate_step::filter_shared": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::global_parallel": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::group_parallel": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::list_bytes": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
@@ -139049,6 +139050,7 @@
         "rtdb_query::operators::aggregate::aggregate_step::row_kept": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::run_size": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::selected_total": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+        "rtdb_query::operators::aggregate::aggregate_step::selection_reused": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::spill_room": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::whole_batch": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate_rules::a_bucket_names_its_group": "rust/crates/query/src/operators/aggregate_rules.rs",
@@ -149592,6 +149594,24 @@
           "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
           "find": "    distinct && argument && !extremum\n",
           "replace": "    distinct && argument\n"
+        },
+        "query_aggregate_volatile_filter_shared": {
+          "function": "rtdb_query::operators::aggregate::aggregate_step::filter_shared",
+          "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+          "find": "    !draws && !volatile\n",
+          "replace": "    !draws\n"
+        },
+        "query_aggregate_other_filter_selection_reused": {
+          "function": "rtdb_query::operators::aggregate::aggregate_step::selection_reused",
+          "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+          "find": "    same && !draws\n",
+          "replace": "    !draws\n"
+        },
+        "query_aggregate_drawn_selection_reused": {
+          "function": "rtdb_query::operators::aggregate::aggregate_step::selection_reused",
+          "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+          "find": "    same && !draws\n",
+          "replace": "    same\n"
         },
         "query_aggregate_unfiltered_row_dropped": {
           "function": "rtdb_query::operators::aggregate::aggregate_step::row_kept",

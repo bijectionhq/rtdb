@@ -26643,6 +26643,7 @@ rust/crates/query/src/operators/aggregate.rs	append_scalar	shell	Coordinates agg
 rust/crates/query/src/operators/aggregate.rs	append_vectors	shell	removes nulls for spatial reductions and percentiles and gathers selected positions under the page budget
 rust/crates/query/src/operators/aggregate.rs	argument_position	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	batch_complete	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query/src/operators/aggregate.rs	bind_aggregate_filters	shell	Binds each filter in aggregate order and clones the previous program when its expression is equal and aggregate_step::filter_shared admitted it.
 rust/crates/query/src/operators/aggregate.rs	borrow_winners	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	collect	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	contains	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -27419,6 +27420,7 @@ rust/crates/query/src/operators/morsel.rs	run_morsels_ordered	shell	places joine
 rust/crates/query/src/operators/morsel.rs	slice_arrow_batch_for_filter	shell	Slices Arrow columns and reserves the metadata and visible bytes accumulated by slice_charge.
 rust/crates/query/src/operators/morsel.rs	slice_arrow_batch_readonly	shell	slices Arrow columns under the computed descriptor reservation
 rust/crates/query/src/operators/operator_work.rs	scope	shell	Creates an allocation scope from the aggregate worker’s memory budget.
+rust/crates/query/src/operators/operator_work.rs	select	shell	Checks cancellation, asks aggregate_step::selection_reused whether the held mask serves, and otherwise drops it before evaluating, length-checking and holding the next one.
 rust/crates/query/src/operators/patch.rs	batch_iid	shell	Reads a valid fixed-width Arrow identifier or decodes the materialized value
 rust/crates/query/src/operators/patch.rs	batch_time	shell	Projects Arrow validity and zone metadata for patch_step before timestamp conversion
 rust/crates/query/src/operators/patch.rs	bound	shell	Resolves patch endpoints and reserves parameter conversion space from patch_step
