@@ -292,3 +292,18 @@ pub fn put_leg_copy_blocked(
 pub(super) fn single_iid<T>(count: usize, first: Option<T>) -> Option<T> {
     if count == 1 { first } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum FilterAction { Share, Rebuild, Drop }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Share <==> !omitted,
+        out is Rebuild <==> omitted && retained > 0,
+        out is Drop <==> omitted && retained == 0,
+))]
+pub(super) fn filter_action(omitted: bool, retained: usize) -> FilterAction {
+    if !omitted { FilterAction::Share }
+    else if retained == 0 { FilterAction::Drop }
+    else { FilterAction::Rebuild }
+}

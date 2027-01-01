@@ -54,6 +54,13 @@ impl ReadCaps {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadCaps {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.position is None, out.time == basis_time,
+    ))]
+    pub(crate) fn durable(basis_time: Option<Timestamp>) -> Self {
+        Self { position: None, time: basis_time }
+    }
+
     /// Whether the read shows `change`. `staged` says whether the read's own writes hold it, and is asked only of a change
     /// that the caps hide.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

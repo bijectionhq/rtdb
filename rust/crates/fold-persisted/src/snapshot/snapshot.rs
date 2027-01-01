@@ -273,7 +273,7 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, lineage_keys: LineageKeys) -> Self {
         let basis = live.latest_completed_tx();
-        let caps = ReadCaps { position: None, time: basis.map(|key| key.system_time) };
+        let caps = ReadCaps::durable(basis.map(|key| key.system_time));
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
@@ -334,7 +334,7 @@ impl Snapshot {
         let mut visible = (*self.visible).clone();
         visible.durable = live;
         visible.basis = basis;
-        visible.caps = ReadCaps { position: None, time: basis.map(|key| key.system_time) };
+        visible.caps = ReadCaps::durable(basis.map(|key| key.system_time));
         visible.memos = SnapshotMemos::default();
         self.visible = Arc::new(visible);
         self

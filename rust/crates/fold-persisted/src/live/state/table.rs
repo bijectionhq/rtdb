@@ -761,13 +761,11 @@ impl LiveTable {
                     batch_omitted = true;
                 }
             }
-            if batch_omitted {
-                omitted = true;
-                if !kept.is_empty() {
-                    slots.push(FilterSlot::Rebuilt(kept));
-                }
-            } else {
-                slots.push(FilterSlot::Keep(Arc::clone(batch)));
+            omitted |= batch_omitted;
+            match table_step::filter_action(batch_omitted, kept.len()) {
+                table_step::FilterAction::Share => slots.push(FilterSlot::Keep(Arc::clone(batch))),
+                table_step::FilterAction::Rebuild => slots.push(FilterSlot::Rebuilt(kept)),
+                table_step::FilterAction::Drop => {}
             }
         }
         if !omitted {

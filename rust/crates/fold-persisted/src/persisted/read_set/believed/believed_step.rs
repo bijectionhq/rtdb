@@ -214,6 +214,29 @@ pub(super) fn page_rank(newest: Option<i64>) -> i64 {
     match newest { Some(at) => at, None => i64::MAX }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == if wanted <= available { wanted as int } else { available as int },
+))]
+pub(super) fn take_count(wanted: usize, available: usize) -> usize {
+    if wanted < available { wanted } else { available }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count == 0,
+))]
+pub(super) fn no_locations(count: usize) -> bool {
+    count == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        2 * iid + history <= usize::MAX ==> out as int == 2 * iid + history,
+        2 * iid + history > usize::MAX ==> out == usize::MAX,
+))]
+pub(super) fn history_stride(iid: usize, history: usize) -> usize {
+    iid.saturating_mul(2).saturating_add(history)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

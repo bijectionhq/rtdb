@@ -73,3 +73,46 @@ pub(crate) fn total(count: usize, more: usize) -> Option<usize> {
 pub(crate) fn include_fields(documents: usize, declared: usize) -> bool {
     documents != 0 || declared != 0
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum PendingEvents<T> {
+    Empty,
+    One(T),
+    Many(Vec<T>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        events is Empty ==> out == PendingEvents::One(event),
+        events matches PendingEvents::One(first) ==> (out matches PendingEvents::Many(v) && v@ == seq![first, event]),
+        events matches PendingEvents::Many(old_events) ==> (out matches PendingEvents::Many(v) && v@ == old_events@.push(event)),
+))]
+pub(super) fn append_event<T>(events: PendingEvents<T>, event: T) -> PendingEvents<T> {
+    match events {
+        PendingEvents::Empty => PendingEvents::One(event),
+        PendingEvents::One(first) => {
+            let mut pair = Vec::with_capacity(2);
+            pair.push(first);
+            pair.push(event);
+            PendingEvents::Many(pair)
+        }
+        PendingEvents::Many(mut many) => {
+            many.push(event);
+            PendingEvents::Many(many)
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn promotion_preserves_the_first_event_and_append_order() {
+        let one = append_event(PendingEvents::Empty, 3);
+        assert!(matches!(one, PendingEvents::One(3)));
+        let pair = append_event(one, 1);
+        let three = append_event(pair, 2);
+        assert!(matches!(three, PendingEvents::Many(events) if events == [3, 1, 2]));
+    }
+}

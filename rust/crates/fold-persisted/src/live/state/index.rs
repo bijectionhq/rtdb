@@ -364,9 +364,8 @@ impl LiveIndex {
         let Some(rebuilt) = live.filter_events(keep, memory)? else {
             return Ok(None);
         };
-        let removed = u64::from(live.row_count()).saturating_sub(u64::from(rebuilt.row_count()));
         let mut next = self.clone();
-        next.active.rows = next.active.rows.saturating_sub(removed);
+        next.active.rows = index_step::filtered_rows(self.active.rows, live.row_count().into(), rebuilt.row_count().into());
         next.active.tables.insert(Arc::clone(key), Arc::new(rebuilt));
         Ok(Some(next))
     }

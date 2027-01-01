@@ -1157,8 +1157,8 @@ impl LiveRelation {
     /// Single-batch fast path of [`Self::append`] avoiding the temporary `incoming` vector allocation.
     pub(super) fn append_one(&mut self, count: u32, batch: Arc<IndexBatch>, pack: bool) -> Option<u32> {
         let len = u32::try_from(batch.len()).ok()?;
-        let end = count.checked_add(len)?;
-        if len == 0 {
+        let (end, add) = rows_step::append_extent(count, len)?;
+        if !add {
             return Some(end);
         }
         let batches = std::mem::take(&mut self.batches);

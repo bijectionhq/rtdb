@@ -268,3 +268,15 @@ pub(super) fn compact_charge(bytes: usize, count: usize, unit: usize) -> usize {
         None => usize::MAX,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> count + len > u32::MAX,
+        out matches Some((end, add)) ==> end as int == count + len && (add <==> len != 0),
+))]
+pub(super) fn append_extent(count: u32, len: u32) -> Option<(u32, bool)> {
+    match count.checked_add(len) {
+        Some(end) => Some((end, len != 0)),
+        None => None,
+    }
+}

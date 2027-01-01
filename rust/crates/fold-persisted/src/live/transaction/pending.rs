@@ -144,72 +144,36 @@ fn empty_declared() -> &'static StructFields<LogicalType> {
     EMPTY.get_or_init(StructFields::default)
 }
 
-pub(super) enum PendingEvents<P> {
-    Empty,
-    One([PendingEvent<P>; 1]),
-    Many(Vec<PendingEvent<P>>),
-}
+use pending_step::PendingEvents;
 
-impl<P> Default for PendingEvents<P> {
-    fn default() -> Self { Self::Empty }
-}
-
-impl<P> PendingEvents<P> {
-    pub(super) fn as_slice(&self) -> &[PendingEvent<P>] {
+impl<T> PendingEvents<T> {
+    pub(super) fn as_slice(&self) -> &[T] {
         match self {
             Self::Empty => &[],
-            Self::One(one) => one,
+            Self::One(one) => std::slice::from_ref(one),
             Self::Many(many) => many,
         }
     }
 
-    pub(super) fn len(&self) -> usize {
-        match self {
-            Self::Empty => 0,
-            Self::One(_) => 1,
-            Self::Many(many) => many.len(),
-        }
-    }
+    pub(super) fn len(&self) -> usize { self.as_slice().len() }
 
-    pub(super) fn last(&self) -> Option<&PendingEvent<P>> {
-        self.as_slice().last()
-    }
+    pub(super) fn last(&self) -> Option<&T> { self.as_slice().last() }
 
-    pub(super) fn last_mut(&mut self) -> Option<&mut PendingEvent<P>> {
+    pub(super) fn last_mut(&mut self) -> Option<&mut T> {
         match self {
             Self::Empty => None,
-            Self::One(one) => Some(&mut one[0]),
+            Self::One(one) => Some(one),
             Self::Many(many) => many.last_mut(),
         }
     }
 
-    pub(super) fn push(&mut self, event: PendingEvent<P>) {
-        match std::mem::replace(self, Self::Empty) {
-            Self::Empty => *self = Self::One([event]),
-            Self::One([first]) => {
-                let mut vec = Vec::with_capacity(2);
-                vec.push(first);
-                vec.push(event);
-                *self = Self::Many(vec);
-            }
-            Self::Many(mut vec) => {
-                vec.push(event);
-                *self = Self::Many(vec);
-            }
-        }
-    }
-
-    pub(super) fn get(&self, range: std::ops::RangeFrom<usize>) -> Option<&[PendingEvent<P>]> {
-        self.as_slice().get(range)
-    }
-
-    pub(super) fn get_range(&self, range: std::ops::Range<usize>) -> Option<&[PendingEvent<P>]> {
-        self.as_slice().get(range)
+    pub(super) fn push(&mut self, event: T) {
+        *self = pending_step::append_event(std::mem::replace(self, Self::Empty), event);
     }
 }
 
 pub(super) struct PendingTable<P> {
-    pub(super) events: PendingEvents<P>,
+    pub(super) events: PendingEvents<PendingEvent<P>>,
     pub(super) extras: Option<Box<PendingExtras>>,
 }
 
@@ -221,7 +185,7 @@ impl<P> Default for PendingTable<P> {
 
 impl<P> PendingTable<P> {
     pub(super) fn with_first_event(event: PendingEvent<P>) -> Self {
-        Self { events: PendingEvents::One([event]), extras: None }
+        Self { events: PendingEvents::One(event), extras: None }
     }
 
     pub(super) fn extras_mut(&mut self) -> &mut PendingExtras {
@@ -310,7 +274,7 @@ impl<P: PutDocument> PendingTable<P> {
         shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<IndexBatch>> {
         let unwritten = || invalid("A write position is past the rows of its table");
-        let events = self.events.get(written.events..).ok_or_else(unwritten)?;
+        let events = self.events.as_slice().get(written.events..).ok_or_else(unwritten)?;
         let all_batches = self.batches();
         let batches = all_batches.get(written.batches..).ok_or_else(unwritten)?;
         if pending_step::events_only(batches.len()) {
@@ -325,7 +289,7 @@ impl<P: PutDocument> PendingTable<P> {
         for piece in pieces {
             match piece {
                 Piece::Events { from, upto } => {
-                    let rows = self.events.get_range(from..upto).ok_or_else(unwritten)?;
+                    let rows = self.events.as_slice().get(from..upto).ok_or_else(unwritten)?;
                     let batch = owned_event_batch(rows, fields.clone(), true, budget)?;
                     EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
                 }
@@ -379,7 +343,7 @@ impl<P: PutDocument> PendingTable<P> {
     fn add_types(&self, piece: Piece, document_types: &mut Vec<StructFields<LogicalType>>) -> Result<()> {
         let unwritten = || invalid("A write position is past the rows of its table");
         match piece {
-            Piece::Events { from, upto } => for event in self.events.get_range(from..upto).ok_or_else(unwritten)? {
+            Piece::Events { from, upto } => for event in self.events.as_slice().get(from..upto).ok_or_else(unwritten)? {
                 if let Some(document) = event.put_document() {
                     document_types.push(document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect());
                 }

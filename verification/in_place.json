@@ -70496,7 +70496,15 @@
         "rtdb_fold_persisted::live::rows::rows_step::compact_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::compact_event": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::compact_fits": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
-        "rtdb_fold_persisted::live::rows::rows_step::compact_shape": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
+        "rtdb_fold_persisted::live::rows::rows_step::compact_shape": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::transaction::pending::pending_step::append_event": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::append_extent": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::durable": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+        "rtdb_fold_persisted::live::state::table_step::filter_action": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::index_step::filtered_rows": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::history_stride": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::no_locations": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::take_count": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"
       },
       "controls": {
         "column_absorption_nothing": {
@@ -84973,6 +84981,62 @@
           "find": "rows == 0 || rows > MAX_COMPACT_ROWS",
           "replace": "rows > MAX_COMPACT_ROWS",
           "defect": "Accept an empty compact batch."
+        },
+        "fold_persisted_append_event_mutant": {
+          "function": "rtdb_fold_persisted::live::transaction::pending::pending_step::append_event",
+          "file": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+          "find": "pair.push(first);\n            pair.push(event);",
+          "replace": "pair.push(event);\n            pair.push(first);",
+          "defect": "Reverse the first two buffered events on promotion."
+        },
+        "fold_persisted_append_extent_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::append_extent",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(end) => Some((end, len != 0)),",
+          "replace": "Some(end) => Some((end, len == 0)),",
+          "defect": "Append only empty groups."
+        },
+        "fold_persisted_durable_mutant": {
+          "function": "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::durable",
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "Self { position: None, time: basis_time }",
+          "replace": "Self { position: None, time: None }",
+          "defect": "Lose the durable basis time cap."
+        },
+        "fold_persisted_filter_action_mutant": {
+          "function": "rtdb_fold_persisted::live::state::table_step::filter_action",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "else if retained == 0 { FilterAction::Drop }",
+          "replace": "else if retained != 0 { FilterAction::Drop }",
+          "defect": "Drop nonempty filtered batches."
+        },
+        "fold_persisted_filtered_rows_mutant": {
+          "function": "rtdb_fold_persisted::live::state::index_step::filtered_rows",
+          "file": "rust/crates/fold-persisted/src/live/state/index_step.rs",
+          "find": "total.saturating_sub(before.saturating_sub(after))",
+          "replace": "total.saturating_sub(after)",
+          "defect": "Subtract retained rows instead of removed rows."
+        },
+        "fold_persisted_history_stride_mutant": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::history_stride",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "iid.saturating_mul(2).saturating_add(history)",
+          "replace": "iid.saturating_add(history)",
+          "defect": "Charge only one IID per history."
+        },
+        "fold_persisted_no_locations_mutant": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::no_locations",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "    count == 0\n}",
+          "replace": "    count != 0\n}",
+          "defect": "Skip nonempty histories."
+        },
+        "fold_persisted_take_count_mutant": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::take_count",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if wanted < available { wanted } else { available }",
+          "replace": "if wanted > available { wanted } else { available }",
+          "defect": "Drain the longer prefix."
         }
       }
     },

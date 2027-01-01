@@ -1549,12 +1549,14 @@ rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words 
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
+rust/crates/fold-persisted/src/live/rows.rs	append_one	shell	Applies append_extent to the physical batch length and hands nonempty groups to relation::add_group.
 rust/crates/fold-persisted/src/live/rows.rs	approx_array_memory_size	shell	Dispatches to Arrow array accounting or compact size estimation.
 rust/crates/fold-persisted/src/live/rows.rs	as_slice	shell	Borrows the same header sequence from the inline array or heap allocation.
 rust/crates/fold-persisted/src/live/rows.rs	build_events_with_template_and_time	shell	Applies rows_step::template_match to schema comparisons and coordinates compact encoding, budget reservations and Arrow construction.
 rust/crates/fold-persisted/src/live/rows.rs	compact_binary_id	shell	Borrows the compact ID bytes only when the backing provides compact cells.
 rust/crates/fold-persisted/src/live/rows.rs	compact_cell	shell	Looks up the named cell through the compact schema and backing buffers.
 rust/crates/fold-persisted/src/live/rows.rs	compact_cell_at	shell	Borrows the field type and decodes the ordinal only for compact storage.
+rust/crates/fold-persisted/src/live/rows.rs	compact_event	shell	Dispatches the borrowed compact view to row_ref and leaves Arrow batches to their native reader.
 rust/crates/fold-persisted/src/live/rows.rs	compact_read_put_document	shell	Exposes the compact document decoder only on compact batches.
 rust/crates/fold-persisted/src/live/rows.rs	copy_events_with_template_and_time	shell	Forwards the shared time column and template to the inferred copy builder.
 rust/crates/fold-persisted/src/live/rows.rs	from_vec	shell	Stores a singleton header inline and transfers other vectors into boxed slices.
@@ -1573,6 +1575,8 @@ rust/crates/fold-persisted/src/live/rows.rs	reserve_event_read	shell	Routes the 
 rust/crates/fold-persisted/src/live/rows.rs	schema_ref	shell	Borrows the schema from the funded batch or shared compact event schema.
 rust/crates/fold-persisted/src/live/rows.rs	schema_reservation	shell	Borrows the reservation held by the Arrow or compact schema owner.
 rust/crates/fold-persisted/src/live/rows.rs	view	shell	Borrows the Arrow event view after lazy materialization for compact storage.
+rust/crates/fold-persisted/src/live/rows/compact.rs	approx_array_memory_size	shell	Feeds the occupied byte slice length and row estimate to compact_charge.
+rust/crates/fold-persisted/src/live/rows/compact.rs	as_slice	shell	All three accessors borrow the initialized prefix of inline cells, bytes or spans, or the entire boxed slice.
 rust/crates/fold-persisted/src/live/rows/compact.rs	cell_at	shell	Uses cell_offset and the physical field type to project a borrowed scalar or list from packed buffers.
 rust/crates/fold-persisted/src/live/rows/compact.rs	cell_by_name	shell	Resolves an ordered field name and borrows its type for ordinal decoding.
 rust/crates/fold-persisted/src/live/rows/compact.rs	cell_to_value	shell	Converts borrowed compact cells into owned storage values using the timestamp and collection codecs.
@@ -1587,23 +1591,38 @@ rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_columns	shell	Resol
 rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_document	shell	Populates an ordered document by decoding the schema fields in ordinal order.
 rust/crates/fold-persisted/src/live/rows/compact.rs	recency	shell	Implements the required EncodedEvent accessor for rows admitted by compact_event without recency.
 rust/crates/fold-persisted/src/live/rows/compact.rs	reserve_event_read	shell	Supplies projected field count and physical type sizes to compact_charge and requests the resulting budget lease.
+rust/crates/fold-persisted/src/live/rows/compact.rs	row_ref	shell	Pairs a checked header lookup with the optional retry horizon and borrows the schema and compact owner.
 rust/crates/fold-persisted/src/live/rows/compact.rs	try_new	shell	Uses rows_step compact shape, event and allocation checks to pack typed documents and settle the shared Arrow reservation.
 rust/crates/fold-persisted/src/live/state/staged.rs	empty_declared_columns	shell	Shares the lazily allocated empty declaration map via Arc.
+rust/crates/fold-persisted/src/live/state/staged.rs	from_batch	shell	Shares the batch schema and lazy empty declarations and constructs a home placement write.
 rust/crates/fold-persisted/src/live/state/staged.rs	with_declarations_if_nonempty	shell	Keeps the existing write for an empty field map and passes supplied fields to the declaration merger.
 rust/crates/fold-persisted/src/live/state/table.rs	collect_compact_keys	shell	Scans put headers and stages missing binary directory entries from compact ID slices, reporting unavailable IDs to the caller.
+rust/crates/fold-persisted/src/live/state/table.rs	filter_events	shell	Runs the fallible predicate over decoded events and realizes filter_action by sharing, copying time groups or omitting the batch.
 rust/crates/fold-persisted/src/live/state/table.rs	key	shell	Borrows the bytes following the fixed width IID prefix written by BinaryKey::new.
 rust/crates/fold-persisted/src/live/state/table.rs	key_parts	shell	Exposes the borrowed key and copied IID to the binary directory comparator.
 rust/crates/fold-persisted/src/live/transaction.rs	charge	shell	Extends the uniquely owned reservation or acquires a new budget lease through the transaction budget.
+rust/crates/fold-persisted/src/live/transaction/pending.rs	as_slice	shell	Borrows the empty slice, single inline event or vector contents without copying.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	batches	shell	Exposes the pending batch vector as a slice or an empty slice without extras.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	declared	shell	Borrows pending declarations or the shared empty map for absent extras.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	empty_declared	shell	Initializes a shared empty ordered field map for tables without extras.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	extras_mut	shell	Allocates the boxed pending table extras on first mutable access.
+rust/crates/fold-persisted/src/live/transaction/pending.rs	last	shell	Borrows the last event through the standard slice accessor.
+rust/crates/fold-persisted/src/live/transaction/pending.rs	last_mut	shell	Borrows the inline event or the vector tail mutably, returning no reference for empty storage.
+rust/crates/fold-persisted/src/live/transaction/pending.rs	len	shell	Reads the length of the borrowed storage slice.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	placement	shell	Borrows the pending placement or the static home placement of a table without extras.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	position	shell	Snapshots the event and batch collection lengths into the write cursor.
 rust/crates/fold-persisted/src/live/transaction/pending.rs	sql_declarations	shell	Borrows pending SQL declarations or the shared empty map for absent extras.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	check_advance	shell	Checks database identity and goes_on before passing the proposed cut and monotone moment to the census clock check.
 rust/crates/fold-persisted/src/persisted/read_set.rs	shared	shell	Initializes the shared system table names and ledger set used by read_set_step::role_of.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	len	shell	Reads the occupied inline count or the backing vector length.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	new	shell	Initializes the inline location array with vacant slots and zero occupied length.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_live_version	shell	Applies believed_step::open_mode to compact decoding and feed reservation or delegates to the Arrow reader.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	push_live	shell	Fills the next vacant slot or moves entries in order to a vector charged by reserve_location using location_growth.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	retain	shell	Runs the caller predicate on occupied entries and stably packs surviving slots or delegates to Vec::retain.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	sort_by_precedence_desc	shell	Uses stable reverse header precedence ordering for both physical layouts with vacant slots last.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	take_first	shell	Visits the take_count prefix from inline slots or the drained vector, propagating callback stop and failure.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	windowed_histories_parts	shell	Reserves scratch_bytes with history_stride, visits live and routed files, then reads matching cold tries from archive_floor.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	with_headers	shell	Copies the occupied headers in order into a stack slice or temporary vector for the supplied callback.
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	table_ref	shell	Borrows the table carried by the read variant or lazily initializes the receipt or batch time system table.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	as_event_batch	shell	Borrows the page batch directly or requests the live Arrow view.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	header	shell	Forwards a row number to the live or page header accessor.
@@ -14892,6 +14911,7 @@ rust/crates/fold-persisted/src/head.rs	all_resident	shell	Asks whether the table
 rust/crates/fold-persisted/src/head.rs	apply_instant_series_delta	shell	makes the same change on a copy: `apply_instant_series_delta`, `with_meta` with its own arguments
 rust/crates/fold-persisted/src/head.rs	asking	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	attach_cold_archives	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
+rust/crates/fold-persisted/src/head.rs	with_live	shell	Wraps the supplied index in Arc and forwards the snapshot from with_durable_live to with_snapshot.
 rust/crates/fold-persisted/src/head_reads.rs	birth_census	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_absorbed	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_live	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -15803,6 +15823,7 @@ rust/crates/fold-persisted/src/live/state/index.rs	collect_section_deltas	shell	
 rust/crates/fold-persisted/src/live/state/index.rs	complete_section	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	covers	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	drop_batch_times	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
+rust/crates/fold-persisted/src/live/state/index.rs	filter_active_table	shell	Looks up the unsealed table, invokes filter_events and installs the replacement with filtered_rows accounting.
 rust/crates/fold-persisted/src/live/state/index.rs	freeze	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	head_sections	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	indexed_batch	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
@@ -15816,6 +15837,7 @@ rust/crates/fold-persisted/src/live/state/index.rs	live_batch_bytes	shell	thin l
 rust/crates/fold-persisted/src/live/state/index.rs	lookup	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	lookup_batch_time	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	mark	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
+rust/crates/fold-persisted/src/live/state/index.rs	mask_active_tables	shell	Requires an unsealed index, traverses settled then active erasures using table_mask_step, and rebuilds section maps with section_version_hidden.
 rust/crates/fold-persisted/src/live/state/index.rs	mask_frozen_sections	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	mask_frozen_tables	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	masked	shell	Passes tombstones from the table rewrite to section masking and preserves the other frozen fields.
@@ -17221,6 +17243,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_applied	shell	gives bac
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_applied_group	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_declared_placements	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_drops	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_durable_live	shell	Clones the visible state, installs the live basis and ReadCaps::durable, and allocates fresh memos.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_erase_history	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_index_changes	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	with_index_declaration	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps

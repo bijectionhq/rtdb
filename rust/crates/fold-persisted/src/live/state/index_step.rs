@@ -162,3 +162,13 @@ pub fn default_crossing_hint(crossing: Option<u64>) -> u64 {
         None => 1,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        after >= before ==> out == total,
+        after < before && before - after <= total ==> out as int == total - (before - after),
+        after < before && before - after > total ==> out == 0,
+))]
+pub(super) fn filtered_rows(total: u64, before: u64, after: u64) -> u64 {
+    total.saturating_sub(before.saturating_sub(after))
+}

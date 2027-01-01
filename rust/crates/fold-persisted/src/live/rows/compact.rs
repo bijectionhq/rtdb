@@ -74,7 +74,7 @@ enum CompactCells {
 impl CompactCells {
     fn as_slice(&self) -> &[CompactCell] {
         match self {
-            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Inline { len, buf } => buf.split_at(usize::from(*len)).0,
             Self::Heap(slice) => slice,
         }
     }
@@ -89,7 +89,7 @@ enum CompactBytes {
 impl CompactBytes {
     fn as_slice(&self) -> &[u8] {
         match self {
-            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Inline { len, buf } => buf.split_at(usize::from(*len)).0,
             Self::Heap(slice) => slice,
         }
     }
@@ -104,7 +104,7 @@ enum CompactSpans {
 impl CompactSpans {
     fn as_slice(&self) -> &[(u32, u32)] {
         match self {
-            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Inline { len, buf } => buf.split_at(usize::from(*len)).0,
             Self::Heap(slice) => slice,
         }
     }
@@ -591,7 +591,7 @@ impl CompactPuts {
             put_types,
             put_field_types,
             row,
-            retry_horizon: self.retry_horizons.and_then(|arr| arr[row]),
+            retry_horizon: self.retry_horizons.as_ref().and_then(|arr| arr.get(row)).copied().flatten(),
         })
     }
 

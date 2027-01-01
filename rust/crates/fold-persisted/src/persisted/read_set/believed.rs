@@ -65,8 +65,6 @@ impl<R> LocatedRun<R> {
         }
     }
 
-    fn is_empty(&self) -> bool { self.len() == 0 }
-
     #[cfg(test)]
     fn first(&self) -> Option<&(EventHeader, R)> {
         match self {
@@ -77,15 +75,15 @@ impl<R> LocatedRun<R> {
 
     fn push_live(&mut self, item: (EventHeader, R), scratch: &mut Option<Arc<MemoryReservation>>, memory: &Arc<MemoryBudget>) -> Result<()> {
         match self {
-            Self::Inline { len, buf } if *len < INLINE_LOCATED => {
-                buf[*len] = Some(item);
-                *len += 1;
-                Ok(())
-            }
             Self::Inline { len, buf } => {
+                if let Some(slot) = buf.get_mut(*len) {
+                    *slot = Some(item);
+                    *len += 1;
+                    return Ok(());
+                }
                 let mut vec = Vec::new();
                 let mut res = memory.reserve(0)?;
-                for slot in &mut buf[..*len] {
+                for slot in buf {
                     reserve_location(&mut vec, &mut res)?;
                     if let Some(entry) = slot.take() {
                         vec.push(entry);
@@ -112,16 +110,16 @@ impl<R> LocatedRun<R> {
     fn retain(&mut self, mut keep: impl FnMut(&(EventHeader, R)) -> bool) {
         match self {
             Self::Inline { len, buf } => {
-                let mut write = 0usize;
-                for read in 0..*len {
-                    if let Some(entry) = buf[read].take() {
-                        if keep(&entry) {
-                            buf[write] = Some(entry);
-                            write += 1;
-                        }
+                let mut retained = 0;
+                for slot in buf.iter_mut().take(*len) {
+                    if slot.as_ref().is_some_and(&mut keep) {
+                        retained += 1;
+                    } else {
+                        *slot = None;
                     }
                 }
-                *len = write;
+                buf.sort_by_key(Option::is_none);
+                *len = retained;
             }
             Self::Heap(vec) => vec.retain(keep),
         }
@@ -129,49 +127,42 @@ impl<R> LocatedRun<R> {
 
     fn sort_by_precedence_desc(&mut self) {
         match self {
-            Self::Inline { len, buf } => {
-                buf[..*len].sort_by_key(|entry| std::cmp::Reverse(entry.as_ref().expect("within len").0.precedence()));
+            Self::Inline { buf, .. } => {
+                buf.sort_by_key(|entry| std::cmp::Reverse(entry.as_ref().map(|(header, _)| header.precedence())));
             }
             Self::Heap(vec) => vec.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())),
         }
     }
 
     fn with_headers<T>(&self, f: impl FnOnce(&[EventHeader]) -> T) -> T {
-        let len = self.len();
-        if len <= 8 {
-            let mut stack = [EventHeader {
-                position: None,
-                commit_position: 0,
-                iid: Iid::MIN,
-                system_from: Timestamp::MIN,
-                valid_time: rtdb_value::time::Interval::ALL,
-                op: EventOp::Put,
-            }; 8];
-            match self {
-                Self::Inline { len, buf } => {
-                    for (dst, src) in stack.iter_mut().zip(&buf[..*len]) {
-                        *dst = src.as_ref().expect("within len").0;
-                    }
-                }
-                Self::Heap(vec) => {
-                    for (dst, (header, _)) in stack.iter_mut().zip(vec.iter()) {
-                        *dst = *header;
-                    }
-                }
+        let (inline, heap): (&[_], &[_]) = match self {
+            Self::Inline { buf, .. } => (buf, &[]),
+            Self::Heap(vec) => (&[], vec),
+        };
+        let headers = inline.iter().flatten().chain(heap).map(|(header, _)| *header);
+        let mut stack = [EventHeader {
+            position: None,
+            commit_position: 0,
+            iid: Iid::MIN,
+            system_from: Timestamp::MIN,
+            valid_time: rtdb_value::time::Interval::ALL,
+            op: EventOp::Put,
+        }; 8];
+        if let Some(prefix) = stack.get_mut(..self.len()) {
+            for (dst, header) in prefix.iter_mut().zip(headers) {
+                *dst = header;
             }
-            f(&stack[..len])
+            f(prefix)
         } else {
-            let Self::Heap(vec) = self else { unreachable!("inline len <= 4 <= 8") };
-            let headers: Vec<EventHeader> = vec.iter().map(|(header, _)| *header).collect();
-            f(&headers)
+            f(&headers.collect::<Vec<_>>())
         }
     }
 
     fn take_first(&mut self, wanted: usize, mut f: impl FnMut(EventHeader, R) -> Result<bool>) -> Result<()> {
         match self {
             Self::Inline { len, buf } => {
-                let count = wanted.min(*len);
-                for slot in &mut buf[..count] {
+                let count = believed_step::take_count(wanted, *len);
+                for slot in buf.iter_mut().take(count) {
                     if let Some((header, row)) = slot.take()
                         && !f(header, row)?
                     {
@@ -180,7 +171,7 @@ impl<R> LocatedRun<R> {
                 }
             }
             Self::Heap(vec) => {
-                for (header, row) in vec.drain(..wanted.min(vec.len())) {
+                for (header, row) in vec.drain(..believed_step::take_count(wanted, vec.len())) {
                     if !f(header, row)? {
                         break;
                     }
@@ -333,7 +324,8 @@ impl Reader<'_> {
     async fn windowed_histories_parts(
         &self, table: &TableRef, iids: &[Iid], histories: Vec<BelievedHistory>, opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<BelievedHistory>> {
-        let _scratch = self.memory.reserve(believed_step::scratch_bytes(iids.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
+        let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
+        let _scratch = self.memory.reserve(believed_step::scratch_bytes(iids.len(), stride))?;
         let mut rows = Rows { iids, histories, opening };
         self.take_live_rows(table, &mut rows, charge)?;
         if let Some(entry) = self.snapshot.table_entry(table) {
@@ -487,8 +479,8 @@ impl Reader<'_> {
             for _ in 0..located.len() { self.storage.record_feed_visit(false); }
         }
         located.retain(|(header, _)| !history.leaves_out(*header));
-        if located.is_empty() { return None; }
         let len = located.len();
+        if believed_step::no_locations(len) { return None; }
         let wanted = located.with_headers(|headers| history.wanted(headers));
         let older = believed_step::leaves_older(wanted, len);
         Some((wanted, older))
@@ -682,6 +674,29 @@ pub(super) mod tests {
         assert!(alone.iter().all(|history| history.len() == 3));
         for count in [2, 8, 9] {
             assert_eq!(histories(&rows[..count]).await, (alone[..count].to_vec(), 1));
+        }
+    }
+
+    #[test]
+    fn retained_locations_keep_their_order_across_inline_and_heap_storage() {
+        let memory = MemoryBudget::new(1 << 16);
+        for count in [4, 5, 12] {
+            let mut rows = LocatedRun::new();
+            let mut scratch = None;
+            for at in 1..=count {
+                rows.push_live((version(at, Interval::ALL, put(at)).header(), at), &mut scratch, &memory).unwrap();
+            }
+            rows.retain(|(_, at)| *at != 2);
+            let mut expected: Vec<_> = (1..=count).filter(|at| *at != 2).collect();
+            assert_eq!(rows.with_headers(|headers| headers.iter().map(|h| h.system_from.0).collect::<Vec<_>>()), expected);
+            rows.sort_by_precedence_desc();
+            expected.reverse();
+            let mut visited = Vec::new();
+            rows.take_first(usize::MAX, |_, at| {
+                visited.push(at);
+                Ok(true)
+            }).unwrap();
+            assert_eq!(visited, expected);
         }
     }
 
