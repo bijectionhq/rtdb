@@ -4,6 +4,7 @@ mod errors;
 
 use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Included, Unbounded};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publica
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
-use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
+use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveBatch, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::coverage::{Extent, Group, decide, unfiled};
 use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
@@ -104,15 +105,16 @@ pub async fn flush_cut(
     let tables = frozen_tables(frozen)?;
     let (group, times_flushed) = owed_group(database, frozen, through, catalog, &batch_table, &tables)?;
     let batch_rows = group.times.then(|| batch_time_rows(frozen, times_flushed, memory)).transpose()?;
-    let grouped = group.tables.iter().map(|&index| tables.get(index).copied()).collect::<Option<Vec<_>>>()
-        .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?;
-    let tables = batch_rows
-        .iter()
-        .map(|rows| (&batch_table, rows))
-        .chain(grouped)
-        .collect();
+    let mut grouped = Vec::with_capacity(group.tables.len() + usize::from(group.times));
+    if let Some(rows) = &batch_rows {
+        grouped.push((&batch_table, rows));
+    }
+    for index in group.tables {
+        grouped.push(*tables.get(index)
+            .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?);
+    }
     let flush = Flush { database, frozen, through, memory, seed };
-    flush.files(tables, catalog, stores).await
+    flush.files(grouped, catalog, stores).await
 }
 
 /// Whether a planted fault has the files in preparation finish before the next one begins.
@@ -158,6 +160,12 @@ fn frozen_tables(frozen: &FrozenLive) -> Result<Vec<(&TableRef, &LiveTable)>> {
     Ok(tables.into_iter().collect())
 }
 
+/// Seek to the coverage boundary, leaving equality at that boundary to the same decision as replay.
+fn unfiled_batches(frozen: &FrozenLive, flushed: Option<u64>) -> impl Iterator<Item = (&u64, &LiveBatch)> {
+    let start = flushed.map_or(Unbounded, Included);
+    frozen.batches().range((start, Unbounded)).skip_while(move |&(&at, _)| !unfiled(at, flushed))
+}
+
 /// Refuses a cut that comes before what the files of one of its tables already hold.
 fn require_unflushed<'e>(mut extents: impl Iterator<Item = &'e Extent>, through: Version) -> Result<()> {
     if extents.any(|extent| cut_step::precedes(extent.oldest.is_some(), extent.flushed, through.0)) {
@@ -179,7 +187,7 @@ fn owed_group(
     let frozen_from = Some(frozen.oldest().unwrap_or_default().0);
     let extents = tables.iter().map(|&(table, _)| extent(table, frozen_from)).collect::<Vec<_>>();
     require_unflushed(extents.iter().chain([&times]), through)?;
-    let owed = frozen.batches().keys().copied().find(|&at| unfiled(at, times.flushed));
+    let owed = unfiled_batches(frozen, times.flushed).next().map(|(&at, _)| at);
     Ok((decide(database, extent(batch_table, owed), &extents, through.0).group, times.flushed))
 }
 
@@ -264,7 +272,7 @@ fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<Memor
     let table = batches_table();
     let schema = batches_columns();
     let mut live = LiveTable::new(table, TrieConfig::default());
-    for (&at, batch) in frozen.batches().iter().filter(|&(&at, _)| unfiled(at, flushed)) {
+    for (&at, batch) in unfiled_batches(frozen, flushed) {
         let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| cut_step::with_label(total, label.len(), std::mem::size_of::<Value>()));
         let _labels = memory.reserve(
             label_bytes.ok_or_else(|| invalid("Batch labels exceed addressable memory"))?,
@@ -640,6 +648,10 @@ mod tests {
             .unwrap()
             .freeze(last)
             .unwrap();
+        for flushed in [None, Some(0), Some(1), Some(2), Some(3), Some(u64::MAX)] {
+            let expected = frozen.batches().keys().copied().filter(|&at| unfiled(at, flushed));
+            assert!(unfiled_batches(&frozen, flushed).map(|(&at, _)| at).eq(expected));
+        }
         let times = batch_time_rows(&frozen, None, &memory).unwrap();
         let last_row = times.row(1).unwrap().event().unwrap();
         assert_eq!(last_row.iid, batch_iid(3));
@@ -779,16 +791,16 @@ mod tests {
         assert!(table < batches_table());
         let mut tx =
             TransactionBuffer::new(head.snapshot().clone(), key, Arc::clone(&memory)).unwrap();
-        tx.put(
-            table.clone(),
-            StructFields::from([("_id".into(), Value::I64(1))]),
-            Interval::ALL,
-        )
-        .unwrap();
         let other = TableRef::new("z", "later");
         tx.put(
             other.clone(),
             StructFields::from([("_id".into(), Value::I64(2))]),
+            Interval::ALL,
+        )
+        .unwrap();
+        tx.put(
+            table.clone(),
+            StructFields::from([("_id".into(), Value::I64(1))]),
             Interval::ALL,
         ).unwrap();
         let staged = tx.stage().unwrap();
