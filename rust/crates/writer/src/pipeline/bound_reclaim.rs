@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::Tick;
 use rtdb_fold_persisted::expiry_entries::expiry_keys;
-use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact};
+use rtdb_tx::request::RequestKind;
 use rtdb_bounds::bound::{self, BOUND_PLACE, GENERATION_PREFIX};
 use rtdb_submit::submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE};
 use rtdb_schema::model::TableName;
@@ -74,15 +74,6 @@ fn ledgers() -> [(TableName, Vec<u8>); 4] {
         (bound::bounds_table().table, BOUND_PLACE.to_vec()),
         (bound::bound_seeds_table().table, BOUND_PLACE.to_vec()),
     ]
-}
-
-/// Whether a decided transaction ends a bound.
-pub(super) fn ends_bound(tx: &ResolvedTransact) -> bool {
-    let ends = bound::bound_ends_table().table.table_ref();
-    tx.effects().iter().any(|effect| walk_step::writes_marker(match effect {
-        Effect::Put { table, .. } => Some(*table == ends),
-        _ => None,
-    }))
 }
 
 impl BoundReclaim {

@@ -6,7 +6,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use bijection_effects::Tick;
-use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact, typed::cells};
+use rtdb_tx::{request::RequestKind, typed::cells};
 use rtdb_bounds::bound::{self, SeedRow};
 use rtdb_submit::submit::{BoundSeedPage, Evidence, SEED_PAGE_SIZE, SWEEP_PAGE_SIZE};
 use rtdb_schema::model::Defined;
@@ -45,15 +45,6 @@ pub(super) struct BoundSeeding {
     /// The seeds whose next row alone fits no record or no memory, each with the time from which it is tried again. The walk goes
     /// on behind them. Entries leave only where a walk starts, so one that skipped a seed cannot end as if there were none.
     stuck: BTreeMap<Vec<u8>, Tick>,
-}
-
-/// Whether a decided transaction writes a seed row.
-pub(super) fn begins_seed(tx: &ResolvedTransact) -> bool {
-    let seeds = bound::bound_seeds_table().table.table_ref();
-    tx.effects().iter().any(|effect| walk_step::writes_marker(match effect {
-        Effect::Put { table, .. } => Some(*table == seeds),
-        _ => None,
-    }))
 }
 
 impl BoundSeeding {

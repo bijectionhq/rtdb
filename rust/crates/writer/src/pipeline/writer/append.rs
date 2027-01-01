@@ -910,12 +910,32 @@ struct PublicationEffects {
 
 impl PublicationEffects {
     fn collect_effects(frames: &[Frame<Append>]) -> Self {
-        let written: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction()).collect();
-        let ends_bound = written.iter().copied().any(crate::pipeline::bound_reclaim::ends_bound);
-        let begins_seed = written.iter().copied().any(crate::pipeline::bound_seed::begins_seed);
-        let left = written.iter().filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
-        let text_places = written.into_iter().flat_map(rtdb_tx::text_room::counted_places).collect();
-        Self { armed_expiry: first_armed_expiry(frames), ends_bound, begins_seed, text_places, left }
+        let mut group = Self {
+            armed_expiry: first_armed_expiry(frames), ends_bound: false, begins_seed: false,
+            text_places: rtdb_tx::text_room::TextPlaces::new(), left: Vec::new(),
+        };
+        for tx in frames.iter().filter_map(|frame| frame.write.transaction()) {
+            group.note_bound_markers(tx.effects());
+            if let Some(left) = tx.left_counts() { group.left.push((tx.receipt().basis, left)); }
+            let places = rtdb_tx::text_room::counted_places(tx);
+            if group.text_places.is_empty() { group.text_places = places; }
+            else { group.text_places.extend(places); }
+        }
+        group
+    }
+
+    /// Only puts can arm the two walks. Classify their borrowed names once across the group.
+    fn note_bound_markers(&mut self, effects: &[rtdb_tx::record_effect::Effect]) {
+        use crate::pipeline::bound_reclaim::walk_step::writes_marker;
+        use rtdb_bounds::bound::own_write::OwnTable;
+
+        for effect in effects {
+            if self.ends_bound && self.begins_seed { break; }
+            let rtdb_tx::record_effect::Effect::Put { table, .. } = effect else { continue };
+            let own = OwnTable::named_parts(&table.schema, &table.table);
+            self.ends_bound |= writes_marker(own.map(|name| matches!(name, OwnTable::Ends)));
+            self.begins_seed |= writes_marker(own.map(|name| matches!(name, OwnTable::Seeds)));
+        }
     }
 
     fn announce(self, database: &mut WriterCore) {
@@ -1282,6 +1302,29 @@ mod tests {
     use bytes::Bytes;
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE, gated::Gate, region::Region};
     use rtdb_domain::time::TimeWindow;
+
+    #[test]
+    fn publication_accumulates_only_puts_to_the_two_intrinsic_marker_tables() {
+        use rtdb_bounds::bound;
+        use rtdb_tx::record_effect::Effect;
+        use rtdb_value::time::Interval;
+
+        let put = |table| Effect::Put { table, valid: Interval::ALL, cells: Default::default() };
+        let end = bound::bound_ends_table().table.table_ref();
+        let seed = bound::bound_seeds_table().table.table_ref();
+        let mut group = PublicationEffects::collect_effects(&[]);
+        group.note_bound_markers(&[
+            put(TableRef::new("public", &end.table)),
+            put(TableRef::new("public", &seed.table)),
+            put(bound::bounds_table().table.table_ref()),
+            Effect::Erase { table: end.clone(), id: rtdb_storage_encoding::id::EntityId::Integer(1) },
+        ]);
+        assert!(!group.ends_bound && !group.begins_seed);
+        group.note_bound_markers(&[put(seed)]);
+        assert!(!group.ends_bound && group.begins_seed);
+        group.note_bound_markers(&[put(end), Effect::RowsOwed { subjects: 1 }]);
+        assert!(group.ends_bound && group.begins_seed);
+    }
 
     /// A serving writer of a new database, whose seat asks `region` and tells `gate`.
     async fn fenced_writer(cell: &TestCell, region: &Arc<Region>, gate: &Arc<Gate>) -> WriterCore {
