@@ -111,3 +111,14 @@ pub(super) fn recheck(covered: bool, same_scope: bool) -> Recheck {
     if covered { return Recheck::Commit; }
     if same_scope { Recheck::LaterCommit } else { Recheck::Moved }
 }
+
+/// Whether this node may give up a refused restore. `ours` says of the seat that it holds, if any, that the standing names it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (ours == Some(true) || parked),
+))]
+pub(super) fn may_give_up(ours: Option<bool>, parked: bool) -> bool {
+    match ours {
+        Some(ours) => ours || parked,
+        None => parked,
+    }
+}

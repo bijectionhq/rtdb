@@ -163,3 +163,40 @@ pub(super) fn rotation_ask(stated: bool, bounded: bool) -> RotationAsk {
         RotationAsk::Sends
     }
 }
+
+/// What a reserved database id says to the create that wants to go on with it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PlacedReservation {
+    Held,
+    /// This caller reserved the id for another request.
+    OtherTerms,
+    ByAnother,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ByAnother <==> !owned,
+    out is Held <==> owned && same_request && same_bound,
+    out is OtherTerms <==> owned && !(same_request && same_bound),
+))]
+pub(super) fn placed_reservation(owned: bool, same_request: bool, same_bound: bool) -> PlacedReservation {
+    if !owned {
+        PlacedReservation::ByAnother
+    } else if same_request && same_bound {
+        PlacedReservation::Held
+    } else {
+        PlacedReservation::OtherTerms
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_reservation_of_another_caller_leaves_the_order_unrecorded() {
+        assert!(matches!(placed_reservation(true, true, true), PlacedReservation::Held));
+        assert!(matches!(placed_reservation(true, false, true), PlacedReservation::OtherTerms));
+        assert!(matches!(placed_reservation(true, true, false), PlacedReservation::OtherTerms));
+        assert!(matches!(placed_reservation(false, true, true), PlacedReservation::ByAnother));
+    }
+}

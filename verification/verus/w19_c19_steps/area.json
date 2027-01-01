@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::handoff_step::keeps_fenced_cut": "rust/crates/cell/src/handoff_step.rs",
     "proof::measurement_step::canonical_finite": "datum/geometry/src/measurement_step.rs",
     "proof::laws::a_measurement_is_already_an_operation_constant": "verification/verus/w19_c19_steps/laws.rs",
     "proof::measurement_step::geodesic": "datum/geometry/src/measurement_step.rs",
@@ -60,6 +61,23 @@
     "proof::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs"
   },
   "controls": {
+    "cell_handoff_step_keeps_fenced_cut": {
+      "defect": "Activate a pre-warmed seat whose view is behind the fenced cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "found == cut && writes && occupied && applied >= cut",
+          "replace": "found == cut && writes && occupied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "keeps_fenced_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "page_forgets_native_detail": {
       "defect": "A continuing page routes its native error through the foreign status mapping.",
       "mutate": [{"file":"verification/verus/w19_c19_steps/laws.rs","find":"status_step::foreign(native, code)","replace":"status_step::foreign(false, code)"}],

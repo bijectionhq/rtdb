@@ -116,6 +116,7 @@
     "proof::head_access_step::signed_binding_terms_valid": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_confirmation_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::pool_feed_matches_pool": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::birth_step::same_terms": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::check_replay": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::published_head": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::may_report_birth": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -165,6 +166,23 @@
     "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
+    "cell_birth_step_same_terms": {
+      "defect": "Accept a recorded birth that grants other access.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "    name && source && access && statement && audience && lost && lost_at\n}",
+          "replace": "    name && source && statement && audience && lost && lost_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "function": "same_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "failed_read_renews_prefix": {
       "defect": "A failed read renews the age of an ended prefix.",
       "mutate": [

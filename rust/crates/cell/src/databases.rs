@@ -97,8 +97,11 @@ impl rtdb_erasure::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
         let Some(record) = self.registers.control_records().read_standing(&self.cell, Db(database)).await? else { return Ok(false) };
         let Standing::Ended(decision) = record.value.standing()? else { return Ok(false) };
-        let retained = matches!(record.value.end_order(), Some(EndingOrder::Successor(evidence)) if evidence.retain_until_micros.is_some());
-        Ok(retained && end_position(&decision) == through)
+        let held_until = match record.value.end_order() {
+            Some(EndingOrder::Successor(evidence)) => evidence.retain_until_micros,
+            _ => None,
+        };
+        Ok(databases_step::retains_root(held_until, end_position(&decision), through))
     }
 }
 

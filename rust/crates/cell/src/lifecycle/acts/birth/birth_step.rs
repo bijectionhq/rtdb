@@ -216,3 +216,13 @@ pub(super) fn unborn_step<E>(why: Unpublished<E>) -> BirthRefusal<E> {
         Unpublished::Failed(error) => BirthRefusal::Propagate(error),
     }
 }
+
+/// Whether a recorded birth states every term of the birth that is asked for. Each argument says that one term is the same.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name && source && access && statement && audience && lost && lost_at),
+))]
+pub(super) fn same_terms(
+    name: bool, source: bool, access: bool, statement: bool, audience: bool, lost: bool, lost_at: bool,
+) -> bool {
+    name && source && access && statement && audience && lost && lost_at
+}

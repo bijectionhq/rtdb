@@ -522,14 +522,16 @@ impl ControlPlane {
         &self, request: &PlacedCreate, owner: RetryId, fingerprint: String,
     ) -> std::result::Result<Provisioned, OrderRefused> {
         let held = self.desk.records().named(self.desk.cell(), request.database).await?.and_then(|record| record.value.provisioned);
-        // An attempt under this key would have reserved the id for this caller.
-        let by_another = held.as_ref().is_some_and(|reserved| !reserved.owned_by(&owner));
-        held.filter(|reserved| reserved.owned_by(&owner) && reserved.request == fingerprint
-            && reserved.stale_work_bound_micros == request.stale_work_bound_micros)
-            .ok_or_else(|| {
-                let taken = Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth");
-                if by_another { OrderRefused::unrecorded(taken) } else { taken.into() }
-            })
+        let taken = || Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth");
+        let Some(reserved) = held else { return Err(taken().into()) };
+        match control_step::placed_reservation(
+            reserved.owned_by(&owner), reserved.request == fingerprint, reserved.stale_work_bound_micros == request.stale_work_bound_micros,
+        ) {
+            control_step::PlacedReservation::Held => Ok(reserved),
+            control_step::PlacedReservation::OtherTerms => Err(taken().into()),
+            // An attempt under this key would have reserved the id for this caller.
+            control_step::PlacedReservation::ByAnother => Err(OrderRefused::unrecorded(taken())),
+        }
     }
 
     async fn prepare_placed_pool(

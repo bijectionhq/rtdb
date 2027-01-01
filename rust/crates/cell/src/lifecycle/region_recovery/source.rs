@@ -304,9 +304,10 @@ impl LendTenure for ResidentTenures {
         let (stated, signer) = self.stated.state(&packet, through).await?;
         if stated != epoch { return Err(not_held()); }
         let current = self.residency.get(Db(database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if !step::still_seated(Arc::ptr_eq(&current.seat, &seated.seat), current.writer_epoch(), epoch.get(), current.transient_erase())
-            || !current.seat.writer().status().occupancy.holds(epoch.get())
-        {
+        if !step::still_lends(
+            Arc::ptr_eq(&current.seat, &seated.seat), current.writer_epoch(), epoch.get(), current.transient_erase(),
+            current.seat.writer().status().occupancy.holds(epoch.get()),
+        ) {
             return Err(not_held());
         }
         Ok(LentTenure { generation, signer })

@@ -117,8 +117,8 @@ impl Seats {
         let Some(pool) = self.published_pool(child).await? else { return Ok(None) };
         let log = pools.of(&pool).await?;
         let Some(observed) = Observed::read(&self.records, &self.cell, &log, child).await? else { return Ok(None) };
-        let serves = terminal_w34_step::may_serve(observed.standing.is_ended(), !observed.left());
-        if !serves || observed.standing.is_unbound() { return Ok(None); }
+        let standing = &observed.standing;
+        if !terminal_w34_step::is_published(standing.is_ended(), !observed.left(), standing.is_unbound()) { return Ok(None); }
         let buffers = self.databases.opener().buffers();
         // The end names no root. A child without one in the store would leave nobody who can read the history.
         if rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), child.0).await?.is_none() { return Ok(None); }

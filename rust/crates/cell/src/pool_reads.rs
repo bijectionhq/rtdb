@@ -9,7 +9,7 @@
 use rtdb_cell_registers::pool_logs::{PoolLogs, ScopedLog};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::acl::{AccessTarget, Coverage};
-use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
@@ -208,20 +208,28 @@ impl PoolReads {
         let revision = before.version();
         let parked = before.log.clone();
         let view = self.views.open_cut_view(db_id, crate::cut_views::HeadSelector::Observed(before)).await?;
+        self.confirm_parked_snapshot(db, view, (revision, parked), version, minimum).await
+    }
+
+    /// The view and its cut, if the log and the standing are still as they were in `parked`, before the replay.
+    async fn confirm_parked_snapshot(
+        &self, db: Db, view: crate::cut_views::CutView, parked: (u64, crate::observed::LogPlace), version: Version, minimum: u64,
+    ) -> Result<Option<(crate::cut_views::CutView, rtdb_storage_encoding::coord::Cut)>> {
+        let (revision, parked) = parked;
         let basis = view.handle().applied_head().await?.cut().basis;
-        let replayed = view.handle().replayed_version().unwrap_or(basis.version);
+        let replayed = parked_step::replayed_through(view.handle().replayed_version().map(|version| version.0), basis.version.0);
         // A writer that opens during replay changes the log, and taking the seat
         // changes the revision even if it parks again without appending.
         let Some(after) = Observed::read(&self.records, &self.cell, &self.log, db).await? else { return Ok(None) };
-        match parked_step::replay_result(
-            revision, after.version(), parked == after.log, replayed.0, version.0, basis.database == db_id,
-        ) {
-            parked_step::Replay::Changed => Ok(None),
-            parked_step::Replay::Damaged => Err(Anomaly::from_code(
+        let replay = parked_step::replay_result(
+            revision, after.version(), parked == after.log, replayed, version.0, basis.database == DatabaseId::from(db.0),
+        );
+        match parked_step::parked_answer(replay, basis.version.0, minimum) {
+            parked_step::ParkedAnswer::Elsewhere => Ok(None),
+            parked_step::ParkedAnswer::Damaged => Err(Anomaly::from_code(
                 rtdb_log::errors::HEAD_DAMAGED, "The read-only view disagrees with the parked head",
             )),
-            parked_step::Replay::Confirmed if basis.version.0 < minimum => Ok(None),
-            parked_step::Replay::Confirmed => Ok(Some((view, basis))),
+            parked_step::ParkedAnswer::Serve => Ok(Some((view, basis))),
         }
     }
 

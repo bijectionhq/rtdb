@@ -224,9 +224,10 @@ impl PreWarmedSeat {
         self.require_successor(opened.generation).await?;
         let epoch = opened.generation.epoch();
         let status = self.handle.status();
-        if opened.found != parked_cut || status.role != Role::Writer(epoch) || !status.occupancy.holds(epoch.0)
-            || self.handle.watch_applied().position() < parked_cut
-        {
+        if !step::keeps_fenced_cut(
+            opened.found.0, parked_cut.0, status.role == Role::Writer(epoch), status.occupancy.holds(epoch.0),
+            self.handle.watch_applied().position().0,
+        ) {
             return Err(Anomaly::from_code(
                 rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warmed activation did not retain epoch {} through the fenced cut", epoch.0),

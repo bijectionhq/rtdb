@@ -1166,8 +1166,8 @@ class ControlPlaneShellTests(ShellCase):
              "let act = if first { act } else { act.retried() };",
              ("let act = if created_fresh { act } else { act.retried() };",)),
             ("Control selects the initial founder bound from the exact birth reservation",
-             "&& reserved.stale_work_bound_micros == request.stale_work_bound_micros)",
-             ("&& true)",)),
+             "reserved.stale_work_bound_micros == request.stale_work_bound_micros,",
+             ("true,",)),
             ("The create-only founder entry starts at revision one with the selected bound",
              "let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), initial_bound)?;",
              ("let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), StaleWorkBound::Undeclared)?;",)),
@@ -1875,9 +1875,8 @@ class ControlPlaneShellTests(ShellCase):
             ("class balancing wakes on membership changes",
              "if self.changes.changed().await.is_err() { Due::Over }", ("if std::future::pending::<bool>().await { Due::Over }",)),
             ("a hot database selects an open destination with spare headroom in the domain",
-             "candidate_domain == domain\n"
-             "                        && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database))",
-             ("pressure.get(pool).is_some_and(|load| load.accepts(source_load, database))", "candidate_domain == domain")),
+             "step::takes_database(pool == source, candidate_domain == domain, accepts)",
+             ("step::takes_database(pool == source, true, accepts)", "step::takes_database(pool == source, candidate_domain == domain, Some(true))")),
             ("journal pressure uses the elapsed advance of the settled position",
              "total: per_minute(tip.0 - previous_tip.0)", ("total: per_minute(tip.0)",)),
             ("demand after admission must leave the destination below the balancing threshold",
@@ -4340,7 +4339,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only the same occupied writer seat can lend its signer after tenure recording",
              "Arc::ptr_eq(&current.seat, &seated.seat)", "true"),
             ("only the same occupied writer seat can lend its signer after tenure recording",
-             "|| !current.seat.writer().status().occupancy.holds(epoch.get())", ""),
+             "current.seat.writer().status().occupancy.holds(epoch.get()),", "true,"),
         ):
             self.check_rejected_replacements("lost-regions", law, original, (mutant,))
 
@@ -5248,8 +5247,8 @@ class ControlPlaneShellTests(ShellCase):
               "                let HeadFireState::Hot = self.classify_head(db).await? else { return Ok(FireOutcome::Superseded) };\n"
               "                let collected = self.work.collect(db).await?;",)),
             ("the predicate job completes from the exact retained terminal root",
-             "Ok(retained && end_position(&decision) == through)",
-             ("Ok(retained && end_position(&decision) >= through)", "Ok(end_position(&decision) == through)")),
+             "databases_step::retains_root(held_until, end_position(&decision), through)",
+             ("databases_step::retains_root(held_until, through, through)", "databases_step::retains_root(Some(0), end_position(&decision), through)")),
             ("the serving tier caps a hold before ordering the end",
              "self.check_terminal_hold(evidence.database == *db, evidence.retain_for)?;",
              ("", "self.check_terminal_hold(evidence.database == *db, evidence.retain_for.saturating_add(1))?;")),

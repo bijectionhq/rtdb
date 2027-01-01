@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::barrier_step::keeps_park": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
     "proof::algebra_step::clock_bound": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
     "proof::algebra_step::pages_approximately": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
     "proof::algebra_step::read_paging": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
@@ -83,6 +84,23 @@
     "proof::barrier_step::same_bucket_line": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs"
   },
   "controls": {
+    "cell_barrier_step_keeps_park": {
+      "defect": "Reuse a parked cut below the retention floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "reaches_floor(covered, floor) && live",
+          "replace": "live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "keeps_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w17_c03_key_prefix": {
       "defect": "Include the namespace prefix in the recovered name.",
       "mutate": [{"file": "verification/verus/w17_c03_steps/laws.rs", "find": "ensures one == other,\n{\n    assert forall", "replace": "ensures one == space + other,\n{\n    assert forall"}],

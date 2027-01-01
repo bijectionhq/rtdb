@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::residency_step::keeps_tenure": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::serving_step::strict_scan_shape_admitted": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::strict_scan_cut_valid": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
@@ -121,6 +122,23 @@
     "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs"
   },
   "controls": {
+    "cell_residency_step_keeps_tenure": {
+      "defect": "Go on with a seat that was opened again at another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "Some((same, held)) => same && held == epoch && serves && occupied,",
+          "replace": "Some((same, held)) => same && serves && occupied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "keeps_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "law_prefer_second_token": {
       "defect": "Report the second token when failures tie at the same byte.",
       "mutate": [{"file": "verification/verus/w7_db_cell_sql_steps/laws.rs", "find": "assert(a.0 == first && b.0 == second && text == Some(detail));", "replace": "assert(a.0 == second && b.0 == second && text == Some(detail));"}],

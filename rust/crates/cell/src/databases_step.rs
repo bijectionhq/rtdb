@@ -76,3 +76,11 @@ pub(crate) fn catalog_pair(byte: u8) -> (u8, u8) {
 pub(crate) fn selected_worker(published: u128, requested: u128) -> bool {
     published == requested
 }
+
+/// Whether an ended database keeps its root at `through` for replay. `held_until` is the end of its retention, if it has one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (held_until is Some && end == through),
+))]
+pub(crate) fn retains_root(held_until: Option<i64>, end: u64, through: u64) -> bool {
+    held_until.is_some() && end == through
+}

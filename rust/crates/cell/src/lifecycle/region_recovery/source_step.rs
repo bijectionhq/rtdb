@@ -120,3 +120,11 @@ pub(crate) fn birth_statement<T>(local_realm: bool, statement: Option<T>) -> Res
         None => Err(BirthFault::MissingStatement),
     }
 }
+
+/// Whether the seat can still lend after its tenure was recorded. `occupied` says that its writer holds the wanted epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (still_seated_spec(same, epoch, wanted, transient) && occupied),
+))]
+pub(crate) fn still_lends(same: bool, epoch: u64, wanted: u64, transient: bool, occupied: bool) -> bool {
+    still_seated(same, epoch, wanted, transient) && occupied
+}

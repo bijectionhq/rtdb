@@ -97,3 +97,11 @@ pub(super) fn contains_prefix(end: u64, staged: u64) -> bool {
 pub(super) fn successor_writing(writing: Option<u128>, expected: u128) -> bool {
     if let Some(segment) = writing { segment == expected } else { false }
 }
+
+/// Whether the opened writer kept its tenure and continues the fenced cut. `applied` is the last position that the handle shows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (found == cut && writes && occupied && cut <= applied),
+))]
+pub(super) fn keeps_fenced_cut(found: u64, cut: u64, writes: bool, occupied: bool, applied: u64) -> bool {
+    found == cut && writes && occupied && applied >= cut
+}

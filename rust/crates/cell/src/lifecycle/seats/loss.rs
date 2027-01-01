@@ -20,7 +20,8 @@ impl Seats {
         if !loss_step::holds_version(current.value.revision(), version) || current.value.standing()?.is_ended() {
             return Err(head_moved(db, "the standing changed before loss admission"));
         }
-        if db == successor || current.value.loss().is_some_and(|intent| intent.successor != successor) {
+        let reserved = current.value.loss().map(|intent| intent.successor.0.as_u128());
+        if !loss_step::admits_successor(db.0.as_u128(), successor.0.as_u128(), reserved) {
             return Err(mismatched(db));
         }
         Ok(())

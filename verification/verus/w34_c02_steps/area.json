@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::terminal_w34_step::is_published": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
     "proof::terminal_w34_step::is_visible": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
     "proof::terminal_w34_step::routed": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
     "proof::terminal_w34_step::may_serve": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
@@ -24,6 +25,23 @@
     "proof::laws::a_birth_has_one_parent": "verification/verus/w34_c02_steps/laws.rs"
   },
   "controls": {
+    "cell_terminal_w34_step_is_published": {
+      "defect": "Count an unbound birth as a published branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
+          "find": "may_serve(ended, same_pool) && !unbound",
+          "replace": "may_serve(ended, same_pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
+          "function": "is_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "repeat_second_cell": {
       "defect": "Count the second cell twice in the reversed order.",
       "mutate": [{"file": "verification/verus/w34_c02_steps/laws.rs", "find": "after_two(total, other, one)", "replace": "after_two(total, other, other)"}],

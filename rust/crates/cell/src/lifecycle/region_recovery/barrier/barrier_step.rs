@@ -73,3 +73,11 @@ pub(super) fn still_stands(ended: bool, unborn: bool) -> bool {
 pub(super) fn same_bucket_line(same_database: bool, same_class: bool) -> bool {
     same_database && same_class
 }
+
+/// Whether the recorded cut of a parked database still serves. `live` says that its bucket still holds the image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (floor <= covered && live),
+))]
+pub(super) fn keeps_park(covered: u64, floor: u64, live: bool) -> bool {
+    reaches_floor(covered, floor) && live
+}

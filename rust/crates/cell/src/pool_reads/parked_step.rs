@@ -34,3 +34,51 @@ pub(super) fn replay_result(
         Replay::Confirmed
     }
 }
+
+/// Through which version the view was replayed. A view that replayed nothing stands at its `basis`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match replayed { Some(version) => version, None => basis },
+))]
+pub(super) fn replayed_through(replayed: Option<u64>, basis: u64) -> u64 {
+    match replayed {
+        Some(version) => version,
+        None => basis,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum ParkedAnswer {
+    Serve,
+    /// This view does not answer the read, and another path may.
+    Elsewhere,
+    Damaged,
+}
+
+/// Only a confirmed replay whose own cut reaches the requested version answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Serve <==> (replay is Confirmed && minimum <= basis),
+        out is Damaged <==> replay is Damaged,
+))]
+pub(super) fn parked_answer(replay: Replay, basis: u64, minimum: u64) -> ParkedAnswer {
+    match replay {
+        Replay::Changed => ParkedAnswer::Elsewhere,
+        Replay::Damaged => ParkedAnswer::Damaged,
+        Replay::Confirmed => if basis < minimum { ParkedAnswer::Elsewhere } else { ParkedAnswer::Serve },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_replay_answers_only_from_the_requested_version() {
+        assert!(matches!(parked_answer(Replay::Confirmed, 5, 5), ParkedAnswer::Serve));
+        assert!(matches!(parked_answer(Replay::Confirmed, 4, 5), ParkedAnswer::Elsewhere));
+        assert!(matches!(parked_answer(Replay::Changed, 9, 5), ParkedAnswer::Elsewhere));
+        assert!(matches!(parked_answer(Replay::Damaged, 4, 5), ParkedAnswer::Damaged));
+        assert_eq!(replayed_through(Some(7), 5), 7);
+        assert_eq!(replayed_through(None, 5), 5);
+    }
+}

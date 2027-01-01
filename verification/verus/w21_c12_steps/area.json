@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::source_step::still_lends": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
     "proof::top_k_step::compare_row": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
     "proof::top_k_step::incoming_columns": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
     "proof::top_k_step::reserve_selection": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
@@ -94,6 +95,23 @@
     "proof::top_k_step::cutoff_step": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs"
   },
   "controls": {
+    "cell_source_step_still_lends": {
+      "defect": "Lend a signer after the writer lost its occupancy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "still_seated(same, epoch, wanted, transient) && occupied",
+          "replace": "still_seated(same, epoch, wanted, transient)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "still_lends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "double_first_contribution": {
       "defect": "A new leaf starts with two contributors.",
       "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "        Self(1)\n", "replace": "        Self(2)\n"}],

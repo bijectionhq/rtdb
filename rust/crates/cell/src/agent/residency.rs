@@ -948,13 +948,9 @@ impl NodeServing {
             .ok_or_else(not_held)?;
         let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
         let serves = self.seats.serves(&observed, &serving);
-        let still_held = self.residency.get(db).and_then(|tenancy| tenancy.held())
-            .is_some_and(|seated| {
-                Arc::ptr_eq(&seated.seat, &serving)
-                    && seated.writer_epoch() == writer_epoch
-                    && serves.is_some() && occupancy(&serving).holds(writer_epoch)
-            });
-        if !still_held {
+        let now = self.residency.get(db).and_then(|tenancy| tenancy.held())
+            .map(|seated| (Arc::ptr_eq(&seated.seat, &serving), seated.writer_epoch()));
+        if !residency_step::keeps_tenure(now, writer_epoch, serves.is_some(), occupancy(&serving).holds(writer_epoch)) {
             return Err(not_held());
         }
         Ok(())

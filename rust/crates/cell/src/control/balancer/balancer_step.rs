@@ -182,3 +182,14 @@ pub(super) fn load_sum(observed: u64, incoming: u64) -> u64 {
 pub(super) fn capacity_product(rate: u64, units: u64) -> u64 {
     rate.saturating_mul(units)
 }
+
+/// Whether a pool can take a database from a loaded one. `accepts` is what its measured load says, and `None` without a measure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!is_source && same_domain && accepts == Some(true)),
+))]
+pub(super) fn takes_database(is_source: bool, same_domain: bool, accepts: Option<bool>) -> bool {
+    !is_source && same_domain && match accepts {
+        Some(accepts) => accepts,
+        None => false,
+    }
+}

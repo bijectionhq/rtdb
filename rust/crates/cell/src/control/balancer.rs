@@ -473,9 +473,9 @@ impl ControlPlane {
     ) -> Vec<(Pool, f64)> {
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         open.iter().filter_map(|(pool, candidate_domain)| {
-            let takes = pool != source && candidate_domain == domain
-                        && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database));
-            if takes { Some((pool.clone(), self.free_weight(pool, now)?)) } else { None }
+            let accepts = pressure.get(pool).map(|load| load.accepts(source_load, database));
+            if !step::takes_database(pool == source, candidate_domain == domain, accepts) { return None; }
+            Some((pool.clone(), self.free_weight(pool, now)?))
         }).collect()
     }
 

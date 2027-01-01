@@ -139,8 +139,8 @@ impl Seats {
     /// has the log, which could still commit it, and nothing is written then.
     pub async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        let ours = self.held(db).is_some_and(|seat| self.names_tenure(&observed, &seat).is_some());
-        if !(ours || observed.is_parked()) { return Ok(false); }
+        let ours = self.held(db).map(|seat| self.names_tenure(&observed, &seat).is_some());
+        if !restore_step::may_give_up(ours, observed.is_parked()) { return Ok(false); }
         let written = self.records.retain(&self.cell, &observed.record, RetentionEdit::GiveUpRestore { retry: retry_digest }).await?;
         Ok(!matches!(written, rtdb_cell_registers::records::Recorded::Written(CasOutcome::Conflict)))
     }

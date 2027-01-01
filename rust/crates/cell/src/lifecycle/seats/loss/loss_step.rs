@@ -36,3 +36,27 @@ pub(super) fn is_reserved(
 ) -> bool {
     same_successor && same_order && reserved == through && holds_version(found, expected)
 }
+
+/// Whether the loss of `lost` may name `successor`. A standing that reserved a successor admits no other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (lost != successor && (reserved matches Some(held) ==> held == successor)),
+))]
+pub(super) fn admits_successor(lost: u128, successor: u128, reserved: Option<u128>) -> bool {
+    lost != successor && match reserved {
+        Some(held) => held == successor,
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reserved_loss_admits_only_its_own_successor() {
+        assert!(admits_successor(1, 2, None));
+        assert!(admits_successor(1, 2, Some(2)));
+        assert!(!admits_successor(1, 2, Some(3)));
+        assert!(!admits_successor(1, 1, None));
+    }
+}

@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::control_step::placed_reservation": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::rotation_ask": "rust/crates/cell/src/control/control_step.rs",
     "proof::witness_step::witness_context_matches": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::witness_encode_mode": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -122,6 +123,23 @@
     "proof::witness_step::kept_retraction": "rust/crates/index-witness/src/witness/witness_step.rs"
   },
   "controls": {
+    "cell_control_step_placed_reservation": {
+      "defect": "Go on with a reservation under another stale work bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/control_step.rs",
+          "find": "} else if same_request && same_bound {",
+          "replace": "} else if same_request {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/control_step.rs",
+          "function": "placed_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "law_clock_before_minimum": {
       "defect": "Treat the minimum clock value as having a predecessor.",
       "mutate": [{"file": "verification/verus/w9_cilq_steps/laws.rs", "find": "!(effective > i64::MIN)", "replace": "!(effective >= i64::MIN)"}],

@@ -340,3 +340,15 @@ pub fn parking_due(remaining: Option<i64>) -> bool {
         None => false,
     }
 }
+
+/// Whether the seat that began an act still has its tenure. `now` is the seat that is held now: whether it is the same one, and
+/// its epoch. `serves` says that the recorded head names the seat, and `occupied` that its writer holds `epoch`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (now == Some((true, epoch)) && serves && occupied),
+))]
+pub fn keeps_tenure(now: Option<(bool, u64)>, epoch: u64, serves: bool, occupied: bool) -> bool {
+    match now {
+        Some((same, held)) => same && held == epoch && serves && occupied,
+        None => false,
+    }
+}

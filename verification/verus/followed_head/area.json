@@ -9,6 +9,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::parked_step::parked_answer": "rust/crates/cell/src/pool_reads/parked_step.rs",
+    "proof::parked_step::replayed_through": "rust/crates/cell/src/pool_reads/parked_step.rs",
     "proof::still_head::still_head": "rust/crates/cell/src/pool_reads/still_head.rs",
     "proof::laws::an_old_prefix_is_not_told_as_the_head": "verification/verus/followed_head/laws.rs",
     "proof::laws::a_moved_head_is_followed_afresh": "verification/verus/followed_head/laws.rs",
@@ -17,6 +19,40 @@
     "proof::laws::confirmed_parked_cut": "verification/verus/followed_head/laws.rs"
   },
   "controls": {
+    "cell_pool_reads_parked_step_parked_answer": {
+      "defect": "Refuse a parked cut exactly at the requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "if basis < minimum { ParkedAnswer::Elsewhere } else",
+          "replace": "if basis <= minimum { ParkedAnswer::Elsewhere } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "function": "parked_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_pool_reads_parked_step_replayed_through": {
+      "defect": "Take the cut of the basis for the replayed version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "Some(version) => version,\n        None => basis,",
+          "replace": "Some(_) => basis,\n        None => basis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "function": "replayed_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_read_reuses_the_opening_epoch": {
       "defect": "The read compares the original seat with itself after capture.",
       "mutate": [

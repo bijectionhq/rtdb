@@ -230,7 +230,7 @@ impl WitnessBarriers {
         let Some(park) = park_binding(observed) else { return Ok(None) };
         let Some(cut) = self.witness.parked_cut(self.cell.as_str(), &park).await? else { return Ok(None) };
         let floor = observed.record.value.retained().floor.position;
-        Ok((barrier_step::reaches_floor(cut.covered_version, floor) && reusable(&cut, view)).then_some(cut))
+        Ok(barrier_step::keeps_park(cut.covered_version, floor, reusable(&cut, view)).then_some(cut))
     }
 }
 

@@ -21,6 +21,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::restore_step::may_give_up": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::page_policy::scan_costs": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::scalar_receipt": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::cost_alternatives": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -131,6 +132,23 @@
     "proof::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
   },
   "controls": {
+    "cell_restore_step_may_give_up": {
+      "defect": "Give up a restore under a seat that the standing does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "find": "Some(ours) => ours || parked,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "function": "may_give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "law_ignore_foreign_name": {
       "defect": "Discard the mismatched name and allow a matching connection id to decide.",
       "mutate": [{"file": "verification/verus/w16_c06_steps/laws.rs", "find": "own_user(Some(false), id, own)", "replace": "own_user(None, id, own)"}],

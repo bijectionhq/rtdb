@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::loss_step::admits_successor": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::reads_step::end_can_be_forked": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
     "proof::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
     "proof::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
@@ -52,6 +53,23 @@
     "proof::birth_head_step::is_unspent": "rust/crates/cell/src/lifecycle/birth_head/birth_head_step.rs"
   },
   "controls": {
+    "cell_seats_loss_step_admits_successor": {
+      "defect": "Admit a loss to another successor than the reserved one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "Some(held) => held == successor,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "admits_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "require_order_for_self_agreement": {
       "defect": "Require a recorded order even for a head compared with itself.",
       "mutate": [{"file": "verification/verus/w20_c01_steps/laws.rs", "find": "ensures ended_step::same_end(facts, facts),", "replace": "ensures facts.ordered is Some && ended_step::same_end(facts, facts),"}],

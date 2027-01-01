@@ -22250,9 +22250,11 @@
         "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
         "rtdb_cell::disposable::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
+        "rtdb_cell::handoff::handoff_step::keeps_fenced_cut": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::handoff::handoff_step::successor_writing": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::handoff::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::agent::residency::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
+        "rtdb_cell::lifecycle::seats::restore::restore_step::may_give_up": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_w50_step::inherited_prefix": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
         "rtdb_cell::lifecycle::seats::asked_dues::asked_dues_step::pool_holds": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
@@ -22350,6 +22352,7 @@
         "rtdb_cell::agent::residency::residency_w34_step::pause_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
         "rtdb_cell::agent::residency::residency_w34_step::place_count": "rust/crates/cell/src/agent/residency_w34_step.rs",
         "rtdb_cell::agent::residency::residency_w34_step::signed_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
+        "rtdb_cell::agent::residency_step::keeps_tenure": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::activate_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::active_writer_holding_matches": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::active_writer_scope_matches": "rust/crates/cell/src/agent/residency_step.rs",
@@ -22401,6 +22404,7 @@
         "rtdb_cell::control::balancer::balance_rest::counts": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balance_rest::may_order": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balance_rest::rest_millis": "rust/crates/cell/src/control/balancer/balance_rest.rs",
+        "rtdb_cell::control::balancer::balancer_step::takes_database": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::capacity_product": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::carries_on": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -22427,6 +22431,7 @@
         "rtdb_cell::control::balancer::pressure::pressure_step::lower_target": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
         "rtdb_cell::control::balancer::pressure::pressure_w29_step::sight": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
         "rtdb_cell::control::balancer::pressure::pressure_w29_step::tally": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+        "rtdb_cell::control::control_step::placed_reservation": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::append_routes_peer_admitted": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::claim_route_vacant": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::database_id_nonzero": "rust/crates/cell/src/control/control_step.rs",
@@ -22503,6 +22508,7 @@
         "rtdb_cell::damaged_receipts::damaged_receipts_step::removal": "rust/crates/cell/src/damaged_receipts_step.rs",
         "rtdb_cell::damaged_receipts::damaged_receipts_step::same_name": "rust/crates/cell/src/damaged_receipts_step.rs",
         "rtdb_cell::damaged_receipts::damaged_receipts_step::unknown_format": "rust/crates/cell/src/damaged_receipts_step.rs",
+        "rtdb_cell::databases::databases_step::retains_root": "rust/crates/cell/src/databases_step.rs",
         "rtdb_cell::databases::databases_step::catalog_pair": "rust/crates/cell/src/databases_step.rs",
         "rtdb_cell::databases::databases_step::catalog_width": "rust/crates/cell/src/databases_step.rs",
         "rtdb_cell::databases::databases_step::decimal": "rust/crates/cell/src/databases_step.rs",
@@ -22634,6 +22640,7 @@
         "rtdb_cell::lifecycle::acts::acts_step::without_position": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_w50_step::effects": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::same_terms": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::check_replay": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::published_head": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -22869,6 +22876,7 @@
         "rtdb_cell::lifecycle::region_recovery::assembly::assembly_step::periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
         "rtdb_cell::lifecycle::region_recovery::assembly::assembly_step::shipper_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
         "rtdb_cell::lifecycle::region_recovery::assembly::assembly_step::source_periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::keeps_park": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
         "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::is_importable": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
         "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::is_open": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
         "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::is_owed_an_image": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
@@ -22966,6 +22974,7 @@
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::pass_failed": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::reaches_cut": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::shipper_configured": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::source::source_step::still_lends": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::birth_statement": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_end": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_identity": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
@@ -23003,6 +23012,7 @@
         "rtdb_cell::lifecycle::seats::leave_run::begin": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
         "rtdb_cell::lifecycle::seats::leave_run::not_here": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
         "rtdb_cell::lifecycle::seats::leave_run::refusal": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+        "rtdb_cell::lifecycle::seats::loss::loss_step::admits_successor": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::retire_seen_step": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
@@ -23038,6 +23048,7 @@
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::parked_revision": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::reason_or": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_step::witnessed": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
+        "rtdb_cell::lifecycle::seats::terminal::terminal_w34_step::is_published": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_w34_step::branch_between": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_w34_step::is_visible": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
         "rtdb_cell::lifecycle::seats::terminal::terminal_w34_step::may_serve": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
@@ -23332,6 +23343,8 @@
         "rtdb_cell::peer::served_claims::served_claims_step::reused": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::text": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
+        "rtdb_cell::pool_reads::parked_step::parked_answer": "rust/crates/cell/src/pool_reads/parked_step.rs",
+        "rtdb_cell::pool_reads::parked_step::replayed_through": "rust/crates/cell/src/pool_reads/parked_step.rs",
         "rtdb_cell::pool_reads::parked_step::may_replay": "rust/crates/cell/src/pool_reads/parked_step.rs",
         "rtdb_cell::pool_reads::parked_step::replay_result": "rust/crates/cell/src/pool_reads/parked_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::addresses": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
@@ -23469,6 +23482,97 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "cell_pool_reads_parked_step_parked_answer": {
+          "function": "rtdb_cell::pool_reads::parked_step::parked_answer",
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "if basis < minimum { ParkedAnswer::Elsewhere } else",
+          "replace": "if basis <= minimum { ParkedAnswer::Elsewhere } else",
+          "defect": "Refuse a parked cut exactly at the requested version."
+        },
+        "cell_pool_reads_parked_step_replayed_through": {
+          "function": "rtdb_cell::pool_reads::parked_step::replayed_through",
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "Some(version) => version,\n        None => basis,",
+          "replace": "Some(_) => basis,\n        None => basis,",
+          "defect": "Take the cut of the basis for the replayed version."
+        },
+        "cell_terminal_w34_step_is_published": {
+          "function": "rtdb_cell::lifecycle::seats::terminal::terminal_w34_step::is_published",
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
+          "find": "may_serve(ended, same_pool) && !unbound",
+          "replace": "may_serve(ended, same_pool)",
+          "defect": "Count an unbound birth as a published branch."
+        },
+        "cell_barrier_step_keeps_park": {
+          "function": "rtdb_cell::lifecycle::region_recovery::barrier::barrier_step::keeps_park",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "reaches_floor(covered, floor) && live",
+          "replace": "live",
+          "defect": "Reuse a parked cut below the retention floor."
+        },
+        "cell_restore_step_may_give_up": {
+          "function": "rtdb_cell::lifecycle::seats::restore::restore_step::may_give_up",
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "find": "Some(ours) => ours || parked,",
+          "replace": "Some(_) => true,",
+          "defect": "Give up a restore under a seat that the standing does not name."
+        },
+        "cell_databases_step_retains_root": {
+          "function": "rtdb_cell::databases::databases_step::retains_root",
+          "file": "rust/crates/cell/src/databases_step.rs",
+          "find": "held_until.is_some() && end == through",
+          "replace": "end == through",
+          "defect": "Keep a terminal root that has no retention."
+        },
+        "cell_control_step_placed_reservation": {
+          "function": "rtdb_cell::control::control_step::placed_reservation",
+          "file": "rust/crates/cell/src/control/control_step.rs",
+          "find": "} else if same_request && same_bound {",
+          "replace": "} else if same_request {",
+          "defect": "Go on with a reservation under another stale work bound."
+        },
+        "cell_balancer_step_takes_database": {
+          "function": "rtdb_cell::control::balancer::balancer_step::takes_database",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "Some(accepts) => accepts,\n        None => false,",
+          "replace": "Some(accepts) => accepts,\n        None => true,",
+          "defect": "Move a database to a pool without a measured load."
+        },
+        "cell_seats_loss_step_admits_successor": {
+          "function": "rtdb_cell::lifecycle::seats::loss::loss_step::admits_successor",
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "Some(held) => held == successor,",
+          "replace": "Some(_) => true,",
+          "defect": "Admit a loss to another successor than the reserved one."
+        },
+        "cell_source_step_still_lends": {
+          "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::still_lends",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "still_seated(same, epoch, wanted, transient) && occupied",
+          "replace": "still_seated(same, epoch, wanted, transient)",
+          "defect": "Lend a signer after the writer lost its occupancy."
+        },
+        "cell_residency_step_keeps_tenure": {
+          "function": "rtdb_cell::agent::residency_step::keeps_tenure",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "Some((same, held)) => same && held == epoch && serves && occupied,",
+          "replace": "Some((same, held)) => same && serves && occupied,",
+          "defect": "Go on with a seat that was opened again at another epoch."
+        },
+        "cell_handoff_step_keeps_fenced_cut": {
+          "function": "rtdb_cell::handoff::handoff_step::keeps_fenced_cut",
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "found == cut && writes && occupied && applied >= cut",
+          "replace": "found == cut && writes && occupied",
+          "defect": "Activate a pre-warmed seat whose view is behind the fenced cut."
+        },
+        "cell_birth_step_same_terms": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::same_terms",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "    name && source && access && statement && audience && lost && lost_at\n}",
+          "replace": "    name && source && statement && audience && lost && lost_at\n}",
+          "defect": "Accept a recorded birth that grants other access."
+        },
         "bridge_forgets_retirement_after_resume": {
           "function": "rtdb_cell::cell_bridge::standing_admission::step::admission",
           "file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs",

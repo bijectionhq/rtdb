@@ -40,10 +40,12 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
 
 /// Whether the record `bound` is the one that the birth of `named` writes.
 fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
-    bound.name == named.name && bound.fork_source == named.fork_source
-        && bound.birth_access == named.birth_access && bound.statement == named.statement
-        && bound.audience_seed == named.audience_seed
-        && bound.succeeds == named.succeeds && bound.succeeds_at == named.succeeds_at
+    birth_step::same_terms(
+        bound.name == named.name, bound.fork_source == named.fork_source,
+        bound.birth_access == named.birth_access, bound.statement == named.statement,
+        bound.audience_seed == named.audience_seed,
+        bound.succeeds == named.succeeds, bound.succeeds_at == named.succeeds_at,
+    )
 }
 
 pub(super) fn fork_id_spent(child: Db) -> Anomaly {
