@@ -113,3 +113,42 @@ pub(crate) fn anomaly_kind(extension: bool, replication: bool) -> AnomalyKind {
     else if replication { AnomalyKind::Replication }
     else { AnomalyKind::Invalid }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum BirthCheck { Seal, Identity, Valid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Valid <==> first && identity && predecessor,
+    out is Identity <==> first && !identity,
+    out is Seal <==> !first || (identity && !predecessor),
+))]
+pub(crate) fn birth_check(first: bool, identity: bool, predecessor: bool) -> BirthCheck {
+    if !first { BirthCheck::Seal }
+    else if !identity { BirthCheck::Identity }
+    else if !predecessor { BirthCheck::Seal }
+    else { BirthCheck::Valid }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == route(owner, scan), out.1 == (!owner && !scan),
+))]
+pub(crate) fn read_routes(owner: bool, scan: bool) -> (Route, bool) {
+    (frame_route(owner, scan), embedded_allowed(owner, scan))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires hosted ==> call_requires(encode, ()),
+    ensures
+        !hosted ==> out is None,
+        hosted ==> call_ensures(encode, (), out),
+))]
+pub(crate) fn hosted_opening<T>(hosted: bool, encode: impl FnOnce() -> Option<T>) -> Option<T> {
+    if hosted { encode() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> timed && !judge,
+))]
+pub(crate) fn time_admitted(timed: bool, judge: bool) -> bool {
+    !timed || judge
+}

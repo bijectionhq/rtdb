@@ -168,3 +168,17 @@ pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked:
         EmbeddedCut::Stands
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == started(first, previous, after, bound == Some(true)),
+))]
+pub(crate) fn held_start(first: u64, previous: Option<u64>, after: bool, bound: Option<bool>) -> Option<u64> {
+    scan_start(first, previous, after, matches!(bound, Some(true)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if after > through { None } else { Some(owner == home && tables == 1 && window.stands()) }),
+))]
+pub(crate) fn owner_request(after: u64, through: u64, owner: u32, home: u32, tables: usize, window: CellRange) -> Option<bool> {
+    if !is_within(after, through) { None } else { Some(home_page(owner, home, tables, window)) }
+}

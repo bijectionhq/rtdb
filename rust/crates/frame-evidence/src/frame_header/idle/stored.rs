@@ -282,6 +282,10 @@ impl<const W: usize> Text<W> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T: Committed, const W: usize> Committed for Listed<T, W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        self.fits(),
+        forall|rest: Seq<u8>| #[trigger] (final(out)@ + rest) == old(out)@ + self.ahead(rest),
+    ))]
     fn commit(&self, out: &mut Framing) {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
@@ -300,6 +304,10 @@ impl<T: Committed, const W: usize> Committed for Listed<T, W> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T: CanonicalCodec, const W: usize> CanonicalCodec for Listed<T, W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok(read) ==> read.0.fits() && bytes@ == read.0.ahead(read.1@),
+        out is Err ==> forall|value: Self, rest: Seq<u8>| value.fits() ==> #[trigger] value.ahead(rest) != bytes@,
+    ))]
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
         let (count, body) = match take_count::<W>(bytes) {
             Ok(read) => read,
@@ -333,6 +341,10 @@ impl<T: CanonicalCodec, const W: usize> CanonicalCodec for Listed<T, W> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const W: usize> Committed for Text<W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        self.fits(),
+        forall|rest: Seq<u8>| #[trigger] (final(out)@ + rest) == old(out)@ + self.ahead(rest),
+    ))]
     fn commit(&self, out: &mut Framing) {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
@@ -352,6 +364,10 @@ impl<const W: usize> Committed for Text<W> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const W: usize> CanonicalCodec for Text<W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok(read) ==> read.0.fits() && bytes@ == read.0.ahead(read.1@),
+        out is Err ==> forall|value: Self, rest: Seq<u8>| value.fits() ==> #[trigger] value.ahead(rest) != bytes@,
+    ))]
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
         let (count, body) = match take_count::<W>(bytes) {
             Ok(read) => read,
@@ -476,6 +492,10 @@ impl Rounds {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Committed for Rounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        self.fits(),
+        forall|rest: Seq<u8>| #[trigger] (final(out)@ + rest) == old(out)@ + self.ahead(rest),
+    ))]
     fn commit(&self, out: &mut Framing) {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
@@ -499,6 +519,10 @@ impl Committed for Rounds {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CanonicalCodec for Rounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok(read) ==> read.0.fits() && bytes@ == read.0.ahead(read.1@),
+        out is Err ==> forall|value: Self, rest: Seq<u8>| value.fits() ==> #[trigger] value.ahead(rest) != bytes@,
+    ))]
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
         let (count, body) = match take_count::<4>(bytes) {
             Ok(read) => read,

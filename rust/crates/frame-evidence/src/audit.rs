@@ -23,7 +23,7 @@ pub use row::{CANONICAL_ROW_VERSION, CanonicalRowEncoder};
 
 use bound_step::{
     Shows, anchor_for_database, anchor_holds, canonical_f32_bits, canonical_f64_bits, catalog_path_links_ok,
-    frame_shows, proof_starts_at, proves_every_row, row_matches_slot,
+    frame_shows, leaf_proven, proves_every_row, row_matches_slot,
 };
 use placed::contains_at;
 use logkeeper_contract::EvidenceVerifier;
@@ -378,6 +378,50 @@ fn anchored(anchor: Option<&QuorumAnchor>, frame: &SealedFrame, at: u64, scope: 
     Ok(true)
 }
 
+fn verify_indexed(
+    indexed: &IndexedRowAuditProof, row: &ReturnedRowAudit<'_>, scope: AuditScope<'_>, cut_version: u64,
+) -> Result<(), Invalid> {
+    if !row_matches_slot(indexed.answer_index, indexed.row_ordinal, row.answer_index, row.row_ordinal) {
+        return Err(Invalid::Malformed);
+    }
+    match &indexed.proof {
+        RowAuditProof::Persisted(proof) => verify_persisted(proof, row, scope, cut_version),
+        RowAuditProof::Live(proof) => verify_live(proof, row, scope, cut_version),
+    }
+}
+
+fn verify_persisted(
+    proof: &PageRowProof, row: &ReturnedRowAudit<'_>, scope: AuditScope<'_>, cut_version: u64,
+) -> Result<(), Invalid> {
+    if !leaf_proven(proof.row_proof.first, proof.row_index, || {
+        let leaf = audit_row_leaf(&proof.page_salt, proof.row_index, row.canonical_bytes);
+        proof.row_proof.verifies(&[leaf], &proof.row_root)
+    }) { return Err(Invalid::Seal); }
+    if !leaf_proven(proof.dir_proof.first, proof.page_index, || {
+        let leaf = audit_page_leaf(proof.page_index, &proof.page_digest, &proof.page_salt, &proof.row_root);
+        proof.dir_proof.verifies(&[leaf], &proof.dir_tree)
+    }) { return Err(Invalid::Seal); }
+    let commitment = audit_dir_commitment(&proof.dir_salt, &proof.dir_tree);
+    verify_catalog_path(&proof.catalog_path, &commitment, scope, cut_version)?;
+    Ok(())
+}
+
+fn verify_live(
+    proof: &LiveRowProof, row: &ReturnedRowAudit<'_>, scope: AuditScope<'_>, cut_version: u64,
+) -> Result<(), Invalid> {
+    open_frame(&proof.origin_frame, Shows::Origin(row.origin_version), scope, cut_version)?;
+    if !leaf_proven(proof.row_proof.first, proof.row_index, || {
+        let leaf = audit_row_leaf(&proof.row_salt, proof.row_index, row.canonical_bytes);
+        proof.row_proof.verifies(&[leaf], &proof.row_root)
+    }) { return Err(Invalid::Seal); }
+    if audit_row_salt(&proof.record_opening.record_salt) != proof.row_salt
+        || !record_holds(&proof.origin_frame, &proof.record_opening, &proof.row_root.root)
+    {
+        return Err(Invalid::Seal);
+    }
+    Ok(())
+}
+
 /// Checks that every one of `returned_rows` is proved, for an answer of `scope` at `cut_version`. An answer without a row has
 /// nothing to prove and is refused.
 pub fn verify_read_audit(
@@ -393,44 +437,7 @@ pub fn verify_read_audit(
     let quorum_holds_cut = anchored(evidence.quorum_anchor.as_ref(), &evidence.cut_frame, cut.at, scope)?;
 
     for (indexed, row) in evidence.row_proofs.iter().zip(returned_rows.iter()) {
-        if !row_matches_slot(indexed.answer_index, indexed.row_ordinal, row.answer_index, row.row_ordinal) {
-            return Err(Invalid::Malformed);
-        }
-        match &indexed.proof {
-            RowAuditProof::Persisted(proof) => {
-                if !proof_starts_at(proof.row_proof.first, proof.row_index) {
-                    return Err(Invalid::Seal);
-                }
-                let row_leaf = audit_row_leaf(&proof.page_salt, proof.row_index, row.canonical_bytes);
-                if !proof.row_proof.verifies(&[row_leaf], &proof.row_root) {
-                    return Err(Invalid::Seal);
-                }
-                if !proof_starts_at(proof.dir_proof.first, proof.page_index) {
-                    return Err(Invalid::Seal);
-                }
-                let page_leaf = audit_page_leaf(proof.page_index, &proof.page_digest, &proof.page_salt, &proof.row_root);
-                if !proof.dir_proof.verifies(&[page_leaf], &proof.dir_tree) {
-                    return Err(Invalid::Seal);
-                }
-                let dir_commitment = audit_dir_commitment(&proof.dir_salt, &proof.dir_tree);
-                verify_catalog_path(&proof.catalog_path, &dir_commitment, scope, cut_version)?;
-            }
-            RowAuditProof::Live(proof) => {
-                open_frame(&proof.origin_frame, Shows::Origin(row.origin_version), scope, cut_version)?;
-                if !proof_starts_at(proof.row_proof.first, proof.row_index) {
-                    return Err(Invalid::Seal);
-                }
-                let row_leaf = audit_row_leaf(&proof.row_salt, proof.row_index, row.canonical_bytes);
-                if !proof.row_proof.verifies(&[row_leaf], &proof.row_root) {
-                    return Err(Invalid::Seal);
-                }
-                if audit_row_salt(&proof.record_opening.record_salt) != proof.row_salt
-                    || !record_holds(&proof.origin_frame, &proof.record_opening, &proof.row_root.root)
-                {
-                    return Err(Invalid::Seal);
-                }
-            }
-        }
+        verify_indexed(indexed, row, scope, cut_version)?;
     }
 
     Ok(VerifiedAudit {

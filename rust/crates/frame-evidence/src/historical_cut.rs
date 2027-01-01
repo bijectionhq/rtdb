@@ -238,23 +238,24 @@ fn recorded_fork(frame: &OpenedFrame, created: bool) -> Result<ForkedBirth, Inva
     Ok(birth)
 }
 
+fn fork_parent(origin: ForkOrigin, basis: [u8; 16]) -> ([u8; 16], Origin) {
+    match origin {
+        ForkOrigin::Branch { .. } => (basis, Origin::Branch),
+        ForkOrigin::SucceedsLoss { lost, .. } => (lost.0, Origin::Loss),
+    }
+}
+
 fn inherited(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<Origin, Invalid> {
     if !step::is_birth_batch(proof.segment.starts_with(proof.batch), proof.batch.end(), proof.segment.first_position()) {
         return Err(Invalid::Seal);
     }
     let birth = recorded_fork(&proof.open(scope)?, proof.segment.opens_log())?;
     let point = birth.point().ok_or(Invalid::Identity)?.cut;
-    let (parent, origin) = match birth.origin() {
-        ForkOrigin::Branch { .. } => (point.basis.database_id(), Origin::Branch),
-        ForkOrigin::SucceedsLoss { lost, .. } => (lost.0, Origin::Loss),
-    };
+    let (parent, origin) = fork_parent(birth.origin(), point.basis.database_id());
     let leads_here = step::names_other_parent(birth.child().0 == cut.database, parent == [0; 16], parent == cut.database,
         point.basis.database_id() == cut.database);
-    if leads_here && step::point_is_cut(point.basis.position(), cut.version, point.system_time.0, cut.time_micros) {
-        Ok(origin)
-    } else {
-        Err(Invalid::Identity)
-    }
+    step::inherits_point(leads_here, point.basis.position(), cut.version, point.system_time.0, cut.time_micros)
+        .then_some(origin).ok_or(Invalid::Identity)
 }
 
 #[cfg(test)]

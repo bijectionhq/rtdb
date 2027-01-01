@@ -190,22 +190,35 @@ pub fn derive_idle_witness(
     floor: rtdb_domain::lapse::ClockBounds,
 ) -> Option<rtdb_domain::lapse::SafeLowerBound> {
     let (fresh, appends) = rounds.split_last()?;
-    if !floor.is_valid() || !idle_bound::is_whole(rounds, at) {
+    if !idle_bound::idle_input(floor.is_valid(), rounds, at) {
         return None;
     }
     let asked = judge.asked_bound(&fresh.stamps, genesis, floor)?;
     let mut folded = Vec::with_capacity(appends.len());
     for round in appends {
         let segment = round.stamps.segment;
-        let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
-        if !header.log_ref.same_log(&genesis.log_ref) {
-            return None;
-        }
+        let header = append_header(genesis, tail, segment)?;
         let bound = judge.append_bound(&round.stamps, header, floor)?;
         folded.push(idle_bound::Folded { through: round.through, segment, bound });
     }
     let older: Vec<SegmentId> = tail.into_iter().flat_map(|tail| tail.keys().copied()).collect();
     idle_bound::lower_bound(genesis.id(), at, &older, asked, &folded)
+}
+
+fn append_header<'a>(
+    genesis: &'a SegmentHeader, tail: Option<&'a BTreeMap<SegmentId, SegmentHeader>>, segment: SegmentId,
+) -> Option<&'a SegmentHeader> {
+    let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
+    header.log_ref.same_log(&genesis.log_ref).then_some(header)
+}
+
+fn idle_failure(
+    genesis: &SegmentHeader, tail: Option<&BTreeMap<SegmentId, SegmentHeader>>, rounds: &[IdleRound], judge: RoundJudge<'_>,
+) -> IdleRefusal {
+    match split_history(genesis, tail, rounds, judge) {
+        Some(found) => IdleRefusal::SplitHistory(Box::new(found)),
+        None => IdleRefusal::Unproven,
+    }
 }
 
 impl FrameHeader {
@@ -268,13 +281,9 @@ impl FrameHeader {
         if self.segment() != genesis.id() {
             return Err(IdleRefusal::Unproven);
         }
-        let Some(proven) = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, judge, next.idle_floor()) else {
-            return Err(match split_history(genesis, next.idle_tail(), self.idle_rounds(), judge) {
-                Some(found) => IdleRefusal::SplitHistory(Box::new(found)),
-                None => IdleRefusal::Unproven,
-            });
-        };
-        if proven.as_micros() == lo.0 { Ok(proven) } else { Err(IdleRefusal::Unproven) }
+        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, judge, next.idle_floor())
+            .ok_or_else(|| idle_failure(genesis, next.idle_tail(), self.idle_rounds(), judge))?;
+        idle_bound::proven_time(proven.as_micros(), lo.0).then_some(proven).ok_or(IdleRefusal::Unproven)
     }
 
     /// What the writer's seal signs of this frame. A header whose bytes do not read back as itself has none, because two

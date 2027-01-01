@@ -348,3 +348,15 @@ mod tests {
         assert!(!opens_tag(0, &tags[..1], &[1; 32], whole));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(shaped, ()), call_requires(signed, ()),
+    ensures
+    out ==> opened && call_ensures(shaped, (), true) && call_ensures(signed, (), true),
+    !out ==> !opened || call_ensures(shaped, (), false) || call_ensures(signed, (), false),
+))]
+pub(crate) fn seal_checks(opened: bool, shaped: impl FnOnce() -> bool, signed: impl FnOnce() -> bool) -> bool {
+    if !opened { return false; }
+    if !shaped() { return false; }
+    signed()
+}

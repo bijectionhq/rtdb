@@ -100,3 +100,14 @@ pub(super) fn catalog_path_links_ok(
 ) -> bool {
     dir_ok && file_nonempty && file_in_leaf && leaf_in_table && table_in_top && top_matches
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(verify, ()),
+    ensures
+    out ==> first == index as u64 && call_ensures(verify, (), true),
+    !out ==> first != index as u64 || call_ensures(verify, (), false),
+))]
+pub(crate) fn leaf_proven(first: u64, index: u32, verify: impl FnOnce() -> bool) -> bool {
+    if !proof_starts_at(first, index) { return false; }
+    verify()
+}

@@ -66,3 +66,19 @@ pub(super) fn digest_follows(previous: Option<Ordering>) -> bool {
 pub(super) fn is_whole(same_headers: bool, unused_certificate: bool) -> bool {
     same_headers && !unused_certificate
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !valid_count || wrong_nonce,
+))]
+pub(crate) fn vote_set(valid_count: bool, wrong_nonce: bool) -> bool {
+    valid_count && !wrong_nonce
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(false) <==> tag == 0,
+    out == Some(true) <==> tag == 1 && count == 1,
+    out == None <==> tag > 1 || (tag == 1 && count != 1),
+))]
+pub(crate) fn raw_credential(tag: u8, count: usize) -> Option<bool> {
+    match tag { 0 => Some(false), 1 => if count == 1 { Some(true) } else { None }, _ => None }
+}

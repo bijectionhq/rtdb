@@ -10,6 +10,8 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd};
 use crate::frame_header::RestoredControlFields as Fields;
 
+use crate::retained_step::page_action;
+#[cfg(test)]
 use crate::retained_step::page_fits;
 pub use crate::retained_step::{Anchor, Incarnation, PAGE_RESTORES};
 
@@ -52,6 +54,20 @@ pub fn verify_retained<R>(
     Ok(())
 }
 
+fn page_claim<R, B, E: From<Anomaly>>(
+    page: &Page<R, B>, floor: impl Fn(&B) -> std::result::Result<Option<u64>, E>,
+) -> std::result::Result<ClaimedEnd, E> {
+    let marker = match &page.end {
+        PageEnd::NextMarker(marker) => Some(*marker),
+        PageEnd::Complete(_) => None,
+    };
+    match (page_action(page.entries.len(), marker), &page.end) {
+        (Some(Some(next)), _) => Ok(ClaimedEnd::More(next)),
+        (Some(None), PageEnd::Complete(end)) => Ok(ClaimedEnd::terminal(floor(end)?)),
+        (None, _) | (Some(None), PageEnd::NextMarker(_)) => Err(discontinuous().into()),
+    }
+}
+
 /// Fetch the predecessors of a verified head, newest first. Only the marker
 /// is sent to the reader. The remaining cross-page obligations never leave
 /// this call. A refusal by the source releases no partial history.
@@ -74,17 +90,17 @@ where
             Ok(page) => page,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        if !page_fits(page.entries.len()) { return Err(discontinuous().into()); }
-        let claim = match &page.end {
-            PageEnd::NextMarker(marker) => ClaimedEnd::More(*marker),
-            PageEnd::Complete(end) => ClaimedEnd::terminal(floor(end)?),
-        };
+        let claim = page_claim(&page, &floor)?;
         next = verify_page(database, RestoreChainStart::Continue(cursor), &page.entries, &open, claim)?;
         previous.extend(page.entries);
         if let PageEnd::Complete(end) = page.end { return Ok(Ok((previous, end))); }
     }
-    if !ClaimedEnd::ends_at_birth(floor(&birth)?) { return Err(discontinuous().into()); }
+    require_birth(floor(&birth)?)?;
     Ok(Ok((previous, birth)))
+}
+
+fn require_birth(floor: Option<u64>) -> Result<()> {
+    ClaimedEnd::ends_at_birth(floor).then_some(()).ok_or_else(discontinuous)
 }
 
 #[cfg(test)]

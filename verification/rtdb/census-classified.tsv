@@ -20065,7 +20065,7 @@ rust/crates/frame-evidence/src/audit.rs	catalog_page_digest	shell	SHA-256 hashin
 rust/crates/frame-evidence/src/audit.rs	open_frame	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	record_holds	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	verify_catalog_path	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
-rust/crates/frame-evidence/src/audit.rs	verify_read_audit	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
+rust/crates/frame-evidence/src/audit.rs	verify_read_audit	shell	Checks proof count and dispatches each bound slot to persisted or live leaf verification.
 rust/crates/frame-evidence/src/audit.rs	write_binary	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_bytes	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_column_count	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
@@ -20080,10 +20080,10 @@ rust/crates/frame-evidence/src/audit.rs	write_point	shell	SHA-256 hashing, canon
 rust/crates/frame-evidence/src/audit.rs	write_timestamp	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_u32	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_utf8	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
-rust/crates/frame-evidence/src/certificate.rs	admit_page	shell	Binds the prior hold with hold_stands and scan_start, verifies the selected page, then passes both tokens and both window ends to page_turn.
+rust/crates/frame-evidence/src/certificate.rs	admit_page	shell	Uses held_start and page_turn around authentication of the selected page.
 rust/crates/frame-evidence/src/certificate.rs	anomaly	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	authenticate	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	begins_segment	shell	first_batch, birth_matches_database and predecessor_allowed decide; names each refusal
+rust/crates/frame-evidence/src/certificate.rs	begins_segment	shell	Maps birth_check to the seal or identity refusal.
 rust/crates/frame-evidence/src/certificate.rs	birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	cell	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	committed	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
@@ -20098,7 +20098,7 @@ rust/crates/frame-evidence/src/certificate.rs	from_authenticated	shell	Logkeeper
 rust/crates/frame-evidence/src/certificate.rs	from_payload	shell	Decodes AppendedPayload, maps a decoding failure to Invalid::Malformed and retains the original bytes with the decoded opening.
 rust/crates/frame-evidence/src/certificate.rs	genesis_root	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	id	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	judge	shell	Dispatches the evidence route to the single-log verifier or judge_embedded.
+rust/crates/frame-evidence/src/certificate.rs	judge	shell	Dispatches the two evidence forms according to read_routes.
 rust/crates/frame-evidence/src/certificate.rs	judge_embedded	shell	embedded_cut decides; names each refusal
 rust/crates/frame-evidence/src/certificate.rs	open	shell	Authenticates the payload, checks matches_cell, routes a genesis to require_birth_place and maps an uninterpreted extension to its refusal.
 rust/crates/frame-evidence/src/certificate.rs	open_single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
@@ -20116,8 +20116,8 @@ rust/crates/frame-evidence/src/certificate.rs	single_log	shell	Logkeeper wire de
 rust/crates/frame-evidence/src/certificate.rs	verified_opening	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	verify	shell	FrameVerifier projects the signed position through the header coordinates. Without a proof writer_evidence::by_writer grades the seal; a supplied one goes to CommitProof::verify with the frame seal and trust.
 rust/crates/frame-evidence/src/certificate.rs	verify_idle_clock	shell	Asks the header to check any idle witness against this frame position and keeper evidence.
-rust/crates/frame-evidence/src/certificate.rs	verify_single_log_owner_cut	shell	Opens the signed frame and dispatches by read kind. The owner path uses is_within and home_page before reading the time witness.
-rust/crates/frame-evidence/src/certificate.rs	verify_single_log_time_witness	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	verify_single_log_owner_cut	shell	Projects the single window and delegates owner checks to owner_request.
+rust/crates/frame-evidence/src/certificate.rs	verify_single_log_time_witness	shell	Checks time_admitted before dispatching to judge or owner evidence.
 rust/crates/frame-evidence/src/certificate.rs	verify_writer	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the refusal by the kind of read
 rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
@@ -20145,7 +20145,7 @@ rust/crates/frame-evidence/src/frame_header.rs	checked_idle_witness_bound	shell	
 rust/crates/frame-evidence/src/frame_header.rs	commitment	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	decode	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	decode_canonical	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
-rust/crates/frame-evidence/src/frame_header.rs	derive_idle_witness	shell	is_whole and lower_bound of the verified idle_bound decide; checks the database of each round's segment and folds its judged bound
+rust/crates/frame-evidence/src/frame_header.rs	derive_idle_witness	shell	Checks idle_input and gathers judge bounds for lower_bound.
 rust/crates/frame-evidence/src/frame_header.rs	digest	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	encode	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	encode_canonical	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
@@ -20154,8 +20154,8 @@ rust/crates/frame-evidence/src/frame_header.rs	hash	shell	SHA-256 domain hashing
 rust/crates/frame-evidence/src/frame_header.rs	hiding_digest	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	idle_rounds	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	idle_rounds_clock_bounds	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
-rust/crates/frame-evidence/src/frame_header.rs	judged_idle_witness	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
-rust/crates/frame-evidence/src/writer_evidence.rs	matches_seal	shell	Passes the decoded database, position, opening equality and version to FrameHeader::payload_step before checking the header round trip and seal.
+rust/crates/frame-evidence/src/frame_header.rs	judged_idle_witness	shell	Maps idle_failure and checks the signed timestamp with proven_time.
+rust/crates/frame-evidence/src/writer_evidence.rs	matches_seal	shell	Binds payload and canonical header before seal_checks orders the verifier calls.
 rust/crates/frame-evidence/src/frame_header.rs	plaintext	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	record_leaf	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	restore_digest	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
@@ -20172,19 +20172,19 @@ rust/crates/frame-evidence/src/frame_header/idle.rs	append_bound	shell	selects f
 rust/crates/frame-evidence/src/frame_header/idle.rs	asked_bound	shell	selects fresh or retained trust for Logkeeper to verify the round
 rust/crates/frame-evidence/src/frame_header/idle.rs	cert_digest	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
 rust/crates/frame-evidence/src/frame_header/idle.rs	check_memberships	shell	collects the older segments; rounds_step::memberships_named judges them
-rust/crates/frame-evidence/src/frame_header/idle.rs	decode	shell	reads the image and puts its parts together; rounds_step::asked_stands and is_whole judge them
+rust/crates/frame-evidence/src/frame_header/idle.rs	decode	shell	Decodes rounds checked by asked_stands and is_whole.
 rust/crates/frame-evidence/src/frame_header/idle.rs	encode	shell	gathers the parts of a stored opening and writes their image
 rust/crates/frame-evidence/src/frame_header/idle.rs	parts	shell	pairs the credential tag with borrowed certificate slices or a single raw public key slice
 rust/crates/frame-evidence/src/frame_header/idle.rs	read_append	shell	restores one append with its votes
 rust/crates/frame-evidence/src/frame_header/idle.rs	read_certificates	shell	hashes each certificate; rounds_step::digest_follows judges their order
 rust/crates/frame-evidence/src/frame_header/idle.rs	read_tail	shell	decodes each header; idle_bound::strictly_ascending_segment judges their order
 rust/crates/frame-evidence/src/frame_header/idle.rs	rtdb_lower_bound	shell	copies the time and the bounds of a Logkeeper lower bound; SafeLowerBound::from_widened of rtdb-domain judges the bounds
-rust/crates/frame-evidence/src/frame_header/idle.rs	signed	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
+rust/crates/frame-evidence/src/frame_header/idle.rs	signed	shell	Expands bounded certificate references and builds positions using read_credential.
 rust/crates/frame-evidence/src/frame_header/idle.rs	stored_append	shell	copies one append; rounds_step::is_append judges its nonce
 rust/crates/frame-evidence/src/frame_header/idle.rs	stored_asked	shell	copies the asked round; rounds_step::is_asked judges its nonce
 rust/crates/frame-evidence/src/frame_header/idle.rs	stored_certificates	shell	collects each certificate once within the byte budget of the expansion
 rust/crates/frame-evidence/src/frame_header/idle.rs	stored_headers	shell	copies the header of each older segment; rounds_step::is_own compares its name
-rust/crates/frame-evidence/src/frame_header/idle.rs	votes	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
+rust/crates/frame-evidence/src/frame_header/idle.rs	votes	shell	Encodes a vote_set admitted by count and nonce.
 rust/crates/frame-evidence/src/frame_header/local.rs	is_local_cell	shell	compares a cell with the one name of every embedded database
 rust/crates/frame-evidence/src/frame_header/split_history.rs	fmt	shell	Display formatting and round filter delegating conflict detection to idle_bound::two_histories
 rust/crates/frame-evidence/src/frame_header/split_history.rs	split_history	shell	Display formatting and round filter delegating conflict detection to idle_bound::two_histories
@@ -20194,7 +20194,7 @@ rust/crates/frame-evidence/src/historical_cut.rs	committed	shell	reads_cut decid
 rust/crates/frame-evidence/src/historical_cut.rs	continuing_restore	shell	marker_is_formed decides over the commitment, the time and the stream
 rust/crates/frame-evidence/src/historical_cut.rs	floor	shell	genesis_stands decides over a genesis; one arm for each kind of floor
 rust/crates/frame-evidence/src/historical_cut.rs	fork_leaves_parent	shell	names the parent of a fork for leaves_parent
-rust/crates/frame-evidence/src/historical_cut.rs	inherited	shell	is_birth_batch, names_other_parent and point_is_cut decide; one arm for each origin of a fork
+rust/crates/frame-evidence/src/historical_cut.rs	inherited	shell	Projects the branch or loss parent for names_other_parent and inherits_point.
 rust/crates/frame-evidence/src/historical_cut.rs	marks_restore	shell	one arm for each kind of header; passes a birth to admit_birth and a continuing frame to continuing_restore
 rust/crates/frame-evidence/src/historical_cut.rs	open	shell	historical_cut_step decides the scope and the place; opens the leaf in its batch
 rust/crates/frame-evidence/src/historical_cut.rs	placed	shell	opens the leaf in its batch; stands_in_batch of historical_cut_step decides its place
@@ -20207,7 +20207,7 @@ rust/crates/frame-evidence/src/historical_cut.rs	restored_record	shell	record_re
 rust/crates/frame-evidence/src/retained.rs	discontinuous	shell	Returns the typed invalid-restore anomaly after a failed ChainPage operation.
 rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
 rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	ClaimedEnd::replay_end checks for a head and projects the floor. Passes that claim and the verified tip to verify_page.
-rust/crates/frame-evidence/src/retained.rs	walk	shell	Fetches each continuation and propagates transport refusals. page_fits bounds the reply, ClaimedEnd projects the terminal evidence and checks birth, and verify_page checks the chain before any records are returned.
+rust/crates/frame-evidence/src/retained.rs	walk	shell	Propagates transport refusals and releases entries only after page_claim and verify_page.
 rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
 rust/crates/frame-evidence/src/stored_frame.rs	decode_frame_bytes	shell	Projects the prefix comparison and length to frame_header_fits before reading the fixed fields and returning the remaining Bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.
@@ -20225,7 +20225,7 @@ rust/crates/frame-evidence/src/certificate.rs	decode_history	shell	Binds the dec
 rust/crates/frame-evidence/src/writer_evidence.rs	for_checkpoint	shell	Passes the requested cut and Logkeeper callbacks to VerifiedSeal::for_checkpoint_with.
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/frame-evidence/src/certificate.rs	open_frame	shell	Supplies the hosted header check, canonical bytes, batch position and VerifiedOpening verifier to open_receipt, then projects the authenticated frame.
+rust/crates/frame-evidence/src/certificate.rs	open_frame	shell	Passes hosted_opening and the batch verifier to open_receipt.
 rust/crates/frame-evidence/src/writer_evidence.rs	opens	shell	check::opens_tag decides over the tags of the batch; BatchSeal::matches_tag_slice of Logkeeper folds them
 rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Supplies the predecessor shape and first position to commitment::is_create_segment
 rust/crates/frame-evidence/src/writer_evidence.rs	pool	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
@@ -43647,3 +43647,21 @@ rust/crates/grpc/src/login.rs	decode_header	shell	Decodes the credential kind se
 rust/crates/grpc/src/login.rs	new	shell	Wraps the authentication login limit.
 rust/crates/grpc/src/router.rs	admit_origin	shell	Checks missing_ingress before consuming headers and cross_pool_path_refused before installing the origin.
 rust/crates/grpc/src/router.rs	flight_deadline	shell	Checks flight_start before metering and reports an expired call as unsent.
+rust/crates/frame-evidence/src/audit.rs	verify_indexed	shell	Dispatches the proof only after row_matches_slot accepts the returned row.
+rust/crates/frame-evidence/src/audit.rs	verify_live	shell	Opens the origin and binds the live leaf to its record.
+rust/crates/frame-evidence/src/audit.rs	verify_persisted	shell	Applies leaf_proven to row and directory before verifying the catalog path.
+rust/crates/frame-evidence/src/certificate.rs	birth_result	shell	Maps each birth_check refusal to its public error.
+rust/crates/frame-evidence/src/certificate.rs	evidence_routes	shell	Projects owner and scan discriminants for read_routes.
+rust/crates/frame-evidence/src/certificate.rs	owner_time	shell	Opens the owner frame before applying owner_frame_witness_valid and reading its authenticated time.
+rust/crates/frame-evidence/src/certificate.rs	require_owner	shell	Translates owner_request into the ordered feed and owner refusals.
+rust/crates/frame-evidence/src/certificate.rs	single_window	shell	Projects the only window or maps the read kind to its refusal.
+rust/crates/frame-evidence/src/certificate.rs	witnessed_time	shell	Returns the explicit time or authenticates idle evidence under the same policy.
+rust/crates/frame-evidence/src/frame_header.rs	append_header	shell	Looks up an append header in the same log.
+rust/crates/frame-evidence/src/frame_header.rs	idle_failure	shell	Maps split_history evidence to an idle refusal.
+rust/crates/frame-evidence/src/frame_header/idle.rs	read_credential	shell	Projects the credential selected by raw_credential and checks raw key width.
+rust/crates/frame-evidence/src/frame_header/idle.rs	stored_vote	shell	Encodes one signed position and hashes credential bytes.
+rust/crates/frame-evidence/src/frame_header/idle.rs	unused_certificate	shell	Reads the certificate usage flags for is_whole.
+rust/crates/frame-evidence/src/historical_cut.rs	fork_parent	shell	Projects the branch basis or the named lost database from the fork origin.
+rust/crates/frame-evidence/src/retained.rs	page_claim	shell	Maps bounded page_action to a marker or a terminal floor read.
+rust/crates/frame-evidence/src/retained.rs	require_birth	shell	Maps a terminal floor that fails ends_at_birth to discontinuity.
+rust/crates/frame-evidence/src/writer_evidence.rs	canonical_header	shell	Checks that the encoded header round trips.

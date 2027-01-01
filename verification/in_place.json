@@ -98163,7 +98163,21 @@
         "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::seal": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
         "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
         "rtdb_frame_evidence::writer_evidence::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-        "rtdb_frame_evidence::commit_proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs"
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::birth_check": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::held_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::hosted_opening": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::idle_input": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::inherits_point": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::leaf_proven": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::owner_request": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::retained_step::page_action": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::proven_time": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::raw_credential": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::read_routes": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::writer_evidence::check::seal_checks": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::time_admitted": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::vote_set": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs"
       },
       "areas_only": [
         "rust/crates/frame-evidence/src/frame_header/opening.rs",
@@ -100869,6 +100883,90 @@
           "find": "_ => false,",
           "replace": "_ => true,",
           "defect": "Accept a commitment beside a decision of another kind."
+        },
+        "frame_evidence_birth_check": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::birth_check",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    if !first { BirthCheck::Seal }\n    else if !identity { BirthCheck::Identity }\n    else if !predecessor { BirthCheck::Seal }\n    else { BirthCheck::Valid }\n",
+          "replace": "    BirthCheck::Valid\n"
+        },
+        "frame_evidence_held_start": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::held_start",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    scan_start(first, previous, after, matches!(bound, Some(true)))\n",
+          "replace": "    Some(first)\n"
+        },
+        "frame_evidence_hosted_opening": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::hosted_opening",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    if hosted { encode() } else { None }\n",
+          "replace": "    None\n"
+        },
+        "frame_evidence_idle_input": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::idle_input",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "    valid && is_whole(rounds, at)\n",
+          "replace": "    valid\n"
+        },
+        "frame_evidence_inherits_point": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::inherits_point",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    parent && point_is_cut(position, version, time, asserted)\n",
+          "replace": "    parent\n"
+        },
+        "frame_evidence_leaf_proven": {
+          "function": "rtdb_frame_evidence::audit::bound_step::leaf_proven",
+          "file": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+          "find": "    if !proof_starts_at(first, index) { return false; }\n    verify()\n",
+          "replace": "    true\n"
+        },
+        "frame_evidence_owner_request": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::owner_request",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    if !is_within(after, through) { None } else { Some(home_page(owner, home, tables, window)) }\n",
+          "replace": "    Some(true)\n"
+        },
+        "frame_evidence_page_action": {
+          "function": "rtdb_frame_evidence::retained_step::page_action",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "    if page_fits(count) { Some(marker) } else { None }\n",
+          "replace": "    Some(marker)\n"
+        },
+        "frame_evidence_proven_time": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::proven_time",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "    actual == asserted\n",
+          "replace": "    actual <= asserted\n"
+        },
+        "frame_evidence_raw_credential": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::raw_credential",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    match tag { 0 => Some(false), 1 => if count == 1 { Some(true) } else { None }, _ => None }\n",
+          "replace": "    Some(false)\n"
+        },
+        "frame_evidence_read_routes": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::read_routes",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    (frame_route(owner, scan), embedded_allowed(owner, scan))\n",
+          "replace": "    (Route::Frame, true)\n"
+        },
+        "frame_evidence_seal_checks": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::seal_checks",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !opened { return false; }\n    if !shaped() { return false; }\n    signed()\n",
+          "replace": "    opened\n"
+        },
+        "frame_evidence_time_admitted": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::time_admitted",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    !timed || judge\n",
+          "replace": "    true\n"
+        },
+        "frame_evidence_vote_set": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::vote_set",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    valid_count && !wrong_nonce\n",
+          "replace": "    valid_count\n"
         }
       },
       "left_out": {

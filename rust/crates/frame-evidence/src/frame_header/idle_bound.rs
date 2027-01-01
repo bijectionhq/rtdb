@@ -549,6 +549,20 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
     if signed { Some(under) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (valid && whole(rounds@, at)),
+))]
+pub(crate) fn idle_input(valid: bool, rounds: &[IdleRound], at: Lsn) -> bool {
+    valid && is_whole(rounds, at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> actual == asserted,
+))]
+pub(crate) fn proven_time(actual: i64, asserted: i64) -> bool {
+    actual == asserted
+}
+
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::{IdentitySignature, KeeperId, Stamps, StoreIncarnation};

@@ -82,19 +82,23 @@ pub fn opened_fork(
 
 /// `birth` is the segment's database's, alone in the first batch of the segment. A created database continues nothing.
 fn begins_segment(genesis: &SegmentGenesis, seal: &BatchSeal, birth: rtdb_history::lineage::Birth) -> Result<(), Invalid> {
-    if !step::first_batch(seal.last.0, genesis.base.0, seal.previous_last.0, genesis.predecessor_end().0) {
-        return Err(Invalid::Seal);
+    let decision = step::birth_check(
+        step::first_batch(seal.last.0, genesis.base.0, seal.previous_last.0, genesis.predecessor_end().0),
+        crate::frame_header::commitment::birth_matches_database(&birth.database().0, &genesis.log_ref.log.0.to_be_bytes()),
+        step::predecessor_allowed(
+            matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
+            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
+        ),
+    );
+    birth_result(decision)
+}
+
+fn birth_result(decision: step::BirthCheck) -> Result<(), Invalid> {
+    match decision {
+        step::BirthCheck::Valid => Ok(()),
+        step::BirthCheck::Seal => Err(Invalid::Seal),
+        step::BirthCheck::Identity => Err(Invalid::Identity),
     }
-    if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &genesis.log_ref.log.0.to_be_bytes()) {
-        return Err(Invalid::Identity);
-    }
-    if !step::predecessor_allowed(
-        matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
-        matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
-    ) {
-        return Err(Invalid::Seal);
-    }
-    Ok(())
 }
 
 /// A frame under its segment writer's Exact seal (R79 §3.2 "Sources of seals"), with its segment's genesis inlined.
@@ -281,8 +285,9 @@ impl WriterSegment {
             self.genesis().id().0, u128::from_be_bytes(batch.segment()), payload, index, tags, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
                 let parsed = crate::stored_frame::AppendedPayload::decode(&bytes::Bytes::copy_from_slice(bytes)).ok()?;
-                if !parsed.stored.opening.header.matches_cell(false) { return None; }
-                let canonical = parsed.encode().ok()?.to_vec();
+                let canonical = step::hosted_opening(parsed.stored.opening.header.matches_cell(false), || {
+                    parsed.encode().map_or_else(|_| None, |encoded| Some(encoded.to_vec()))
+                })?;
                 let at = parsed.stored.opening.batch_position(self.genesis(), seal, index).map(|p| p.0);
                 Some((parsed.stored.opening, canonical, at))
             },
@@ -523,11 +528,11 @@ impl ScanRequest {
         self, state: &ClientState, frame: &SealedFrame, window: CellRange,
         previous: Option<&ScanContinuation>, after: Option<&[u8]>, next: Option<&[u8]>,
     ) -> Result<(Verified, Option<ScanContinuation>), Invalid> {
-        let [requested] = self.selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
-        let bound = previous.zip(after).is_some_and(|(held, token)| {
+        let requested = single_window(&self.selection, Invalid::ScanWindow)?;
+        let bound = previous.zip(after).map(|(held, token)| {
             page_step::hold_stands(held.request == self, held.incarnation.0, state.incarnation_lsn.0, held.token.as_slice() == token)
         });
-        let start = page_step::scan_start(requested.start, previous.map(|held| held.start), after.is_some(), bound)
+        let start = page_step::held_start(requested.start, previous.map(|held| held.start), after.is_some(), bound)
             .ok_or(Invalid::ScanWindow)?;
         let selected = scan_page_selection(&self.selection, window, start)?;
         let verified = verify_single_log_owner_cut(
@@ -539,7 +544,7 @@ impl ScanRequest {
             (Turn::Next(start), Some(token)) => Ok((verified, Some(ScanContinuation {
                 request: self, incarnation: state.incarnation_lsn, token: token.to_vec(), start,
             }))),
-            _ => Err(Invalid::ScanWindow),
+            (Turn::Refused, _) | (Turn::Next(_), None) => Err(Invalid::ScanWindow),
         }
     }
 }
@@ -582,21 +587,24 @@ pub enum Verdict {
     Embedded { cut: rtdb_storage_encoding::coord::TimedCut },
 }
 
+fn evidence_routes(kind: &ReadKind) -> (Route, bool) {
+    step::read_routes(matches!(kind, ReadKind::OwnerPage { .. }), matches!(kind, ReadKind::ScanPage { .. }))
+}
+
 /// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
 pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
     keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verdict, Invalid> {
-    let owner = matches!(kind, ReadKind::OwnerPage { .. });
-    let scan = matches!(kind, ReadKind::ScanPage { .. });
+    let (route, embedded) = evidence_routes(kind);
     match evidence {
-        CutEvidence::SingleLog { frame } => match step::frame_route(owner, scan) {
+        CutEvidence::SingleLog { frame } => match route {
             Route::Owner => verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
                 .map(Verdict::Certified),
             Route::Frame => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
             Route::Downgrade => Err(Invalid::Downgrade),
         },
-        CutEvidence::Embedded { cut } => judge_embedded(cut, step::embedded_allowed(owner, scan), database, v),
+        CutEvidence::Embedded { cut } => judge_embedded(cut, embedded, database, v),
     }
 }
 
@@ -632,61 +640,97 @@ fn require_cells(window: &CellRange) -> Result<(), Invalid> {
     if page_step::holds_a_cell(window.start, window.end_wide()) { Ok(()) } else { Err(Invalid::Owners) }
 }
 
+fn single_window(selection: &Selection, refusal: Invalid) -> Result<&CellRange, Invalid> {
+    let [window] = selection.windows.as_slice() else { return Err(refusal) };
+    Ok(window)
+}
+
+fn require_owner(after: u64, through: u64, owner: u32, tables: usize, window: CellRange) -> Result<(), Invalid> {
+    match page_step::owner_request(after, through, owner, HOME_OWNER, tables, window) {
+        None => Err(Invalid::Feed),
+        Some(false) => Err(Invalid::Owners),
+        Some(true) => Ok(()),
+    }
+}
+
 /// Admits an owner page or a pass's opening cut on the single-log version line.
 pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
     keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verified, Invalid> {
     let opened = open_single_log(frame, database, v)?;
-    let [window] = selection.windows.as_slice() else { return Err(without_window(kind)) };
+    let window = single_window(selection, without_window(kind))?;
     let owner_page = match kind {
         ReadKind::OwnerPage { after, owner, witness } => {
-            if !page_step::is_within(*after, v) { return Err(Invalid::Feed); }
-            if !page_step::home_page(*owner, HOME_OWNER, selection.tables.len(), *window) { return Err(Invalid::Owners); }
+            require_owner(*after, v, *owner, selection.tables.len(), *window)?;
             let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
             Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time })
         }
         ReadKind::ScanPage { covered_from } => scan_page_selection(selection, *window, *covered_from).map(|_| None)?,
         ReadKind::Pinned | ReadKind::Coverage => require_cells(window).map(|()| None)?,
-        _ => return Err(Invalid::Downgrade),
+        ReadKind::Head | ReadKind::Exact | ReadKind::Feed { .. } => return Err(Invalid::Downgrade),
     };
     Ok(Verified { version: v, window: *window, owner_page })
 }
-
 
 fn verify_single_log_time_witness(
     frame: &SealedFrame, judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64,
     witness: Option<&SingleLogTimeWitness>, keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Option<Timestamp>, Invalid> {
-    let checked_idle = |sealed: &SealedFrame, opened: &OpenedFrame| {
-        let keepers = keepers.ok_or(Invalid::Judge)?;
-        same_policy(&sealed.genesis, keepers)?;
-        opened.header.checked_idle_witness(&sealed.genesis.header(), Lsn(opened.at), keepers).map(Some).ok_or(Invalid::Judge)
-    };
-    match (judge.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?, witness) {
-        (Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),
-        (None, Some(SingleLogTimeWitness::Judge)) => checked_idle(frame, judge),
-        (None, None) => Ok(None),
-        (None, Some(SingleLogTimeWitness::OwnerFrame(owner))) => {
-            let opened = owner.open()?;
-            if !crate::frame_header::commitment::owner_frame_witness_valid(
-                opened.version, through, judge.at, opened.at, incarnation.0,
-            ) {
-                return Err(Invalid::Feed);
-            }
-            let timed = open_single_log(owner, database, opened.version)?;
-            match timed.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)? {
-                Some(time) => Ok(Some(time)),
-                None => checked_idle(owner, &timed),
-            }
-        }
-        _ => Err(Invalid::Judge),
+    let time = judge.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?;
+    if !step::time_admitted(time.is_some(), matches!(witness, Some(SingleLogTimeWitness::Judge))) {
+        return Err(Invalid::Judge);
     }
+    match witness {
+        Some(SingleLogTimeWitness::Judge) => witnessed_time(frame, judge, time, keepers),
+        None => Ok(None),
+        Some(SingleLogTimeWitness::OwnerFrame(owner)) => owner_time(owner, database, through, judge.at, incarnation, keepers),
+    }
+}
+
+fn owner_time(
+    owner: &SealedFrame, database: [u8; 16], through: u64, judge: u64, incarnation: HomeLsn,
+    keepers: Option<&dyn EvidenceVerifier>,
+) -> Result<Option<Timestamp>, Invalid> {
+    let opened = owner.open()?;
+    if !crate::frame_header::commitment::owner_frame_witness_valid(
+        opened.version, through, judge, opened.at, incarnation.0,
+    ) {
+        return Err(Invalid::Feed);
+    }
+    let timed = open_single_log(owner, database, opened.version)?;
+    let time = timed.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?;
+    witnessed_time(owner, &timed, time, keepers)
+}
+
+fn witnessed_time(
+    sealed: &SealedFrame, opened: &OpenedFrame, time: Option<Timestamp>, keepers: Option<&dyn EvidenceVerifier>,
+) -> Result<Option<Timestamp>, Invalid> {
+    if time.is_some() { return Ok(time); }
+    let keepers = keepers.ok_or(Invalid::Judge)?;
+    same_policy(&sealed.genesis, keepers)?;
+    opened.header.checked_idle_witness(&sealed.genesis.header(), Lsn(opened.at), keepers).map(Some).ok_or(Invalid::Judge)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    #[test]
+    fn birth_refusals_preserve_check_order() {
+        use super::{Invalid, birth_result, step};
+        assert_eq!(birth_result(step::birth_check(false, false, false)), Err(Invalid::Seal));
+        assert_eq!(birth_result(step::birth_check(true, false, false)), Err(Invalid::Identity));
+        assert_eq!(birth_result(step::birth_check(true, true, false)), Err(Invalid::Seal));
+        assert_eq!(birth_result(step::birth_check(true, true, true)), Ok(()));
+    }
+
+    #[test]
+    fn only_a_judge_can_witness_an_already_timed_frame() {
+        assert!(!super::step::time_admitted(true, false));
+        assert!(super::step::time_admitted(true, true));
+        assert!(super::step::time_admitted(false, false));
+    }
 
     use logkeeper_contract::{
         BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ED25519, EvidenceVerifier, FenceCertificate,

@@ -56,22 +56,27 @@ impl FrameOpening {
         ) {
             return Ok(false);
         }
-        let encoded = self.header.encode()?;
-        if FrameHeader::decode(&encoded)? != self.header {
-            return Err(malformed());
-        }
+        canonical_header(&self.header)?;
         let tag = crate::stored_frame::opaque_tag(payload);
         Ok(crate::writer_evidence::sealed_at(
             self.header.segment().0, genesis.id().0, self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,
             genesis.well_formed_with_replication(replication), &tag,
             |tag| {
                 let header = genesis.header();
-                path.opens(seal, tag)
-                    && header.well_formed_with_replication(replication)
-                    && logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key)
+                check::seal_checks(
+                    path.opens(seal, tag),
+                    || header.well_formed_with_replication(replication),
+                    || logkeeper_contract::signed_seals::within(seal, header.base, header.last_allowed, header.id(), &header.segment_key),
+                )
             },
         ))
     }
+}
+
+fn canonical_header(header: &FrameHeader) -> rtdb_value::error::Result<()> {
+    let encoded = header.encode()?;
+    if FrameHeader::decode(&encoded)? != *header { return Err(malformed()); }
+    Ok(())
 }
 
 /// Authenticates the frame opening and its appended payload at its physical position without interpreting the header.

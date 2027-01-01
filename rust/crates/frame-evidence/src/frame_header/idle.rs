@@ -180,10 +180,14 @@ pub(super) fn decode(bytes: &[u8], segment: SegmentId) -> Result<(ClockBounds, V
     let older: BTreeSet<_> = rounds.iter().map(|round| round.stamps.segment).filter(|id| step::is_older(id.0, segment.0)).collect();
     let stamps = signed(asked.votes, asked.nonce, &mut certificates, &mut expansion)?;
     rounds.push(IdleRound { through: Lsn(asked.through), stamps: Stamps { segment, nonce: Some(asked.nonce), stamps } });
-    if !step::is_whole(older.iter().eq(tail.keys()), certificates.values().any(|(_, used)| !used)) {
+    if !step::is_whole(older.iter().eq(tail.keys()), unused_certificate(&certificates)) {
         return Err(malformed());
     }
     Ok((floor, rounds, tail))
+}
+
+fn unused_certificate(certificates: &Certificates) -> bool {
+    certificates.values().any(|(_, used)| !used)
 }
 
 fn read_tail(headers: Texts, segment: SegmentId) -> Result<Tail> {
@@ -220,26 +224,28 @@ fn read_append(append: Append, certificates: &mut Certificates, expansion: &mut 
 /// The votes of a round that all answer `nonce`.
 fn votes(round: &IdleRound, nonce: [u8; 32]) -> Result<Listed<Vote, 1>> {
     let stamps = &round.stamps.stamps;
-    if !super::idle_bound::vote_count_valid(stamps.len(), MEMBERS) || stamps.iter().any(|stamp| stamp.nonce != nonce) {
+    if !step::vote_set(super::idle_bound::vote_count_valid(stamps.len(), MEMBERS), stamps.iter().any(|stamp| stamp.nonce != nonce)) {
         return Err(malformed());
     }
-    stamps.iter().map(|stamp| {
-        let signature = &stamp.signature;
-        let (credential, certificates) = parts(signature);
-        Some(Vote {
-            keeper: stamp.keeper.0,
-            store: stamp.store.0,
-            state: [stamp.state.byte()],
-            accepted: stamp.accepted.0,
-            chain: stamp.chain,
-            at_us: stamp.at_us,
-            clock_bounds: stamp.clock_bounds.to_be_bytes(),
-            credential,
-            certificates: Listed::new(certificates.into_iter().map(cert_digest).collect())?,
-            scheme: signature.scheme,
-            signature: Text::new(signature.signature().to_vec())?,
-        })
-    }).collect::<Option<Vec<_>>>().and_then(Listed::new).ok_or_else(malformed)
+    stamps.iter().map(stored_vote).collect::<Option<Vec<_>>>().and_then(Listed::new).ok_or_else(malformed)
+}
+
+fn stored_vote(stamp: &SignedPosition) -> Option<Vote> {
+    let signature = &stamp.signature;
+    let (credential, certificates) = parts(signature);
+    Some(Vote {
+        keeper: stamp.keeper.0,
+        store: stamp.store.0,
+        state: [stamp.state.byte()],
+        accepted: stamp.accepted.0,
+        chain: stamp.chain,
+        at_us: stamp.at_us,
+        clock_bounds: stamp.clock_bounds.to_be_bytes(),
+        credential,
+        certificates: Listed::new(certificates.into_iter().map(cert_digest).collect())?,
+        scheme: signature.scheme,
+        signature: Text::new(signature.signature().to_vec())?,
+    })
 }
 
 fn signed(
@@ -259,14 +265,7 @@ fn signed(
             *used = true;
             Ok(certificate.clone())
         }).collect::<Result<Vec<_>>>()?;
-        let credential = match vote.credential {
-            [0] => SignerCredential::CertChain(chain_der),
-            [1] => {
-                let [key] = chain_der.as_slice() else { return Err(malformed()) };
-                SignerCredential::RawPublicKey(key.as_slice().try_into().map_err(|_| malformed())?)
-            }
-            _ => return Err(malformed()),
-        };
+        let credential = read_credential(vote.credential, chain_der)?;
         let [state] = vote.state;
         Ok(SignedPosition {
             keeper: KeeperId(vote.keeper),
@@ -280,6 +279,15 @@ fn signed(
             signature: IdentitySignature::new(credential, vote.scheme, vote.signature.into_bytes()).map_err(|_| malformed())?,
         })
     }).collect()
+}
+
+fn read_credential([tag]: [u8; 1], chain: Vec<Vec<u8>>) -> Result<SignerCredential> {
+    if step::raw_credential(tag, chain.len()).ok_or_else(malformed)? {
+        let key = chain.first().ok_or_else(malformed)?;
+        Ok(SignerCredential::RawPublicKey(key.as_slice().try_into().map_err(|_| malformed())?))
+    } else {
+        Ok(SignerCredential::CertChain(chain))
+    }
 }
 
 fn cert_digest(certificate: &[u8]) -> Digest32 {

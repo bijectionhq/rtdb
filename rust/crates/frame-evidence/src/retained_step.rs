@@ -120,3 +120,10 @@ impl Incarnation {
         if self.expired() { self.own } else { self.floor }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if count <= PAGE_RESTORES { Some(marker) } else { None }),
+))]
+pub(crate) fn page_action(count: usize, marker: Option<u64>) -> Option<Option<u64>> {
+    if page_fits(count) { Some(marker) } else { None }
+}

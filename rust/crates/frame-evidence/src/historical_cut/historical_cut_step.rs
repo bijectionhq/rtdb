@@ -124,3 +124,10 @@ pub(crate) fn point_is_cut(position: u64, version: u64, time: i64, asserted: Opt
     };
     agrees && position == version
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (parent && position == version && stated_time(time) == asserted),
+))]
+pub(crate) fn inherits_point(parent: bool, position: u64, version: u64, time: i64, asserted: Option<i64>) -> bool {
+    parent && point_is_cut(position, version, time, asserted)
+}
