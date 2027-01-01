@@ -34620,6 +34620,7 @@
     },
     "rust/crates/cell-ingress": {
       "required": {
+        "rtdb_cell_ingress::pool_connections::pool_connections_step::older": "rust/crates/cell-ingress/src/pool_connections_step.rs",
         "rtdb_cell_ingress::front::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
         "rtdb_cell_ingress::front::front_step::names_pool": "rust/crates/cell-ingress/src/front_step.rs",
         "rtdb_cell_ingress::front::front_step::required": "rust/crates/cell-ingress/src/front_step.rs",
@@ -34637,6 +34638,12 @@
         "rtdb_cell_ingress::pool_connections::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs"
       },
       "controls": {
+        "cell_evicts_newer": {
+          "function": "rtdb_cell_ingress::pool_connections::pool_connections_step::older",
+          "file": "rust/crates/cell-ingress/src/pool_connections_step.rs",
+          "find": "if next_is_earlier { next } else { first }",
+          "replace": "if next_is_earlier { first } else { next }"
+        },
         "cell_full_pool_admits_another_connection": {
           "function": "rtdb_cell_ingress::opening_step::reserve_connection",
           "file": "rust/crates/cell-ingress/src/opening_step.rs",
@@ -104387,6 +104394,7 @@
         "client"
       ],
       "required": {
+        "rtdb_grpc_transport::request_body::request_body_step::after_charge": "rust/crates/grpc-transport/src/request_body_step.rs",
         "rtdb_grpc_transport::client::stream_step::initial_stream": "rust/crates/grpc-transport/src/client/stream_step.rs",
         "rtdb_grpc_transport::client::stream_step::take_stream": "rust/crates/grpc-transport/src/client/stream_step.rs",
         "rtdb_grpc_transport::router::path_step::fresh_registration": "rust/crates/grpc-transport/src/router/path_step.rs",
@@ -104412,6 +104420,12 @@
         "rtdb_grpc_transport::request_body::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs"
       },
       "controls": {
+        "grpc_delivers_refused_frame": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::after_charge",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "Some(Err(cause)) => Err(cause),",
+          "replace": "Some(Err(_cause)) => Ok(frame),"
+        },
         "grpc_client_ignores_close": {
           "function": "rtdb_grpc_transport::client::stream_step::initial_stream",
           "file": "rust/crates/grpc-transport/src/client/stream_step.rs",

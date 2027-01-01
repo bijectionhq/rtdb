@@ -56,6 +56,16 @@ struct CachedConnection<C, P> {
     touched: Tick,
 }
 
+fn evict_oldest<C, P>(connections: &mut BTreeMap<Upstream, CachedConnection<C, P>>) {
+    let oldest = connections.iter().reduce(|first, next| {
+        pool_connections_step::older(first, next, next.1.touched < first.1.touched)
+    });
+    if let Some((key, _)) = oldest {
+        let victim = key.clone();
+        connections.remove(&victim);
+    }
+}
+
 impl<C: Clone + Send + Sync + 'static, P: Clone + Send + Sync + 'static> PoolConnections<C, P> {
     /// Connects over `router`'s pool members, dialled through `dialer`. Each call tries at most `candidates` members of its
     /// pool.
@@ -106,11 +116,7 @@ impl<C: Clone + Send + Sync + 'static, P: Clone + Send + Sync + 'static> PoolCon
                 entry.touched = touched;
                 return entry.connection.clone();
             }
-            Slot::EvictOldest => {
-                if let Some(oldest) = connections.iter().min_by_key(|(_, entry)| entry.touched).map(|(key, _)| key.clone()) {
-                    connections.remove(&oldest);
-                }
-            }
+            Slot::EvictOldest => evict_oldest(&mut connections),
             Slot::Install => {}
         }
         let connection = Arc::new(OnceCell::new());

@@ -4556,6 +4556,7 @@ rust/crates/cell-ingress/src/front.rs	choose	shell	compares the named pool, proj
 rust/crates/cell-ingress/src/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
 rust/crates/cell-ingress/src/front.rs	dispatch	shell	hands the negotiated stream to the selected ingress and maps absence to FRONT_REFUSED
 rust/crates/cell-ingress/src/front.rs	serve	shell	configures the TLS listener and forwards each accepted stream to dispatch
+rust/crates/cell-ingress/src/front.rs	refused	shell	Constructs the typed front refusal with the message for the selected reason.
 rust/crates/cell-ingress/src/ingress.rs	admit_pool	shell	under the pool map lock applies reserve_connection and hands the permit to the stream guard
 rust/crates/cell-records/src/routing.rs	default	shell	Supplies the shared listener defaults and the connection and offer limits
 rust/crates/cell-ingress/src/ingress.rs	drop	shell	Applies released under the pool lock and removes the entry only when vacant
@@ -4565,12 +4566,14 @@ rust/crates/cell-ingress/src/ingress.rs	new	shell	constructs Splice only with li
 rust/crates/cell-ingress/src/ingress.rs	offer	shell	Tries ranked clients up to k and propagates the first answer or fatal offer_result
 rust/crates/cell-ingress/src/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
 rust/crates/cell-ingress/src/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
+rust/crates/cell-ingress/src/ingress.rs	io	shell	Attaches the I/O error text to the ingress I/O anomaly.
 rust/crates/cell-records/src/routing.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
 rust/crates/cell-ingress/src/pool_connections.rs	connect	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, dial (this file)
 rust/crates/cell-ingress/src/pool_connections.rs	dial	shell	dials the member as the cell ingress and binds the relay member and close guard to the opened channel
 rust/crates/cell-ingress/src/pool_connections.rs	for_worker	shell	clones the shared dependencies with an empty connection map
 rust/crates/cell-ingress/src/pool_connections.rs	new	shell	starts with an empty connection map
-rust/crates/cell-ingress/src/pool_connections.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
+rust/crates/cell-ingress/src/pool_connections.rs	slot	shell	Samples connection state under the lock and executes the reuse, eviction or installation selected by slot_action.
+rust/crates/cell-ingress/src/pool_connections.rs	evict_oldest	shell	Reduces map entries in key order with older and removes the selected key.
 rust/crates/cell-membership/src/dispatch.rs	capped	shell	takes the earlier of its own cutoff and one from now
 rust/crates/cell-membership/src/dispatch.rs	elapsed	shell	waits on its clock for the cutoff
 rust/crates/cell-membership/src/dispatch.rs	expired	shell	Reads one clock tick and passes its ordering against the deadline to dispatch_step::is_spent.
@@ -20578,10 +20581,12 @@ rust/crates/grpc-transport/src/request_body.rs	is_end_stream	shell	forwards the 
 rust/crates/grpc-transport/src/request_body.rs	meter	shell	wraps the incoming HTTP body with its framing and charge state
 rust/crates/grpc-transport/src/request_body.rs	new	shell	builds a decoder for admitted request memory
 rust/crates/grpc-transport/src/request_body.rs	of_size	shell	selects the budget for the request_body_step size class
-rust/crates/grpc-transport/src/request_body.rs	poll_frame	shell	Settles the partial charge, polls the inner body, calls stalled on pending and passes returned data to arrived before delivery.
+rust/crates/grpc-transport/src/request_body.rs	poll_frame	shell	Polls the stall timer only on pending reads and uses after_charge to pass trailers or admitted frames.
 rust/crates/grpc-transport/src/request_body.rs	release	shell	drops the held decode reservation under the lock
 rust/crates/grpc-transport/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
 rust/crates/grpc-transport/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
+rust/crates/grpc-transport/src/request_body.rs	pending_frame	shell	Polls the stall deadline and translates expiry into the transport status.
+rust/crates/grpc-transport/src/request_body.rs	unadmitted	shell	Creates memory scopes with limits supplied by small_budget and large_budget.
 rust/crates/grpc-transport/src/router.rs	register	shell	Inserts the named service and asserts fresh_registration on the displaced value.
 rust/crates/grpc-transport/src/router.rs	route	shell	Slices the path at service_bounds and looks up the resulting key in the service map.
 rust/crates/grpc/src/router.rs	admit	shell	Dispatches only after admit_origin accepts the routed client.

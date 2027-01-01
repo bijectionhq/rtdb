@@ -350,3 +350,25 @@ fn only_the_first_nonempty_frame_starts_the_call() {
     assert!(!first_bytes(&mut begun, 1));
     assert!(begun);
 }
+
+/// Trailers carry no data charge. A refused data frame must never reach the decoder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match charge {
+        Some(Err(cause)) => out == Err(cause),
+        None | Some(Ok(())) => out == Ok(frame),
+    },
+))]
+pub(super) fn after_charge<T, E>(frame: T, charge: Option<Result<(), E>>) -> Result<T, E> {
+    match charge {
+        Some(Err(cause)) => Err(cause),
+        None | Some(Ok(())) => Ok(frame),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn trailers_pass_but_refused_data_does_not() {
+    assert_eq!(after_charge(1, None), Ok::<_, u8>(1));
+    assert_eq!(after_charge(2, Some(Ok(()))), Ok::<_, u8>(2));
+    assert_eq!(after_charge(3, Some(Err(7))), Err(7));
+}

@@ -147,6 +147,14 @@ impl MeteredBody {
         deadline.as_mut().poll(cx).is_ready()
     }
 
+    fn pending_frame(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+        if self.stalled(cx) {
+            Poll::Ready(Some(Err(Status::deadline_exceeded("The request message stopped arriving"))))
+        } else {
+            Poll::Pending
+        }
+    }
+
     fn arrived(&mut self, data: &[u8]) -> Result<(), Status> {
         let held = request_body_step::with_frame(self.framing.partial, data.len());
         self.hold(held)?;
@@ -168,19 +176,15 @@ impl http_body::Body for MeteredBody {
         let this = self.get_mut();
         // The decoder asks for more only once it has taken every whole message it was given.
         let partial = this.framing.partial;
-        if let Err(refused) = this.hold(partial) { return Poll::Ready(Some(Err(refused))); }
-        let polled = Pin::new(&mut this.inner).poll_frame(cx);
-        let frame = match polled {
-            Poll::Ready(Some(Ok(frame))) => frame,
-            Poll::Pending if this.stalled(cx) => {
-                return Poll::Ready(Some(Err(Status::deadline_exceeded("The request message stopped arriving"))));
+        this.hold(partial)?;
+        match Pin::new(&mut this.inner).poll_frame(cx)? {
+            Poll::Ready(Some(frame)) => {
+                let charge = frame.data_ref().map(|data| this.arrived(data));
+                Poll::Ready(Some(request_body_step::after_charge(frame, charge)))
             }
-            other => return other,
-        };
-        if let Some(data) = frame.data_ref() && let Err(refused) = this.arrived(data) {
-            return Poll::Ready(Some(Err(refused)));
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => this.pending_frame(cx),
         }
-        Poll::Ready(Some(Ok(frame)))
     }
 
     fn is_end_stream(&self) -> bool { self.inner.is_end_stream() }

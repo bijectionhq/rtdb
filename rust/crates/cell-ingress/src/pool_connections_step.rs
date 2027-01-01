@@ -42,3 +42,19 @@ mod tests {
         assert_eq!(slot_action::<u8>(None, 1, 1), Slot::EvictOldest);
     }
 }
+
+/// On equal timestamps retain the first key in map order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures next_is_earlier ==> out == next,
+        !next_is_earlier ==> out == first,
+))]
+pub(super) fn older<T>(first: T, next: T, next_is_earlier: bool) -> T {
+    if next_is_earlier { next } else { first }
+}
+
+#[cfg(test)]
+#[test]
+fn oldest_keeps_the_first_key_on_a_tie() {
+    assert_eq!(older(1, 2, false), 1);
+    assert_eq!(older(1, 2, true), 2);
+}
