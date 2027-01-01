@@ -255,7 +255,9 @@ fn integer_payload<T>(
     ty: PgType, format: Format, integer: i128, send: impl FnOnce(PrimitivePayload<'_>) -> Result<T>,
 ) -> Result<T> {
     integer_in_range(ty, integer)?;
-    if format == Format::Text { return send(PrimitivePayload::Digits(integer as i64)); }
+    if format == Format::Text {
+        return send(PrimitivePayload::Bytes(itoa::Buffer::new().format(integer as i64).as_bytes()));
+    }
     match ty {
         PgType::Int2 => send(PrimitivePayload::Bytes(&(integer as i16).to_be_bytes())),
         PgType::Int4 => send(PrimitivePayload::Bytes(&(integer as i32).to_be_bytes())),
@@ -483,7 +485,7 @@ fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut i
     match output_w29_step::integer_cell(binary, element == PgType::Int4) {
         IntegerCell::Four => write_array_number(output, (value as i32).to_be_bytes()),
         IntegerCell::Eight => write_array_number(output, (value as i64).to_be_bytes()),
-        IntegerCell::Digits => PrimitivePayload::Digits(value as i64).write_to(output),
+        IntegerCell::Digits => write_bytes(output, itoa::Buffer::new().format(value as i64).as_bytes()),
     }
 }
 

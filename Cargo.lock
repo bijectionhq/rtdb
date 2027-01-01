@@ -5998,6 +5998,7 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "half",
+ "itoa",
  "num-bigint 0.4.8",
  "num-traits",
  "rtdb-arrow-ipc",

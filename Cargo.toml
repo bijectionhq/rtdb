@@ -330,6 +330,7 @@ rust-stemmers = "=1.2.0"
 futures = "0.3"
 fs2 = "0.4"
 half = "2"
+itoa = "1"
 lz4_flex = { version = "=0.13.1", default-features = false, features = ["std", "frame"] }
 zstd = "0.13"
 parking_lot = "0.12"

@@ -239,6 +239,9 @@
    "format",
    "ipc"
   ],
+  "itoa": [
+   "pgwire"
+  ],
   "lz4_flex": [
    "arrow-ipc",
    "writer"

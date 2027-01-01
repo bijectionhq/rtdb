@@ -25423,7 +25423,7 @@ rust/crates/pgwire/src/codec/output.rs	write_timestamp	shell	thin PostgreSQL wir
 rust/crates/pgwire/src/codec/output.rs	write_words	shell	writes each word in order
 rust/crates/pgwire/src/codec/output/arrow.rs	array_bound	shell	passes the sizes of an array to arrow_step::array_bytes
 rust/crates/pgwire/src/codec/output/arrow.rs	boolean_text	shell	the text of one boolean
-rust/crates/pgwire/src/codec/output/arrow.rs	byte_len	shell	Uses the slice length, signed decimal width or checked hex_bytes bound.
+rust/crates/pgwire/src/codec/output/arrow.rs	byte_len	shell	Uses the length of the complete payload or the checked hex_bytes bound.
 rust/crates/pgwire/src/codec/output/arrow.rs	bytea	shell	Borrows the raw bytes for binary output and the hex source for text.
 rust/crates/pgwire/src/codec/output/arrow.rs	coefficient	shell	takes the bytes from arrow_step::coefficient_start on
 rust/crates/pgwire/src/codec/output/arrow.rs	decimal_display	shell	Applies coefficient_start and sign_byte before passing the extended coefficient to the decimal formatter.

@@ -354,10 +354,9 @@ impl<'a> PrimitiveColumn<'a> {
     }
 }
 
-/// Only decimal integers and hexadecimal bytea need a streaming text formatter.
+/// All primitive payloads except hexadecimal bytea already have their complete wire spelling.
 pub(crate) enum PrimitivePayload<'a> {
     Bytes(&'a [u8]),
-    Digits(i64),
     Hex(&'a [u8]),
 }
 
@@ -369,10 +368,6 @@ impl<'a> PrimitivePayload<'a> {
     pub(crate) fn byte_len(&self) -> Result<usize> {
         match self {
             Self::Bytes(bytes) => Ok(bytes.len()),
-            Self::Digits(integer) => {
-                let digits = integer.unsigned_abs().checked_ilog10().map_or(1, |log| log as usize + 1);
-                Ok(digits + usize::from(*integer < 0))
-            }
             Self::Hex(bytes) => arrow_step::hex_bytes(bytes.len()).ok_or_else(size_error),
         }
     }
@@ -380,7 +375,6 @@ impl<'a> PrimitivePayload<'a> {
     pub(crate) fn write_to(self, output: &mut impl Write) -> Result<()> {
         match self {
             Self::Bytes(bytes) => write_bytes(output, bytes),
-            Self::Digits(integer) => write!(output, "{integer}").map_err(write_error),
             Self::Hex(bytes) => write_hex(bytes, output),
         }
     }

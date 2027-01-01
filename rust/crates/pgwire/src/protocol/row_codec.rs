@@ -328,6 +328,16 @@ mod tests {
     fn signed_integer_text_reserves_the_sign_and_all_digits_before_emitting_the_length() {
         let memory = MemoryBudget::new(288);
         let mut row = DataRow::new(&memory).unwrap();
+        let write = |row: &mut DataRow, value: i64| -> Result<()> {
+            let field = arrow_schema::Field::new("n", arrow_schema::DataType::Int64, false);
+            let array = arrow_array::Int64Array::from(vec![value]);
+            let reader = PrimitiveColumn::bind(PgType::Int8, Format::Text, &field, &array).unwrap();
+            assert!(reader.emit(0, &mut String::new(), |payload| {
+                let PrimitivePayload::Bytes(bytes) = payload else { panic!("expected complete digits") };
+                row.cell(bytes)
+            })?);
+            Ok(())
+        };
         let powers = (0..=18).flat_map(|exponent| {
             let power = 10i64.pow(exponent);
             [power - 1, power, -power + 1, -power]
@@ -335,7 +345,7 @@ mod tests {
         for value in [i64::MIN, i64::MAX].into_iter().chain(powers) {
             let expected = value.to_string();
             row.begin(1).unwrap();
-            row.primitive(PrimitivePayload::Digits(value)).unwrap();
+            write(&mut row, value).unwrap();
             let frame = row.frame().unwrap();
             assert_eq!(&frame[7..11], &(expected.len() as i32).to_be_bytes());
             assert_eq!(&frame[11..], expected.as_bytes());
@@ -347,9 +357,9 @@ mod tests {
         row.begin(2).unwrap();
         row.cell(&[0; 16]).unwrap();
         let before = row.bytes.len();
-        assert!(row.primitive(PrimitivePayload::Digits(-10)).unwrap_err().is_memory_exhausted());
+        assert!(write(&mut row, -10).unwrap_err().is_memory_exhausted());
         assert_eq!(row.bytes.len(), before);
-        row.primitive(PrimitivePayload::Digits(0)).unwrap();
+        write(&mut row, 0).unwrap();
         assert_eq!(&row.frame().unwrap()[before..], &[0, 0, 0, 1, b'0']);
     }
 

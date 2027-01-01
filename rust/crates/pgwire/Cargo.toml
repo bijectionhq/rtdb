@@ -51,6 +51,7 @@ rtdb-scalar.workspace = true
 arrow-buffer.workspace = true
 base64.workspace = true
 half.workspace = true
+itoa.workspace = true
 num-bigint.workspace = true
 num-traits.workspace = true
 rtdb-scratch.workspace = true
