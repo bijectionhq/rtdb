@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use {rtdb_storage_encoding::index_key::split_ordered_component, rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind}, rtdb_domain::scope::RowAccess};
+use rtdb_domain::scope::RowAccess;
+use rtdb_storage_encoding::index_key::{skip_ordered_component, split_ordered_component};
+use rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind};
 
 use rtdb_index::{
     derive::sliced_entry_key,
@@ -21,8 +23,6 @@ mod corpus_step;
 pub mod epochs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod epochs_step;
-
-use epochs::CorpusDelta;
 
 /// Net an admitted text projection's complete signed commit per logical place.
 /// The caller admits valid time, expiry and row authority before supplying
@@ -64,7 +64,7 @@ fn count_part(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i12
 }
 
 fn count_document(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i128, id: &[u8]) -> Result<()> {
-    let (_, tail) = split_ordered_component(id).ok_or_else(corrupt_document)?;
+    let tail = skip_ordered_component(id).ok_or_else(corrupt_document)?;
     if !tail.is_empty() { return Err(corrupt_document()); }
     let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
     if epochs_step::expiry_is_bounded(expiry) { *delta.expiries.entry(expiry).or_default() += sign; }
@@ -75,7 +75,7 @@ fn count_document(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign:
 
 fn count_posting(delta: &mut epochs::PartitionDelta, sign: i128, term_and_id: &[u8]) -> Result<()> {
     let (term, id) = split_ordered_component(term_and_id).ok_or_else(corrupt_posting)?;
-    let (_, tail) = split_ordered_component(id).ok_or_else(corrupt_posting)?;
+    let tail = skip_ordered_component(id).ok_or_else(corrupt_posting)?;
     if !epochs_step::posting_key_valid(term.is_empty(), tail.is_empty()) { return Err(corrupt_posting()); }
     *delta.corpus.frequencies.entry(term).or_default() += sign;
     Ok(())
@@ -111,6 +111,7 @@ pub fn text_corpus_admission_error(access: RowAccess, error: Anomaly) -> Anomaly
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epochs::CorpusDelta;
     use rtdb_index::projection::VersionId;
     use rtdb_storage_encoding::index_key::{ordered_bytes, ordered_component};
 
@@ -147,6 +148,32 @@ mod tests {
             documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
         });
         assert!(signed_corpus_delta(6, 7, &writes).is_err());
+    }
+
+    #[test]
+    fn both_corpus_entry_kinds_require_one_complete_escaped_row_id() {
+        let entry = corpus_entry(b"home", None, Sign::Plus, 7);
+        for kind in [TEXT_DOCUMENT, TEXT_TERM] {
+            let mut prefix = vec![kind];
+            if kind == TEXT_TERM { ordered_bytes(b"word", &mut prefix); }
+            for id in [b"row".as_slice(), b"row\0", b"row\0\x02", b"row\0\xFF", b"row\0\x01extra"] {
+                let mut delta = epochs::PartitionDelta::default();
+                let key = [prefix.as_slice(), id].concat();
+                let error = count_part(&mut delta, &entry, 1, &key).unwrap_err();
+                let expected = if kind == TEXT_TERM { corrupt_posting() } else { corrupt_document() };
+                assert_eq!(error.code, expected.code);
+                assert_eq!(error.message, expected.message);
+                assert_eq!(delta, epochs::PartitionDelta::default());
+            }
+            let mut delta = epochs::PartitionDelta::default();
+            ordered_bytes(b"r\0o\0w", &mut prefix);
+            count_part(&mut delta, &entry, 1, &prefix).unwrap();
+            if kind == TEXT_DOCUMENT {
+                assert_eq!((delta.corpus.documents, delta.corpus.length), (1, 7));
+            } else {
+                assert_eq!(delta.corpus.frequencies, BTreeMap::from([(b"word".to_vec(), 1)]));
+            }
+        }
     }
 
     #[test]
