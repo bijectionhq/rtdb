@@ -168,12 +168,15 @@ fn place<D: Copy>(rows: &[Lease<D>], scope: LeaseScope) -> (usize, bool) {
     (i, false)
 }
 
-/// Records `lease` in `rows`. A scope that stands keeps its later deadline.
+/// A standing scope keeps its later deadline.
+/// Once the distinct live scopes overflow, the merge must return the unbounded maximum.
+/// Fold all later deadlines into the final slot, which can widen to Unbounded without disturbing order.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires sorted(old(rows)@), projects(micros, at@),
     ensures
         sorted(final(rows)@),
         final(rows)@.len() <= old(rows)@.len() + 1,
+        old(rows)@.len() > MAX_RETIRED_KEY_LEASES ==> final(rows)@.len() == old(rows)@.len(),
         covered(final(rows)@, lease, at@),
         forall|l: Lease<D>| covered(old(rows)@, l, at@) ==> #[trigger] covered(final(rows)@, l, at@),
         forall|d: D| #[trigger] given(final(rows)@, d) ==> given(old(rows)@, d) || d == lease.lease_deadline,
@@ -181,6 +184,37 @@ fn place<D: Copy>(rows: &[Lease<D>], scope: LeaseScope) -> (usize, bool) {
 fn keep<D: Copy, M: Fn(D) -> i64>(
     rows: &mut Vec<Lease<D>>, lease: Lease<D>, micros: M, #[cfg(verus_keep_ghost)] at: Ghost<Reading<D, i64>>,
 ) {
+    if rows.len() > MAX_RETIRED_KEY_LEASES {
+        let last = rows.len() - 1;
+        let held = rows[last].lease_deadline;
+        let until = if micros(held) < micros(lease.lease_deadline) { lease.lease_deadline } else { held };
+        rows[last] = Lease { scope: LeaseScope::Unbounded, lease_deadline: until };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (was, now) = (old(rows)@, rows@);
+            let end = last as int;
+            assert(end + 1 == was.len() && now.len() == was.len());
+            assert(forall|k: int| 0 <= k < end ==> #[trigger] now[k] == was[k]);
+            assert(now[end].scope is Unbounded);
+            assert(at@(was[end].lease_deadline) <= at@(now[end].lease_deadline));
+            assert forall|a: int, b: int| 0 <= a < b < now.len()
+                implies before((#[trigger] now[a]).scope, (#[trigger] now[b]).scope) by {
+                assert(before(was[a].scope, was[b].scope));
+                if b == end { assert(before(was[a].scope, LeaseScope::Unbounded)); }
+            }
+            assert(covers(now[end], lease, at@));
+            assert(covered(now, lease, at@));
+            assert forall|l: Lease<D>| covered(was, l, at@) implies #[trigger] covered(now, l, at@) by {
+                let j = choose|j: int| 0 <= j < was.len() && covers(#[trigger] was[j], l, at@);
+                assert(covers(now[j], l, at@));
+            }
+            assert forall|d: D| #[trigger] given(now, d) implies given(was, d) || d == lease.lease_deadline by {
+                let k = choose|k: int| 0 <= k < now.len() && (#[trigger] now[k]).lease_deadline == d;
+                assert(was[k].lease_deadline == d || d == lease.lease_deadline);
+            }
+        }
+        return;
+    }
     let (i, stands) = place(rows.as_slice(), lease.scope);
     if !stands {
         rows.insert(i, lease);
@@ -281,11 +315,13 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
         total_projects(past);
         total_projects(micros);
     }
-    let mut rows: Vec<Lease<D>> = Vec::new();
+    let capacity = held.len().saturating_add(incoming.len()).min(MAX_RETIRED_KEY_LEASES + 1);
+    let mut rows: Vec<Lease<D>> = Vec::with_capacity(capacity);
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= held@.len(), projects(past, ended), projects(micros, at@), sorted(rows@),
+            rows@.len() <= MAX_RETIRED_KEY_LEASES + 1,
             forall|k: int| 0 <= k < i && !ended((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
             forall|d: D| #[trigger] given(rows@, d) ==> given(held@, d),
         decreases held@.len() - i,
@@ -299,6 +335,7 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             j <= incoming@.len(), projects(micros, at@), sorted(rows@),
+            rows@.len() <= MAX_RETIRED_KEY_LEASES + 1,
             forall|k: int| 0 <= k < held@.len() && !ended((#[trigger] held@[k]).lease_deadline) ==> covered(rows@, held@[k], at@),
             forall|k: int| 0 <= k < j ==> covered(rows@, #[trigger] incoming@[k], at@),
             forall|d: D| #[trigger] given(rows@, d) ==> given(held@, d) || given(incoming@, d),
@@ -376,4 +413,59 @@ pub(super) fn every_erase_waits<D: Copy, P: Fn(D) -> bool>(
         i += 1;
     }
     false
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    fn by_scope(held: &[Lease<i64>], incoming: &[Lease<i64>]) -> Vec<Lease<i64>> {
+        let mut deadlines = std::collections::BTreeMap::new();
+        for lease in held.iter().filter(|lease| lease.lease_deadline > 0).chain(incoming) {
+            let deadline = deadlines.entry(lease.scope).or_insert(lease.lease_deadline);
+            *deadline = (*deadline).max(lease.lease_deadline);
+        }
+        if deadlines.len() > MAX_RETIRED_KEY_LEASES {
+            return vec![Lease { scope: LeaseScope::Unbounded, lease_deadline: *deadlines.values().max().unwrap() }];
+        }
+        deadlines.into_iter().map(|(scope, lease_deadline)| Lease { scope, lease_deadline }).collect()
+    }
+
+    #[test]
+    fn overflow_keeps_one_extra_slot_and_every_later_deadline_counts() {
+        let mut rows = Vec::new();
+        let mut leases: Vec<_> = (0..4096).rev().map(|at| Lease {
+            scope: LeaseScope::RetirementAt { at }, lease_deadline: 1 + at as i64,
+        }).collect();
+        leases.push(Lease { scope: LeaseScope::Unbounded, lease_deadline: i64::MIN });
+        assert_eq!(merged(&[], &leases, |_| false, |time| time), by_scope(&[], &leases));
+        leases.push(Lease { scope: leases[0].scope, lease_deadline: i64::MAX });
+        for (i, &lease) in leases.iter().enumerate() {
+            keep(&mut rows, lease, |time| time);
+            assert_eq!(rows.len(), (i + 1).min(MAX_RETIRED_KEY_LEASES + 1));
+            assert!(rows.windows(2).all(|pair| pair[0].scope < pair[1].scope));
+        }
+        assert_eq!(latest(&rows, |time| time), Some(i64::MAX));
+        for split in [0, MAX_RETIRED_KEY_LEASES, MAX_RETIRED_KEY_LEASES + 1, 2000, leases.len()] {
+            let (held, incoming) = leases.split_at(split);
+            assert_eq!(merged(held, incoming, |time| time <= 0, |time| time), by_scope(held, incoming));
+        }
+    }
+
+    #[test]
+    fn only_distinct_surviving_scopes_count_toward_the_lease_limit() {
+        let mut leases: Vec<_> = (0..MAX_RETIRED_KEY_LEASES as u64).map(|projected| Lease {
+            scope: LeaseScope::OrphanProjected { projected }, lease_deadline: 7,
+        }).collect();
+        let mut incoming = leases.clone();
+        incoming.reverse();
+        incoming[0].lease_deadline = 19;
+        leases.push(Lease { scope: LeaseScope::RetirementAt { at: 0 }, lease_deadline: 0 });
+        for count in [0, 1, MAX_RETIRED_KEY_LEASES, leases.len()] {
+            let held = &leases[..count];
+            assert_eq!(merged(held, &incoming, |time| time <= 0, |time| time), by_scope(held, &incoming));
+        }
+        incoming.push(Lease { scope: LeaseScope::RetirementAt { at: 0 }, lease_deadline: 0 });
+        assert_eq!(merged(&leases, &incoming, |time| time <= 0, |time| time), by_scope(&leases, &incoming));
+    }
 }
