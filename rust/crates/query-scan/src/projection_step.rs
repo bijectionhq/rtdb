@@ -165,10 +165,10 @@ pub(super) fn lend_span(span: usize, picks: usize, expected: usize) -> Option<bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (winners > 0 && winners == rows && consecutive),
+    ensures out <==> (count > 0 && first + count <= rows && consecutive),
 ))]
-pub(super) fn file_projection(winners: usize, rows: usize, consecutive: bool) -> bool {
-    winners != 0 && winners == rows && consecutive
+pub(super) fn file_projection(first: usize, count: usize, rows: usize, consecutive: bool) -> bool {
+    consecutive && count != 0 && file_put_end(first, count, rows).is_some()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -182,11 +182,14 @@ pub(super) fn file_put_end(start: usize, winners: usize, puts: usize) -> Option<
 
 #[cfg(test)]
 #[test]
-fn file_projection_requires_a_complete_nonempty_contiguous_page() {
-    assert!(file_projection(2, 2, true));
-    assert!(!file_projection(0, 0, true));
-    assert!(!file_projection(1, 2, true));
-    assert!(!file_projection(2, 2, false));
+fn file_projection_requires_an_in_bounds_nonempty_contiguous_range() {
+    assert!(file_projection(0, 2, 2, true));
+    assert!(file_projection(1, 2, 4, true));
+    assert!(file_projection(1, 3, 4, true));
+    assert!(!file_projection(1, 0, 2, true));
+    assert!(!file_projection(1, 2, 2, true));
+    assert!(!file_projection(usize::MAX, 1, usize::MAX, true));
+    assert!(!file_projection(0, 2, 2, false));
     assert_eq!(file_put_end(3, 2, 5), Some(5));
     assert_eq!(file_put_end(3, 2, 4), None);
     assert_eq!(file_put_end(usize::MAX, 1, usize::MAX), None);

@@ -3,6 +3,7 @@
 
 use std::{cmp::Reverse, collections::{BinaryHeap, binary_heap::PeekMut}, sync::Arc};
 
+use crate::partition_step::PutWindow;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_storage_encoding::time::row_rank::precedes;
 
@@ -138,7 +139,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if self.read.scan.columns.is_empty() {
             return Ok(ColumnBatch::sharing(Vec::new(), count, self.read.evaluator.memory().reserve(256)?));
         }
-        if count == rows.len() && let Some(output) = self.put_columns(&rows, count, &self.read.scan.columns)? {
+        if let Some(output) = self.put_columns(&rows, PutWindow::Rows(range.start), count, &self.read.scan.columns)? {
             return Ok(output);
         }
         self.gather_put_positions(&rows, count, range.take(count).enumerate().map(|(i, at)| {
@@ -243,18 +244,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let charge = self.read.evaluator.memory().reserve(256)?;
                 return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
             }
-            if partition_step::direct_puts(full, count, run.winners, !self.read.scan.nullness.is_empty())
+            let nullness = !self.read.scan.nullness.is_empty();
+            if let Some(window) = partition_step::direct_puts(run.at, end, run.winners, run.rows.len(), nullness)
                 && !self.observation.observes_projection() && crate::projection::stored_only(columns)
             {
                 if let Some(filter) = self.filter.as_deref() {
                     if filter.text_predicate().is_none()
-                        && let Some(input) = self.put_columns(run.rows, count, filter.schema().fields())?
+                        && let Some(input) = self.put_columns(run.rows, window, count, filter.schema().fields())?
                     {
                         return Ok(ResolvedScanTask::Predicate {
-                            rows: run.rows.clone(), input, _reservation: reservation,
+                            rows: run.rows.clone(), window, input, _reservation: reservation,
                         });
                     }
-                } else if let Some(output) = self.put_columns(run.rows, count, columns)? {
+                } else if let Some(output) = self.put_columns(run.rows, window, count, columns)? {
                     return Ok(ResolvedScanTask::Projected(output));
                 }
             }
@@ -275,20 +277,24 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(ResolvedScanTask::Groups(task))
     }
 
-    fn put_columns(&self, active: &ActiveRows, count: usize, columns: &[Field]) -> Result<Option<ColumnBatch>> {
+    fn put_columns(
+        &self, active: &ActiveRows, window: PutWindow, count: usize, columns: &[Field],
+    ) -> Result<Option<ColumnBatch>> {
         let memory = self.read.evaluator.memory();
-        match active {
-            ActiveRows::Live { rows, table } => crate::projection::gather_live_puts(
-                table, rows, count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
+        match (active, window) {
+            (ActiveRows::Live { rows, table }, _) => crate::projection::gather_live_puts(
+                table, rows, window, count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
             ),
-            ActiveRows::File(batch) => crate::projection::gather_file_puts(batch, count, columns, memory),
-            ActiveRows::Absent => Ok(None),
+            (ActiveRows::File(batch), PutWindow::Rows(first)) => crate::projection::gather_file_puts(batch, first, count, columns, memory),
+            (ActiveRows::File(_), PutWindow::Heads) | (ActiveRows::Absent, _) => Ok(None),
         }
     }
 
     /// Only the parent evaluates a predicate. Its set bits name admitted winners
     /// in order, even on a page prepared before the prefix changed.
-    pub(super) async fn filter_puts(&mut self, active: &ActiveRows, input: ColumnBatch) -> Result<Option<ColumnBatch>> {
+    pub(super) async fn filter_puts(
+        &mut self, active: &ActiveRows, window: PutWindow, input: ColumnBatch,
+    ) -> Result<Option<ColumnBatch>> {
         let filter = self.filter.as_deref().ok_or_else(|| {
             invalid(crate::errors::FRAGMENT_PREDICATE, "A scan lost the predicate for a prepared page")
         })?;
@@ -304,15 +310,25 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if columns.is_empty() {
             return Ok(Some(ColumnBatch::sharing(Vec::new(), count, memory.reserve(256)?)));
         }
-        if count == selection.count() && filter.schema().fields() == columns.as_slice() {
+        let same_fields = filter.schema().fields() == columns.as_slice();
+        if same_fields && count == selection.count() {
             return input.select_predicate(&selection, memory).map(Some);
         }
+        let span = selection.contiguous_prefix(count);
+        if same_fields && let Some(rows) = &span && input.filter_slice_fits(rows.clone(), memory) {
+            return input.slice(rows.start, count, memory).map(Some);
+        }
         drop(input);
-        if count == winners && let Some(output) = self.put_columns(active, count, columns)? {
+        let selected = match (window, span) {
+            (PutWindow::Rows(first), Some(rows)) => Some(PutWindow::Rows(first.checked_add(rows.start).ok_or_else(row_past_page)?)),
+            (PutWindow::Heads, _) => (count == winners).then_some(PutWindow::Heads),
+            (PutWindow::Rows(_), None) => None,
+        };
+        if let Some(kept) = selected && let Some(output) = self.put_columns(active, kept, count, columns)? {
             return Ok(Some(output));
         }
-        // A whole history maps directly. For a point cut, advance once through the IID
-        // heads to translate the selected winner ranks, skipping superseded events.
+        // Physical rows are relative to the admitted range. For a point cut, advance
+        // once through the IID heads to translate winner ranks, skipping older versions.
         let mut heads = active.headers().chunk_by(|a, b| a.iid == b.iid).scan(0usize, |at, group| {
             let first = *at;
             *at += group.len();
@@ -321,7 +337,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut next = 0;
         let positions = selection.mask().values().set_indices().take(count).enumerate().map(|(at, row)| {
             evaluator.check_cancelled_at(at)?;
-            if winners == active.len() { return active.location(row); }
+            if let PutWindow::Rows(first) = window {
+                return active.location(first.checked_add(row).ok_or_else(row_past_page)?);
+            }
             let advance = row.checked_sub(next).ok_or_else(row_past_page)?;
             next = row + 1;
             active.location(heads.nth(advance).ok_or_else(row_past_page)?)

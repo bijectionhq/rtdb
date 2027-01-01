@@ -4,7 +4,7 @@ mod projection_step;
 
 pub(crate) use projection_step::within_batch;
 
-use crate::{compact::{self, CompactField}, invalid};
+use crate::{compact::{self, CompactField}, invalid, partition_step::PutWindow};
 use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
@@ -321,18 +321,21 @@ pub(crate) fn stored_only(columns: &[Field]) -> bool {
     columns.iter().all(|field| crate::visibility::stored_projection(SystemColumn::from_name(&field.name)))
 }
 
-/// Every row wins, and the page's operation offsets name one contiguous slice.
+/// Translate a visible event window through the dense union once. Its first
+/// document offset can differ from its position in the event page.
 pub(crate) fn gather_file_puts(
-    batch: &IndexBatch, winners: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
+    batch: &IndexBatch, first: usize, count: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
-    if !projection_step::file_projection(winners, batch.len(), batch.consecutive_operations()) || !stored_only(columns) { return Ok(None); }
+    if !projection_step::file_projection(first, count, batch.len(), batch.consecutive_operations()) || !stored_only(columns) {
+        return Ok(None);
+    }
     let op = batch.view().operations()?;
-    let source = PutLeg::from_leg(batch, op, op.type_id(0))?;
-    let start = op.value_offset(0);
-    let end = projection_step::file_put_end(start, winners, source.put.len())
+    let source = PutLeg::from_leg(batch, op, op.type_id(first))?;
+    let start = op.value_offset(first);
+    let end = projection_step::file_put_end(start, count, source.put.len())
         .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"))?;
     let mut cells = PutCells::Span(PutSource::Arrow(source), start..end);
-    gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
+    gather_columns(count, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 
 fn live_cells<'a>(
@@ -368,11 +371,11 @@ pub(crate) fn gather_matching_puts<'a>(
     gather_columns(count, columns, memory, |_, field| stored(&mut cells, &field.name, memory))
 }
 
-/// A whole admitted leaf needs no temporal fragments for stored columns. Its immutable
-/// locations already name the source batches, with each IID's winning put first.
+/// Whole leaves can reuse their cached order. For an admitted physical window
+/// only the locations within that window are needed.
 pub(crate) fn gather_live_puts(
-    table: &LiveTable, rows: &LocatedRows, winners: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
-    check: impl Fn(usize) -> Result<()>,
+    table: &LiveTable, rows: &LocatedRows, window: PutWindow, winners: usize,
+    columns: &[Field], memory: &Arc<MemoryBudget>, check: impl Fn(usize) -> Result<()>,
 ) -> Result<Option<ColumnBatch>> {
     let relation = table.relation();
     if !projection_step::live_projection(relation.len(), winners, stored_only(columns)) {
@@ -381,18 +384,23 @@ pub(crate) fn gather_live_puts(
     let bytes = pick_scratch(relation.len(), winners)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
     let headers = rows.headers();
-    if let Some(order) = rows.put_order(relation, winners, &check)? {
-        let mut cells = live_cells(table, order)?;
-        return gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some);
-    }
-    let mut previous = None;
-    let locations = rows.locations().iter().zip(headers).enumerate().filter_map(|(at, (&location, header))| {
-        if let Err(error) = check(at) { return Some(Err(error)); }
-        let repeated = previous.replace(header.iid) == Some(header.iid);
-        if !projection_step::keep_location(winners, headers.len(), repeated) { return None; }
-        Some(Ok(location))
-    });
-    let mut cells = resolve_locations(winners, relation.len(), locations, |handle| relation.get(handle).map(|(_, batch)| batch.as_ref()))?;
+    let source = |handle: usize| relation.get(handle).map(|(_, batch)| batch.as_ref());
+    let mut cells = if let PutWindow::Rows(first) = window && (first != 0 || winners != headers.len()) {
+        let locations = rows.locations().get(first..).and_then(|tail| tail.get(..winners)).ok_or_else(no_batch)?;
+        let chosen = locations.iter().enumerate().map(|(i, &location)| check(i).map(|()| location));
+        resolve_locations(winners, relation.len(), chosen, source)?
+    } else if let Some(order) = rows.put_order(relation, winners, &check)? {
+        live_cells(table, order)?
+    } else {
+        let mut previous = None;
+        let locations = rows.locations().iter().zip(headers).enumerate().filter_map(|(at, (&location, header))| {
+            if let Err(error) = check(at) { return Some(Err(error)); }
+            let repeated = previous.replace(header.iid) == Some(header.iid);
+            if !projection_step::keep_location(winners, headers.len(), repeated) { return None; }
+            Some(Ok(location))
+        });
+        resolve_locations(winners, relation.len(), locations, source)?
+    };
     gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 

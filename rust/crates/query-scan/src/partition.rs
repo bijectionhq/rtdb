@@ -396,7 +396,7 @@ fn standing(header: EventHeader, place: (usize, usize, usize)) -> Head { Head { 
 
 enum ResolvedScanTask {
     Projected(ColumnBatch),
-    Predicate { rows: ActiveRows, input: ColumnBatch, _reservation: Arc<MemoryReservation> },
+    Predicate { rows: ActiveRows, window: partition_step::PutWindow, input: ColumnBatch, _reservation: Arc<MemoryReservation> },
     Stored { groups: std::vec::IntoIter<put_runs::StoredGroup>, _reservation: Arc<MemoryReservation> },
     Groups(ResolvedGroups),
 }
@@ -1206,13 +1206,18 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         }
                         return Ok(Some(output));
                     }
-                    Some(ResolvedScanTask::Predicate { rows, input, _reservation }) => {
-                        let Some(output) = self.filter_puts(&rows, input).await? else { continue; };
+                    Some(ResolvedScanTask::Predicate { rows, window, input, _reservation }) => {
+                        let Some(output) = self.filter_puts(&rows, window, input).await? else { continue; };
                         self.read.evaluator.check_cancelled()?;
                         return Ok(Some(output));
                     }
                     Some(ResolvedScanTask::Projected(output)) => {
                         self.read.evaluator.check_cancelled()?;
+                        // Earlier workers may have satisfied part of this task's prefix.
+                        let limit = self.output_limit();
+                        if output.len > limit {
+                            return output.slice(0, limit, self.read.evaluator.memory()).map(Some);
+                        }
                         return Ok(Some(output));
                     }
                 },
@@ -2309,9 +2314,11 @@ mod pruning_tests {
         fn page_matches(&self, _: &[Field], _: &LeafStatistics<'_>, _: StatsSeed, _: &Arc<MemoryBudget>) -> Result<bool> { Ok(true) }
         fn sorted_iid_probe(&self, _: &[Field], _: bool, _: Iid) -> Option<SelectionWalk<'_>> { None }
     }
-    struct TestFilter(Schema);
+    enum TestFilter { All(Schema), Mask(Schema, [bool; 5]) }
     impl PartitionFilter for TestFilter {
-        fn schema(&self) -> &Schema { &self.0 }
+        fn schema(&self) -> &Schema {
+            match self { Self::All(schema) | Self::Mask(schema, _) => schema }
+        }
         fn text_predicate(&self) -> Option<&TextPredicate> { None }
     }
 
@@ -2329,8 +2336,11 @@ mod pruning_tests {
         async fn evaluate_constant(&self, expr: &Expr) -> Result<Value> {
             Ok(match expr { Expr::Literal(v) => v.clone(), _ => Value::Null })
         }
-        async fn select_filter(&self, _: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
-            PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)
+        async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection> {
+            match filter {
+                TestFilter::All(_) => PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0),
+                TestFilter::Mask(_, bits) => PredicateSelection::from_bits(bits.iter().copied(), &self.0),
+            }
         }
         fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> { None }
     }
@@ -2710,10 +2720,79 @@ mod pruning_tests {
     fn workers_defer_filtered_pages_to_the_parent() {
         let memory = MemoryBudget::new(1 << 22);
         let mut scan = scan_with_groups(&memory, &[&[0]]);
-        let filter = Arc::new(TestFilter(Schema::new(scan.read.scan.columns.clone()).unwrap()));
+        let filter = Arc::new(TestFilter::All(Schema::new(scan.read.scan.columns.clone()).unwrap()));
         scan.set_filter(Arc::clone(&filter));
         let worker = scan.task_worker();
         assert!(Arc::ptr_eq(worker.filter.as_ref().unwrap(), &filter));
+    }
+
+    #[tokio::test]
+    async fn clipped_live_and_persisted_puts_apply_masks_relative_to_the_first_admitted_row() {
+        use rtdb_fold_persisted::{live::TableWrite, persisted::PageReader};
+        use rtdb_format::ipc::pages::ARROW_FILE;
+        use rtdb_unit_contract::unit_name::UnitName;
+
+        let storage = MemoryBudget::new(32 << 20);
+        let events = (0..7).map(|id| put_event(make_iid(0, id), 1, (0, 10), b"a", i64::from(id), &[])).collect::<Vec<_>>();
+        let source = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &storage).unwrap();
+        let table = LiveTable::new(TableRef::new("public", "groups"), Default::default())
+            .append(&TableWrite::new(schema_fields(false), Some(source)), Timestamp(1)).unwrap();
+        let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
+        let live = ActiveRows::Live { table: Arc::new(table), rows };
+
+        let pool = Arc::new(BufferPool::new(rtdb_unit_store::memory::writer(), 8 << 20, rtdb_effects::system::monotonic()));
+        let arrow = build_event_batch(&events, Some(schema_fields(false)), None).unwrap();
+        let bytes = write_file(arrow.schema_ref(), std::slice::from_ref(&arrow), &storage).unwrap();
+        let key = ObjectKey::new("~objects/00000000000040008000000000000031/01").unwrap();
+        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &ARROW_FILE, bytes.into()).await.unwrap();
+        let projection = ScanProjection::new(vec![TENANT.into(), "val".into()]);
+        let batch = PageReader::new(&pool, key).decode_scan_page(0, &storage, None, &projection).await.unwrap();
+        assert!(batch.consecutive_operations());
+        let file = ActiveRows::File(batch);
+        let memory = MemoryBudget::new(1 << 20);
+        for active in [&live, &file] {
+            let (lo, hi) = (make_iid(0, 1), make_iid(0, 5));
+            let head = PartitionScan::<TestEval>::initial_head(active, lo, hi, 0, 0).unwrap().unwrap();
+            for (mask, expected) in [
+                (None, [1, 2]),
+                (Some([false, true, true, false, true]), [2, 3]),
+                (Some([true, false, false, true, true]), [1, 4]),
+            ] {
+                let mut scan = scan_with_groups(&memory, &[]);
+                scan.prefetched.clear();
+                if let Some(bits) = mask {
+                    let mut field = scan.read.scan.columns[0].clone();
+                    field.name = TENANT.into();
+                    field.data_type = LogicalType::Scalar(ScalarType::Binary);
+                    scan.set_filter(Arc::new(TestFilter::Mask(Schema::new(vec![field]).unwrap(), bits)));
+                }
+                scan.set_prefix(NonZeroUsize::new(4).unwrap());
+                let task = scan.resolve_heads_loop(
+                    &[active], &[PageHide::default()], lo, hi, Cow::Borrowed(&[head]), memory.reserve(4096).unwrap(),
+                ).unwrap();
+                if mask.is_some() {
+                    assert!(matches!(&task, ResolvedScanTask::Predicate { window: partition_step::PutWindow::Rows(1), input, .. }
+                        if input.len == 5));
+                } else {
+                    assert!(matches!(&task, ResolvedScanTask::Projected(output) if output.len == 4));
+                }
+                scan.set_prefix(NonZeroUsize::new(2).unwrap());
+                scan.prefetched.push_back(Ok(task));
+                let output = scan.next_batch().await.unwrap().unwrap();
+                assert_eq!(output.len, 2);
+                for (i, id) in expected.into_iter().enumerate() {
+                    assert_eq!(output.columns[0].value(i).unwrap(), Value::I64(id));
+                }
+                if let ActiveRows::File(batch) = active && expected[1] == expected[0] + 1 {
+                    let document = batch.view().put_document().unwrap().unwrap();
+                    let source = document.column_by_name("val").unwrap().as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
+                    let Column::Arrow { array, .. } = &output.columns[0] else { panic!("expected an Arrow slice") };
+                    let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values();
+                    assert_eq!(values.as_ptr(), source.values()[expected[0] as usize..].as_ptr());
+                }
+            }
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[tokio::test]
@@ -2726,7 +2805,7 @@ mod pruning_tests {
             valid_time: Interval::from_micros(5, 6).unwrap(),
             system_time: Interval::from_micros(2, 3).unwrap(),
         };
-        scan.set_filter(Arc::new(TestFilter(Schema::new(scan.read.scan.columns.clone()).unwrap())));
+        scan.set_filter(Arc::new(TestFilter::All(Schema::new(scan.read.scan.columns.clone()).unwrap())));
         let old = [put_event(make_iid(0, 1), 1, (0, 10), b"a", -1, &[])];
         let old = IndexBatch::copy_events_with_put_schema(&old, &schema_fields(false), &memory).unwrap();
         let events = [3, 1, 2].map(|id| put_event(make_iid(0, id), 2, (0, 10), b"a", i64::from(id), &[]));
@@ -2834,7 +2913,7 @@ mod pruning_tests {
             let mut scan = ScanParts::new(parts, None, crate::discarding_scan_observation(), Arc::clone(&memory));
             if filtered {
                 let columns = scan.front().unwrap().partition().unwrap().read.scan.columns.clone();
-                assert!(scan.try_filter(|_| Ok(Some(TestFilter(Schema::new(columns)?)))).unwrap());
+                assert!(scan.try_filter(|_| Ok(Some(TestFilter::All(Schema::new(columns)?)))).unwrap());
             }
             scan.request_prefix(NonZeroUsize::new(3).unwrap());
             let first = scan.next_batch().await.unwrap().unwrap();
@@ -2879,7 +2958,7 @@ mod pruning_tests {
             let mut scan = scan_with_groups(&memory, &[&[], &[1, 1], &[], &[2, 0]]);
             if filtered {
                 let schema = Schema::new(scan.read.scan.columns.clone()).unwrap();
-                scan.set_filter(Arc::new(TestFilter(schema)));
+                scan.set_filter(Arc::new(TestFilter::All(schema)));
             }
             let first = scan.next_batch().await.unwrap().unwrap();
             assert_eq!(scan.buffered_pages(), 1);

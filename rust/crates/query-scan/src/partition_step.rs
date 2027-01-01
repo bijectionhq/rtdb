@@ -697,11 +697,21 @@ pub(crate) fn full_run(at: usize, end: usize, rows: usize) -> bool {
     at == 0 && end == rows
 }
 
+/// A position in the predicate input is either relative to a physical row
+/// or a rank among the first versions of distinct IIDs on the whole page.
+#[derive(Clone, Copy)]
+pub(crate) enum PutWindow { Rows(usize), Heads }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (full && count == winners && !nullness),
+    ensures out == if nullness || start >= end || end > winners || winners > rows { None }
+        else if winners == rows { Some(PutWindow::Rows(start)) }
+        else if start == 0 && end == winners { Some(PutWindow::Heads) }
+        else { None },
 ))]
-pub(crate) fn direct_puts(full: bool, count: usize, winners: usize, nullness: bool) -> bool {
-    full && count == winners && !nullness
+pub(crate) fn direct_puts(start: usize, end: usize, winners: usize, rows: usize, nullness: bool) -> Option<PutWindow> {
+    if nullness || start >= end || end > winners || winners > rows { return None; }
+    if winners == rows { return Some(PutWindow::Rows(start)); }
+    if start == 0 && end == winners { Some(PutWindow::Heads) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -721,7 +731,7 @@ pub(crate) fn put_order(left: u128, right: u128) -> Option<bool> {
 
 #[cfg(test)]
 #[test]
-fn filtered_prefixes_and_partial_runs_require_row_resolution() {
+fn filtered_prefixes_require_all_candidates_and_clipped_runs_require_physical_rows() {
     assert_eq!(scan_limit(Some(4), true), usize::MAX);
     assert_eq!(scan_limit(Some(4), false), 4);
     assert_eq!(scan_limit(None, false), usize::MAX);
@@ -737,10 +747,14 @@ fn filtered_prefixes_and_partial_runs_require_row_resolution() {
     assert!(!whole_history(true, 1, 4, 2, 2));
     assert!(!full_run(1, 3, 3));
     assert!(full_run(0, 3, 3));
-    assert!(!direct_puts(false, 3, 3, false));
-    assert!(!direct_puts(true, 2, 3, false));
-    assert!(!direct_puts(true, 3, 3, true));
-    assert!(direct_puts(true, 3, 3, false));
+    assert!(direct_puts(0, 3, 3, 3, true).is_none());
+    assert!(direct_puts(0, 2, 3, 4, false).is_none());
+    assert!(direct_puts(1, 3, 3, 4, false).is_none());
+    assert!(direct_puts(0, 4, 3, 3, false).is_none());
+    assert!(direct_puts(1, 1, 3, 3, false).is_none());
+    assert!(matches!(direct_puts(0, 3, 3, 4, false), Some(PutWindow::Heads)));
+    assert!(matches!(direct_puts(1, 3, 4, 4, false), Some(PutWindow::Rows(1))));
+    assert!(matches!(direct_puts(0, 2, 4, 4, false), Some(PutWindow::Rows(0))));
 }
 
 #[cfg(test)]
