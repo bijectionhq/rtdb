@@ -158,6 +158,72 @@ mod tests {
     }
 
     #[test]
+    fn row_membership_reads_the_subject_once_and_skips_a_missing_parameter_after_a_hit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Source(AtomicUsize);
+        impl RowInput for Source {
+            fn value(&self, index: usize, scope: Option<&AllocationScope>) -> rtdb_value::error::Result<Option<Value>> {
+                assert_eq!(index, 0);
+                assert!(scope.is_some());
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok(Some(Value::Utf8("hit".into())))
+            }
+        }
+
+        let effects = DeterministicEffects::new(Seed(21), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = LogicalType::Scalar(ScalarType::Utf8);
+        let x = Expr::column(field.id, field.data_type.clone());
+        let missing = Expr::Parameter { index: 0, data_type: field.data_type.clone() };
+        let schema = Schema::new(vec![field]).unwrap();
+        let expr = Expr::In {
+            expr: Box::new(x),
+            values: vec![Expr::Literal(Value::Utf8("miss".into())), Expr::Literal(Value::Utf8("hit".into())), missing],
+            negated: false,
+        };
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let source = Source(AtomicUsize::new(0));
+        assert!(run.row_passes(ExpressionRow::Borrowed(&source), &ctx).unwrap());
+        assert_eq!(source.0.load(Ordering::Relaxed), 1);
+        let other = [Value::Utf8("absent".into())];
+        assert_eq!(run.eval_row(ExpressionRow::Values(&other), &ctx).unwrap_err().code, rtdb_plan::errors::MISSING_PARAMETER);
+    }
+
+    #[test]
+    fn row_patterns_use_the_selected_text_and_leave_unreached_patterns_unread() {
+        let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = LogicalType::Scalar(ScalarType::Utf8).maybe();
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let like = |pattern| Expr::Like {
+            expr: Box::new(x.clone()), pattern: Box::new(pattern),
+            escape: None, case_insensitive: false, negated: false,
+        };
+        let literal = like(Expr::Literal(Value::Utf8("hé%".into())));
+        let dynamic = like(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) });
+        let params = BoundParameters::empty();
+        let expr = Expr::List(vec![literal, Expr::unary(rtdb_plan::UnaryOp::IsNull, x)]);
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let row = [Value::Utf8("héllo".into())];
+        let expected = Value::list(vec![Value::Bool(true), Value::Bool(false)]);
+        assert_eq!(run.eval_row(ExpressionRow::Values(&row), &ctx).unwrap(), expected);
+        let captured = run.eval_capture(ExpressionRow::Values(&row), &ctx).unwrap();
+        assert!(matches!(captured, parameters::OverlayValue::Scalar(value) if value == expected));
+        assert_eq!(evaluate(&dynamic, &schema, &[Value::Null], &params, &ctx).unwrap(), Value::Null);
+        assert_eq!(evaluate(&dynamic, &schema, &row, &params, &ctx).unwrap_err().code, rtdb_plan::errors::MISSING_PARAMETER);
+    }
+
+    #[test]
     fn nested_candidate_masks_use_operand_positions_for_sparse_branches() {
         let effects = DeterministicEffects::new(Seed(19), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);

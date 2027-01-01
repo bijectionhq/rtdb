@@ -253,7 +253,7 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<(Option<usize>, Value)> {
         let len = self.prepare_array(array, input, row, ctx)?.map(|array| array.len);
-        Ok((len, self.array_operand(dimension, input, row, ctx)?))
+        Ok((len, self.eval_one_value(dimension, input, row, ctx)?))
     }
 
     fn element_row(
@@ -264,7 +264,7 @@ impl ProgramRun<'_> {
         row: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        let index = self.array_operand(index, input, row, ctx)?;
+        let index = self.eval_one_value(index, input, row, ctx)?;
         let Some(place) = element_place(&index)? else {
             return Ok(Value::Null);
         };
@@ -272,18 +272,6 @@ impl ProgramRun<'_> {
             Some(array) => self.array_element(array, place, input, row, ctx),
             None => Ok(Value::Null),
         }
-    }
-
-    fn array_operand(
-        &mut self,
-        node: &ProgramNode,
-        input: EvalInput<'_>,
-        row: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Value> {
-        self.eval_node_masked(node, input, row, ctx)?
-            .pop()
-            .ok_or_else(row_missing)
     }
 
     fn prepare_array<'a>(
@@ -326,7 +314,7 @@ impl ProgramRun<'_> {
             | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
                 self.prepare_call(node, (dispatch, args.as_slice(), result_type), input, row, ctx)
             }
-            _ => list_operand(self.array_operand(node, input, row, ctx)?),
+            _ => list_operand(self.eval_one_value(node, input, row, ctx)?),
         }
     }
 
@@ -351,7 +339,7 @@ impl ProgramRun<'_> {
                 .pop().ok_or_else(row_missing)?;
             return list_operand(bins);
         }
-        list_operand(self.array_operand(node, input, row, ctx)?)
+        list_operand(self.eval_one_value(node, input, row, ctx)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -370,7 +358,7 @@ impl ProgramRun<'_> {
         let count = if oversized {
             self.trim_count_before_overflow(count, input, row, ctx, length_overflow())?
         } else {
-            self.array_operand(count, input, row, ctx)?
+            self.eval_one_value(count, input, row, ctx)?
         };
         Self::trim_input(trim, array, count)
     }
@@ -433,7 +421,7 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
         overflow: Anomaly,
     ) -> Result<Value> {
-        let value = self.array_operand(count, input, row, ctx)?;
+        let value = self.eval_one_value(count, input, row, ctx)?;
         if is_null(&value) {
             Ok(Value::Null)
         } else {
@@ -453,7 +441,7 @@ impl ProgramRun<'_> {
             return Ok(Value::Null);
         };
         for candidate in candidates {
-            if !is_null(&self.array_operand(candidate, input, row, ctx)?) {
+            if !is_null(&self.eval_one_value(candidate, input, row, ctx)?) {
                 return Err(overflow);
             }
         }
@@ -467,7 +455,7 @@ impl ProgramRun<'_> {
         let items = items
             .iter()
             .take(len)
-            .map(|item| self.array_operand(item, input, row, ctx))
+            .map(|item| self.eval_one_value(item, input, row, ctx))
             .collect::<Result<Vec<_>>>()?;
         Ok(Value::list(items))
     }
@@ -529,7 +517,7 @@ impl ProgramRun<'_> {
         &mut self, items: &[ProgramNode], index: usize, input: EvalInput<'_>, row: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         match items.get(index) {
-            Some(item) => self.array_operand(item, input, row, ctx),
+            Some(item) => self.eval_one_value(item, input, row, ctx),
             None => Ok(Value::Null),
         }
     }

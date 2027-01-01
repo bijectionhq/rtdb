@@ -26,13 +26,11 @@ impl ProgramRun<'_> {
         for kept in &mut self.kept { *kept = Kept::new(); }
     }
 
-    /// The values of a volatile expression for the rows of `mask`. A row that was asked before gets the value that it had, so a
-    /// repeat after a failure never draws again.
-    pub(in crate::run) fn drawn_values(
+    /// A replay after a failure gets the value drawn for this row.
+    pub(in crate::run) fn drawn_value(
         &mut self, slot: DrawSlot, inner: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let drawn = self.drawn(slot, inner, input, mask, ctx)?;
-        (0..mask.len()).map(|row| drawn.read(row)).collect()
+    ) -> Result<Value> {
+        self.drawn(slot, inner, input, mask, ctx)?.into_one()
     }
 
     fn draw_piece(
@@ -42,18 +40,17 @@ impl ProgramRun<'_> {
         let _rows = ctx.budget.reserve(rtdb_budget::allocation::checked_add(bytes, size_of::<Piece>())?)?;
         let values = match input {
             EvalInput::Batch(batch) => self.eval_vector(inner, batch, &RowMask::Indices(fresh.to_vec()), ctx)?,
-            EvalInput::Row(_) => BatchValue::Scalar(
-                self.eval_node_masked(inner, input, &RowMask::All(1), ctx)?.pop().ok_or_else(row_missing)?),
+            EvalInput::Row(_) => BatchValue::Scalar(self.eval_one_value(inner, input, &RowMask::All(1), ctx)?),
         };
         // One value stands without an array around it, since a page may be asked row by row.
-        let values = match drawn_step::scalar_position(fresh.len()) {
-            Some(row) => BatchValue::Scalar(values.read(row)?),
-            None => values,
+        let values = match (drawn_step::scalar_position(fresh.len()), values) {
+            (Some(row), BatchValue::Array(vector)) => BatchValue::Scalar(vector.read(row)?),
+            (_, values) => values,
         };
         Ok(Piece { values, _rows })
     }
 
-    /// [`Self::drawn_values`] as one column.
+    /// The draws of the active rows in order.
     pub(super) fn drawn(
         &mut self, slot: DrawSlot, inner: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {

@@ -113,6 +113,13 @@ impl Vector {
 }
 
 impl BatchValue {
+    fn into_one(self) -> Result<Value> {
+        match self {
+            Self::Scalar(value) => Ok(value),
+            Self::Array(vector) => vector.read(0),
+        }
+    }
+
     /// Row kernels take a contiguous argument slice. Only column slots change after row zero.
     fn fill_arguments(inputs: &[Self], args: &mut [Value], row: usize) -> Result<()> {
         debug_assert_eq!(inputs.len(), args.len());
@@ -263,6 +270,14 @@ impl ProgramRun<'_> {
         Ok((result.column, result.logical))
     }
 
+    pub(super) fn read_vector_one(
+        &mut self, node: &ProgramNode, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        let value = self.eval_vector(node, batch, mask, ctx)?;
+        ctx.check_cancelled()?;
+        value.into_one()
+    }
+
     pub(super) fn read_vector_values(
         &mut self,
         node: &ProgramNode,
@@ -317,7 +332,7 @@ impl ProgramRun<'_> {
             return Ok(BatchValue::Scalar(value.clone()));
         }
         let first = mask.iter().next().ok_or_else(row_missing)?;
-        let value = self.eval_vector(inner, batch, &RowMask::One(first), ctx)?.read(0)?;
+        let value = self.eval_vector(inner, batch, &RowMask::One(first), ctx)?.into_one()?;
         self.settle(slot, value.clone());
         Ok(BatchValue::Scalar(value))
     }

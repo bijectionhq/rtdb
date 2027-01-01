@@ -345,8 +345,8 @@ impl ProgramRun<'_> {
         let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(mask.len());
         for row in mask.iter() {
             ctx.check_cancelled()?;
-            let mut truth = self.eval_selection(node, EvalInput::Batch(batch), &RowMask::One(row), ctx)?;
-            truths.append_option(truth_of(&truth.pop().ok_or_else(row_missing)?));
+            let truth = self.eval_selection(node, EvalInput::Batch(batch), &RowMask::One(row), ctx)?;
+            truths.append_option(truth_of(&truth));
         }
         Ok(truths.finish())
     }

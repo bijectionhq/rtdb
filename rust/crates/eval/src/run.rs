@@ -7,7 +7,7 @@
 //!   `RunConstSlot` inside them) are never evaluated.
 //! - Batch evaluation carries Arrow columns through lowered expressions and materializes scalar operands on demand.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
@@ -68,26 +68,13 @@ enum EvalInput<'b> {
     Row(ExpressionRow<'b>),
 }
 
-impl EvalInput<'_> {
-    fn read_cell(self, col_idx: usize, row: usize, ctx: &EvalContext<'_>) -> Result<Value> {
-        match self {
-            Self::Batch(batch) => {
-                let col = batch.columns.get(col_idx).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of batch bounds")
-                })?;
-                read_column_row(col, row)
-            }
-            Self::Row(ExpressionRow::Values(values)) => {
-                values.get(col_idx).cloned().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of row bounds")
-                })
-            }
-            Self::Row(ExpressionRow::Borrowed(input)) => input
-                .value(col_idx, Some(ctx.allocation))?
-                .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of row bounds")
-                }),
-        }
+impl<'r> ExpressionRow<'r> {
+    fn read_cell(self, index: usize, scope: &AllocationScope) -> Result<Cow<'r, Value>> {
+        let cell = match self {
+            Self::Values(values) => values.get(index).map(Cow::Borrowed),
+            Self::Borrowed(row) => row.value(index, Some(scope))?.map(Cow::Owned),
+        };
+        cell.ok_or_else(|| Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of row bounds"))
     }
 }
 
@@ -208,9 +195,8 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn passes_leaf(&mut self, node: &ProgramNode, input: EvalInput<'_>, ctx: &EvalContext<'_>) -> Result<bool> {
-        let mut value = self.eval_node_masked(node, input, &RowMask::All(1), ctx)?;
-        match value.pop().ok_or_else(row_missing)? {
-            Value::Bool(passes) => Ok(passes),
+        match self.eval_operand(node, input, &RowMask::All(1), ctx)?.as_ref() {
+            Value::Bool(passes) => Ok(*passes),
             Value::Null | Value::Undefined => Ok(false),
             _ => Err(no_truth_value()),
         }
@@ -248,8 +234,7 @@ impl<'a> ProgramRun<'a> {
         ctx.check_cancelled()?;
         self.open();
         let mask = RowMask::All(1);
-        let mut values = self.eval_node_masked(&self.program.root, EvalInput::Row(row), &mask, ctx)?;
-        values.pop().ok_or_else(row_missing)
+        self.eval_one_value(&self.program.root, EvalInput::Row(row), &mask, ctx)
     }
 
     /// Captures a reached list without unpacking its Arrow cells.
@@ -258,15 +243,14 @@ impl<'a> ProgramRun<'a> {
         self.open();
         let input = EvalInput::Row(row);
         let mask = RowMask::All(1);
-        let mut captured = self.eval_captured_node(&self.program.root, input, &mask, ctx)?;
-        captured.pop().ok_or_else(row_missing)
+        self.eval_captured_node(&self.program.root, input, &mask, ctx)
     }
 
     fn eval_captured_node(
         &mut self, node: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<OverlayValue>> {
+    ) -> Result<OverlayValue> {
         if let Some(overlay) = self.try_capture_arrow_list(node, input, ctx)? {
-            return Ok(vec![overlay]);
+            return Ok(overlay);
         }
         match node {
             ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => self.eval_captured_node(inner, input, mask, ctx),
@@ -274,7 +258,7 @@ impl<'a> ProgramRun<'a> {
                 let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
                 self.eval_captured_node(branch, input, mask, ctx)
             }
-            _ => Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(OverlayValue::Scalar).collect()),
+            _ => self.eval_one_value(node, input, mask, ctx).map(OverlayValue::Scalar),
         }
     }
 
@@ -311,61 +295,49 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_run_const(
-        &mut self,
-        slot: RunConstSlot,
-        inner: &ProgramNode,
-        input: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let Some(first) = mask.iter().next() else {
-            return Ok(Vec::new());
-        };
+        &mut self, slot: RunConstSlot, inner: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
         if let Some(value) = self.ready(slot) {
-            return Ok(vec![value.clone(); mask.len()]);
+            return Ok(value.clone());
         }
-        let single_mask = RowMask::One(first);
-        let mut evaluated = self.eval_node_masked(inner, input, &single_mask, ctx)?;
-        let value = evaluated.pop().ok_or_else(row_missing)?;
+        let first = mask.iter().next().ok_or_else(row_missing)?;
+        let value = self.eval_one_value(inner, input, &RowMask::One(first), ctx)?;
         self.settle(slot, value.clone());
-        Ok(vec![value; mask.len()])
+        Ok(value)
     }
 
     fn eval_node_masked(
-        &mut self,
-        node: &ProgramNode,
-        input: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
+        &mut self, node: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
         if mask.is_empty() {
             return Ok(Vec::new());
         }
-        ctx.check_cancelled()?;
         if let EvalInput::Batch(batch) = input {
+            ctx.check_cancelled()?;
             return self.read_vector_values(node, batch, mask, ctx);
         }
-        crate::nested(|| match node {
-            ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, input, mask, ctx),
-            ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, input, mask, ctx),
-        })
+        self.eval_one_value(node, input, mask, ctx).map(|value| vec![value])
     }
 
-    fn eval_row_only(
-        &mut self,
-        node: &RowOnlyNode,
-        input: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            RowOnlyNode::RunConst { slot, inner, .. } => {
-                self.eval_run_const(*slot, inner, input, mask, ctx)
+    /// One demanded cell. A row can lend a value for the duration of a comparison or a projection.
+    fn eval_operand<'v>(
+        &mut self, node: &'v ProgramNode, input: EvalInput<'v>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Cow<'v, Value>> {
+        debug_assert_eq!(mask.len(), 1);
+        ctx.check_cancelled()?;
+        let row = match input {
+            EvalInput::Batch(batch) => return self.read_vector_one(node, batch, mask, ctx).map(Cow::Owned),
+            EvalInput::Row(row) => row,
+        };
+        crate::nested(|| match node {
+            ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, row, mask, ctx),
+            ProgramNode::RowOnly(RowOnlyNode::RunConst { slot, inner, .. }) => {
+                self.eval_run_const(*slot, inner, input, mask, ctx).map(Cow::Owned)
             }
-            RowOnlyNode::Call { dispatch, args, result_type } => {
-                self.eval_call(dispatch, args, result_type, input, mask, ctx)
+            ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
+                self.eval_call(dispatch, args, result_type, input, mask, ctx)?.pop().map(Cow::Owned).ok_or_else(row_missing)
             }
-        }
+        })
     }
 
     /// Determine whether the bound operand has one nonnull scalar type without
@@ -428,261 +400,127 @@ impl<'a> ProgramRun<'a> {
         spread(mask.len(), &positions, values)
     }
 
-    fn eval_lowered(
-        &mut self,
-        node: &LoweredNode,
-        batch: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::Literal { value, .. } => Ok(vec![value.clone(); mask.len()]),
-            LoweredNode::Column { index, .. } => self.eval_column_node(*index, batch, mask, ctx),
-            LoweredNode::Parameter { index, .. } => Ok(vec![self.parameters.parameter_value(*index)?; mask.len()]),
-            _ => self.eval_lowered_reads(node, batch, mask, ctx),
-        }
-    }
-
-    fn eval_lowered_reads(
-        &mut self, node: &LoweredNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::Correlated { depth, id, .. } => self.eval_correlated_node(*depth, *id, mask),
-            LoweredNode::RunConst { slot, inner, .. } => self.eval_run_const(*slot, inner, batch, mask, ctx),
-            LoweredNode::Call { dispatch, args, result_type } => self.eval_call(dispatch, args, result_type, batch, mask, ctx),
-            LoweredNode::Drawn { slot, inner } => self.drawn_values(*slot, inner, batch, mask, ctx),
-            _ => self.eval_lowered_ops(node, batch, mask, ctx),
-        }
-    }
-
-    fn eval_lowered_ops(
-        &mut self, node: &LoweredNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::Cast { input, plan } => self.eval_cast_node(input, plan, batch, mask, ctx),
-            LoweredNode::Unary { op, kernel, input, .. } => self.eval_unary_node(*op, kernel.as_ref(), input, batch, mask, ctx),
-            LoweredNode::Binary { op: BinaryOp::Concat, kernel, left, right, .. } => self.eval_concat_node(kernel, left, right, batch, mask, ctx),
-            LoweredNode::Binary { op, kernel, left, right, .. } => self.eval_binary_node(*op, kernel, left, right, batch, mask, ctx),
-            _ => self.eval_lowered_containers(node, batch, mask, ctx),
-        }
-    }
-
-    fn eval_lowered_containers(
-        &mut self, node: &LoweredNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::Field { input, name, .. } => self.eval_field(input, name, batch, mask, ctx),
-            LoweredNode::Subscript { input, index, base, .. } => self.eval_subscript_node(input, index, *base, batch, mask, ctx),
-            _ => self.eval_lowered_construction(node, batch, mask, ctx),
-        }
-    }
-
-    fn eval_lowered_construction(
-        &mut self, node: &LoweredNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::List { items, .. } => self.eval_list_node(items, batch, mask, ctx),
-            LoweredNode::Struct { fields, .. } => self.eval_struct_node(fields, batch, mask, ctx),
-            LoweredNode::RowCopy { columns, .. } => self.eval_row_copy_node(columns, batch, mask, ctx),
-            _ => self.eval_lowered_predicate(node, batch, mask, ctx),
-        }
-    }
-
-    fn eval_lowered_predicate(
-        &mut self, node: &LoweredNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        match node {
-            LoweredNode::TextScore { column, analyzer, args, .. } => self.eval_text_score_node(*column, analyzer, args, batch, mask, ctx),
-            LoweredNode::Selection(sel) => self.eval_selection(sel, batch, mask, ctx),
-            LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. } => {
-                self.eval_like_node(input, pattern, *escape, *case_insensitive, *negated, batch, mask, ctx)
+    fn eval_lowered<'v>(
+        &mut self, node: &'v LoweredNode, row: ExpressionRow<'v>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Cow<'v, Value>> {
+        let source = EvalInput::Row(row);
+        let value = match node {
+            LoweredNode::Literal { value, .. } => return Ok(Cow::Borrowed(value)),
+            LoweredNode::Column { index, .. } => {
+                ctx.check_cancelled()?;
+                return row.read_cell(*index, ctx.allocation);
             }
-            _ => Err(row_missing()),
-        }
-    }
-
-    fn eval_column_node(&self, index: usize, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut out = Vec::with_capacity(mask.len());
-        for (i, row) in mask.iter().enumerate() {
-            if run_step::cancellation_check_due(i) { ctx.check_cancelled()?; }
-            out.push(batch.read_cell(index, row, ctx)?);
-        }
-        Ok(out)
-    }
-
-    fn eval_correlated_node(&self, depth: usize, id: rtdb_plan::ColumnId, mask: &RowMask) -> Result<Vec<Value>> {
-        let value = self.parameters.correlated_value(depth, id)?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_CORRELATED_COLUMN, "Correlated row is unavailable"))?;
-        Ok(vec![value; mask.len()])
-    }
-
-    fn eval_text_score_node(
-        &mut self, column: rtdb_plan::ColumnId, analyzer: &str, args: &[ProgramNode],
-        batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let [document, probe] = args else { return Err(text_score_arity()); };
-        let documents = self.eval_node_masked(document, batch, mask, ctx)?;
-        let probes = self.eval_node_masked(probe, batch, mask, ctx)?;
-        documents.iter().zip(&probes).map(|(doc, query)| eval_one_text_score(column, analyzer, doc, query, ctx)).collect()
-    }
-
-    fn eval_cast_node(
-        &mut self, input: &ProgramNode, plan: &rtdb_lang::CastPlan, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let vals = self.eval_node_masked(input, batch, mask, ctx)?;
-        let mut out = Vec::with_capacity(vals.len());
-        for (i, v) in vals.iter().enumerate() {
-            if run_step::cancellation_check_due(i) { ctx.check_cancelled()?; }
-            out.push(plan.apply_value(v, ctx)?);
-        }
-        Ok(out)
+            LoweredNode::Parameter { index, .. } => self.parameters.parameter_value(*index)?,
+            LoweredNode::Correlated { depth, id, .. } => self.parameters.correlated_value(*depth, *id)?
+                .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_CORRELATED_COLUMN, "Correlated row is unavailable"))?,
+            LoweredNode::RunConst { slot, inner, .. } => self.eval_run_const(*slot, inner, source, mask, ctx)?,
+            LoweredNode::Call { dispatch, args, result_type } => {
+                self.eval_call(dispatch, args, result_type, source, mask, ctx)?.pop().ok_or_else(row_missing)?
+            }
+            LoweredNode::Drawn { slot, inner } => self.drawn_value(*slot, inner, source, mask, ctx)?,
+            LoweredNode::Cast { input, plan } => {
+                let value = self.eval_operand(input, source, mask, ctx)?;
+                ctx.check_cancelled()?;
+                plan.apply_value(&value, ctx)?
+            }
+            LoweredNode::Unary { op, kernel, input, .. } => self.eval_unary_node(*op, kernel.as_ref(), input, source, mask, ctx)?,
+            LoweredNode::Binary { op, kernel, left, right, .. } => self.eval_binary_node(*op, kernel, left, right, source, mask, ctx)?,
+            LoweredNode::Field { input, name, .. } => self.eval_field(input, name, source, mask, ctx)?.pop().ok_or_else(row_missing)?,
+            LoweredNode::Subscript { input, index, base, .. } => self.eval_subscript_node(input, index, *base, source, mask, ctx)?,
+            LoweredNode::List { items, .. } => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items { values.push(self.eval_one_value(item, source, mask, ctx)?); }
+                Value::List(ListValue::from(values))
+            }
+            LoweredNode::Struct { fields, .. } => {
+                let mut map = StructFields::with_capacity(fields.len());
+                for (name, field) in fields { map.insert(name.clone(), self.eval_one_value(field, source, mask, ctx)?); }
+                Value::Struct(map)
+            }
+            LoweredNode::RowCopy { columns, .. } => {
+                ctx.check_cancelled()?;
+                let mut map = StructFields::with_capacity(columns.len());
+                for (index, name, _) in columns { map.insert(name.clone(), row.read_cell(*index, ctx.allocation)?.into_owned()); }
+                Value::Struct(map)
+            }
+            LoweredNode::TextScore { column, analyzer, args, .. } => {
+                let [document, probe] = args.as_slice() else { return Err(text_score_arity()); };
+                let document = self.eval_operand(document, source, mask, ctx)?;
+                let probe = self.eval_operand(probe, source, mask, ctx)?;
+                eval_one_text_score(*column, analyzer, &document, &probe, ctx)?
+            }
+            LoweredNode::Selection(sel) => self.eval_selection(sel, source, mask, ctx)?,
+            LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. } => {
+                self.eval_like_node(input, pattern, *escape, *case_insensitive, *negated, source, mask, ctx)?
+            }
+        };
+        Ok(Cow::Owned(value))
     }
 
     fn eval_unary_node(
         &mut self, op: UnaryOp, kernel: Option<&BoundOperator<1>>, input: &ProgramNode,
-        batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        if let Some(value) = unary_static_predicate(op, input) { return Ok(vec![Value::Bool(value); mask.len()]); }
-        if op == UnaryOp::IsTrue && conjuncts(input).is_some() { return Ok(vec![Value::Bool(self.passes(input, batch, ctx)?)]); }
-        let vals = self.eval_node_masked(input, batch, mask, ctx)?;
-        let mut out = Vec::with_capacity(vals.len());
-        for v in &vals { out.push(self.eval_unary(op, kernel, v, ctx)?); }
-        Ok(out)
+        source: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        if let Some(value) = unary_static_predicate(op, input) { return Ok(Value::Bool(value)); }
+        if op == UnaryOp::IsTrue && conjuncts(input).is_some() { return self.passes(input, source, ctx).map(Value::Bool); }
+        let value = self.eval_operand(input, source, mask, ctx)?;
+        self.eval_unary(op, kernel, &value, ctx)
     }
 
-    fn eval_concat_node(
-        &mut self, kernel: &BoundOperator<2>, left: &ProgramNode, right: &ProgramNode,
-        batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        if unknown_as_written(left, right) { return Ok(vec![Value::Null; mask.len()]); }
-        let left = self.eval_node_masked(left, batch, mask, ctx)?;
-        let rows = present_rows(mask, &left);
-        let right = self.eval_node_masked(right, batch, &rows, ctx)?;
-        self.concat_rows(kernel, left, right, ctx)
-    }
-
-    fn concat_rows(&mut self, kernel: &BoundOperator<2>, left: Vec<Value>, right: Vec<Value>, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut right = right.into_iter();
-        left.into_iter().map(|left| {
-            ctx.check_cancelled()?;
-            if is_null(&left) { return Ok(Value::Null); }
-            let right = right.next().ok_or_else(row_missing)?;
-            if is_null(&right) { return Ok(Value::Null); }
-            self.eval_binary(kernel, &[left, right], ctx)
-        }).collect()
-    }
-
+    #[allow(clippy::too_many_arguments)]
     fn eval_binary_node(
         &mut self, op: BinaryOp, kernel: &BoundOperator<2>, left: &ProgramNode, right: &ProgramNode,
-        batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        if self.binary_is_literal_null(op, left, right) { return Ok(vec![Value::Null; mask.len()]); }
-        let (lvals, rvals) = if op.relation().is_some() && asks_right_first(left, right) {
-            let right = self.eval_node_masked(right, batch, mask, ctx)?;
-            let left = self.eval_selected(left, batch, mask, &right, |value| !is_null(value), ctx)?;
+        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        if self.binary_is_literal_null(op, left, right) { return Ok(Value::Null); }
+        let (left, right) = if op.relation().is_some() && asks_right_first(left, right) {
+            let right = self.eval_one_value(right, input, mask, ctx)?;
+            let left = if is_null(&right) { Value::Null } else { self.eval_one_value(left, input, mask, ctx)? };
             (left, right)
         } else {
-            (self.eval_node_masked(left, batch, mask, ctx)?, self.eval_node_masked(right, batch, mask, ctx)?)
+            let left = self.eval_one_value(left, input, mask, ctx)?;
+            let right = if op == BinaryOp::Concat && is_null(&left) {
+                Value::Null
+            } else {
+                self.eval_one_value(right, input, mask, ctx)?
+            };
+            (left, right)
         };
-        self.binary_rows(kernel, lvals, rvals, ctx)
-    }
-
-    fn binary_rows(&mut self, kernel: &BoundOperator<2>, lvals: Vec<Value>, rvals: Vec<Value>, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut out = Vec::with_capacity(lvals.len());
-        for (i, (l, r)) in lvals.into_iter().zip(rvals).enumerate() {
-            if run_step::cancellation_check_due(i) { ctx.check_cancelled()?; }
-            out.push(self.eval_binary(kernel, &[l, r], ctx)?);
-        }
-        Ok(out)
+        ctx.check_cancelled()?;
+        if op == BinaryOp::Concat && (is_null(&left) || is_null(&right)) { return Ok(Value::Null); }
+        self.eval_binary(kernel, &[left, right], ctx)
     }
 
     fn eval_subscript_node(
         &mut self, input: &ProgramNode, index: &ProgramNode, base: SubscriptBase,
-        batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
+        source: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
         let offset = subscript_offset(base);
-        if subscript_is_null(input, index, offset) { return Ok(vec![Value::Null; mask.len()]); }
-        let containers = self.eval_node_masked(input, batch, mask, ctx)?;
-        let indices = self.eval_node_masked(index, batch, mask, ctx)?;
-        containers.iter().zip(&indices).map(|(container, index)| subscript_value(container, index, offset)).collect()
-    }
-
-    fn eval_list_node(&mut self, items: &[ProgramNode], batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut evaluated = Vec::with_capacity(items.len());
-        for item in items { evaluated.push(self.eval_node_masked(item, batch, mask, ctx)?); }
-        let mut out = Vec::with_capacity(mask.len());
-        for row_pos in 0..mask.len() {
-            let mut row_items = Vec::with_capacity(evaluated.len());
-            for col in &evaluated { row_items.push(value_at(col, row_pos)?); }
-            out.push(Value::List(ListValue::from(row_items)));
-        }
-        Ok(out)
-    }
-
-    fn eval_struct_node(&mut self, fields: &[(String, ProgramNode)], batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        let mut evaluated = Vec::with_capacity(fields.len());
-        for (name, field_node) in fields { evaluated.push((name.as_str(), self.eval_node_masked(field_node, batch, mask, ctx)?)); }
-        let mut out = Vec::with_capacity(mask.len());
-        for row_pos in 0..mask.len() {
-            let mut map = StructFields::with_capacity(evaluated.len());
-            for (name, col) in &evaluated { map.insert((*name).to_owned(), value_at(col, row_pos)?); }
-            out.push(Value::Struct(map));
-        }
-        Ok(out)
-    }
-
-    fn eval_row_copy_node(
-        &self, columns: &[(usize, String, LogicalType)], batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let mut out = Vec::with_capacity(mask.len());
-        for (i, row) in mask.iter().enumerate() {
-            if run_step::cancellation_check_due(i) { ctx.check_cancelled()?; }
-            let mut map = StructFields::with_capacity(columns.len());
-            for (col_idx, name, _) in columns { map.insert(name.clone(), batch.read_cell(*col_idx, row, ctx)?); }
-            out.push(Value::Struct(map));
-        }
-        Ok(out)
+        if subscript_is_null(input, index, offset) { return Ok(Value::Null); }
+        let container = self.eval_operand(input, source, mask, ctx)?;
+        let index = self.eval_operand(index, source, mask, ctx)?;
+        subscript_value(&container, &index, offset)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn eval_like_node(
         &mut self, input: &ProgramNode, pattern: &LikePattern, escape: Option<char>,
-        case_insensitive: bool, negated: bool, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
+        case_insensitive: bool, negated: bool, source: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
         let pattern_null = matches!(pattern, LikePattern::Dynamic(p) if is_null_literal(p));
         if run_step::like_dynamic_null_short_circuit(pattern_null, selects_payload(input)) {
-            return Ok(vec![Value::Null; mask.len()]);
+            return Ok(Value::Null);
         }
-        let inputs = self.eval_node_masked(input, batch, mask, ctx)?;
+        let value = self.eval_operand(input, source, mask, ctx)?;
         match pattern {
-            LikePattern::Compiled(re) => eval_like_compiled(&inputs, re, negated),
-            LikePattern::Dynamic(pat_node) => self.eval_like_dynamic(&inputs, pat_node, escape, case_insensitive, negated, batch, mask, ctx),
+            LikePattern::Compiled(re) => eval_like_compiled(&value, re, negated),
+            LikePattern::Dynamic(pattern) => {
+                let needed = run_step::needs_pattern(selects_payload(pattern), is_null(&value));
+                let pattern = needed.then(|| self.eval_operand(pattern, source, mask, ctx)).transpose()?;
+                let mut programs = LikePatterns::new(escape, case_insensitive, ctx.allocation);
+                eval_one_dynamic_like(&value, pattern.as_deref(), &mut programs, case_insensitive, negated)
+            }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn eval_like_dynamic(
-        &mut self, inputs: &[Value], pat_node: &ProgramNode, escape: Option<char>, case_insensitive: bool,
-        negated: bool, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let selecting = selects_payload(pat_node);
-        let rows = RowMask::Indices(mask.iter().zip(inputs).filter_map(|(row, value)| run_step::needs_pattern(selecting, is_null(value)).then_some(row)).collect());
-        let patterns = self.eval_node_masked(pat_node, batch, &rows, ctx)?;
-        Self::match_patterns(inputs, &patterns, selecting, escape, case_insensitive, negated, ctx)
-    }
-
-    fn match_patterns(
-        inputs: &[Value], patterns: &[Value], selecting: bool, escape: Option<char>,
-        case_insensitive: bool, negated: bool, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        let mut patterns = patterns.iter();
-        let mut programs = LikePatterns::new(escape, case_insensitive, ctx.allocation);
-        let mut out = Vec::with_capacity(inputs.len());
-        for input in inputs {
-            let pattern = run_step::needs_pattern(selecting, is_null(input)).then(|| patterns.next().ok_or_else(row_missing)).transpose()?;
-            out.push(eval_one_dynamic_like(input, pattern, &mut programs, case_insensitive, negated)?);
-        }
-        Ok(out)
     }
 
     fn eval_regex_predicate(
@@ -992,8 +830,8 @@ impl<'a> ProgramRun<'a> {
         ctx: &EvalContext<'_>,
     ) -> Result<&'node ProgramNode> {
         for (condition, then) in branches {
-            let decision = self.eval_node_masked(condition, input, row, ctx)?;
-            if let [decision] = decision.as_slice() && truth::tested(truth_of(decision), Definite::IsTrue) {
+            let decision = self.eval_operand(condition, input, row, ctx)?;
+            if truth::tested(truth_of(&decision), Definite::IsTrue) {
                 return Ok(then);
             }
         }
@@ -1001,67 +839,39 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_selection(
-        &mut self,
-        selection: &SelectionNode,
-        input: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
+        &mut self, selection: &SelectionNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
         debug_assert_eq!(mask.len(), 1);
-        let one = |value| vec![value];
         match selection {
-            SelectionNode::Case { branches, otherwise, .. } | SelectionNode::SimpleCase { branches, otherwise, .. } =>
-                self.case_values(selection, branches, otherwise, input, mask, ctx),
-            SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } =>
-                self.selection_predicate(selection, left, right, input, mask, ctx).map(one),
-            SelectionNode::Coalesce { items, .. } | SelectionNode::In { values: items, .. } =>
-                self.select_items(selection, items, input, mask, ctx).map(one),
+            SelectionNode::Case { branches, otherwise, .. } => {
+                let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
+                self.eval_one_value(branch, input, mask, ctx)
+            }
+            SelectionNode::SimpleCase { operand, branches, otherwise, .. } =>
+                self.eval_simple_case(operand, branches, otherwise, input, mask, ctx),
+            SelectionNode::And { left, right, .. } => self.eval_logical_binary(true, left, right, input, mask, ctx),
+            SelectionNode::Or { left, right, .. } => self.eval_logical_binary(false, left, right, input, mask, ctx),
+            SelectionNode::Coalesce { items, .. } => self.eval_coalesce(items, input, mask, ctx),
+            SelectionNode::In { input: target, values, negated, .. } =>
+                self.eval_in_list(target, values, *negated, input, mask, ctx),
             SelectionNode::Between { operand, low, high, symmetric, order, .. } =>
-                self.eval_between(operand, low, high, *symmetric, *order, input, mask, ctx).map(one),
+                self.eval_between(operand, low, high, *symmetric, *order, input, mask, ctx),
         }
-    }
-
-    fn select_items(
-        &mut self, selection: &SelectionNode, items: &[ProgramNode],
-        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Value> {
-        if let SelectionNode::In { input: target, negated, .. } = selection {
-            return self.eval_in_list(target, items, *negated, input, mask, ctx);
-        }
-        self.eval_coalesce(items, input, mask, ctx)
-    }
-
-    fn case_values(
-        &mut self, selection: &SelectionNode, branches: &[(ProgramNode, ProgramNode)], otherwise: &ProgramNode,
-        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        if let SelectionNode::SimpleCase { operand, .. } = selection {
-            return self.eval_simple_case(operand, branches, otherwise, input, mask, ctx).map(|value| vec![value]);
-        }
-        let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
-        self.eval_node_masked(branch, input, mask, ctx)
-    }
-
-    fn selection_predicate(
-        &mut self, selection: &SelectionNode, left: &ProgramNode, right: &ProgramNode,
-        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Value> {
-        self.eval_logical_binary(matches!(selection, SelectionNode::And { .. }), left, right, input, mask, ctx)
     }
 
     fn eval_one_value(&mut self, node: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Value> {
-        self.eval_node_masked(node, input, mask, ctx)?.pop().ok_or_else(row_missing)
+        self.eval_operand(node, input, mask, ctx).map(Cow::into_owned)
     }
 
     fn eval_simple_case(
         &mut self, operand: &ProgramNode, branches: &[(ProgramNode, ProgramNode)], otherwise: &ProgramNode,
         input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        let operand = self.eval_one_value(operand, input, mask, ctx)?;
+        let operand = self.eval_operand(operand, input, mask, ctx)?;
         let mut selected = otherwise;
         if !is_null(&operand) {
             for (candidate, payload) in branches {
-                let value = self.eval_one_value(candidate, input, mask, ctx)?;
+                let value = self.eval_operand(candidate, input, mask, ctx)?;
                 if sql_eq_true(&operand, &value, ctx)? { selected = payload; break; }
             }
         }
@@ -1081,19 +891,19 @@ impl<'a> ProgramRun<'a> {
         input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         let message = if and { "AND requires boolean operands" } else { "OR requires boolean operands" };
-        let lhs = of_a_row(self.eval_one_value(left, input, mask, ctx).and_then(|v| boolean_operand(&v, message)))?;
-        truth::joined(and, lhs, || of_a_row(self.eval_one_value(right, input, mask, ctx).and_then(|v| boolean_operand(&v, message))))?
+        let lhs = of_a_row(self.eval_operand(left, input, mask, ctx).and_then(|v| boolean_operand(&v, message)))?;
+        truth::joined(and, lhs, || of_a_row(self.eval_operand(right, input, mask, ctx).and_then(|v| boolean_operand(&v, message))))?
             .map(truth_value)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn eval_between(
-        &mut self, operand: &ProgramNode, low: &ProgramNode, high: &ProgramNode, symmetric: bool,
-        order: PredicateOrder, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    fn eval_between<'v>(
+        &mut self, operand: &'v ProgramNode, low: &'v ProgramNode, high: &'v ProgramNode, symmetric: bool,
+        order: PredicateOrder, input: EvalInput<'v>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         let mut subject = Subject::new(operand);
-        let mut value = |node: &ProgramNode| self.eval_one_value(node, input, mask, ctx);
-        let mut range = |lo: &ProgramNode, hi: &ProgramNode| -> Result<Result<Option<bool>>> {
+        let mut value = |node: &'v ProgramNode| self.eval_operand(node, input, mask, ctx);
+        let mut range = |lo: &'v ProgramNode, hi: &'v ProgramNode| -> Result<Result<Option<bool>>> {
             let lower = subject.compared(lo, &mut value, |a, b| ordered(order, a, b, Relation::GtEq, ctx))?;
             truth::joined(true, lower, || subject.compared(hi, &mut value, |a, b| ordered(order, a, b, Relation::LtEq, ctx)))
         };
@@ -1102,12 +912,12 @@ impl<'a> ProgramRun<'a> {
         Ok(truth_value(within?))
     }
 
-    fn eval_in_list(
-        &mut self, target: &ProgramNode, values: &[ProgramNode], negated: bool,
-        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    fn eval_in_list<'v>(
+        &mut self, target: &'v ProgramNode, values: &'v [ProgramNode], negated: bool,
+        input: EvalInput<'v>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         let mut subject = Subject::new(target);
-        let mut value = |node: &ProgramNode| self.eval_one_value(node, input, mask, ctx);
+        let mut value = |node: &'v ProgramNode| self.eval_operand(node, input, mask, ctx);
         let mut listed: Result<Option<bool>> = Ok(Some(false));
         for candidate in values {
             listed = truth::joined(false, listed, || subject.compared(candidate, &mut value, |a, b| membership_comparison(a, b, ctx)))?;
@@ -1138,16 +948,12 @@ fn eval_one_text_score(
     Ok(Value::F64(scores.score(column.0, probe, analyzer, document)?))
 }
 
-fn eval_like_compiled(inputs: &[Value], re: &rtdb_lang::like::LikeProgram, negated: bool) -> Result<Vec<Value>> {
-    let mut out = Vec::with_capacity(inputs.len());
-    for v in inputs {
-        match v {
-            Value::Null | Value::Undefined => out.push(Value::Null),
-            Value::Utf8(text) => out.push(Value::Bool(run_step::like_apply_negation(re.is_match(text), negated))),
-            _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE requires text operand")),
-        }
+fn eval_like_compiled(input: &Value, re: &rtdb_lang::like::LikeProgram, negated: bool) -> Result<Value> {
+    match input {
+        Value::Null | Value::Undefined => Ok(Value::Null),
+        Value::Utf8(text) => Ok(Value::Bool(run_step::like_apply_negation(re.is_match(text), negated))),
+        _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE requires text operand")),
     }
-    Ok(out)
 }
 
 fn eval_one_dynamic_like(
@@ -1247,6 +1053,18 @@ fn skipped_literal_null_index(policy: LiteralNull, args: &[ProgramNode]) -> Opti
     };
     let first = args.iter().take(limit).position(is_null_literal)?;
     Some(run_step::payload_limit(policy == LiteralNull::SkipAll, first))
+}
+
+#[cfg(test)]
+#[test]
+fn reading_a_value_row_lends_the_cell_and_reports_a_missing_column() {
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let allocation = AllocationScope::new(&budget).unwrap();
+    let values = [Value::Binary(vec![1; 2048])];
+    let row = ExpressionRow::Values(&values);
+    let cell = row.read_cell(0, &allocation).unwrap();
+    assert!(std::ptr::eq(cell.as_ref(), &values[0]));
+    assert_eq!(row.read_cell(1, &allocation).unwrap_err().code, crate::errors::COLUMN_INDEX);
 }
 
 #[cfg(test)]
@@ -1375,14 +1193,14 @@ fn asks_right_first(left: &ProgramNode, right: &ProgramNode) -> bool {
 }
 
 /// The operand of a BETWEEN or an IN. Each comparison of the written-out form reads it, and it is evaluated once for a row.
-struct Subject<'a> { node: &'a ProgramNode, read: Option<Result<Value>> }
+struct Subject<'a> { node: &'a ProgramNode, read: Option<Result<Cow<'a, Value>>> }
 
 impl<'a> Subject<'a> {
     fn new(node: &'a ProgramNode) -> Self { Self { node, read: None } }
 
     fn eval_right_first(
-        &self, other: &ProgramNode, value: &mut dyn FnMut(&ProgramNode) -> Result<Value>,
-    ) -> Result<Result<Option<Value>>> {
+        &self, other: &'a ProgramNode, value: &mut impl FnMut(&'a ProgramNode) -> Result<Cow<'a, Value>>,
+    ) -> Result<Result<Option<Cow<'a, Value>>>> {
         if !asks_right_first(self.node, other) { return Ok(Ok(None)); }
         match of_a_row(value(other))? {
             Ok(other) => Ok(Ok(Some(other))),
@@ -1390,7 +1208,7 @@ impl<'a> Subject<'a> {
         }
     }
 
-    fn read_subject(&mut self, value: &mut dyn FnMut(&ProgramNode) -> Result<Value>) -> Result<&Result<Value>> {
+    fn read_subject(&mut self, value: &mut impl FnMut(&'a ProgramNode) -> Result<Cow<'a, Value>>) -> Result<&Result<Cow<'a, Value>>> {
         if self.read.is_none() { self.read = Some(of_a_row(value(self.node))?); }
         self.read.as_ref().ok_or_else(row_missing)
     }
@@ -1399,8 +1217,8 @@ impl<'a> Subject<'a> {
     /// The outer error stops the query.
     fn compared(
         &mut self,
-        other: &ProgramNode,
-        value: &mut dyn FnMut(&ProgramNode) -> Result<Value>,
+        other: &'a ProgramNode,
+        value: &mut impl FnMut(&'a ProgramNode) -> Result<Cow<'a, Value>>,
         compare: impl FnOnce(&Value, &Value) -> Result<Option<bool>>,
     ) -> Result<Result<Option<bool>>> {
         if unknown_as_written(self.node, other) { return Ok(Ok(None)); }
@@ -1413,8 +1231,8 @@ impl<'a> Subject<'a> {
     }
 
     fn compare_after_first(
-        &mut self, other: &ProgramNode, first: Option<Value>,
-        value: &mut dyn FnMut(&ProgramNode) -> Result<Value>,
+        &mut self, other: &'a ProgramNode, first: Option<Cow<'a, Value>>,
+        value: &mut impl FnMut(&'a ProgramNode) -> Result<Cow<'a, Value>>,
         compare: impl FnOnce(&Value, &Value) -> Result<Option<bool>>,
     ) -> Result<Result<Option<bool>>> {
         let subject = match self.read_subject(value)? {
@@ -1435,10 +1253,6 @@ fn is_null_literal(node: &ProgramNode) -> bool {
 
 fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
-}
-
-fn read_column_row(col: &Column, row: usize) -> Result<Value> {
-    col.value(row)
 }
 
 fn normalize_output_type(declared: &LogicalType, values: &[Value]) -> LogicalType {
