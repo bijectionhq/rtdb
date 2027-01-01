@@ -149,25 +149,44 @@ impl DiscardedRings {
 
 /// All lease renewals of the exact uploads in one discard.
 /// Each batch checks exclusive ownership and the last listing checks for claims on the same rings.
-struct DiscardClaims<'a>(Vec<&'a ClaimName>);
+pub(super) struct DiscardClaims<'a> {
+    original: &'a [ClaimName],
+    by_ring: Vec<&'a ClaimName>,
+}
 
 impl<'a> DiscardClaims<'a> {
-    fn of(claims: &'a [ClaimName]) -> Self {
-        let mut names: Vec<_> = claims.iter().collect();
-        names.sort_unstable_by(|a, b| Self::identity(a).cmp(&Self::identity(b)));
-        Self(names)
+    pub(super) fn of(original: &'a [ClaimName]) -> Self {
+        let mut by_ring: Vec<_> = original.iter().collect();
+        by_ring.sort_unstable_by(|a, b| Self::identity(a).cmp(&Self::identity(b)));
+        Self { original, by_ring }
     }
 
-    fn identity(claim: &ClaimName) -> (&ObjectKey, &Uuid, &Claimant, &Option<KeyringId>) {
-        (&claim.object, &claim.database, &claim.claimant, &claim.ring)
+    fn identity(claim: &ClaimName) -> (&Option<KeyringId>, &ObjectKey, &Uuid, &Claimant) {
+        (&claim.ring, &claim.object, &claim.database, &claim.claimant)
     }
 
     fn owns(&self, owner: &ClaimName) -> bool {
         let wanted = Self::identity(owner);
-        let index = self.0.partition_point(|own| Self::identity(own) < wanted);
-        self.0.get(index).is_some_and(|own| ring_step::swap_claim_matches_owned(
+        let index = self.by_ring.partition_point(|own| Self::identity(own) < wanted);
+        self.by_ring.get(index).is_some_and(|own| ring_step::swap_claim_matches_owned(
             owner.database == own.database, owner.claimant == own.claimant, owner.ring == own.ring, owner.object == own.object,
         ))
+    }
+
+    /// Renewals are separate ownership evidence but require just one physical operation per ring and name.
+    fn distinct(names: &[&'a ClaimName]) -> impl Iterator<Item = &'a ClaimName> {
+        names.chunk_by(|a, b| a.ring == b.ring && a.object == b.object).filter_map(|group| group.first().copied())
+    }
+
+    pub(super) fn uploads(&self) -> impl Iterator<Item = &'a ClaimName> {
+        Self::distinct(&self.by_ring)
+    }
+
+    pub(super) fn objects_on(&self, ring: KeyringId) -> impl Iterator<Item = &'a ObjectKey> {
+        let first = self.by_ring.partition_point(|claim| claim.ring < Some(ring));
+        let (_, tail) = self.by_ring.split_at(first);
+        let count = tail.partition_point(|claim| claim.ring == Some(ring));
+        Self::distinct(tail.split_at(count).0).map(|claim| &claim.object)
     }
 }
 
@@ -3321,23 +3340,22 @@ impl Reclamation<'_> {
     /// Sample before reading claim ownership and successor reach, then close
     /// before touching any ring. An unanswered upload keeps its claim until its keyring opens it no more.
     /// Answers what the last list of the issuer's claims says of the keyrings: the discard ends `claims` and no other.
-    pub(super) async fn reserve_swap_discard(&self, issuer: Uuid, claims: &[ClaimName]) -> Result<DiscardedRings> {
-        let owned = DiscardClaims::of(claims);
+    pub(super) async fn reserve_swap_discard(&self, issuer: Uuid, claims: &DiscardClaims<'_>) -> Result<DiscardedRings> {
         let mut seen = BTreeSet::new();
         let mut probed = Vec::new();
-        for claim in claims {
+        for claim in claims.original {
             // A renewed upload has a claim for each end. All of them go, or none.
             if !seen.insert(&claim.object) { continue; }
             let probe = RetirementProbe::begin(self.storage.store().as_ref(), &claim.object).await?;
             probed.push((claim, probe));
             if probed.len() == PROBED_TOGETHER {
-                self.reserve_swap_batch(issuer, &owned, &mut probed).await?;
+                self.reserve_swap_batch(issuer, claims, &mut probed).await?;
             }
         }
         drop(seen);
-        self.reserve_swap_batch(issuer, &owned, &mut probed).await?;
+        self.reserve_swap_batch(issuer, claims, &mut probed).await?;
         drop(probed);
-        self.discarded_rings_after(issuer, &owned).await
+        self.discarded_rings_after(issuer, claims).await
     }
 
     /// Whether a unit that the walk found in the store is in none of `seals`, which were read after it. The store lost it in

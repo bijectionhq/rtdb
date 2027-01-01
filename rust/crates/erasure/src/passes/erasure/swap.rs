@@ -41,7 +41,7 @@ use super::{
     plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
     posting_wait::PostingWait,
 };
-use crate::{ErasureStorage, passes::collection::DiscardedRings};
+use crate::{ErasureStorage, passes::collection::{DiscardClaims, DiscardedRings}};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -406,11 +406,10 @@ fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
 /// All discardable names have been closed against new uploads. Retirement
 /// also requires that every name on this exact revision belongs to the discard, and that no other claim names the ring.
 async fn retire_discarded(
-    units: &UnitStore, ring: KeyringId, claims: &[ClaimName], others: RingClaims,
+    units: &UnitStore, ring: KeyringId, claims: &DiscardClaims<'_>, others: RingClaims,
 ) -> Result<()> {
     let Some(inventory) = units.keys().inventory(ring).await? else { return Ok(()) };
-    let given_up = claims.iter().filter(|claim| claim.ring == Some(ring))
-        .map(|claim| (claim.object.to_string(), NameEvidence::GivenUp)).collect();
+    let given_up = claims.objects_on(ring).map(|object| (object.to_string(), NameEvidence::GivenUp)).collect();
     match inventory.condemn(others, &given_up) {
         Ok(condemned) => Ok(condemned.retire().await?),
         Err(KeptRing { kept: RingKept::Unread(_), name: Some(name), .. }) => Err(rtdb_unit_contract::error::Error::ConflictingObject(name).into()),
@@ -619,27 +618,30 @@ impl<'a> EraseSwap<'a> {
     }
 
     fn bucket_claim(
-        claim: &ClaimName, live: &BTreeSet<KeyringId>, rings: &mut BTreeSet<KeyringId>,
-        shared: &mut BTreeSet<(KeyringId, ObjectKey)>, unsealed: &mut BTreeSet<ObjectKey>,
+        claim: &ClaimName, live: &BTreeSet<KeyringId>, rings: &mut Vec<KeyringId>,
+        shared: &mut Vec<(KeyringId, ObjectKey)>, unsealed: &mut Vec<ObjectKey>,
     ) {
         let ring_is_live = claim.ring.is_some_and(|ring| live.contains(&ring));
         match (swap_step::discard_claim_bucket(claim.ring.is_some(), ring_is_live), claim.ring) {
-            (swap_step::DiscardClaimBucket::RetireRing, Some(ring)) => { rings.insert(ring); }
-            (swap_step::DiscardClaimBucket::PunctureShared, Some(ring)) => { shared.insert((ring, claim.object.clone())); }
-            (swap_step::DiscardClaimBucket::UnsealedObject, _) | (_, None) => { unsealed.insert(claim.object.clone()); }
+            (swap_step::DiscardClaimBucket::RetireRing, Some(ring)) => {
+                if rings.last() != Some(&ring) { rings.push(ring); }
+            }
+            (swap_step::DiscardClaimBucket::PunctureShared, Some(ring)) => shared.push((ring, claim.object.clone())),
+            (swap_step::DiscardClaimBucket::UnsealedObject, _) | (_, None) => unsealed.push(claim.object.clone()),
         }
     }
 
     fn partition_discard_claims(
-        claims: &[ClaimName], live: &BTreeSet<KeyringId>,
+        claims: &DiscardClaims<'_>, live: &BTreeSet<KeyringId>,
     ) -> (Vec<KeyringId>, Vec<(KeyringId, ObjectKey)>, Vec<ObjectKey>) {
-        let mut rings = BTreeSet::new();
-        let mut shared = BTreeSet::new();
-        let mut unsealed = BTreeSet::new();
-        for claim in claims {
+        let (mut rings, mut shared, mut unsealed) = (Vec::new(), Vec::new(), Vec::new());
+        for claim in claims.uploads() {
             Self::bucket_claim(claim, live, &mut rings, &mut shared, &mut unsealed);
         }
-        (rings.into_iter().rev().collect(), shared.into_iter().rev().collect(), unsealed.into_iter().collect())
+        // The plan pops each ring and then each shared upload in ascending order.
+        rings.reverse();
+        shared.reverse();
+        (rings, shared, unsealed)
     }
 
     /// Destroys the uploads of `claims` and releases those claims. [`upload_discard_run`] decides each step. A keyring of `live` also
@@ -648,8 +650,8 @@ impl<'a> EraseSwap<'a> {
         &self, issuer: Uuid, uploads: &UploadTag, claims: Vec<ClaimName>, live: &BTreeSet<KeyringId>,
     ) -> Result<()> {
         if claims.is_empty() { return Ok(()); }
-        let (rings, shared, unsealed) = Self::partition_discard_claims(&claims, live);
-        let claims = &claims;
+        let claims = &DiscardClaims::of(&claims);
+        let (rings, shared, unsealed) = Self::partition_discard_claims(claims, live);
         let port = |(act, mut reserved): (_, Option<DiscardedRings>)| async move {
             let told = self.discard_act(issuer, uploads, claims, &mut reserved, act).await.unwrap_or_else(upload_discard_run::Told::Failed);
             Ok::<_, Infallible>((told, reserved))
@@ -693,17 +695,17 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn retire_claims(
-        &self, ring: KeyringId, reserved: Option<&DiscardedRings>, claims: &[ClaimName],
+        &self, ring: KeyringId, reserved: Option<&DiscardedRings>, claims: &DiscardClaims<'_>,
     ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
         let others = reserved.ok_or_else(|| super::corrupt("A discard retires a keyring without a reservation"))?
             .claims_on(ring);
         retire_discarded(self.storage.units(), ring, claims, others).await?;
         self.require_ring_settled(ring, false).await?;
-        Ok(upload_discard_run::Told::Retired(claims.iter().filter(|claim| claim.ring == Some(ring)).map(|claim| claim.object.clone()).collect()))
+        Ok(upload_discard_run::Told::Retired(claims.objects_on(ring).cloned().collect()))
     }
 
     async fn reserve_claims(
-        &self, issuer: Uuid, claims: &[ClaimName], reserved: &mut Option<DiscardedRings>,
+        &self, issuer: Uuid, claims: &DiscardClaims<'_>, reserved: &mut Option<DiscardedRings>,
     ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
         *reserved = Some(crate::Reclamation::over(self.storage, self.time.clone()).reserve_swap_discard(issuer, claims).await?);
         Ok(upload_discard_run::Told::Reserved)
@@ -712,7 +714,7 @@ impl<'a> EraseSwap<'a> {
     /// Carries out one act of [`upload_discard_run`] on `claims`. `reserved` holds what the reservation said of their keyrings. An error
     /// says nothing of whether a write landed.
     async fn discard_act(
-        &self, issuer: Uuid, uploads: &UploadTag, claims: &[ClaimName], reserved: &mut Option<DiscardedRings>,
+        &self, issuer: Uuid, uploads: &UploadTag, claims: &DiscardClaims<'_>, reserved: &mut Option<DiscardedRings>,
         act: upload_discard_run::Act<KeyringId, (KeyringId, ObjectKey), ObjectKey>,
     ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
         use upload_discard_run::{Act, Told};
@@ -721,16 +723,18 @@ impl<'a> EraseSwap<'a> {
             Act::Lease | Act::LeaseAgain => self.record_unbounded_key_lease(issuer).await.map(|()| Told::Leased),
             Act::Retire(ring) => self.retire_claims(ring, reserved.as_ref(), claims).await,
             Act::Puncture((ring, object)) => self.discard_act_puncture(ring, object).await,
-            Act::Remove(objects) => self.retire_uploads(uploads, &objects.into_iter().collect()).await.map(|()| Told::Removed),
+            Act::Remove(objects) => self.retire_uploads(uploads, objects).await.map(|()| Told::Removed),
         }
     }
 
     /// Deletes `objects` and then releases this attempt's claims on them, and on no other object: a claim that the attempt
     /// took after the caller chose `objects` stays.
-    async fn retire_uploads(&self, uploads: &UploadTag, objects: &BTreeSet<ObjectKey>) -> Result<()> {
+    async fn retire_uploads(&self, uploads: &UploadTag, mut objects: Vec<ObjectKey>) -> Result<()> {
+        objects.sort_unstable();
+        objects.dedup();
         let mut gone = Vec::with_capacity(objects.len());
         for object in objects {
-            gone.push(self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?);
+            gone.push(self.storage.object_retirement().retire(self.storage.store().as_ref(), &object).await?);
         }
         uploads.release_retired(&gone).await
     }
@@ -1823,6 +1827,35 @@ fn successor_races_can_only_rebuild_without_prior_doubt() {
 }
 
 #[cfg(test)]
+#[test]
+fn renewed_discard_claims_schedule_each_ring_and_physical_upload_once_in_order() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let database = Uuid::from_u128(123);
+    let ring = |i| KeyringId { lineage: rtdb_keys::names::LineageId([2; 16]), keyring: [i; 16] };
+    let key = |n| ObjectKey::new(format!("~objects/ab/{n}")).unwrap();
+    let mut names = Vec::new();
+    for expires in [30, 20, 10] {
+        let claimant = Claimant::EraseJob { issuer: database, position: 11, expires };
+        for (r, n) in [(Some(3), 9), (None, 7), (Some(1), 8), (Some(6), 5), (Some(3), 4), (Some(2), 3),
+                       (Some(1), 2), (Some(1), 8), (None, 6)] {
+            names.push(ClaimName { database, claimant, ring: r.map(ring), object: key(n) });
+        }
+    }
+    let claims = DiscardClaims::of(&names);
+    let (rings, shared, unsealed) = EraseSwap::partition_discard_claims(&claims, &BTreeSet::from([ring(3), ring(6)]));
+    assert_eq!(rings, [ring(2), ring(1)]);
+    assert_eq!(shared, [(ring(6), key(5)), (ring(3), key(9)), (ring(3), key(4))]);
+    assert_eq!(unsealed, [key(6), key(7)]);
+    for i in 0..=7 {
+        let expected: BTreeSet<_> = names.iter().filter(|name| name.ring == Some(ring(i))).map(|name| &name.object).collect();
+        let actual: Vec<_> = claims.objects_on(ring(i)).collect();
+        assert!(actual.iter().copied().eq(expected));
+        assert!(actual.iter().all(|object| names.iter().any(|name| std::ptr::eq(*object, &name.object))));
+    }
+}
+
+#[cfg(test)]
 #[tokio::test]
 async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     let store = rtdb_unit_store::memory::writer();
@@ -1831,9 +1864,10 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     let seal = keys.assign(&object).await.unwrap().seal;
     keys.publish().await.unwrap();
     let claims = |others| RingClaims::read(others, rtdb_blob::Observed::now());
-    let refusal = retire_discarded(&store, seal.ring(), &[], claims(false)).await.unwrap_err();
+    let discard = DiscardClaims::of(&[]);
+    let refusal = retire_discarded(&store, seal.ring(), &discard, claims(false)).await.unwrap_err();
     assert_eq!(refusal.code, rtdb_unit_contract::error::IMMUTABLE_OBJECT_CONFLICT);
-    let claimed = retire_discarded(&store, seal.ring(), &[], claims(true)).await.unwrap_err();
+    let claimed = retire_discarded(&store, seal.ring(), &discard, claims(true)).await.unwrap_err();
     assert_eq!(claimed.code, rtdb_unit_contract::error::KEY_HOME_BUSY);
     assert_eq!(store.keys().settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
 }

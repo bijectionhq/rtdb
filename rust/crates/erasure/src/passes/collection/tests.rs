@@ -945,6 +945,7 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
 
 #[tokio::test]
 async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() {
+    use super::DiscardClaims;
     use rtdb_keys::names::{KeyringId, LineageId};
     use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
     let (cell, store) = fixture();
@@ -955,7 +956,7 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     let foreign = KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [8; 16] };
     tag.tag(&key, foreign).await.unwrap();
     let pass = cell.reclamation();
-    assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
+    assert!(pass.reserve_swap_discard(CHILD, &DiscardClaims::of(&tag.claimed().unwrap())).await.is_err());
     tag.release_all().await.unwrap();
     let tag = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 9, 100);
     tag.tag(&key, store.seal_of(&key).await.unwrap().ring()).await.unwrap();
@@ -963,7 +964,7 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     assert_eq!((tag.lease_expires(), tag.claimed().unwrap().len()), (200, 2));
     let records = CollectionRecords::new(&store);
     let other = records.claim(CHILD, Claimant::Rewrite(DATABASE), None, key.clone()).await.unwrap();
-    assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
+    assert!(pass.reserve_swap_discard(CHILD, &DiscardClaims::of(&tag.claimed().unwrap())).await.is_err());
     assert!(cell.raw.holds(&key).await);
     store.admit_object(&key).await.unwrap();
     records.release_claim_key(other.claim_key()).await.unwrap();
@@ -977,7 +978,7 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     let stale = RetirementProbe::begin(&store, &key).await.unwrap();
     store.admit_object(&key).await.unwrap();
     assert!(!stale.close(&store).await.unwrap());
-    pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.unwrap();
+    pass.reserve_swap_discard(CHILD, &DiscardClaims::of(&tag.claimed().unwrap())).await.unwrap();
     assert!(store.admit_object(&key).await.is_err());
 }
 
@@ -1052,7 +1053,7 @@ async fn discard_lists_owners_once_for_all_probes_and_other_rings_once_after_clo
     let before = counts.lists_of(&directory);
     let claims = tag.claimed().unwrap();
     assert_eq!(claims.len(), 16);
-    let reserved = cell.reclamation().reserve_swap_discard(CHILD, &claims).await.unwrap();
+    let reserved = cell.reclamation().reserve_swap_discard(CHILD, &super::DiscardClaims::of(&claims)).await.unwrap();
     assert_eq!(counts.lists_of(&directory) - before, 2);
     assert_eq!(reserved.others, std::collections::BTreeSet::from([ring(5)]));
     let listed = records.claims(CHILD).await.unwrap();
