@@ -1,6 +1,6 @@
 //! Local conditional objects for a process's key and register buckets.
-//! Hold one file lock across observation, comparison, publication and directory sync.
-//! A reader also settles an interrupted publication before reporting an object.
+//! Publications hold the exclusive file lock across observation, comparison, publication and directory sync.
+//! Readers share the lock while observing names and settling interrupted publications.
 
 use std::{
     collections::BTreeMap,
@@ -81,14 +81,28 @@ fn name_of(parent: &Path, leaf: &str) -> io::Result<String> {
     }
 }
 
-fn lock(root: &Path) -> io::Result<File> {
+struct ReadLock { _file: File }
+struct WriteLock(File);
+
+fn open_lock(root: &Path) -> io::Result<File> {
     fs::create_dir_all(root)?;
-    let file = File::options().create(true).truncate(false).read(true).write(true).open(root.join(".lock"))?;
-    file.lock()?;
-    Ok(file)
+    File::options().create(true).truncate(false).read(true).write(true).open(root.join(".lock"))
 }
 
-fn announce(mut lock: &File) -> io::Result<()> {
+fn read_lock(root: &Path) -> io::Result<ReadLock> {
+    let file = open_lock(root)?;
+    file.lock_shared()?;
+    Ok(ReadLock { _file: file })
+}
+
+fn write_lock(root: &Path) -> io::Result<WriteLock> {
+    let file = open_lock(root)?;
+    file.lock()?;
+    Ok(WriteLock(file))
+}
+
+fn announce(writer: &WriteLock) -> io::Result<()> {
+    let mut lock = &writer.0;
     let length = bucket_step::counter_bytes(lock.metadata()?.len()).ok_or_else(invalid)?;
     let mut raw = [0; 8];
     let bytes = raw.get_mut(..length).ok_or_else(invalid)?;
@@ -151,8 +165,9 @@ impl FileBucket {
         Self { name: name.to_owned(), root: root.into(), policy, clock }
     }
 
-    fn access<'a, T: Send + 'static>(
-        &'a self, work: impl FnOnce(Publication<'_>, File) -> Result<T, RegisterError> + Send + 'static,
+    fn access<'a, L: 'static, T: Send + 'static>(
+        &'a self, lock: fn(&Path) -> io::Result<L>,
+        work: impl FnOnce(Publication<'_>, L) -> Result<T, RegisterError> + Send + 'static,
     ) -> BoxFuture<'a, Result<T, RegisterError>> {
         let root = self.root.clone();
         let apple_sync = self.policy;
@@ -169,7 +184,7 @@ impl FileBucket {
 impl Objects for FileBucket {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         let path = relative(key);
-        self.access(move |media, lock| {
+        self.access(read_lock, move |media, lock| {
             let live = media.root.join(path.map_err(failed)?);
             let Some(bytes) = if_present(fs::read(&live)).map_err(failed)? else { return Ok(None) };
             media.sync_entry(&live).map_err(failed)?;
@@ -181,7 +196,7 @@ impl Objects for FileBucket {
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         let path = relative(key);
-        self.access(move |media, lock| {
+        self.access(write_lock, move |media, lock| {
             let live = media.root.join(path.map_err(failed)?);
             let current = current_tag(&media, &live).map_err(failed)?;
             let put = bucket_rules::put(&condition, current.as_ref())?;
@@ -227,7 +242,7 @@ impl Bucket for FileBucket {
     ) -> BoxFuture<'a, Result<BucketListPage, RegisterError>> {
         let prefix = prefix.to_owned();
         let after = after.map(str::to_owned);
-        self.access(move |media, _lock| {
+        self.access(read_lock, move |media, _lock| {
             bucket_rules::check_page(limit, "zero bucket page limit")?;
             let sought = bucket_rules::sought(limit);
             let mut entries = BTreeMap::new();
@@ -246,17 +261,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bucket_readers_overlap_and_exclude_publication_until_the_last_reader_leaves() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = read_lock(dir.path()).unwrap();
+        let second = open_lock(dir.path()).unwrap();
+        second.try_lock_shared().unwrap();
+        let writer = open_lock(dir.path()).unwrap();
+        assert!(matches!(writer.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(first);
+        assert!(matches!(writer.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(second);
+        writer.try_lock().unwrap();
+        drop(writer);
+
+        let held = write_lock(dir.path()).unwrap();
+        let probe = open_lock(dir.path()).unwrap();
+        assert!(matches!(probe.try_lock_shared(), Err(fs::TryLockError::WouldBlock)));
+        assert!(matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(held);
+        probe.try_lock_shared().unwrap();
+    }
+
+    #[test]
     fn announcements_refuse_torn_and_exhausted_counters_without_writing() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".lock");
         for raw in [vec![0; 7], vec![0; 9], vec![0xff; 8]] {
             fs::write(&path, &raw).unwrap();
-            assert_eq!(announce(&lock(dir.path()).unwrap()).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(announce(&write_lock(dir.path()).unwrap()).unwrap_err().kind(), io::ErrorKind::InvalidData);
             assert_eq!(fs::read(&path).unwrap(), raw);
         }
         fs::write(&path, []).unwrap();
         for count in 1u64..=2 {
-            announce(&lock(dir.path()).unwrap()).unwrap();
+            announce(&write_lock(dir.path()).unwrap()).unwrap();
             assert_eq!(fs::read(&path).unwrap(), count.to_be_bytes());
         }
     }
@@ -318,7 +355,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let media = Publication { root: dir.path(), apple_sync: AppleSync::Fsync };
-        let _lock = lock(media.root).unwrap();
+        let _lock = write_lock(media.root).unwrap();
         for name in ["a", "b", "c"] {
             let directory = media.root.join(name);
             fs::create_dir(&directory).unwrap();
