@@ -17,7 +17,7 @@ use rtdb_identity::{UrnSubjectCodec, test_support::keeper_uris};
 use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
 use tokio::{
     process::{Child, Command},
-    time::{Instant, sleep, timeout},
+    time::{sleep, timeout},
 };
 use tonic::{
     Request,
@@ -200,7 +200,8 @@ impl RecoveryFixture {
         )
         .parse::<tonic::metadata::MetadataValue<_>>()
         .map_err(|error| error.to_string())?;
-        let deadline = Instant::now() + within;
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now() + within;
         loop {
             let mut request = Request::new(QueryRequest {
                 database: DATABASE.into(),
@@ -218,7 +219,7 @@ impl RecoveryFixture {
                 },
                 Err(error) => error.to_string(),
             };
-            if Instant::now() >= deadline {
+            if clock.now() >= deadline {
                 return Err(format!("could not open the recovery writer: {error}"));
             }
             sleep(Duration::from_millis(200)).await;

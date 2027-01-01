@@ -7,7 +7,7 @@
 //!   `SIGKILL`, restarts over the same state, and must still return every acknowledged row.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -155,8 +155,8 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
         Ok(session) => session,
         Err(error) => return TestOutcome::Fail(error.to_string()),
     };
-    let mut labels: HashMap<String, (usize, String)> = HashMap::new();
-    let mut commit_times = HashMap::new();
+    let mut labels: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut commit_times = BTreeMap::new();
     let mut executed = 0usize;
     let mut failures = Vec::new();
     for record in &records {
@@ -228,7 +228,7 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
 
 async fn capture_commit_time(
     session: &mut PgSession,
-    times: &mut HashMap<String, String>,
+    times: &mut BTreeMap<String, String>,
     name: &str,
 ) -> Result<TestOutcome, QueryError> {
     let result = final_result(session.simple_query("SHOW latest_submitted_tx").await?);
@@ -252,7 +252,7 @@ async fn capture_commit_time(
 fn resolve_slt_query<'a>(
     sql: &'a str,
     expected: &'a QueryExpectation,
-    times: &HashMap<String, String>,
+    times: &BTreeMap<String, String>,
 ) -> Result<(Cow<'a, str>, Cow<'a, QueryExpectation>), String> {
     const PREFIX: &str = "{{commit:";
     let sql = if sql.contains(PREFIX) {

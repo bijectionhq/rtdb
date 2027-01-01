@@ -101,7 +101,8 @@ impl ServiceProcess {
         });
         let leader = GroupLeader { group, exit, log, _stdin: stdin };
 
-        let deadline = tokio::time::Instant::now() + launch.ready_timeout;
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now() + launch.ready_timeout;
         loop {
             tokio::select! {
                 biased;
@@ -117,7 +118,7 @@ impl ServiceProcess {
             if let Some(endpoints) = read_ready(&launch.protocol, &ready)? {
                 return Ok(Self { leader, endpoints });
             }
-            if tokio::time::Instant::now() >= deadline {
+            if clock.now() >= deadline {
                 let tail = leader.log_tail();
                 leader.kill().await;
                 return Err(format!(
