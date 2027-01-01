@@ -227,6 +227,39 @@ fn resolver_rejects_out_of_order_input_before_corrupting_visibility() {
 }
 
 #[test]
+fn ordered_history_moves_each_source_into_its_first_fragment_across_growth() {
+    use rtdb_fold_core::temporal::{basis::Basis, resolve_ordered, resolve_ordered_at_basis};
+
+    let headers = [
+        event(1, 200, 10, 20, EventOp::Put),
+        event(1, 100, 0, 30, EventOp::Put),
+        event(2, 100, 0, 30, EventOp::Put),
+    ];
+    let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: interval(0, 201) };
+    let basis = Basis::new(Timestamp(200), Timestamp(200), bounds.system_time.upper()).unwrap();
+    let budget = MemoryBudget::new(4096);
+    let sources = || [vec![1u8], vec![2], vec![3]];
+    let check = |rows: &[ResolvedRow<Vec<u8>>], pointers: [*const u8; 3]| {
+        assert_eq!(rows.iter().map(|row| row.source[0]).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
+        assert_eq!([0usize, 1, 4].map(|i| rows[i].source.as_ptr()), pointers);
+    };
+
+    let owned = sources();
+    let pointers = owned.each_ref().map(Vec::as_ptr);
+    let rows = resolve_ordered(headers.iter().zip(owned), bounds, false).unwrap();
+    check(&rows, pointers);
+
+    let owned = sources();
+    let pointers = owned.each_ref().map(Vec::as_ptr);
+    let charged = resolve_ordered_at_basis(headers.iter().zip(owned), bounds, false, Arc::clone(&budget), basis).unwrap();
+    check(charged.as_slice(), pointers);
+    assert_eq!(charged.as_slice(), rows.as_slice());
+    assert!(budget.used_bytes() > 0);
+    drop(charged);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
 fn history_growth_keeps_the_previous_charge_and_reserves_before_cloning() {
     struct CountedSource<'a>(&'a Cell<usize>);
     impl Clone for CountedSource<'_> {
@@ -259,7 +292,7 @@ fn history_growth_keeps_the_previous_charge_and_reserves_before_cloning() {
                 (interval(10, 20), interval(100, 200)),
                 (interval(20, 30), interval(100, i64::MAX)),
             ]);
-            assert_eq!(clones.get(), 3);
+            assert_eq!(clones.get(), 2);
             assert_eq!(budget.used_bytes(), replacement);
             assert_eq!(root.used_bytes(), replacement);
             assert_eq!(root.peak_bytes(), limit);
@@ -269,7 +302,7 @@ fn history_growth_keeps_the_previous_charge_and_reserves_before_cloning() {
             assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {replacement} bytes from budget {limit} with {previous} retained");
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
-            assert_eq!(clones.get(), 2);
+            assert_eq!(clones.get(), 1);
         }
         assert_eq!(budget.used_bytes(), 0);
         assert_eq!(root.used_bytes(), 0);

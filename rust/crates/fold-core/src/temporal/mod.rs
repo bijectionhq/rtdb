@@ -331,7 +331,7 @@ pub struct ResolvedRow<R> {
     pub system_time: Interval,
 }
 
-/// Resolved fragments of one event with their row storage reservation.
+/// Resolved fragments with their row storage reservation.
 pub struct ResolvedRows<R> {
     rows: Vec<ResolvedRow<R>>,
     capacity: usize,
@@ -342,19 +342,22 @@ impl<R> ResolvedRows<R> {
     /// Borrows the rows while their capacity remains reserved.
     pub fn as_slice(&self) -> &[ResolvedRow<R>] { &self.rows }
 
-    fn push(&mut self, memory: &Arc<MemoryBudget>, row: impl FnOnce() -> ResolvedRow<R>) -> Result<()> {
-        if temporal_step::rows_full(self.rows.len(), self.capacity) {
+    fn append(
+        &mut self, resolver: &mut HistoryResolver, header: &EventHeader, source: R, memory: &Arc<MemoryBudget>,
+    ) -> Result<()> where R: Clone {
+        let Self { rows, capacity, _reservation: held } = self;
+        resolver.append_event(header, source, rows, |rows| {
+            if !temporal_step::rows_full(rows.len(), *capacity) { return Ok(()); }
             let overflow = || Anomaly::from_code(crate::errors::HISTORY_ROW_SIZE, "Resolved history capacity exceeds addressable memory");
-            let capacity = temporal_step::grown_capacity(self.capacity, 1).ok_or_else(overflow)?;
-            let bytes = temporal_step::allocation_bytes(capacity, std::mem::size_of::<ResolvedRow<R>>()).ok_or_else(overflow)?;
+            let next = temporal_step::grown_capacity(*capacity, 1).ok_or_else(overflow)?;
+            let bytes = temporal_step::allocation_bytes(next, std::mem::size_of::<ResolvedRow<R>>()).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
-            self.rows.try_reserve_exact(capacity - self.rows.len())
+            rows.try_reserve_exact(next - rows.len())
                 .map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
-            self.capacity = capacity;
-            self._reservation = Some(reservation);
-        }
-        self.rows.push(row());
-        Ok(())
+            *capacity = next;
+            *held = Some(reservation);
+            Ok(())
+        })
     }
 }
 
@@ -424,23 +427,33 @@ impl HistoryResolver {
 
     pub fn resolve<R: Clone>(&mut self, header: &EventHeader, source: R) -> Result<Vec<ResolvedRow<R>>> {
         let mut result = Vec::new();
-        self.resolve_fragments(header, |valid_time, system_time| {
-            result.push(ResolvedRow { source: source.clone(), valid_time, system_time });
-            Ok(())
-        })?;
+        self.append_event(header, source, &mut result, |_| Ok(()))?;
         Ok(result)
     }
 
-    /// Reserves inline row storage on `memory` before cloning the source for each emitted fragment.
+    fn append_event<R: Clone>(
+        &mut self, header: &EventHeader, source: R, rows: &mut Vec<ResolvedRow<R>>,
+        mut reserve: impl FnMut(&mut Vec<ResolvedRow<R>>) -> Result<()>,
+    ) -> Result<()> {
+        let first = rows.len();
+        let mut original = Some(source);
+        self.resolve_fragments(header, |valid_time, system_time| {
+            reserve(rows)?;
+            #[allow(clippy::indexing_slicing, reason = "The first fragment appends the original and reservation only changes capacity.")]
+            let source = original.take().unwrap_or_else(|| rows[first].source.clone());
+            rows.push(ResolvedRow { source, valid_time, system_time });
+            Ok(())
+        })
+    }
+
+    /// Reserves inline row storage on `memory` before moving the source or cloning it for additional fragments.
     /// The returned rows retain the reservation.
     /// Out-of-order input returns `rtdb.fold-core/unsorted-events`.
     /// A ceiling admission error leaves the event unconsumed.
     /// The calculator has consumed the event if result admission fails.
     pub fn resolve_in<R: Clone>(&mut self, header: &EventHeader, source: R, memory: &Arc<MemoryBudget>) -> Result<ResolvedRows<R>> {
         let mut result = ResolvedRows { rows: Vec::new(), capacity: 0, _reservation: None };
-        self.resolve_fragments(header, |valid_time, system_time| {
-            result.push(memory, || ResolvedRow { source: source.clone(), valid_time, system_time })
-        })?;
+        result.append(self, header, source, memory)?;
         Ok(result)
     }
 
@@ -479,7 +492,7 @@ pub fn resolve_ordered<'a, R: Clone>(
 ) -> Result<Vec<ResolvedRow<R>>> {
     let mut resolver = HistoryResolver::new(bounds, clamp_valid_time);
     let mut result = Vec::new();
-    for (header, source) in events { result.extend(resolver.resolve(header, source)?); }
+    for (header, source) in events { resolver.append_event(header, source, &mut result, |_| Ok(()))?; }
     Ok(result)
 }
 
@@ -493,11 +506,7 @@ pub fn resolve_ordered_at_basis<'a, R: Clone>(
 ) -> Result<ResolvedRows<R>> {
     let mut resolver = HistoryResolver::new_with_basis(bounds, clamp_valid_time, Arc::clone(&memory), basis)?;
     let mut rows = ResolvedRows { rows: Vec::new(), capacity: 0, _reservation: None };
-    for (header, source) in events {
-        resolver.resolve_fragments(header, |valid_time, system_time| {
-            rows.push(&memory, || ResolvedRow { source: source.clone(), valid_time, system_time })
-        })?;
-    }
+    for (header, source) in events { rows.append(&mut resolver, header, source, &memory)?; }
     Ok(rows)
 }
 
