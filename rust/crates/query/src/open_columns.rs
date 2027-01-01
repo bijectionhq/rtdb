@@ -913,12 +913,15 @@ fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>) -> Result<
 fn project_sort_keys(
     input: BoxBatchCursor, schema: Schema, order_by: &[SortExpr], preserve_distance: bool, execution: &Execution,
 ) -> Result<(BatchInput, Schema, Vec<SortExpr>)> {
-    let mut columns = schema.fields().iter().map(Field::expression).collect::<Vec<_>>();
-    let mut fields = schema.fields().to_vec();
+    let computed = |key: &SortExpr| !matches!(key.expr, Expr::Column { .. });
+    let keys = order_by.iter().filter(|key| computed(key)).map(|key| &key.expr);
+    let width = schema.len().checked_add(keys.clone().count()).ok_or_else(rtdb_columnar::size_error)?;
+    let mut fields = Vec::with_capacity(width);
+    fields.extend_from_slice(schema.fields());
     let mut order = Vec::with_capacity(order_by.len());
     let mut greatest = fields.iter().map(|field| field.id.0).fold(0, step::greater_id);
     for key in order_by {
-        if matches!(key.expr, Expr::Column { .. }) {
+        if !computed(key) {
             order.push(key.clone());
             continue;
         }
@@ -928,11 +931,9 @@ fn project_sort_keys(
             qualifier: None, qualified_only: false, unnamed: true, data_type: key.expr.data_type() };
         order.push(SortExpr { expr: field.expression(), descending: key.descending, nulls_first: key.nulls_first });
         fields.push(field);
-        columns.push(key.expr.clone());
     }
     let output = Schema::new(fields)?;
-    let input = Box::new(BatchExpressions::new(input, schema, columns, execution.expressions())?
-        .validating_input(true)
+    let input = Box::new(BatchExpressions::with_sort_keys(input, &schema, keys, execution.expressions())?
         .preserving_remaining(preserve_distance || order_by.first().is_some_and(|key| distance_key(&key.expr))));
     Ok((BatchInput::projected(input), output, order))
 }

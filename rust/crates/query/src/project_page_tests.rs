@@ -104,6 +104,50 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
 }
 
 #[tokio::test]
+async fn mixed_order_keys_borrow_the_input_and_append_only_computations_in_order() {
+    use rtdb_plan::{BinaryOp, ColumnId};
+    use rtdb_storage_encoding::logical::ScalarType;
+
+    let execution = execution();
+    let memory = &execution.context.memory;
+    let baseline = memory.used_bytes();
+    let field = |id| Field {
+        id: ColumnId(id), name: format!("k{id}"), qualifier: None, qualified_only: false, unnamed: false,
+        data_type: LogicalType::Scalar(ScalarType::I64),
+    };
+    let schema = Schema::new(vec![field(0), field(u32::MAX)]).unwrap();
+    let a = schema.fields()[0].expression();
+    let b = schema.fields()[1].expression();
+    let order = [
+        SortExpr { expr: Expr::binary(BinaryOp::Subtract, a.clone(), b.clone()), descending: true, nulls_first: false },
+        SortExpr { expr: b.clone(), descending: false, nulls_first: true },
+        SortExpr { expr: Expr::binary(BinaryOp::Add, a, b), descending: false, nulls_first: false },
+    ];
+    let page = rtdb_columnar::ColumnBatch::from_rows(&[
+        vec![Value::I64(5), Value::I64(8)], vec![Value::I64(3), Value::I64(2)],
+    ], memory).unwrap();
+    let owners = [0, 1].map(|i| Arc::downgrade(page.column_reservation(i)));
+    let input = crate::operators::single_batch(Some(page), Arc::clone(&execution.context));
+    let (mut input, output, keys) = project_sort_keys(input, schema, &order, false, &execution).unwrap();
+    assert_eq!(output.fields().iter().map(|field| field.id.0).collect::<Vec<_>>(), [0, u32::MAX, 1, 2]);
+    assert_eq!(keys, [
+        SortExpr { expr: output.fields()[2].expression(), descending: true, nulls_first: false },
+        order[1].clone(),
+        SortExpr { expr: output.fields()[3].expression(), descending: false, nulls_first: false },
+    ]);
+    let page = input.batches.next_batch().await.unwrap().unwrap();
+    for (i, owner) in owners.iter().enumerate() {
+        assert!(Arc::ptr_eq(page.column_reservation(i), &owner.upgrade().unwrap()));
+    }
+    let row = |index| page.columns.iter().map(|column| column.value(index).unwrap()).collect::<Vec<_>>();
+    assert_eq!(row(0), [5, 8, -3, 13].map(Value::I64));
+    assert_eq!(row(1), [3, 2, 1, 5].map(Value::I64));
+    assert!(input.batches.next_batch().await.unwrap().is_none());
+    drop((page, input));
+    assert_eq!(memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
 async fn offset_cannot_hide_a_scalar_refusal_on_the_first_sorted_row() {
     use rtdb_plan::{BinaryOp, SortExpr};
     use rtdb_storage_encoding::logical::ScalarType;

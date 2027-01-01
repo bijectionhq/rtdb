@@ -396,9 +396,15 @@ impl BatchExpressions {
         cursor
     }
 
-    pub fn validating_input(mut self, validate: bool) -> Self {
-        self.validate_input = validate;
-        self
+    /// Validate each page before evaluating the ordering expressions, including a computed window order.
+    pub(crate) fn with_sort_keys<'a>(
+        input: BoxBatchCursor, schema: &Schema, keys: impl Iterator<Item = &'a Expr>, execution: ExpressionExecution,
+    ) -> Result<Self> {
+        let (passthrough, programs) = bind_appended(schema, keys)?;
+        Ok(Self {
+            input, programs: programs.into(), execution, validate_input: true,
+            order: ProjectionOrder::Unproven, passthrough,
+        })
     }
 
     /// Forwards the primary bound without IID provenance when the order key survives.
@@ -428,10 +434,10 @@ impl BatchCursor for BatchExpressions {
 }
 
 /// A checked projection evaluates the remaining input columns before its new keys.
-pub(super) fn bind_appended(schema: &Schema, keys: &[Expr]) -> Result<(usize, Vec<Program>)> {
+pub(super) fn bind_appended<'a>(schema: &Schema, keys: impl IntoIterator<Item = &'a Expr>) -> Result<(usize, Vec<Program>)> {
     let passthrough = super::ProjectionTemplate::copyable_prefix(schema);
     let inherited = schema.fields().iter().skip(passthrough).map(|field| Program::bind_builtin(&field.expression(), schema));
-    let keys = keys.iter().map(|key| Program::bind_builtin(key, schema));
+    let keys = keys.into_iter().map(|key| Program::bind_builtin(key, schema));
     Ok((passthrough, inherited.chain(keys).collect::<Result<_>>()?))
 }
 
