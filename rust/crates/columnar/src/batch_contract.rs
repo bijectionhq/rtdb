@@ -367,6 +367,38 @@ fn compact_gather_preserves_scalar_types_nulls_and_source_order() {
 }
 
 #[test]
+fn compact_gather_respects_sliced_validity_and_both_byte_offset_widths() {
+    use arrow_array::{BinaryArray, LargeBinaryArray, LargeStringArray, StringArray};
+
+    let text = vec![Some("skip"), Some("α"), None, Some(""), Some("東京"), Some("tail")];
+    let bytes = text.iter().map(|value| value.map(str::as_bytes)).collect::<Vec<_>>();
+    let inputs: [ArrayRef; 4] = [
+        Arc::new(StringArray::from(text.clone())), Arc::new(LargeStringArray::from(text)),
+        Arc::new(BinaryArray::from(bytes.clone())), Arc::new(LargeBinaryArray::from(bytes)),
+    ];
+    for array in inputs {
+        let memory = MemoryBudget::new(1 << 20);
+        let page = |start| {
+            let column = Column::Arrow {
+                array: array.slice(start, 3), field: Arc::new(ArrowField::new("x", array.data_type().clone(), true)),
+                logical: None,
+            };
+            ColumnBatch::settled(vec![column], 3, memory.reserve(8192).unwrap()).unwrap()
+        };
+        let sources = [page(1), page(3)];
+        let picks = [(1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 2)];
+        let output = gather_rows(&sources, &picks, &[0], GatherCustody::Compact, &memory).unwrap();
+        let Column::Arrow { array: gathered, .. } = &output.columns[0] else { panic!("expected compact bytes") };
+        for (row, expected) in [4, 2, 1, 3, 4, 3].into_iter().enumerate() {
+            assert_eq!(gathered.slice(row, 1).to_data(), array.slice(expected, 1).to_data());
+        }
+        drop(output);
+        drop(sources);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn compact_gather_detaches_contiguous_rows_even_when_the_source_is_already_sliced() {
     let large = "x".repeat(1 << 18);
     let input: ArrayRef = Arc::new(arrow_array::StringArray::from(vec![large.as_str(), "first", "second"]));

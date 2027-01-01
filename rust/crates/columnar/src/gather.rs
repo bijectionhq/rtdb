@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, mem::size_of, ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef};
+use arrow_array::{Array, ArrayRef, GenericByteArray, types::{BinaryType, ByteArrayType, LargeBinaryType, LargeUtf8Type, Utf8Type}};
 use arrow_schema::{DataType, Field as ArrowField};
 use {
     rtdb_storage_encoding::logical::LogicalType,
@@ -256,15 +256,17 @@ fn gather_scalars(
         }
         arrays.push(array.as_ref());
     }
-    let Some(payload) = scalar_payload(&arrays, rows, field)? else { return Ok(None) };
-    // Allow room for Arrow's typed array pointers and validity views beside our array
-    // table, then for the output bitmap and the values. The fixed allowance covers alignment.
+    // The size pass and Arrow interleave use their typed views in succession.
+    // Fund the larger table before either pass, then the output bitmap and values.
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
     let view_bytes = size_of::<&dyn Array>() + size_of::<Option<(&[u8], usize)>>();
     let views = arguments_step::all_of(sources.len(), view_bytes).ok_or_else(size_error)?;
     let base = gather_step::metadata_after(descriptors, views, logical_bytes).ok_or_else(size_error)?;
+    let lease = sole_charge(&mut scratch)?;
+    lease.cover(base)?;
+    let Some(payload) = scalar_payload(&arrays, rows, ty)? else { return Ok(None) };
     let bound = gather_step::metadata_after(base, gather_step::validity_bytes(rows.len()), payload).ok_or_else(size_error)?;
-    sole_charge(&mut scratch)?.cover(bound)?;
+    lease.cover(bound)?;
     // Compact custody must detach even a contiguous run or a whole page that
     // is itself a slice. Only retain_scalar_span may choose to pin its source.
     let array = arrow_select::interleave::interleave(&arrays, rows)
@@ -273,21 +275,32 @@ fn gather_scalars(
     Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, scratch)))
 }
 
-fn scalar_payload(arrays: &[&dyn Array], rows: &[(usize, usize)], field: &ArrowField) -> Result<Option<usize>> {
-    let width = match field.data_type() {
+fn scalar_payload(arrays: &[&dyn Array], rows: &[(usize, usize)], ty: &DataType) -> Result<Option<usize>> {
+    let width = match ty {
         DataType::Boolean => 1,
-        DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => {
-            let mut payload = gather_step::scalar_offsets(rows.len()).ok_or_else(size_error)?;
-            let has_nulls = arrays.iter().any(|array| array.null_count() != 0);
-            for &(source, row) in rows {
-                let Some(&array) = arrays.get(source) else { return Ok(None) };
-                let bytes = flat_copy_bytes(field, array, row)?;
-                if has_nulls && gather_step::hides_bytes(Some(bytes)) && array.is_null(row) { return Ok(None); }
-                payload = gather_w34_step::visible_after(payload, Some(bytes)).ok_or_else(size_error)?;
-            }
-            return Ok(Some(payload));
-        }
+        DataType::Utf8 => return byte_payload::<Utf8Type>(arrays, rows, crate::page::row_span),
+        DataType::Binary => return byte_payload::<BinaryType>(arrays, rows, crate::page::row_span),
+        DataType::LargeUtf8 => return byte_payload::<LargeUtf8Type>(arrays, rows, crate::page::long_row_span),
+        DataType::LargeBinary => return byte_payload::<LargeBinaryType>(arrays, rows, crate::page::long_row_span),
         ty => match ty.primitive_width() { Some(width) => width, None => return Ok(None) },
     };
     arguments_step::all_of(rows.len(), width).map(Some).ok_or_else(size_error)
+}
+
+fn byte_payload<T: ByteArrayType>(
+    arrays: &[&dyn Array], rows: &[(usize, usize)],
+    span: impl Fn(&[T::Offset], usize, usize) -> Option<Range<usize>>,
+) -> Result<Option<usize>> {
+    let mut payload = gather_step::scalar_offsets(rows.len()).ok_or_else(size_error)?;
+    let mut typed = Vec::with_capacity(arrays.len());
+    for &array in arrays { typed.push(crate::parts::cast::<GenericByteArray<T>>(array)?); }
+    let has_nulls = typed.iter().any(|array| array.null_count() != 0);
+    for &(source, row) in rows {
+        let Some(&array) = typed.get(source) else { return Ok(None) };
+        let held = array.value_data().len();
+        let bytes = span(array.value_offsets(), row, held).ok_or_else(crate::parts::layout)?.len();
+        if has_nulls && gather_step::hides_bytes(Some(bytes)) && array.is_null(row) { return Ok(None); }
+        payload = gather_w34_step::visible_after(payload, Some(bytes)).ok_or_else(size_error)?;
+    }
+    Ok(Some(payload))
 }
