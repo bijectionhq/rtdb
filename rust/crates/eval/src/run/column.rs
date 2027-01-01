@@ -32,6 +32,43 @@ enum BatchValue {
     Array(Vector),
 }
 
+/// Keep the common arities inline from argument evaluation through the kernel's slice ABI.
+enum KernelInputs<T> {
+    Unary(T),
+    Binary([T; 2]),
+    Variadic(Vec<T>),
+}
+
+impl<T> KernelInputs<T> {
+    fn try_map<'a, A>(args: &'a [A], mut read: impl FnMut(&'a A) -> Result<T>) -> Result<Self> {
+        Ok(match args {
+            [one] => Self::Unary(read(one)?),
+            [left, right] => Self::Binary([read(left)?, read(right)?]),
+            _ => {
+                let mut values = Vec::with_capacity(args.len());
+                for arg in args { values.push(read(arg)?); }
+                Self::Variadic(values)
+            }
+        })
+    }
+
+    fn as_slice(&self) -> &[T] {
+        match self {
+            Self::Unary(one) => std::slice::from_ref(one),
+            Self::Binary(pair) => pair,
+            Self::Variadic(values) => values,
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        match self {
+            Self::Unary(one) => std::slice::from_mut(one),
+            Self::Binary(pair) => pair,
+            Self::Variadic(values) => values,
+        }
+    }
+}
+
 /// An Arrow kernel borrows a column or broadcasts one funded cell.
 enum KernelDatum<'a> {
     Column(&'a dyn Array),
@@ -647,11 +684,8 @@ impl ProgramRun<'_> {
         if dispatch.evaluation_policy() != EvaluationPolicy::default() {
             return self.eval_policy_call(dispatch, args, ty, batch, mask, ctx);
         }
-        let inputs = args
-            .iter()
-            .map(|arg| self.eval_vector(arg, batch, mask, ctx))
-            .collect::<Result<Vec<_>>>()?;
-        self.invoke_kernel(dispatch, &inputs, ty, mask.len(), ctx)
+        let inputs = KernelInputs::try_map(args, |arg| self.eval_vector(arg, batch, mask, ctx))?;
+        self.invoke_kernel(dispatch, inputs.as_slice(), ty, mask.len(), ctx)
     }
 
     fn invoke_kernel(
@@ -668,8 +702,8 @@ impl ProgramRun<'_> {
                 if !kernel.is_columnar() {
                     return Self::invoke_rows(inputs, ty, len, ctx, |args| kernel.eval_row(args, ty, ctx));
                 }
-                let operands = inputs.iter().map(BatchValue::operand).collect::<Vec<_>>();
-                let result = kernel.eval_column(&operands, len, ty, ctx)?;
+                let operands = KernelInputs::try_map(inputs, |input| Ok(input.operand()))?;
+                let result = kernel.eval_column(operands.as_slice(), len, ty, ctx)?;
                 let logical = ty_for_field(result.array(), ty)?;
                 Vector::new(result, logical).map(BatchValue::Array)
             }
@@ -687,10 +721,11 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
         invoke: impl Fn(&[Value]) -> Result<Value>,
     ) -> Result<BatchValue> {
-        let mut args = vec![Value::Null; inputs.len()];
+        let mut args = KernelInputs::try_map(inputs, |_| Ok(Value::Null))?;
+        let args = args.as_mut_slice();
         evaluate_rows(ty, len, ctx, |row| {
-            BatchValue::fill_arguments(inputs, &mut args, row)?;
-            invoke(&args)
+            BatchValue::fill_arguments(inputs, args, row)?;
+            invoke(args)
         })
     }
 
@@ -1438,6 +1473,62 @@ fn arrow_datums_borrow_column_storage_and_broadcast_one_funded_cell_on_either_si
     }
     drop(constant);
     assert_eq!(budget.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn kernel_inputs_keep_small_calls_inline_and_stop_at_the_first_error() {
+    let args = ["a".repeat(512), "b".to_owned(), "c".to_owned()];
+    for len in 0..=args.len() {
+        let mut inputs = KernelInputs::try_map(&args[..len], |arg| Ok(arg.as_str())).unwrap();
+        assert!(match len {
+            1 => matches!(inputs, KernelInputs::Unary(_)),
+            2 => matches!(inputs, KernelInputs::Binary(_)),
+            _ => matches!(inputs, KernelInputs::Variadic(_)),
+        });
+        assert_eq!(inputs.as_slice().len(), len);
+        for (value, input) in inputs.as_slice().iter().zip(&args) {
+            assert!(std::ptr::eq(*value, input.as_str()));
+        }
+        inputs.as_mut_slice().reverse();
+        assert!(inputs.as_slice().iter().copied().eq(args[..len].iter().rev().map(String::as_str)));
+    }
+    for len in [2, 3] {
+        let mut read = 0;
+        let result = KernelInputs::try_map(&args[..len], |arg| {
+            read += 1;
+            if arg == "b" { Err(row_missing()) } else { Ok(arg.len()) }
+        });
+        assert!(result.is_err());
+        assert_eq!(read, 2);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn row_kernel_slices_keep_arity_and_refresh_dynamic_inputs() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let effects = DeterministicEffects::new(Seed(38), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = crate::tests::test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let numbers = ChargedColumn::shared(Arc::new(arrow_array::Int64Array::from(vec![2, 5])));
+    let inputs = [
+        BatchValue::Array(Vector::new(numbers, ty.clone()).unwrap()),
+        BatchValue::Scalar(Value::I64(10)), BatchValue::Scalar(Value::I64(100)),
+    ];
+    for (len, expected) in [(0, [0, 0]), (1, [2, 5]), (2, [12, 15]), (3, [112, 115])] {
+        let output = ProgramRun::invoke_rows(&inputs[..len], &ty, 2, &ctx, |values| {
+            assert_eq!(values.len(), len);
+            let sum = values.iter().map(|value| match value { Value::I64(n) => *n, _ => panic!() }).sum();
+            Ok(Value::I64(sum))
+        }).unwrap();
+        for (row, n) in expected.into_iter().enumerate() {
+            assert_eq!(output.read(row).unwrap(), Value::I64(n));
+        }
+    }
 }
 
 #[cfg(test)]

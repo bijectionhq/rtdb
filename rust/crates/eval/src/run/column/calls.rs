@@ -29,7 +29,7 @@ impl ProgramRun<'_> {
             return Ok(BatchValue::Scalar(Value::Null));
         }
         let inputs = self.policy_inputs(policy.order, args, batch, mask, ctx)?;
-        self.invoke_kernel(dispatch, &inputs, ty, mask.len(), ctx)
+        self.invoke_kernel(dispatch, inputs.as_slice(), ty, mask.len(), ctx)
     }
 
     /// The answer of an operation that looks at its operands before their ordinary evaluation, if this call has one.
@@ -121,18 +121,18 @@ impl ProgramRun<'_> {
 
     fn policy_inputs(
         &mut self, order: ArgumentOrder, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<BatchValue>> {
+    ) -> Result<KernelInputs<BatchValue>> {
         match (order, args) {
             (ArgumentOrder::FiniteFirst, [input, scale]) => {
                 let input = self.eval_vector(input, batch, mask, ctx)?;
                 let finite = finite_rows(&input, mask.len(), ctx)?;
                 let scale = self.eval_demanded(scale, batch, mask, &finite, ctx)?;
-                Ok(vec![input, scale])
+                Ok(KernelInputs::Binary([input, scale]))
             }
             (ArgumentOrder::PresentSecond, [base, input]) => {
                 let input = self.eval_vector(input, batch, mask, ctx)?;
                 let base = self.eval_demanded(base, batch, mask, &input.present(mask.len()), ctx)?;
-                Ok(vec![base, input])
+                Ok(KernelInputs::Binary([base, input]))
             }
             _ => self.policy_remaining(order, args, batch, mask, ctx),
         }
@@ -140,20 +140,20 @@ impl ProgramRun<'_> {
 
     fn policy_remaining(
         &mut self, order: ArgumentOrder, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<BatchValue>> {
+    ) -> Result<KernelInputs<BatchValue>> {
         match (order, args) {
             (ArgumentOrder::IntervalOriginSource, [stride, source, origin @ ..]) => {
                 self.policy_interval(stride, source, origin.first(), batch, mask, ctx)
             }
             (ArgumentOrder::DeferNonNullCast, [left, right]) => self.policy_deferred_cast(left, right, batch, mask, ctx),
-            _ => args.iter().map(|arg| self.eval_vector(arg, batch, mask, ctx)).collect(),
+            _ => KernelInputs::try_map(args, |arg| self.eval_vector(arg, batch, mask, ctx)),
         }
     }
 
     fn policy_interval(
         &mut self, stride: &ProgramNode, source: &ProgramNode, origin: Option<&ProgramNode>, batch: &ColumnBatch,
         mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<BatchValue>> {
+    ) -> Result<KernelInputs<BatchValue>> {
         let stride = self.eval_vector(stride, batch, mask, ctx)?;
         let origin = origin.map(|origin| self.eval_vector(origin, batch, mask, ctx)).transpose()?;
         let mut demand = stride.present(mask.len());
@@ -161,14 +161,15 @@ impl ProgramRun<'_> {
             demand = &demand & &origin.present(mask.len());
         }
         let source = self.eval_demanded(source, batch, mask, &demand, ctx)?;
-        let mut inputs = vec![stride, source];
-        inputs.extend(origin);
-        Ok(inputs)
+        Ok(match origin {
+            Some(origin) => KernelInputs::Variadic(vec![stride, source, origin]),
+            None => KernelInputs::Binary([stride, source]),
+        })
     }
 
     fn policy_deferred_cast(
         &mut self, left: &ProgramNode, right: &ProgramNode, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<BatchValue>> {
+    ) -> Result<KernelInputs<BatchValue>> {
         let left_first = run_step::defer_nonnull_cast_left_first(is_nonnull_cast(left), is_nonnull_cast(right));
         let (first, second) = calls_step::evaluation_order(left_first, left, right);
         let initial = self.eval_vector(first, batch, mask, ctx)?;
@@ -178,7 +179,7 @@ impl ProgramRun<'_> {
             self.eval_vector(second, batch, mask, ctx)?
         };
         let (left, right) = calls_step::evaluation_order(left_first, initial, subsequent);
-        Ok(vec![left, right])
+        Ok(KernelInputs::Binary([left, right]))
     }
 }
 
@@ -212,4 +213,33 @@ fn finite_rows(input: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<
         finite.append(rtdb_storage_encoding::numeric::number(input.read_ref(row)?.as_ref()).is_some_and(f64::is_finite));
     }
     Ok(finite.finish())
+}
+
+#[cfg(test)]
+#[test]
+fn inline_policy_inputs_keep_argument_positions_and_skip_undemanded_parameters() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_plan::{Expr, Schema, parameters::{BoundParameters, ParameterIndex}};
+
+    let effects = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = crate::tests::test_ctx(&effects, &budget, &scope, &[]);
+    let batch = ColumnBatch::with_column_capacity(3, 0, &budget).unwrap();
+    let params = BoundParameters::empty();
+    let program = Program::bind_builtin(&Expr::Literal(Value::Null), &Schema::default()).unwrap();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let literal = |value: Value| ProgramNode::Lowered(LoweredNode::Literal { data_type: value.logical_type(), value });
+    let missing = || ProgramNode::Lowered(LoweredNode::Parameter { index: ParameterIndex(0), data_type: LogicalType::Nothing });
+    let mut read = |order, args: &[ProgramNode]| run.policy_inputs(order, args, &batch, &RowMask::All(3), &ctx).unwrap();
+    let values = read(ArgumentOrder::FiniteFirst, &[literal(Value::F64(f64::INFINITY)), missing()]);
+    assert!(matches!(values, KernelInputs::Binary([BatchValue::Scalar(Value::F64(n)), BatchValue::Scalar(Value::Null)]) if n.is_infinite()));
+    let values = read(ArgumentOrder::PresentSecond, &[missing(), literal(Value::Null)]);
+    assert!(values.as_slice().iter().all(|arg| matches!(arg, BatchValue::Scalar(Value::Null))));
+    for order in [ArgumentOrder::DeferNonNullCast, ArgumentOrder::IntervalOriginSource, ArgumentOrder::Eager] {
+        let pair = read(order, &[literal(Value::I64(4)), literal(Value::I64(7))]);
+        assert!(matches!(pair, KernelInputs::Binary([BatchValue::Scalar(Value::I64(4)), BatchValue::Scalar(Value::I64(7))])));
+    }
+    let triple = read(ArgumentOrder::IntervalOriginSource, &[literal(Value::I64(4)), missing(), literal(Value::Null)]);
+    assert!(matches!(triple.as_slice(), [BatchValue::Scalar(Value::I64(4)), BatchValue::Scalar(Value::Null), BatchValue::Scalar(Value::Null)]));
 }
