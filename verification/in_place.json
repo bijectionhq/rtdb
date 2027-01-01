@@ -60533,7 +60533,9 @@
         "rtdb_erasure::passes::erasure::retained::writer_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::fold::fold_step::consistent_view": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
         "rtdb_erasure::passes::erasure::frames::frames_step::project_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-        "rtdb_erasure::passes::erasure::patch::patch_step::refresh_original": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs"
+        "rtdb_erasure::passes::erasure::patch::patch_step::refresh_original": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::history_pending": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::inspect_predecessor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63711,6 +63713,20 @@
           "find": "    !redacted && passes_bounds(outside)",
           "replace": "    redacted && passes_bounds(outside)",
           "defect": "Recompute statistics from a page that was redacted."
+        },
+        "erasure_history_pending_mutant": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::history_pending",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    !ended && !caught_up",
+          "replace": "    !ended || !caught_up",
+          "defect": "Review an ended database with uncollected history."
+        },
+        "erasure_inspect_predecessor_mutant": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::inspect_predecessor",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    predecessor && !settled",
+          "replace": "    predecessor && settled",
+          "defect": "Skip an unsettled predecessor."
         }
       },
       "left_out": {

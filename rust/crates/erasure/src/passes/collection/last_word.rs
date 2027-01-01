@@ -69,9 +69,13 @@ fn record_repair(error: &Anomaly) -> Option<word::Repair> {
     )
 }
 
+fn failed_object(error: &Anomaly) -> &str {
+    error.context.get("key").and_then(|key| key.as_str()).unwrap_or("not named")
+}
+
 /// What ends the wait of the erase at `position`, a record of which failed with `error`, as an operator is told it.
 fn way_out(position: u64, error: &Anomaly, repair: word::Repair) -> String {
-    let object = error.context.get("key").and_then(|key| key.as_str()).unwrap_or("not named");
+    let object = failed_object(error);
     let newer = match repair {
         word::Repair::RestoreCopy => "Put",
         word::Repair::DecodeFormat => "A node of a build that knows its format ends the wait. If the bytes are damaged, put",
@@ -100,21 +104,38 @@ impl Reclamation<'_> {
         let Some(marks) = self.storage.masking_marks() else { return Ok(false) };
         let store = self.storage.store().as_ref();
         let records = ErasureRecords::new(store, self.storage.domain_name(), issuer, Some(marks));
-        // A family without a birth record has lost the key that its records are sealed under, so they say nothing any more.
-        let founder = rtdb_unit_store::birth_records::lineage_of(store, issuer).await;
-        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_unit_contract::errors::LINEAGE_UNRESOLVED);
-        if step::unless_absent(founder, lost)?.is_none() { return Ok(false); }
-        let (owing, mut words) = self.all_owing(&records, issuer).await?;
-        if owing.is_empty() { return Ok(waits(&words)); }
+        if !self.receipts_readable(issuer).await? { return Ok(false); }
+        self.owing_wait(&records, issuer, read).await
+    }
+
+    async fn owing_wait(&self, records: &ErasureRecords<'_>, issuer: Uuid, read: bool) -> Result<bool> {
+        let (owing, mut words) = self.all_owing(records, issuer).await?;
+        if !owing.is_empty() {
+            self.review_owing(records, issuer, read, &owing, &mut words).await?;
+        }
+        Ok(waits(&words))
+    }
+
+    async fn review_owing(
+        &self, records: &ErasureRecords<'_>, issuer: Uuid, read: bool, owing: &[CommittedErase], words: &mut Vec<Word>,
+    ) -> Result<()> {
         // Read once for all of them, after the last receipt that could be published was.
         let (held, gone) = self.remains(issuer).await?;
-        for committed in &owing {
-            words.push(match self.last_word(&records, issuer, committed, held, gone, read).await {
+        for committed in owing {
+            words.push(match self.last_word(records, issuer, committed, held, gone, read).await {
                 Ok(said) => said,
                 Err(error) => self.set_aside(issuer, committed.position(), error)?,
             });
         }
-        Ok(waits(&words))
+        Ok(())
+    }
+
+    async fn receipts_readable(&self, issuer: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        // A family without a birth record has lost the key that its records are sealed under, so they say nothing any more.
+        let founder = rtdb_unit_store::birth_records::lineage_of(store, issuer).await;
+        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_unit_contract::errors::LINEAGE_UNRESOLVED);
+        Ok(step::unless_absent(founder, lost)?.is_some())
     }
 
     /// Whether what `issuer` left is held, and whether all of it is gone.
@@ -164,8 +185,15 @@ impl Reclamation<'_> {
         // Before the lines: a root that a relative owes later moves the count, and the word is judged again.
         let judged = records.debts(committed).await?;
         let missing = records.missing_lines(committed).await?;
+        let destroyed = self.family_destroyed(issuer, &missing, gone).await?;
+        let said = self.judged(records, issuer, committed, &missing, Remains { held, destroyed, read }).await?;
+        if said != Word::Unproven { return Ok(said); }
+        Ok(Self::recorded_word(records.record_unproven(committed, missing, judged).await?))
+    }
+
+    async fn family_destroyed(&self, issuer: Uuid, missing: &BTreeSet<MissingLine>, gone: bool) -> Result<bool> {
         let ledger = CollectionRecords::new(self.storage.store().as_ref());
-        let others = relatives(&missing, issuer);
+        let others = relatives(missing, issuer);
         // A lost region that the family was imported from keeps its own copies until an operator states that its storage is
         // destroyed. The recovery line is no such doubt: it is about copies of keys, and what they opened is gone.
         let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));
@@ -173,13 +201,18 @@ impl Reclamation<'_> {
         // once the predecessor itself has no remaining roots, row objects, or readable lost log, it no longer holds this erase.
         let lost_predecessor = self.lost_predecessor(issuer).await?;
         for database in others {
-            let relative_gone = ledger.disposal_settled(database).await?.is_some()
-                || (lost_predecessor == Some(database) && self.predecessor_destroyed(database).await?);
+            let relative_gone = self.relative_gone(&ledger, database, lost_predecessor).await?;
             destroyed = word::include_relative(destroyed, relative_gone);
         }
-        let said = self.judged(records, issuer, committed, &missing, Remains { held, destroyed, read }).await?;
-        if said != Word::Unproven { return Ok(said); }
-        Ok(Self::recorded_word(records.record_unproven(committed, missing, judged).await?))
+        Ok(destroyed)
+    }
+
+    async fn relative_gone(&self, ledger: &CollectionRecords<'_>, database: Uuid, lost_predecessor: Option<Uuid>) -> Result<bool> {
+        let settled = ledger.disposal_settled(database).await?.is_some();
+        if collection_w50_step::inspect_predecessor(settled, lost_predecessor == Some(database)) {
+            return self.predecessor_destroyed(database).await;
+        }
+        Ok(settled)
     }
 
     fn recorded_word(outcome: Option<GaveUp>) -> Word {
@@ -212,7 +245,11 @@ impl Reclamation<'_> {
         if !disposal_evidence::inventory(store, self.storage.domain_name(), issuer).await?.objects_and_claims.is_empty() { return Ok(false); }
         let ledger = CollectionRecords::new(store);
         let Some(ended) = ledger.stored_ending(issuer).await? else { return Ok(false) };
-        let leased_until = match ended.ending() {
+        self.ending_unreadable(issuer, ended.ending(), &ledger).await
+    }
+
+    async fn ending_unreadable(&self, issuer: Uuid, ending: DisposalEnd, ledger: &CollectionRecords<'_>) -> Result<bool> {
+        let leased_until = match ending {
             // An attempt that never bore its database has no log.
             DisposalEnd::Unborn => return Ok(true),
             DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } =>
@@ -237,6 +274,11 @@ impl Reclamation<'_> {
                 return Ok(false);
             }
         }
+        self.predecessor_unreadable(database).await
+    }
+
+    async fn predecessor_unreadable(&self, database: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
         let inv = disposal_evidence::inventory(store, self.storage.domain_name(), database).await?;
         for key in &inv.objects_and_claims {
             if holds_rows(key)? {
@@ -248,18 +290,22 @@ impl Reclamation<'_> {
     }
 
     async fn predecessor_rows_gone(&self, final_record: &FinalRetirement) -> Result<bool> {
-        let store = self.storage.store().as_ref();
         for key in final_record.retired_keys() {
             if !holds_rows(&key)? {
                 continue;
             }
-            let missing = matches!(store.head_fresh(&key).await, Err(rtdb_unit_contract::error::Error::MissingObject(_)));
-            let settled = matches!(store.retirement_state(&key).await, Ok(rtdb_unit_store::retirement::RetirementState::Settled));
-            if !collection_w50_step::retired_row_gone(missing, settled) {
+            if !self.retired_key_gone(&key).await {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    async fn retired_key_gone(&self, key: &rtdb_unit_contract::key::ObjectKey) -> bool {
+        let store = self.storage.store().as_ref();
+        let missing = matches!(store.head_fresh(key).await, Err(rtdb_unit_contract::error::Error::MissingObject(_)));
+        let settled = matches!(store.retirement_state(key).await, Ok(rtdb_unit_store::retirement::RetirementState::Settled));
+        collection_w50_step::retired_row_gone(missing, settled)
     }
 
     /// The end of the lost log of `database` and the last lease on a key of it, once nothing of it can be read. Takes the log

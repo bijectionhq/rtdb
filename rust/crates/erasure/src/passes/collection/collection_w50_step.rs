@@ -347,3 +347,26 @@ fn publication_requires_current_epoch_and_matching_image() {
     assert!(unread_point(true, false));
     assert!(!unread_point(false, false));
 }
+
+/// A clean pass can advance only a live database with uncollected history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(ended || caught_up)))]
+pub(super) fn history_pending(ended: bool, caught_up: bool) -> bool {
+    !ended && !caught_up
+}
+
+/// A settled relative needs no predecessor inspection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!settled && predecessor)))]
+pub(super) fn inspect_predecessor(settled: bool, predecessor: bool) -> bool {
+    predecessor && !settled
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn settled_relatives_and_ended_databases_need_no_review() {
+    assert!(!inspect_predecessor(true, true));
+    assert!(!inspect_predecessor(false, false));
+    assert!(inspect_predecessor(false, true));
+    assert!(!history_pending(true, false));
+    assert!(history_pending(false, false));
+    assert!(!history_pending(false, true));
+}

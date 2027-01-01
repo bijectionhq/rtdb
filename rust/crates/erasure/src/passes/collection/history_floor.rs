@@ -37,7 +37,14 @@ impl ByReachability {
     ) -> Result<HistoryWriter> {
         let reader = Reclamation::over(storage, Arc::clone(log));
         let Some(seen) = reader.look(db).await?.filter(|seen| !seen.ended()) else { return Ok(HistoryWriter::NotNeeded) };
-        let store = storage.store().as_ref();
+        reader.writer_for_database(&seen).await
+    }
+}
+
+impl Reclamation<'_> {
+    async fn writer_for_database(&self, seen: &SeenDatabase) -> Result<HistoryWriter> {
+        let db = seen.database;
+        let store = self.storage.store().as_ref();
         let cut = read_cut(store, db).await?;
         let covered = match covered_root(store, db, &cut).await? {
             Covered::Image(covered) => covered,
@@ -45,7 +52,7 @@ impl ByReachability {
         };
         if history_floor_step::caught_up(seen.floor().position, seen.standing.collected_before.0) { return Ok(HistoryWriter::NotNeeded); }
         let Some(ColdRoot::Root(root)) = covered else { return Ok(HistoryWriter::NotNeeded) };
-        reader.writer_for_root(&seen, &root).await
+        self.writer_for_root(seen, &root).await
     }
 }
 
@@ -53,16 +60,26 @@ impl Reclamation<'_> {
     async fn writer_for_root(
         &self, seen: &SeenDatabase, root: &RootRef,
     ) -> Result<HistoryWriter> {
-        let catalog = self.collection_catalog(seen.database, root).await?;
-        let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
-        let Some(raised) = meta.raised_floor() else { return Ok(HistoryWriter::NotNeeded) };
-        let Some(at) = history_floor_step::collection_target(raised.position, seen.floor().position, seen.standing.collected_before.0)
-            else { return Ok(HistoryWriter::NotNeeded) };
-        let serves = root_serves_pruned_floor(root, &catalog, at, raised.time).await?;
+        let Some(target) = self.raised_target(seen, root).await? else { return Ok(HistoryWriter::NotNeeded) };
+        let RaisedRoot { catalog, meta, raised, required, .. } = target;
+        let serves = root_serves_pruned_floor(root, &catalog, required, raised.time).await?;
         if history_floor_step::writer_must_prune(serves, meta.fork_edge().is_some()) {
             return Ok(HistoryWriter::Prune);
         }
         self.parked_writer(seen.database).await
+    }
+
+    async fn parked_history(&self, database: Uuid, root: DurableRoot) -> Result<LogCheck> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let through = root.cursor().through();
+        let accounted = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
+            store, self.storage.domain_name(), database, through,
+        ).await?.is_some();
+        let named = accounted && records.trim_basis(
+            self.time.as_ref(), TrimEvidence::Parked(root), &StoredRoots(store),
+        ).await?.is_ok();
+        Ok(LogCheck::Parked { accounted, named })
     }
 
     async fn parked_writer(&self, database: Uuid) -> Result<HistoryWriter> {
@@ -72,14 +89,8 @@ impl Reclamation<'_> {
         let check = match self.parked_root(database).await? {
             Some(root) => {
                 let through = root.cursor().through();
-                if row.through() >= through && !row.is_owed() { return Ok(HistoryWriter::NotNeeded); }
-                let accounted = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
-                    store, self.storage.domain_name(), database, through,
-                ).await?.is_some();
-                let named = accounted && records.trim_basis(
-                    self.time.as_ref(), TrimEvidence::Parked(root), &StoredRoots(store),
-                ).await?.is_ok();
-                LogCheck::Parked { accounted, named }
+                if !collection_w50_step::retire_checkpoint(row.is_owed(), row.through().0, through.0) { return Ok(HistoryWriter::NotNeeded); }
+                self.parked_history(database, root).await?
             }
             None => LogCheck::Open { owed: row.is_owed() },
         };
@@ -96,12 +107,17 @@ impl ByReachability {
         let members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().chain([founder, db]).collect();
         let mut damaged = Vec::new();
         for member in members {
-            if storage.disposed(member).await? || CollectionRecords::new(store).has_final_retirement(member).await? { continue; }
-            if let Covered::Damaged(..) = covered_root(store, member, &read_cut(store, member).await?).await? {
+            if Self::damaged_member(storage, member).await? {
                 damaged.push(member);
             }
         }
         Ok(damaged)
+    }
+
+    async fn damaged_member(storage: &ErasureStorage, member: Uuid) -> Result<bool> {
+        let store = storage.store().as_ref();
+        if storage.disposed(member).await? || CollectionRecords::new(store).has_final_retirement(member).await? { return Ok(false); }
+        Ok(matches!(covered_root(store, member, &read_cut(store, member).await?).await?, Covered::Damaged(..)))
     }
 }
 
@@ -126,8 +142,8 @@ impl Reclamation<'_> {
         &'b self, seen: &'b SeenDatabase, retirements_pending: usize,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'b>> {
         Box::pin(async move {
-            if seen.ended() { return Ok(false); }
-            if history_floor_step::caught_up(seen.floor().position, seen.standing.collected_before.0) { return Ok(false); }
+            let caught_up = history_floor_step::caught_up(seen.floor().position, seen.standing.collected_before.0);
+            if !collection_w50_step::history_pending(seen.ended(), caught_up) { return Ok(false); }
             let db = seen.database;
             let store = self.storage.store().as_ref();
             let records = CollectionRecords::new(store);
@@ -139,21 +155,25 @@ impl Reclamation<'_> {
         })
     }
 
+    async fn raised_target<'a>(&self, seen: &SeenDatabase, newest: &'a RootRef) -> Result<Option<RaisedRoot<'a>>> {
+        let catalog = self.collection_catalog(seen.database, newest).await?;
+        let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(None) };
+        let Some(raised) = meta.raised_floor() else { return Ok(None) };
+        let Some(required) = history_floor_step::collection_target(raised.position, seen.floor().position, seen.standing.collected_before.0)
+            else { return Ok(None) };
+        Ok(Some(RaisedRoot { newest, catalog, meta, raised, required }))
+    }
+
     async fn certify_inventory(&self, pass: HistoryPass<'_>, inventory: &RootInventory) -> Result<bool> {
         let seen = pass.seen;
         let db = seen.database;
         let Some((_, newest)) = inventory.selected() else { return Ok(true) };
-        let catalog = self.collection_catalog(db, newest).await?;
-        let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
-        let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        let Some(required) = history_floor_step::collection_target(raised.position, seen.floor().position, seen.standing.collected_before.0)
-            else { return Ok(false) };
+        let Some(root) = self.raised_target(seen, newest).await? else { return Ok(false) };
         let store = self.storage.store().as_ref();
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, self.time.as_ref());
         // An archived run keeps the versions that ended before the floor: no pruning rewrite replaces it.
-        if archives_below(&meta, raised.time) { return Ok(true); }
+        if archives_below(&root.meta, root.raised.time) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(Some(seen)) else { return Ok(true); };
-        let root = RaisedRoot { newest, catalog, meta, raised, required };
         self.certify_raised(pass, inventory, root, archive, archive_bound).await
     }
 
@@ -161,32 +181,42 @@ impl Reclamation<'_> {
         &self, pass: HistoryPass<'_>, inventory: &RootInventory, root: RaisedRoot<'_>,
         archive: rtdb_reclaim_ledger::seal_archive::Archive<'_>, archive_bound: Lsn,
     ) -> Result<bool> {
-        let RaisedRoot { newest, catalog, meta, raised, required } = root;
-        let retirements_pending = pass.retirements_pending;
         let db = pass.seen.database;
-        if !history_floor_step::can_review_history(retirements_pending, meta.fork_edge().is_some())
-            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await).await?.before).await?.is_empty()
-            || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
-        {
-            return Ok(true);
-        }
+        if !self.can_certify(db, &root, pass.retirements_pending, archive, archive_bound).await? { return Ok(true); }
+        let RaisedRoot { newest, raised, required, .. } = root;
         if self.other_roots_block(db, inventory, newest, required, raised).await? { return Ok(true); }
         self.record_history(pass, required, archive_bound.0).await
+    }
+
+    async fn can_certify(
+        &self, db: Uuid, root: &RaisedRoot<'_>, pending: usize,
+        archive: rtdb_reclaim_ledger::seal_archive::Archive<'_>, bound: Lsn,
+    ) -> Result<bool> {
+        if !history_floor_step::can_review_history(pending, root.meta.fork_edge().is_some()) { return Ok(false); }
+        let evidence = archive.evidence_bound(bound, self.witnessed_lower(db).await).await?;
+        if !archive.retired(evidence.before).await?.is_empty() { return Ok(false); }
+        root_serves_pruned_floor(root.newest, &root.catalog, root.required, root.raised.time).await
     }
 
     async fn other_roots_block(
         &self, db: Uuid, inventory: &RootInventory, newest: &RootRef, required: u64, raised: RaisedFloor,
     ) -> Result<bool> {
         for (_, root) in &inventory.objects {
-            let copy = match root {
-                ColdRoot::Root(root) if root == newest => RetainedCopy::Selected,
-                ColdRoot::Root(root) => self.read_copy(db, root, required, raised).await?,
-                ColdRoot::Empty { .. } => RetainedCopy::Empty,
-                ColdRoot::Fork(_) | ColdRoot::Imported(_) => RetainedCopy::Birth,
-            };
+            let copy = self.retained_copy(db, root, newest, required, raised).await?;
             if history_floor_step::retained_blocks(copy) { return Ok(true); }
         }
         Ok(false)
+    }
+
+    async fn retained_copy(
+        &self, db: Uuid, root: &ColdRoot, newest: &RootRef, required: u64, raised: RaisedFloor,
+    ) -> Result<RetainedCopy> {
+        Ok(match root {
+            ColdRoot::Root(root) if root == newest => RetainedCopy::Selected,
+            ColdRoot::Root(root) => self.read_copy(db, root, required, raised).await?,
+            ColdRoot::Empty { .. } => RetainedCopy::Empty,
+            ColdRoot::Fork(_) | ColdRoot::Imported(_) => RetainedCopy::Birth,
+        })
     }
 
     async fn read_copy(&self, db: Uuid, root: &RootRef, required: u64, raised: RaisedFloor) -> Result<RetainedCopy> {
@@ -198,10 +228,14 @@ impl Reclamation<'_> {
             Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(RetainedCopy::Unconfirmed),
             Err(error) => return Err(error),
         };
-        if !root_serves_pruned_floor(root, &copy, required, raised.time).await? {
+        self.pruned_copy(root, &copy, required, raised).await
+    }
+
+    async fn pruned_copy(&self, root: &RootRef, copy: &BoundedCatalog, required: u64, raised: RaisedFloor) -> Result<RetainedCopy> {
+        if !root_serves_pruned_floor(root, copy, required, raised.time).await? {
             return Ok(RetainedCopy::Unconfirmed);
         }
-        let archive_below = self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time));
+        let archive_below = self.storage.open_head(copy)?.is_some_and(|meta| archives_below(&meta, raised.time));
         Ok(RetainedCopy::Pruned { archive_below })
     }
 

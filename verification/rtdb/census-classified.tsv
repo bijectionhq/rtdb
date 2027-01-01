@@ -12205,6 +12205,13 @@ rust/crates/erasure/src/passes/collection/history_floor.rs	read_copy	shell	Reads
 rust/crates/erasure/src/passes/collection/history_floor.rs	record_history	shell	Checks leases and settled segments and rereads the register before recording collection
 rust/crates/erasure/src/passes/collection/history_floor.rs	root_serves_pruned_floor	shell	Checks the published floors before asking the catalog about pruning
 rust/crates/erasure/src/passes/collection/history_floor.rs	writer_for_root	shell	Opens the raised catalog and sends the verified pruning decision to the writer or the parked probe
+rust/crates/erasure/src/passes/collection/history_floor.rs	can_certify	shell	Checks archive retirement and pruned root evidence after can_review_history.
+rust/crates/erasure/src/passes/collection/history_floor.rs	damaged_member	shell	Skips disposed members before checking the covered root for damage.
+rust/crates/erasure/src/passes/collection/history_floor.rs	parked_history	shell	Collects archive accounting and trim evidence for prune_log.
+rust/crates/erasure/src/passes/collection/history_floor.rs	pruned_copy	shell	Confirms the physical history floor before reading retained archive coverage.
+rust/crates/erasure/src/passes/collection/history_floor.rs	raised_target	shell	Opens the selected head and supplies its raised floor to collection_target.
+rust/crates/erasure/src/passes/collection/history_floor.rs	retained_copy	shell	Projects cold root variants into retained_blocks evidence and reads older copies.
+rust/crates/erasure/src/passes/collection/history_floor.rs	writer_for_database	shell	Reads covered roots and consults caught_up before requesting writer review.
 rust/crates/erasure/src/passes/collection/last_word.rs	all_owing	shell	gathers what owing answers for each listed erase, and set_aside for each unread one
 rust/crates/erasure/src/passes/collection/last_word.rs	erases_wait	shell	returns at no marks, no lineage or no owing erase, then gathers the word of each one for waits
 rust/crates/erasure/src/passes/collection/last_word.rs	judged	shell	reads the witness and the given up mark and hands all facts to word::word
@@ -12224,6 +12231,15 @@ rust/crates/erasure/src/passes/collection/last_word.rs	relatives	shell	keeps the
 rust/crates/erasure/src/passes/collection/last_word.rs	remains	shell	reads whether a loss waits, takes an unrecorded ending as held, and looks for content only without a hold
 rust/crates/erasure/src/passes/collection/last_word.rs	set_aside	shell	propagates errors without a record_repair and reports the unread ledger before returning Wait
 rust/crates/erasure/src/passes/collection/last_word.rs	way_out	shell	Formats the operator message for the selected repair and names the unread object
+rust/crates/erasure/src/passes/collection/last_word.rs	ending_unreadable	shell	Looks up the appropriate retirement deadline and judges it at the observed time.
+rust/crates/erasure/src/passes/collection/last_word.rs	failed_object	shell	Formats the optional object context for operator repair instructions.
+rust/crates/erasure/src/passes/collection/last_word.rs	family_destroyed	shell	Folds issuer and relative observations through issuer_destroyed and include_relative.
+rust/crates/erasure/src/passes/collection/last_word.rs	owing_wait	shell	Collects last words and repair waits for the remaining committed erases.
+rust/crates/erasure/src/passes/collection/last_word.rs	predecessor_unreadable	shell	Checks for row objects in inventory before reading the lost log lease.
+rust/crates/erasure/src/passes/collection/last_word.rs	receipts_readable	shell	Classifies lineage lookup failures through unless_absent.
+rust/crates/erasure/src/passes/collection/last_word.rs	relative_gone	shell	Reads disposal settlement and consults inspect_predecessor before checking the lost log.
+rust/crates/erasure/src/passes/collection/last_word.rs	retired_key_gone	shell	Reads fresh object and retirement state for retired_row_gone.
+rust/crates/erasure/src/passes/collection/last_word.rs	review_owing	shell	Reads remaining content once and records each erase judgement or its repair wait.
 rust/crates/erasure/src/passes/collection/late_erase.rs	collect_superseded	shell	Retires objects at the kept bound and settles covered records before collecting orphan uploads.
 rust/crates/erasure/src/passes/collection/late_erase.rs	damaged_objects	shell	Renders the optional object context for the recovery incident.
 rust/crates/erasure/src/passes/collection/late_erase.rs	let_late_erases_go	shell	Reads publications and inventory, reports damaged pages and raises an incident when no complete point remains.
