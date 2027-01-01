@@ -30,7 +30,7 @@ use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     content::FileContent,
     patch::{SectionKeys, read_metadata_patch},
-    retractions::{Unseen, ViewVersions, section_objects},
+    retractions::{IndexedVersions, Unseen, ViewVersions, section_objects},
     plan::{ErasePlan, Erased, Member, RootsRead, SourceCut, SourceCuts, in_subtree},
     unseen::Shown,
 };
@@ -339,14 +339,15 @@ impl<'a> ContentAudit<'a> {
         if !audit_w50_step::check_emptied(self.closed_units.len(), sections) {
             return Ok(BTreeSet::new());
         }
-        let (emptied, read) = self.emptied_versions(table, slug, tries, sources).await?;
+        let (mut emptied, read) = self.emptied_versions(table, slug, tries, sources).await?;
+        let emptied = emptied.indexed(&self.memory)?;
         let naming = Self::naming_sections(store, tries, sources, &emptied).await?;
         if naming.is_empty() { self.pending.extend(read); }
         Ok(naming)
     }
 
     async fn naming_sections(
-        store: &UnitStore, tries: &TableTries, sources: &SourceCuts, emptied: &ViewVersions<'_>,
+        store: &UnitStore, tries: &TableTries, sources: &SourceCuts, emptied: &IndexedVersions<'_>,
     ) -> Result<BTreeSet<String>> {
         let mut naming = BTreeSet::new();
         for file in tries.files() {
@@ -391,7 +392,8 @@ impl<'a> ContentAudit<'a> {
     pub(super) async fn named_unseen(
         &mut self, store: &UnitStore, table: &TableRef, tries: &TableTries, sources: &SourceCuts, unseen: &Unseen,
     ) -> Result<BTreeSet<String>> {
-        let none = ViewVersions::over(sources);
+        let mut none = ViewVersions::over(sources);
+        let none = none.indexed(&self.memory)?;
         let mut naming = BTreeSet::new();
         let visible = tries.files().iter().map(|file| (file, unseen.of(table, file.meta.object.name)));
         for (file, shown) in visible.filter(|(_, shown)| !shown.is_empty()) {
@@ -411,7 +413,7 @@ impl<'a> ContentAudit<'a> {
     }
 
     async fn unseen_sections(
-        &mut self, store: &UnitStore, none: &ViewVersions<'_>, shown: &[Shown], file: &CatalogFile, table: &TableRef, sources: &SourceCuts,
+        &mut self, store: &UnitStore, none: &IndexedVersions<'_>, shown: &[Shown], file: &CatalogFile, table: &TableRef, sources: &SourceCuts,
     ) -> Result<Option<Read>> {
         let (source, name) = Self::unseen_name(file, table, shown, sources)?;
         let file = &file.descriptor;

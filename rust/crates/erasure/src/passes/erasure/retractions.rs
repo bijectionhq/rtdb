@@ -5,8 +5,9 @@
 //! that an entry names is looked for in every section by that name. One that only its unit names is known to the file that
 //! holds it alone, so the files of a view are read first and their sections after them.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::proto::publication;
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{catalog::CatalogFile, persisted::HeldVersions};
@@ -82,20 +83,136 @@ impl<'a> ViewVersions<'a> {
         if !versions.versions.is_empty() { self.files.push((source, versions)); }
     }
 
+    /// Hold the file maps in place until the last section of this view has been read.
+    pub(super) fn indexed(&mut self, memory: &Arc<MemoryBudget>) -> Result<IndexedVersions<'_>> {
+        self.files.sort_unstable_by_key(|(source, _)| *source);
+        let mut files = Vec::new();
+        for group in self.files.chunk_by(|a, b| a.0 == b.0) {
+            let Some((source, _)) = group.first() else { continue };
+            let versions = VersionsOnLine::of(group.iter().map(|(_, held)| &held.versions), memory)?;
+            files.push((*source, HeldLine { versions }));
+        }
+        Ok(IndexedVersions { lines: self.lines, files })
+    }
+}
+
+type VersionRows = BTreeMap<Iid, BTreeSet<EraseMark>>;
+
+struct VersionSpan<'a> {
+    first: &'a Iid,
+    last: &'a Iid,
+    rows: &'a VersionRows,
+}
+
+/// Disjoint spans use the existing file trees.
+/// Only overlapping spans need an index of individual marks, borrowed from the funded trees.
+enum VersionRun<'a> {
+    File(&'a VersionRows),
+    Joined { marks: Vec<(&'a Iid, &'a EraseMark)>, _charge: Arc<MemoryReservation> },
+}
+
+impl<'a> VersionRun<'a> {
+    fn of(group: &[VersionSpan<'a>], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if let [file] = group { return Ok(Self::File(file.rows)); }
+        let count = group.iter().flat_map(|file| file.rows.values())
+            .fold(0usize, |n, marks| n.saturating_add(marks.len()));
+        let charge = memory.reserve(count.saturating_mul(size_of::<(&Iid, &EraseMark)>()))?;
+        let mut marks = Vec::with_capacity(count);
+        for file in group {
+            for (iid, versions) in file.rows {
+                marks.extend(versions.iter().map(|mark| (iid, mark)));
+            }
+        }
+        marks.sort_unstable();
+        marks.dedup();
+        Ok(Self::Joined { marks, _charge: charge })
+    }
+
+    fn get(&self, iid: &Iid) -> Option<MarksOnLine<'_>> {
+        match self {
+            Self::File(rows) => rows.get(iid).map(MarksOnLine::File),
+            Self::Joined { marks, .. } => {
+                let (_, tail) = marks.split_at(marks.partition_point(|(key, _)| *key < iid));
+                let ((first, _), rest) = tail.split_first()?;
+                if *first != iid { return None; }
+                let count = if rest.first().is_some_and(|(key, _)| *key == iid) {
+                    1 + rest.partition_point(|(key, _)| *key == iid)
+                } else { 1 };
+                Some(MarksOnLine::Joined(tail.split_at(count).0))
+            }
+        }
+    }
+}
+
+enum MarksOnLine<'a> {
+    File(&'a BTreeSet<EraseMark>),
+    Joined(&'a [(&'a Iid, &'a EraseMark)]),
+}
+
+impl MarksOnLine<'_> {
+    fn contains(&self, mark: &EraseMark) -> bool {
+        match self {
+            Self::File(marks) => marks.contains(mark),
+            Self::Joined(marks) => marks.binary_search_by(|(_, held)| (*held).cmp(mark)).is_ok(),
+        }
+    }
+}
+
+/// Each run is keyed by its inclusive last IID.
+struct VersionsOnLine<'a>(Vec<(&'a Iid, VersionRun<'a>)>);
+
+impl<'a> VersionsOnLine<'a> {
+    fn of(files: impl Iterator<Item = &'a VersionRows>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut spans: Vec<_> = files.filter_map(|rows| Some(VersionSpan {
+            first: rows.first_key_value()?.0, last: rows.last_key_value()?.0, rows,
+        })).collect();
+        spans.sort_unstable_by_key(|span| span.first);
+        let mut remaining = spans.as_slice();
+        let mut runs = Vec::new();
+        while let Some((first, rest)) = remaining.split_first() {
+            let (mut last, mut count) = (first.last, 1);
+            for span in rest {
+                if span.first > last { break; }
+                last = last.max(span.last);
+                count += 1;
+            }
+            let (group, tail) = remaining.split_at(count);
+            runs.push((last, VersionRun::of(group, memory)?));
+            remaining = tail;
+        }
+        Ok(Self(runs))
+    }
+
+    fn get(&self, iid: &Iid) -> Option<MarksOnLine<'_>> {
+        let (_, run) = self.0.get(self.0.partition_point(|(last, _)| *last < iid))?;
+        run.get(iid)
+    }
+}
+
+struct HeldLine<'a> {
+    versions: VersionsOnLine<'a>,
+}
+
+/// One version index per source cut, shared by every section of this view.
+pub(super) struct IndexedVersions<'a> {
+    lines: &'a SourceCuts,
+    files: Vec<(SourceCut, HeldLine<'a>)>,
+}
+
+impl IndexedVersions<'_> {
     /// These versions and those that no retained root shows, for one file of which the roots show `shown`.
     pub(super) fn beside<'v>(&'v self, shown: &'v [Shown]) -> Beside<'v> { Beside { view: self, shown } }
 }
 
 /// What the index sections beside one file must not name.
 pub(super) struct Beside<'a> {
-    view: &'a ViewVersions<'a>,
+    view: &'a IndexedVersions<'a>,
     shown: &'a [Shown],
 }
 
-/// The same as the sections name it, whose entries count on the line of the file: the versions of each file of the view with
-/// the last version that its line and this one share, and what the roots show of the file.
+/// Each line's versions with the last version it shares with the section's line, and what the roots show of the file.
 pub(super) struct LineVersions<'a> {
-    files: Vec<(Option<u64>, &'a HeldVersions)>,
+    files: Vec<(Option<u64>, &'a HeldLine<'a>)>,
     shown: &'a [Shown],
 }
 
@@ -117,7 +234,7 @@ impl<'a> Beside<'a> {
     /// What the sections beside a file of the line `source` must not name.
     pub(super) fn on(&self, source: SourceCut) -> Result<LineVersions<'a>> {
         let view = self.view;
-        let files = view.files.iter().map(|(line, versions)| Ok((view.lines.shared(*line, source)?, versions.as_ref())));
+        let files = view.files.iter().map(|(line, versions)| Ok((view.lines.shared(*line, source)?, versions)));
         Ok(LineVersions { files: files.collect::<Result<_>>()?, shown: self.shown })
     }
 
@@ -144,5 +261,72 @@ impl LineVersions<'_> {
             Err(error) => line_step::section_error(matches!(&error, rtdb_unit_contract::error::Error::KeyPunctured { .. }), error)?,
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_index::{projection::VersionId, section::{Sign, Summary}};
+
+    fn file(keys: &[(u8, u64)]) -> VersionRows {
+        let mut rows = VersionRows::new();
+        for &(iid, version) in keys {
+            rows.entry(Iid([iid; 16])).or_default().insert(EraseMark { time: Timestamp(-7), version, ordinal: 3 });
+        }
+        rows
+    }
+
+    #[test]
+    fn separate_ranges_borrow_their_trees_and_only_overlapping_ranges_charge_marks() {
+        let files = [
+            file(&[(255, 7)]), file(&[(30, 2), (45, 3)]), file(&[(10, 0), (20, 1)]),
+            file(&[(20, 1), (32, 4)]), file(&[(0, 0)]), file(&[]), file(&[(11, 5)]),
+            file(&[(80, 5)]), file(&[(80, u64::MAX)]),
+        ];
+        let bytes = 9 * size_of::<(&Iid, &EraseMark)>();
+        let short = MemoryBudget::new(bytes - 1);
+        assert!(VersionsOnLine::of(files.iter(), &short).is_err());
+        assert_eq!(short.used_bytes(), 0);
+        let memory = MemoryBudget::new(bytes);
+        let versions = VersionsOnLine::of(files.iter().rev(), &memory).unwrap();
+        assert_eq!(memory.used_bytes(), bytes);
+        assert_eq!(versions.0.len(), 4);
+        for id in 0..=u8::MAX {
+            let iid = Iid([id; 16]);
+            let found = versions.get(&iid);
+            assert_eq!(found.is_some(), files.iter().any(|rows| rows.contains_key(&iid)));
+            for version in [0, 1, 2, 3, 4, 5, 6, 7, u64::MAX] {
+                let mark = EraseMark { time: Timestamp(-7), version, ordinal: 3 };
+                assert_eq!(
+                    found.as_ref().is_some_and(|marks| marks.contains(&mark)),
+                    files.iter().any(|rows| rows.get(&iid).is_some_and(|marks| marks.contains(&mark))),
+                );
+            }
+        }
+        drop(versions);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_retraction_requires_all_four_fields_on_a_shared_commit_or_an_unseen_version() {
+        let files = [file(&[(4, 5)]), file(&[(4, 6)]), file(&[(9, 5)])];
+        let versions = VersionsOnLine::of(files.iter(), &MemoryBudget::new(1024)).unwrap();
+        let held = HeldLine { versions };
+        let names = LineVersions { files: vec![(Some(5), &held)], shown: &[] };
+        let entry = |id, time, version, ordinal| SignedEntry {
+            key: vec![], version: VersionId { iid: [id; 16], system_from: time, version, ordinal },
+            at: 9, time: 0, sign: Sign::Minus, payload: vec![], summary: Summary::default(),
+        };
+        assert!(names.names(&entry(4, -7, 5, 3)));
+        assert!(names.names(&entry(9, -7, 5, 3)));
+        assert!(!names.names(&entry(5, -7, 5, 3)));
+        assert!(!names.names(&entry(4, -8, 5, 3)));
+        assert!(!names.names(&entry(4, -7, 4, 3)));
+        assert!(!names.names(&entry(4, -7, 5, 2)));
+        assert!(!names.names(&entry(4, -7, 6, 3)));
+        let hidden = LineVersions { files: vec![(None, &held)], shown: &[Shown { from: 0, to: 5, until: i64::MAX }] };
+        assert!(!hidden.names(&entry(4, -7, 5, 3)));
+        assert!(hidden.names(&entry(4, -7, 6, 3)));
     }
 }

@@ -11,7 +11,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
 use rtdb_storage_encoding::{id::StatsSeed, object::ObjectName};
 use rtdb_storage_encoding::value::Value;
 use super::plan::{SourceCut, Visited};
-use super::retractions::{Beside, ViewVersions};
+use super::retractions::{Beside, IndexedVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_unit_contract::{key::ObjectKey, error::SUCCESSOR_MOVED};
@@ -868,16 +868,17 @@ impl<'a> EraseSwap<'a> {
         let (pages, sources, unnamed) = (&walk.pages, &walk.sources, &walk.visited.unnamed);
         let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(true) };
         let tries = catalog.erasure_tries(table).await?;
-        let retracted = pages.view_versions(table, &slug, &tries, sources, unnamed).await?;
+        let mut retracted = pages.view_versions(table, &slug, &tries, sources, unnamed).await?;
         let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
         let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
         if !self.patch_originals(erased.issuer, &originals, &walk.scope, batch).await? { return Ok(false); }
+        let retracted = retracted.indexed(&self.storage.options().memory)?;
         self.patch_pieces(erased, catalog, table, &slug, &tries, &stored, &retracted, walk, batch, patches, content).await
     }
 
     async fn patch_pieces(
         &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug,
-        tries: &TableTries, stored: &Originals<'_>, retracted: &ViewVersions<'_>, walk: &PatchWalk<'_>, batch: &mut PatchBatch<'_>,
+        tries: &TableTries, stored: &Originals<'_>, retracted: &IndexedVersions<'_>, walk: &PatchWalk<'_>, batch: &mut PatchBatch<'_>,
         patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>,
     ) -> Result<bool> {
         let mut pieces = Pieces::of(tries.files().iter().collect());
@@ -944,7 +945,7 @@ impl<'a> EraseSwap<'a> {
 
     async fn patch_retained(
         &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug,
-        file: &CatalogFile, stored: &Originals<'_>, retracted: &ViewVersions<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
+        file: &CatalogFile, stored: &Originals<'_>, retracted: &IndexedVersions<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
         patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>,
     ) -> Result<()> {
         self.retire_hidden(erased, file, table, stored, &walk.scope, &mut work.edits).await?;
