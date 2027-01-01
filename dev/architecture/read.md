@@ -333,10 +333,11 @@ After a join IID miss, the scan seeks the next selected IID and charges the reje
 Located live rows and ordered decoded file pages summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
+For a temporal range on one page, the history resolver supplies the first put's fragment only when IIDs are distinct or every first put covers the requested history.
 Otherwise the read resolves each version as usual.
 When the admitted page covers the entire leaf and the scan needs neither a predicate nor any columns, its output length is the distinct IID count.
 On a clipped page with unique IIDs it is the length of the clipped range.
-If exactly two pages have rows in the task and both independently pass these checks, a merge walks their first puts in IID order.
+If exactly two pages have rows at a point in both times and both independently pass these checks, a merge walks their first puts in IID order.
 On a shared IID the ordinary row rank chooses the winner, then both pages advance past every version of that IID.
 Each winner retains the interval and source group of its own page, and the scan can count winners without building row handles.
 For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.

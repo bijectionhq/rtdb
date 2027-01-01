@@ -1010,6 +1010,36 @@ async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() 
 }
 
 #[tokio::test]
+async fn put_history_shares_the_valid_span_but_keeps_each_system_interval() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let memory = MemoryBudget::new(1 << 27);
+    let store = rtdb_unit_store::memory::writer();
+    for (id, time, key) in [(0, 100, 1), (1, 200, 2), (2, 300, 1)] {
+        let mut write = tx(&state, &memory, id, time);
+        write.put(table(), document(key, Value::I64(id)), Interval::ALL).unwrap();
+        state.apply(&write.stage().unwrap()).unwrap();
+        if id == 0 { continue; }
+        let context = query_context(state.value().snapshot(), Arc::clone(&store), false);
+        for (system, expected) in [
+            (TemporalFilter::All, if id == 1 { vec![0, 1] } else { vec![0, 1, 2] }),
+            (at(100), vec![0]),
+            (at(time), if id == 1 { vec![0, 1] } else { vec![1, 2] }),
+        ] {
+            let source = scan(&context, &["v", "_system_from", "_system_to"], TemporalFilter::All, system.clone(), None);
+            let mut rows = collect(source, Arc::clone(&context)).await.unwrap();
+            rows.sort_by_key(|row| match row[0] { Value::I64(v) => v, _ => panic!("expected integer") });
+            let values: Vec<_> = expected.iter().map(|&v| {
+                let until = if id == 2 && v == 0 && matches!(system, TemporalFilter::All) { timestamp(300) } else { Value::Null };
+                vec![Value::I64(v), timestamp(100 * (v + 1)), until]
+            }).collect();
+            assert_eq!(rows, values);
+            let count = scan(&context, &[], TemporalFilter::All, system, None);
+            assert_eq!(collect(count, Arc::clone(&context)).await.unwrap().len(), values.len());
+        }
+    }
+}
+
+#[tokio::test]
 async fn overlapping_stored_and_live_puts_preserve_ties_boundaries_and_first_versions() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);

@@ -1,4 +1,4 @@
-//! A point read can settle the first put per IID if every version on a page passes its cut.
+//! A read can settle the first put per IID if every version passes its cut and no older version can contribute.
 //! Keep page order in the output even when resolving two overlapping runs in IID order.
 
 use rtdb_storage_encoding::time::row_rank::precedes;
@@ -67,7 +67,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if caps.get(place).ok_or_else(row_past_page)?.cap.is_some() { return Ok(None); }
         let rows = *active.get(place).ok_or_else(row_past_page)?;
         let Some(puts) = rows.puts() else { return Ok(None); };
-        let Some(fragment) = self.visible_put_span(puts.newest, puts.through)? else { return Ok(None); };
+        let Some(fragment) = self.visible_put_span(puts.newest, puts.through, puts.iid_count == rows.len())? else { return Ok(None); };
         let upper = u128::from_be_bytes(upper.0);
         let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
         let end = if rows.headers().last().is_some_and(|last| !within(last)) {

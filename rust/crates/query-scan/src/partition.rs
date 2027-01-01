@@ -1500,14 +1500,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<ResolvedScanTask> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
-        if scope.is_none() && join_iids.is_none() && as_of.is_some() {
+        if scope.is_none() && join_iids.is_none() {
             match heads.as_slice() {
                 [head] => {
                     if let Some(run) = self.put_run(active, caps, head, range_upper)? {
                         return self.resolve_put_run(run, task);
                     }
                 }
-                [left, right] => {
+                [left, right] if as_of.is_some() => {
                     if let Some(left) = self.put_run(active, caps, left, range_upper)?
                         && let Some(right) = self.put_run(active, caps, right, range_upper)?
                     {
@@ -1594,22 +1594,31 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(batches)
     }
 
-    /// All versions are puts over the same valid interval. If the newest system time passes the
-    /// point read's cut and horizon, every earlier put passes too. Probe with a fresh cell so
-    /// that an earlier historical read can still resolve the page in ordinary version order.
-    fn visible_put_span(&self, newest: &EventHeader, through: u64) -> Result<Option<TemporalBounds>> {
+    /// All versions are puts over the same valid interval. If the newest system time passes
+    /// the cut and horizon, every earlier put passes too. Use a fresh resolver so a miss leaves
+    /// the ordinary resolution in version order.
+    fn visible_put_span(&self, newest: &EventHeader, through: u64, distinct: bool) -> Result<Option<TemporalBounds>> {
         let table = &self.read.scan.table.name.table;
         let unmasked = self.visibility.admits_every_winner()
             .then(|| self.read.snapshot.admits_unmasked_puts_through(table, through));
         if !partition_step::probe_puts(unmasked) {
             return Ok(None);
         }
-        let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?
-            else { return Ok(None); };
-        Ok(match probe.resolve(*newest)? {
-            ControlFlow::Break(fragment) => fragment,
-            ControlFlow::Continue(()) => None,
-        })
+        if let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)? {
+            return Ok(match probe.resolve(*newest)? {
+                ControlFlow::Break(fragment) => fragment,
+                ControlFlow::Continue(()) => None,
+            });
+        }
+        // A first put has no newer version to split it. A range can also see older versions
+        // unless every IID occurs once or every first put covers the requested history.
+        if !distinct && !covers_history(*newest, self.read.bounds) { return Ok(None); }
+        let mut fragment = None;
+        self.history_resolver()?.resolve_fragments(newest, |valid_time, system_time| {
+            fragment = Some(TemporalBounds { valid_time, system_time });
+            Ok(())
+        })?;
+        Ok(fragment)
     }
 
     #[allow(clippy::too_many_arguments)]
