@@ -1024,8 +1024,7 @@ impl SharedBatchMark {
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for mark in found { marks.append_option(mark?); }
         if let Some(layout) = &self.keys && mark_step::needs_key_column_strip(layout.right.original.len(), batch.columns.len()) {
-            let columns: Vec<usize> = (0..layout.right.original.len()).collect();
-            batch = project_columns(&batch, &columns, SelectionCustody::Copy, memory)?;
+            batch.truncate_columns(layout.right.original.len());
         }
         let ty = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);

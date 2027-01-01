@@ -137,6 +137,7 @@
 -- Binding the runtime fields grows that reservation before constructing the runtime projection.
 -- Computed join keys may share the leading readable scalar columns of the input, including when a failed key requires retrying rows individually.
 -- A failed key still occupies its position after all the original columns.
+-- A semi, anti or mark join drops temporary probe keys before returning the original probe columns and can reuse the page when every row survives.
 -- A primitive equality join retains the ordinal of each build row, including a NULL key that cannot match under ordinary equality.
 -- An inner join may retain equally long consecutive runs on both sides as Arrow slices when the retained storage fits the output allowance.
 -- A repeated row, gap or page change preserves the full sequence of matching pairs in probe order and then build order.

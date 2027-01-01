@@ -138,6 +138,37 @@ async fn hash_membership_preserves_complete_consecutive_and_gapped_probe_selecti
 }
 
 #[tokio::test]
+async fn membership_drops_temporary_probe_keys_before_returning_the_payload() {
+    for (kind, build, expected) in [
+        (JoinKind::Semi, vec![2, 3, 4], vec![2, 3, 4]),
+        (JoinKind::Anti, vec![5], vec![2, 3, 4]),
+        (JoinKind::Semi, vec![2, 4], vec![2, 4]),
+    ] {
+        let probe = numbers(0, &[2, 3, 4]);
+        let build = numbers(1, &build);
+        let key = Expr::Coalesce(vec![probe.schema().fields()[0].expression(), Expr::Literal(Value::I64(0))]);
+        let computed = Expr::binary(BinaryOp::Eq, key, build.schema().fields()[0].expression());
+        let both = Expr::binary(BinaryOp::And, computed.clone(), equal(&probe, &build));
+        for condition in [computed, both] {
+            let relation = join(probe.clone(), build.clone(), kind, Some(condition));
+            for threshold in [100, 0] {
+                let execution = execution(32, threshold);
+                let baseline = execution.context.memory.used_bytes();
+                let pages = collect(open(relation.clone(), &execution).await).await;
+                let mut values = pages.into_iter().flatten().map(|row| {
+                    let [Value::I64(value)] = row.as_slice() else { panic!("Unexpected probe payload {row:?}") };
+                    *value
+                }).collect::<Vec<_>>();
+                if threshold == 0 { values.sort_unstable(); }
+                assert_eq!(values, expected);
+                crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
+                assert_eq!(execution.context.memory.used_bytes(), baseline);
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn spill_shuffle_replays_probe_partitions_within_each_build_partition() {
     for batch_rows in [1,1024] {
         let execution = execution(batch_rows,0);let baseline = execution.context.memory.used_bytes();

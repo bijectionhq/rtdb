@@ -845,10 +845,12 @@ impl Spec {
         Ok(output.into_iter().collect())
     }
 
-    async fn probe_batch(&self, table: &mut Table, probe: ColumnBatch) -> Result<Vec<ColumnBatch>> {
+    async fn probe_batch(&self, table: &mut Table, mut probe: ColumnBatch) -> Result<Vec<ColumnBatch>> {
         probe.validate_readable(self.work.as_ref())?;
         if let Some(joined) = self.try_probe_flat(table, &probe)? {
-            return Ok(match joined { Some(batches) => batches, None => vec![probe] });
+            if let Some(batches) = joined { return Ok(batches); }
+            probe.truncate_columns(self.widths[1]);
+            return Ok(vec![probe]);
         }
         let residual = self.residual.as_ref().map(|predicate| predicate.prepare(&self.execution)).transpose()?;
         match self.kind {
@@ -926,7 +928,7 @@ impl Spec {
         matches.select_candidates(candidates, &selection, self.work.as_ref())
     }
 
-    async fn probe_membership(&self, table: &Table, probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
+    async fn probe_membership(&self, table: &Table, mut probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
         let context = self.work.as_ref();
         let mut kept = KeptRows::new();
         let equality = self.execution.scope()?;
@@ -943,6 +945,7 @@ impl Spec {
         }
         drop(hashed);
         let width = self.widths[1];
+        probe.truncate_columns(width);
         if kept.is_whole(&probe, width) { return Ok(Some(probe)); }
         kept.gather(&probe, width, context)
     }
@@ -1240,7 +1243,7 @@ impl Spec {
         })
     }
 
-    /// Joins a probe batch, where `find` gives the build rows of a probe row. `None` when the batch itself is the answer.
+    /// Joins a probe batch, where `find` gives the build rows of a probe row. `None` keeps every original probe row.
     fn probe_flat<'a>(
         &self, bound: BoundProbe<'a>, unmatched: Option<&[AtomicU8]>, probe: &ColumnBatch,
         find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
@@ -1289,7 +1292,7 @@ impl Spec {
         Ok(outputs.into_iter().flatten().collect())
     }
 
-    /// The probe rows that a semi or anti join keeps, or `None` when the probe batch itself is the answer.
+    /// The probe rows that a semi or anti join keeps, or `None` to return the input after dropping temporary keys.
     fn probe_flat_members<'a>(
         &self, bound: BoundProbe<'a>, probe: &ColumnBatch, find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
     ) -> Result<Option<Vec<ColumnBatch>>> {
@@ -1306,7 +1309,7 @@ impl Spec {
         if bound.all_null() || !self.morsel_config.should_parallelize(probe.len) {
             let context = self.work.as_ref();
             let kept = members(0..probe.len, context)?;
-            if kept.is_whole(probe, width) { return Ok(None); }
+            if width <= probe.columns.len() && kept.is_whole(probe, probe.columns.len()) { return Ok(None); }
             return Ok(Some(kept.gather(probe, width, context)?.into_iter().collect()));
         }
         let outputs = self.probe_ranges(probe.len, |range, work| members(range, work)?.gather(probe, width, work))?;

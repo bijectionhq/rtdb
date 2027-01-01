@@ -790,6 +790,13 @@ impl ColumnBatch {
         (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
     }
 
+    /// Drop temporary columns and their trailing charges, retaining the shared prefix and the space for another column.
+    pub fn truncate_columns(&mut self, width: usize) {
+        let removed = self.columns.len().saturating_sub(width);
+        self.columns.truncate(width);
+        self.appended.truncate(self.appended.len().saturating_sub(removed));
+    }
+
     pub fn from_funded_parts(
         columns: Vec<Column>, len: usize, reservation: Arc<MemoryReservation>, appended: Vec<Arc<MemoryReservation>>,
     ) -> Self {
@@ -2948,6 +2955,29 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn truncating_a_page_releases_only_the_removed_trailing_owners() {
+        let memory = MemoryBudget::new(1 << 20);
+        let charges = [1024, 512, 512].map(|size| memory.reserve(size).unwrap());
+        let owners = charges.each_ref().map(Arc::downgrade);
+        let [base, first, last] = charges;
+        let columns = (0..4).map(|_| Column::empty()).collect();
+        let mut batch = ColumnBatch::from_funded_parts(columns, 0, base, vec![first, last]);
+        let storage = batch.columns.as_ptr();
+        for width in [usize::MAX, 4, 3, 1, 0] {
+            batch.truncate_columns(width);
+            assert_eq!(batch.columns.len(), width.min(4));
+            assert_eq!(batch.columns.as_ptr(), storage);
+            assert_eq!(owners[1].upgrade().is_some(), width >= 3);
+            assert_eq!(owners[2].upgrade().is_some(), width >= 4);
+            for at in 0..batch.columns.len() {
+                assert_eq!(Arc::as_ptr(batch.column_reservation(at)), owners[at.saturating_sub(1)].as_ptr());
+            }
+        }
+        drop(batch);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn appending_funded_columns_needs_scratch_only_for_moving_storage() {
