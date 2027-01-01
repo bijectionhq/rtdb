@@ -16,6 +16,11 @@ pub(crate) open spec fn product(left: u64, right: u64) -> int {
 /// `rows` shared out over `values`, rounded up.
 pub(crate) open spec fn shared(rows: int, values: int) -> int { if rows == 0 { 0 } else { (rows - 1) / values + 1 } }
 
+pub(crate) open spec fn shared_product(left: u64, right: u64, values: u64) -> int {
+    let rows = shared(left * right, if values == 0 { 1 } else { values as int });
+    if rows > u64::MAX { u64::MAX as int } else { rows }
+}
+
 }
 
 /// A missing grouping sketch leaves the product unknown, even when another sketch is zero.
@@ -61,14 +66,16 @@ pub(crate) fn smaller_estimate(first: Option<u64>, second: Option<u64>) -> Optio
 }
 
 /// An equality join of inputs whose key has `key_values` distinct values, the larger side's, matches each row of one
-/// input with `rows / key_values` of the other; without a sketch of either key it holds the larger input's rows.
+/// input with `rows / key_values` of the other.
+/// Only the quotient saturates. Two large inputs with unique keys can have a small answer.
+/// Without a sketch of either key the estimate holds the larger input's rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     left == Some(0u64) || right == Some(0u64) ==> out == Some(0u64),
     left != Some(0u64) && right != Some(0u64) ==> (out is Some <==> left is Some && right is Some),
     left is Some && right is Some && left->0 > 0 && right->0 > 0 ==> out->0 == (
         if !equijoin { product(left->0, right->0) }
         else if key_values is None { if left->0 < right->0 { right->0 as int } else { left->0 as int } }
-        else { shared(product(left->0, right->0), if key_values->0 == 0 { 1 } else { key_values->0 as int }) }
+        else { shared_product(left->0, right->0, key_values->0) }
     ),
 ))]
 pub(crate) fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool, key_values: Option<u64>) -> Option<u64> {
@@ -77,7 +84,17 @@ pub(crate) fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool,
         (Some(left), Some(right)) => {
             if !equijoin { return Some(left.saturating_mul(right)); }
             match key_values {
-                Some(values) => Some(share(left.saturating_mul(right), if values == 0 { 1 } else { values })),
+                Some(values) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(0 < left * right <= 0xffff_ffff_ffff_ffff * 0xffff_ffff_ffff_ffff) by (nonlinear_arith)
+                            requires 0 < left <= 0xffff_ffff_ffff_ffff, 0 < right <= 0xffff_ffff_ffff_ffff;
+                    }
+                    let pairs = left as u128 * right as u128;
+                    let divisor = if values == 0 { 1 } else { values as u128 };
+                    let below = (pairs - 1) / divisor;
+                    Some(if below >= u64::MAX as u128 { u64::MAX } else { below as u64 + 1 })
+                }
                 None => Some(if left < right { right } else { left }),
             }
         }

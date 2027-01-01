@@ -822,6 +822,18 @@ mod tests {
     }
 
     #[test]
+    fn an_equijoin_divides_the_full_pair_count_before_saturating() {
+        let rows = |a, b, d| joined_rows(Some(a), Some(b), true, Some(d));
+        let large = 1u64 << 40;
+        assert_eq!(rows(large, large, large), Some(large));
+        assert_eq!(rows(large + 1, large + 1, large), Some(large + 3));
+        assert_eq!(rows(u64::MAX, 2, u64::MAX), Some(2));
+        assert_eq!(rows(u64::MAX, u64::MAX, u64::MAX), Some(u64::MAX));
+        assert_eq!(rows(u64::MAX, u64::MAX, 0), Some(u64::MAX));
+        assert_eq!(rows(0, u64::MAX, 0), Some(0));
+    }
+
+    #[test]
     fn only_a_direct_join_can_swap_an_unknown_build_for_a_known_probe() {
         assert_eq!(step::join_evidence(true, true, false, None, Some(3)), Some(JoinPlanEvidence {
             build_left: true, build_rows: None, probe_rows: Some(3), reason: JoinBuildReason::ExistingOrder,
