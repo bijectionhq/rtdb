@@ -22477,7 +22477,9 @@ rust/crates/maintenance/src/compact/cold_tier.rs	validate	shell	translates cold_
 rust/crates/maintenance/src/compact/cold_tier.rs	warm_window_micros	shell	converts the duration through cold_tier_step and reports an invalid timestamp bound
 rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
+rust/crates/maintenance/src/compact/cold_tier.rs	partition_ceiling	shell	Passes the year and the epoch day of a partition date to ceiling_micros.
 rust/crates/maintenance/src/compact/route.rs	recency_partition	shell	day_before and days_to_monday of the verified route_step decide; dispatches on the partition
+rust/crates/maintenance/src/compact/route.rs	next_span	shell	Moves from the first month of a period to the next by first_month and span_months.
 rust/crates/maintenance/src/compact/step.rs	get	shell	changed_entity selects when to replace the calculator
 rust/crates/maintenance/src/compact/step.rs	mark_erase	shell	visits the calculator, reserves the row and writes its marker over all valid time; row_step::plan chooses the turn
 rust/crates/maintenance/src/compact/step.rs	needs_same_time_resolution	shell	checks entity ordering and exceptional events before selecting the scan
@@ -22517,6 +22519,10 @@ rust/crates/maintenance/src/failure.rs	refused	shell	dispatches the refusal vari
 rust/crates/maintenance/src/failure.rs	refused_by	shell	reads typed refusal context from the anomaly
 rust/crates/maintenance/src/failure.rs	stopped	shell	selects the diagnostic text for the job variant
 rust/crates/maintenance/src/failure.rs	unjudged	shell	constructs the refusal of a held row
+rust/crates/maintenance/src/failure.rs	refused_by_cold_form	shell	Compares the code of an anomaly with INVALID_PARQUET.
+rust/crates/maintenance/src/failure.rs	outside_bounds	shell	Writes one structured log event.
+rust/crates/maintenance/src/failure.rs	units_missed	shell	Writes one structured log event.
+rust/crates/maintenance/src/failure.rs	unread_cell	shell	Writes one structured log event.
 rust/crates/maintenance/src/incidents.rs	failed	shell	Forwards the failure to LoggingCompactionObserver and records its table, output key and anomaly code under JOB_FAILED_TOTAL.
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
@@ -22531,16 +22537,16 @@ rust/crates/maintenance/src/job.rs	available_jobs_purging	shell	Compaction job p
 rust/crates/maintenance/src/job.rs	available_jobs_purging_with_cold	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	before_drop	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	build_split_job	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	cap_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	cap_rewrite	shell	Reads the table of an eligible publication and passes its files to capped_inputs and cap_rewrite_outputs_compatible.
 rust/crates/maintenance/src/job.rs	cap_rewrite_outputs_compatible	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	carries_sections	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	collect_uncaps_first	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	files_in_turn	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	from_descriptor	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	from_descriptor	shell	Copies the descriptor into an input and refuses one whose data and metadata are one object.
 rust/crates/maintenance/src/job.rs	from_file	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	group_current_files	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	historical_window_cost	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	historical_window_eligible	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	historical_window_eligible	shell	joins_window decides on each file of the run and merge_together on their sizes.
 rust/crates/maintenance/src/job.rs	index_erasure_clean_through	shell	Reads the catalog and ledger marks for index_mask_applies and index_cleanup_version.
 rust/crates/maintenance/src/job.rs	plan_index_erasure_cleanup_jobs	shell	Builds single-file jobs with index_cleanup_due and index_cleanup_witness.
 rust/crates/maintenance/src/job.rs	idle	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -22549,14 +22555,13 @@ rust/crates/maintenance/src/job.rs	is_cold_graduation_rewrite	shell	Compaction j
 rust/crates/maintenance/src/job.rs	is_drop_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	is_horizon_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	is_receipt_reclamation_rewrite	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	map_non_erasure_rank	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	metadata_object	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	needs_new_dates	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	offer	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	oldest_tainted	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	plan_apart_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	plan_base_table_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	plan_apart_jobs	shell	rolls_up_alone decides on each file; keeps one job for each output.
+rust/crates/maintenance/src/job.rs	plan_base_table_jobs	shell	raised_floor_unmet and table_pruning_eligible decide; plans the complete rewrite or the ordinary jobs.
 rust/crates/maintenance/src/job.rs	plan_catalog_tables	shell	Reads the catalog image, passes the configured size to target_bytes and collects jobs and failures per table through the walk.
 rust/crates/maintenance/src/job.rs	plan_cold_graduation_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_compaction_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -22565,29 +22570,50 @@ rust/crates/maintenance/src/job.rs	plan_dropped_table_jobs	shell	Compaction job 
 rust/crates/maintenance/src/job.rs	plan_fork_cap_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_full_file_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_historical_consolidation	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	plan_l0_rollup	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	plan_l0_rollup	shell	rolls_up and joins_roll_up select the files of one roll-up.
 rust/crates/maintenance/src/job.rs	plan_one_trial	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_pruning_job	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_purge_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_receipt_reclamation_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	plan_table_full_and_redate	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	plan_trial_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	plan_trial_jobs	shell	trial_due decides on each file in planning order, up to TRIALS_PER_PLAN trials.
 rust/crates/maintenance/src/job.rs	planning_order	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	project_lineage_mask	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	rank	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	recorded_rows	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	redate_capped	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	redate_one_slot	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	roll_up	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	redate_one_slot	shell	slot_is_free, redate_output_epoch and index_cleanup_witness decide; rebuilds the job over its whole slot.
+rust/crates/maintenance/src/job.rs	roll_up	shell	Passes the files met to place_beside and writes the output key that it gives.
 rust/crates/maintenance/src/job.rs	same_slot	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	slot_of	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	split_redate_candidates	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	split_redate_candidates	shell	Separates the jobs that slot_to_redate gives a slot from those that stay as planned.
 rust/crates/maintenance/src/job.rs	table_erase_witness	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	table_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	tag_dropped_below	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	taken	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
-rust/crates/maintenance/src/job.rs	trial_slot_free	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	trial_slot_free	shell	Reads the slot of a capped trial and asks slot_is_free unless another trial takes it.
 rust/crates/maintenance/src/job.rs	whole	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
+rust/crates/maintenance/src/job.rs	metadata_edge	shell	Reads the name and the complete digest of the metadata object that a descriptor names.
+rust/crates/maintenance/src/job.rs	capped_inputs	shell	Looks the published inputs up among the live files and asks file_is_inherited_capped of each.
+rust/crates/maintenance/src/job.rs	cap_rewrite_order	shell	Reads uncaps_first of the head and names the order of the rewrite.
+rust/crates/maintenance/src/job.rs	earliest_removal	shell	Takes the earliest removal deadline among the hits of the inputs of a job.
+rust/crates/maintenance/src/job.rs	input_witness	shell	Passes the taint of an input and the erase witness to index_cleanup_witness.
+rust/crates/maintenance/src/job.rs	highest_epoch	shell	Takes the highest epoch among the trie keys of the inputs.
+rust/crates/maintenance/src/job.rs	with_removals	shell	Adds the purge jobs of a table with closed units and gives each job its removal deadline.
+rust/crates/maintenance/src/job.rs	with_receipts	shell	Adds the receipt reclamation of the receipts table and gives its jobs the folded retry floor.
+rust/crates/maintenance/src/job.rs	pruning_floor	shell	Takes the raised floor of the head if the horizon reached it.
+rust/crates/maintenance/src/job.rs	slot_to_redate	shell	redate_slot_needed decides; reads the slot of a lone capped input and keeps it if its dates are wrong.
+rust/crates/maintenance/src/job.rs	slot_is_free	shell	Asks may_be_rewritten of every file of a slot.
+rust/crates/maintenance/src/job.rs	trial_roll_up	shell	Rolls one level-0 file up alone unless another job writes the same output.
+rust/crates/maintenance/src/job.rs	met_files	shell	at_roll_up_root selects the files; lists those that share the slot of the output.
+rust/crates/maintenance/src/job.rs	aged_for_cold	shell	cold_graduation_candidate and cold_eligible decide on the date of one file.
+rust/crates/maintenance/src/job.rs	mask_reaches	shell	Passes the erase evidence of a mask to index_mask_applies.
+rust/crates/maintenance/src/job.rs	newest_applied	shell	Reads the newest erase of the own ledger that the mask applies.
+rust/crates/maintenance/src/job.rs	open_group	shell	Leaves out the files that an earlier split took; split_group_ready decides on the rest.
+rust/crates/maintenance/src/job.rs	split_target	shell	Finds the live current file at the slot of the output of a split.
+rust/crates/maintenance/src/job.rs	cheapest_window	shell	Takes the eligible run of the least historical_window_cost, the earliest of equals.
+rust/crates/maintenance/src/job.rs	readable_inputs	shell	Collects the files that the mask allows in name order.
+rust/crates/maintenance/src/job.rs	has_historical_window	shell	Counts the historical files up to four.
 rust/crates/maintenance/src/jobs.rs	affinity	shell	encodes the database and table affinity key
 rust/crates/maintenance/src/jobs.rs	answering	shell	check_request decides
 rust/crates/maintenance/src/jobs.rs	around	shell	serializes the held keys and compaction inputs
@@ -22613,6 +22639,7 @@ rust/crates/maintenance/src/jobs.rs	refused	shell	returns named refusals or the 
 rust/crates/maintenance/src/jobs.rs	sections	shell	allocates a planning turn or packages a section request
 rust/crates/maintenance/src/jobs.rs	unusable	shell	constructs the unusable reply anomaly
 rust/crates/maintenance/src/jobs.rs	write_frame	shell	writes the checked frame length and payload then flushes
+rust/crates/maintenance/src/jobs.rs	top_page	shell	Names the root page of the database at the position of the job.
 rust/crates/maintenance/src/jobs/dispatch.rs	build_for	shell	holds renewals during the build and returns the held request
 rust/crates/maintenance/src/jobs/dispatch.rs	dispatch	shell	supplies the default renewal scope and cancellation token
 rust/crates/maintenance/src/jobs/dispatch.rs	dispatch_held	shell	obtains the worker list and delegates build placement to dispatch_step
@@ -22794,6 +22821,7 @@ rust/crates/maintenance/src/key_tables.rs	unerased	shell	carry_step::keeps_entry
 rust/crates/maintenance/src/lib.rs	anomaly	shell	Constructs the typed anomaly from the selected code and either the supplied detail or the closed-scope wording.
 rust/crates/maintenance/src/lib.rs	closed	shell	Supplies the two maintenance codes to closed_report and constructs its anomaly.
 rust/crates/maintenance/src/lib.rs	invalid	shell	Renders the detail and supplies the two maintenance codes to invalid_report.
+rust/crates/maintenance/src/lib.rs	snapshot	shell	Returns the value that the partition state holds.
 rust/crates/maintenance/src/merge.rs	any_has	shell	looks for one column in the schemas of the inputs
 rust/crates/maintenance/src/merge.rs	close	shell	ends the file that is being written
 rust/crates/maintenance/src/merge.rs	dated_output	shell	opens one output with what the first one carries
@@ -22860,6 +22888,7 @@ rust/crates/maintenance/src/merge.rs	write	shell	keep_page and the state of the 
 rust/crates/maintenance/src/merge.rs	write_dealt_page	shell	encodes, reads back and writes one page
 rust/crates/maintenance/src/merge.rs	write_indexed_pages	shell	writes the dealt pages, joins their histories and derives the index entries
 rust/crates/maintenance/src/merge.rs	write_page	shell	one_page and page_has_room decide; keeps or writes the page
+rust/crates/maintenance/src/merge.rs	partition_ceiling	shell	Passes the year and the epoch day of a partition date to ceiling_micros.
 rust/crates/maintenance/src/merge/publication.rs	add_sections	shell	stores the sections of each output and names them in its file
 rust/crates/maintenance/src/merge/publication.rs	carried_keys	shell	carry_step::carries decides for each key that an input advertises
 rust/crates/maintenance/src/merge/publication.rs	carry_sections	shell	Checks carry_step::none_lacks for each carried key and attaches its runs only after read_carried returns the complete set
@@ -22898,6 +22927,7 @@ rust/crates/maintenance/src/merge/input_io.rs	retained	shell	is_retained of the 
 rust/crates/maintenance/src/merge/input_io.rs	seek	shell	seek_from of the verified input_step decides
 rust/crates/maintenance/src/merge/input_io.rs	spill_bytes	shell	writes one spill file
 rust/crates/maintenance/src/merge/input_io.rs	stored	shell	retains the input or downloads it
+rust/crates/maintenance/src/merge/input_io.rs	primary_data_budget	shell	Opens a budget scope with the limit that retained_primary gives.
 rust/crates/maintenance/src/merge/layout.rs	add	shell	trie rows and levels moved at the depths and counts of layout_step
 rust/crates/maintenance/src/merge/layout.rs	add_leaf	shell	replays pages into the recency cell that layout_step visits
 rust/crates/maintenance/src/merge/layout.rs	add_row	shell	replays pages into the recency cell that layout_step visits
@@ -22993,6 +23023,7 @@ rust/crates/maintenance/src/unit_purge.rs	whole	shell	unless_failed answers the 
 rust/crates/maintenance/src/unit_purge.rs	without	shell	leaves out the files that are set aside
 rust/crates/maintenance/src/walk.rs	each	shell	drives the verified walk one awaited answer at a time
 rust/crates/maintenance/src/walk.rs	unless_failed	shell	passes the first failed item to the all-or-first-error decision
+rust/crates/maintenance/src/compact/key.rs	row_key	shell	Passes the place of a row to the rank of its event header.
 rust/crates/native-api/src/grpc/changes.rs	applied_changes	shell	Rechecks the delivery grant, caller and query release before each schema, restore, row and trailer frame.
 rust/crates/native-api/src/grpc/changes.rs	applied_image_array	shell	wraps a retained image buffer or a null Arrow singleton
 rust/crates/native-api/src/grpc/changes.rs	batch_error	shell	converts an Arrow failure to the internal stream status

@@ -122634,7 +122634,15 @@
         "rtdb_maintenance::walk::walk_step::item_at": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::walk::walk_step::record_success": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::walk::walk_step::resolve": "rust/crates/maintenance/src/walk_step.rs",
-        "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
+        "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs",
+        "rtdb_maintenance::job_plan_step::is_warm_run": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::raised_floor_unmet": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::trial_due": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::rolls_up_alone": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::at_roll_up_root": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::rolls_up": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::joins_roll_up": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs"
       },
       "controls": {
         "a_file_admitted_at_the_last_erase_waits": {
@@ -123497,8 +123505,8 @@
         "w11_job_plan_step_non_erasure_rank_swaps_cap_ranks": {
           "function": "rtdb_maintenance::job_plan_step::non_erasure_rank",
           "file": "rust/crates/maintenance/src/job_plan_step.rs",
-          "find": "        if uncaps_first {\n            NonErasureRank::RestoreIndexes",
-          "replace": "        if uncaps_first {\n            NonErasureRank::Materialize",
+          "find": "        if uncaps_first {\n            JobRank::RestoreIndexes",
+          "replace": "        if uncaps_first {\n            JobRank::Materialize",
           "defect": "non_erasure_rank returns Materialize when uncaps_first is true."
         },
         "w11_job_plan_step_pruning_inputs_eligible_allows_unwitnessed_taint": {
@@ -125185,8 +125193,8 @@
         "cold_graduation_ranks_as_compaction": {
           "function": "rtdb_maintenance::job_plan_step::non_erasure_rank",
           "file": "rust/crates/maintenance/src/job_plan_step.rs",
-          "find": "    } else if is_cold_grad {\n        NonErasureRank::ColdGraduation",
-          "replace": "    } else if is_cold_grad {\n        NonErasureRank::Compaction",
+          "find": "    } else if is_cold_grad {\n        JobRank::ColdGraduation",
+          "replace": "    } else if is_cold_grad {\n        JobRank::Compaction",
           "defect": "Rank a cold graduation as an ordinary compaction."
         },
         "uncapped_file_needs_a_slot": {
@@ -125279,6 +125287,69 @@
           "find": "if input_count == 1 {",
           "replace": "if input_count != 1 {",
           "defect": "Judge one input by the rule for several."
+        },
+        "warm_run_at_level_zero": {
+          "function": "rtdb_maintenance::job_plan_step::is_warm_run",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn is_warm_run(historical: bool, level: u32, dated: bool, indexed: bool) -> bool {\n    historical && level >= 1 && dated && indexed\n}",
+          "replace": "fn is_warm_run(historical: bool, level: u32, dated: bool, indexed: bool) -> bool {\n    historical && level >= 0 && dated && indexed\n}",
+          "defect": "Graduate a file that a roll-up still takes."
+        },
+        "unpruned_floor_is_met": {
+          "function": "rtdb_maintenance::job_plan_step::raised_floor_unmet",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn raised_floor_unmet(floor: Option<i64>, pruned: Option<i64>) -> bool {\n    match (floor, pruned) {\n        (None, _) => false,\n        (Some(_), None) => true,\n        (Some(f), Some(p)) => p < f,\n    }\n}",
+          "replace": "fn raised_floor_unmet(floor: Option<i64>, pruned: Option<i64>) -> bool {\n    match (floor, pruned) {\n        (None, _) => false,\n        (Some(_), None) => false,\n        (Some(f), Some(p)) => p < f,\n    }\n}",
+          "defect": "Never rewrite a table that no pruning was recorded for."
+        },
+        "floor_met_exactly_is_due_again": {
+          "function": "rtdb_maintenance::job_plan_step::raised_floor_unmet",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn raised_floor_unmet(floor: Option<i64>, pruned: Option<i64>) -> bool {\n    match (floor, pruned) {\n        (None, _) => false,\n        (Some(_), None) => true,\n        (Some(f), Some(p)) => p < f,\n    }\n}",
+          "replace": "fn raised_floor_unmet(floor: Option<i64>, pruned: Option<i64>) -> bool {\n    match (floor, pruned) {\n        (None, _) => false,\n        (Some(_), None) => true,\n        (Some(f), Some(p)) => p <= f,\n    }\n}",
+          "defect": "Rewrite a table again that was pruned to the floor."
+        },
+        "tainted_trial_runs_without_a_mask": {
+          "function": "rtdb_maintenance::job_plan_step::trial_due",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn trial_due(due: bool, tainted: bool, masked: bool) -> bool {\n    due && (masked || !tainted)\n}",
+          "replace": "fn trial_due(due: bool, tainted: bool, masked: bool) -> bool {\n    due\n}",
+          "defect": "Try a tainted file without the mask that hides its erased rows."
+        },
+        "idle_file_rolls_up_alone": {
+          "function": "rtdb_maintenance::job_plan_step::rolls_up_alone",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn rolls_up_alone(level_zero: bool, idle: bool, tainted: bool, masked: bool) -> bool {\n    level_zero && !idle && (masked || !tainted)\n}",
+          "replace": "fn rolls_up_alone(level_zero: bool, idle: bool, tainted: bool, masked: bool) -> bool {\n    level_zero && (masked || !tainted)\n}",
+          "defect": "Roll up a file that is held idle."
+        },
+        "roll_up_root_ignores_the_partition": {
+          "function": "rtdb_maintenance::job_plan_step::at_roll_up_root",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn at_roll_up_root(level: u32, whole_table: bool) -> bool {\n    level == 1 && whole_table\n}",
+          "replace": "fn at_roll_up_root(level: u32, whole_table: bool) -> bool {\n    level == 1\n}",
+          "defect": "Count the ordinals of a partition against the root of level 1."
+        },
+        "withheld_file_rolls_up": {
+          "function": "rtdb_maintenance::job_plan_step::rolls_up",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn rolls_up(level_zero: bool, withheld: bool) -> bool {\n    level_zero && !withheld\n}",
+          "replace": "fn rolls_up(level_zero: bool, withheld: bool) -> bool {\n    level_zero\n}",
+          "defect": "Roll up a file that another job or a refusal withholds."
+        },
+        "withheld_root_joins_roll_up": {
+          "function": "rtdb_maintenance::job_plan_step::joins_roll_up",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn joins_roll_up(current: bool, level: u32, whole_table: bool, withheld: bool) -> bool {\n    current && at_roll_up_root(level, whole_table) && !withheld\n}",
+          "replace": "fn joins_roll_up(current: bool, level: u32, whole_table: bool, withheld: bool) -> bool {\n    current && at_roll_up_root(level, whole_table)\n}",
+          "defect": "Merge a withheld root file into a roll-up."
+        },
+        "capped_file_joins_a_window": {
+          "function": "rtdb_maintenance::job_plan_step::joins_window",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn joins_window(historical: bool, withheld: bool, capped: bool, beside: bool) -> bool {\n    historical && !withheld && beside && !capped\n}",
+          "replace": "fn joins_window(historical: bool, withheld: bool, capped: bool, beside: bool) -> bool {\n    historical && !withheld && beside\n}",
+          "defect": "Consolidate a capped file under its old date."
         }
       }
     },

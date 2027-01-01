@@ -8,16 +8,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Non-erasure job priority rank mirrored from `job::JobRank`.
+/// Where the planner orders a job: the earlier rank runs first.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NonErasureRank {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum JobRank {
+    Erasure,
+    /// A cap rewrite that goes before ordinary compaction (`DbHead::uncaps_first`): of a table whose accelerators stand
+    /// aside until its last capped file is gone, or of unit index entries under a restore, which every erase by unit reads.
     RestoreIndexes,
     Compaction,
     Horizon,
+    /// A rewrite of one quiet `rtdb$receipts` file whose earliest bounded retry horizon the folded witnessed bound
+    /// reached, below ordinary compaction and horizon pruning and withheld when closed-unit removal is behind.
     ReceiptReclamation,
+    /// A rewrite of one quiet file that holds rows from before the last drop of its table, once no retained read shows them,
+    /// below ordinary compaction and withheld when closed-unit removal is behind.
     DroppedTable,
+    /// A rewrite of one aged warm historical (`r<date>`) Arrow IPC file to graduate it to cold Parquet,
+    /// below ordinary compaction, horizon pruning, and receipt reclamation, and withheld when closed-unit removal is behind.
     ColdGraduation,
+    /// Any other cap rewrite.
     Materialize,
 }
 
@@ -168,23 +178,23 @@ pub fn non_erasure_rank(
     is_receipt: bool,
     is_drop: bool,
     is_cold_grad: bool,
-) -> NonErasureRank {
+) -> JobRank {
     if is_cap {
         if uncaps_first {
-            NonErasureRank::RestoreIndexes
+            JobRank::RestoreIndexes
         } else {
-            NonErasureRank::Materialize
+            JobRank::Materialize
         }
     } else if is_horizon {
-        NonErasureRank::Horizon
+        JobRank::Horizon
     } else if is_receipt {
-        NonErasureRank::ReceiptReclamation
+        JobRank::ReceiptReclamation
     } else if is_drop {
-        NonErasureRank::DroppedTable
+        JobRank::DroppedTable
     } else if is_cold_grad {
-        NonErasureRank::ColdGraduation
+        JobRank::ColdGraduation
     } else {
-        NonErasureRank::Compaction
+        JobRank::Compaction
     }
 }
 
@@ -376,4 +386,74 @@ pub(super) fn index_cleanup_due(admitted: u64, clean_through: u64) -> bool {
 ))]
 pub(super) fn index_cleanup_witness(tainted: bool, witness: Option<u64>) -> Option<u64> {
     if tainted { witness } else { None }
+}
+
+/// A lone historical file above level 0 that has a date and a warm run index is a warm run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (historical && level != 0 && dated && indexed),
+))]
+pub(super) fn is_warm_run(historical: bool, level: u32, dated: bool, indexed: bool) -> bool {
+    historical && level >= 1 && dated && indexed
+}
+
+/// A raised floor asks for a complete rewrite until one was recorded that pruned the table as far.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        floor is None ==> !out,
+        floor matches Some(f) ==> (out <==> (pruned matches Some(p) ==> p < f)),
+))]
+pub(super) fn raised_floor_unmet(floor: Option<i64>, pruned: Option<i64>) -> bool {
+    match (floor, pruned) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(f), Some(p)) => p < f,
+    }
+}
+
+/// A held file is tried again when it is due and, if it is tainted, only under a mask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (due && (tainted ==> masked)),
+))]
+pub(super) fn trial_due(due: bool, tainted: bool, masked: bool) -> bool {
+    due && (masked || !tainted)
+}
+
+/// A file of a table whose files are refused together leaves level 0 alone, and never an idle one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (level_zero && !idle && (tainted ==> masked)),
+))]
+pub(super) fn rolls_up_alone(level_zero: bool, idle: bool, tainted: bool, masked: bool) -> bool {
+    level_zero && !idle && (masked || !tainted)
+}
+
+/// The position that a roll-up writes: level 1 without a partition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (level == 1 && whole_table),
+))]
+pub(super) fn at_roll_up_root(level: u32, whole_table: bool) -> bool {
+    level == 1 && whole_table
+}
+
+/// An ordinary roll-up begins with the level-0 files that are not withheld.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (level_zero && !withheld),
+))]
+pub(super) fn rolls_up(level_zero: bool, withheld: bool) -> bool {
+    level_zero && !withheld
+}
+
+/// An ordinary roll-up also takes the current files at the position that it writes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (current && level == 1 && whole_table && !withheld),
+))]
+pub(super) fn joins_roll_up(current: bool, level: u32, whole_table: bool, withheld: bool) -> bool {
+    current && at_roll_up_root(level, whole_table) && !withheld
+}
+
+/// Historical neighbours become one file only without a withheld or capped one, and only beside each other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (historical && beside && !withheld && !capped),
+))]
+pub(super) fn joins_window(historical: bool, withheld: bool, capped: bool, beside: bool) -> bool {
+    historical && !withheld && beside && !capped
 }

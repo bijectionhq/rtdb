@@ -1992,8 +1992,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/job_plan_step.rs",
-          "find": "        if uncaps_first {\n            NonErasureRank::RestoreIndexes",
-          "replace": "        if uncaps_first {\n            NonErasureRank::Materialize"
+          "find": "        if uncaps_first {\n            JobRank::RestoreIndexes",
+          "replace": "        if uncaps_first {\n            JobRank::Materialize"
         }
       ],
       "expect": [
