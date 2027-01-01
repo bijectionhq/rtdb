@@ -479,7 +479,13 @@ impl WriteView<'_> {
         let head = self.database.durable_transactions()?.head();
         match throttle {
             Throttle::Always => {
-                let tables: Vec<&TableRef> = tables.collect();
+                use std::borrow::Cow;
+                let mut tables = tables.fuse();
+                let first = tables.next();
+                let tables = match tables.next() {
+                    None => Cow::Borrowed(first.as_slice()),
+                    Some(second) => Cow::Owned(first.into_iter().chain([second]).chain(tables).collect::<Vec<_>>()),
+                };
                 let max_l0 = tables.iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
                 self.database.write_state.unpublished.admit_into(&tables, bytes, max_l0)
             }
@@ -1834,6 +1840,29 @@ pub(super) mod tests {
         assert_eq!(evidence_charge(60, 70, true), 70, "the snapshot's charge holds the reads");
         assert_eq!(evidence_charge(60, 0, true), 60);
         assert_eq!(evidence_charge(60, 70, false), 60, "a later cut gave the snapshot's charge back");
+    }
+
+    #[tokio::test]
+    async fn admission_checks_every_named_table_when_erasure_throttling_eases() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let behind = Arc::new(rtdb_catalog::ErasureBehind::default());
+        writer.write_state.unpublished = UnpublishedBudget::behind(writer.options.limits, Arc::clone(&behind)).unwrap();
+        let view = writer.write_view();
+        let (lost, left, right) = (TableRef::new("app", "lost"), TableRef::new("app", "left"), TableRef::new("app", "right"));
+        behind.evaluate(false, &BTreeSet::new());
+        behind.evaluate(false, &BTreeSet::new());
+        behind.evaluate(true, &BTreeSet::from([lost.clone()]));
+        assert!(view.reserve_unpublished(std::iter::empty(), 1, Throttle::Always).is_ok());
+        assert!(view.reserve_unpublished([&left].into_iter(), 1, Throttle::Always).is_ok());
+        assert!(view.reserve_unpublished([&left, &right].into_iter(), 1, Throttle::Always).is_ok());
+        for tables in [vec![&lost], vec![&lost, &left], vec![&right, &lost], vec![&left, &right, &lost]] {
+            let refusal = view.reserve_unpublished(tables.into_iter(), 1, Throttle::Always).unwrap_err();
+            assert_eq!(refusal.code, rtdb_catalog::errors::ERASURE_BEHIND);
+        }
+        assert!(view.reserve_unpublished([&lost].into_iter(), 1, Throttle::Never).is_ok());
+        assert_eq!(writer.write_state.unpublished.unpublished(), 0);
     }
 
     #[tokio::test]
