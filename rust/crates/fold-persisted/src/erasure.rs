@@ -62,6 +62,17 @@ fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, un
     }
 }
 
+/// Arrow and compact puts both lend the bytes of a complete binary list.
+fn raw_units_closed<'a>(
+    masks: &LineageErasures, is_receipts: bool, has_closed_units: bool, version: u64,
+    mut units: impl Iterator<Item = &'a [u8]>,
+) -> bool {
+    match event_step::seen_of(is_receipts, version) {
+        Some(recorded) => units.any(|unit| masks.closes_raw_dependency(unit, recorded)),
+        None => has_closed_units && units.any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
+    }
+}
+
 /// The operation to resolve or persist, with attachments opened only when the mask needs them.
 pub fn masked_event_op(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
@@ -205,11 +216,10 @@ fn try_arrow_cell_units_closed(
             if child.null_count() != 0 && (start..end).any(|i| child.is_null(i)) {
                 return None;
             }
-            let closed = match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
-                Some(recorded) => (start..end).any(|i| masks.closes_raw_dependency(child.value(i), recorded)),
-                None => masks.has_closed_units() && (start..end).any(|i| masks.closes_in_memory(&KeyId::of(child.value(i)).0)),
-            };
-            Some(closed)
+            Some(raw_units_closed(
+                masks, is_receipts_table(table), masks.has_closed_units(), header.version().transaction_version().0,
+                (start..end).map(|i| child.value(i)),
+            ))
         }
         DataType::Union(legs, UnionMode::Dense) => {
             let union = values.as_any().downcast_ref::<UnionArray>()?;
@@ -274,10 +284,7 @@ pub(crate) fn compact_event_mask_indexed(
                 && let Some(crate::live::CompactCellRef::BinaryList(list)) = batch.compact_cell_at(row, col)
                 && !list.is_empty()
             {
-                match event_step::seen_of(is_receipts, version.transaction_version().0) {
-                    Some(recorded) => list.iter().any(|unit| masks.closes_raw_dependency(unit, recorded)),
-                    None => has_closed_units && list.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)),
-                }
+                raw_units_closed(masks, is_receipts, has_closed_units, version.transaction_version().0, list.iter())
             } else {
                 false
             }
