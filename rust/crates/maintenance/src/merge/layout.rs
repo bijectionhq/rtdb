@@ -42,7 +42,7 @@ pub(crate) struct Leaf {
 impl Leaf {
     pub(super) fn of(page: usize, path: &[u8], events: &[PageEvent]) -> Result<Self> {
         let first = events.first().ok_or_else(|| crate::invalid("A merge leaf has no rows"))?.iid;
-        if path.len() > 64 || !super::planner::matches_path(first, path) {
+        if !layout_step::path_fits(path.len()) || !super::planner::matches_path(first, path) {
             return Err(crate::invalid("A merge leaf is outside its task path"));
         }
         let mut bytes = 0usize;
@@ -51,14 +51,15 @@ impl Leaf {
             bytes = layout_step::joined(bytes, event.stored_bytes()?).ok_or_else(|| crate::invalid("Compaction row size overflow"))?;
             if let Some(time) = event.recency {
                 let (low, high) = recency.unwrap_or((time, time));
-                recency = Some((low.min(time), high.max(time)));
+                let (low, high) = layout_step::include_recency(low.0, high.0, time.0);
+                recency = Some((Timestamp(low), Timestamp(high)));
             }
         }
         Ok(Self { page, first, depth: path.len(), rows: events.len(), bytes, recency })
     }
 
     fn part(&self, depth: usize) -> Option<u8> {
-        (depth < self.depth).then(|| bucket(self.first, depth))
+        layout_step::has_child(self.depth, depth).then(|| bucket(self.first, depth))
     }
 }
 
@@ -177,7 +178,7 @@ impl FinalFacts {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(table);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            self.may_hold_erase |= event.header().op == EventOp::Erase;
+            self.may_hold_erase = layout_step::holds_erase(self.may_hold_erase, event.header().op == EventOp::Erase);
             if is_receipts {
                 let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
                 self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
@@ -350,7 +351,9 @@ fn branch_groups(leaves: &[Leaf], depth: usize) -> Result<[&[Leaf]; 4]> {
     for group in leaves.chunk_by(|left, right| left.part(depth) == right.part(depth)) {
         let part = group.first().and_then(|leaf| leaf.part(depth))
             .ok_or_else(|| crate::invalid("A merge branch has a leaf without a child bucket"))?;
-        let slot = groups.get_mut(usize::from(part)).filter(|slot| slot.is_empty())
+        let slot = groups.get_mut(usize::from(part));
+        let vacant = layout_step::vacant_child(slot.as_ref().map(|prior| prior.len()));
+        let slot = slot.filter(|_| vacant)
             .ok_or_else(|| crate::invalid("A merge branch visits a child bucket twice"))?;
         *slot = group;
     }

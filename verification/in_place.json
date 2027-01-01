@@ -126925,6 +126925,11 @@
         "rtdb_maintenance::merge_step::after_refusal": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge_step::stays_in_memory": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge::merge_w33_step::reads_archive": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::has_child": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::holds_erase": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::include_recency": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::path_fits": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::vacant_child": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::stands_at": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::turn": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
@@ -129719,6 +129724,41 @@
           "find": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && pruning && archived\n}",
           "replace": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && archived\n}",
           "defect": "Read the archive for a merge that resolves its predecessors from the root."
+        },
+        "maintenance_layout_has_child": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::has_child",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    depth < length\n",
+          "replace": "    depth <= length\n",
+          "defect": "Read a child beyond the task path."
+        },
+        "maintenance_layout_holds_erase": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::holds_erase",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    prior || erase\n",
+          "replace": "    prior && erase\n",
+          "defect": "Forget earlier erasures on a non-erase row."
+        },
+        "maintenance_layout_include_recency": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::include_recency",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "if time > high { time } else { high })\n}",
+          "replace": "if time < high { time } else { high })\n}",
+          "defect": "Lose the newest timestamp in a leaf."
+        },
+        "maintenance_layout_path_fits": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::path_fits",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "    length <= 64\n",
+          "replace": "    length < 64\n",
+          "defect": "Reject a task path consuming the last IID digit."
+        },
+        "maintenance_layout_vacant_child": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::vacant_child",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "Some(rows) => rows == 0",
+          "replace": "Some(rows) => rows <= 1",
+          "defect": "Overwrite a bucket holding one leaf."
         },
         "c04_x1_layout_stands_at": {
           "function": "rtdb_maintenance::merge::layout::layout_step::stands_at",

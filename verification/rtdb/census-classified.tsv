@@ -24744,6 +24744,12 @@ rust/crates/maintenance/src/merge/input_io.rs	stored	shell	retains the input or 
 rust/crates/maintenance/src/merge/input_io.rs	primary_data_budget	shell	Opens a budget scope with the limit that retained_primary gives.
 rust/crates/maintenance/src/merge/input_io.rs	is_run_metadata	shell	asks the publication and then the first bytes of the file
 rust/crates/maintenance/src/merge/input_io.rs	reads_by_window	shell	asks the store for its scan ranges and the first bytes for the format
+rust/crates/maintenance/src/merge/layout.rs	branch_groups	shell	borrows contiguous child runs and installs each slice only when layout_step::vacant_child accepts its slot
+rust/crates/maintenance/src/merge/layout.rs	buffer	shell	extends the memory reservation by row_charge and appends the event and weight after layout_step::joined
+rust/crates/maintenance/src/merge/layout.rs	observe_rows	shell	borrows funded events, folds holds_erase, domain retry horizons and ownership, and feeds the format index
+rust/crates/maintenance/src/merge/layout.rs	of	shell	reads PageEvent sizes and timestamps, checking planner digits after path_fits and folding joined and include_recency
+rust/crates/maintenance/src/merge/layout.rs	part	shell	reads the planner bucket only for a digit admitted by layout_step::has_child
+rust/crates/maintenance/src/merge/layout.rs	row_charge	shell	maps row_bytes through layout_step::doubled and translates overflow into the merge error
 rust/crates/maintenance/src/merge/layout.rs	add	shell	trie rows and levels moved at the depths and counts of layout_step
 rust/crates/maintenance/src/merge/layout.rs	add_leaf	shell	replays pages into the recency cell that layout_step visits
 rust/crates/maintenance/src/merge/layout.rs	add_row	shell	replays pages into the recency cell that layout_step visits

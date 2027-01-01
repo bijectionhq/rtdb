@@ -6,6 +6,45 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A path may consume the entire IID, but a child needs a remaining digit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> length <= 64,
+))]
+pub(crate) fn path_fits(length: usize) -> bool {
+    length <= 64
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> depth < length,
+))]
+pub(crate) fn has_child(length: usize, depth: usize) -> bool {
+    depth < length
+}
+
+/// Each nonempty run must claim a distinct slot of the four-way branch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> previous_leaves == Some(0usize),
+))]
+pub(crate) fn vacant_child(previous_leaves: Option<usize>) -> bool {
+    match previous_leaves { Some(rows) => rows == 0, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == (if time < low { time } else { low }),
+        out.1 == (if time > high { time } else { high }),
+))]
+pub(crate) fn include_recency(low: i64, high: i64, time: i64) -> (i64, i64) {
+    (if time < low { time } else { low }, if time > high { time } else { high })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> prior || erase,
+))]
+pub(crate) fn holds_erase(prior: bool, erase: bool) -> bool {
+    prior || erase
+}
+
 /// Whether every row so far is of one unit.
 pub(crate) enum Owner {
     One,
