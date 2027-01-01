@@ -363,7 +363,7 @@ fn group_keyed_receipts(
     let mut by_row = BTreeMap::<Iid, BTreeSet<EventPosition>>::new();
     let mut addressed = BTreeSet::new();
     for KeyedOwnerReceipt { position, iid } in receipts {
-        let past_frontier = window.frontier.is_some_and(|end| position > end);
+        let past_frontier = beyond_frontier(position, window.frontier);
         if !step::keyed_receipt_within_window(position.at.0, through, past_frontier, request.retains_event(position.at.0, position.key)) {
             continue;
         }
@@ -383,7 +383,7 @@ async fn check_unkeyed_row_erases<Fut: Future<Output = Result<Timestamp>> + Send
     erase_times: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<()> {
     for (at, _, line) in erasures.boundaries_of(iid) {
-        if at > through || !selected.iter().any(|position| position.at.0 == at) { continue; }
+        if !step::checks_boundary(at, through, selected.iter().any(|position| position.at.0 == at)) { continue; }
         let time = erase_time(erase_times, scratch, time_at, at).await?;
         if erase_ends_feed(head, storage, request, scratch, erase_times, None, time, (at, line), false).await? {
             return Err(cursor_expired());
@@ -398,9 +398,9 @@ fn collect_keyed_owner_markers(
 ) -> Result<Vec<Marker>> {
     let mut markers = Vec::new();
     for position in addressed {
-        if !is_exact_image_change_key(&position.key) && request.scope.access().is_allowed()
-            && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
-        {
+        if step::needs_keyed_marker(
+            is_exact_image_change_key(&position.key), request.scope.access().is_allowed(), touched(touches, position),
+        ) {
             budget.charge((4 * size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
             markers.push(Marker { position, table: table.clone() });
         }
@@ -857,12 +857,17 @@ pub trait LineClock: Send + Sync {
 }
 
 async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn LineClock, version: u64) -> Result<Timestamp> {
-    if matches!(step::owner_time_fallback(version, head.cut().basis.position()), step::OwnerTimeOutcome::GenesisMin) {
-        return Ok(Timestamp::MIN);
-    }
+    let fallback = step::owner_time_fallback(version, head.cut().basis.position());
+    if let step::OwnerTimeOutcome::GenesisMin = fallback { return Ok(Timestamp::MIN); }
     if let Some(time) = line.time_at(version).await? { return Ok(time); }
+    recorded_owner_time(head, storage, version, fallback).await
+}
+
+async fn recorded_owner_time(
+    head: &CapturedHead, storage: &DatabaseFiles, version: u64, fallback: step::OwnerTimeOutcome,
+) -> Result<Timestamp> {
     if let Some(time) = storage.recorded_time(head, version).await? { return Ok(time); }
-    match step::owner_time_fallback(version, head.cut().basis.position()) {
+    match fallback {
         step::OwnerTimeOutcome::GenesisMin | step::OwnerTimeOutcome::UseFallbackMin => Ok(Timestamp::MIN),
         step::OwnerTimeOutcome::MissingUnretained => {
             Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version"))
@@ -909,17 +914,7 @@ fn owner_page_markers(
 ) -> Result<Vec<Marker>> {
     match scan {
         Some(scan) if request.ranges.is_empty() => {
-            let index = home.fold().meta.index().as_ref();
-            let first = Version(request.start().first());
-            let mut markers = if first <= Version(through) {
-                collect_address_markers(
-                    index.row_addresses(first..=Version(through))
-                        .filter(|commit| commit.local_slots().is_some()), index,
-                    request, frontier, unique, budget, cells,
-                )?
-            } else {
-                Vec::new()
-            };
+            let mut markers = local_page_markers(home, request, through, frontier, unique, budget, cells)?;
             add_scanned_markers(scan.events, request, frontier, unique, budget, &mut markers)?;
             Ok(markers)
         }
@@ -931,6 +926,25 @@ fn owner_page_markers(
     }
 }
 
+fn local_page_markers(
+    home: &CapturedHead, request: &AdapterChangesRequest, through: u64, frontier: Option<EventPosition>,
+    unique: &[AdapterTouch], budget: &mut ReadBudget, cells: Option<rtdb_domain::cell::CellRange>,
+) -> Result<Vec<Marker>> {
+    let index = home.fold().meta.index().as_ref();
+    let first = request.start().first();
+    if !step::window_range_nonempty(first, through) { return Ok(Vec::new()); }
+    let commits = index.row_addresses(Version(first)..=Version(through)).filter(|commit| commit.local_slots().is_some());
+    collect_address_markers(commits, index, request, frontier, unique, budget, cells)
+}
+
+fn beyond_frontier(position: EventPosition, frontier: Option<EventPosition>) -> bool {
+    frontier.is_some_and(|end| position > end)
+}
+
+fn touched(touches: &[AdapterTouch], position: EventPosition) -> bool {
+    touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_ok()
+}
+
 /// Adds the scanned addresses that the page tells its reader of and no touch already names.
 fn add_scanned_markers(
     events: Vec<Marker>, request: &AdapterChangesRequest, frontier: Option<EventPosition>, unique: &[AdapterTouch],
@@ -938,10 +952,10 @@ fn add_scanned_markers(
 ) -> Result<()> {
     for event in events {
         let position = event.position;
-        if frontier.is_some_and(|end| position > end)
-            || event.table != request.table || !request.scope.access().is_allowed()
-            || unique.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_ok()
-        {
+        if !step::needs_scanned_marker(
+            beyond_frontier(position, frontier), event.table == request.table,
+            request.scope.access().is_allowed(), touched(unique, position),
+        ) {
             continue;
         }
         budget.charge((std::mem::size_of::<Marker>() + event.table.schema.len() + event.table.table.len()) as u64)?;
@@ -1103,10 +1117,8 @@ fn local_slot_frontier(
     }
     let positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
-        let slots = commit.local_writer_slots().unwrap_or_default();
-        let start = change_policy::scan_receipt(at.0, request.after, request.after_event)
-            .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
-        slots.iter().skip(start).filter(move |slot| slot.table == request.table)
+        let slots = commit.local_writer_slots();
+        slots.into_iter().flat_map(move |slots| slots_from_cursor(slots, at, request)).filter(move |slot| slot.table == request.table)
             .map(move |slot| EventPosition { at, key: slot.writer_receipt })
     });
     page_span::last_of_page(positions, requested)
@@ -1172,16 +1184,34 @@ fn collect_address_markers<'a>(
     for commit in commits {
         let at = commit.version();
         if let Some(slots) = commit.local_writer_slots() {
-            if cells.is_none() && admits_local_marker(head, commit, request) {
+            if step::local_slot_allowed(cells.is_some(), admits_local_marker(head, commit, request)) {
                 add_slot_markers(slots, at, request, frontier, touches, budget, &mut markers)?;
             }
             continue;
         }
         let after = change_policy::scan_receipt(at.0, request.after, request.after_event);
-        let Some(rows) = commit.positioned_writer_rows_from(after) else { continue; };
+        let rows = commit.positioned_writer_rows_from(after).into_iter().flatten();
         add_row_markers(rows, at, request, frontier, touches, budget, cells, &mut markers)?;
     }
     Ok(markers.into_values().collect())
+}
+
+fn slots_from_cursor<'a>(
+    slots: &'a [RowSlot], at: Version, request: &AdapterChangesRequest,
+) -> std::iter::Skip<std::slice::Iter<'a, RowSlot>> {
+    let start = change_policy::scan_receipt(at.0, request.after, request.after_event)
+        .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
+    slots.iter().skip(start)
+}
+
+fn insert_marker(
+    markers: &mut BTreeMap<EventPosition, Marker>, position: EventPosition, table: &TableRef, budget: &mut ReadBudget,
+) -> Result<()> {
+    if let std::collections::btree_map::Entry::Vacant(entry) = markers.entry(position) {
+        budget.charge((std::mem::size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
+        entry.insert(Marker { position, table: table.clone() });
+    }
+    Ok(())
 }
 
 /// Adds the writer slots of the commit at `at`, which name no place, from the cursor's receipt to the page's frontier.
@@ -1189,16 +1219,11 @@ fn add_slot_markers(
     slots: &[RowSlot], at: Version, request: &AdapterChangesRequest, frontier: Option<EventPosition>, touches: &[AdapterTouch],
     budget: &mut ReadBudget, markers: &mut BTreeMap<EventPosition, Marker>,
 ) -> Result<()> {
-    let start = change_policy::scan_receipt(at.0, request.after, request.after_event)
-        .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
-    for slot in slots.iter().skip(start) {
+    for slot in slots_from_cursor(slots, at, request) {
         let position = EventPosition { at, key: slot.writer_receipt };
-        if frontier.is_some_and(|end| position > end) { break; }
+        if beyond_frontier(position, frontier) { break; }
         if passes_over_slot(slot, at, request, touches) { continue; }
-        if let std::collections::btree_map::Entry::Vacant(entry) = markers.entry(position) {
-            budget.charge((std::mem::size_of::<Marker>() + slot.table.schema.len() + slot.table.table.len()) as u64)?;
-            entry.insert(Marker { position, table: slot.table.clone() });
-        }
+        insert_marker(markers, position, &slot.table, budget)?;
     }
     Ok(())
 }
@@ -1212,10 +1237,11 @@ fn passes_over_row(
     row: &RowAddress, at: Version, key: [u8; 32], request: &AdapterChangesRequest, touches: &[AdapterTouch],
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> bool {
-    row.table != request.table || row.owner != rtdb_storage_encoding::coord::HOME_OWNER || !request.retains_event(at.0, key)
-        || cells.is_some_and(|cells| !cells.contains(row.cell))
-        || !request.scope.access().is_allowed()
-        || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
+    if !step::row_marker_source(
+        row.table == request.table, row.owner == rtdb_storage_encoding::coord::HOME_OWNER,
+        cells.is_none_or(|cells| cells.contains(row.cell)), request.scope.access().is_allowed(),
+    ) { return true; }
+    !request.retains_event(at.0, key) || touched(touches, EventPosition { at, key })
 }
 
 /// Adds the signed row addresses of the commit at `at` up to the page's frontier.
@@ -1227,12 +1253,9 @@ fn add_row_markers<'a>(
 ) -> Result<()> {
     for (row, key) in rows {
         let position = EventPosition { at, key };
-        if frontier.is_some_and(|end| position > end) { break; }
+        if beyond_frontier(position, frontier) { break; }
         if passes_over_row(row, at, key, request, touches, cells) { continue; }
-        if let std::collections::btree_map::Entry::Vacant(slot) = markers.entry(position) {
-            budget.charge((std::mem::size_of::<Marker>() + row.table.schema.len() + row.table.table.len()) as u64)?;
-            slot.insert(Marker { position, table: row.table.clone() });
-        }
+        insert_marker(markers, position, &row.table, budget)?;
     }
     Ok(())
 }
@@ -1714,7 +1737,8 @@ async fn stored_erases(
 ) -> Result<RowErases> {
     let RowHistory { events, head, .. } = row;
     let mut erases = RowErases { newest: None, reached: None };
-    for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
+    for event in events {
+        let StoredOperation::Erase = &event.operation else { continue };
         let at = match recorded_position(event) {
             Some(at) => at,
             None => position_at(head, storage, positions, scratch, event.system_from).await?,
@@ -1762,9 +1786,8 @@ async fn held_events(
     // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
     // the scope could read.
     let mut erased_from = SeenRangeErase::default();
-    let mut held = Vec::with_capacity(events.len());
-    for event in events {
-        held.push(None);
+    let mut held = vec![None; events.len()];
+    for (event, slot) in events.iter().zip(&mut held) {
         observe_erase(&mut erased_from, event);
         let recorded = recorded_position(event);
         let in_window = recorded.map_or_else(|| includes_time(event.system_from), includes);
@@ -1772,11 +1795,17 @@ async fn held_events(
         let hidden = hidden_change(event, erasures, &erased_from);
         let at = change_position(head, storage, event, hidden, recorded, positions, scratch).await?;
         let receipt = writer_change_key(table, event.header());
-        if !request.retains_event(at, receipt) { continue; }
-        if !within_frontier(at, receipt) { continue; }
-        if let Some(slot) = held.last_mut() { *slot = Some((at, receipt, hidden)); }
+        *slot = held_receipt(request, at, receipt, hidden, within_frontier);
     }
     Ok((held, erased_from))
+}
+
+fn held_receipt(
+    request: &AdapterChangesRequest, at: u64, receipt: [u8; 32], hidden: bool,
+    within_frontier: &impl Fn(u64, [u8; 32]) -> bool,
+) -> Option<HeldEvent> {
+    change_policy::page_receipt(request.retains_event(at, receipt), within_frontier(at, receipt))
+        .then_some((at, receipt, hidden))
 }
 
 async fn change_position(
@@ -1831,20 +1860,20 @@ fn retained_change(
 fn reported_change(
     request: &AdapterChangesRequest, key: &[u8], event: &StoredEvent, budget: &mut ReadBudget, version: RowVersion,
 ) -> Result<AdapterChange> {
-    let erase_end = || Some([key, &[0u8][..]].concat());
-    let change = match version.told() {
-        Told::Put => {
-            let StoredOperation::Put(cells) = &event.operation else {
-                return Err(crate::errors::broken_read("A page shows an image that its row history lacks"));
-            };
-            AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time }
-        }
-        Told::Delete => AdapterChange::Delete,
-        Told::ErasedImage => AdapterChange::ErasedImage,
-        Told::ErasedRemoval => AdapterChange::ErasedRemoval,
-        Told::Erase => AdapterChange::Erase { end: erase_end() },
+    match version.told() {
+        Told::Put => reported_put(request, event, budget),
+        Told::Delete => Ok(AdapterChange::Delete),
+        Told::ErasedImage => Ok(AdapterChange::ErasedImage),
+        Told::ErasedRemoval => Ok(AdapterChange::ErasedRemoval),
+        Told::Erase => Ok(AdapterChange::Erase { end: Some([key, &[0u8][..]].concat()) }),
+    }
+}
+
+fn reported_put(request: &AdapterChangesRequest, event: &StoredEvent, budget: &mut ReadBudget) -> Result<AdapterChange> {
+    let StoredOperation::Put(cells) = &event.operation else {
+        return Err(crate::errors::broken_read("A page shows an image that its row history lacks"));
     };
-    Ok(change)
+    Ok(AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time })
 }
 
 fn ledger_entry(events: &[StoredEvent], at: u64, repair: bool) -> LedgerErase {
@@ -1854,6 +1883,15 @@ fn ledger_entry(events: &[StoredEvent], at: u64, repair: bool) -> LedgerErase {
     }
 }
 
+fn told_boundaries<'a>(
+    events: &'a [StoredEvent], boundaries: &'a BTreeMap<u64, NotedErase>,
+) -> impl Iterator<Item = (u64, EraseLine, LedgerErase)> + 'a {
+    boundaries.iter().filter_map(move |(&at, &NotedErase { repair, line })| {
+        let erase = ledger_entry(events, at, repair);
+        erase.is_told().then_some((at, line, erase))
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn project_ledger<Fut: Future<Output = Result<Timestamp>> + Send>(
     row: RowHistory<'_>, storage: &DatabaseFiles, budget: &mut ReadBudget, scratch: &mut ReadBudget,
@@ -1861,16 +1899,13 @@ async fn project_ledger<Fut: Future<Output = Result<Timestamp>> + Send>(
     latest_erasure: Option<u64>, within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
 ) -> Result<()> {
-    let RowHistory { head, request, key, events, .. } = row;
+    let RowHistory { request, events, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
-    for (&at, &NotedErase { repair, line }) in boundaries {
-        let erase = ledger_entry(events, at, repair);
-        if !erase.is_told() { continue; }
+    for (at, line, erase) in told_boundaries(events, boundaries) {
         let time = erase_time(erase_times, scratch, time_at, at).await?;
-        let position = Some(at);
         let visible = scope.access().is_allowed();
         let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
-        if request.retains_event(at, marker) && within_frontier(at, marker) {
+        if change_policy::page_receipt(request.retains_event(at, marker), within_frontier(at, marker)) {
             project_marker(row, storage, budget, scratch, erase_times, at, line, time, marker, visible, latest_erasure, touches).await?;
         }
         let receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&iid.0]);
@@ -1910,7 +1945,7 @@ fn repair_slices(
     let (table, scope) = (&request.table, &request.scope);
     let position = Some(at);
     let generation = generation_at(head, table, at);
-    let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position) && of_generation(event, generation);
+    let at_cut = |event: &StoredEvent| in_generation_at(event, time, position, generation);
     // The marker clears the key over all valid time, so each slice it still holds is put again. The slices share
     // the one repair receipt the writer signed, so a page delivers them together.
     for (slice, survivor) in erasures.surviving(events, at_cut) {
@@ -1930,17 +1965,13 @@ fn repair_slices(
 }
 
 fn row_visibility(row: RowHistory<'_>, basis: Basis, event: &StoredEvent, version: RowVersion) -> (bool, bool) {
-    let RowHistory { head, request, key, events, .. } = row;
+    let RowHistory { head, request, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
     let at = basis.position();
     let admits_marker = scope.access().is_allowed();
     let visible = match version.told() {
         Told::Put => readable_at(head, table, event, event.system_from, Some(at), scope),
-        Told::ErasedImage | Told::ErasedRemoval => admits_marker,
-        Told::Delete => scope.access().is_allowed(),
-        Told::Erase => {
-            scope.access().is_allowed()
-        }
+        Told::ErasedImage | Told::ErasedRemoval | Told::Delete | Told::Erase => admits_marker,
     };
     (visible, admits_marker)
 }
@@ -1965,15 +1996,26 @@ fn prior_image<'a>(
     previous: &'a StoredEvent, version: RowVersion, erasures: &RangeErasures<'_>, erased_from: &SeenRangeErase,
     reads_prior: &impl Fn(&StoredEvent) -> bool,
 ) -> Option<PriorImage<&'a StructFields<Value>>> {
-    let masked = |previous: &StoredEvent| version.commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))
-        .then_some(PriorImage::Masked);
     match &previous.operation {
-        StoredOperation::Redacted => masked(previous),
-        StoredOperation::Put(_) | StoredOperation::Delete(_)
-            if erasures.hides(previous) || erased_from.covers(previous) => masked(previous),
-        StoredOperation::Put(cells) => reads_prior(previous).then_some(PriorImage::Readable(cells)),
-        _ => None,
+        StoredOperation::Redacted => masked_prior(version, true),
+        StoredOperation::Erase => None,
+        StoredOperation::Put(_) | StoredOperation::Delete(_) => {
+            prior_write(previous, version, erasures, erased_from, reads_prior)
+        }
     }
+}
+
+fn masked_prior<'a>(version: RowVersion, redacted: bool) -> Option<PriorImage<&'a StructFields<Value>>> {
+    version.commit.replaced_hidden(redacted).then_some(PriorImage::Masked)
+}
+
+fn prior_write<'a>(
+    previous: &'a StoredEvent, version: RowVersion, erasures: &RangeErasures<'_>, erased_from: &SeenRangeErase,
+    reads_prior: &impl Fn(&StoredEvent) -> bool,
+) -> Option<PriorImage<&'a StructFields<Value>>> {
+    if hidden_change(previous, erasures, erased_from) { return masked_prior(version, false); }
+    let StoredOperation::Put(cells) = &previous.operation else { return None };
+    reads_prior(previous).then_some(PriorImage::Readable(cells))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1984,7 +2026,7 @@ fn told_images(
     let mut before = Vec::new();
     let ended = Ended { readable: !images.readable.is_empty(), masked: images.masked };
     let telling = version.telling(ended, visible, admits_marker, event.valid_time == Interval::ALL);
-    if matches!(telling.told, Told::ErasedRemoval) { change = AdapterChange::ErasedRemoval; }
+    if let Told::ErasedRemoval = telling.told { change = AdapterChange::ErasedRemoval; }
     if telling.shows_ended {
         for (valid, cells) in images.readable {
             budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
@@ -1993,6 +2035,10 @@ fn told_images(
         }
     }
     Ok((telling, change, before))
+}
+
+fn transition_basis(allowed: bool, events: &[StoredEvent], index: usize, basis: Basis, count: usize) -> Option<Basis> {
+    (allowed && clear_history(events, index, basis, count)).then_some(basis)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2012,7 +2058,7 @@ async fn project_versions(
         let generation = generation_at(head, table, at);
         let images = prior_images(row, version, erased_from, event, index, generation, reads_prior);
         let (telling, change, before) = told_images(request, event, version, visible, admits_marker, images, change, budget)?;
-        let transition_cut = (telling.can_transit && clear_history(events, index, basis, before.len())).then_some(basis);
+        let transition_cut = transition_basis(telling.can_transit, events, index, basis, before.len());
         touches.push(AdapterTouch {
             at, event_key: receipt, key: key.to_vec(), change, before, origin: telling.origin,
             transition_cut, visible: telling.visible, withheld: false, latest_erasure,
@@ -2023,6 +2069,14 @@ async fn project_versions(
     Ok(())
 }
 
+fn surviving_put<'a>(
+    survivor: &'a StoredEvent, event: &StoredEvent, reads_prior: &impl Fn(&StoredEvent) -> bool,
+) -> Option<&'a StructFields<Value>> {
+    if std::ptr::eq(survivor, event) || !reads_prior(survivor) { return None; }
+    let StoredOperation::Put(cells) = &survivor.operation else { return None };
+    Some(cells)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn surviving_images(
     row: RowHistory<'_>, budget: &mut ReadBudget, event: &StoredEvent, at: u64, receipt: [u8; 32], generation: u64,
@@ -2030,10 +2084,9 @@ fn surviving_images(
 ) -> Result<()> {
     let RowHistory { head, request, key, events, erasures } = row;
     let (table, scope) = (&request.table, &request.scope);
-    let at_cut = |older: &StoredEvent| event_at_or_before(older, event.system_from, Some(at)) && of_generation(older, generation);
+    let at_cut = |older: &StoredEvent| in_generation_at(older, event.system_from, Some(at), generation);
     for (slice, survivor) in erasures.surviving(events, at_cut) {
-        if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }
-        let StoredOperation::Put(cells) = &survivor.operation else { continue };
+        let Some(cells) = surviving_put(survivor, event, &reads_prior) else { continue };
         charge_touch(budget, key, 0)?;
         let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
         let cells = request.retained_image(cells, budget)?;
@@ -2169,7 +2222,9 @@ async fn past_restore(
     // Below their floor the series have let go of their marks, so an erase of the interval can be missing from the list.
     // A feed that names no rows meets that floor here alone.
     let series = order.meta.instant_series();
-    if matches!(follows, Follows::Every(_)) && !starts_empty && series.has_tables() && start.after < series.retained_floor().0 {
+    if step::missing_series_marks(
+        matches!(follows, Follows::Every(_)), starts_empty, series.has_tables(), start.after, series.retained_floor().0,
+    ) {
         return Ok(None);
     }
     let (head, _rows) = head.telling(storage, |table| follows.follows(table), mark.position.saturating_add(1)).await?;
@@ -2181,7 +2236,10 @@ async fn past_restore(
 fn tables_with_erases(head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, cap: u64) -> BTreeSet<TableRef> {
     let masks = head.fold().snapshot().lineage_erasures();
     // An erase that has not named its rows can have taken one of any table.
-    let unnamed = masks.closings().next().map(|_| head.fold().snapshot().tables()).unwrap_or_default();
+    let unnamed = match masks.closings().next() {
+        Some(_) => head.fold().snapshot().tables(),
+        None => BTreeSet::new(),
+    };
     // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
     let pending = head.fold().catalog().tables()
         .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
@@ -2444,6 +2502,10 @@ fn written(cells: &rtdb_storage_encoding::ordered::StructFields<Value>) -> Optio
 
 fn point_of(event: &StoredEvent) -> LinePoint { LinePoint { version: recorded_position(event), time: event.system_from.0 } }
 
+fn in_generation_at(event: &StoredEvent, time: Timestamp, position: Option<u64>, generation: u64) -> bool {
+    event_at_or_before(event, time, position) && of_generation(event, generation)
+}
+
 fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64>) -> bool {
     point_of(event).is_through(LinePoint { version: position, time: time.0 })
 }
@@ -2466,20 +2528,23 @@ async fn floor_drops_a_version(
 ) -> Result<bool> {
     // Another owner can hold a version whose time Home does not.
     if !home.state().holds_full_history() { return Ok(shows(start, seen, seen)); }
-    let below = match storage.first_surviving_version_at_or_after(home, floor_time).await? {
-        Some(first) => first.saturating_sub(1),
-        None => home.cut().basis.position(),
-    };
+    let first = storage.first_surviving_version_at_or_after(home, floor_time).await?;
+    let below = last_passed(first, home.cut().basis.position());
     if storage.recorded_time(home, below).await?.is_none() { return Ok(false); }
     // A merge also takes an image that ended at the floor itself, so a version at that time counts as passed.
     let later = storage.first_surviving_version_at_or_after(home, floor_time.following_or_last()).await?;
     Ok(shows(start, last_passed(later, home.cut().basis.position()), seen))
 }
 
+fn batch_clock(head: &CapturedHead, current: rtdb_storage_encoding::coord::TimedCut, position: u64) -> step::BatchTimeSource {
+    step::batch_time_source(position, current.basis.position(), head.cut().basis.position(), head.fold().ordering_position())
+}
+
 async fn batch_time_at(
     head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_storage_encoding::coord::TimedCut, position: u64,
 ) -> Result<Timestamp> {
-    match step::batch_time_source(position, current.basis.position(), head.cut().basis.position(), head.fold().ordering_position()) {
+    let source = batch_clock(head, current, position);
+    match source {
         step::BatchTimeSource::GenesisMin => Ok(Timestamp::MIN),
         step::BatchTimeSource::CurrentCut => Ok(current.system_time),
         step::BatchTimeSource::RecordedOrMin => {

@@ -5996,7 +5996,13 @@
         "rtdb_adapter_feeds::feeds::adapter_read_step::same_trie_keys": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::single_history": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::transaction_position": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_read_step::wire_lower_bound": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
+        "rtdb_adapter_feeds::feeds::adapter_read_step::wire_lower_bound": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::checks_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::local_slot_allowed": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::missing_series_marks": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_keyed_marker": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_scanned_marker": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::row_marker_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8106,6 +8112,48 @@
           "find": "    match from { Some(bound) => bound, None => i64::MIN }\n}",
           "replace": "    match from { Some(bound) => bound, None => 0 }\n}",
           "defect": "Moves an unbounded interval start to the epoch."
+        },
+        "feeds_checks_boundary": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::checks_boundary",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    at <= through && selected\n}",
+          "replace": "    at < through && selected\n}",
+          "defect": "Misses the boundary at the final selected position."
+        },
+        "feeds_local_slot_allowed": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::local_slot_allowed",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    !restricted && admitted\n}",
+          "replace": "    admitted\n}",
+          "defect": "Uses an unplaced slot for a restricted cell range."
+        },
+        "feeds_missing_series_marks": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::missing_series_marks",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    every && !empty && series && after < floor\n}",
+          "replace": "    every && !empty && series && after <= floor\n}",
+          "defect": "Expires a restore starting exactly at the retained floor."
+        },
+        "feeds_needs_keyed_marker": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_keyed_marker",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    !exact && allowed && !touched\n}",
+          "replace": "    allowed && !touched\n}",
+          "defect": "Reports an exact repair image as a marker."
+        },
+        "feeds_needs_scanned_marker": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_scanned_marker",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    !past && same_table && allowed && !touched\n}",
+          "replace": "    same_table && allowed && !touched\n}",
+          "defect": "Leaks a marker beyond the page frontier."
+        },
+        "feeds_row_marker_source": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::row_marker_source",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    same_table && home && held && allowed\n}",
+          "replace": "    same_table && home && allowed\n}",
+          "defect": "Keeps an address outside the supplied cell range."
         }
       }
     },

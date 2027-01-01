@@ -159,3 +159,76 @@ pub fn owner_time_fallback(version: u64, head_pos: u64) -> OwnerTimeOutcome {
         OwnerTimeOutcome::MissingUnretained
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (selected && at <= through),
+))]
+pub fn checks_boundary(at: u64, through: u64, selected: bool) -> bool {
+    at <= through && selected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (allowed && !(exact || touched)),
+))]
+pub fn needs_keyed_marker(exact: bool, allowed: bool, touched: bool) -> bool {
+    !exact && allowed && !touched
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (same_table && allowed && !(past || touched)),
+))]
+pub fn needs_scanned_marker(past: bool, same_table: bool, allowed: bool, touched: bool) -> bool {
+    !past && same_table && allowed && !touched
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (same_table && home && held && allowed),
+))]
+pub fn row_marker_source(same_table: bool, home: bool, held: bool, allowed: bool) -> bool {
+    same_table && home && held && allowed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (admitted && !restricted),
+))]
+pub fn local_slot_allowed(restricted: bool, admitted: bool) -> bool {
+    !restricted && admitted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (every && series && !empty && floor > after),
+))]
+pub fn missing_series_marks(every: bool, empty: bool, series: bool, after: u64, floor: u64) -> bool {
+    every && !empty && series && after < floor
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn markers_respect_route_frontier_and_image_ownership() {
+    assert!(needs_keyed_marker(false, true, false));
+    assert!(!needs_keyed_marker(true, true, false));
+    assert!(!needs_scanned_marker(true, true, true, false));
+    assert!(!needs_scanned_marker(false, true, true, true));
+    assert!(needs_scanned_marker(false, true, true, false));
+    assert!(!row_marker_source(true, true, false, true));
+    assert!(!row_marker_source(true, false, true, true));
+    assert!(!local_slot_allowed(true, true));
+    assert!(local_slot_allowed(false, true));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn selected_erases_include_the_end_and_restore_accepts_the_floor() {
+    assert!(checks_boundary(9, 9, true));
+    assert!(!checks_boundary(9, 8, true));
+    assert!(!checks_boundary(9, 9, false));
+    assert!(missing_series_marks(true, false, true, 8, 9));
+    assert!(!missing_series_marks(true, false, true, 9, 9));
+    assert!(!missing_series_marks(true, true, true, 8, 9));
+}
