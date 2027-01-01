@@ -7,7 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod origin_step;
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_auth::ListenerAuth;
@@ -85,7 +85,11 @@ pub const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
 
 /// The destination pool authenticated by the private cell ingress ALPN.
 #[derive(Clone)]
-pub struct CellIngressConnection(pub PoolName);
+pub struct CellIngressConnection(Arc<PoolName>);
+
+impl CellIngressConnection {
+    pub(crate) fn new(pool: PoolName) -> Self { Self(Arc::new(pool)) }
+}
 
 /// Convey the admitted TLS key on the authenticated ingress-to-pool channel.
 pub fn set_routed_client(
@@ -189,7 +193,7 @@ mod tests {
         let pool = PoolName::try_from("orders".to_owned()).unwrap();
         for width in [0, 31, 33] {
             let client = RoutedClient { key: vec![7; width], pool: pool.as_str().to_owned(), ..Default::default() };
-            assert!(certified_origin(client, CellIngressConnection(pool.clone())).is_err());
+            assert!(certified_origin(client, CellIngressConnection::new(pool.clone())).is_err());
         }
     }
 
@@ -202,8 +206,8 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         set_routed_client(&mut headers, &pool, &pool, client, Some(remote));
         assert!(take_routed_client(&mut headers.clone(), None).is_err());
-        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection(other))).is_err());
-        let connection = CellIngressConnection(pool);
+        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection::new(other))).is_err());
+        let connection = CellIngressConnection::new(pool);
         let origin = take_routed_client(&mut headers, Some(connection.clone())).unwrap().unwrap();
         assert_eq!(origin.proof, ConnectionProof::Keyed(client));
         assert_eq!(origin.remote, Some(remote));
@@ -219,8 +223,8 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         set_routed_client(&mut headers, &target, &home, key, None);
         assert!(take_routed_client(&mut headers.clone(), None).is_err());
-        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection(home.clone()))).is_err());
-        let connection = CellIngressConnection(target);
+        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection::new(home.clone()))).is_err());
+        let connection = CellIngressConnection::new(target);
 
         let mut repeated = headers.clone();
         let value = repeated[ROUTED_CLIENT_HEADER].clone();
@@ -231,6 +235,24 @@ mod tests {
         assert_eq!(origin.proof, ConnectionProof::Keyed(key));
         assert!(!origin.relayed);
         assert!(!headers.contains_key(ROUTED_CLIENT_HEADER));
+    }
+
+    #[test]
+    fn multiplexed_calls_share_only_the_certified_destination() {
+        let pool = PoolName::try_from("orders".to_owned()).unwrap();
+        let connection = CellIngressConnection::new(pool);
+        let mut session = http::Extensions::new();
+        session.insert(connection.clone());
+        for key in [[3; 32], [7; 32]] {
+            let call = session.clone();
+            let ingress = call.get::<CellIngressConnection>().unwrap();
+            assert!(Arc::ptr_eq(&connection.0, &ingress.0));
+            let mut headers = http::HeaderMap::new();
+            set_routed_client(&mut headers, &connection.0, &connection.0, key, None);
+            let origin = take_routed_client(&mut headers, Some(ingress.clone())).unwrap().unwrap();
+            assert_eq!(origin.proof, ConnectionProof::Keyed(key));
+            assert!(!headers.contains_key(ROUTED_CLIENT_HEADER));
+        }
     }
 
     #[test]

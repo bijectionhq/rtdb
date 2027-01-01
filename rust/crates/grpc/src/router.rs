@@ -243,7 +243,7 @@ mod tests {
             assert_eq!(Status::from_header_map(refused.headers()).unwrap().code(), tonic::Code::PermissionDenied);
 
             let mut routed = http::Request::post(path).body(Body::empty()).unwrap();
-            routed.extensions_mut().insert(CellIngressConnection(pool.clone()));
+            routed.extensions_mut().insert(CellIngressConnection::new(pool.clone()));
             crate::origin::set_routed_client(routed.headers_mut(), &pool, &pool, [1; 32], None);
             let dispatched = router.call(routed).await.unwrap();
             assert_eq!(Status::from_header_map(dispatched.headers()).unwrap().code(), tonic::Code::Unimplemented);
@@ -402,7 +402,7 @@ mod tests {
             (other.as_str(), &target, tonic::Code::Unimplemented),
         ] {
             let mut request = http::Request::post(path).body(Body::empty()).unwrap();
-            request.extensions_mut().insert(CellIngressConnection(target.clone()));
+            request.extensions_mut().insert(CellIngressConnection::new(target.clone()));
             crate::origin::set_routed_client(request.headers_mut(), &target, authorized, [7; 32], None);
             let response = router.call(request).await.unwrap();
             assert_eq!(Status::from_header_map(response.headers()).unwrap().code(), code, "{path}");
@@ -420,7 +420,7 @@ mod tests {
         let target = "owner".to_owned().try_into().unwrap();
         let home = "home".to_owned().try_into().unwrap();
         crate::origin::set_routed_client(request.headers_mut(), &target, &home, [7; 32], None);
-        request.extensions_mut().insert(CellIngressConnection(target));
+        request.extensions_mut().insert(CellIngressConnection::new(target));
         let response = router.call(request).await.unwrap();
         assert_eq!(tonic::Status::from_header_map(response.headers()).unwrap().code(), tonic::Code::PermissionDenied);
     }

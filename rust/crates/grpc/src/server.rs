@@ -63,7 +63,7 @@ impl ServerHandle {
     /// Serves a connection the cell ingress opened for `pool` over its private ALPN.
     pub fn accept_cell_ingress(&self, stream: NetStream, pool: PoolName) -> Result<()> {
         let mut extensions = http::Extensions::new();
-        extensions.insert(CellIngressConnection(pool));
+        extensions.insert(CellIngressConnection::new(pool));
         self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
     }
 
