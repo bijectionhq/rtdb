@@ -63,3 +63,11 @@ pub(super) fn vector_validity(null: bool, length: Option<usize>, width: usize) -
 pub(super) fn empty_record(fields: usize, rows: usize) -> Option<usize> {
     if fields == 0 { Some(rows) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes <= i32::MAX,
+    out matches Some(offset) ==> offset == bytes,
+))]
+pub(super) fn key_offset(bytes: usize) -> Option<i32> {
+    if bytes > i32::MAX as usize { None } else { Some(bytes as i32) }
+}

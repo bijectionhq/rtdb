@@ -154004,6 +154004,7 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::read::arrow_rows::arrow_rows_step::key_offset": "rust/crates/read/src/read/arrow_rows_step.rs",
         "rtdb_read::view::view_step::bounded_rows": "rust/crates/read/src/view/view_step.rs",
         "rtdb_read::query_witness::comparison::comparison_kind": "rust/crates/read/src/query_witness/comparison.rs",
         "rtdb_read::view::view_step::complete_sums": "rust/crates/read/src/view/view_step.rs",
@@ -154592,6 +154593,13 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_key_offset": {
+          "function": "rtdb_read::read::arrow_rows::arrow_rows_step::key_offset",
+          "file": "rust/crates/read/src/read/arrow_rows_step.rs",
+          "find": "if bytes > i32::MAX as usize",
+          "replace": "if bytes >= i32::MAX as usize",
+          "defect": "Reject the largest representable Arrow binary offset."
+        },
         "read_bounded_rows": {
           "function": "rtdb_read::view::view_step::bounded_rows",
           "file": "rust/crates/read/src/view/view_step.rs",

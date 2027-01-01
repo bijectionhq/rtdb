@@ -44842,6 +44842,8 @@ rust/crates/read/src/read/arrow_rows.rs	list_values	shell	Borrows the elements o
 rust/crates/read/src/read/arrow_rows.rs	member_value	shell	Projects a named child or a null placeholder for an absent field or parent.
 rust/crates/read/src/read/arrow_rows.rs	point_coordinates	shell	Borrows the two axes of a point and preserves nulls.
 rust/crates/read/src/read/arrow_rows.rs	unit_lists	shell	Writes one unit list per row in membership order.
+rust/crates/read/src/read/arrow_rows.rs	build_row_batch	shell	Reserves space for the header, declared columns and up to three extras, then assembles fields and arrays for RecordBatch::try_new.
+rust/crates/read/src/read/arrow_rows.rs	row_keys	shell	Streams ordered prefixes and opaque suffixes into Arrow buffers with cumulative offsets checked by arrow_rows_step::key_offset.
 rust/crates/read/src/read/arrow_value.rs	nested_at	shell	Decodes a live nested value with the declared dimensions or child types.
 rust/crates/read/src/read/arrow_value.rs	struct_members	shell	Checks field name uniqueness and infers each member type.
 rust/crates/read/src/read/arrow_value.rs	text_or_time	shell	Recognizes text and passes timestamp unit and zone presence to instant_type.
@@ -44855,6 +44857,10 @@ rust/crates/read/src/read/arrow_value.rs	validate_nested	shell	Routes nested col
 rust/crates/read/src/read/arrow_value.rs	validate_struct_at	shell	Looks up the declared member arrays for one live parent.
 rust/crates/read/src/read/primary.rs	byte_type	shell	Maps text to UTF-8 and the other byte layouts to binary.
 rust/crates/read/src/read/primary.rs	primitive_type	shell	Maps a fixed scalar layout to its Arrow type.
+rust/crates/read/src/read/primary.rs	arrow_header	shell	Constructs the fixed Arrow header with required key and units followed by nullable validity and expiry timestamps.
+rust/crates/read/src/read/primary.rs	origin_fields	shell	Constructs the fixed Arrow origin pair with a required position and nullable 16-byte database identifier.
+rust/crates/read/src/read/primary.rs	read_fields	shell	Chains the fixed Arrow header, nullable declared fields in table order and origin fields for the read schema.
+rust/crates/read/src/read/primary.rs	system_from_field	shell	Constructs the nullable UTC commit timestamp field for timed Arrow pages.
 rust/crates/read/src/filter.rs	check_access	shell	Formats the column access verdict for the table and column.
 rust/crates/read/src/filter.rs	check_branch	shell	Visits a classified branch and refuses membership inside a row filter.
 rust/crates/read/src/filter.rs	check_table	shell	Maps the table and valid-time precheck to the corresponding predicate refusal.

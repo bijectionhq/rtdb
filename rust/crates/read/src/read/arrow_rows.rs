@@ -326,7 +326,7 @@ fn row_keys<'r>(rows: impl Iterator<Item = &'r Row>) -> Result<BinaryArray, &'st
     for row in rows {
         rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut bytes);
         bytes.extend_from_slice(&row.key.suffix);
-        offsets.push(i32::try_from(bytes.len()).map_err(|_| "typed row keys exceed Arrow binary offsets")?);
+        offsets.push(arrow_rows_step::key_offset(bytes.len()).ok_or("typed row keys exceed Arrow binary offsets")?);
     }
     BinaryArray::try_new(OffsetBuffer::new(offsets.into()), Buffer::from_vec(bytes), None).map_err(|_| MISMATCH)
 }
@@ -399,6 +399,14 @@ mod tests {
             }).into(),
             valid_mode: false.into(), expires: false, indexes: Vec::new(), primary_key: vec![ID.into()], partition_by: None,
         }
+    }
+
+    #[test]
+    fn key_offsets_include_the_last_signed_binary_offset() {
+        let limit = i32::MAX as usize;
+        assert_eq!(arrow_rows_step::key_offset(0), Some(0));
+        assert_eq!(arrow_rows_step::key_offset(limit), Some(i32::MAX));
+        assert_eq!(arrow_rows_step::key_offset(limit + 1), None);
     }
 
     #[test]
