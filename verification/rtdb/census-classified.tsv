@@ -41242,8 +41242,10 @@ rust/crates/tx-derive/src/adapter/frame.rs	validated_publication	shell	may_publi
 rust/crates/tx-derive/src/adapter/frame.rs	wire_outcome	shell	gives each list of an applied batch its wire form
 rust/crates/tx-derive/src/adapter/frame.rs	wire_refusal	shell	maps each refusal that a frame records; any other is refused
 rust/crates/tx-derive/src/adapter/frame.rs	encode_via_prost	shell	Projects frame fields into prost using wire_outcome and OrderFields, then serializes the message.
-rust/crates/tx-derive/src/adapter/frame.rs	encode_writes_direct	shell	Reserves a buffer and streams present fields in prost tag order, delegating each write to try_encode_write_entry or typed::write.
-rust/crates/tx-derive/src/adapter/frame.rs	try_encode_write_entry	shell	Streams Put and SetGlobal protobuf fields, using direct_write_end to roll back incomplete scalar writes before prost fallback.
+rust/crates/tx-derive/src/adapter/frame.rs	encode_writes_direct	shell	Writes the fields of the frame in tag order, each optional one through encode_optional_bytes or encode_optional_varint.
+rust/crates/tx-derive/src/adapter/frame.rs	try_encode_write_entry	shell	Streams a put and a global under their tags and hands every other write to the message; recorded_step::written_end takes back an incomplete put.
+rust/crates/tx-derive/src/adapter/frame.rs	encode_applied	shell	Writes each write and then each erasure under its tag, through the message where try_encode_write_entry does not stream it.
+rust/crates/tx-derive/src/adapter/frame.rs	encode_typed_row	shell	Writes the fields of a typed row in tag order and hands on whether each of its cells was written whole.
 rust/crates/tx-derive/src/family.rs	array	shell	record_field::fixed decides over the length; words the refusal
 rust/crates/tx-derive/src/family.rs	bounds	shell	family_step::bounds decides; names the missing bound
 rust/crates/tx-derive/src/family.rs	cut	shell	puts each value in its field
@@ -41352,7 +41354,7 @@ rust/crates/tx-derive/src/family/request.rs	valid_time_of	shell	translates time 
 rust/crates/tx-derive/src/family/request/recorded.rs	anchor	shell	splits the prefix off
 rust/crates/tx-derive/src/family/request/recorded.rs	answered_arm	shell	gives each kept arm its answer
 rust/crates/tx-derive/src/family/request/recorded.rs	arm	shell	puts each value in the field that names it
-rust/crates/tx-derive/src/family/request/recorded.rs	body_of	shell	Uses answered.kept() for operations and blinding, and passes that decision to precomputed_fields when commitments are supplied.
+rust/crates/tx-derive/src/family/request/recorded.rs	body_of	shell	Commits to the canonical bytes of an ordinary request and hands an adapter submission to RecordedSubmission::of_adapter.
 rust/crates/tx-derive/src/family/request/recorded.rs	commit_primary_ops	shell	hashes each encoded operation in order under the primary part
 rust/crates/tx-derive/src/family/request/recorded.rs	commitments	shell	takes the commitment of the kept arm from the arm
 rust/crates/tx-derive/src/family/request/recorded.rs	commitments_and_arm	shell	hashes the encoded guards, where there are any, and the encoded operations in order, each part under its own blinding
@@ -41361,7 +41363,7 @@ rust/crates/tx-derive/src/family/request/recorded.rs	encode	shell	puts each valu
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_history_window	shell	appends the encoding of the window message
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_instant	shell	exhaustive table of the two instant fields; a test holds the bytes to those of prost
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_mutation_entry	shell	try_encode_put_mutation tells whether a put was written directly; every other mutation is encoded from its message
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_with_arm	shell	writes each present field in tag order; Answered::arm_field decides which field carries the kept arm
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_with_arm	shell	Hands a typed submission to SubmissionFields::record and writes the key and the commitment of an ordinary request.
 rust/crates/tx-derive/src/family/request/recorded.rs	kept_actor	shell	Projects counter additions from the kept operations and passes the actor to counter_actor_for.
 rust/crates/tx-derive/src/family/request/recorded.rs	kind	shell	kept_arm::kind_of decides
 rust/crates/tx-derive/src/family/request/recorded.rs	maintenance	shell	kept_arm::kind_of decides
@@ -41371,7 +41373,7 @@ rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter	shell	Encodes Re
 rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter_with_commitments	shell	Forwards the supplied commitments and answer to Recorded::of without native bytes and encodes the result.
 rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter_with_commitments_and_arm_opened	shell	encodes what Recorded::of keeps and returns both
 rust/crates/tx-derive/src/family/request/recorded.rs	of_canonical	shell	records and encodes
-rust/crates/tx-derive/src/family/request/recorded.rs	of_message	shell	Decodes the submission and delegates admission to counter_actor_matches, intent_stands and arm_fields.
+rust/crates/tx-derive/src/family/request/recorded.rs	of_message	shell	Decodes each field of the submission and refuses one whose parts_stand does not hold.
 rust/crates/tx-derive/src/family/request/recorded.rs	payload	shell	splits the prefixes off
 rust/crates/tx-derive/src/family/request/recorded.rs	refused	shell	records a refusal
 rust/crates/tx-derive/src/family/request/recorded.rs	retained_publication_intent	shell	forms the retained intent of a publication
@@ -41538,21 +41540,36 @@ rust/crates/tx-contract/src/ledger.rs	expired_publication	shell	maps publication
 rust/crates/tx-contract/src/ledger.rs	require_retained_staging_release	shell	maps publication retention and judge decisions to ledger answers
 rust/crates/tx-derive/src/family/request/recorded.rs	arm_commitment	shell	passes its arguments to commitment
 rust/crates/tx-derive/src/family/request/recorded.rs	commitment	shell	feeds the encoded part into its domain-bound commitment
-rust/crates/tx-derive/src/family/request/recorded.rs	compare_code	shell	Gives each comparison its proto number.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_bytes_field	shell	Writes the key, the length and the bytes of one length-delimited field.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_column	shell	Writes each column under its proto tag, a field with its name.
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_guard_entry	shell	Streams an Unchanged or Absent guard, and restores the output and encodes the typed message for any other guard and for a predicate that is not streamed.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_guard_entry	shell	Streams an Unchanged or an Absent guard and encodes the message of any other guard and of a predicate that is not streamed.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_length_delimited_msg	shell	Writes the key, the encoded length and the body of one prost message.
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_predicate_raw	shell	Writes the table, valid time, filter and partitions in ascending tag order, and answers false where the filter is not streamed.
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_scalar_value	shell	Writes the bytes that scalar_bytes names or a number under its proto tag, signed ones through varint::zigzag, and answers false without output for a value that it does not stream.
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_valid_select	shell	Writes each valid-time selection under its proto tag, with its instants through varint::zigzag.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_predicate_raw	shell	Writes the table, valid time, filter and partitions in ascending tag order and hands on whether the filter was streamed.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_scalar_value	shell	Writes what scalar_bytes or scalar_varint names, or the bits of a float, and answers false without output for a value that it does not stream.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_valid_select	shell	Writes each valid-time selection under its proto tag.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode_varint_field	shell	Writes the key and the varint of one field.
 rust/crates/tx-derive/src/family/request/recorded.rs	of_adapter_with_commitments_opened	shell	Encodes Recorded::of under the supplied commitments and returns the record beside its bytes.
 rust/crates/tx-derive/src/family/request/recorded.rs	scalar_bytes	shell	Names the proto tag of each scalar that is written as its bytes, with none for null.
-rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_filter	shell	Writes one comparison with the number that compare_code gives, and restores the output where the filter or its value is not streamed.
-rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_put_mutation	shell	writes each field of a put in tag order; encode_scalar_value decides over each value, and one that it refuses takes back every byte written
+rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_filter	shell	Writes one comparison with the number of words::compare; try_write_submessage takes back one whose value is not streamed.
+rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_put_mutation	shell	Nests the table and the row of a put under their tags; try_write_submessage takes back a row that is not streamed.
 rust/crates/tx-derive/src/family/request/recorded.rs	write_submessage	shell	Writes the body first, then moves it behind the key and length that prost encodes for the measured size.
-rust/crates/tx-derive/src/family/request/recorded.rs	encode_adapter_direct	shell	Borrows the adapter and streams its fields using Answered::kept, arm_field, precomputed_fields and kept_actor for retained content.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_adapter_direct	shell	Borrows the fields of the adapter submission and the parts that KeptParts::of keeps, and hands them to SubmissionFields::record.
+rust/crates/tx-derive/src/family/request/recorded.rs	streamed_premises	shell	Hashes each guard as encode_guard_entry writes it, under the blinding of the premises, and nothing where there is no guard.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_optional_instant	shell	Writes an instant under its tag where there is one.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_put_row	shell	Writes the fields of a put's row in tag order and hands on whether each of its columns was written whole.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_term	shell	Writes each kind of term under its tag; encode_scalar_value decides over a value.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_table	shell	Writes the schema and the name of a table under their tags.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_row_key	shell	Writes the key that with_row_key puts together as field 8.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_valid_time	shell	Writes the start and the end of a valid time, or that it has no end.
+rust/crates/tx-derive/src/family/request/recorded.rs	try_write_submessage	shell	Writes the body by its argument; recorded_step::written_end gives the length that is kept.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_optional_bytes	shell	Writes a field of bytes where there is one.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_optional_varint	shell	Writes a number where there is one.
+rust/crates/tx-derive/src/family/request/recorded.rs	scalar_varint	shell	Names the proto tag and the number of each scalar that is written as a varint, with none for any other.
+rust/crates/tx-derive/src/family/request/recorded.rs	parts_stand	shell	Joins counter_actor_matches, recorded_step::intent_stands and recorded_step::arm_fields over the presence of each part.
+rust/crates/tx-derive/src/family/request/recorded.rs	fields	shell	Borrows each field of the record for its message.
+rust/crates/tx-derive/src/family/request/recorded.rs	write	shell	Writes the fields of the submission in tag order; Answered::arm_field gives the tag of a kept arm.
+rust/crates/tx-derive/src/family/request/recorded.rs	write_arm	shell	Copies the encoded arm that the caller holds, or encodes its mutations.
+rust/crates/tx-derive/src/family/request/recorded.rs	record	shell	Writes the key and the submission and binds them to the anchor.
 rust/crates/tx/src/adapter.rs	from_batch	shell	Hands every part of the prepared batch to SubmitFrame::ordered, which builds the frame.
 rust/crates/embedded/src/engine.rs	current	shell	Wraps the sole local key material with SealingTokenKey::newest.
 rust/crates/embedded/src/engine.rs	cut	shell	Returns the transaction state cut unchanged.

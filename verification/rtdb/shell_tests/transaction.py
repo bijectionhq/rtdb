@@ -36,8 +36,8 @@ class TransactionShellTests(ShellCase):
     def test_recorded_submission_checks_the_kept_arm_and_exact_encoding(self):
         self.check_rejected_replacements(
             "recorded-request", "a record that keeps no arm has no blinding",
-            "step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())",
-            ("step::arm_fields(kept, submission.primary.is_some(), false)",),
+            "step::arm_fields(self.answered.kept(), self.primary.is_some(), self.blinding.is_some())",
+            ("step::arm_fields(self.answered.kept(), self.primary.is_some(), false)",),
         )
         self.check_rejected_replacements(
             "recorded-request", "a recorded request that says more than its message has fields for does not open",
@@ -2705,10 +2705,14 @@ class TransactionShellTests(ShellCase):
             (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, None, parts.primary)"),
             (parts, "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(kept, parts.premises, [0; 32])"),
             (parts, "(!kept).then(|| arm_commitment", "kept.then(|| arm_commitment"),
-            (parts, "(submit.ops.clone(), blinding(Part::Primary))", "(submit.ops.clone(), None)"),
-            (parts, "(Vec::new(), None)", "(Vec::new(), blinding(Part::Primary))"),
-            (parts, "primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(),",
-             "primary: arm_commitment(&submit.retry_key, None,"),
+            (parts, "step::kept_part(kept, blinding(Part::Primary))", "None"),
+            (parts, "step::kept_part(kept, blinding(Part::Primary))", "blinding(Part::Primary)"),
+            (parts, "arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(),", "arm_commitment(&submit.retry_key, None,"),
+            (parts, "blinding.of_part(Part::Premises)", "blinding.of_part(Part::Primary)"),
+            ("a typed record is written under the anchor and key of its request",
+             "RecordedRequest(bind_place(payload, anchor))", "RecordedRequest(payload)"),
+            ("a typed record is written under the anchor and key of its request",
+             "fields.record(&request.key, request.anchor, arm_bytes)", "fields.record(&request.key, Place::Home, arm_bytes)"),
             (native, "canonical.ok_or_else(invalid_record)?", "canonical.unwrap()"),
             (native, "Recorded::of(request, Some(canonical), answered, None)", "Recorded::of(request, None, answered, None)"),
         ):

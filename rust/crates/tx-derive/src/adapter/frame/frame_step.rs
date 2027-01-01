@@ -118,19 +118,3 @@ pub(super) fn bounds_stand(bounds: usize, denied: bool) -> bool {
 pub(super) fn may_publish(position: u64, through: u64, settles: bool) -> bool {
     settles && through < position
 }
-
-/// A failed scalar encoding leaves exactly the prefix preceding the attempted write.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    complete ==> out == end,
-    !complete ==> out == start,
-))]
-pub(super) fn direct_write_end(start: usize, end: usize, complete: bool) -> usize {
-    if complete { end } else { start }
-}
-
-#[cfg(test)]
-#[test]
-fn fallback_discards_only_the_attempted_entry() {
-    assert_eq!(direct_write_end(5, 12, false), 5);
-    assert_eq!(direct_write_end(5, 12, true), 12);
-}

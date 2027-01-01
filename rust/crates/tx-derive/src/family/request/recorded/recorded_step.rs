@@ -29,3 +29,27 @@ pub(super) fn precomputed_fields<D>(kept: bool, premises: Option<D>, primary: D)
     if kept { (premises, None) } else { (premises, Some(primary)) }
 }
 
+/// What belongs to the kept arm is kept with it alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    kept ==> out == part,
+    !kept ==> out is None,
+))]
+pub(super) fn kept_part<T>(kept: bool, part: Option<T>) -> Option<T> {
+    if kept { part } else { None }
+}
+
+/// A submessage that could not be written whole leaves exactly the bytes before it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    complete ==> out == end,
+    !complete ==> out == start,
+))]
+pub(super) fn written_end(start: usize, end: usize, complete: bool) -> usize {
+    if complete { end } else { start }
+}
+
+#[cfg(test)]
+#[test]
+fn an_incomplete_submessage_leaves_only_the_bytes_before_it() {
+    assert_eq!(written_end(5, 12, false), 5);
+    assert_eq!(written_end(5, 12, true), 12);
+}

@@ -183,7 +183,7 @@ impl SubmitFrame {
     /// into a single `Vec<u8>` in prost's exact ascending tag order, avoiding intermediate proto structs.
     fn encode_writes_direct(&self, writes: &[Write], erasures: &[[u8; 16]]) -> Vec<u8> {
         use crate::family::request::recorded::{
-            encode_bytes_field, encode_length_delimited_msg, encode_varint_field, write_submessage,
+            encode_bytes_field, encode_optional_bytes, encode_optional_varint, write_submessage,
         };
         use rtdb_scalar::varint::zigzag;
 
@@ -195,53 +195,21 @@ impl SubmitFrame {
         // 20 metadata_digest, 21 effective_observed, 22 system_time_hint, 23 system_time_lead,
         // 24 ordering_predecessor_time.
         encode_bytes_field(1, &self.log.bytes(), &mut out);
-        if let Some(v) = fields.predecessor_position {
-            encode_varint_field(2, v, &mut out);
-        }
-        if let Some(v) = fields.predecessor_time {
-            encode_varint_field(3, zigzag(v), &mut out);
-        }
-        if let Some(v) = fields.position {
-            encode_varint_field(4, v, &mut out);
-        }
-        if let Some(v) = fields.time {
-            encode_varint_field(5, zigzag(v), &mut out);
-        }
-        if let Some(v) = fields.observed {
-            encode_varint_field(6, zigzag(v), &mut out);
-        }
+        encode_optional_varint(2, fields.predecessor_position, &mut out);
+        encode_optional_varint(3, fields.predecessor_time.map(zigzag), &mut out);
+        encode_optional_varint(4, fields.position, &mut out);
+        encode_optional_varint(5, fields.time.map(zigzag), &mut out);
+        encode_optional_varint(6, fields.observed.map(zigzag), &mut out);
         encode_bytes_field(7, &self.principal, &mut out);
         encode_bytes_field(8, self.retry_key().as_bytes(), &mut out);
         encode_bytes_field(9, &self.fingerprint, &mut out);
-        write_submessage(10, &mut out, |writes_buf| {
-            for write in writes {
-                if !try_encode_write_entry(write, writes_buf) {
-                    let msg = typed::write(write);
-                    encode_length_delimited_msg(2, &msg, writes_buf);
-                }
-            }
-            for id in erasures {
-                encode_bytes_field(5, id, writes_buf);
-            }
-        });
-        if let Some(manifest) = &self.publication_manifest {
-            encode_bytes_field(13, manifest, &mut out);
-        }
-        if let Some(digest) = &self.metadata_digest {
-            encode_bytes_field(20, digest, &mut out);
-        }
-        if let Some(v) = fields.effective_observed {
-            encode_varint_field(21, zigzag(v), &mut out);
-        }
-        if let Some(v) = fields.system_time_hint {
-            encode_varint_field(22, zigzag(v), &mut out);
-        }
-        if let Some(v) = fields.system_time_lead {
-            encode_varint_field(23, v, &mut out);
-        }
-        if let Some(v) = fields.ordering_predecessor_time {
-            encode_varint_field(24, zigzag(v), &mut out);
-        }
+        write_submessage(10, &mut out, |buf| encode_applied(writes, erasures, buf));
+        encode_optional_bytes(13, self.publication_manifest.as_ref().map(<[u8; 32]>::as_slice), &mut out);
+        encode_optional_bytes(20, self.metadata_digest.as_ref().map(<[u8; 32]>::as_slice), &mut out);
+        encode_optional_varint(21, fields.effective_observed.map(zigzag), &mut out);
+        encode_optional_varint(22, fields.system_time_hint.map(zigzag), &mut out);
+        encode_optional_varint(23, fields.system_time_lead, &mut out);
+        encode_optional_varint(24, fields.ordering_predecessor_time.map(zigzag), &mut out);
         out
     }
 
@@ -437,84 +405,61 @@ fn invalid_frame() -> Anomaly {
     )
 }
 
+/// The `Writes` message of a batch without counter adds: writes(2), then erasures(5).
+fn encode_applied(writes: &[Write], erasures: &[[u8; 16]], out: &mut Vec<u8>) {
+    use crate::family::request::recorded::{encode_bytes_field, encode_length_delimited_msg};
+    for write in writes {
+        if !try_encode_write_entry(write, out) {
+            encode_length_delimited_msg(2, &typed::write(write), out);
+        }
+    }
+    for id in erasures {
+        encode_bytes_field(5, id, out);
+    }
+}
+
 /// Encodes common `Write` variants (`Put` with scalar columns, `SetGlobal`) directly into
 /// `Writes.writes` (tag 2) in prost's exact ascending tag order. Returns `false` and restores
 /// `out` when a write needs the full prost fallback.
 fn try_encode_write_entry(write: &Write, out: &mut Vec<u8>) -> bool {
-    use crate::family::request::recorded::{
-        encode_bytes_field, encode_scalar_value, encode_varint_field, write_submessage,
-    };
-    use rtdb_scalar::varint::zigzag;
-
+    use crate::family::request::recorded::{encode_bytes_field, encode_table, try_write_submessage, write_submessage};
     match write {
-        Write::Put { table, row } => {
-            let saved = out.len();
-            let mut ok = true;
-            // Writes.writes = tag 2 -> Write.put = tag 4 -> Put { table = 1, row = 2 }
-            write_submessage(2, out, |write_buf| {
-                write_submessage(4, write_buf, |put_buf| {
-                    write_submessage(1, put_buf, |tbl_buf| {
-                        encode_bytes_field(1, table.schema.as_bytes(), tbl_buf);
-                        encode_bytes_field(2, table.name.as_bytes(), tbl_buf);
-                    });
-                    write_submessage(2, put_buf, |row_buf| {
-                        // Ascending prost tag order for TypedRow:
-                        // 3 units, 4 valid, 5 expires, 6 columns, 7 units_count, 8 primary_key.
-                        for unit in &row.units {
-                            encode_bytes_field(3, unit, row_buf);
-                        }
-                        write_submessage(4, row_buf, |valid_buf| {
-                            encode_varint_field(1, zigzag(row.valid.from), valid_buf);
-                            match row.valid.to {
-                                Some(to) => encode_varint_field(2, zigzag(to), valid_buf),
-                                None => encode_bytes_field(3, &[], valid_buf),
-                            }
-                        });
-                        if let Some(expires) = row.expires {
-                            encode_varint_field(5, zigzag(expires), row_buf);
-                        }
-                        for (name, val) in &row.columns {
-                            write_submessage(6, row_buf, |field_buf| {
-                                encode_bytes_field(1, name.as_bytes(), field_buf);
-                                let val_start = field_buf.len();
-                                write_submessage(2, field_buf, |val_buf| {
-                                    if !encode_scalar_value(val, val_buf) {
-                                        ok = false;
-                                    }
-                                });
-                                if !ok {
-                                    field_buf.truncate(val_start);
-                                }
-                            });
-                            if !ok {
-                                break;
-                            }
-                        }
-                        if ok {
-                            encode_varint_field(7, row.units.len() as u64, row_buf);
-                            rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &row.key.suffix, |pk| {
-                                encode_bytes_field(8, pk, row_buf);
-                            });
-                        }
-                    });
-                });
-            });
-            out.truncate(frame_step::direct_write_end(saved, out.len(), ok));
-            ok
-        }
+        // Writes.writes = tag 2 -> Write.put = tag 4 -> Put { table = 1, row = 2 }
+        Write::Put { table, row } => try_write_submessage(2, out, |entry| try_write_submessage(4, entry, |put| {
+            write_submessage(1, put, |named| encode_table(table, named));
+            try_write_submessage(2, put, |buf| encode_typed_row(row, buf))
+        })),
+        // Writes.writes = tag 2 -> Write.set_global = tag 9 -> SetGlobal { key = 1, value_digest = 2 }
         Write::SetGlobal { key, value_digest } => {
-            // Writes.writes = tag 2 -> Write.set_global = tag 9 -> SetGlobal { key = 1, value_digest = 2 }
-            write_submessage(2, out, |write_buf| {
-                write_submessage(9, write_buf, |sg_buf| {
-                    encode_bytes_field(1, key, sg_buf);
-                    encode_bytes_field(2, value_digest, sg_buf);
-                });
-            });
+            write_submessage(2, out, |entry| write_submessage(9, entry, |global| {
+                encode_bytes_field(1, key, global);
+                encode_bytes_field(2, value_digest, global);
+            }));
             true
         }
         Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::Delete { .. }
         | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::Erase { .. } => false,
     }
+}
+
+/// Ascending prost tag order for `TypedRow`: 3 units, 4 valid, 5 expires, 6 columns, 7 units_count, 8 primary_key.
+fn encode_typed_row(row: &rtdb_schema::model::Row, out: &mut Vec<u8>) -> bool {
+    use crate::family::request::recorded::{
+        encode_bytes_field, encode_optional_varint, encode_row_key, encode_scalar_value, encode_valid_time,
+        encode_varint_field, try_write_submessage, write_submessage,
+    };
+    for unit in &row.units {
+        encode_bytes_field(3, unit, out);
+    }
+    write_submessage(4, out, |buf| encode_valid_time(row.valid, buf));
+    encode_optional_varint(5, row.expires.map(rtdb_scalar::varint::zigzag), out);
+    let complete = row.columns.iter().all(|(name, value)| try_write_submessage(6, out, |column| {
+        encode_bytes_field(1, name.as_bytes(), column);
+        try_write_submessage(2, column, |buf| encode_scalar_value(value, buf))
+    }));
+    encode_varint_field(7, row.units.len() as u64, out);
+    encode_row_key(&row.key, out);
+    complete
 }
 
 #[cfg(test)]

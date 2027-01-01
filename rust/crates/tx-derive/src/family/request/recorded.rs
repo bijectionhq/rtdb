@@ -25,7 +25,8 @@ use crate::errors::invalid_record;
 use rtdb_tx_contract::proto;
 use crate::family::{array, required, typed};
 use rtdb_submit::submit::DatabaseIncarnation;
-use crate::model::GuardedWrite;
+use crate::family::words;
+use crate::model::{AdapterSubmission, GuardedWrite};
 
 pub use super::canonical::RecordedRequest;
 
@@ -43,35 +44,31 @@ pub fn commitments(submit: &Submit) -> Commitments {
 /// `submit.ops` in a single pass, avoiding both intermediate `proto::Mutation` structs on the
 /// hot path and a second encoding pass when constructing [`RecordedRequest`].
 pub fn commitments_and_arm(submit: &Submit) -> (Commitments, Vec<u8>) {
-    let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-    let mut scratch = Vec::new();
-    let premises = (!submit.guards.is_empty()).then(|| {
-        let mut hasher = Part::Premises.commit(
-            b"rtdb.data.v2/submit/",
-            &submit.retry_key,
-            blinding(Part::Premises).as_ref(),
-        );
-        for guard in &submit.guards {
-            scratch.clear();
-            encode_guard_entry(guard, &mut scratch);
-            hasher.update(&scratch);
-        }
-        hasher.finalize().into()
-    });
     let mut arm_bytes = Vec::with_capacity(submit.ops.len().saturating_mul(128));
     for op in &submit.ops {
         encode_mutation_entry(op, &mut arm_bytes);
     }
+    let blinding = submit.blinding.map(|blinding| blinding.of_part(Part::Primary));
     let primary = Part::Primary
-        .commit(
-            b"rtdb.data.v2/submit/",
-            &submit.retry_key,
-            blinding(Part::Primary).as_ref(),
-        )
+        .commit(b"rtdb.data.v2/submit/", &submit.retry_key, blinding.as_ref())
         .chain_update(&arm_bytes)
         .finalize()
         .into();
-    (Commitments { premises, primary }, arm_bytes)
+    (Commitments { premises: streamed_premises(submit), primary }, arm_bytes)
+}
+
+/// The commitment to the guards of `submit`, none where it has none. Each guard is hashed as it is written.
+fn streamed_premises(submit: &Submit) -> Option<Digest> {
+    if submit.guards.is_empty() { return None; }
+    let blinding = submit.blinding.map(|blinding| blinding.of_part(Part::Premises));
+    let mut hasher = Part::Premises.commit(b"rtdb.data.v2/submit/", &submit.retry_key, blinding.as_ref());
+    let mut scratch = Vec::new();
+    for guard in &submit.guards {
+        scratch.clear();
+        encode_guard_entry(guard, &mut scratch);
+        hasher.update(&scratch);
+    }
+    Some(hasher.finalize().into())
 }
 
 fn encode_instant(instant: rtdb_submit::submit::Instant, out: &mut Vec<u8>) {
@@ -83,70 +80,63 @@ fn encode_instant(instant: rtdb_submit::submit::Instant, out: &mut Vec<u8>) {
     }
 }
 
-fn try_encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
-    let saved = out.len();
-    let mut ok = true;
-    // RequestArm.ops = tag 1 -> Mutation.put = tag 3 -> Put { table = 1, row = 2 }
-    write_submessage(1, out, |mut_buf| {
-        write_submessage(3, mut_buf, |put_buf| {
-            write_submessage(1, put_buf, |tbl_buf| {
-                encode_bytes_field(1, table.schema.as_bytes(), tbl_buf);
-                encode_bytes_field(2, table.name.as_bytes(), tbl_buf);
-            });
-            write_submessage(2, put_buf, |row_buf| {
-                // Ascending prost tag order for PutRow:
-                // scope_keys(3), valid_from(4), valid_to(5), expires(6), columns(7), primary_key(8).
-                for unit in &row.units {
-                    encode_bytes_field(3, unit, row_buf);
-                }
-                if let Some(valid_from) = row.valid_from {
-                    write_submessage(4, row_buf, |buf| encode_instant(valid_from, buf));
-                }
-                if let Some(valid_to) = row.valid_to {
-                    write_submessage(5, row_buf, |buf| encode_instant(valid_to, buf));
-                }
-                if let Some(expires) = row.expires {
-                    write_submessage(6, row_buf, |buf| encode_instant(expires, buf));
-                }
-                for (name, term) in &row.columns {
-                    write_submessage(7, row_buf, |col_buf| {
-                        encode_bytes_field(1, name.as_bytes(), col_buf);
-                        write_submessage(2, col_buf, |term_buf| match term {
-                            rtdb_submit::submit::Term::Value(val) => {
-                                let val_start = term_buf.len();
-                                write_submessage(1, term_buf, |val_buf| {
-                                    if !encode_scalar_value(val, val_buf) {
-                                        ok = false;
-                                    }
-                                });
-                                if !ok {
-                                    term_buf.truncate(val_start);
-                                }
-                            }
-                            rtdb_submit::submit::Term::CommitTime { plus_micros } => {
-                                encode_varint_field(2, zigzag(*plus_micros), term_buf);
-                            }
-                            rtdb_submit::submit::Term::CommitPosition => {
-                                encode_bytes_field(3, &[], term_buf);
-                            }
-                        });
-                    });
-                    if !ok {
-                        break;
-                    }
-                }
-                if ok {
-                    rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &row.key.suffix, |pk| {
-                        encode_bytes_field(8, pk, row_buf);
-                    });
-                }
-            });
-        });
-    });
-    if !ok {
-        out.truncate(saved);
+fn encode_optional_instant(tag: u32, instant: Option<rtdb_submit::submit::Instant>, out: &mut Vec<u8>) {
+    if let Some(instant) = instant {
+        write_submessage(tag, out, |buf| encode_instant(instant, buf));
     }
-    ok
+}
+
+fn try_encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
+    // RequestArm.ops = tag 1 -> Mutation.put = tag 3 -> Put { table = 1, row = 2 }
+    try_write_submessage(1, out, |op| try_write_submessage(3, op, |put| {
+        write_submessage(1, put, |named| encode_table(table, named));
+        try_write_submessage(2, put, |buf| encode_put_row(row, buf))
+    }))
+}
+
+/// Ascending prost tag order for `PutRow`: scope_keys(3), valid_from(4), valid_to(5), expires(6), columns(7), primary_key(8).
+fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
+    for unit in &row.units {
+        encode_bytes_field(3, unit, out);
+    }
+    encode_optional_instant(4, row.valid_from, out);
+    encode_optional_instant(5, row.valid_to, out);
+    encode_optional_instant(6, row.expires, out);
+    let complete = row.columns.iter().all(|(name, term)| try_write_submessage(7, out, |column| {
+        encode_bytes_field(1, name.as_bytes(), column);
+        try_write_submessage(2, column, |buf| encode_term(term, buf))
+    }));
+    encode_row_key(&row.key, out);
+    complete
+}
+
+fn encode_term(term: &rtdb_submit::submit::Term, out: &mut Vec<u8>) -> bool {
+    use rtdb_submit::submit::Term;
+    match term {
+        Term::Value(value) => return try_write_submessage(1, out, |buf| encode_scalar_value(value, buf)),
+        Term::CommitTime { plus_micros } => encode_varint_field(2, zigzag(*plus_micros), out),
+        Term::CommitPosition => encode_bytes_field(3, &[], out),
+    }
+    true
+}
+
+pub(crate) fn encode_table(table: &rtdb_schema::model::TableName, out: &mut Vec<u8>) {
+    encode_bytes_field(1, table.schema.as_bytes(), out);
+    encode_bytes_field(2, table.name.as_bytes(), out);
+}
+
+/// The primary key of a row, which is field 8 of every row message that is streamed.
+pub(crate) fn encode_row_key(key: &rtdb_schema::model::PrimaryKey, out: &mut Vec<u8>) {
+    rtdb_storage_encoding::row_key::with_row_key(&key.prefix, &key.suffix, |bytes| encode_bytes_field(8, bytes, out));
+}
+
+/// A `TypedValidTime`: from(1), then to(2) or unbounded(3).
+pub(crate) fn encode_valid_time(valid: rtdb_schema::model::ValidTime, out: &mut Vec<u8>) {
+    encode_varint_field(1, zigzag(valid.from), out);
+    match valid.to {
+        Some(to) => encode_varint_field(2, zigzag(to), out),
+        None => encode_bytes_field(3, &[], out),
+    }
 }
 
 fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
@@ -210,6 +200,27 @@ pub(crate) fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&
     }
 }
 
+/// Writes a submessage whole, or takes back every byte of it where `write` says that it did not write all.
+pub(crate) fn try_write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>) -> bool) -> bool {
+    let start = out.len();
+    let mut complete = false;
+    write_submessage(tag, out, |buf| complete = write(buf));
+    out.truncate(step::written_end(start, out.len(), complete));
+    complete
+}
+
+pub(crate) fn encode_optional_bytes(tag: u32, bytes: Option<&[u8]>, out: &mut Vec<u8>) {
+    if let Some(bytes) = bytes {
+        encode_bytes_field(tag, bytes, out);
+    }
+}
+
+pub(crate) fn encode_optional_varint(tag: u32, value: Option<u64>, out: &mut Vec<u8>) {
+    if let Some(value) = value {
+        encode_varint_field(tag, value, out);
+    }
+}
+
 pub(crate) fn encode_bytes_field(tag: u32, bytes: &[u8], out: &mut Vec<u8>) {
     prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
     prost::encoding::encode_varint(bytes.len() as u64, out);
@@ -234,188 +245,97 @@ fn scalar_bytes(val: &rtdb_schema::model::Value) -> Option<(u32, &[u8])> {
     }
 }
 
-pub(crate) fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
+/// The proto tag and the number of a scalar that is written as a varint.
+fn scalar_varint(val: &rtdb_schema::model::Value) -> Option<(u32, u64)> {
     use rtdb_schema::model::Value as TV;
+    match val {
+        TV::Bool(v) => Some((2, u64::from(*v))),
+        TV::Int64(v) => Some((3, zigzag(*v))),
+        TV::Timestamp(v) => Some((7, zigzag(*v))),
+        _ => None,
+    }
+}
+
+pub(crate) fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
     if let Some((tag, bytes)) = scalar_bytes(val) {
         encode_bytes_field(tag, bytes, out);
-        return true;
-    }
-    match val {
-        TV::Bool(v) => encode_varint_field(2, u64::from(*v), out),
-        TV::Int64(v) => encode_varint_field(3, zigzag(*v), out),
-        TV::Float64(v) => {
-            prost::encoding::encode_key(4, prost::encoding::WireType::SixtyFourBit, out);
-            out.extend_from_slice(&v.0.to_bits().to_le_bytes());
-        }
-        TV::Timestamp(v) => encode_varint_field(7, zigzag(*v), out),
-        _ => return false,
+    } else if let Some((tag, number)) = scalar_varint(val) {
+        encode_varint_field(tag, number, out);
+    } else if let rtdb_schema::model::Value::Float64(v) = val {
+        prost::encoding::encode_key(4, prost::encoding::WireType::SixtyFourBit, out);
+        out.extend_from_slice(&v.0.to_bits().to_le_bytes());
+    } else {
+        return false;
     }
     true
 }
 
 fn encode_column(col: &rtdb_read::filter::Column, out: &mut Vec<u8>) {
-    use prost::encoding::{self, WireType};
     use rtdb_read::filter::Column;
-    match col {
-        Column::Id => { encoding::encode_key(1, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
-        Column::Units => { encoding::encode_key(2, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
-        Column::ValidFrom => { encoding::encode_key(3, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
-        Column::ValidTo => { encoding::encode_key(4, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
-        Column::Expires => { encoding::encode_key(5, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
-        Column::Field(name) => {
-            encoding::encode_key(6, WireType::LengthDelimited, out);
-            encoding::encode_varint(name.len() as u64, out);
-            out.extend_from_slice(name.as_bytes());
-        }
-    }
+    let (tag, name): (u32, &[u8]) = match col {
+        Column::Id => (1, &[]),
+        Column::Units => (2, &[]),
+        Column::ValidFrom => (3, &[]),
+        Column::ValidTo => (4, &[]),
+        Column::Expires => (5, &[]),
+        Column::Field(name) => (6, name.as_bytes()),
+    };
+    encode_bytes_field(tag, name, out);
 }
 
 fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>) {
-    use prost::encoding::{self, WireType};
     use rtdb_read::filter::ValidSelect;
     match valid {
-        ValidSelect::All => {
-            encoding::encode_key(1, WireType::LengthDelimited, out);
-            encoding::encode_varint(0, out);
-        }
-        ValidSelect::At(t) => {
-            encoding::encode_key(2, WireType::Varint, out);
-            encoding::encode_varint(zigzag(t), out);
-        }
-        ValidSelect::Overlaps(vt) => {
-            write_submessage(3, out, |buf| {
-                encoding::encode_key(1, WireType::Varint, buf);
-                encoding::encode_varint(zigzag(vt.from), buf);
-                match vt.to {
-                    Some(to) => {
-                        encoding::encode_key(2, WireType::Varint, buf);
-                        encoding::encode_varint(zigzag(to), buf);
-                    }
-                    None => {
-                        encoding::encode_key(3, WireType::LengthDelimited, buf);
-                        encoding::encode_varint(0, buf);
-                    }
-                }
-            });
-        }
-        ValidSelect::Present(t) => {
-            encoding::encode_key(4, WireType::Varint, out);
-            encoding::encode_varint(zigzag(t), out);
-        }
-    }
-}
-
-/// The proto number of a comparison.
-fn compare_code(op: rtdb_read::filter::Compare) -> u64 {
-    use rtdb_read::filter::Compare;
-    match op {
-        Compare::Eq => 1,
-        Compare::Ne => 2,
-        Compare::Lt => 3,
-        Compare::Le => 4,
-        Compare::Gt => 5,
-        Compare::Ge => 6,
+        ValidSelect::All => encode_bytes_field(1, &[], out),
+        ValidSelect::At(at) => encode_varint_field(2, zigzag(at), out),
+        ValidSelect::Overlaps(valid) => write_submessage(3, out, |buf| encode_valid_time(valid, buf)),
+        ValidSelect::Present(at) => encode_varint_field(4, zigzag(at), out),
     }
 }
 
 fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
     use rtdb_read::filter::Filter;
     let Filter::Compare { column, op, value } = filter else { return false };
-    let saved = out.len();
-    let mut ok = true;
-    write_submessage(1, out, |buf| {
-        write_submessage(1, buf, |col_buf| encode_column(column, col_buf));
-        encode_varint_field(2, compare_code(*op), buf);
-        let val_start = buf.len();
-        write_submessage(3, buf, |val_buf| {
-            ok = encode_scalar_value(value, val_buf);
-        });
-        if !ok {
-            buf.truncate(val_start);
-        }
-    });
-    if !ok {
-        out.truncate(saved);
-    }
-    ok
+    try_write_submessage(1, out, |buf| {
+        write_submessage(1, buf, |column_buf| encode_column(column, column_buf));
+        encode_varint_field(2, words::compare(*op) as u64, buf);
+        try_write_submessage(3, buf, |value_buf| encode_scalar_value(value, value_buf))
+    })
 }
 
+/// Writes in the ascending tag order of `prost`: table(1), valid(4), filter(5), partition_in(50), partition_prefixes(51).
 fn encode_predicate_raw(predicate: &rtdb_read::filter::Predicate, out: &mut Vec<u8>) -> bool {
-    use prost::encoding::{self, WireType};
-    // Match `prost` canonical ascending tag order: table(1), valid(4), filter(5), partition_in(50), partition_prefixes(51).
-    write_submessage(1, out, |buf| {
-        encoding::encode_key(1, WireType::LengthDelimited, buf);
-        encoding::encode_varint(predicate.table.schema.len() as u64, buf);
-        buf.extend_from_slice(predicate.table.schema.as_bytes());
-        encoding::encode_key(2, WireType::LengthDelimited, buf);
-        encoding::encode_varint(predicate.table.name.len() as u64, buf);
-        buf.extend_from_slice(predicate.table.name.as_bytes());
-    });
+    write_submessage(1, out, |buf| encode_table(&predicate.table, buf));
     write_submessage(4, out, |buf| encode_valid_select(predicate.valid, buf));
-    if let Some(ref filter) = predicate.filter {
-        let saved = out.len();
-        let mut ok = false;
-        write_submessage(5, out, |buf| {
-            ok = try_encode_filter(filter, buf);
-        });
-        if !ok {
-            out.truncate(saved);
-            return false;
-        }
-    }
+    let complete = predicate.filter.as_ref()
+        .is_none_or(|filter| try_write_submessage(5, out, |buf| try_encode_filter(filter, buf)));
     for place in &predicate.partition_in {
-        encoding::encode_key(50, WireType::LengthDelimited, out);
-        encoding::encode_varint(place.len() as u64, out);
-        out.extend_from_slice(place);
+        encode_bytes_field(50, place, out);
     }
     for prefix in &predicate.partition_prefixes {
-        encoding::encode_key(51, WireType::LengthDelimited, out);
-        encoding::encode_varint(prefix.len() as u64, out);
-        out.extend_from_slice(prefix);
+        encode_bytes_field(51, prefix, out);
     }
-    true
+    complete
 }
 
 /// Encodes one `RequestPremises.guards` repeated element (tag 1) directly into `out`,
 /// avoiding intermediate `proto::TypedGuard` / `proto::Predicate` allocations on the hot path.
 fn encode_guard_entry(guard: &rtdb_submit::submit::Guard, out: &mut Vec<u8>) {
-    use prost::encoding::{self, WireType};
     use rtdb_submit::submit::Guard;
-    match guard {
-        Guard::Unchanged { predicate, since } => {
-            let saved = out.len();
-            let mut ok = false;
-            write_submessage(1, out, |guard_buf| {
-                write_submessage(1, guard_buf, |unchanged_buf| {
-                    write_submessage(1, unchanged_buf, |pred_buf| {
-                        ok = encode_predicate_raw(predicate, pred_buf);
-                    });
-                    encoding::encode_key(2, WireType::Varint, unchanged_buf);
-                    encoding::encode_varint(*since, unchanged_buf);
-                });
-            });
-            if ok {
-                return;
-            }
-            out.truncate(saved);
-        }
-        Guard::Absent { predicate } => {
-            let saved = out.len();
-            let mut ok = false;
-            write_submessage(1, out, |guard_buf| {
-                write_submessage(2, guard_buf, |pred_buf| {
-                    ok = encode_predicate_raw(predicate, pred_buf);
-                });
-            });
-            if ok {
-                return;
-            }
-            out.truncate(saved);
-        }
-        _ => {}
+    let streamed = match guard {
+        Guard::Unchanged { predicate, since } => try_write_submessage(1, out, |kind| try_write_submessage(1, kind, |unchanged| {
+            let complete = try_write_submessage(1, unchanged, |buf| encode_predicate_raw(predicate, buf));
+            encode_varint_field(2, *since, unchanged);
+            complete
+        })),
+        Guard::Absent { predicate } => try_write_submessage(1, out, |kind| {
+            try_write_submessage(2, kind, |buf| encode_predicate_raw(predicate, buf))
+        }),
+        Guard::Witnessed { .. } | Guard::Query(_) | Guard::Global { .. } => false,
+    };
+    if !streamed {
+        encode_length_delimited_msg(1, &typed::guard(guard), out);
     }
-    let msg = typed::guard(guard);
-    encode_length_delimited_msg(1, &msg, out);
 }
 
 impl Answered {
@@ -548,14 +468,147 @@ impl RecordedSubmission {
             primary: digest(message.primary)?,
             blinding: digest(message.blinding)?.map(PartBlinding::new),
         };
-        let kept = answered.kept();
-        if !crate::model::counter_actor_matches(submission.submit.adds_owner_counters(), submission.counter_actor.is_some())
-            || !step::intent_stands(submission.publication_intent.is_some(), submission.publication_manifest.is_some())
-            || !step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())
-        {
-            return Err(invalid_record());
+        if submission.parts_stand() { Ok(submission) } else { Err(invalid_record()) }
+    }
+
+    /// Whether the parts that the record names may stand together.
+    fn parts_stand(&self) -> bool {
+        crate::model::counter_actor_matches(self.submit.adds_owner_counters(), self.counter_actor.is_some())
+            && step::intent_stands(self.publication_intent.is_some(), self.publication_manifest.is_some())
+            && step::arm_fields(self.answered.kept(), self.primary.is_some(), self.blinding.is_some())
+    }
+
+    /// What a record keeps of the submission of `adapter` once it is answered as `answered`.
+    fn of_adapter<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        adapter: &AdapterSubmission<Work, Replay, S>, answered: Answered, precomputed: Option<&Commitments>,
+    ) -> Self {
+        let submit = adapter.submit.borrow();
+        let KeptParts { premises, primary, blinding, ops } = KeptParts::of(submit, answered, precomputed);
+        Self {
+            principal: adapter.principal,
+            expected_incarnation: adapter.expected_incarnation,
+            counter_actor: kept_actor(adapter.counter_actor, ops),
+            publication_manifest: adapter.publication_manifest,
+            publication_intent: adapter.publication_intent,
+            answered,
+            premises,
+            primary,
+            blinding,
+            submit: Submit {
+                blinding: None,
+                database_id: submit.database_id,
+                retry_key: submit.retry_key.clone(),
+                guards: Vec::new(),
+                ops: ops.to_vec(),
+                within: submit.within,
+            },
         }
-        Ok(submission)
+    }
+
+    fn fields(&self) -> SubmissionFields<'_> {
+        SubmissionFields {
+            principal: &self.principal,
+            database_id: &self.submit.database_id,
+            retry_key: &self.submit.retry_key,
+            within: self.submit.within,
+            counter_actor: self.counter_actor,
+            expected_incarnation: self.expected_incarnation,
+            publication_manifest: self.publication_manifest.as_ref(),
+            publication_intent: self.publication_intent.as_ref(),
+            premises: self.premises.as_ref(),
+            primary: self.primary.as_ref(),
+            answered: self.answered,
+            ops: &self.submit.ops,
+            blinding: self.blinding.as_ref(),
+        }
+    }
+}
+
+/// What a record keeps of the parts of a submission under its answer: the commitments to those it withholds, and the
+/// mutations of a kept arm with their blinding.
+struct KeptParts<'a> {
+    premises: Option<Digest>,
+    primary: Option<Digest>,
+    blinding: Option<PartBlinding>,
+    ops: &'a [Mutation],
+}
+
+impl<'a> KeptParts<'a> {
+    fn of(submit: &'a Submit, answered: Answered, precomputed: Option<&Commitments>) -> Self {
+        let kept = answered.kept();
+        let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
+        let (premises, primary) = match precomputed {
+            Some(parts) => precomputed_fields(kept, parts.premises, parts.primary),
+            None => (
+                typed::request_premises(submit)
+                    .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
+                (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
+            ),
+        };
+        Self {
+            premises, primary,
+            blinding: step::kept_part(kept, blinding(Part::Primary)),
+            ops: if kept { &submit.ops } else { &[] },
+        }
+    }
+}
+
+/// The fields of a `RecordedSubmission` message, borrowed from the request or from the record that holds them.
+struct SubmissionFields<'a> {
+    principal: &'a [u8; 32],
+    database_id: &'a [u8; 32],
+    retry_key: &'a RetryIdentity,
+    within: Option<rtdb_submit::submit::HistoryWindow>,
+    counter_actor: Option<CounterActor>,
+    expected_incarnation: Option<DatabaseIncarnation>,
+    publication_manifest: Option<&'a Digest>,
+    publication_intent: Option<&'a Digest>,
+    premises: Option<&'a Digest>,
+    primary: Option<&'a Digest>,
+    answered: Answered,
+    ops: &'a [Mutation],
+    blinding: Option<&'a PartBlinding>,
+}
+
+impl SubmissionFields<'_> {
+    /// Writes in the ascending tag order of `prost`: 1 principal, 2 database_id, 3 retry_key, 4 within, 5 counter_actor,
+    /// 7 expected_incarnation, 8 publication_manifest, 9 publication_intent, 10 premises, 11 primary, 13/15 kept, 17 blinding.
+    fn write(&self, arm: Option<&[u8]>, out: &mut Vec<u8>) {
+        encode_bytes_field(1, self.principal, out);
+        encode_bytes_field(2, self.database_id, out);
+        encode_bytes_field(3, self.retry_key.as_bytes(), out);
+        if let Some(within) = self.within {
+            write_submessage(4, out, |buf| encode_history_window(within, buf));
+        }
+        encode_optional_bytes(5, self.counter_actor.map(CounterActor::digest).as_ref().map(<[u8; 32]>::as_slice), out);
+        encode_optional_bytes(7, self.expected_incarnation.map(|value| value.bytes()).as_ref().map(<[u8; 24]>::as_slice), out);
+        encode_optional_bytes(8, self.publication_manifest.map(<[u8; 32]>::as_slice), out);
+        encode_optional_bytes(9, self.publication_intent.map(<[u8; 32]>::as_slice), out);
+        encode_optional_bytes(10, self.premises.map(<[u8; 32]>::as_slice), out);
+        encode_optional_bytes(11, self.primary.map(<[u8; 32]>::as_slice), out);
+        if let Some(tag) = self.answered.arm_field() {
+            self.write_arm(tag, arm, out);
+        }
+        encode_optional_bytes(17, self.blinding.map(|blinding| blinding.expose().as_slice()), out);
+    }
+
+    /// The kept arm, from its encoded bytes where the caller holds them.
+    fn write_arm(&self, tag: u32, arm: Option<&[u8]>, out: &mut Vec<u8>) {
+        match arm {
+            Some(bytes) => encode_bytes_field(tag, bytes, out),
+            None => write_submessage(tag, out, |buf| {
+                for op in self.ops {
+                    encode_mutation_entry(op, buf);
+                }
+            }),
+        }
+    }
+
+    fn record(&self, key: &RetryIdentity, anchor: Place, arm: Option<&[u8]>) -> RecordedRequest {
+        let mut payload = Vec::with_capacity(192 + arm.map_or(0, <[u8]>::len));
+        encode_bytes_field(1, key.as_bytes(), &mut payload);
+        write_submessage(3, &mut payload, |out| self.write(arm, out));
+        RecordedRequest(bind_place(payload, anchor))
     }
 }
 
@@ -604,96 +657,13 @@ impl Recorded {
                 let canonical = canonical.ok_or_else(invalid_record)?;
                 Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into())
             }
-            Some(adapter) => {
-                let submit = adapter.submit.borrow();
-                let kept = answered.kept();
-                let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-                let (premises, primary) = match precomputed {
-                    Some(parts) => precomputed_fields(kept, parts.premises, parts.primary),
-                    None => (
-                        typed::request_premises(submit)
-                            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
-                        (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
-                    ),
-                };
-                let (ops, primary_blinding) = if kept {
-                    (submit.ops.clone(), blinding(Part::Primary))
-                } else {
-                    (Vec::new(), None)
-                };
-                Body::Typed(Box::new(RecordedSubmission {
-                    principal: adapter.principal,
-                    expected_incarnation: adapter.expected_incarnation,
-                    counter_actor: kept_actor(adapter.counter_actor, &ops),
-                    publication_manifest: adapter.publication_manifest, publication_intent: adapter.publication_intent,
-                    answered,
-                    premises,
-                    primary,
-                    blinding: primary_blinding,
-                    submit: Submit {
-                        blinding: None,
-                        database_id: submit.database_id,
-                        retry_key: submit.retry_key.clone(),
-                        guards: Vec::new(),
-                        ops,
-                        within: submit.within,
-                    },
-                }))
-            }
+            Some(adapter) => Body::Typed(Box::new(RecordedSubmission::of_adapter(adapter, answered, precomputed))),
         })
     }
 
     fn encode_with_arm(&self, precomputed_arm: Option<&[u8]>) -> RecordedRequest {
         match &self.body {
-            Body::Typed(submission) => {
-                let mut payload = Vec::with_capacity(192 + precomputed_arm.map_or(0, <[u8]>::len));
-                encode_bytes_field(1, self.key.as_bytes(), &mut payload);
-                write_submessage(3, &mut payload, |sub_buf| {
-                    // Ascending prost tag order for RecordedSubmission:
-                    // 1 principal, 2 database_id, 3 retry_key, 4 within, 5 counter_actor,
-                    // 7 expected_incarnation, 8 publication_manifest, 9 publication_intent,
-                    // 10 premises, 11 primary, 13/15 kept, 17 blinding.
-                    encode_bytes_field(1, &submission.principal, sub_buf);
-                    encode_bytes_field(2, &submission.submit.database_id, sub_buf);
-                    encode_bytes_field(3, submission.submit.retry_key.as_bytes(), sub_buf);
-                    if let Some(within) = submission.submit.within {
-                        write_submessage(4, sub_buf, |buf| encode_history_window(within, buf));
-                    }
-                    if let Some(actor) = submission.counter_actor {
-                        encode_bytes_field(5, &actor.digest(), sub_buf);
-                    }
-                    if let Some(inc) = submission.expected_incarnation {
-                        encode_bytes_field(7, &inc.bytes(), sub_buf);
-                    }
-                    if let Some(manifest) = &submission.publication_manifest {
-                        encode_bytes_field(8, manifest, sub_buf);
-                    }
-                    if let Some(intent) = &submission.publication_intent {
-                        encode_bytes_field(9, intent, sub_buf);
-                    }
-                    if let Some(premises) = &submission.premises {
-                        encode_bytes_field(10, premises, sub_buf);
-                    }
-                    if let Some(primary) = &submission.primary {
-                        encode_bytes_field(11, primary, sub_buf);
-                    }
-                    if let Some(tag) = submission.answered.arm_field() {
-                        if let Some(arm_bytes) = precomputed_arm {
-                            encode_bytes_field(tag, arm_bytes, sub_buf);
-                        } else {
-                            write_submessage(tag, sub_buf, |arm_buf| {
-                                for op in &submission.submit.ops {
-                                    encode_mutation_entry(op, arm_buf);
-                                }
-                            });
-                        }
-                    }
-                    if let Some(blinding) = &submission.blinding {
-                        encode_bytes_field(17, blinding.expose(), sub_buf);
-                    }
-                });
-                RecordedRequest(bind_place(payload, self.anchor))
-            }
+            Body::Typed(submission) => submission.fields().record(&self.key, self.anchor, precomputed_arm),
             Body::Native(commitment) => {
                 let mut payload = Vec::with_capacity(self.key.as_bytes().len() + 40);
                 encode_bytes_field(1, self.key.as_bytes(), &mut payload);
@@ -785,67 +755,25 @@ impl RecordedRequest {
         precomputed: Option<&Commitments>,
         arm_bytes: Option<&[u8]>,
     ) -> Result<(Self, bool)> {
-        let Some(adapter) = &request.adapter else {
-            return Err(invalid_record());
-        };
+        let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
         let submit = adapter.submit.borrow();
-        let kept = answered.kept();
-        let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-        let (premises, primary) = match precomputed {
-            Some(parts) => precomputed_fields(kept, parts.premises, parts.primary),
-            None => (
-                typed::request_premises(submit)
-                    .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
-                (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
-            ),
+        let KeptParts { premises, primary, blinding, ops } = KeptParts::of(submit, answered, precomputed);
+        let fields = SubmissionFields {
+            principal: &adapter.principal,
+            database_id: &submit.database_id,
+            retry_key: &submit.retry_key,
+            within: submit.within,
+            counter_actor: kept_actor(adapter.counter_actor, ops),
+            expected_incarnation: adapter.expected_incarnation,
+            publication_manifest: adapter.publication_manifest.as_ref(),
+            publication_intent: adapter.publication_intent.as_ref(),
+            premises: premises.as_ref(),
+            primary: primary.as_ref(),
+            answered,
+            ops,
+            blinding: blinding.as_ref(),
         };
-        let kept_ops: &[Mutation] = if kept { &submit.ops } else { &[] };
-        let primary_blinding = if kept { blinding(Part::Primary) } else { None };
-        let counter_actor = kept_actor(adapter.counter_actor, kept_ops);
-
-        let mut payload = Vec::with_capacity(192 + arm_bytes.map_or(0, <[u8]>::len));
-        encode_bytes_field(1, request.key.as_bytes(), &mut payload);
-        write_submessage(3, &mut payload, |sub_buf| {
-            encode_bytes_field(1, &adapter.principal, sub_buf);
-            encode_bytes_field(2, &submit.database_id, sub_buf);
-            encode_bytes_field(3, submit.retry_key.as_bytes(), sub_buf);
-            if let Some(within) = submit.within {
-                write_submessage(4, sub_buf, |buf| encode_history_window(within, buf));
-            }
-            if let Some(actor) = counter_actor {
-                encode_bytes_field(5, &actor.digest(), sub_buf);
-            }
-            if let Some(inc) = adapter.expected_incarnation {
-                encode_bytes_field(7, &inc.bytes(), sub_buf);
-            }
-            if let Some(manifest) = &adapter.publication_manifest {
-                encode_bytes_field(8, manifest, sub_buf);
-            }
-            if let Some(intent) = &adapter.publication_intent {
-                encode_bytes_field(9, intent, sub_buf);
-            }
-            if let Some(premises) = &premises {
-                encode_bytes_field(10, premises, sub_buf);
-            }
-            if let Some(primary) = &primary {
-                encode_bytes_field(11, primary, sub_buf);
-            }
-            if let Some(tag) = answered.arm_field() {
-                if let Some(arm_bytes) = arm_bytes {
-                    encode_bytes_field(tag, arm_bytes, sub_buf);
-                } else {
-                    write_submessage(tag, sub_buf, |arm_buf| {
-                        for op in kept_ops {
-                            encode_mutation_entry(op, arm_buf);
-                        }
-                    });
-                }
-            }
-            if let Some(blinding) = &primary_blinding {
-                encode_bytes_field(17, blinding.expose(), sub_buf);
-            }
-        });
-        Ok((RecordedRequest(bind_place(payload, request.anchor)), premises.is_some()))
+        Ok((fields.record(&request.key, request.anchor, arm_bytes), premises.is_some()))
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.
