@@ -510,3 +510,11 @@ pub fn requires_page_directory(has_metadata_size: bool, is_parquet: bool) -> boo
 pub(super) fn block_meets(within: Option<bool>) -> bool {
     match within { Some(within) => within, None => false }
 }
+
+/// Keys may be searched by halves only where their order was verified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if sorted { keys } else { None }),
+))]
+pub(super) fn searchable_keys<K>(sorted: bool, keys: Option<K>) -> Option<K> {
+    if sorted { keys } else { None }
+}

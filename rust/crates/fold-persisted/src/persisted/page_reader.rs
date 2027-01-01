@@ -262,8 +262,7 @@ impl AdmittedPage {
     pub fn charge(&self) -> &MemoryReservation { &self.charge }
 
     pub fn ordered_iids(&self) -> Option<&[[u8; 16]]> {
-        if !self.iids_sorted { return None; }
-        self.events.iids().ok()?.plain_keys()
+        reader_step::searchable_keys(self.iids_sorted, self.events.iids().ok()?.plain_keys())
     }
 
     fn into_events(self) -> (Arc<EventBatch>, bool, Arc<MemoryReservation>) {

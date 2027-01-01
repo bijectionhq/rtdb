@@ -15906,6 +15906,9 @@ rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	top	shell	thin cata
 rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries_as_published	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	write_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	contains_table	shell	Says whether the slot lookup finds the table.
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	max_l0_count	shell	Returns the cached largest level-zero count; the first read after a change folds the slot counts with Iterator::max, and an empty catalog gives none.
+rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	slots_mut	shell	Clears the cached level-zero maximum and lends the slots; every edit of the slots goes through it.
 rust/crates/fold-persisted/src/catalog_image/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
 rust/crates/fold-persisted/src/catalog/retirement.rs	cold_archive_objects	shell	Reads and decodes each manifest and collects its key and the objects of each run.
 rust/crates/fold-persisted/src/catalog/retirement.rs	collect_run_objects	shell	Resolves the physical keys or inserts the standalone pair selected by retirement_step::run_objects.
@@ -18923,6 +18926,10 @@ rust/crates/fold-persisted/src/page_names.rs	from	shell	2 functions of this name
 rust/crates/fold-persisted/src/persisted/cold_manifests.rs	entry_matches_window	shell	hands the bounds of the window and the cap to matches_time_range_with_cap, which decides
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_seen	shell	copies the bounds of the page; page_choice::current_until decides how long it is current
 rust/crates/fold-persisted/src/persisted/page_reader.rs	zone_map_salt	shell	asks the directory, where there is one
+rust/crates/fold-persisted/src/persisted/page_reader.rs	admit_page	shell	Awaits the decoded page or decodes the Parquet one, reuses the cached events where there are any, and keeps the order event_batch_iids_sorted measured beside the charge.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	into_index_batch	shell	Moves the page and its charge into admit_transport under the budget that funded the charge.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	ordered_iids	shell	Reads the plain IID column; searchable_keys decides whether it may be searched.
+rust/crates/fold-persisted/src/persisted/page_reader.rs	point_page	shell	Records the request and passes the put columns to admit_page with the builder bound included.
 rust/crates/fold-persisted/src/persisted/read_set.rs	cmp	shell	4 functions of this name, one for each kind of borrowed key: compares the parts in field order, as the derived order of the owned key does
 rust/crates/fold-persisted/src/persisted/read_set.rs	eq	shell	4 functions of this name, one for each kind of borrowed key: compares all parts
 rust/crates/fold-persisted/src/persisted/read_set.rs	partial_cmp	shell	4 functions of this name, each: wraps the answer of cmp
