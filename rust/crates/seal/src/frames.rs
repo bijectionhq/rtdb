@@ -172,6 +172,37 @@ fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Result<u64> {
         .ok_or_else(|| invalid_frame("The stored frame length overflows"))
 }
 
+/// The chunk table of `layout`, and the plaintext bytes that it covers.
+fn lay_out(layout: &PageLayout) -> Result<(Vec<FrameEntry>, u64)> {
+    let mut entries = Vec::with_capacity(layout.chunk_count());
+    let mut start = 0u64;
+    for (page, chunks) in layout.pages().iter().enumerate() {
+        for Chunk { length, of } in chunks {
+            entries.push(FrameEntry { start, length: *length, code: of_code(*of)?, page: page as u32 });
+            start = frame_step::chunk_end(start, *length)
+                .ok_or_else(|| invalid_frame("Frame plaintext length overflow"))?;
+        }
+    }
+    Ok((entries, start))
+}
+
+/// The entries that a stored chunk table states, the plaintext bytes that they cover, and the last page that they begin.
+fn parse_table(table: &[u8]) -> Result<(Vec<FrameEntry>, u64, Option<u32>)> {
+    let (rows, _) = table.as_chunks::<ENTRY_BYTES>();
+    let mut entries = Vec::with_capacity(rows.len());
+    let (mut start, mut page) = (0u64, None::<u32>);
+    for &[a, b, c, d, high, low, starts_page] in rows {
+        let length = u32::from_be_bytes([a, b, c, d]);
+        let current = frame_step::next_entry_page(starts_page, page)
+            .ok_or_else(|| invalid_frame("A frame page boundary is malformed"))?;
+        page = Some(current);
+        entries.push(FrameEntry { start, length, code: u16::from_be_bytes([high, low]), page: current });
+        start = frame_step::chunk_end(start, length)
+            .ok_or_else(|| invalid_frame("Frame chunk offsets overflow"))?;
+    }
+    Ok((entries, start, page))
+}
+
 impl FrameHeader {
     fn build(layout: &PageLayout, salt: [u8; 16]) -> Result<Self> {
         let pages = u32::try_from(layout.page_count())
@@ -179,23 +210,9 @@ impl FrameHeader {
         if !frame_step::layout_counts_valid(layout.page_count(), layout.chunk_count()) {
             return Err(invalid_frame("Frame layout exceeds page or chunk limits"));
         }
-        let mut entries = Vec::with_capacity(layout.chunk_count());
-        let mut start = 0u64;
-        for (page, chunks) in layout.pages().iter().enumerate() {
-            for Chunk { length, of } in chunks {
-                entries.push(FrameEntry {
-                    start,
-                    length: *length,
-                    code: of_code(*of)?,
-                    page: page as u32,
-                });
-                start = start
-                    .checked_add(u64::from(*length))
-                    .ok_or_else(|| invalid_frame("Frame plaintext length overflow"))?;
-            }
-        }
+        let (entries, length) = lay_out(layout)?;
         let mut header = Self {
-            length: start,
+            length,
             salt,
             pages,
             entries,
@@ -215,24 +232,7 @@ impl FrameHeader {
         let table = encoded
             .get(FIXED_HEADER_BYTES..)
             .ok_or_else(|| invalid_frame("The frame chunk table is truncated"))?;
-        let mut entries = Vec::with_capacity(chunks as usize);
-        let (mut start, mut page) = (0u64, None::<u32>);
-        for &[a, b, c, d, high, low, starts_page] in table.as_chunks::<ENTRY_BYTES>().0 {
-            let chunk_len = u32::from_be_bytes([a, b, c, d]);
-            let code = u16::from_be_bytes([high, low]);
-            let current = frame_step::next_entry_page(starts_page, page)
-                .ok_or_else(|| invalid_frame("A frame page boundary is malformed"))?;
-            page = Some(current);
-            entries.push(FrameEntry {
-                start,
-                length: chunk_len,
-                code,
-                page: current,
-            });
-            start = start
-                .checked_add(u64::from(chunk_len))
-                .ok_or_else(|| invalid_frame("Frame chunk offsets overflow"))?;
-        }
+        let (entries, start, page) = parse_table(table)?;
         if !frame_step::table_tiles(start, length, page, pages) {
             return Err(invalid_frame("A frame chunk table does not tile its plaintext"));
         }
@@ -419,10 +419,7 @@ impl Frames {
             seal_chunk(&material, &header, binding, chunk, nonce, &mut buffer)?;
             sink.write_all(&buffer)?;
         }
-        if source.read(&mut [0u8])? != 0 {
-            return Err(invalid_frame("The stream source is longer than its page layout").into());
-        }
-        Ok(Ok(length))
+        exhausted(source).map(|()| Ok(length))
     }
 
     pub fn open<S: KeySource, K: FrameKeyProvider<S>>(
@@ -490,6 +487,21 @@ impl Frames {
     }
 }
 
+/// Refuses a source that holds more than its layout tiles.
+fn exhausted<E>(source: &mut impl Read) -> std::result::Result<(), FrameError<E>> {
+    if source.read(&mut [0u8])? != 0 {
+        return Err(invalid_frame("The stream source is longer than its page layout").into());
+    }
+    Ok(())
+}
+
+/// The sealed bytes of the next chunk, which holds `length` plaintext bytes, and those after it.
+fn split_chunk(rest: &[u8], length: u32) -> Result<(&[u8], &[u8])> {
+    let sealed = usize::try_from(frame_step::sealed_chunk_bytes(length))
+        .map_err(|_| invalid_frame("Frame chunk length overflows"))?;
+    rest.split_at_checked(sealed).ok_or_else(|| invalid_frame("A frame chunk is truncated"))
+}
+
 fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
     chunk_place(&header.digest, chunk + 1 == header.entries.len(), S::DOMAIN.as_bytes(), binding.as_bytes())
 }
@@ -519,15 +531,11 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     let lengths = || entries.iter().map(|entry| entry.length as usize);
     let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
     let mut buffer = Zeroizing::new(Vec::with_capacity(
-        lengths().max().unwrap_or(0).saturating_add(GCM_TAG_BYTES).min(sealed_chunks.len()),
+        lengths().fold(0, usize::max).saturating_add(GCM_TAG_BYTES).min(sealed_chunks.len()),
     ));
     let mut rest = sealed_chunks;
     for (chunk, entry) in chunks.zip(entries) {
-        let length = u64::from(entry.length) + GCM_TAG_BYTES as u64;
-        let length = usize::try_from(length).map_err(|_| invalid_frame("Frame chunk length overflows"))?;
-        let (bytes, tail) = rest
-            .split_at_checked(length)
-            .ok_or_else(|| invalid_frame("A frame chunk is truncated"))?;
+        let (bytes, tail) = split_chunk(rest, entry.length)?;
         let material = keys
             .chunk_key(entry.page, code_of(entry.code), &header.salt)
             .map_err(FrameError::Key)?

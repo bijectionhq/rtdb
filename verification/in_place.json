@@ -169890,6 +169890,8 @@
     },
     "rust/crates/seal": {
       "required": {
+        "rtdb_seal::frame_step::chunk_end": "rust/crates/seal/src/frame_step.rs",
+        "rtdb_seal::frame_step::sealed_chunk_bytes": "rust/crates/seal/src/frame_step.rs",
         "rtdb_seal::chunk_nonce::ChunkNonces::draw": "rust/crates/seal/src/chunk_nonce.rs",
         "rtdb_seal::chunk_nonce::ChunkNonces::new": "rust/crates/seal/src/chunk_nonce.rs",
         "rtdb_seal::chunk_nonce::chunk_nonce": "rust/crates/seal/src/chunk_nonce.rs",
@@ -169912,6 +169914,20 @@
         "rtdb_seal::place::chunk_place": "rust/crates/seal/src/place.rs"
       },
       "controls": {
+        "seal_l2_chunk_end": {
+          "function": "rtdb_seal::frame_step::chunk_end",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "Some(start + length as u64)",
+          "replace": "Some(start)",
+          "defect": "Every chunk starts where the first one does."
+        },
+        "seal_l2_sealed_chunk_bytes": {
+          "function": "rtdb_seal::frame_step::sealed_chunk_bytes",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "find": "    length as u64 + GCM_TAG_BYTES\n",
+          "replace": "    length as u64\n",
+          "defect": "A chunk is read without its authentication tag."
+        },
         "chunk_nonce_draw_skips_limit": {
           "function": "rtdb_seal::chunk_nonce::ChunkNonces::draw",
           "file": "rust/crates/seal/src/chunk_nonce.rs",

@@ -29618,7 +29618,12 @@ rust/crates/scratch/src/local.rs	lock_failed	shell	thin IO/atomic scratch shell 
 rust/crates/scratch/src/local.rs	open_marked_owner	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	remove	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	sweep	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
-rust/crates/seal/src/frames.rs	build	shell	validates layout via verified frame_step::layout_counts_valid and constructs FrameHeader
+rust/crates/seal/src/frames.rs	invalid_frame	shell	constructs the typed INVALID_ENVELOPE anomaly from the message
+rust/crates/seal/src/frames.rs	split_chunk	shell	splits off the bytes that frame_step::sealed_chunk_bytes counts
+rust/crates/seal/src/frames.rs	exhausted	shell	refuses a source that gives another byte
+rust/crates/seal/src/frames.rs	parse_table	shell	reads the stored entries in order; frame_step::next_entry_page and chunk_end decide
+rust/crates/seal/src/frames.rs	lay_out	shell	writes one entry for each chunk of the layout; frame_step::column_code and chunk_end decide
+rust/crates/seal/src/frames.rs	build	shell	checks the counts through frame_step::layout_counts_valid, lays out the chunk table and digests the header
 rust/crates/seal/src/frames.rs	chunk_aad	shell	delegates chunk AAD construction to verified place::chunk_place
 rust/crates/seal/src/frames.rs	chunk_key	shell	HKDF-SHA256 frame chunk key derivation for KeyMaterial
 rust/crates/seal/src/frames.rs	code_of	shell	maps chunk code via verified frame_step::code_is_page
@@ -29636,17 +29641,17 @@ rust/crates/seal/src/frames.rs	matches_layout	shell	compares FrameHeader entries
 rust/crates/seal/src/frames.rs	of_code	shell	maps ChunkOf via verified frame_step::column_code
 rust/crates/seal/src/frames.rs	open	shell	parses FrameHeader and delegates decryption to open_body
 rust/crates/seal/src/frames.rs	open_body	shell	checks ciphertext length against header and opens all chunks
-rust/crates/seal/src/frames.rs	open_chunks	shell	validates chunk range via verified frame_step::chunk_range_valid and decrypts chunks with verified chunk_nonce and chunk_place
+rust/crates/seal/src/frames.rs	open_chunks	shell	checks the chunk range on the public path through frame_step::chunk_range_valid and decrypts chunk after chunk into zeroized buffers
 rust/crates/seal/src/frames.rs	open_range	shell	opens covering chunks and slices requested plaintext byte range
 rust/crates/seal/src/frames.rs	page_range	shell	returns plaintext byte range spanning entries of one page
 rust/crates/seal/src/frames.rs	pages_covering	shell	collects page ordinals from covering chunk entries
-rust/crates/seal/src/frames.rs	parse	shell	parses frame chunk table validating page boundaries and tiling via verified frame_step::next_entry_page and table_tiles
+rust/crates/seal/src/frames.rs	parse	shell	reads the counts and the chunk table of a header; frame_step::table_tiles decides whether they agree
 rust/crates/seal/src/frames.rs	parse_counts	shell	reads fixed frame header fields and validates counts via verified frame_step::counts_valid
 rust/crates/seal/src/frames.rs	physical	shell	computes physical byte range for a chunk index span
 rust/crates/seal/src/frames.rs	seal	shell	verifies plaintext length and streams into in-memory Sealed buffer
 rust/crates/seal/src/frames.rs	seal_chunk	shell	encrypts one chunk via Aes256Gcm with verified chunk_aad
 rust/crates/seal/src/frames.rs	seal_derived	shell	derives deterministic unit salt via HKDF/HMAC and delegates to Frames::seal
-rust/crates/seal/src/frames.rs	seal_stream	shell	streams chunk encryption using verified ChunkNonces::draw and lease-checked keys
+rust/crates/seal/src/frames.rs	seal_stream	shell	streams chunk encryption using verified ChunkNonces::draw and lease-checked keys, then requires the source to end
 rust/crates/seal/src/frames.rs	sealed_length	shell	delegates sealed length calculation to stored_length
 rust/crates/seal/src/frames.rs	sha256	shell	thin SHA-256 digest wrapper
 rust/crates/seal/src/frames.rs	stored_length	shell	delegates frame stored-length arithmetic to verified frame_step::stored_length

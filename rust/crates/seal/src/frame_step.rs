@@ -99,6 +99,23 @@ pub(crate) fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Option<
     Some(overhead + plaintext)
 }
 
+/// Where the plaintext of a chunk of `length` bytes ends, and the next one starts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(end) ==> end as int == start as int + length as int,
+    out is None <==> start as int + length as int > u64::MAX as int,
+))]
+pub(crate) fn chunk_end(start: u64, length: u32) -> Option<u64> {
+    if start > u64::MAX - length as u64 { None } else { Some(start + length as u64) }
+}
+
+/// Stored byte length of one chunk: its plaintext and its authentication tag.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == length as int + GCM_TAG_BYTES as int,
+))]
+pub(crate) fn sealed_chunk_bytes(length: u32) -> u64 {
+    length as u64 + GCM_TAG_BYTES
+}
+
 /// Advances the page ordinal across one chunk-table entry, enforcing contiguous 0-based page boundaries.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(next) ==> (
