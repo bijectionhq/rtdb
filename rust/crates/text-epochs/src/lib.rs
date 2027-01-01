@@ -32,19 +32,27 @@ pub fn signed_corpus_delta<'a>(
 ) -> Result<BTreeMap<Vec<u8>, epochs::PartitionDelta>> {
     let mut places = BTreeMap::<Vec<u8>, epochs::PartitionDelta>::new();
     for entry in entries {
-        if !epochs_step::entry_header_valid(entry.at, at, entry.summary.rows, entry.summary.length, entry.summary.sums.is_empty()) {
-            return Err(corrupt_document());
-        }
-        let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
-        if time < slice.from || time >= slice.to { continue; }
-        let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
-        let (place, rest) = split_ordered_component(key).ok_or_else(corrupt_document)?;
-        let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
-        let delta = places.entry(place).or_default();
-        count_part(delta, entry, sign, rest)?;
+        if !active_entry(entry, at, time)? { continue; }
+        count_entry(&mut places, entry)?;
     }
     places.retain(|_, delta| net(delta));
     Ok(places)
+}
+
+fn active_entry(entry: &SignedEntry, at: u64, time: i64) -> Result<bool> {
+    if !epochs_step::entry_header_valid(entry.at, at, entry.summary.rows, entry.summary.length, entry.summary.sums.is_empty()) {
+        return Err(corrupt_document());
+    }
+    let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
+    Ok(epochs_step::slice_active(time, slice.from, slice.to))
+}
+
+fn count_entry(places: &mut BTreeMap<Vec<u8>, epochs::PartitionDelta>, entry: &SignedEntry) -> Result<()> {
+    let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
+    let (place, rest) = split_ordered_component(key).ok_or_else(corrupt_document)?;
+    let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
+    let delta = places.entry(place).or_default();
+    count_part(delta, entry, sign, rest)
 }
 
 fn count_part(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i128, rest: &[u8]) -> Result<()> {

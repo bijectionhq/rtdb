@@ -65,12 +65,15 @@ impl<T: AxisValue> Node<T> {
 
     fn less(node: &Arc<Self>, amount: i128) -> Result<Arc<Self>> {
         let Some(minimum) = node.minimum.filter(|_| amount != 0) else { return Ok(Arc::clone(node)); };
-        if amount > minimum { return Err(invalid()); }
-        let value = T::from_count(minimum.checked_sub(amount).ok_or_else(invalid)?);
+        let value = T::from_count(epochs_step::sample_difference(minimum, amount).ok_or_else(invalid)?);
         let removed = node.removed.checked_add(amount).ok_or_else(invalid)?;
         if let Some(minimum) = value.count() {
             return Ok(Arc::new(Self { minimum: Some(minimum), removed, ..node.as_ref().clone() }));
         }
+        Self::retire(node, value, removed)
+    }
+
+    fn retire(node: &Arc<Self>, value: T, removed: i128) -> Result<Arc<Self>> {
         // Materialize retired leaves so they neither limit later erasures nor take part in signed give-backs.
         match &node.contents {
             Contents::Sample(sample) => Ok(Self::sample(node.first, Sampled { value, ..*sample })),
@@ -86,11 +89,15 @@ impl<T: AxisValue> Node<T> {
 
     fn insert(node: &Arc<Self>, at: Version, sample: Sampled<T>) -> Arc<Self> {
         let prefix = (node.first.0 ^ node.last.0).leading_zeros();
-        if (node.first.0 ^ at.0).leading_zeros() < prefix {
+        if let Some(before) = epochs_step::outside_prefix((node.first.0 ^ at.0).leading_zeros(), prefix, at.0, node.first.0) {
             let added = Self::sample(at, sample);
-            return if at < node.first { Self::branch(added, Arc::clone(node)) }
+            return if before { Self::branch(added, Arc::clone(node)) }
             else { Self::branch(Arc::clone(node), added) };
         }
+        Self::insert_inside(node, at, sample, prefix)
+    }
+
+    fn insert_inside(node: &Arc<Self>, at: Version, sample: Sampled<T>, prefix: u32) -> Arc<Self> {
         match &node.contents {
             Contents::Sample(_) => Self::sample(at, sample),
             Contents::Branch(left, right) => {
@@ -103,8 +110,11 @@ impl<T: AxisValue> Node<T> {
     }
 
     fn subtract(node: &Arc<Self>, samples: &RangeInclusive<Version>, amount: i128) -> Result<Arc<Self>> {
-        if node.last < *samples.start() || node.first > *samples.end() { return Ok(Arc::clone(node)); }
-        if samples.contains(&node.first) && samples.contains(&node.last) { return Self::less(node, amount); }
+        match epochs_step::sample_node_overlap(node.first.0, node.last.0, samples.start().0, samples.end().0) {
+            NodeOverlap::Disjoint => return Ok(Arc::clone(node)),
+            NodeOverlap::Covered => return Self::less(node, amount),
+            NodeOverlap::Partial => {}
+        }
         // One sample has one version, so an overlap covers it.
         let Contents::Branch(left, right) = &node.contents else { return Self::less(node, amount); };
         let (left, right) = node.children(left, right);
@@ -119,7 +129,11 @@ impl<T: AxisValue> Node<T> {
         }
         let Contents::Branch(left, right) = &node.contents else { return Some(Arc::clone(node)); };
         let (left, right) = node.children(left, right);
-        match (Self::keep(&left, samples), Self::keep(&right, samples)) {
+        Self::join_kept(Self::keep(&left, samples), Self::keep(&right, samples))
+    }
+
+    fn join_kept(left: Option<Arc<Self>>, right: Option<Arc<Self>>) -> Option<Arc<Self>> {
+        match (left, right) {
             (Some(left), Some(right)) => Some(Self::branch(left, right)),
             (None, kept) | (kept, None) => kept,
         }

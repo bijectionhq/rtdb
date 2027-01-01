@@ -32426,6 +32426,7 @@ rust/crates/text-epochs/src/epochs.rs	earliest	shell	thin epoch/statistics orche
 rust/crates/text-epochs/src/epochs.rs	earliest_expiry	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	edit	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	edit_entry	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	edits	shell	Projects signed corpus and expiry maps as counter-edit iterators.
 rust/crates/text-epochs/src/epochs.rs	empty	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	first	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	first_after	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32483,16 +32484,20 @@ rust/crates/text-epochs/src/epochs.rs	update_partitions	shell	routes each partit
 rust/crates/text-epochs/src/epochs.rs	validate	shell	place_bounds_valid decides; refuses a place or a partition that one of its checks finds corrupt
 rust/crates/text-epochs/src/epochs.rs	with_restored_successor	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	absorb	shell	adds each count of one share to the wide sum of its key
+rust/crates/text-epochs/src/epochs/partials.rs	absorb_counts	shell	Accumulates each label counter with exact coefficient addition.
 rust/crates/text-epochs/src/epochs/partials.rs	add	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	apply	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	at_restore_cap	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/partials.rs	born_history	shell	Converts the timed cut to the empty published history with the given visibility.
 rust/crates/text-epochs/src/epochs/partials.rs	contains_source	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	erase	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	finish	shell	finish_count and finish_counts judge each sum
 rust/crates/text-epochs/src/epochs/partials.rs	finish_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	finish_counts	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/partials.rs	finish_labels	shell	Applies Totals::finish to each label and omits the zero delta.
 rust/crates/text-epochs/src/epochs/partials.rs	label	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	label_partial_of_live	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/partials.rs	narrow_counts	shell	Copies term and expiry counts after partials_step::narrowed admits each one.
 rust/crates/text-epochs/src/epochs/partials.rs	of_whole	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	publish_sum	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	source_versions	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32505,16 +32510,21 @@ rust/crates/text-epochs/src/epochs/samples.rs	first_after	shell	thin epoch/stati
 rust/crates/text-epochs/src/epochs/samples.rs	from_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	from_iter	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	insert	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/samples.rs	insert_inside	shell	Rebuilds the selected child on the existing radix path.
+rust/crates/text-epochs/src/epochs/samples.rs	join_kept	shell	Reassembles surviving children after sample_node_overlap selects the retained subtrees.
 rust/crates/text-epochs/src/epochs/samples.rs	keep	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	less	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/samples.rs	retire	shell	Materializes a retired sample or propagates the checked subtraction to both children.
 rust/crates/text-epochs/src/epochs/samples.rs	subtract	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	visit	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	admits_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	append_new	shell	Copies successor sources absent from the previous history.
 rust/crates/text-epochs/src/epochs/sources.rs	apply	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	apply_signed	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	apply_with	shell	changed_by decides; stores the image that it gives
 rust/crates/text-epochs/src/epochs/sources.rs	by_label	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	changed_by	shell	takes_record, valid_image and changes_image decide
+rust/crates/text-epochs/src/epochs/sources.rs	changed_image	shell	Accumulates the admitted delta and delegates emission to changes_image.
 rust/crates/text-epochs/src/epochs/sources.rs	changed_rows	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	contains	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	count_nothing	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32526,9 +32536,13 @@ rust/crates/text-epochs/src/epochs/sources.rs	erase_with	shell	Applies changes a
 rust/crates/text-epochs/src/epochs/sources.rs	first_boundary	shell	reads the first expiry of the current image
 rust/crates/text-epochs/src/epochs/sources.rs	holds_label	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	iids	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	image_at_version	shell	Reads the successor image or the empty delta for an absent version.
 rust/crates/text-epochs/src/epochs/sources.rs	labels	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	remove_live	shell	Subtracts the current source image after historical subtractions have been collected.
 rust/crates/text-epochs/src/epochs/sources.rs	replace_rows	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	restored	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	retain_changes	shell	Normalizes observed source deltas and removes zero changes.
+rust/crates/text-epochs/src/epochs/sources.rs	retire_images	shell	Enumerates consecutive source images with subtraction_through and appends their subtractions.
 rust/crates/text-epochs/src/epochs/sources.rs	rewind	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	rows	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	subtractions	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32536,9 +32550,11 @@ rust/crates/text-epochs/src/epochs/sources.rs	totals	shell	thin epoch/statistics
 rust/crates/text-epochs/src/epochs/sources.rs	valid	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	valid_image	shell	counts_one_document, length_agrees, term_agrees and admits_count decide
 rust/crates/text-epochs/src/epochs/sources.rs	versions_of	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/lib.rs	active_entry	shell	Checks entry_header_valid before parsing the valid slice for slice_active.
 rust/crates/text-epochs/src/lib.rs	corrupt_document	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/lib.rs	corrupt_posting	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/lib.rs	count_document	shell	reads the key and the expiry of a document; signed_length and expiry_is_bounded decide
+rust/crates/text-epochs/src/lib.rs	count_entry	shell	Decodes the active entry key and passes the signed part to count_part.
 rust/crates/text-epochs/src/lib.rs	count_part	shell	names the two kinds of an entry
 rust/crates/text-epochs/src/lib.rs	count_posting	shell	reads the key of a posting; posting_key_valid decides
 rust/crates/text-epochs/src/lib.rs	net	shell	is_change and corpus_change_nonempty decide

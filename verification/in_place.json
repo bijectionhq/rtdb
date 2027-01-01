@@ -214566,7 +214566,11 @@
         "rtdb_text_epochs::epochs_step::sample_node_overlap": "rust/crates/text-epochs/src/epochs_step.rs",
         "rtdb_text_epochs::epochs_step::sample_range_valid": "rust/crates/text-epochs/src/epochs_step.rs",
         "rtdb_text_epochs::epochs_step::should_drop_emptied_label": "rust/crates/text-epochs/src/epochs_step.rs",
-        "rtdb_text_epochs::epochs_step::source_scope_admits_count": "rust/crates/text-epochs/src/epochs_step.rs"
+        "rtdb_text_epochs::epochs_step::source_scope_admits_count": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::slice_active": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::sample_difference": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::outside_prefix": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::source_header_valid": "rust/crates/text-epochs/src/epochs_step.rs"
       },
       "controls": {
         "epochs_axis_term_retired_ignores_floor": {
@@ -214875,6 +214879,34 @@
           "file": "rust/crates/text-epochs/src/corpus_step.rs",
           "find": "{ -(length as i128) }",
           "replace": "{ length as i128 }"
+        },
+        "slice_active_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::slice_active",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn slice_active(time: i64, from: i64, to: i64) -> bool {\n    from <= time && time < to\n}",
+          "replace": "fn slice_active(time: i64, from: i64, to: i64) -> bool {\n    from <= time && time <= to\n}",
+          "defect": "Include an expired entry at its exclusive upper bound."
+        },
+        "sample_difference_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::sample_difference",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn sample_difference(minimum: i128, amount: i128) -> Option<i128> {\n    if amount > minimum || (amount < 0 && minimum > i128::MAX + amount) {\n        None\n    } else {\n        Some(minimum - amount)\n    }\n}",
+          "replace": "fn sample_difference(minimum: i128, amount: i128) -> Option<i128> {\n    None\n}",
+          "defect": "Reject a subtraction that leaves exactly zero."
+        },
+        "outside_prefix_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::outside_prefix",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn outside_prefix(common: u32, prefix: u32, at: u64, first: u64) -> Option<bool> {\n    if common < prefix { Some(at < first) } else { None }\n}",
+          "replace": "fn outside_prefix(common: u32, prefix: u32, at: u64, first: u64) -> Option<bool> {\n    if common < prefix { Some(at > first) } else { None }\n}",
+          "defect": "Reverse the branch ordering outside the existing prefix."
+        },
+        "source_header_valid_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::source_header_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn source_header_valid(document: bool, length: bool) -> bool {\n    document && length\n}",
+          "replace": "fn source_header_valid(document: bool, length: bool) -> bool {\n    document || length\n}",
+          "defect": "Allow an invalid length for an admitted document."
         }
       }
     },

@@ -139,12 +139,21 @@ fn label_partial_of_live(
 ) -> Result<LabelPartial> {
     let live = &epochs.live.as_ref().ok_or_else(invalid)?.value;
     let narrow = |value: i128| partials_step::narrowed(value).ok_or_else(invalid);
-    let mut share = LabelPartial { documents: narrow(live.documents)?, length: narrow(live.length)?, ..LabelPartial::default() };
-    for (term, &df) in live.terms.iter() { share.terms.insert(term.clone(), narrow(df)?); }
-    if let Some(histogram) = timeline.and_then(|timeline| timeline.live.as_ref()) {
-        for (&deadline, &count) in histogram.iter() { share.expiries.insert(deadline, narrow(count)?); }
+    let expiries = timeline.and_then(|timeline| timeline.live.as_ref());
+    Ok(LabelPartial {
+        documents: narrow(live.documents)?,
+        length: narrow(live.length)?,
+        terms: narrow_counts(&live.terms)?,
+        expiries: expiries.map(narrow_counts).transpose()?.unwrap_or_default(),
+    })
+}
+
+fn narrow_counts<K: Ord + Clone>(counts: &imbl::OrdMap<K, i128>) -> Result<BTreeMap<K, i64>> {
+    let mut result = BTreeMap::new();
+    for (key, &count) in counts.iter() {
+        result.insert(key.clone(), partials_step::narrowed(count).ok_or_else(invalid)?);
     }
-    Ok(share)
+    Ok(result)
 }
 
 /// The sums of one label over the owners read so far, in a type that no number of owners overflows.
@@ -160,12 +169,13 @@ impl Totals {
     fn absorb(&mut self, share: &LabelPartial) {
         self.documents = coefficient::add(self.documents, coefficient::widen(i128::from(share.documents)));
         self.length = coefficient::add(self.length, coefficient::widen(i128::from(share.length)));
-        for (term, &count) in &share.terms {
-            let total = self.frequencies.entry(term.clone()).or_default();
-            *total = coefficient::add(*total, coefficient::widen(i128::from(count)));
-        }
-        for (&deadline, &count) in &share.expiries {
-            let total = self.expiries.entry(deadline).or_default();
+        Self::absorb_counts(&mut self.frequencies, &share.terms);
+        Self::absorb_counts(&mut self.expiries, &share.expiries);
+    }
+
+    fn absorb_counts<K: Ord + Clone>(totals: &mut BTreeMap<K, Coefficient>, counts: &BTreeMap<K, i64>) {
+        for (key, &count) in counts {
+            let total = totals.entry(key.clone()).or_default();
             *total = coefficient::add(*total, coefficient::widen(i128::from(count)));
         }
     }
@@ -188,6 +198,10 @@ pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> R
     for owner in owners {
         for (label, share) in &owner.labels { labels.entry(*label).or_default().absorb(share); }
     }
+    finish_labels(labels)
+}
+
+fn finish_labels(labels: BTreeMap<TextLabel, Totals>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
     let mut result = BTreeMap::new();
     for (label, sum) in labels {
         let delta = sum.finish()?;

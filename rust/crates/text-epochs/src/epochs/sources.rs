@@ -82,11 +82,15 @@ impl Sources {
             if *label != source.label { return Err(invalid()); }
             delta.subtract(previous.edits());
         }
+        Self::retain_changes(&mut observed);
+        Ok(observed)
+    }
+
+    fn retain_changes(observed: &mut SourceDeltas) {
         observed.retain(|_, (_, delta)| {
             delta.remove_zeros();
             *delta != PartitionDelta::default()
         });
-        Ok(observed)
     }
 
     pub(super) fn due_rows(&self, time: i64) -> BTreeSet<[u8; 16]> {
@@ -111,23 +115,32 @@ impl Sources {
         }).collect::<BTreeMap<_, _>>();
         for version in &edit.retired {
             if let Some(previous) = self.0.get(version) {
-                let mut images = previous.images.iter().peekable();
-                let corrections = &mut corrections.entry(previous.label).or_default().published;
-                while let Some((&from, image)) = images.next() {
-                    let successor = images.peek().map(|(at, _)| at.0);
-                    let through = sources_step::subtraction_through(from.0, successor, last.0).ok_or_else(invalid)?;
-                    image.subtractions(from, Version(through), scope, corrections)?;
-                }
+                Self::retire_images(previous, last, scope, &mut corrections)?;
             }
-            if let Some(erased) = next.0.remove(version)
-                && let Some(live) = erased.current()
-            {
-                let delta = &mut corrections.entry(erased.label).or_default().live;
-                delta.subtract(live.edits());
-                delta.remove_zeros();
-            }
+            next.remove_live(version, &mut corrections);
         }
         Ok((next, corrections))
+    }
+
+    fn remove_live(&mut self, version: &VersionId, corrections: &mut BTreeMap<TextLabel, ErasePartition>) {
+        if let Some(erased) = self.0.remove(version)
+            && let Some(live) = erased.current()
+        {
+            let delta = &mut corrections.entry(erased.label).or_default().live;
+            delta.subtract(live.edits());
+            delta.remove_zeros();
+        }
+    }
+
+    fn retire_images(previous: &Source, last: Version, scope: SourceScope, corrections: &mut BTreeMap<TextLabel, ErasePartition>) -> Result<()> {
+        let mut images = previous.images.iter().peekable();
+        let corrections = &mut corrections.entry(previous.label).or_default().published;
+        while let Some((&from, image)) = images.next() {
+            let successor = images.peek().map(|(at, _)| at.0);
+            let through = sources_step::subtraction_through(from.0, successor, last.0).ok_or_else(invalid)?;
+            image.subtractions(from, Version(through), scope, corrections)?;
+        }
+        Ok(())
     }
 
     pub(super) fn apply(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
@@ -182,18 +195,26 @@ impl Sources {
         let mut next = self.clone();
         for (version, previous) in &self.0 {
             let mut source = previous.as_ref().clone();
-            let image = successor.0.get(version).and_then(|source| source.current()).cloned().unwrap_or_default();
+            let image = successor.image_at_version(version);
             if source.current() != Some(&image) {
                 source.images.insert(at, image);
                 next.0.insert(*version, Arc::new(source));
             }
         }
+        self.append_new(successor, &mut next);
+        next
+    }
+
+    fn image_at_version(&self, version: &VersionId) -> PartitionDelta {
+        self.0.get(version).and_then(|source| source.current()).cloned().unwrap_or_default()
+    }
+
+    fn append_new(&self, successor: &Self, next: &mut Self) {
         for (version, source) in &successor.0 {
             if !self.0.contains_key(version) {
                 next.0.insert(*version, Arc::clone(source));
             }
         }
-        next
     }
 
     pub(super) fn valid(&self, since: Version, through: Version, labelled: bool) -> bool {
@@ -234,6 +255,10 @@ impl Source {
     fn changed_by(&self, at: Version, label: TextLabel, delta: &PartitionDelta, scope: SourceScope) -> Result<Option<PartitionDelta>> {
         let last = self.images.get_max().map(|(previous, _)| previous.0);
         if !sources_step::takes_record(self.label == label, last, at.0) { return Err(invalid()); }
+        self.changed_image(delta, scope)
+    }
+
+    fn changed_image(&self, delta: &PartitionDelta, scope: SourceScope) -> Result<Option<PartitionDelta>> {
         let previous = self.current();
         let mut image = previous.cloned().unwrap_or_default();
         image.accumulate(delta.clone());
@@ -266,8 +291,10 @@ impl SourceScope {
 
     fn valid_image(self, image: &PartitionDelta) -> bool {
         let CorpusDelta { documents, length, frequencies } = &image.corpus;
-        sources_step::counts_one_document(*documents, self.admits_count(sources_step::sign(*documents)))
-            && sources_step::length_agrees(*length, *documents)
+        epochs_step::source_header_valid(
+            sources_step::counts_one_document(*documents, self.admits_count(sources_step::sign(*documents))),
+            sources_step::length_agrees(*length, *documents),
+        )
             && frequencies.iter().all(|(term, count)| sources_step::term_agrees(term.len(), *count, *documents))
             // Future valid-time boundaries are separate from the source's live document at this clock.
             && image.expiries.values().all(|&count| self.admits_count(count))

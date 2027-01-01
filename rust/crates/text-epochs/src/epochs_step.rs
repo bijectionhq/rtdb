@@ -268,3 +268,35 @@ pub(crate) fn sample_node_overlap(
         NodeOverlap::Partial
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (from <= time && time < to),
+))]
+pub(crate) fn slice_active(time: i64, from: i64, to: i64) -> bool {
+    from <= time && time < to
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if 0 <= minimum - amount <= i128::MAX { Some((minimum - amount) as i128) } else { None }),
+))]
+pub(crate) fn sample_difference(minimum: i128, amount: i128) -> Option<i128> {
+    if amount > minimum || (amount < 0 && minimum > i128::MAX + amount) {
+        None
+    } else {
+        Some(minimum - amount)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if common < prefix { Some(at < first) } else { None }),
+))]
+pub(crate) fn outside_prefix(common: u32, prefix: u32, at: u64, first: u64) -> Option<bool> {
+    if common < prefix { Some(at < first) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (document && length),
+))]
+pub(crate) fn source_header_valid(document: bool, length: bool) -> bool {
+    document && length
+}
