@@ -1370,6 +1370,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	slice_units	shell	Builds the
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	slice_valid	shell	takes the valid time of a slice in a table that has one
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	spatial_residual	shell	Tests the row filter for spatial terms requiring the shared evaluator.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stage_progress	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	storage_table	shell	Borrows the address from the named slot or maps a missing slot to the query layer’s unknown_table error for the requested name.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	store_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	store_cross_commit_definitions	shell	Replaces the entry of the database under one lock; definitions_memo_evicts decides whether the oldest leaves. A table without identity is not stored.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_bool	shell	reads a boolean that names no extension type
@@ -1377,6 +1378,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_cell	shell	maps a nul
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_decimal	shell	reads a decimal that the column admits
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_value	shell	reads the fields that the column names
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_has_any_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_slot	shell	Uses slice binary search on (schema, table) in TableName key order and borrows the matching slot with get. TableName::table_ref preserves both fields.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	take	shell	slices or takes the rows of one array
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	text_statistics	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	text_statistics_label	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
