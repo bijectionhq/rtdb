@@ -71,10 +71,11 @@ pub(super) fn pool_route(target: &str, connected: &str, home: &str) -> PoolRoute
     }
 }
 
+/// Proto3 omits an empty string, so the ingress writes and the pool reads only a nonempty one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (bytes > 0),
 ))]
-pub(super) fn has_address(bytes: usize) -> bool {
+pub(super) fn text_present(bytes: usize) -> bool {
     bytes != 0
 }
 

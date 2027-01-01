@@ -26,7 +26,7 @@
     "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
-    "proof::origin_step::has_address": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::text_present": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::key_width": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::key_bytes": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::read_key": "rust/crates/grpc/src/origin_step.rs",
@@ -221,7 +221,7 @@
         }
       ]
     },
-    "w26_c15_origin_has_address": {
+    "w26_c15_origin_text_present": {
       "defect": "Parses the absent address sentinel as a socket.",
       "mutate": [
         {
@@ -233,7 +233,7 @@
       "expect": [
         {
           "file": "rust/crates/grpc/src/origin_step.rs",
-          "function": "has_address",
+          "function": "text_present",
           "category": "postcondition not satisfied"
         }
       ]

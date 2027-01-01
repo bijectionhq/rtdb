@@ -104946,7 +104946,7 @@
         "rtdb_grpc::login::login_step::pair_scheme": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::source_network": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::origin::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
-        "rtdb_grpc::origin::origin_step::has_address": "rust/crates/grpc/src/origin_step.rs",
+        "rtdb_grpc::origin::origin_step::text_present": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::key_bytes": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::key_width": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
@@ -105763,8 +105763,8 @@
           "find": "    !ingress && header\n",
           "replace": "    !ingress\n"
         },
-        "w26_c15_origin_has_address": {
-          "function": "rtdb_grpc::origin::origin_step::has_address",
+        "w26_c15_origin_text_present": {
+          "function": "rtdb_grpc::origin::origin_step::text_present",
           "file": "rust/crates/grpc/src/origin_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    bytes == 0\n"

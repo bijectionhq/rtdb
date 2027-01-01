@@ -105,7 +105,7 @@ pub fn set_routed_client(
 fn encode_routed_client(pool: &PoolName, authorized: &PoolName, key: &KeyDigest, remote: Option<SocketAddr>) -> Vec<u8> {
     let address = remote.map(|address| address.to_string()).unwrap_or_default();
     let strings = [(2, address.as_str()), (3, pool.as_str()), (4, authorized.as_str())]
-        .into_iter().filter(|(_, text)| !text.is_empty());
+        .into_iter().filter(|(_, text)| origin_step::text_present(text.len()));
     let field_size = |tag, bytes: usize| key_len(tag) + encoded_len_varint(bytes as u64) + bytes;
     let size = strings.clone().fold(field_size(1, key.len()), |size, (tag, text)| size + field_size(tag, text.len()));
     let mut output = Vec::with_capacity(size);
@@ -145,7 +145,7 @@ fn certified_origin(client: RoutedClient, connection: CellIngressConnection) -> 
         PoolRoute::CrossPool => Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?),
     };
     let key = origin_step::read_key(&client.key).ok_or_else(routed_origin_refused)?;
-    let remote = if origin_step::has_address(client.address.len()) {
+    let remote = if origin_step::text_present(client.address.len()) {
         Some(client.address.parse().map_err(|_| routed_origin_refused())?)
     } else { None };
     // The cell ingress itself terminates client TLS. A same-pool member relay cannot assert this origin.
