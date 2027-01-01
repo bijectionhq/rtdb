@@ -58,8 +58,7 @@ impl<'a> IidView<'a> {
     /// One key per logical row, where the column is plain. Respect Arrow slices.
     pub fn plain_keys(&self) -> Option<&'a [[u8; 16]]> {
         let Self::Plain(values) = *self else { return None };
-        let start = values.offset().checked_mul(16)?;
-        let end = start.checked_add(values.len().checked_mul(16)?)?;
+        let (start, end) = crate::rows_only::cell_span(values.offset(), 16, values.len())?;
         let (keys, tail) = values.value_data().get(start..end)?.as_chunks::<16>();
         tail.is_empty().then_some(keys)
     }
