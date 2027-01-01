@@ -125834,6 +125834,9 @@
         "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::input_io::input_step::retained_size": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
         "rtdb_maintenance::merge::planner::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs",
+        "rtdb_maintenance::merge::planner::planner_step::carry_forward": "rust/crates/maintenance/src/merge/planner_step.rs",
+        "rtdb_maintenance::merge::planner::planner_step::fills_task": "rust/crates/maintenance/src/merge/planner_step.rs",
+        "rtdb_maintenance::merge::planner::planner_step::starts_here": "rust/crates/maintenance/src/merge/planner_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::reported_state": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::lost_work": "rust/crates/maintenance/src/jobs/domain/domain_step.rs"
       },
@@ -128613,6 +128616,27 @@
           "find": "    } else if branches {\n        Route::Branch",
           "replace": "    } else if !branches {\n        Route::Branch",
           "defect": "A group of leaves is expanded as a branch and a branch becomes a task."
+        },
+        "maintenance_planner_carry_forward": {
+          "function": "rtdb_maintenance::merge::planner::planner_step::carry_forward",
+          "file": "rust/crates/maintenance/src/merge/planner_step.rs",
+          "find": "    through > task",
+          "replace": "    through >= task",
+          "defect": "A page remains in the queue after its last task."
+        },
+        "maintenance_planner_fills_task": {
+          "function": "rtdb_maintenance::merge::planner::planner_step::fills_task",
+          "file": "rust/crates/maintenance/src/merge/planner_step.rs",
+          "find": "carried <= width && starts == width - carried",
+          "replace": "carried <= width && starts <= width - carried",
+          "defect": "A task with too few pages is admitted."
+        },
+        "maintenance_planner_starts_here": {
+          "function": "rtdb_maintenance::merge::planner::planner_step::starts_here",
+          "file": "rust/crates/maintenance/src/merge/planner_step.rs",
+          "find": "    first_slot == slot",
+          "replace": "    first_slot != slot",
+          "defect": "A page starts in another input’s slot."
         },
         "c04_x1_domain_reported_state": {
           "function": "rtdb_maintenance::jobs::domain::domain_step::reported_state",

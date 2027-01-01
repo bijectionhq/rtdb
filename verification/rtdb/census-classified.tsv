@@ -24482,6 +24482,7 @@ rust/crates/maintenance/src/merge/planner.rs	passed_over	shell	Counts events out
 rust/crates/maintenance/src/merge/planner.rs	plan	shell	route of planner_step decides for each path; collects one task per leaf group
 rust/crates/maintenance/src/merge/planner.rs	roots	shell	valid_part of planner_step decides; expands the metadata root of each input in precedence order
 rust/crates/maintenance/src/merge/planner.rs	push_buckets	shell	can_branch of planner_step decides; pushes the four children in order
+rust/crates/maintenance/src/merge/planner.rs	requests	shell	Interleaves page starts with the queue under planner_step::fills_task, starts_here and carry_forward, refusing missing or unused starts.
 rust/crates/maintenance/src/merge/schema.rs	batch	shell	Copies events and appends the empty origin, admission, unit and retry columns selected by schema_step::pad_column
 rust/crates/maintenance/src/merge/schema.rs	field_kind	shell	maps logical scalar variants to the retention policy input
 rust/crates/maintenance/src/merge/schema.rs	merged_put_schema	shell	joins the input put types and requires a struct result

@@ -1,4 +1,4 @@
-//! Base-four path validation, shared prefixes and bounded expansion of merge tasks.
+//! Base-four path validation, shared prefixes, bounded expansion and page placement of merge tasks.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -121,4 +121,25 @@ pub(super) fn can_branch(depth: usize) -> bool {
 pub(super) fn child_at(branch: &[Option<usize>], bucket: u8) -> Option<usize> {
     let slot = bucket as usize;
     if slot < branch.len() { branch[slot] } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> carried as int + starts as int == width as int,
+))]
+pub(super) fn fills_task(carried: usize, starts: usize, width: usize) -> bool {
+    carried <= width && starts == width - carried
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> first_slot == slot,
+))]
+pub(super) fn starts_here(first_slot: usize, slot: usize) -> bool {
+    first_slot == slot
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> task as int + 1 <= through as int,
+))]
+pub(super) fn carry_forward(through: usize, task: usize) -> bool {
+    through > task
 }

@@ -32,13 +32,13 @@ impl Task {
     /// Expanding a branch never reorders the leaves beside it.
     /// Interleave newly reached pages with the surviving ones in their previous order.
     pub(super) fn requests<'a>(&'a self, number: usize, carried: &mut VecDeque<&'a PageStart>) -> Result<Vec<Page>> {
-        if carried.len() + self.starts.len() != self.width { return Err(super::unplaced()); }
+        if !step::fills_task(carried.len(), self.starts.len(), self.width) { return Err(super::unplaced()); }
         let mut starts = self.starts.iter().peekable();
         let mut pages = Vec::with_capacity(self.width);
         for slot in 0..self.width {
-            let entry = starts.next_if(|entry| entry.slot == slot).or_else(|| carried.pop_front()).ok_or_else(super::unplaced)?;
+            let entry = starts.next_if(|entry| step::starts_here(entry.slot, slot)).or_else(|| carried.pop_front()).ok_or_else(super::unplaced)?;
             pages.push(entry.page);
-            if entry.through > number { carried.push_back(entry); }
+            if step::carry_forward(entry.through, number) { carried.push_back(entry); }
         }
         if starts.next().is_some() { return Err(super::unplaced()); }
         Ok(pages)
