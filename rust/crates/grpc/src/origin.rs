@@ -9,7 +9,7 @@ mod origin_step;
 
 use std::net::SocketAddr;
 
-use prost::Message;
+use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_domain::names::PoolName;
@@ -91,15 +91,29 @@ pub struct CellIngressConnection(pub PoolName);
 pub fn set_routed_client(
     headers: &mut http::HeaderMap, pool: &PoolName, authorized_pool: &PoolName, key: KeyDigest, remote: Option<SocketAddr>,
 ) {
-    let client = RoutedClient {
-        key: origin_step::key_bytes(&key),
-        address: remote.map(|address| address.to_string()).unwrap_or_default(),
-        pool: pool.as_str().to_owned(),
-        authorized_pool: authorized_pool.as_str().to_owned(),
-    };
+    let client = encode_routed_client(pool, authorized_pool, &key, remote);
     let mut metadata = MetadataMap::from_headers(std::mem::take(headers));
-    metadata.insert_bin(ROUTED_CLIENT_HEADER, MetadataValue::from_bytes(&client.encode_to_vec()));
+    metadata.insert_bin(ROUTED_CLIENT_HEADER, MetadataValue::from_bytes(&client));
     *headers = metadata.into_headers();
+}
+
+/// Write the four length-delimited fields of `RoutedClient` directly from the ingress's borrowed facts.
+fn encode_routed_client(pool: &PoolName, authorized: &PoolName, key: &KeyDigest, remote: Option<SocketAddr>) -> Vec<u8> {
+    let address = remote.map(|address| address.to_string()).unwrap_or_default();
+    let strings = [(2, address.as_str()), (3, pool.as_str()), (4, authorized.as_str())]
+        .into_iter().filter(|(_, text)| !text.is_empty());
+    let field_size = |tag, bytes: usize| key_len(tag) + encoded_len_varint(bytes as u64) + bytes;
+    let size = strings.clone().fold(field_size(1, key.len()), |size, (tag, text)| size + field_size(tag, text.len()));
+    let mut output = Vec::with_capacity(size);
+    encode_key(1, WireType::LengthDelimited, &mut output);
+    encode_varint(key.len() as u64, &mut output);
+    origin_step::key_bytes(&mut output, key);
+    for (tag, text) in strings {
+        encode_key(tag, WireType::LengthDelimited, &mut output);
+        encode_varint(text.len() as u64, &mut output);
+        output.extend_from_slice(text.as_bytes());
+    }
+    output
 }
 
 pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Option<CellIngressConnection>) -> Result<Option<RequestOrigin>, Status> {
@@ -142,6 +156,33 @@ pub(crate) fn routed_origin_refused() -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_origin_matches_the_protobuf_for_every_address_and_pool_scope() {
+        let target = PoolName::try_from("t".repeat(63)).unwrap();
+        let home = PoolName::try_from("h".repeat(63)).unwrap();
+        let key: KeyDigest = std::array::from_fn(|index| (index * 7) as u8);
+        let scoped = SocketAddr::V6(std::net::SocketAddrV6::new(
+            "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap(), u16::MAX, 0, u32::MAX,
+        ));
+        for authorized in [&target, &home] {
+            for remote in [None, Some("192.0.2.1:12345".parse().unwrap()), Some(scoped)] {
+                let expected = RoutedClient {
+                    key: key.to_vec(),
+                    address: remote.map(|address| address.to_string()).unwrap_or_default(),
+                    pool: target.as_str().to_owned(),
+                    authorized_pool: authorized.as_str().to_owned(),
+                };
+                let bytes = encode_routed_client(&target, authorized, &key, remote);
+                assert_eq!(bytes, expected.encode_to_vec());
+                assert_eq!(bytes.capacity(), expected.encoded_len());
+                let mut headers = http::HeaderMap::new();
+                set_routed_client(&mut headers, &target, authorized, key, remote);
+                let metadata = MetadataMap::from_headers(headers);
+                assert_eq!(metadata.get_bin(ROUTED_CLIENT_HEADER).unwrap().to_bytes().unwrap().as_ref(), bytes.as_slice());
+            }
+        }
+    }
 
     #[test]
     fn the_certified_key_must_have_exactly_the_digest_width() {

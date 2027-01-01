@@ -85,13 +85,12 @@ pub(super) fn key_width(bytes: usize) -> bool {
     bytes == 32
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == key@,
+/// Append the certified digest to the opened key field without disturbing its tag or length.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(out)@ == old(out)@ + key@,
 ))]
-pub(super) fn key_bytes(key: &[u8; 32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(32);
+pub(super) fn key_bytes(out: &mut Vec<u8>, key: &[u8; 32]) {
     out.extend_from_slice(key);
-    out
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
