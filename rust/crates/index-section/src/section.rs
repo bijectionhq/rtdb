@@ -16,7 +16,7 @@ use std::{
 };
 
 use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
-use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_component};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, KeySpan, consumed, skip_ordered_component};
 use {rtdb_storage_encoding::{byte_reader::Reader, field::array as take}, rtdb_value::error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
@@ -1014,7 +1014,15 @@ const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x05";
 const MAX_PREFIX: usize = 80;
 
 fn shared_prefix(previous: &[u8], key: &[u8]) -> usize {
-    previous.iter().zip(key).take(MAX_PREFIX).take_while(|(a, b)| a == b).count()
+    let limit = MAX_PREFIX.min(previous.len()).min(key.len());
+    let (left, left_tail) = previous.split_at(limit).0.as_chunks::<8>();
+    let (right, right_tail) = key.split_at(limit).0.as_chunks::<8>();
+    for (i, (a, b)) in left.iter().zip(right).enumerate() {
+        // The first differing byte is the least significant nonzero byte on every host.
+        let different = u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b);
+        if different != 0 { return i * 8 + different.trailing_zeros() as usize / 8; }
+    }
+    left.len() * 8 + left_tail.iter().zip(right_tail).take_while(|(a, b)| a == b).count()
 }
 
 /// Where the entries start: after the format tag and the entry count.
@@ -1198,7 +1206,7 @@ impl From<run_read::Read<run_read::EntryBody>> for SignedEntry {
 }
 
 /// The key up to the end of its place, where the key has a place.
-fn place_prefix(key: &[u8]) -> Option<&[u8]> { key.strip_suffix(skip_ordered_component(key)?) }
+fn place_prefix(key: &[u8]) -> Option<&[u8]> { consumed(key, skip_ordered_component(key)?) }
 
 /// The payload block an entry belongs to. A block opens at a place boundary or after 32 entries of one place.
 /// Unframed keys stand alone. A block never crosses a restart or a sealed section.
@@ -2465,6 +2473,41 @@ mod tests {
         assert!(read(&sections, 10, &erased).scan(&range).is_empty());
         let kept = section.retaining(|entry| entry.version == next.version);
         assert_eq!(Section::decode(&kept.encode()).unwrap().entries(), &[next]);
+    }
+
+    #[test]
+    fn shared_prefix_stops_at_each_byte_the_shorter_key_or_the_format_limit() {
+        let left: Vec<_> = (0..MAX_PREFIX + 17).map(|i| (i * 193) as u8).collect();
+        let mut right = left.clone();
+        for n in 0..=left.len() {
+            assert_eq!(shared_prefix(&left[..n], &right), n.min(MAX_PREFIX));
+            assert_eq!(shared_prefix(&right, &left[..n]), n.min(MAX_PREFIX));
+            if n == left.len() { break; }
+            for bit in 0..8 {
+                right[n] ^= 1 << bit;
+                for end in [n + 1, right.len()] {
+                    assert_eq!(shared_prefix(&left, &right[..end]), n.min(MAX_PREFIX));
+                    assert_eq!(shared_prefix(&right[..end], &left), n.min(MAX_PREFIX));
+                }
+                right[n] ^= 1 << bit;
+            }
+        }
+    }
+
+    #[test]
+    fn the_digest_and_block_prefix_borrow_only_the_complete_stored_place() {
+        use rtdb_storage_encoding::index_key::ordered_component;
+
+        for place in [b"".as_slice(), b"place", b"before\0after\0\xff"] {
+            let prefix = ordered_component(place);
+            let mut key = prefix.clone();
+            key.extend_from_slice(&[0; 8192]);
+            let found = place_prefix(&key).unwrap();
+            assert_eq!(found, prefix);
+            assert_eq!(found.as_ptr(), key.as_ptr());
+            assert_eq!(place_prefix(&key[..prefix.len() - 1]), None);
+        }
+        assert_eq!(place_prefix(b"oops\0\x02tail\0\x01"), None);
     }
 
     #[test]
