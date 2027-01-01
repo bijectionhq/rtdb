@@ -32,7 +32,7 @@ impl ScanSource for Source {
     }
 
     async fn open_range(
-        &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        &self, _: &TableSlug, trie: &CatalogTrie, _: rtdb_query_scan::RangeDemand, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
         admit(size_of::<File>())?;

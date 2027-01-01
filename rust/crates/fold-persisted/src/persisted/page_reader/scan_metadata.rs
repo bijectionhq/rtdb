@@ -3,6 +3,30 @@
 use super::*;
 use rtdb_unit_store::decoded_page::{ResidentScanMetadata, ScanPublication};
 
+/// A scan needing every page can use the same authenticated topology as an ID lookup.
+/// Check the publication's total even on a hit. Dated branches still need their leaf bounds.
+pub async fn read_scan_directory(
+    storage: &Arc<BufferPool>, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+) -> Result<Option<OpenedPointDirectory>> {
+    let Some(rows) = trie.metadata.as_ref().and_then(|metadata| metadata.row_count) else { return Ok(None); };
+    if trie.metadata_object().is_none() || trie.run_index.is_none() { return Ok(None); }
+    let key = trie.metadata_key();
+    let Some((directory, reservation)) = read_point_directory(storage, &key, Some(trie), memory).await? else { return Ok(None); };
+    let mut total = Some(0i64);
+    for node in directory.nodes() {
+        match node {
+            PointNode::Nil | PointNode::IidBranch(_) => {}
+            PointNode::RecencyBranch(_) => return Ok(None),
+            PointNode::Leaf { rows, .. } => total = total.and_then(|n| n.checked_add(i64::try_from(*rows).ok()?)),
+        }
+    }
+    if total != Some(rows) || directory.root_index().is_none() {
+        let error = rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The run index does not lead to every published row");
+        return Err(metadata_told(storage.object_store(), &key, error));
+    }
+    Ok(Some(OpenedPointDirectory { directory, reservation }))
+}
+
 /// Read a rooted query index. An inspection or an erase still opens the object itself.
 pub async fn read_query_metadata(
     storage: &Arc<BufferPool>, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,

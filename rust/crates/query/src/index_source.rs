@@ -11,7 +11,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_columnar::IidView;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{metadata::MetadataNode, trie::TemporalSummary};
-use rtdb_fold_persisted::persisted::{AdmittedPage, PageReader, RoutedPages, read_point_directory, read_query_metadata, route_pages};
+use rtdb_fold_persisted::persisted::{AdmittedPage, PageReader, RoutedPages, read_point_directory, read_query_metadata, read_scan_directory, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
@@ -241,9 +241,19 @@ impl ScanSource for IndexScanSource {
     }
 
     async fn open_range(
-        &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        &self, _: &TableSlug, trie: &CatalogTrie, demand: rtdb_query_scan::RangeDemand, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
+        if demand == rtdb_query_scan::RangeDemand::Topology
+            && let Some(point) = read_scan_directory(&self.storage, trie, memory).await?
+        {
+            admit(std::mem::size_of::<PageReader>())?;
+            let file = PageReader::for_trie(&self.storage, trie)?
+                .with_point_directory(&point.directory, Arc::clone(&point.reservation))?;
+            return Ok(OpenedRange {
+                metadata: RangeMetadata::Directory(point), file: Box::new(range_scan::PrimaryRangeFile(file)),
+            });
+        }
         let metadata = read_query_metadata(&self.storage, trie, memory).await?;
         // The scan admits the full file descriptor.
         admit(std::mem::size_of::<PageReader>())?;

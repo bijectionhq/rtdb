@@ -1411,6 +1411,33 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
 }
 
 #[tokio::test]
+async fn run_index_scan_rechecks_the_published_total_on_a_directory_hit() {
+    use rtdb_fold_persisted::persisted::read_scan_directory;
+    let units = MemoryUnits::new();
+    let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
+    let snapshot = state.value().snapshot();
+    let mut record = snapshot.trie_catalog().iter_tries(&table).next().unwrap().clone();
+    let prefix = 0..u64::from(record.run_index.unwrap().prefix_length);
+    let key = record.metadata_key();
+    let probe = Probe::new();
+    let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+    let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
+    let memory = MemoryBudget::new(1 << 24);
+    for _ in 0..2 {
+        let opened = read_scan_directory(&storage, &record, &memory).await.unwrap().unwrap();
+        assert!(memory.used_bytes() > 0);
+        drop(opened);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix]).await);
+    record.metadata.as_mut().unwrap().row_count = None;
+    assert!(read_scan_directory(&storage, &record, &memory).await.unwrap().is_none());
+    record.metadata.as_mut().unwrap().row_count = Some(events.len() as i64 + 1);
+    assert!(read_scan_directory(&storage, &record, &memory).await.is_err());
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[tokio::test]
 async fn run_index_point_reads_and_reuses_only_the_prefix_and_routed_block() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;

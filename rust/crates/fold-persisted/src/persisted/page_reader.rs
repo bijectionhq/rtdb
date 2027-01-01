@@ -8,7 +8,7 @@ use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageS
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
 mod scan_metadata;
-pub use scan_metadata::read_query_metadata;
+pub use scan_metadata::{read_query_metadata, read_scan_directory};
 use reader_step::ProjectionKind;
 use arrow_buffer::Buffer;
 use bytes::Bytes;

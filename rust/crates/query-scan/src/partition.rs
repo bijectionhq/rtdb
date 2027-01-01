@@ -11,10 +11,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LiveTable, LocatedRows, PagePuts};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
-use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
+use rtdb_format::metadata::{LeafStatistics, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::page_reaches, snapshot::Snapshot};
+use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::{PageRoute, page_reaches}, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
@@ -750,7 +750,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     fn step_metadata_visit(
         &self,
         visit: MetadataVisit,
-        node: &MetadataNode,
+        node: PageRoute<'_>,
         lower: Iid,
         upper: Iid,
         priority: usize,
@@ -766,11 +766,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<()> {
         let memory = self.read.evaluator.memory();
         match node {
-            MetadataNode::Nil => Ok(()),
-            MetadataNode::IidBranch(children) => push_iid_children(children, visit, pending, memory),
-            MetadataNode::RecencyBranch(children) => push_recency_children(children, visit, pending, memory),
-            MetadataNode::Leaf { data_page_index, columns } => self.push_metadata_leaf(
-                lower, upper, priority, file, *data_page_index, columns, trie_key, trie.fork_cap,
+            PageRoute::Nil => Ok(()),
+            PageRoute::IidBranch(children) => push_iid_children(children, visit, pending, memory),
+            PageRoute::RecencyBranch(children) => push_recency_children(children, visit, pending, memory),
+            PageRoute::Counted { page, rows } => {
+                let rows = i64::try_from(rows).map_err(|error| invalid(crate::errors::PAGE_COUNT, error.to_string()))?;
+                pages.push(Page {
+                    lower, upper, priority, content_matches: true,
+                    source: PageSource::File { file, page, rows: Some(rows), trie: Arc::clone(trie_key), cap: trie.fork_cap },
+                    summary: PageSummary { page_index: 0, temporal: None, recency: None, iid_range: Some((lower, upper)), iid_filter: None },
+                }, memory)
+            }
+            PageRoute::Leaf { page, columns } => self.push_metadata_leaf(
+                lower, upper, priority, file, page, columns, trie_key, trie.fork_cap,
                 trie.bounding_recency().map(|_| visit.recency), page_directory, compiled_zone_map,
                 predicate_test, visibility_test, pages,
             ),
@@ -791,16 +799,16 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<()> {
         let page_directory = metadata.page_directory();
         let compiled_zone_map = page_directory.and_then(|dir| dir.compile_zone_map_query(zone_map_query));
-        let metadata_file = &metadata.file;
+        let root = metadata.root_index().ok_or_else(|| invalid(crate::errors::IID_PATH, "A trie has no root"))?;
         let trie_key = Arc::new(trie.key.clone());
         let mut pending = MetadataStack::default();
-        pending.push(MetadataVisit { node: metadata_file.root_index(), path: [0; MAX_IID_DEPTH], depth: 0, recency: Timestamp(partition_step::temporal_endpoint(trie.bounding_recency().map(|time| time.0), false)) }, self.read.evaluator.memory())?;
+        pending.push(MetadataVisit { node: root, path: [0; MAX_IID_DEPTH], depth: 0, recency: Timestamp(partition_step::temporal_endpoint(trie.bounding_recency().map(|time| time.0), false)) }, self.read.evaluator.memory())?;
         while let Some(visit) = pending.entries.pop() {
             self.read.evaluator.check_cancelled()?;
             let path = visit.path.get(..visit.depth).ok_or_else(|| invalid(crate::errors::IID_PATH, "Trie path exceeds 64 base-four buckets"))?;
             let (lower, upper) = path_range(path)?;
             if !self.path_matches(lower, upper) { continue; }
-            let node = metadata_file.nodes().get(visit.node).ok_or_else(|| invalid(crate::errors::IID_PATH, "A trie branch names no node"))?;
+            let node = metadata.node(visit.node).ok_or_else(|| invalid(crate::errors::IID_PATH, "A trie branch names no node"))?;
             self.step_metadata_visit(visit, node, lower, upper, priority, file, trie, &trie_key, page_directory, compiled_zone_map.as_ref(), predicate_test, visibility_test, &mut pending, pages)?;
         }
         Ok(())
@@ -819,13 +827,23 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         pages: &mut PageDescriptors,
     ) -> Result<FileDescriptors> {
         let mut files = FileDescriptors::default();
+        let unrestricted = selected.len() == 1 && pages.entries.is_empty() && zone_map_query.is_unrestricted()
+            && matches!(predicate_test, PageTest::Always) && matches!(visibility_test, PageTest::Always)
+            && self.read.pushdowns.is_none() && self.visibility.admits_every_winner();
         for &index in selected {
             let trie = tries.get(index).ok_or_else(|| invalid(crate::errors::FILE_COUNT, "A selected file names no trie"))?;
             let (lower, upper) = path_range(trie.key.part())?;
             if !self.path_matches(lower, upper) { continue; }
             let slug = slug.ok_or_else(|| invalid(crate::errors::MISSING_TABLE_SLUG, "Persisted trie has no recorded table registry entry"))?;
             let memory = self.read.evaluator.memory();
-            let OpenedRange { metadata, file: reader } = self.read.source.open_range(slug, trie, memory,
+            let bounds = self.read.bounds;
+            let demand = if unrestricted && trie.run_index.is_some() && trie.bounding_recency() == Some(Timestamp::MAX)
+                && trie.metadata.as_ref().and_then(|m| m.temporal_metadata.as_ref()).is_some_and(|times| {
+                    partition_step::all_pages_overlap(times.max_valid_from, times.min_valid_to, times.max_system_from,
+                        bounds.valid_time.lower().0, bounds.valid_time.upper().0, bounds.system_time.upper().0)
+                })
+            { crate::RangeDemand::Topology } else { crate::RangeDemand::Statistics };
+            let OpenedRange { metadata, file: reader } = self.read.source.open_range(slug, trie, demand, memory,
                 &mut |descriptor_bytes| files.admit(selected.len(), descriptor_bytes, memory)).await?;
             let file = files.entries.len();
             files.entries.push(Mutex::new(reader));
@@ -2247,7 +2265,7 @@ mod pruning_tests {
             unreachable!("range scan only")
         }
         async fn open_range(
-            &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+            &self, _: &TableSlug, trie: &CatalogTrie, _: crate::RangeDemand, memory: &Arc<MemoryBudget>,
             admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
         ) -> Result<OpenedRange> {
             admit(size_of::<CountingRangeFile>())?;

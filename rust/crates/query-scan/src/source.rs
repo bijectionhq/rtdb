@@ -52,7 +52,7 @@ pub trait ScanSource: Send + Sync {
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>>;
     async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()>;
     async fn open_range(
-        &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        &self, slug: &TableSlug, trie: &CatalogTrie, demand: crate::RangeDemand, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange>;
 }

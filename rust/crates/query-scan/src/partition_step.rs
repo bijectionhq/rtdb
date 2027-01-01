@@ -466,6 +466,33 @@ pub(crate) fn temporal_endpoint(value: Option<i64>, lower: bool) -> i64 {
     match value { Some(v) => v, None => if lower { i64::MIN } else { i64::MAX } }
 }
 
+/// Even the latest valid start and earliest valid end touch the request. The catalog
+/// widens those extrema, so a missing or inconclusive bound still calls for leaf statistics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (max_start matches Some(start) && start < upper)
+        && (min_end matches Some(end) && end > lower)
+        && (max_system_start matches Some(at) && at < horizon),
+))]
+pub(crate) fn all_pages_overlap(
+    max_start: Option<i64>, min_end: Option<i64>, max_system_start: Option<i64>, lower: i64, upper: i64, horizon: i64,
+) -> bool {
+    match (max_start, min_end, max_system_start) {
+        (Some(start), Some(end), Some(at)) => start < upper && end > lower && at < horizon,
+        _ => false,
+    }
+}
+
+#[test]
+fn all_pages_need_strict_overlap_at_each_exclusive_endpoint() {
+    assert!(all_pages_overlap(Some(4), Some(3), Some(8), 2, 5, 9));
+    assert!(!all_pages_overlap(Some(5), Some(3), Some(8), 2, 5, 9));
+    assert!(!all_pages_overlap(Some(4), Some(2), Some(8), 2, 5, 9));
+    assert!(!all_pages_overlap(Some(4), Some(3), Some(9), 2, 5, 9));
+    assert!(!all_pages_overlap(None, Some(3), Some(8), 2, 5, 9));
+    assert!(!all_pages_overlap(Some(4), None, Some(8), 2, 5, 9));
+    assert!(!all_pages_overlap(Some(4), Some(3), None, 2, 5, 9));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (out is None) <==> before == 0,
         out matches Some(left) ==> left + 1 == before,
