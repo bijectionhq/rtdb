@@ -2556,7 +2556,9 @@ pub(super) mod tests {
 
         const TOTAL: usize = 2048;
         for clients in [1, 16, 64, 256] {
-            let cell = Cell::new();
+            // Use the memory host's silence bound. The fixture's one-nanosecond
+            // takeover interval is for tests that replace a writer immediately.
+            let cell = Cell::with_lease(std::time::Duration::from_secs(1));
             cell.create(DATABASE).await;
             // This fixture has no compactor. Use the placed writer's age limit so
             // a zero-age test flush does not publish an L0 file after every turn.
@@ -2584,7 +2586,7 @@ pub(super) mod tests {
                         let start = Instant::now();
                         let (receipt, _) = writer.adapter_submit(
                             epoch, [4; 32], submit, None, DecisionScope::unrestricted(),
-                        ).await.unwrap();
+                        ).await.unwrap_or_else(|error| panic!("write {index} with {clients} clients failed: {error:?}"));
                         times.push(start.elapsed());
                         assert!(!receipt.replayed && matches!(receipt.adapter, Some(Evidence::Applied { .. })));
                     }
