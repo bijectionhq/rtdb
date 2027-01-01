@@ -439,34 +439,28 @@ impl CompactPuts {
         let mut total_bytes = 0usize;
         let mut total_list_items = 0usize;
         for &(compact, headers) in parts {
-            if compact.num_cols != num_cols || compact.id_col != id_col {
+            let compatible = compact.num_cols == num_cols && compact.id_col == id_col
+                && (Arc::ptr_eq(&compact.schema, &first.schema) || compact.schema.schema() == first.schema.schema());
+            let Some(next_rows) = rows_step::concat_rows(compatible, total_rows, headers.len()) else {
                 return Ok(None);
-            }
-            if !Arc::ptr_eq(&compact.schema, &first.schema) && compact.schema.schema() != first.schema.schema() {
-                return Ok(None);
-            }
-            let Some(next_rows) = total_rows.checked_add(headers.len()) else { return Ok(None); };
+            };
             let Some(next_bytes) = total_bytes.checked_add(compact.bytes.as_slice().len()) else { return Ok(None); };
             let Some(next_spans) = total_list_items.checked_add(compact.list_spans.as_slice().len()) else { return Ok(None); };
             total_rows = next_rows;
             total_bytes = next_bytes;
             total_list_items = next_spans;
         }
-        if total_rows == 0 || total_bytes > u32::MAX as usize || total_list_items > u32::MAX as usize {
+        let Some(total_cells) = rows_step::concat_cells(total_rows, num_cols, total_bytes, total_list_items) else {
             return Ok(None);
-        }
-        let Some(total_cells) = total_rows.checked_mul(num_cols) else { return Ok(None); };
+        };
 
-        let slab_upper = total_bytes
-            .saturating_add(total_list_items.saturating_mul(8))
-            .saturating_add(num_cols.saturating_mul(total_rows.saturating_mul(16).saturating_add(32)))
-            .saturating_add(64);
+        let arenas = rows_step::compact_charge(total_bytes, total_list_items, 8);
+        let per_column = rows_step::compact_charge(32, total_rows, 16);
+        let slab_upper = rows_step::compact_charge(arenas, num_cols, per_column).saturating_add(64);
         let Some(bound) = event_charges_bound(total_rows) else { return Ok(None); };
-        if !rows_step::compact_fits(slab_upper, bound, total_bytes) {
+        let Some((peak, settled)) = rows_step::concat_reservation(slab_upper, bound, total_bytes, header_bytes) else {
             return Ok(None);
-        }
-        let Some(peak) = bound.checked_add(header_bytes) else { return Ok(None); };
-        let Some(settled) = slab_upper.checked_add(header_bytes) else { return Ok(None); };
+        };
 
         let mut reservation = budget.reserve(peak)?;
         Arc::get_mut(&mut reservation)
@@ -492,41 +486,45 @@ impl CompactPuts {
                     CompactCell::Bytes(start, len) => CompactCell::Bytes(start + byte_off, len),
                     CompactCell::BinaryList(start, len) => CompactCell::BinaryList(start + span_off, len),
                     CompactCell::BinarySet(start, len) => CompactCell::BinarySet(start + span_off, len),
-                    other => other,
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    | CompactCell::F64(_) | CompactCell::Timestamp(_) => cell,
                 };
                 all_cells.push(shifted);
             }
             if let Some(dst) = all_horizons.as_mut() {
                 match compact.retry_horizons.as_deref() {
-                    Some(src) => dst.extend_from_slice(&src[..headers.len()]),
+                    Some(src) => {
+                        let Some(prefix) = src.get(..headers.len()) else { return Ok(None); };
+                        dst.extend_from_slice(prefix);
+                    }
                     None => dst.resize(dst.len() + headers.len(), None),
                 }
             }
         }
 
-        let headers = if all_headers.len() == 1 {
-            Headers::One([all_headers[0]])
+        let headers = if let [header] = all_headers.as_slice() {
+            Headers::One([*header])
         } else {
             Headers::Many(all_headers.into_boxed_slice())
         };
         let compact = Self {
             cells: if all_cells.len() <= INLINE_CELLS {
                 let mut buf = [CompactCell::Null; INLINE_CELLS];
-                buf[..all_cells.len()].copy_from_slice(&all_cells);
+                buf.split_at_mut(all_cells.len()).0.copy_from_slice(&all_cells);
                 CompactCells::Inline { len: all_cells.len() as u8, buf }
             } else {
                 CompactCells::Heap(all_cells.into_boxed_slice())
             },
             bytes: if all_bytes.len() <= INLINE_BYTES {
                 let mut buf = [0u8; INLINE_BYTES];
-                buf[..all_bytes.len()].copy_from_slice(&all_bytes);
+                buf.split_at_mut(all_bytes.len()).0.copy_from_slice(&all_bytes);
                 CompactBytes::Inline { len: all_bytes.len() as u8, buf }
             } else {
                 CompactBytes::Heap(all_bytes.into_boxed_slice())
             },
             list_spans: if all_spans.len() <= INLINE_SPANS {
                 let mut buf = [(0u32, 0u32); INLINE_SPANS];
-                buf[..all_spans.len()].copy_from_slice(&all_spans);
+                buf.split_at_mut(all_spans.len()).0.copy_from_slice(&all_spans);
                 CompactSpans::Inline { len: all_spans.len() as u8, buf }
             } else {
                 CompactSpans::Heap(all_spans.into_boxed_slice())

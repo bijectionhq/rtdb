@@ -280,3 +280,42 @@ pub(super) fn append_extent(count: u32, len: u32) -> Option<(u32, bool)> {
         None => None,
     }
 }
+
+/// Only compatible parts contribute to the concatenated header count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (!compatible || rows as int + added as int > usize::MAX as int),
+    out matches Some(n) ==> n as int == rows as int + added as int,
+))]
+pub(super) fn concat_rows(compatible: bool, rows: usize, added: usize) -> Option<usize> {
+    if compatible { rows.checked_add(added) } else { None }
+}
+
+/// Both arenas use 32-bit offsets, while cell indices use the native address width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (rows > 0 && bytes <= u32::MAX as usize && spans <= u32::MAX as usize
+        && rows as int * cols as int <= usize::MAX as int),
+    out matches Some(n) ==> n as int == rows as int * cols as int,
+))]
+pub(super) fn concat_cells(rows: usize, cols: usize, bytes: usize, spans: usize) -> Option<usize> {
+    if rows == 0 || bytes > u32::MAX as usize || spans > u32::MAX as usize {
+        return None;
+    }
+    rows.checked_mul(cols)
+}
+
+/// Headers stay charged when the Arrow peak settles to the compact slab.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (slab <= 65536 && slab <= bound && payload <= u32::MAX as usize
+        && bound as int + headers as int <= usize::MAX as int),
+    out matches Some((peak, settled)) ==> peak as int == bound as int + headers as int
+        && settled as int == slab as int + headers as int && settled <= peak,
+))]
+pub(super) fn concat_reservation(slab: usize, bound: usize, payload: usize, headers: usize) -> Option<(usize, usize)> {
+    if !compact_fits(slab, bound, payload) {
+        return None;
+    }
+    match (bound.checked_add(headers), slab.checked_add(headers)) {
+        (Some(peak), Some(settled)) => Some((peak, settled)),
+        (None, _) | (Some(_), None) => None,
+    }
+}

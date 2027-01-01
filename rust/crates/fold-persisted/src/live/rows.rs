@@ -1011,10 +1011,10 @@ impl IndexBatch {
         let mut total_rows = 0usize;
         for part in parts {
             let BatchStorage::Compact(compact) = &part.storage else { return Ok(None); };
-            if !Arc::ptr_eq(&part.put_types, &first.put_types) && part.put_types != first.put_types {
+            let compatible = Arc::ptr_eq(&part.put_types, &first.put_types) || part.put_types == first.put_types;
+            let Some(next) = rows_step::concat_rows(compatible, total_rows, part.headers().len()) else {
                 return Ok(None);
-            }
-            let Some(next) = total_rows.checked_add(part.headers().len()) else { return Ok(None); };
+            };
             total_rows = next;
             compact_parts.push((compact, part.headers()));
         }

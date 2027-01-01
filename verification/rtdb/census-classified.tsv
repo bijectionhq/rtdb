@@ -1881,6 +1881,7 @@ rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_document	shell	Popu
 rust/crates/fold-persisted/src/live/rows/compact.rs	recency	shell	Implements the required EncodedEvent accessor for rows admitted by compact_event without recency.
 rust/crates/fold-persisted/src/live/rows/compact.rs	reserve_event_read	shell	Supplies projected field count and physical type sizes to compact_charge and requests the resulting budget lease.
 rust/crates/fold-persisted/src/live/rows/compact.rs	row_ref	shell	Pairs a checked header lookup with the optional retry horizon and borrows the schema and compact owner.
+rust/crates/fold-persisted/src/live/rows/compact.rs	try_concat	shell	Checks physical schema agreement, uses concat_rows, concat_cells and concat_reservation to size the funded buffers, and copies cells and horizons with rebased offsets.
 rust/crates/fold-persisted/src/live/rows/compact.rs	try_new	shell	Uses rows_step compact shape, event and allocation checks to pack typed documents and settle the shared Arrow reservation.
 rust/crates/fold-persisted/src/live/state/staged.rs	empty_declared_columns	shell	Shares the lazily allocated empty declaration map via Arc.
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch	shell	Shares the batch schema and lazy empty declarations and constructs a home placement write.
@@ -18365,6 +18366,7 @@ rust/crates/fold-persisted/src/live/rows.rs	header_charge	shell	reads the size o
 rust/crates/fold-persisted/src/live/rows.rs	last	shell	Borrows the last batch of the relation with its first row.
 rust/crates/fold-persisted/src/live/rows.rs	put_document	shell	Borrows the document of a stored put and gives none for every other operation.
 rust/crates/fold-persisted/src/live/rows.rs	puts_match_exact_types	shell	compares each put with the expected names and types in order; rows_step::written_as_declared decides
+rust/crates/fold-persisted/src/live/rows.rs	try_concat_compact	shell	Borrows compact owners and compares put types for concat_rows, then wraps the joined headers and reservation with batch_charge.
 rust/crates/fold-persisted/src/live/rows.rs	value_matches_exact_type	shell	compares the kind of a value with the column type; rows_step::has_width judges a fixed width and rows_step::exact_items a list
 rust/crates/fold-persisted/src/reclaim_dues.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/fold-persisted/src/router_rows.rs	admitted_models	shell	collects the newest row of each model
