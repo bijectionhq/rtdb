@@ -8,7 +8,7 @@
 use rtdb_read::filter::{Column, Compare};
 use rtdb_schema::model::{ColumnType, EXPIRES, F64, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 use arrow_array::{
-    Array, ArrayAccessor, ArrayRef, BinaryArray, BooleanArray, Datum, Decimal128Array, Float64Array, Int64Array, ListArray,
+    Array, ArrayAccessor, ArrayRef, BinaryArray, BinaryViewArray, BooleanArray, Datum, Decimal128Array, Float64Array, Int64Array, ListArray,
     RecordBatch, Scalar, StringArray, TimestampMicrosecondArray,
 };
 use arrow_buffer::BooleanBuffer;
@@ -22,7 +22,7 @@ pub(super) use rtdb_value::error::Result;
 
 pub(super) type Mask = BooleanBuffer;
 
-/// A batch in the wire schema of its table.
+/// A batch in the wire schema of its table, with a suffix view when a test reads logical ids.
 pub(crate) struct Page<'a> {
     pub batch: &'a RecordBatch,
     pub def: &'a TableDef,
@@ -35,11 +35,17 @@ pub(super) enum Cells<'a> {
     Decimals { own: &'a Decimal128Array, precision: u8, scale: u8 },
     Floats(&'a Float64Array),
     Texts(&'a StringArray),
-    Bytes(&'a BinaryArray),
-    Ids(&'a BinaryArray),
+    Bytes(ByteCells<'a>),
+    Ids(ByteCells<'a>),
     Instants(&'a TimestampMicrosecondArray),
     /// The valid start of a row, which is null on the wire for `ValidTime::ALWAYS`.
     Starts(&'a TimestampMicrosecondArray),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ByteCells<'a> {
+    Field(&'a BinaryArray),
+    Suffix(&'a BinaryViewArray),
 }
 
 /// The units of each row.
@@ -90,7 +96,7 @@ fn typed<'a, A: Array + 'static>(page: &Page<'a>, column: &Column) -> Result<&'a
 /// The cells of `column` under its declared type. A column of another type, and one that the batch lacks, is refused.
 pub(super) fn of<'a>(page: &Page<'a>, column: &Column) -> Result<Cells<'a>> {
     Ok(match column {
-        Column::Id => Cells::Ids(typed(page, column)?),
+        Column::Id => Cells::Ids(ByteCells::Suffix(typed(page, column)?)),
         Column::ValidFrom => Cells::Starts(typed(page, column)?),
         Column::ValidTo | Column::Expires => Cells::Instants(typed(page, column)?),
         Column::Units => return Err(unsupported()),
@@ -106,8 +112,8 @@ fn field_cells<'a>(page: &Page<'a>, column: &Column, ty: &ColumnType) -> Result<
     Ok(match ty {
         ColumnType::Bool => Cells::Flags(typed(page, column)?),
         ColumnType::Utf8 => Cells::Texts(typed(page, column)?),
-        ColumnType::Binary => Cells::Bytes(typed(page, column)?),
-        ColumnType::Id => Cells::Ids(typed(page, column)?),
+        ColumnType::Binary => Cells::Bytes(ByteCells::Field(typed(page, column)?)),
+        ColumnType::Id => Cells::Ids(ByteCells::Field(typed(page, column)?)),
         ColumnType::Timestamp => Cells::Instants(typed(page, column)?),
         _ => return number_cells(page, column, ty),
     })
@@ -139,7 +145,12 @@ pub(super) fn float(cells: &Float64Array, at: usize) -> Option<F64> { read(cells
 
 pub(super) fn text(cells: &StringArray, at: usize) -> Option<&str> { read(cells, at) }
 
-pub(super) fn bytes(cells: &BinaryArray, at: usize) -> Option<&[u8]> { read(cells, at) }
+pub(super) fn bytes<'a>(cells: ByteCells<'a>, at: usize) -> Option<&'a [u8]> {
+    match cells {
+        ByteCells::Field(values) => read(values, at),
+        ByteCells::Suffix(views) => read(views, at),
+    }
+}
 
 fn answered(op: Compare, left: &dyn Datum, right: &dyn Datum) -> Result<Mask> {
     let known = match op {
@@ -168,8 +179,10 @@ pub(super) fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> Result<
             answered(op, *own, &Scalar::new(right))
         }
         (Cells::Texts(own), Value::Utf8(right)) => answered(op, *own, &Scalar::new(StringArray::from(vec![right.as_str()]))),
-        (Cells::Bytes(own), Value::Binary(right)) | (Cells::Ids(own), Value::Id(right)) =>
-            answered(op, *own, &Scalar::new(BinaryArray::from(vec![right.as_slice()]))),
+        (Cells::Bytes(own), Value::Binary(right)) | (Cells::Ids(own), Value::Id(right)) => match own {
+            ByteCells::Field(values) => answered(op, *values, &BinaryArray::new_scalar(right.as_slice())),
+            ByteCells::Suffix(views) => answered(op, *views, &BinaryViewArray::new_scalar(right.as_slice())),
+        },
         (Cells::Instants(own), Value::Timestamp(right)) =>
             answered(op, *own, &Scalar::new(TimestampMicrosecondArray::from(vec![*right]).with_timezone("UTC"))),
         _ => Err(unsupported()),

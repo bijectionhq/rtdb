@@ -14,12 +14,12 @@ use rtdb_schema::model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Val
 use std::{borrow::Cow, collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 
 use arrow_array::{
-    Array, BinaryArray, BooleanArray, RecordBatch, TimestampMicrosecondArray,
+    Array, BinaryArray, BooleanArray, RecordBatch, TimestampMicrosecondArray, builder::BinaryViewBuilder,
 };
 use arrow_buffer::BooleanBuffer;
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
-use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::{row_key, split_key}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{budget::Budget, index_key::{KeyRange, skip_ordered_component}, row_key::row_key}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::sections::filter::{masked, Page};
 use crate::sections::index_seek::place_range;
@@ -97,17 +97,32 @@ fn filter_compares_id(filter: &Filter) -> bool {
 
 fn with_logical_id_column(batch: &RecordBatch) -> Result<RecordBatch> {
     let invalid = || Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Column _id missing or malformed in columnar batch");
-    let (id_idx, _) = batch.schema().column_with_name(ID).ok_or_else(invalid)?;
+    let schema = batch.schema_ref();
+    let (id_idx, field) = schema.column_with_name(ID).ok_or_else(invalid)?;
     let ids = batch.column(id_idx).as_any().downcast_ref::<BinaryArray>().ok_or_else(invalid)?;
-    let mut suffixes = Vec::with_capacity(ids.len());
-    for i in 0..ids.len() {
+    let mut suffixes = BinaryViewBuilder::with_capacity(ids.len());
+    // Arrow Binary uses nonnegative i32 offsets even when the underlying buffer is larger.
+    // Keep the original offset base for a sliced input.
+    let end = usize::try_from(*ids.value_offsets().last().ok_or_else(invalid)?).map_err(|_| invalid())?;
+    let block = suffixes.append_block(ids.values().try_slice_with_length(0, end).map_err(|_| invalid())?);
+    for (i, &end) in ids.value_offsets().iter().skip(1).enumerate() {
         let null = ids.is_null(i);
-        let suffix = if null { None } else { split_key(ids.value(i)).map(|(_, suffix)| suffix) };
-        suffixes.push(answer_step::logical_id_cell(null, suffix).map_err(|()| invalid())?);
+        let suffix = if null { None } else { skip_ordered_component(ids.value(i)) };
+        match answer_step::logical_id_cell(null, suffix).map_err(|()| invalid())? {
+            None => suffixes.append_null(),
+            Some(id) => {
+                let len = u32::try_from(id.len()).map_err(|_| invalid())?;
+                let start = (end as u32).checked_sub(len).ok_or_else(invalid)?;
+                suffixes.try_append_view(block, start, len).map_err(|_| invalid())?;
+            }
+        }
     }
+    let mut fields = schema.fields().to_vec();
+    *fields.get_mut(id_idx).ok_or_else(invalid)? = Arc::new(field.clone().with_data_type(arrow_schema::DataType::BinaryView));
+    let schema = arrow_schema::Schema::new_with_metadata(fields, schema.metadata().clone());
     let mut columns = batch.columns().to_vec();
-    columns[id_idx] = Arc::new(BinaryArray::from_iter(suffixes));
-    RecordBatch::try_new(batch.schema(), columns).map_err(|_| invalid())
+    *columns.get_mut(id_idx).ok_or_else(invalid)? = Arc::new(suffixes.finish());
+    RecordBatch::try_new(Arc::new(schema), columns).map_err(|_| invalid())
 }
 
 /// Whether `filter` can be evaluated vectorized over a wire-schema `RecordBatch` without falling back to `Row`.
@@ -1127,10 +1142,48 @@ fn logical_id_filters_decode_values_but_preserve_nulls_and_reject_bad_keys() {
         RecordBatch::try_from_iter([(ID, Arc::new(ids) as arrow_array::ArrayRef)]).unwrap()
     };
     let decoded = with_logical_id_column(&batch(&row_key(b"place", b"abc"))).unwrap();
-    let ids = decoded.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
+    let ids = decoded.column(0).as_any().downcast_ref::<arrow_array::BinaryViewArray>().unwrap();
     assert!(ids.is_null(0));
     assert_eq!(ids.value(1), b"abc");
     assert!(with_logical_id_column(&batch(b"")).is_err());
+    assert!(with_logical_id_column(&batch(b"bad\0\x02value")).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn logical_id_views_borrow_sliced_key_suffixes_and_leave_declared_ids_intact() {
+    use rtdb_schema::model::{ColumnDef, TableName};
+
+    let def = TableDef {
+        table: TableName::new("app", "key_views").unwrap(),
+        columns: vec![ColumnDef { name: "link".into(), ty: ColumnType::Id, nullable: true, backfill: None }],
+        valid_mode: false.into(), expires: false, indexes: Vec::new(),
+        primary_key: vec!["_id".into()], partition_by: None,
+    };
+    let long = b"large-opaque-id-\x00-with-tail".as_slice();
+    let keys = [b"ignore".as_slice(), b"x", long, b"last"].map(|id| row_key(b"place\0name", id));
+    let input = BinaryArray::from_iter_values(&keys);
+    let first = skip_ordered_component(input.value(2)).unwrap().as_ptr();
+    let links = BinaryArray::from_iter_values([b"a", b"b", b"c", b"d"]);
+    let batch = RecordBatch::try_from_iter([
+        (ID, Arc::new(input) as arrow_array::ArrayRef),
+        ("link", Arc::new(links) as arrow_array::ArrayRef),
+    ]).unwrap().slice(1, 2);
+    let viewed = with_logical_id_column(&batch).unwrap();
+    let ids = viewed.column(0).as_any().downcast_ref::<arrow_array::BinaryViewArray>().unwrap();
+    assert_eq!(ids.value(0), b"x");
+    assert_eq!(ids.value(1), long);
+    assert_eq!(ids.value(1).as_ptr(), first);
+    assert!(Arc::ptr_eq(viewed.column(1), batch.column(1)));
+    let filter = Filter::And(vec![
+        Filter::Prefix { column: Column::Id, prefix: Value::Binary(b"large-".to_vec()) },
+        Filter::In { column: Column::Id, values: vec![Value::Id(long.to_vec()), Value::Null] },
+        Filter::Compare { column: Column::Field("link".into()), op: Compare::Eq, value: Value::Id(b"c".to_vec()) },
+    ]);
+    let output = filter_columnar_batch(&batch, &def, &filter).unwrap().unwrap();
+    assert_eq!(output.schema(), batch.schema());
+    assert_eq!(output.num_rows(), 1);
+    assert_eq!(output.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), keys[2]);
 }
 
 #[cfg(test)]
