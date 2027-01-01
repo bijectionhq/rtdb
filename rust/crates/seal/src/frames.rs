@@ -297,10 +297,19 @@ impl FrameHeader {
     }
 
     pub fn page_range(&self, page: u32) -> Option<Range<u64>> {
-        let mut chunks = self.entries.iter().filter(|entry| entry.page == page);
-        let first = chunks.next()?;
-        let end = chunks.last().unwrap_or(first);
-        Some(first.start..end.start + u64::from(end.length))
+        if page >= self.pages {
+            return None;
+        }
+        // Every page has a chunk, even a page with no plaintext.
+        let chunks = if self.entries.len() == self.pages as usize {
+            std::slice::from_ref(self.entries.get(page as usize)?)
+        } else {
+            let first = self.entries.partition_point(|entry| entry.page < page);
+            let after = self.entries.partition_point(|entry| entry.page <= page);
+            self.entries.get(first..after)?
+        };
+        let last = chunks.last()?;
+        Some(chunks.first()?.start..frame_step::chunk_end(last.start, last.length)?)
     }
 
     pub fn covering(&self, range: &Range<u64>) -> Result<Range<usize>> {
@@ -332,7 +341,11 @@ impl FrameHeader {
     pub fn pages_covering(&self, ranges: &[Range<u64>]) -> Result<BTreeSet<u32>> {
         let mut pages = BTreeSet::new();
         for range in ranges {
-            pages.extend(self.entries_at(self.covering(range)?)?.iter().map(|entry| entry.page));
+            let entries = self.entries_at(self.covering(range)?)?;
+            if let (Some(first), Some(last)) = (entries.first(), entries.last()) {
+                // The validated table advances by exactly one at each page boundary.
+                pages.extend(first.page..=last.page);
+            }
         }
         Ok(pages)
     }
@@ -578,6 +591,33 @@ mod tests {
     struct UnitSource;
     impl KeySource for UnitSource {
         const DOMAIN: &'static str = "rtdb/test/unit";
+    }
+
+    #[test]
+    fn page_search_keeps_empty_pages_and_all_chunks_of_a_page_together() {
+        let column = |length| Chunk { length, of: ChunkOf::Column(0) };
+        let layout = PageLayout::new(vec![
+            vec![column(0), column(3), column(1)],
+            vec![column(0)],
+            vec![column(2), column(0), column(4)],
+            vec![column(0)],
+        ]).unwrap();
+        let header = FrameHeader::build(&layout, [0; 16]).unwrap();
+        let header = FrameHeader::parse(&header.encode()).unwrap();
+        assert_eq!(header.page_range(0), Some(0..4));
+        assert_eq!(header.page_range(1), Some(4..4));
+        assert_eq!(header.page_range(2), Some(4..10));
+        assert_eq!(header.page_range(3), Some(10..10));
+        assert_eq!(header.page_range(4), None);
+        assert_eq!(header.page_range(u32::MAX), None);
+        assert_eq!(header.pages_covering(&[1..7, 6..10]).unwrap(), BTreeSet::from([0, 1, 2]));
+        assert_eq!(header.pages_covering(&[0..4, 4..4, 4..10]).unwrap(), BTreeSet::from([0, 2]));
+        assert!(header.pages_covering(&[4..4, 10..10]).unwrap().is_empty());
+        assert!(header.pages_covering(&[0..1, 10..11]).is_err());
+
+        let fixed = FrameHeader::build(&PageLayout::fixed(FIXED_PAGE_BYTES + 9), [0; 16]).unwrap();
+        assert_eq!(fixed.page_range(1), Some(FIXED_PAGE_BYTES..FIXED_PAGE_BYTES + 9));
+        assert_eq!(fixed.page_range(2), None);
     }
 
     #[test]
