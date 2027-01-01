@@ -1,4 +1,5 @@
 mod batch_input;
+mod arrow_window;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_shape;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

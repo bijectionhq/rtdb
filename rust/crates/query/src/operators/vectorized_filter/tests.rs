@@ -1,6 +1,7 @@
 use super::*;
 use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
 use arrow_array::{ArrayRef, Int64Array};
+use rtdb_columnar::Column;
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
 

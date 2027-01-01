@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrowPrimitiveType, BinaryArray, BooleanArray, PrimitiveArray, StringArray,
+    Array, BinaryArray, BooleanArray, StringArray,
     types::{
         Float64Type, Int64Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
         TimestampSecondType,
@@ -24,7 +24,7 @@ use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
-    Column, ColumnBatch, PredicateSelection,
+    ColumnBatch, PredicateSelection,
     gather::{GatherCustody, gather_rows},
 };
 use rtdb_eval::{LikePattern, LoweredNode, Program, ProgramNode, SelectionNode};
@@ -43,6 +43,7 @@ use {
     },
 };
 
+use super::arrow_window::ArrowWindow;
 use super::expression_execution_step;
 use super::expression_execution::ExpressionExecution;
 use super::morsel::{
@@ -440,12 +441,12 @@ impl FundedTruth {
 }
 
 /// The bits of an Arrow bitmap from the first word on.
-fn bit_words(bits: &BooleanBuffer) -> Vec<u64> {
+fn bit_words(bits: ArrowWindow<&BooleanBuffer>) -> Vec<u64> {
     bits.bit_chunks().iter_padded().take(words_for(bits.len())).collect()
 }
 
 /// The rows at which every operand is present. `None` when no operand has a null.
-fn presence(nulls: [Option<&NullBuffer>; 2]) -> Option<Vec<u64>> {
+fn presence(nulls: [Option<ArrowWindow<&NullBuffer>>; 2]) -> Option<Vec<u64>> {
     match nulls {
         [None, None] => None,
         [Some(one), None] | [None, Some(one)] => Some(bit_words(one.inner())),
@@ -460,9 +461,9 @@ enum Cells<'a> {
     Absent,
     Ticks(&'a [i64]),
     Floats(&'a [f64]),
-    Bools(&'a BooleanArray),
-    Text(&'a StringArray),
-    Bytes(&'a BinaryArray),
+    Bools(ArrowWindow<&'a BooleanArray>),
+    Text(ArrowWindow<&'a StringArray>),
+    Bytes(ArrowWindow<&'a BinaryArray>),
 }
 
 #[derive(Clone, Copy)]
@@ -471,7 +472,7 @@ struct FlatCol<'a> {
     /// `None` only for an absent column of a type that has no kernel.
     kind: Option<FlatKind>,
     /// Present only where a row is null.
-    nulls: Option<&'a NullBuffer>,
+    nulls: Option<ArrowWindow<&'a NullBuffer>>,
 }
 
 impl FlatCol<'_> {
@@ -572,28 +573,21 @@ fn compares_with_absent(value: &Value, kind: Option<FlatKind>) -> bool {
     }
 }
 
-fn values_of<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<&[T::Native]> {
-    Some(array.as_any().downcast_ref::<PrimitiveArray<T>>()?.values())
-}
-
 /// The Arrow column at `index`, and the logical type its page declares, where a kernel may read its cells.
 fn arrow_column<'a>(
     batch: &'a ColumnBatch,
     index: usize,
     declared: &LogicalType,
-) -> Option<(&'a dyn Array, Option<&'a LogicalType>)> {
-    let Column::Arrow { array, field, logical } = batch.columns.get(index)? else {
-        return None;
-    };
+) -> Option<(ArrowWindow<&'a dyn Array>, Option<&'a LogicalType>)> {
+    let (array, field, stored) = ArrowWindow::column(batch.columns.get(index)?)?;
     let same_type = array.data_type() == field.data_type();
     if !step::flat_layout(array.len() == batch.len, same_type, field.metadata().len()) {
         return None;
     }
-    let stored = logical.as_ref();
     if !step::typed_column(is_nothing(declared), stored.is_some_and(is_nothing)) {
         return None;
     }
-    Some((array.as_ref(), stored))
+    Some((array, stored))
 }
 
 fn is_nothing(logical: &LogicalType) -> bool { matches!(without_nullability(logical), LogicalType::Nothing) }
@@ -611,30 +605,30 @@ fn bind_flat_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalTyp
     Some(FlatCol { cells, kind: Some(kind), nulls: array.nulls().filter(|nulls| step::has_nulls(nulls.null_count())) })
 }
 
-fn flat_cells(kind: FlatKind, array: &dyn Array) -> Option<Cells<'_>> {
+fn flat_cells(kind: FlatKind, array: ArrowWindow<&dyn Array>) -> Option<Cells<'_>> {
     Some(match (kind, array.data_type()) {
-        (FlatKind::Int64, DataType::Int64) => Cells::Ticks(values_of::<Int64Type>(array)?),
-        (FlatKind::Float64, DataType::Float64) => Cells::Floats(values_of::<Float64Type>(array)?),
-        (FlatKind::Bool, DataType::Boolean) => Cells::Bools(array.as_any().downcast_ref()?),
-        (FlatKind::Utf8, DataType::Utf8) => Cells::Text(array.as_any().downcast_ref()?),
-        (FlatKind::Binary, DataType::Binary) => Cells::Bytes(array.as_any().downcast_ref()?),
+        (FlatKind::Int64, DataType::Int64) => Cells::Ticks(array.primitives::<Int64Type>()?),
+        (FlatKind::Float64, DataType::Float64) => Cells::Floats(array.primitives::<Float64Type>()?),
+        (FlatKind::Bool, DataType::Boolean) => Cells::Bools(array.downcast()?),
+        (FlatKind::Utf8, DataType::Utf8) => Cells::Text(array.downcast()?),
+        (FlatKind::Binary, DataType::Binary) => Cells::Bytes(array.downcast()?),
         (FlatKind::Timestamp(unit), DataType::Timestamp(stored, Some(_))) => Cells::Ticks(instants_of(unit, stored, array)?),
         _ => return None,
     })
 }
 
 /// The ticks of a column of instants, where the page stores them in the unit that the plan declares.
-fn instants_of<'a>(unit: TimeUnit, stored: &ArrowTimeUnit, array: &'a dyn Array) -> Option<&'a [i64]> {
+fn instants_of<'a>(unit: TimeUnit, stored: &ArrowTimeUnit, array: ArrowWindow<&'a dyn Array>) -> Option<&'a [i64]> {
     match (unit, stored) {
-        (TimeUnit::Second, ArrowTimeUnit::Second) => values_of::<TimestampSecondType>(array),
-        (TimeUnit::Millisecond, ArrowTimeUnit::Millisecond) => values_of::<TimestampMillisecondType>(array),
-        (TimeUnit::Microsecond, ArrowTimeUnit::Microsecond) => values_of::<TimestampMicrosecondType>(array),
-        (TimeUnit::Nanosecond, ArrowTimeUnit::Nanosecond) => values_of::<TimestampNanosecondType>(array),
+        (TimeUnit::Second, ArrowTimeUnit::Second) => array.primitives::<TimestampSecondType>(),
+        (TimeUnit::Millisecond, ArrowTimeUnit::Millisecond) => array.primitives::<TimestampMillisecondType>(),
+        (TimeUnit::Microsecond, ArrowTimeUnit::Microsecond) => array.primitives::<TimestampMicrosecondType>(),
+        (TimeUnit::Nanosecond, ArrowTimeUnit::Nanosecond) => array.primitives::<TimestampNanosecondType>(),
         _ => None,
     }
 }
 
-fn bind_plain_nullability_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalType) -> Option<&'a dyn Array> {
+fn bind_plain_nullability_col<'a>(batch: &'a ColumnBatch, index: usize, declared: &LogicalType) -> Option<ArrowWindow<&'a dyn Array>> {
     let (array, _) = arrow_column(batch, index, declared)?;
     exact_nulls(array.data_type()).then_some(array)
 }
@@ -868,7 +862,7 @@ fn eval_text_like(
 }
 
 fn matched_text(
-    cells: &StringArray, execution: &ExpressionExecution, matches: impl Fn(&str) -> bool,
+    cells: ArrowWindow<&StringArray>, execution: &ExpressionExecution, matches: impl Fn(&str) -> bool,
 ) -> Result<Vec<u64>> {
     rows_where(
         cells.len(),
