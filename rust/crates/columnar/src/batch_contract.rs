@@ -367,6 +367,32 @@ fn compact_gather_preserves_scalar_types_nulls_and_source_order() {
 }
 
 #[test]
+fn compact_gather_detaches_contiguous_rows_even_when_the_source_is_already_sliced() {
+    let large = "x".repeat(1 << 18);
+    let input: ArrayRef = Arc::new(arrow_array::StringArray::from(vec![large.as_str(), "first", "second"]));
+    for (array, start) in [(Arc::clone(&input), 1), (input.slice(1, 2), 0)] {
+        let source_memory = MemoryBudget::new(1 << 20);
+        let output_memory = MemoryBudget::new(1 << 14);
+        let len = array.len();
+        let column = Column::Arrow {
+            array, field: Arc::new(ArrowField::new("text", DataType::Utf8, false)),
+            logical: Some(LogicalType::Scalar(ScalarType::Utf8)),
+        };
+        let sources = [ColumnBatch::settled(vec![column], len, source_memory.reserve(1 << 19).unwrap()).unwrap()];
+        let picks = [(0, start), (0, start + 1)];
+        let output = gather_rows(&sources, &picks, &[0], GatherCustody::Compact, &output_memory).unwrap();
+        drop(sources);
+        assert_eq!(source_memory.used_bytes(), 0);
+        let Column::Arrow { array, .. } = &output.columns[0] else { panic!("expected compact text") };
+        assert!(array.get_buffer_memory_size() < 8192);
+        assert_eq!(output.columns[0].value(0).unwrap(), Value::Utf8("first".into()));
+        assert_eq!(output.columns[0].value(1).unwrap(), Value::Utf8("second".into()));
+        drop(output);
+        assert_eq!(output_memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn compact_gather_keeps_positions_only_for_picked_text_with_bytes_behind_a_null() {
     use arrow_buffer::{NullBuffer, OffsetBuffer};
 

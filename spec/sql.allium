@@ -351,6 +351,7 @@
 -- Its memory share counts the retained pages and comparison storage, including any earlier keys that need decoding when a later page changes the layout.
 -- The result keeps input order among equal tuples across page and spill boundaries.
 -- Gathering output may reuse the row positions directly across matching scalar layouts, keeping each requested occurrence and its null state.
+-- Compact scalar output owns the selected values even when the selection covers an entire slice of a larger buffer.
 -- The gather reserves space for the source views and output before copying and transfers the retained charge to the result once.
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only `IS NOT DISTINCT FROM`, a group, a set operation or a window partition puts two NULLs together, at any depth inside a list or struct.

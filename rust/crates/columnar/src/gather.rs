@@ -265,7 +265,10 @@ fn gather_scalars(
     let base = gather_step::metadata_after(descriptors, views, logical_bytes).ok_or_else(size_error)?;
     let bound = gather_step::metadata_after(base, gather_step::validity_bytes(rows.len()), payload).ok_or_else(size_error)?;
     sole_charge(&mut scratch)?.cover(bound)?;
-    let array = crate::interleave(&arrays, rows)?;
+    // Compact custody must detach even a contiguous run or a whole page that
+    // is itself a slice. Only retain_scalar_span may choose to pin its source.
+    let array = arrow_select::interleave::interleave(&arrays, rows)
+        .map_err(|error| invalid(crate::errors::COLUMN_SELECTION, error.to_string()))?;
     cover_built(&mut scratch, base, array.as_ref(), &[])?;
     Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, scratch)))
 }
