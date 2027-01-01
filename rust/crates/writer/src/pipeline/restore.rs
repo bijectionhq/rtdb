@@ -93,26 +93,36 @@ impl super::WriterCore {
         let retry = restore.scope_change.as_ref().map(|scope| scope.retry_digest);
         let kept = receipt_seals::restore_opening(self.store.as_ref(), domain, database, at, log).await?;
         if kept.is_some() && self.has_receipt(retry).await? { return Ok(true); }
-        let kept = match kept {
-            Some(kept) => kept,
-            None => {
-                let Some(packet) = self.write_view().applied_packet(at).await? else { return Ok(false) };
-                let opening = match opening {
-                    Some(opening) => opening,
-                    None => self.db_log.codec().open_restore_opening(at, packet.frame(at).ok_or_else(invalid_restore)?).await?
-                        .ok_or_else(invalid_restore)?,
-                };
-                KeptRestore { packet, opening }
-            }
-        };
+        let Some(kept) = self.restore_to_keep(at, kept, opening).await? else { return Ok(false) };
         let publication = self.flush_read().publications_under(writer_epoch)?.publication();
         let kept = receipt_seals::keep_restore_opening(publication.store.as_ref(), domain, database, kept, log).await?;
-        if let Some(retry) = retry {
-            let receipt = RecordedRestore::of(restore.clone(), &kept)?.encode()?;
-            receipt_seals::record_restore(publication.store.as_ref(), domain, database, &retry, receipt).await?;
-        }
+        self.keep_receipt(publication.store.as_ref(), retry, restore, &kept).await?;
         publication.keys.publish().await?;
         Ok(true)
+    }
+
+    /// What is kept of the restore at `at`: what an earlier attempt kept, or else the packet that committed the record with its
+    /// opening. `None` where that packet is neither in memory nor in the archive.
+    async fn restore_to_keep(
+        &self, at: Lsn, kept: Option<KeptRestore>, opening: Option<RestoredRecordOpening>,
+    ) -> Result<Option<KeptRestore>> {
+        if kept.is_some() { return Ok(kept); }
+        let Some(packet) = self.write_view().applied_packet(at).await? else { return Ok(None) };
+        let opening = match opening {
+            Some(opening) => opening,
+            None => self.db_log.codec().open_restore_opening(at, packet.frame(at).ok_or_else(invalid_restore)?).await?
+                .ok_or_else(invalid_restore)?,
+        };
+        Ok(Some(KeptRestore { packet, opening }))
+    }
+
+    /// Records the receipt of a restore that the control plane ordered. One that was asked for by time has none.
+    async fn keep_receipt(
+        &self, store: &rtdb_unit_store::unit_store::UnitStore, retry: Option<[u8; 32]>, restore: &Restore, kept: &KeptRestore,
+    ) -> Result<()> {
+        let Some(retry) = retry else { return Ok(()) };
+        let receipt = RecordedRestore::of(restore.clone(), kept)?.encode()?;
+        receipt_seals::record_restore(store, &self.options.domain, self.options.database, &retry, receipt).await
     }
 
     /// Whether the order under `retry` has its receipt. A restore without an order owes none.
@@ -129,16 +139,22 @@ impl super::WriterCore {
             source_through: Lsn(step::source_end(at.0).ok_or_else(invalid_restore)?),
             frame: at,
         };
-        for _ in 0..ROOT_ATTEMPTS {
-            let standing = self.standing().await?;
-            if step::already_recorded(standing.restore.committed.map(|held| held.frame.0), at.0) { return Ok(()); }
-            match self.options.standings.record_restore(self.options.database, standing.revision, committed).await {
-                Ok(_) => return Ok(()),
-                Err(MutationError::Refused(StorageRefusal::Changed)) => {}
-                Err(error) => return Err(error.anomaly()),
-            }
+        let rounds = 0..ROOT_ATTEMPTS;
+        for _ in rounds {
+            if self.record_committed(committed).await? { return Ok(()); }
         }
         Err(StorageRefusal::Changed.anomaly())
+    }
+
+    /// Puts `committed` on the cell's record, unless it stands there. Answers `false` where another step changed the record first.
+    async fn record_committed(&self, committed: CommittedRestore) -> Result<bool> {
+        let standing = self.standing().await?;
+        if step::already_recorded(standing.restore.committed.map(|held| held.frame.0), committed.frame.0) { return Ok(true); }
+        match self.options.standings.record_restore(self.options.database, standing.revision, committed).await {
+            Ok(_) => Ok(true),
+            Err(MutationError::Refused(StorageRefusal::Changed)) => Ok(false),
+            Err(error) => Err(error.anomaly()),
+        }
     }
 
     /// Ends the answers held for a reader at a cut the log has since undone, or raised its floor past.
@@ -210,6 +226,24 @@ enum Order {
     AsOf(Timestamp),
     /// The exact cut that the control plane ordered, under the scope that its record carries.
     Cut { to: TerminalCut, scope: RestoreScopeChange },
+}
+
+impl Order {
+    /// The scope that the record carries, with the time and the proof of the cut that was judged.
+    fn scope_change(self, recorded: Option<Timestamp>, proof: Option<RestoreCutProof>) -> Result<Option<RestoreScopeChange>> {
+        match self {
+            Self::AsOf(_) => Ok(None),
+            Self::Cut { scope, .. } => Ok(Some(RestoreScopeChange {
+                cut_time_micros: recorded.map(|time| time.0), proof: Some(proof.ok_or_else(invalid_restore)?), ..scope
+            })),
+        }
+    }
+}
+
+/// The last position that the restored history takes from the log: the one before the record of an ordered restore, and the
+/// end of the root where the restore was asked for by time.
+fn restored_through(ordered: bool, at: Lsn, root: Lsn) -> Result<u64> {
+    if ordered { step::source_end(at.0).ok_or_else(invalid_restore) } else { Ok(root.0) }
 }
 
 /// How a restore ended that was not refused.
@@ -304,22 +338,13 @@ impl Forks<'_> {
             rewind_run::Point::Back { position, at } => (position, Lsn(at)),
         };
         let point = point.ok_or_else(invalid_restore)?;
-        let scope_change = match order {
-            Order::AsOf(_) => None,
-            Order::Cut { scope, .. } => Some(RestoreScopeChange {
-                cut_time_micros: recorded.map(|time| time.0), proof: Some(proof.ok_or_else(invalid_restore)?), ..scope
-            }),
-        };
+        let scope_change = order.scope_change(recorded, proof)?;
         let at_version = self.database.require_prefix()?.stream.version(at_lsn)?;
         let (time, stored_census, restore) = {
             let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?.pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let (through, root) = point.registered.identity();
-            let through = if scope_change.is_some() {
-                step::source_end(at_lsn.0).ok_or_else(invalid_restore)?
-            } else {
-                through.0
-            };
+            let through = restored_through(scope_change.is_some(), at_lsn, through)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through, root, scope_change,
                 previous_marker: point.head.meta.last_restore_marker().map(|version| version.0),
@@ -392,16 +417,32 @@ impl Forks<'_> {
             report: _, follow_up: _, // the database already has them
         } = timers(Succession::Restore);
         let options = &self.database.options;
-        let Some(reporter) = options.due_reporter.as_ref() else { return Ok(()) };
+        let Some(reporter) = options.due_reporter.as_deref() else { return Ok(()) };
         let cut = rtdb_storage_encoding::coord::TimedCut {
             basis: rtdb_storage_encoding::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
         };
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        if first_expiry && let Some(expiry) = self.database.expiry_page_at(&head, cut, i64::MAX, None).await?.first() {
-            reporter.arm_row_expiry(options.database, expiry.at_micros).await?;
+        if first_expiry { self.arm_first_expiry(reporter, &head, cut).await?; }
+        if index_stages { self.arm_index_stages(reporter, &head, cut).await?; }
+        Ok(())
+    }
+
+    /// Arms the expiry of the first row that the restored head still holds.
+    async fn arm_first_expiry(
+        &self, reporter: &dyn rtdb_fold_contract::obligations::DueReporter, head: &super::HeadState, cut: rtdb_storage_encoding::coord::TimedCut,
+    ) -> Result<()> {
+        if let Some(expiry) = self.database.expiry_page_at(head, cut, i64::MAX, None).await?.first() {
+            reporter.arm_row_expiry(self.database.options.database, expiry.at_micros).await?;
         }
-        if !index_stages { return Ok(()); }
-        for expiry in rtdb_writer_index::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
+        Ok(())
+    }
+
+    /// Arms the activation of every index that the restored head holds in a stage.
+    async fn arm_index_stages(
+        &self, reporter: &dyn rtdb_fold_contract::obligations::DueReporter, head: &super::HeadState, cut: rtdb_storage_encoding::coord::TimedCut,
+    ) -> Result<()> {
+        let options = &self.database.options;
+        for expiry in rtdb_writer_index::index_stages::standing_index_stages(head, &self.database.buffers, &options.memory, cut).await? {
             reporter.arm_index_activation(options.database, expiry).await?;
         }
         Ok(())
@@ -584,16 +625,10 @@ impl ForkHistory<'_> {
 
     /// The floor of a fork whose log is still empty: the registered root that it was born on says it.
     async fn unwoken_fork_floor(&self, version: Version) -> Result<RestorableFloor> {
-        use rtdb_fold_contract::durable_roots::ForkCut;
-        use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
-
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
-        let birth = RegisteredForkBirth::current(store, database).await?.ok_or_else(birth_evidence_missing)?;
+        let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::current(store, database).await?.ok_or_else(birth_evidence_missing)?;
         let installed = self.database.log().durable_root(self.database.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?;
-        let same_root = installed.is_some_and(|root| root.matches(&birth.image().root));
-        if !floor_step::stands_on_birth(same_root, matches!(birth.fork().cut, ForkCut::DeclaredLoss { .. })) {
-            return Err(invalid_restore());
-        }
+        require_birth_root(&birth, installed)?;
         let (opened, selected) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, &self.database.catalogs).await?;
         let installed = &self.database.require_prefix()?.transactions.head().meta;
         let own = opened.meta.birth_edge() == installed.birth_edge() && opened.meta.lineage_id() == installed.lineage_id();
@@ -614,13 +649,7 @@ impl ForkHistory<'_> {
             own: fork.child() == self.database.db_log.database_id(), succeeds: lost.0 == predecessor,
             cut: point.map(|point| point.cut.basis.version.0),
         };
-        let root = match (point, fork.import_cut()) {
-            (None, _) => LossRoot::Unread,
-            (Some(_), Some(cut)) => self.imported_loss_root(&packet, fork, cut).await?,
-            (Some(_), None) => LossRoot::Inherited(
-                self.database.require_prefix()?.transactions.head().meta.inherited_birth_version().map(|version| version.0),
-            ),
-        };
+        let root = self.loss_root(&packet, fork, point.is_some()).await?;
         let position = floor_step::loss_floor(signed, root).ok_or_else(invalid_restore)?;
         Ok(RestorableFloor { position, time_micros: point.and_then(|point| point.time_micros()) })
     }
@@ -739,18 +768,31 @@ impl ForkHistory<'_> {
             CutEvidence::Floor => inherited,
             CutEvidence::Genesis => Some(RestoreCutProof::Genesis),
             CutEvidence::Head => None,
-            CutEvidence::Foreign => return Err(unsealable_restore_cut()),
-            CutEvidence::BirthMissing => return Err(missing_restore_evidence()),
-            CutEvidence::Frame => {
-                let view = self.database.write_view();
-                let packet = view.adapter_cut_evidence(target.0).await?.ok_or_else(missing_restore_evidence)?;
-                let frame = packet.frame(view.cut_lsn(target)?).ok_or_else(invalid_restore)?;
-                let opening = StoredFrame::decode(&frame.body)?.opening;
-                Some(RestoreCutProof::Exact(ExactRestoreCut {
-                    frame: opening.encode()?.to_vec(), seal: packet_seal(opening.header.digest(), &packet)?,
-                }))
-            }
+            CutEvidence::Frame => Some(self.frame_proof(target).await?),
+            unproven @ (CutEvidence::Foreign | CutEvidence::BirthMissing) => return Err(unproven_cut(unproven)),
         })
+    }
+
+    /// The proof that the original record at `target` gives.
+    async fn frame_proof(&self, target: Version) -> Result<RestoreCutProof> {
+        let view = self.database.write_view();
+        let packet = view.adapter_cut_evidence(target.0).await?.ok_or_else(missing_restore_evidence)?;
+        let frame = packet.frame(view.cut_lsn(target)?).ok_or_else(invalid_restore)?;
+        let opening = StoredFrame::decode(&frame.body)?.opening;
+        Ok(RestoreCutProof::Exact(ExactRestoreCut {
+            frame: opening.encode()?.to_vec(), seal: packet_seal(opening.header.digest(), &packet)?,
+        }))
+    }
+
+    /// What the birth root of a loss successor proves. `continues` says that it took over the history of the lost database.
+    async fn loss_root(&self, packet: &CommittedPacket, fork: ForkedBirth, continues: bool) -> Result<LossRoot> {
+        if !continues { return Ok(LossRoot::Unread); }
+        match fork.import_cut() {
+            Some(cut) => self.imported_loss_root(packet, fork, cut).await,
+            None => Ok(LossRoot::Inherited(
+                self.database.require_prefix()?.transactions.head().meta.inherited_birth_version().map(|version| version.0),
+            )),
+        }
     }
 
     /// The restore that `retry` recorded. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`]. One whose record is
@@ -762,16 +804,33 @@ impl ForkHistory<'_> {
             return RecordedRestore::decode(&bytes, options.database, retry, self.database.log().as_ref())
                 .map(Some).map_err(Anomaly::with_prior_use_unknown);
         }
-        let ordered = |restore: &Restore| restore.scope_change.as_ref().is_some_and(|scope| scope.retry_digest == retry);
-        if self.database.require_prefix()?.transactions.head().meta.restores().iter().any(ordered) {
-            return Err(missing_restore_evidence().with_prior_use_unknown());
-        }
+        self.require_never_recorded(retry).await?;
+        Ok(None)
+    }
+
+    /// Refuses the key of a restore that has no receipt, although the history or the cell's record knows it or it was given up.
+    async fn require_never_recorded(&self, retry: [u8; 32]) -> Result<()> {
+        if self.ordered_under(retry)? { return Err(missing_restore_evidence().with_prior_use_unknown()); }
         let restore = self.database.standing().await?.restore;
         if restore.committed.is_some_and(|committed| committed.retry == retry) {
             return Err(missing_restore_evidence().with_prior_use_unknown());
         }
         if restore.given_up == Some(retry) { return Err(given_up_restore()); }
-        Ok(None)
+        Ok(())
+    }
+
+    /// Whether the history holds a restore that was ordered under `retry`.
+    fn ordered_under(&self, retry: [u8; 32]) -> Result<bool> {
+        let ordered = |restore: &Restore| restore.scope_change.as_ref().is_some_and(|scope| scope.retry_digest == retry);
+        Ok(self.database.require_prefix()?.transactions.head().meta.restores().iter().any(ordered))
+    }
+
+    /// The cut that reads as of `time`, and its recorded time.
+    async fn cut_as_of(&self, time: Timestamp) -> Result<(Version, Option<Timestamp>)> {
+        let (floor, _) = self.restore_floor().await?;
+        let selected = self.open_restore_basis(floor, BasisRequest::AsOf(time)).await?;
+        self.require_unretired_basis(selected.cut().position()).await?;
+        Ok((selected.cut().version(), selected.recorded_time()))
     }
 
     /// The cut time published with a parked head and checked by terminal sealing.
@@ -788,6 +847,20 @@ impl ForkHistory<'_> {
             cap: restore.cap, at: restore.through, root: restore.root,
         }))
     }
+}
+
+/// The refusal of a cut that nothing proves.
+fn unproven_cut(unproven: CutEvidence) -> Anomaly {
+    if matches!(unproven, CutEvidence::Foreign) { unsealable_restore_cut() } else { missing_restore_evidence() }
+}
+
+/// Refuses a fork whose installed root is neither the one that it was born on nor the one that a declared loss continues.
+fn require_birth_root(
+    birth: &rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth, installed: Option<rtdb_log::DurableRoot>,
+) -> Result<()> {
+    let same_root = installed.is_some_and(|root| root.matches(&birth.image().root));
+    let declared_loss = matches!(birth.fork().cut, rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { .. });
+    if floor_step::stands_on_birth(same_root, declared_loss) { Ok(()) } else { Err(invalid_restore()) }
 }
 
 fn unsealable_restore_cut() -> Anomaly {
@@ -843,11 +916,9 @@ impl RewindPort<'_, '_> {
         let history = database.fork_history();
         let version = match self.order {
             Order::AsOf(time) => {
-                let (floor, _) = history.restore_floor().await?;
-                let selected = history.open_restore_basis(floor, BasisRequest::AsOf(*time)).await?;
-                self.recorded = selected.recorded_time();
-                history.require_unretired_basis(selected.cut().position()).await?;
-                selected.cut().version()
+                let (version, recorded) = history.cut_as_of(*time).await?;
+                self.recorded = recorded;
+                version
             }
             Order::Cut { to, .. } => {
                 (self.recorded, self.proof) = history.exact_restore_cut(*to).await?;
@@ -899,16 +970,21 @@ impl RewindPort<'_, '_> {
     }
 
     async fn answer(&mut self, ask: rewind_run::Ask) -> Result<rewind_run::Told<Anomaly>> {
-        use rewind_run::Ask;
+        use rewind_run::{Ask, Told};
 
-        match ask {
-            Ask::Judge => return self.judge().await,
-            Ask::Flush => self.flush().await?,
-            Ask::Keep { position } => self.keep(position).await?,
-            Ask::Place => return self.place(),
-            Ask::Erases => self.forks.database.erasure_work().refresh_ledgers_now().await?,
-            Ask::Name { position } => self.forks.database.fork_history().require_unretired_basis(position).await?,
+        match &ask {
+            Ask::Judge => self.judge().await,
+            Ask::Place => self.place(),
+            Ask::Flush => self.flush().await.map(|()| Told::Done),
+            Ask::Erases => self.forks.database.erasure_work().refresh_ledgers_now().await.map(|()| Told::Done),
+            asked @ (Ask::Keep { position } | Ask::Name { position }) => self.judge_again(asked, *position).await.map(|()| Told::Done),
         }
-        Ok(rewind_run::Told::Done)
+    }
+
+    /// Judges the chosen cut once more: by the retired erases for [`rewind_run::Ask::Name`], else by the floor and the history.
+    async fn judge_again(&mut self, asked: &rewind_run::Ask, position: u64) -> Result<()> {
+        if !matches!(asked, rewind_run::Ask::Name { .. }) { return self.keep(position).await; }
+        self.forks.database.fork_history().require_unretired_basis(position).await?;
+        Ok(())
     }
 }

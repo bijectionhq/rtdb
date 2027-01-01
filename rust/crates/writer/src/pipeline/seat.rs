@@ -416,22 +416,28 @@ impl WriterCore {
     pub(super) async fn prepare_birth_append(
         &mut self, cold: &ColdRoot, unwritten: bool,
     ) -> Result<Option<GenesisAppend>> {
-        if !unwritten {
-            return Ok(None);
-        }
+        if !unwritten { return Ok(None); }
         Ok(match cold {
-            ColdRoot::Fork(_) => {
-                let origin = self.require_prefix()?.pending_fork().ok_or_else(||
-                    Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
-                self.db_log.set_fork_birth(origin);
-                Some(GenesisAppend::Forked)
-            }
-            ColdRoot::Empty { lost: Some(lost), terms, .. } => Some(self.prepare_empty_loss_birth(*lost, *terms)?),
+            ColdRoot::Fork(_) => Some(self.prepare_fork_birth()?),
+            ColdRoot::Empty { lost, terms, .. } => Some(self.prepare_empty_birth(*lost, *terms)?),
             ColdRoot::Imported(imported) => Some(self.prepare_imported_birth(cold, imported)?),
-            ColdRoot::Empty { lost: None, terms, .. } =>
-                Some(GenesisAppend::Created { terms: *terms }),
             ColdRoot::Root(_) => None,
         })
+    }
+
+    fn prepare_fork_birth(&mut self) -> Result<GenesisAppend> {
+        let origin = self.require_prefix()?.pending_fork().ok_or_else(||
+            Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
+        self.db_log.set_fork_birth(origin);
+        Ok(GenesisAppend::Forked)
+    }
+
+    /// The birth of an empty database: a new one, or the successor of one that was `lost` before it had a root.
+    fn prepare_empty_birth(&mut self, lost: Option<Uuid>, terms: rtdb_history::lineage::BirthTerms) -> Result<GenesisAppend> {
+        match lost {
+            Some(lost) => self.prepare_empty_loss_birth(lost, terms),
+            None => Ok(GenesisAppend::Created { terms }),
+        }
     }
 }
 
@@ -510,25 +516,55 @@ impl WriterCore {
                 let image = self.newer_published_root(image, end).await?;
                 Ok((installed, image, None))
             }
-            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
-                let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
-                    .ok_or_else(|| Anomaly::gone("The database has no log"))?;
-                let end = self.db_log.tip().await?;
-                let candidate = rtdb_fold_persisted::durable_roots::newest_replay_base(
-                    self.store.as_ref(), self.options.database, Some(end),
-                ).await?;
-                if let Ok(Some(newer)) = candidate.undamaged()
-                    && newer.through > installed.cursor().through()
-                {
-                    return Ok((installed, newer, None));
-                }
-                let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
-                    self.store.as_ref(), self.options.database, Some(installed.cursor().through()),
-                ).await?.or_older();
-                seat_step::recovered_root(installed, older, damaged)
-            }
+            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => self.root_around_damage(damaged).await,
             Err(error) => Err(error),
         }
+    }
+
+    /// The root that a writer opens from where the installed one is damaged: a newer undamaged one, or else the newest older one
+    /// with the damage it passed over.
+    async fn root_around_damage(&self, damaged: Anomaly) -> Result<(rtdb_log::DurableRoot, ColdImage, Option<Anomaly>)> {
+        let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
+            .ok_or_else(|| Anomaly::gone("The database has no log"))?;
+        let end = self.db_log.tip().await?;
+        if let Ok(Some(newer)) = self.replay_base(end).await?.undamaged()
+            && newer.through > installed.cursor().through()
+        {
+            return Ok((installed, newer, None));
+        }
+        let (older, _) = self.replay_base(installed.cursor().through()).await?.or_older();
+        seat_step::recovered_root(installed, older, damaged)
+    }
+
+    /// The newest root at or below `end` that a replay can begin from.
+    async fn replay_base(&self, end: Lsn) -> Result<rtdb_fold_persisted::durable_roots::ReplayBase> {
+        rtdb_fold_persisted::durable_roots::newest_replay_base(self.store.as_ref(), self.options.database, Some(end)).await
+    }
+
+    /// The root that a reader opens from: the newest published one at or below `end`. An undamaged one stands for a damaged
+    /// installed root.
+    async fn readable_root(&self, end: Lsn) -> Result<ColdImage> {
+        match self.installed_root().await {
+            Ok((_, image)) => self.newer_published_root(image, end).await,
+            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => self.undamaged_root(end, damaged).await,
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The newest root at or below `end`, unless it is damaged too.
+    async fn undamaged_root(&self, end: Lsn, damaged: Anomaly) -> Result<ColdImage> {
+        let Ok(Some(newer)) = self.replay_base(end).await?.undamaged() else { return Err(damaged) };
+        Ok(newer)
+    }
+
+    /// The root that an ended member is read from. `retained_only` refuses one that the log does not name.
+    async fn terminal_root(&self, end: Lsn, retained_only: bool) -> Result<ColdImage> {
+        if self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?.is_some() {
+            return Ok(self.installed_root().await?.1);
+        }
+        if retained_only { return Err(Anomaly::gone("The database has no retained closing root")); }
+        let (older, _) = self.replay_base(end).await?.or_older();
+        older.ok_or_else(|| Anomaly::gone("The database has no retained replay root"))
     }
 
     async fn hydrate_reader(&self, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
@@ -563,6 +599,16 @@ struct WriterLease {
     passed_damaged: Option<Anomaly>,
 }
 
+impl WriterLease {
+    /// The refusal of a replay. Over an older root than the installed one, it is the damage that the opening passed over.
+    fn replay_refusal(&self, error: Anomaly) -> Anomaly {
+        match &self.passed_damaged {
+            Some(damaged) => damaged.clone(),
+            None => error,
+        }
+    }
+}
+
 struct LoadedHead {
     state: Committed,
     ledgers_preloaded: bool,
@@ -576,20 +622,7 @@ impl SeatLifecycle<'_> {
     pub(crate) async fn open_reader(&mut self, read_head: ReadHead) -> Result<()> {
         let database = &mut *self.database;
         let end = database.db_log.fresh_end().await?;
-        let image = match database.installed_root().await {
-            Ok((_, image)) => database.newer_published_root(image, end).await?,
-            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
-                let candidate = rtdb_fold_persisted::durable_roots::newest_replay_base(
-                    database.store.as_ref(), database.options.database, Some(end),
-                ).await?;
-                if let Ok(Some(newer)) = candidate.undamaged() {
-                    newer
-                } else {
-                    return Err(damaged);
-                }
-            }
-            Err(error) => return Err(error),
-        };
+        let image = database.readable_root(end).await?;
         let through = match read_head { ReadHead::Latest => end, ReadHead::Recorded => image.through };
         let (opening, state) = database.hydrate_reader(image).await?;
         database.stand_on_root(opening, state, through).await?;
@@ -604,13 +637,7 @@ impl SeatLifecycle<'_> {
     /// The erase ledgers are not read here. The open does that, and it can put a lost mark back.
     pub async fn look(&mut self) -> Result<()> {
         let database = &mut *self.database;
-        let end = match database.db_log.fresh_end().await {
-            Ok(end) => Some(end),
-            // A crashed writer can leave an open segment with an unsettled tail that `fresh` cannot
-            // settle until takeover fences it; hydrate the installed root so takeover can proceed.
-            Err(error) if error.code == rtdb_log::errors::LOG_UNAVAILABLE => None,
-            Err(error) => return Err(error),
-        };
+        let end = settled_end(database.db_log.fresh_end().await)?;
         let (_, image) = database.installed_root().await?;
         let image = match end {
             Some(end) => database.newer_published_root(image, end).await?,
@@ -625,23 +652,9 @@ impl SeatLifecycle<'_> {
     /// ended member without one replays the suffix above its last root instead.
     pub(crate) async fn open_terminal_reader(&mut self, read: TerminalRead) -> Result<()> {
         let database = &mut *self.database;
-        let end = match database.db_log.state().await? {
-            State::Closed { through } | State::Lost { through } => through,
-            State::Writing(_) | State::Parked { .. } => return Err(rtdb_log::errors::no_writer()),
-        };
+        let end = terminal_end(&database.db_log.state().await?)?;
         let retained_only = matches!(read, TerminalRead::RetainedOnly);
-        let image = match database.log().durable_root(database.db_log.database_id()).await.map_err(StorageRefusal::anomaly)? {
-            Some(_) => database.installed_root().await?.1,
-            None => {
-                if retained_only {
-                    return Err(Anomaly::gone("The database has no retained closing root"));
-                }
-                let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
-                    database.store.as_ref(), database.options.database, Some(end),
-                ).await?.or_older();
-                older.ok_or_else(|| Anomaly::gone("The database has no retained replay root"))?
-            }
-        };
+        let image = database.terminal_root(end, retained_only).await?;
         if seat_step::missing_closing_root(image.through.0, end.0, retained_only) {
             return Err(Anomaly::gone("The database has no retained closing root"));
         }
@@ -790,13 +803,8 @@ impl SeatLifecycle<'_> {
             options.restore_time_fence_reader.clone(),
             rtdb_store::register::Cell::new(options.place.cell.as_str()), rtdb_store::register::Db(options.database),
         );
-        let ledgers = async {
-            // A record above the root can name an erase, so ledgers that are read beside the root serve only a log that ends there.
-            if !opening_step::preload_at_root(lease.through.0, lease.root.through.0) { return Ok(false); }
-            self.preload_ledgers(lease.base.root()).await
-        };
         let ((state, limits, restore_time_fence), ledgers_preloaded) = bijection_effects::join2(
-            bijection_effects::join3(self.open_prefix(&lease.base, prewarmed), self.read_reservation_policy(), fence), ledgers,
+            bijection_effects::join3(self.open_prefix(&lease.base, prewarmed), self.read_reservation_policy(), fence), self.preload_leased(lease),
         ).await;
         let (state, limits, restore_time_fence, ledgers_preloaded) = (state?, limits?, restore_time_fence?, ledgers_preloaded?);
         if let Some(policy) = limits { self.database.options.reservation_policy = policy; }
@@ -827,30 +835,33 @@ impl SeatLifecycle<'_> {
             .chain(rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost))
             .collect();
         super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
-        match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
-            Ok(_) => Ok(true),
-            // This writer puts a lost mark back once its prefix is installed.
-            Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
-            Err(error) => Err(error),
-        }
+        preloaded(erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await)
+    }
+
+    /// Reads the ledgers beside the root. A record above the root can name an erase, so they serve only a log that ends there.
+    async fn preload_leased(&self, lease: &WriterLease) -> Result<bool> {
+        if !opening_step::preload_at_root(lease.through.0, lease.root.through.0) { return Ok(false); }
+        self.preload_ledgers(lease.base.root()).await
     }
 
     async fn branch_prefix(&mut self, lease: &WriterLease, prewarmed_root: Option<&OpeningRoot>) -> Result<Option<Committed>> {
         let root = &lease.root;
-        let prewarmed = take_reusable_prewarmed(
+        let Some(prefix) = take_reusable_prewarmed(
             &mut self.database.seat.phase,
             prewarmed_root.filter(|opening| opening.last_masking == root.last_masking).map(|opening| opening.root.root()),
             lease.base.root(),
             root.through,
             lease.through,
             lease.writer_epoch.epoch,
-        );
+        ) else { return Ok(None) };
+        let stands = self.stands_on_branch(&prefix, root.through).await?;
+        Ok(stands.then_some(prefix))
+    }
+
+    /// Whether `prefix` ends at the root, or the log still holds the records that it applied above it.
+    async fn stands_on_branch(&self, prefix: &Committed, root: Lsn) -> Result<bool> {
         let log = &self.database.db_log;
-        Ok(match prewarmed {
-            Some(prefix) if prefix.head == root.through
-                || prefix.verify_branch_prefix(log.log().as_ref(), log.codec()).await? => Some(prefix),
-            Some(_) | None => None,
-        })
+        Ok(prefix.head == root || prefix.verify_branch_prefix(log.log().as_ref(), log.codec()).await?)
     }
 
     async fn install_opening(
@@ -875,13 +886,8 @@ impl SeatLifecycle<'_> {
 
     async fn replay_opening(&mut self, lease: &WriterLease, work: opening_step::Work) -> Result<()> {
         let writer_epoch = lease.writer_epoch;
-        if work.replay
-            && let Err(error) = self.database.catch_up(lease.through).await
-        {
-            if let Some(damaged) = &lease.passed_damaged {
-                return Err(damaged.clone());
-            }
-            return Err(error);
+        if work.replay {
+            self.database.catch_up(lease.through).await.map_err(|error| lease.replay_refusal(error))?;
         }
         if work.masks_stand {
             self.database.publish_exact_mirror();
@@ -917,21 +923,13 @@ impl SeatLifecycle<'_> {
     /// a fork child names holds the publication that the child's `ForkRoot` inherits ([`crate::errors::FORK_BASIS`]). An open
     /// whose read of that object fails is refused.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
-        let refused = |why| Err(Anomaly::from_code(crate::errors::FORK_BASIS, why));
         let ColdRoot::Fork(fork) = cold else { return Ok(()) };
-        let RootBasis::Fork { parent } = basis else { return refused("A fork child's root is not on a `RootBasis::Fork`"); };
-        const OTHER: &str = "A fork child's basis names another parent root than its ForkRoot";
-        if parent.database != fork.parent { return refused(OTHER); }
+        let parent = fork_parent(basis, fork)?;
         let image = rtdb_fold_persisted::durable_roots::object_at(
             self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(parent.digest),
         ).await?;
-        let inherited = match image.decode()? {
-            ColdRoot::Root(root) => seat_step::fork_inherited_root_matches(
-                root.root_publish.through.0, fork.at, root.root_publish.frontier.0, fork.frontier.0, root.root_publish.root == fork.root,
-            ),
-            _ => false,
-        };
-        if inherited { Ok(()) } else { refused(OTHER) }
+        if inherits_root(&image.decode()?, fork) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::FORK_BASIS, OTHER_PARENT_ROOT))
     }
 
     /// Withdraws the writer, and takes its seat once every append in flight has answered. The hold stays with the log until the
@@ -978,6 +976,52 @@ impl SeatStatus<'_> {
             Some(WriterOpening::Checkpoint { through, digest }) => Some((through.0, digest)),
             Some(WriterOpening::Prewarmed(_)) | None => None,
         }
+    }
+}
+
+const OTHER_PARENT_ROOT: &str = "A fork child's basis names another parent root than its ForkRoot";
+
+/// The cut of the parent root that `basis` names. Refuses a basis that is no fork's or names another parent.
+fn fork_parent<'b>(basis: &'b RootBasis, fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> Result<&'b RootCut> {
+    let RootBasis::Fork { parent } = basis else {
+        return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's root is not on a `RootBasis::Fork`"));
+    };
+    if parent.database != fork.parent { return Err(Anomaly::from_code(crate::errors::FORK_BASIS, OTHER_PARENT_ROOT)); }
+    Ok(parent)
+}
+
+/// Whether the parent's root object is the one that `fork` inherited.
+fn inherits_root(parent: &ColdRoot, fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> bool {
+    let ColdRoot::Root(root) = parent else { return false };
+    seat_step::fork_inherited_root_matches(
+        root.root_publish.through.0, fork.at, root.root_publish.frontier.0, fork.frontier.0, root.root_publish.root == fork.root,
+    )
+}
+
+/// The fresh end of the log. `None` where a crashed writer left an open segment with an unsettled tail, which only a takeover
+/// fences. The installed root is hydrated then, so that the takeover can proceed.
+fn settled_end(fresh: Result<Lsn>) -> Result<Option<Lsn>> {
+    match fresh {
+        Ok(end) => Ok(Some(end)),
+        Err(error) if error.code == rtdb_log::errors::LOG_UNAVAILABLE => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Where the log of an ended member stops. Refuses one that can still go on.
+fn terminal_end(state: &State) -> Result<Lsn> {
+    match state {
+        State::Closed { through } | State::Lost { through } => Ok(*through),
+        State::Writing(_) | State::Parked { .. } => Err(rtdb_log::errors::no_writer()),
+    }
+}
+
+/// Whether the ledgers were read. A lost mark leaves them unread: this writer puts it back once its prefix is installed.
+fn preloaded<T>(refreshed: Result<T>) -> Result<bool> {
+    match refreshed {
+        Ok(_) => Ok(true),
+        Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
