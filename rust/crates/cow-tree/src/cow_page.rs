@@ -10,9 +10,9 @@ use std::{
 
 use arrow_array::{
     Array, BinaryArray, FixedSizeBinaryArray, RecordBatch, UInt64Array,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder},
+    builder::{BinaryBuilder, FixedSizeBinaryBuilder, UInt64Builder},
 };
-use arrow_buffer::Buffer;
+use arrow_buffer::{Buffer, OffsetBuffer};
 use rtdb_arrow_ipc::{
     MetadataVersion,
     reader::read_record_batch,
@@ -20,7 +20,7 @@ use rtdb_arrow_ipc::{
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_value::{codec::image, error::{Anomaly, Result}};
+use rtdb_value::{codec::Committed, error::{Anomaly, Result}, framing::Framing};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -236,22 +236,32 @@ impl Page {
 
     /// Refuses what a reader of a page of `height` refuses, and a page whose cells alone pass the page limit.
     #[allow(clippy::indexing_slicing, reason = "`in_order` asks for the rows below the count that it gets.")]
-    fn check(&self, height: u8) -> Result<()> {
+    fn checked_columns(&self, height: u8) -> Result<Vec<Arc<dyn Array>>> {
         self.check_height(height)?;
-        let (rows, bytes) = match self {
+        match self {
             Self::Leaf(rows) => {
                 if !in_order(rows.len(), |row| (rows[row].key.as_slice(), rows[row].key.as_slice())) { return Err(leaf_order()); }
-                (rows.len(), rows.iter().fold(0usize, |sum, row| sum.saturating_add(row.key.len()).saturating_add(row.value.len())))
+                let (keys, values) = rows.iter().fold((0usize, 0usize), |(keys, values), row| {
+                    (keys.saturating_add(row.key.len()), values.saturating_add(row.value.len()))
+                });
+                check_capacity(height, rows.len(), keys.saturating_add(values))?;
+                Ok(leaf_columns(rows, keys, values))
             }
             Self::Branch(edges) => {
                 if !in_order(edges.len(), |row| (edges[row].first.as_slice(), edges[row].last.as_slice())) { return Err(branch_order()); }
-                (edges.len(), edges.iter().fold(0usize, |sum, edge| {
-                    sum.saturating_add(edge.first.len()).saturating_add(edge.last.len()).saturating_add(edge.root.summary.len())
-                }))
+                let (firsts, lasts, summaries) = edges.iter().fold((0usize, 0usize, 0usize), |(firsts, lasts, summaries), edge| {
+                    (
+                        firsts.saturating_add(edge.first.len()),
+                        lasts.saturating_add(edge.last.len()),
+                        summaries.saturating_add(edge.root.summary.len()),
+                    )
+                });
+                check_capacity(height, edges.len(), firsts.saturating_add(lasts).saturating_add(summaries))?;
+                branch_columns(edges, firsts, lasts, summaries)
             }
-        };
-        check_capacity(height, rows, bytes)
+        }
     }
+
     fn check_height(&self, height: u8) -> Result<()> {
         let valid = match self {
             Self::Leaf(_) => cow_page_step::is_leaf(height),
@@ -294,18 +304,9 @@ fn schema(height: u8) -> &'static SchemaRef {
     if cow_page_step::is_leaf(height) { &LEAF } else { &BRANCH }
 }
 
-fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
-    let mut builder = BinaryBuilder::new();
-    for value in values {
-        builder.append_value(value);
-    }
-    builder.finish()
-}
-
 /// The stored form of `page` and its description. A page that [`decode_referenced`] would refuse is refused here.
 pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
-    page.check(height)?;
-    let columns = page_columns(page)?;
+    let columns = page.checked_columns(height)?;
     let schema = Arc::clone(schema(height));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
     // The columns were built here and have no null, so nothing has to be copied.
@@ -323,34 +324,42 @@ fn encode_batch(batch: RecordBatch, schema: SchemaRef, height: u8) -> Result<(Pa
     Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
 }
 
-fn page_columns(page: &Page) -> Result<Vec<Arc<dyn Array>>> {
-    let columns: Vec<Arc<dyn Array>> = match page {
-        Page::Leaf(rows) => vec![
-            Arc::new(binary(rows.iter().map(|row| row.key.as_slice()))),
-            Arc::new(binary(rows.iter().map(|row| row.value.as_slice()))),
-        ],
-        Page::Branch(children) => {
-            let mut digests = FixedSizeBinaryBuilder::with_capacity(children.len(), 32);
-            let mut allocations = BinaryBuilder::new();
-            for child in children {
-                digests.append_value(child.root.digest.0).map_err(|error| invalid(error.to_string()))?;
-                allocations.append_value(image(&allocation(child.root.address)));
-            }
-            vec![
-                Arc::new(binary(children.iter().map(|child| child.first.as_slice()))),
-                Arc::new(binary(children.iter().map(|child| child.last.as_slice()))),
-                Arc::new(digests.finish()),
-                Arc::new(UInt64Array::from_iter_values(
-                    children.iter().map(|child| child.root.length),
-                )),
-                Arc::new(binary(
-                    children.iter().map(|child| child.root.summary.as_slice()),
-                )),
-                Arc::new(allocations.finish()),
-            ]
-        }
-    };
-    Ok(columns)
+fn leaf_columns(rows: &[Row], key_bytes: usize, value_bytes: usize) -> Vec<Arc<dyn Array>> {
+    let mut keys = BinaryBuilder::with_capacity(rows.len(), key_bytes);
+    let mut values = BinaryBuilder::with_capacity(rows.len(), value_bytes);
+    for row in rows {
+        keys.append_value(&row.key);
+        values.append_value(&row.value);
+    }
+    vec![Arc::new(keys.finish()), Arc::new(values.finish())]
+}
+
+fn branch_columns(
+    edges: &[Edge], first_bytes: usize, last_bytes: usize, summary_bytes: usize,
+) -> Result<Vec<Arc<dyn Array>>> {
+    let count = edges.len();
+    let mut firsts = BinaryBuilder::with_capacity(count, first_bytes);
+    let mut lasts = BinaryBuilder::with_capacity(count, last_bytes);
+    let mut digests = FixedSizeBinaryBuilder::with_capacity(count, 32);
+    let mut lengths = UInt64Builder::with_capacity(count);
+    let mut summaries = BinaryBuilder::with_capacity(count, summary_bytes);
+    let mut addresses = Framing::new(&[]);
+    for edge in edges {
+        firsts.append_value(&edge.first);
+        lasts.append_value(&edge.last);
+        digests.append_value(edge.root.digest.0).map_err(|error| invalid(error.to_string()))?;
+        lengths.append_value(edge.root.length);
+        summaries.append_value(&edge.root.summary);
+        allocation(edge.root.address).commit(&mut addresses);
+    }
+    let offsets = OffsetBuffer::try_from_repeated_length(reference::ALLOCATION_BYTES, count)
+        .map_err(|error| invalid(error.to_string()))?;
+    let allocations = BinaryArray::try_new(offsets, Buffer::from_vec(addresses.into_bytes()), None)
+        .map_err(|error| invalid(error.to_string()))?;
+    Ok(vec![
+        Arc::new(firsts.finish()), Arc::new(lasts.finish()), Arc::new(digests.finish()),
+        Arc::new(lengths.finish()), Arc::new(summaries.finish()), Arc::new(allocations),
+    ])
 }
 
 pub enum DecodedPage {
@@ -654,6 +663,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::codec::image;
 
     #[test]
     fn allocated_reference_agrees_with_branch_address() {
@@ -728,6 +738,37 @@ mod tests {
 
     fn key(i: usize) -> Vec<u8> {
         (i as u32).to_be_bytes().to_vec()
+    }
+
+    #[test]
+    fn checked_columns_size_leaf_payloads_and_pack_canonical_branch_addresses() {
+        let rows: Vec<_> = (0..MAX_LEAF_ROWS).map(|i| Row { key: key(i), value: vec![i as u8; i % 11] }).collect();
+        let value_bytes = rows.iter().map(|row| row.value.len()).sum::<usize>();
+        let leaf = Page::Leaf(rows);
+        let columns = leaf.checked_columns(0).unwrap();
+        let batch = RecordBatch::try_new(Arc::clone(schema(0)), columns).unwrap();
+        for (index, bytes) in [MAX_LEAF_ROWS * 4, value_bytes].into_iter().enumerate() {
+            let column = binary_column(&batch, index).unwrap();
+            assert_eq!(column.values().len(), bytes);
+            assert_eq!(column.values().capacity(), bytes);
+        }
+
+        let edges: Vec<_> = (0..MAX_FANOUT).map(|i| {
+            let address = PhysicalObjectName { database_id: Uuid::nil(), sequence: u64::MAX - i as u64 };
+            let root = RootRef::at(address, PageDescriptor::of(&[i as u8], 0).unwrap()).unwrap();
+            Edge { first: key(i * 3), last: key(i * 3 + 2), root: root.with_summary(vec![i as u8; i]) }
+        }).collect();
+        let branch = Page::Branch(edges.clone());
+        let columns = branch.checked_columns(1).unwrap();
+        let batch = RecordBatch::try_new(Arc::clone(schema(1)), columns).unwrap();
+        let allocations = binary_column(&batch, 5).unwrap();
+        assert_eq!(allocations.values().len(), reference::ALLOCATION_BYTES * MAX_FANOUT);
+        for (slot, edge) in edges.iter().enumerate() {
+            assert_eq!(allocations.value(slot), image(&allocation(edge.root.address)).as_slice());
+        }
+        let (descriptor, bytes) = encode(&branch, 1).unwrap();
+        let DecodedPage::Branch(rows) = decode_described(bytes, descriptor).unwrap() else { panic!("expected a branch") };
+        assert_eq!(rows.into_edges(None), edges);
     }
 
     #[test]
