@@ -107,6 +107,12 @@ pub(super) fn has_unknown(unknown: usize) -> bool {
     unknown > 0
 }
 
+/// Whether rows follow the last complete word of a bitmap, so that one more word holds them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> remainder > 0))]
+pub(super) fn has_partial_word(remainder: usize) -> bool {
+    remainder != 0
+}
+
 /// The words of the rows that are known and true. A word without a partner has no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out@.len() <= value@.len(), out@.len() <= known@.len(),

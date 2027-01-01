@@ -66259,6 +66259,7 @@
         "rtdb_eval::run::column::nested::nested_step::reads_null": "rust/crates/eval/src/run/column/nested/nested_step.rs",
         "rtdb_eval::run::column::scalars::scalars_step::carries_prefix": "rust/crates/eval/src/run/column/scalars_step.rs",
         "rtdb_eval::run::column::selection::selection_step::gathered_columns": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+        "rtdb_eval::run::column::selection::selection_step::has_partial_word": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::run::column::selection::selection_step::has_unknown": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::run::column::selection::selection_step::keeps_unknown": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::run::column::selection::selection_step::leaves_gap": "rust/crates/eval/src/run/column/selection/selection_step.rs",
@@ -66691,6 +66692,13 @@
           "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
           "find": "{ pieces + 1 } else { pieces }",
           "replace": "{ pieces } else { pieces }"
+        },
+        "eval_selection_drops_one_row_tail": {
+          "function": "rtdb_eval::run::column::selection::selection_step::has_partial_word",
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    remainder != 0\n",
+          "replace": "    remainder > 1\n",
+          "defect": "Drop the last word of a bitmap when it holds one row."
         },
         "w16_c07_selection_has_unknown": {
           "function": "rtdb_eval::run::column::selection::selection_step::has_unknown",

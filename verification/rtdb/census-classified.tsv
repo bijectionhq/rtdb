@@ -14787,6 +14787,7 @@ rust/crates/eval/src/run/column/selection.rs	new	shell	places the rows of a piec
 rust/crates/eval/src/run/column/selection.rs	operand	shell	evaluates one operand as a truth, with the message of its connective
 rust/crates/eval/src/run/column/selection.rs	operand_truths	shell	Retains unknowns only for connectives that require them.
 rust/crates/eval/src/run/column/selection.rs	operator	shell	names the Arrow operator of a candidate test
+rust/crates/eval/src/run/column/selection.rs	packed_words	shell	Streams the complete words of a bitmap and the remainder word that has_partial_word admits.
 rust/crates/eval/src/run/column/selection.rs	passing	shell	joins the conjuncts of a predicate over the page
 rust/crates/eval/src/run/column/selection.rs	places	shell	lists the set places of a bitmap
 rust/crates/eval/src/run/column/selection.rs	resolve_failure	shell	Uses connected to decide whether the right truth absorbs the left failure.

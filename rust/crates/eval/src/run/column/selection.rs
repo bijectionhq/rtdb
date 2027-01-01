@@ -630,7 +630,7 @@ fn case_value_truths(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> R
 /// The complete words and, only for a partial last word, its zero-padded bits.
 fn packed_words(bits: &BooleanBuffer) -> impl Iterator<Item = u64> + '_ {
     let chunks = bits.bit_chunks();
-    chunks.iter().chain((chunks.remainder_len() != 0).then(|| chunks.remainder_bits()))
+    chunks.iter().chain(step::has_partial_word(chunks.remainder_len()).then(|| chunks.remainder_bits()))
 }
 
 /// A boolean column's rows as word truths `(value, known)`, 64 rows a word: a NULL row is unknown.
