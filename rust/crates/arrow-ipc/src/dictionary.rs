@@ -17,9 +17,7 @@
 
 //! Dictionary identity and updates shared by schema encoding and batch writing.
 
-#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and never walked")]
-
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use arrow_array::ArrayRef;
 use arrow_data::ArrayData;
 use arrow_schema::ArrowError;
@@ -60,7 +58,7 @@ pub enum DictionaryUpdate {
 #[derive(Debug)]
 pub struct DictionaryTracker {
     // NOTE: When adding fields, update the clear() method accordingly.
-    written: HashMap<i64, ArrayData>,
+    written: BTreeMap<i64, ArrayData>,
     dict_ids: Vec<i64>,
     error_on_replacement: bool,
 }
@@ -74,7 +72,7 @@ impl DictionaryTracker {
     pub fn new(error_on_replacement: bool) -> Self {
         #[allow(deprecated)]
         Self {
-            written: HashMap::new(),
+            written: BTreeMap::new(),
             dict_ids: Vec::new(),
             error_on_replacement,
         }

@@ -25,7 +25,7 @@
 //! [`Seek`]: std::io::Seek
 
 #![forbid(unsafe_code)]
-#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and metadata by key; neither is walked")]
+#![allow(clippy::disallowed_types, reason = "dictionaries are looked up by id and never walked")]
 
 mod counts;
 mod stream;
@@ -34,7 +34,7 @@ pub use stream::StreamDecoder;
 use arrow_select::concat;
 
 use flatbuffers::VerifierOptions;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -1426,7 +1426,7 @@ impl FileReaderBuilder {
             .ok_or_else(|| ArrowError::ParseError("Unable to get schema from IPC Footer".to_string()))?;
         let schema = crate::convert::checked_schema(ipc_schema)?;
 
-        let mut custom_metadata = HashMap::new();
+        let mut custom_metadata = BTreeMap::new();
         if let Some(fb_custom_metadata) = footer.custom_metadata() {
             for kv in fb_custom_metadata.into_iter() {
                 if let (Some(key), Some(value)) = (kv.key(), kv.value()) {
@@ -1522,7 +1522,7 @@ pub struct FileReader<R> {
     total_blocks: usize,
 
     /// User defined metadata
-    custom_metadata: HashMap<String, String>,
+    custom_metadata: BTreeMap<String, String>,
 }
 
 impl<R> fmt::Debug for FileReader<R> {
@@ -1565,7 +1565,7 @@ impl<R: Read + Seek> FileReader<R> {
     }
 
     /// Return user defined customized metadata
-    pub fn custom_metadata(&self) -> &HashMap<String, String> {
+    pub fn custom_metadata(&self) -> &BTreeMap<String, String> {
         &self.custom_metadata
     }
 
@@ -2729,7 +2729,7 @@ mod tests {
         let schema = Schema::new(vec![Field::new("dummy", DataType::Float64, false)]);
         let mut buf = Vec::new();
         let mut writer = crate::writer::FileWriter::try_new(&mut buf, &schema).unwrap();
-        let mut test_metadata = HashMap::new();
+        let mut test_metadata = BTreeMap::new();
         test_metadata.insert("abc".to_string(), "abc".to_string());
         test_metadata.insert("def".to_string(), "def".to_string());
         for (k, v) in &test_metadata {
