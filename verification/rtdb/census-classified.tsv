@@ -26808,6 +26808,8 @@ rust/crates/query/src/operators/batch_join.rs	tracks_build	shell	Asks extends_si
 rust/crates/query/src/operators/batch_join.rs	is_whole	shell	Reads the span and the size of the probe batch; kept_rows_is_whole decides.
 rust/crates/query/src/operators/batch_join.rs	indexed	shell	Replays the aligned probe and build ranges in lockstep with zip, checking cancellation per row and charging each page position to the work budget through IndexedMatches::push.
 rust/crates/query/src/operators/batch_join.rs	retain	shell	Looks up the build page, binds each side from batch_join_step::gather_side_order to its batch, span and width, and delegates budgeted retention to retain_join_spans.
+rust/crates/query/src/operators/batch_join.rs	residual_batch	shell	Reserves descriptor_bytes, gathers each residual column from the indicated build pages or probe batch in candidate order and transfers its charge to the settled batch.
+rust/crates/query/src/operators/batch_join.rs	select_candidates	shell	Validates the predicate mask length and uses sum_of for a count or forwards selected pairs to push with cancellation and bounds checks.
 rust/crates/query/src/operators/batches.rs	advance_limit	shell	Uses skip_pages and RowSlice::pass to consume complete input pages before reading
 rust/crates/query/src/operators/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
 rust/crates/query/src/operators/batches.rs	captured_list	shell	Slices a captured Arrow child through child_span and field_charge or delegates scalar packing
@@ -26937,6 +26939,7 @@ rust/crates/query/src/operators/expressions.rs	truth	shell	slot_bytes decides th
 rust/crates/query/src/operators/expressions.rs	value	shell	gives the value of the row in a column
 rust/crates/query/src/operators/expressions.rs	with_record_nulls	shell	joins the nulls of the record to those of the child
 rust/crates/query/src/operators/expressions.rs	request_prefix	shell	Forwards the nonzero row hint unchanged to the wrapped BatchCursor.
+rust/crates/query/src/operators/expressions.rs	selection	shell	Forwards the batch, execution context and bound program to admitted_predicate_selection for cancellation and evaluation.
 rust/crates/query/src/operators/expressions/lists.rs	finish_numeric_list	shell	Packs the evaluated child and list_offset boundaries and settles the owner to the projected bytes
 rust/crates/query/src/operators/expressions/lists.rs	numeric_column	shell	Checks declared numeric storage and projects every source layout through numeric_source
 rust/crates/query/src/operators/expressions/lists.rs	numeric_constructor	shell	Reserves numeric_list_bytes for nonconstant admitted lists, evaluates the rows and builds the Arrow array from list_offset boundaries.
