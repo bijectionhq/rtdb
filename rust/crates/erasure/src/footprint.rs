@@ -290,13 +290,17 @@ pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn Pag
     let mut reached: Vec<ObjectReach> = Vec::new();
     for locator in locators() {
         for found in locator.reach(site, erased, index).await? {
-            match reached.iter_mut().find(|known| known.object == found.object) {
-                Some(known) => known.reach = std::mem::replace(&mut known.reach, Reach::Untouched).union(found.reach),
-                None => reached.push(found),
-            }
+            merge_reach(&mut reached, found);
         }
     }
     Ok(reached)
+}
+
+fn merge_reach(reached: &mut Vec<ObjectReach>, found: ObjectReach) {
+    match reached.iter_mut().find(|known| known.object == found.object) {
+        Some(known) => known.reach = std::mem::replace(&mut known.reach, Reach::Untouched).union(found.reach),
+        None => reached.push(found),
+    }
 }
 
 #[cfg(test)]

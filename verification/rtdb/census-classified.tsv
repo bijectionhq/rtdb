@@ -11528,6 +11528,7 @@ rust/crates/erasure/src/footprint.rs	reach	shell	locator adapter: matches the si
 rust/crates/erasure/src/footprint.rs	routed	shell	names_pages of footprint_step.rs decides; hands the pages on
 rust/crates/erasure/src/footprint.rs	touched	shell	is_touched of footprint_step.rs decides
 rust/crates/erasure/src/footprint.rs	union	shell	union of footprint_step.rs decides; moves the side it names, or joins the two page sets
+rust/crates/erasure/src/footprint.rs	merge_reach	shell	Merge one locator result by object identity using Reach::union.
 rust/crates/erasure/src/incidents.rs	record	shell	Formats the metric and optional database identifier and sends the incident to the sink
 rust/crates/erasure/src/passes/collection.rs	account_root_pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	accounted	shell	thin async I/O shell over verified collection steps
@@ -12514,6 +12515,7 @@ rust/crates/erasure/src/passes/owed_erase.rs	settle_lost_instances	shell	Reads t
 rust/crates/erasure/src/pending_retirements.rs	reading	shell	Samples the wall clock once and folds late::oldest over the locked entries retained by late::stands
 rust/crates/erasure/src/pending_retirements.rs	settled	shell	Removes only the supplied issuer under the metrics tracker lock
 rust/crates/erasure/src/pending_retirements.rs	waits	shell	Samples the clock, removes stale observations and applies observe and youngest to issuer pairs under the lock. The erase-retirement law binds capacity and identity
+rust/crates/erasure/src/pending_retirements.rs	trim	shell	Apply the capacity decision and remove the youngest observation under the gauge lock.
 rust/crates/erasure/src/progress.rs	answered_by	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	attributed_work	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	audit_owed	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
@@ -12573,6 +12575,17 @@ rust/crates/erasure/src/progress.rs	write	shell	one put of the record under its 
 rust/crates/erasure/src/progress.rs	writers	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	wrote	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	confirm_keyrings	shell	Confirms every followed receipt against the primary and folds each result through closing_step::with
+rust/crates/erasure/src/progress.rs	add_work	shell	Apply RewriteWork::add and saturating_add_u64 to pass and evidence totals.
+rust/crates/erasure/src/progress.rs	check_targets	shell	Compare the registered key set to the closure inventory and report disagreement.
+rust/crates/erasure/src/progress.rs	fold_pass_record	shell	Dispatch landing and judgement names and forward swept totals to add_work.
+rust/crates/erasure/src/progress.rs	fold_search_and_audit	shell	Apply search_end and record exhausted searches and failed audits.
+rust/crates/erasure/src/progress.rs	hash_into	shell	Encode the pass, generation and ordered ring set into the caller's digest.
+rust/crates/erasure/src/progress.rs	hash_rings	shell	Hash the ring count and the ordered lineage and keyring pairs.
+rust/crates/erasure/src/progress.rs	judge_roots	shell	Apply max_i64 to the review time of each named root.
+rust/crates/erasure/src/progress.rs	note_landing	shell	Project landed and judged records into the two sets for difference.
+rust/crates/erasure/src/progress.rs	raise_floors	shell	Apply included_generation before raising each named ring's bound.
+rust/crates/erasure/src/progress.rs	record_disposal	shell	Store the disposal end and report disposal_end_conflicts.
+rust/crates/erasure/src/progress.rs	record_intent	shell	Apply swap_intent_rejected before extending the target set and recording the attempt.
 rust/crates/erasure/src/purge.rs	attestation	shell	gives the cut of the state, and asks attests_destruction only for a purged receipt
 rust/crates/erasure/src/purge.rs	digest	shell	frames the ordered fields with the issuer and position for SHA-256
 rust/crates/erasure/src/purge.rs	durable_lines	shell	purge_step decides each state over the reviews of the logs

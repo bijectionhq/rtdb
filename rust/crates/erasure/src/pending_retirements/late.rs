@@ -101,3 +101,9 @@ pub(super) fn oldest(prior: u64, due: i64, now: i64) -> u64 {
     let elapsed = since(due, now);
     if elapsed > prior { elapsed } else { prior }
 }
+
+/// A full gauge still has room for all its current observations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > capacity))]
+pub(super) fn over_capacity(count: usize, capacity: usize) -> bool {
+    count > capacity
+}

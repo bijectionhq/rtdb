@@ -59578,7 +59578,11 @@
         "rtdb_erasure::storage::storage_step::silent_incident": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::sweep_confirmed": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::unexplained": "rust/crates/erasure/src/storage_step.rs",
-        "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
+        "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs",
+        "rtdb_erasure::progress::closing_step::collect_close": "rust/crates/erasure/src/progress/closing_step.rs",
+        "rtdb_erasure::progress::progress_step::included_generation": "rust/crates/erasure/src/progress/progress_step.rs",
+        "rtdb_erasure::pending_retirements::late::over_capacity": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "rtdb_erasure::progress::progress_step::search_end": "rust/crates/erasure/src/progress/progress_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -62567,6 +62571,34 @@
           "find": "Some(retains) => retains,",
           "replace": "Some(_) => true,",
           "defect": "Retain a root whose answer releases it."
+        },
+        "erasure_collect_close_mutant": {
+          "function": "rtdb_erasure::progress::closing_step::collect_close",
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "find": "Some(prior) => (None, Some(prior)),",
+          "replace": "Some(_prior) => (None, Some(error)),",
+          "defect": "Overwrite the first refusal with a later one."
+        },
+        "erasure_included_generation_mutant": {
+          "function": "rtdb_erasure::progress::progress_step::included_generation",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "    generation <= through",
+          "replace": "    generation < through",
+          "defect": "Exclude attempts at the review cut."
+        },
+        "erasure_over_capacity_mutant": {
+          "function": "rtdb_erasure::pending_retirements::late::over_capacity",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "    count > capacity",
+          "replace": "    count >= capacity",
+          "defect": "Evict an observation at exact capacity."
+        },
+        "erasure_search_end_mutant": {
+          "function": "rtdb_erasure::progress::progress_step::search_end",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "Some(end) => max_u64(end, through),",
+          "replace": "Some(end) => min_u64(end, through),",
+          "defect": "Withdraw coverage on a repeated search."
         }
       },
       "left_out": {

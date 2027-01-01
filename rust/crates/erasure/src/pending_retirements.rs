@@ -41,12 +41,16 @@ impl PendingRetirements {
         let before = held.remove(&issuer);
         let Some((found, report)) = observe(before, position, due.0, now) else { return false };
         held.insert(issuer, found);
-        if held.len() > TRACKED
+        Self::trim(&mut held);
+        report
+    }
+
+    fn trim(held: &mut BTreeMap<Uuid, Wait>) {
+        if late::over_capacity(held.len(), TRACKED)
             && let Some((excluded, _)) = held.iter().map(|(id, entry)| (*id, *entry)).reduce(youngest)
         {
             held.remove(&excluded);
         }
-        report
     }
 
     /// Records that a pass left no entry of `issuer` waiting.

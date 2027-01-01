@@ -175,3 +175,25 @@ pub fn swap_intent_rejected(rings_empty: bool, duplicate_attempt: bool) -> bool 
 pub fn disposal_end_conflicts(had_prior: bool, prior_end: u64, new_end: u64) -> bool {
     had_prior && prior_end != new_end
 }
+
+/// Only attempts through the review cut contribute to the closure floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> generation <= through,
+))]
+pub fn included_generation(generation: u64, through: u64) -> bool {
+    generation <= through
+}
+
+/// A repeated search cannot withdraw coverage of an earlier pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match prior {
+        None => through,
+        Some(end) => if end > through { end } else { through },
+    }),
+))]
+pub fn search_end(prior: Option<u64>, through: u64) -> u64 {
+    match prior {
+        Some(end) => max_u64(end, through),
+        None => through,
+    }
+}

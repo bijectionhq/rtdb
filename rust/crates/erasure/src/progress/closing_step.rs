@@ -64,3 +64,22 @@ fn confirmation_needs_every_receipt_and_keeps_the_first_refusal() {
     assert_eq!(with::<u8>(Ok(false), Ok(true)), Ok(false));
     assert_eq!(with(Err(7), Err(8)), Err(7));
 }
+
+/// Keep every successful receipt and the first failure in review order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == (match next { Ok(receipt) => receipt, Err(_) => None }),
+        out.1 == (match first {
+            Some(_) => first,
+            None => match next { Ok(_) => None, Err(error) => Some(error) },
+        }),
+))]
+pub(crate) fn collect_close<T, E>(first: Option<E>, next: Result<Option<T>, E>) -> (Option<T>, Option<E>) {
+    match next {
+        Ok(receipt) => (receipt, first),
+        Err(error) => match first {
+            None => (None, Some(error)),
+            Some(prior) => (None, Some(prior)),
+        },
+    }
+}
