@@ -22130,7 +22130,9 @@ rust/crates/index/src/generation.rs	is_router_table	shell	holds_routers decides;
 rust/crates/index/src/generation.rs	of	shell	surfaces decides; says which kind is a vector index and lists the surfaces
 rust/crates/index/src/generation.rs	retire	shell	retired decides; keeps the identity
 rust/crates/index/src/generation.rs	router_generations_table	shell	names one fixed table
+rust/crates/index/src/generation.rs	router_generations_table_ref	shell	OnceLock caches the fixed router_generations_table value and returns a shared reference.
 rust/crates/index/src/generation.rs	router_models_table	shell	names one fixed table
+rust/crates/index/src/generation.rs	router_models_table_ref	shell	OnceLock caches the fixed router_models_table value and returns a shared reference.
 rust/crates/index/src/generation.rs	router_section_identity	shell	hashes the model under one fixed domain
 rust/crates/index/src/generation.rs	taint	shell	tainted decides; keeps the identity
 rust/crates/index/src/guard_token.rs	encode	shell	writes the version and then the sealed bytes
