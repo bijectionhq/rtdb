@@ -298,3 +298,10 @@ fn disabled_blooms_do_not_read_seed_material() {
     assert_eq!(probe_seed_step::<u8, _>(true, || None), None);
     assert_eq!(probe_seed_step(true, || Some(4)), Some(4));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (bloom || (iids && !exceeded)),
+))]
+pub(super) fn reads_rows(bloom: bool, iids: bool, exceeded: bool) -> bool {
+    bloom || (iids && !exceeded)
+}

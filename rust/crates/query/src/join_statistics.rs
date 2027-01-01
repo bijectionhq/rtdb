@@ -192,7 +192,8 @@ impl crate::operators::join_filters::JoinProbe for crate::QueryContext {
         let name = table.map_or(&self.catalog.default_database, |table| &table.database);
         let database = self.catalog.database(name).ok()?;
         if let Some(table) = table && !database.snapshots().any(|partition| {
-            partition.trie_catalog().has_current_tries(&table.table) || partition.cold_archive(&table.table).is_some()
+            let current = partition.trie_catalog().has_current_tries(&table.table);
+            step::page_source(current, !current && partition.cold_archive(&table.table).is_some())
         }) {
             return None;
         }

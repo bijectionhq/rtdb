@@ -207,3 +207,41 @@ pub(super) fn block_mask(width: usize, uniform: bool) -> Option<usize> {
 pub(super) fn position_width(explicit: bool, pair_bytes: usize) -> usize {
     if explicit { pair_bytes } else { 0 }
 }
+
+/// Only offsets representable by both the signed subtraction and the native index are usable.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (0 <= value - base <= i64::MAX && value - base <= usize::MAX),
+    out matches Some(index) ==> index == value - base,
+))]
+pub(super) fn direct_offset(value: i64, base: i64) -> Option<usize> {
+    match value.checked_sub(base) {
+        Some(delta) if delta >= 0 && delta as u64 <= usize::MAX as u64 => Some(delta as usize),
+        Some(_) | None => None,
+    }
+}
+
+/// A reversed interval marks the empty prefix. Once broken, consecutiveness cannot be restored.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if value < low { value } else { low },
+    out.1 == if value > high { value } else { high },
+    out.2 <==> (consecutive && (low > high || value == high + 1)),
+))]
+pub(super) fn extend_span(low: i64, high: i64, consecutive: bool, value: i64) -> (i64, i64, bool) {
+    let ordered = consecutive && (low > high || high.checked_add(1) == Some(value));
+    (if value < low { value } else { low }, if value > high { value } else { high }, ordered)
+}
+
+/// An all-null build needs no slots. A wider span than the hash table uses hashing.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    low > high ==> out == Some(0usize),
+    low <= high ==> ((out is Some) <==> high - low < size),
+    out matches Some(len) ==> (low <= high ==> len == high - low + 1),
+))]
+pub(super) fn span_slots(low: i64, high: i64, size: usize) -> Option<usize> {
+    if low > high { return Some(0); }
+    let distance = high as i128 - low as i128;
+    if distance >= size as i128 { None } else { Some(distance as usize + 1) }
+}

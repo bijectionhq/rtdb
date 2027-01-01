@@ -136942,6 +136942,11 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::join_statistics::join_statistics_step::page_source": "rust/crates/query/src/join_statistics_step.rs",
+        "rtdb_query::operators::join_filters::join_filters_step::reads_rows": "rust/crates/query/src/operators/join_filters/join_filters_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::direct_offset": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::extend_span": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::span_slots": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
         "rtdb_query::operators::vectorized_filter::vectorized_filter_step::selection_failure": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_passes": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_test": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
@@ -138740,6 +138745,36 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_join_filters_reads_rows": {
+          "function": "rtdb_query::operators::join_filters::join_filters_step::reads_rows",
+          "file": "rust/crates/query/src/operators/join_filters/join_filters_step.rs",
+          "find": "    bloom || (iids && !exceeded)\n}",
+          "replace": "    bloom || iids\n}"
+        },
+        "query_join_statistics_page_source": {
+          "function": "rtdb_query::join_statistics::join_statistics_step::page_source",
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    current || archived\n}",
+          "replace": "    current && archived\n}"
+        },
+        "query_vectorized_join_direct_offset": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::direct_offset",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "Some(delta) if delta >= 0",
+          "replace": "Some(delta) if delta > 0"
+        },
+        "query_vectorized_join_extend_span": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::extend_span",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "high.checked_add(1) == Some(value)",
+          "replace": "high.checked_add(2) == Some(value)"
+        },
+        "query_vectorized_join_span_slots": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::span_slots",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "if distance >= size as i128",
+          "replace": "if distance > size as i128"
+        },
         "query_vectorized_filter_selection_failure": {
           "function": "rtdb_query::operators::vectorized_filter::vectorized_filter_step::selection_failure",
           "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",

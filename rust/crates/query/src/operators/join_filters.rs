@@ -351,7 +351,10 @@ const DENSE_WORDS: usize = (1usize << rtdb_format::bloom::BLOOM_BITS) / 64;
 enum Pending { Sorted(Vec<u32>), Dense(Vec<u64>) }
 impl Key {
     fn needs_rows(&self) -> bool {
-        self.filter.bloom.is_some() || !matches!(self.filter.iids, None | Some(IidCandidates::LimitExceeded(_)))
+        join_filters_step::reads_rows(
+            self.filter.bloom.is_some(), self.filter.iids.is_some(),
+            matches!(self.filter.iids, Some(IidCandidates::LimitExceeded(_))),
+        )
     }
 
     #[allow(clippy::indexing_slicing, reason = "The dense words hold a bit for each Bloom position.")]

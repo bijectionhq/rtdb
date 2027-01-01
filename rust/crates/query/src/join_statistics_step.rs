@@ -86,3 +86,10 @@ pub(super) fn distinct_count(estimate: u64, rows: u64) -> u64 {
     let value = at_least_one(estimate);
     if value > limit { limit } else { value }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (current || archived),
+))]
+pub(super) fn page_source(current: bool, archived: bool) -> bool {
+    current || archived
+}

@@ -12,6 +12,7 @@ pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_m
 mod tests;
 
 use std::sync::Arc;
+use vectorized_join_step::direct_offset;
 
 use arrow_array::cast::AsArray;
 use rtdb_budget::memory::MemoryReservation;
@@ -67,15 +68,18 @@ impl SlotPlan {
                     consecutive = false;
                     continue;
                 }
-                if low <= high && high.checked_add(1) != Some(value) { consecutive = false; }
-                low = low.min(value);
-                high = high.max(value);
-                if high.abs_diff(low) >= size as u64 { return Ok(Self::Words(size)); }
+                (low, high, consecutive) = vectorized_join_step::extend_span(low, high, consecutive, value);
+                if vectorized_join_step::span_slots(low, high, size).is_none() {
+                    return Ok(Self::Words(size));
+                }
             }
         }
-        if low > high { return Ok(Self::Dense { base: 0, len: 0 }); }
-        let len = high.abs_diff(low) as usize + 1;
-        Ok(if consecutive { Self::Consecutive { base: low, len } } else { Self::Dense { base: low, len } })
+        Ok(match vectorized_join_step::span_slots(low, high, size) {
+            None => Self::Words(size),
+            Some(0) => Self::Dense { base: 0, len: 0 },
+            Some(len) if consecutive => Self::Consecutive { base: low, len },
+            Some(len) => Self::Dense { base: low, len },
+        })
     }
 
     fn reservation_bytes(&self, rows: usize, positions: &BuildPositions) -> Option<usize> {
@@ -97,11 +101,6 @@ impl SlotPlan {
             Self::Bytes(size) => FirstRows::Bytes(SlotTable::sized(size)),
         }
     }
-}
-
-#[inline]
-fn direct_offset(value: i64, base: i64) -> Option<usize> {
-    usize::try_from(value.checked_sub(base)?).ok()
 }
 
 /// Locations of numbered build rows. Full power-of-two pages need only a shift and a mask.

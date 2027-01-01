@@ -147,3 +147,15 @@ fn block_addressing_accepts_full_tails_and_single_row_pages() {
     assert_eq!(vectorized_join_step::block_mask(0, true), None);
     assert_eq!(vectorized_join_step::block_mask(4, false), None);
 }
+
+#[test]
+fn signed_join_offsets_reject_overflow_and_spans_include_both_endpoints() {
+    use vectorized_join_step::{extend_span, span_slots};
+    assert_eq!(direct_offset(i64::MAX, i64::MIN), None);
+    assert_eq!(direct_offset(-2, -1), None);
+    assert_eq!(direct_offset(-1, -2), Some(1));
+    assert_eq!(extend_span(0, i64::MAX, true, i64::MIN), (i64::MIN, i64::MAX, false));
+    assert_eq!(span_slots(i64::MIN, i64::MAX, usize::MAX), None);
+    assert_eq!(span_slots(-1, 1, 3), Some(3));
+    assert_eq!(span_slots(-1, 1, 2), None);
+}

@@ -26823,6 +26823,7 @@ rust/crates/query/src/operators/join_filters.rs	insert_scalar	shell	Binds join k
 rust/crates/query/src/operators/join_filters.rs	map_bound	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query/src/operators/join_filters.rs	merge	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query/src/operators/join_filters.rs	needs_entity_iid_proof	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query/src/operators/join_filters.rs	needs_rows	shell	Key projects Bloom and IID state into reads_rows. The collection asks whether any key needs input.
 rust/crates/query/src/operators/join_filters.rs	new	shell	Collects join keys and seed and IID metadata, reserves the storage returned by filter_plan and constructs the selected Bloom buffer.
 rust/crates/query/src/operators/join_filters.rs	of_type	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query/src/operators/join_filters.rs	page_bloom	shell	Looks up the field filter and forwards seed equality and resolution requirements to page_eligible
@@ -27683,6 +27684,7 @@ rust/crates/query/src/operators/vectorized_filter.rs	unwrap_literal_or_param	she
 rust/crates/query/src/operators/vectorized_filter.rs	values_of	shell	downcasts an Arrow array to its cells
 rust/crates/query/src/operators/vectorized_filter.rs	equality_bits	shell	Passes the bits of the float to float_bits::numeric, which joins the zeros and the NaNs.
 rust/crates/query/src/operators/vectorized_join.rs	all_null	shell	identifies the null column representation
+rust/crates/query/src/operators/vectorized_join.rs	allocate	shell	Materializes the selected SlotPlan in the matching FirstRows storage.
 rust/crates/query/src/operators/vectorized_join.rs	append_row	shell	applies row_link and next_count to the run builder
 rust/crates/query/src/operators/vectorized_join.rs	bind	shell	binds the Arrow column and applies probe_kind
 rust/crates/query/src/operators/vectorized_join.rs	build_layout	shell	binds nonempty columns and asks build_rows and size_for for the table size
@@ -27691,6 +27693,7 @@ rust/crates/query/src/operators/vectorized_join.rs	find	shell	dispatches a probe
 rust/crates/query/src/operators/vectorized_join.rs	find_bytes	shell	probes by hash and compares the referenced bytes on a hit
 rust/crates/query/src/operators/vectorized_join.rs	find_word	shell	projects the first place from a word probe
 rust/crates/query/src/operators/vectorized_join.rs	first_of	shell	probes by key representation and inserts on vacancy
+rust/crates/query/src/operators/vectorized_join.rs	for_build	shell	Scans Arrow keys with cancellation, using extend_span and span_slots to select the slot allocation plan.
 rust/crates/query/src/operators/vectorized_join.rs	held_bytes	shell	borrows the indexed Arrow value in the bound column representation
 rust/crates/query/src/operators/vectorized_join.rs	insert_first	shell	stores the first occurrence in the selected slot table and reports inconsistent storage
 rust/crates/query/src/operators/vectorized_join.rs	layout	shell	Enumerates nonempty batches and checks page widths. block_candidate and block_mask decide implicit block addressing.
@@ -27701,6 +27704,7 @@ rust/crates/query/src/operators/vectorized_join.rs	reservation_bytes	shell	suppl
 rust/crates/query/src/operators/vectorized_join.rs	reserve_index	shell	acquires both memory reservations for the build
 rust/crates/query/src/operators/vectorized_join.rs	row_bytes	shell	Projects the storage variant and native pair size into position_width.
 rust/crates/query/src/operators/vectorized_join.rs	rows	shell	follows row links and projects stored positions
+rust/crates/query/src/operators/vectorized_join.rs	start	shell	Uses array_bytes for both reservations and initializes singleton runs with cancellation checks.
 rust/crates/query/src/operators/vectorized_join.rs	try_build	shell	holds the reservations while populating the chosen slot storage
 rust/crates/query/src/operators/window.rs	admit	shell	covers the storage under the one reservation
 rust/crates/query/src/operators/window.rs	append_expression	shell	asks for the column of each page and appends it
@@ -28546,6 +28550,7 @@ rust/crates/query/src/join_statistics.rs	finish_distinct	shell	Decodes the sketc
 rust/crates/query/src/join_statistics.rs	into_option	shell	Projects known estimates and omits the unknown reason at the planner boundary.
 rust/crates/query/src/join_statistics.rs	into_recorded	shell	Wraps recordings selected by the recorded predicate.
 rust/crates/query/src/join_statistics.rs	matches	shell	Replays recorded row and distinct lookups against the catalog.
+rust/crates/query/src/join_statistics.rs	page_seed	shell	Reads snapshots until page_source finds current or archived data for a named table, then requests the database seed.
 rust/crates/query/src/join_statistics.rs	partition_rows	shell	Maps checked partition totals and accumulated table evidence to estimates or corruption errors.
 rust/crates/query/src/join_statistics.rs	reserve	shell	Covers table and column storage through ByteSum.
 rust/crates/query/src/join_statistics.rs	row_count	shell	Reads the row cache and funds a missing entry before recording it.
