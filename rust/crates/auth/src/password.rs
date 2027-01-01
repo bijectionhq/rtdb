@@ -44,7 +44,7 @@ impl PasswordHash {
         match self {
             Self::Argon2id(encoded) => {
                 let Some(parsed) = argon2id_hash(encoded) else { return Ok(false); };
-                let _reservation = memory.reserve(self.verification_bytes()?)?;
+                let _reservation = memory.reserve(argon2id_memory(&parsed)?)?;
                 Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
             }
             Self::BCrypt(encoded) => Ok(password_step::accepts(bcrypt::verify(password.as_bytes(), encoded).ok())),
@@ -55,8 +55,7 @@ impl PasswordHash {
     pub fn verification_bytes(&self) -> Result<usize> {
         let Self::Argon2id(encoded) = self else { return Ok(0); };
         let Some(parsed) = argon2id_hash(encoded) else { return Ok(0); };
-        let Ok(params) = Params::try_from(&parsed) else { return Ok(0); };
-        hash_memory(&params)
+        argon2id_memory(&parsed)
     }
 
     /// Derives an Argon2id v19 PHC hash with a 16-byte salt.
@@ -80,6 +79,11 @@ impl PasswordHash {
         bcrypt::hash_with_salt(password.as_bytes(), 12, salt(entropy)?)
             .map(|parts| Self::BCrypt(parts.to_string())).map_err(hash_error)
     }
+}
+
+fn argon2id_memory<'a>(parsed: &'a PhcHash<'a>) -> Result<usize> {
+    let Ok(params) = Params::try_from(parsed) else { return Ok(0); };
+    hash_memory(&params)
 }
 
 fn hash_memory(params: &Params) -> Result<usize> {
@@ -269,6 +273,30 @@ mod tests {
     use rtdb_effects::system::monotonic;
 
     use super::*;
+
+    #[test]
+    fn verification_reserves_the_parsed_phc_cost_before_hashing() {
+        use rtdb_effects::deterministic::{Seed, SeededEntropy};
+
+        let cost = 64 << 10;
+        let memory = MemoryBudget::new(cost);
+        let hash = PasswordHash::argon2id("pw", &memory, &SeededEntropy::new(Seed(7)), PasswordCost::Simulation).unwrap();
+        let short = MemoryBudget::new(cost - 1);
+        assert_eq!(hash.verification_bytes().unwrap(), cost);
+        assert!(hash.verify("pw", &short).is_err());
+        assert_eq!(short.used_bytes(), 0);
+        assert!(hash.verify("pw", &memory).unwrap());
+        assert_eq!(memory.used_bytes(), 0);
+        for encoded in [
+            hash.encoded().replace("m=64", "m=1"),
+            hash.encoded().replace("argon2id", "argon2i"),
+        ] {
+            let invalid = PasswordHash::Argon2id(encoded);
+            assert_eq!(invalid.verification_bytes().unwrap(), 0);
+            assert!(!invalid.verify("pw", &short).unwrap());
+            assert_eq!(short.used_bytes(), 0);
+        }
+    }
 
     #[test]
     fn production_argon2id_uses_64_mib_three_passes_and_one_lane() {
