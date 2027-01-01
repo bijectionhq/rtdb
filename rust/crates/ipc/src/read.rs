@@ -1,6 +1,7 @@
 //! Arrow IPC stream and schema message readers.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::ops::Range;
 use std::sync::Arc;
@@ -47,13 +48,12 @@ impl<R: Read> StreamInput<R> {
     }
 }
 
-#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
 pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
     input: StreamInput<R>,
     schema: SchemaRef,
     projected: SchemaRef,
     projection: Option<ColumnProjection>,
-    dictionaries: std::collections::HashMap<i64, ArrayRef>,
+    dictionaries: BTreeMap<i64, ArrayRef>,
     body_alignment: usize,
     finished: bool,
 }
@@ -293,10 +293,9 @@ pub fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
     Buffer::from(aligned).slice(padding)
 }
 
-#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
 pub fn decode_stream_batch(
     mut metadata: Cow<'_, [u8]>, body: Buffer, schema: &SchemaRef,
-    dictionaries: &mut std::collections::HashMap<i64, ArrayRef>, projection: Option<&[usize]>,
+    dictionaries: &mut BTreeMap<i64, ArrayRef>, projection: Option<&[usize]>,
 ) -> Result<Option<RecordBatch>> {
     let message = rtdb_arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
     let message = if stream_batch_needs_normalization(&message, &body)? {

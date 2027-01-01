@@ -91,7 +91,7 @@ fn a_compressed_validity_that_states_an_impossible_length_is_refused() {
 
 #[test]
 fn zero_length_compressed_validity_represents_an_omitted_bitmap() {
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use arrow_buffer::Buffer;
     use rtdb_arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
     let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3), None]));
@@ -109,7 +109,7 @@ fn zero_length_compressed_validity_represents_an_omitted_bitmap() {
         encoded.arrow_data[validity_at..validity_at + 8].copy_from_slice(&0i64.to_le_bytes());
         super::normalize(&mut encoded.ipc_message, &encoded.arrow_data, &schema).unwrap();
         let message = rtdb_arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
-        let decoded = rtdb_arrow_ipc::reader::read_record_batch(&Buffer::from(encoded.arrow_data), message.header_as_record_batch().unwrap(), Arc::clone(&schema), &HashMap::new(), None, &message.version()).unwrap();
+        let decoded = rtdb_arrow_ipc::reader::read_record_batch(&Buffer::from(encoded.arrow_data), message.header_as_record_batch().unwrap(), Arc::clone(&schema), &BTreeMap::new(), None, &message.version()).unwrap();
         assert_eq!(decoded.num_rows(), 4);
         assert_eq!(decoded.column(0).null_count(), 0);
         decoded.column(0).to_data().validate_full().unwrap();

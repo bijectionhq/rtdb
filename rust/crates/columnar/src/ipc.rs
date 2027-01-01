@@ -219,8 +219,7 @@ fn assemble_funded_batch(
     FundedBatch::from_columns(schema, columns, row_count)
 }
 
-#[allow(clippy::disallowed_types, reason = "Arrow's reader takes its dictionaries in this type, which it looks up by id")]
-fn dict_array_map(dictionaries: &BTreeMap<i64, FundedColumn>) -> std::collections::HashMap<i64, ArrayRef> {
+fn dict_array_map(dictionaries: &BTreeMap<i64, FundedColumn>) -> BTreeMap<i64, ArrayRef> {
     dictionaries
         .iter()
         .map(|(&id, column)| (id, Arc::clone(column.array())))
