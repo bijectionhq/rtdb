@@ -9,17 +9,14 @@ use rtdb_storage_encoding::{
     list_value::ListValue,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
     ordered::StructFields,
-    time::{EventHeader, EventOp, EventOrigin},
+    time::{EventHeader, EventOp},
     value::Value,
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{Headers, PutEvent, invalid};
 
-/// Maximum number of rows held in compact row-oriented form before eager Arrow construction.
-const MAX_COMPACT_ROWS: usize = 4;
-/// Maximum slab upper bound admitted for compact deferred Arrow materialization.
-const MAX_COMPACT_SLAB_BYTES: usize = 65_536;
+use super::rows_step::{self, MAX_COMPACT_ROWS};
 
 /// Borrowed view of one cell stored in a [`CompactPuts`] batch.
 #[derive(Clone, Copy, Debug)]
@@ -93,12 +90,7 @@ impl CompactPuts {
         budget: &Arc<MemoryBudget>,
     ) -> Result<Option<(Self, Headers, Arc<MemoryReservation>, usize)>> {
         let rows = events.len();
-        if rows == 0 || rows > MAX_COMPACT_ROWS {
-            return Ok(None);
-        }
-        if let Some(horizons) = retry_horizons
-            && horizons.len() != rows
-        {
+        if !rows_step::compact_shape(rows, retry_horizons.map(<[_]>::len)) {
             return Ok(None);
         }
         let any_horizon = retry_horizons.is_some_and(|h| h.iter().any(Option::is_some))
@@ -122,14 +114,11 @@ impl CompactPuts {
         }
         for event in events {
             let header = event.header();
-            if header.op != EventOp::Put
-                || header.position.is_none()
-                || header.commit_position != 0
-                || event.origin().is_some()
-                || event.entity_key().is_some()
-                || event.recency().is_some()
-                || event.put_document().is_none()
-            {
+            if !rows_step::compact_event(
+                header.op == EventOp::Put, header.position.is_some(), header.commit_position != 0,
+                event.origin().is_some(), event.entity_key().is_some(), event.recency().is_some(),
+                event.put_document().is_some(),
+            ) {
                 return Ok(None);
             }
         }
@@ -138,7 +127,7 @@ impl CompactPuts {
         let mut total_bytes = 0usize;
         let mut total_list_items = 0usize;
         for event in events {
-            let doc = event.put_document().expect("checked above");
+            let Some(doc) = event.put_document() else { return Ok(None); };
             for ((name, ty), field_ty) in put_types.iter().zip(put_field_types.iter()) {
                 if ty != field_ty {
                     return Ok(None);
@@ -213,7 +202,7 @@ impl CompactPuts {
             .saturating_add(num_cols.saturating_mul(rows.saturating_mul(16).saturating_add(32)))
             .saturating_add(64);
         let Some(bound) = event_charges_bound(rows) else { return Ok(None); };
-        if slab_upper > MAX_COMPACT_SLAB_BYTES || slab_upper > bound || total_bytes > u32::MAX as usize {
+        if !rows_step::compact_fits(slab_upper, bound, total_bytes) {
             return Ok(None);
         }
         let Some(peak) = bound.checked_add(header_bytes) else { return Ok(None); };
@@ -225,8 +214,8 @@ impl CompactPuts {
             .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
             .settle_to(settled)?;
 
-        let headers = if rows == 1 {
-            Headers::One([events[0].header()])
+        let headers = if let [event] = events {
+            Headers::One([event.header()])
         } else {
             let mut h = Vec::with_capacity(rows);
             for event in events {
@@ -260,7 +249,7 @@ impl CompactPuts {
         let mut list_spans = Vec::with_capacity(total_list_items);
         let id_col = put_types.keys().position(|name| name == "_id");
         for event in events {
-            let doc = event.put_document().expect("checked above");
+            let Some(doc) = event.put_document() else { return Ok(None); };
             for (name, ty) in put_types.iter() {
                 let val = doc.get(name).unwrap_or(&Value::Null);
                 let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
@@ -284,7 +273,7 @@ impl CompactPuts {
                         let item_start = list_spans.len() as u32;
                         let view = list.view();
                         for i in 0..list.len() {
-                            let item = view.binary(i).expect("validated binary list item");
+                            let Some(item) = view.binary(i) else { return Ok(None); };
                             let start = bytes.len() as u32;
                             bytes.extend_from_slice(item);
                             list_spans.push((start, item.len() as u32));
@@ -298,14 +287,14 @@ impl CompactPuts {
                     (Value::Set(items), _) => {
                         let item_start = list_spans.len() as u32;
                         for item in items {
-                            let Value::Binary(b) = item else { unreachable!("validated binary set item"); };
+                            let Value::Binary(b) = item else { return Ok(None); };
                             let start = bytes.len() as u32;
                             bytes.extend_from_slice(b);
                             list_spans.push((start, b.len() as u32));
                         }
                         CompactCell::BinarySet(item_start, items.len() as u32)
                     }
-                    _ => unreachable!("validated in first pass"),
+                    _ => return Ok(None),
                 };
                 cells.push(cell);
             }
@@ -327,12 +316,12 @@ impl CompactPuts {
     pub(super) fn schema(&self) -> &Arc<EventSchema> { &self.schema }
 
     pub(super) fn approx_array_memory_size(&self, rows: usize) -> usize {
-        self.bytes.len().saturating_add(rows.saturating_mul(128))
+        rows_step::compact_charge(self.bytes.len(), rows, 128)
     }
 
     pub(super) fn put_binary_id(&self, row: usize) -> Option<&[u8]> {
         let col = self.id_col?;
-        let cell = *self.cells.get(row.checked_mul(self.num_cols)?.checked_add(col)?)?;
+        let cell = *self.cells.get(rows_step::cell_offset(row, self.num_cols, col)?)?;
         match cell {
             CompactCell::Bytes(start, len) => self.bytes.get(start as usize..(start + len) as usize),
             _ => None,
@@ -345,7 +334,7 @@ impl CompactPuts {
         col: usize,
         ty: &'a LogicalType,
     ) -> Option<CompactCellRef<'a>> {
-        let cell = *self.cells.get(row.checked_mul(self.num_cols)?.checked_add(col)?)?;
+        let cell = *self.cells.get(rows_step::cell_offset(row, self.num_cols, col)?)?;
         let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
         Some(match cell {
             CompactCell::Null => CompactCellRef::Null,
@@ -485,9 +474,8 @@ impl CompactPuts {
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<MemoryReservation>> {
         let cols = columns.map_or(self.num_cols, <[String]>::len);
-        let bytes = size_of::<StoredEvent>()
-            .saturating_add(cols.saturating_mul(size_of::<String>() + size_of::<Value>() + 32))
-            .saturating_add(self.bytes.len());
+        let base = size_of::<StoredEvent>().saturating_add(self.bytes.len());
+        let bytes = rows_step::compact_charge(base, cols, size_of::<String>() + size_of::<Value>() + 32);
         memory.reserve(bytes)
     }
 
@@ -501,17 +489,17 @@ impl CompactPuts {
         reservation: &Arc<MemoryReservation>,
     ) -> &(FundedBatch, EventBatch) {
         self.materialized.get_or_init(|| {
-            let row_refs: Vec<CompactRowRef<'_>> = (0..headers.len())
-                .map(|row| CompactRowRef {
+            let row_refs: Vec<CompactRowRef<'_>> = headers.iter().copied().enumerate()
+                .map(|(row, header)| CompactRowRef {
                     compact: self,
-                    header: headers[row],
+                    header,
                     put_types,
                     put_field_types,
                     row,
-                    retry_horizon: self.retry_horizons.and_then(|arr| arr[row]),
+                    retry_horizon: self.retry_horizons.as_ref().and_then(|arr| arr.get(row)).copied().flatten(),
                 })
                 .collect();
-            let horizons_slice = self.retry_horizons.as_ref().map(|arr| &arr[..headers.len()]);
+            let horizons_slice = self.retry_horizons.as_ref().and_then(|arr| arr.get(..headers.len()));
             let (funded, _) = owned_event_batch_sharing_with_reserved_charge(
                 &row_refs,
                 put_types,
@@ -541,9 +529,6 @@ struct CompactRowRef<'a> {
 impl EncodedEvent for CompactRowRef<'_> {
     fn header(&self) -> EventHeader { self.header }
     fn recency(&self) -> Option<Timestamp> { None }
-    fn entity_key(&self) -> Option<&[u8]> { None }
-    fn origin(&self) -> Option<EventOrigin> { None }
-    fn delete_units(&self) -> Option<&[u8]> { None }
     fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         self.put_types.keys().all(|name| fields.contains_key(name))

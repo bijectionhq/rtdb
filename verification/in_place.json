@@ -68266,7 +68266,13 @@
         "rtdb_fold_persisted::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::inherited_bound": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs",
-        "rtdb_fold_persisted::live::rows::rows_step::is_compact": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
+        "rtdb_fold_persisted::live::rows::rows_step::is_compact": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::cell_offset": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::census::fold::fold_step::check_clocks": "rust/crates/fold-persisted/src/census/fold_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::compact_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::compact_event": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::compact_fits": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::compact_shape": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
       },
       "controls": {
         "column_absorption_nothing": {
@@ -82701,6 +82707,48 @@
           "find": "} else if declared < template && same {",
           "replace": "} else if declared < template {",
           "defect": "Reuse a larger template despite a conflicting declaration."
+        },
+        "fold_persisted_cell_offset": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::cell_offset",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "base.checked_add(col)",
+          "replace": "base.checked_add(0)",
+          "defect": "Read column zero for every field."
+        },
+        "fold_persisted_check_clocks": {
+          "function": "rtdb_fold_persisted::census::fold::fold_step::check_clocks",
+          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
+          "find": "if regresses(at, held) {",
+          "replace": "if regresses(held, at) {",
+          "defect": "Reverse cut order in the census advance check."
+        },
+        "fold_persisted_compact_charge": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::compact_charge",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "Some(extra) => bytes.saturating_add(extra),",
+          "replace": "Some(extra) => extra,",
+          "defect": "Omit the backing bytes from a compact charge."
+        },
+        "fold_persisted_compact_event": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::compact_event",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "put && positioned && !committed && !origin && !key && !recency && document\n}",
+          "replace": "put && positioned && !committed && !origin && !key && document\n}",
+          "defect": "Discard recency during compact encoding."
+        },
+        "fold_persisted_compact_fits": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::compact_fits",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "slab <= 65_536 && slab <= peak",
+          "replace": "slab <= 65_536",
+          "defect": "Allow the slab to exceed the reserved peak."
+        },
+        "fold_persisted_compact_shape": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::compact_shape",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "rows == 0 || rows > MAX_COMPACT_ROWS",
+          "replace": "rows > MAX_COMPACT_ROWS",
+          "defect": "Accept an empty compact batch."
         }
       }
     },

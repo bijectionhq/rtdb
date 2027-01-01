@@ -54,3 +54,26 @@ pub(super) fn earlier_table(version: u64, predates: bool) -> bool {
 pub(super) fn counts_any(counted: bool, rows: usize) -> bool {
     counted || rows > 0
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Advance {
+    CutRegressed,
+    MomentRegressed,
+    Allowed,
+}
+
+/// Cut order takes precedence when both clocks regress.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is CutRegressed <==> behind(at, held),
+    out is MomentRegressed <==> !behind(at, held) && behind(moment, previous),
+    out is Allowed <==> at >= held && moment >= previous,
+))]
+pub(super) fn check_clocks(at: i64, held: i64, moment: i64, previous: i64) -> Advance {
+    if regresses(at, held) {
+        Advance::CutRegressed
+    } else if regresses(moment, previous) {
+        Advance::MomentRegressed
+    } else {
+        Advance::Allowed
+    }
+}

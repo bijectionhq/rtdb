@@ -209,3 +209,62 @@ pub(super) fn is_compact<A, C>(storage: &BatchStorage<A, C>) -> bool {
         BatchStorage::Compact(_) => true,
     }
 }
+
+pub(super) const MAX_COMPACT_ROWS: usize = 4;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (1 <= rows && rows <= 4 && (horizons is None || horizons == Some(rows))),
+))]
+pub(super) fn compact_shape(rows: usize, horizons: Option<usize>) -> bool {
+    if rows == 0 || rows > MAX_COMPACT_ROWS {
+        return false;
+    }
+    match horizons {
+        None => true,
+        Some(count) => count == rows,
+    }
+}
+
+/// Compact rows can reconstruct only positioned puts without auxiliary event metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (put && positioned && !committed && !origin && !key && !recency && document),
+))]
+pub(super) fn compact_event(
+    put: bool, positioned: bool, committed: bool, origin: bool, key: bool, recency: bool, document: bool,
+) -> bool {
+    put && positioned && !committed && !origin && !key && !recency && document
+}
+
+/// The slab must fit both the compact allocation limit and the reserved Arrow peak.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (slab <= 65536 && slab <= peak && payload <= u32::MAX as usize),
+))]
+pub(super) fn compact_fits(slab: usize, peak: usize, payload: usize) -> bool {
+    slab <= 65_536 && slab <= peak && payload <= u32::MAX as usize
+}
+
+/// Offset in the flat cell vector, before checking against its actual length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(i) ==> i as int == row as int * width as int + col as int,
+    out is None ==> row as int * width as int + col as int > usize::MAX as int,
+))]
+pub(super) fn cell_offset(row: usize, width: usize, col: usize) -> Option<usize> {
+    let base = match row.checked_mul(width) {
+        Some(base) => base,
+        None => return None,
+    };
+    base.checked_add(col)
+}
+
+/// Charge the backing bytes and a fixed cost per row or projected column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if bytes as int + count as int * unit as int <= usize::MAX as int {
+        bytes as int + count as int * unit as int
+    } else { usize::MAX as int },
+))]
+pub(super) fn compact_charge(bytes: usize, count: usize, unit: usize) -> usize {
+    match count.checked_mul(unit) {
+        Some(extra) => bytes.saturating_add(extra),
+        None => usize::MAX,
+    }
+}

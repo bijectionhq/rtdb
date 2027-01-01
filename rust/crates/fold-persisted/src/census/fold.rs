@@ -168,13 +168,16 @@ impl CensusFold {
     }
 
     pub fn check_advance_at(&self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
-        if step::regresses(at.0, self.time.0) {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
+        use rtdb_value::error::Anomaly;
+        match step::check_clocks(at.0, self.time.0, moment_time.0, self.moment_time.0) {
+            step::Advance::CutRegressed => Err(Anomaly::from_code(
+                crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut",
+            )),
+            step::Advance::MomentRegressed => Err(Anomaly::from_code(
+                crate::errors::MOMENT_REGRESSED, "The census fold lies above the requested commit time",
+            )),
+            step::Advance::Allowed => Ok(()),
         }
-        if step::regresses(moment_time.0, self.moment_time.0) {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The census fold lies above the requested commit time"));
-        }
-        Ok(())
     }
 
     pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
