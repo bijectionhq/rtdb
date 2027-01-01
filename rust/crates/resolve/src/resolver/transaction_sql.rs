@@ -656,10 +656,11 @@ fn record_nulls(page: &RecordBatch) -> Result<RecordNulls> {
 
 fn argument_fields(page: &RecordBatch, index: usize, row: usize) -> Result<BTreeSet<String>> {
     let nulls = record_nulls(page)?;
-    match page.columns().get(index).and_then(|column| mutation_encoding::mutation_document(column.as_ref(), row)) {
-        Some((document, row)) => document_fields(document, row, nulls),
-        None => Ok(BTreeSet::new()),
+    let mut names = BTreeSet::new();
+    if let Some((document, row)) = page.columns().get(index).and_then(|column| mutation_encoding::mutation_document(column.as_ref(), row)) {
+        visit_patch_fields(document, row, nulls, |name| { names.insert(name.to_owned()); })?;
     }
+    Ok(names)
 }
 
 /// The rows of submitted Arrow documents, each with the fields that it names.
@@ -669,20 +670,24 @@ pub(super) fn named_documents(documents: &ArrowDocuments, memory: &Arc<MemoryBud
     let _copy = memory.reserve(rows.rows().iter().try_fold(0usize, |bytes, row| {
         bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow)
     })?)?;
-    let rows = rows.rows().iter().enumerate().map(|(at, row)| {
-        let names = document_fields(array, at, transaction_sql_step::unmarked_nulls(array.len()))?;
-        Ok(row.iter().filter(|(name, _)| names.contains(*name)).map(|(name, value)| (name.clone(), value.clone())).collect())
-    }).collect::<Result<Vec<_>>>()?;
-    Documents::new(rows, memory)
+    let nulls = transaction_sql_step::unmarked_nulls(array.len());
+    let mut selected = Vec::with_capacity(array.len());
+    for (at, row) in rows.rows().iter().enumerate() {
+        let mut fields = StructFields::new();
+        visit_patch_fields(array, at, nulls, |name| {
+            if let Some(value) = row.get(name) { fields.insert(name.to_owned(), value.clone()); }
+        })?;
+        selected.push(fields);
+    }
+    Documents::new(selected, memory)
 }
 
 /// The fields that the document in `row` names, where `nulls` says what a null field means. A null that nothing explains
 /// is refused.
-fn document_fields(document: &StructArray, row: usize, nulls: RecordNulls) -> Result<BTreeSet<String>> {
-    let mut names = BTreeSet::new();
+fn visit_patch_fields(document: &StructArray, row: usize, nulls: RecordNulls, mut visit: impl FnMut(&str)) -> Result<()> {
     for (field, column) in document.fields().iter().zip(document.columns()) {
         match transaction_sql_step::field_named(cell_state(field, column.as_ref(), row), nulls) {
-            Some(true) => { names.insert(field.name().clone()); }
+            Some(true) => visit(field.name()),
             Some(false) => {}
             None => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
                 "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
@@ -690,7 +695,7 @@ fn document_fields(document: &StructArray, row: usize, nulls: RecordNulls) -> Re
                 field.name()))),
         }
     }
-    Ok(names)
+    Ok(())
 }
 
 fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> CellState {
@@ -706,8 +711,24 @@ fn scalar_cell(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> C
     if field.data_type() == &arrow_schema::DataType::Null {
         return transaction_sql_step::empty_cell(field.is_nullable());
     }
-    // An encoded column holds its nulls in its values.
-    transaction_sql_step::stored_cell(column.logical_nulls().is_some_and(|nulls| nulls.is_null(row)))
+    transaction_sql_step::stored_cell(patch_value_is_null(column, row))
+}
+
+/// Read the selected value without asking an encoded array for a bitmap of its entire page.
+fn patch_value_is_null(column: &dyn Array, row: usize) -> bool {
+    use arrow_schema::DataType;
+    arrow_array::downcast_run_array! {
+        column => { patch_value_is_null(column.values().as_ref(), column.get_physical_index(row)) }
+        DataType::Null => true,
+        DataType::Union(..) => {
+            let union = column.as_union();
+            patch_value_is_null(union.child(union.type_id(row)).as_ref(), union.value_offset(row))
+        },
+        _ => arrow_array::downcast_dictionary_array! {
+            column => { column.key(row).is_none_or(|key| patch_value_is_null(column.values().as_ref(), key)) }
+            _ => column.is_null(row),
+        },
+    }
 }
 
 /// One operation on its way through its argument rows.
@@ -878,5 +899,43 @@ mod tests {
         assert_eq!(take_patch_round(&mut entities, vec![1]).unwrap(), [rows[2].clone()]);
         assert!(entities.iter().all(Option::is_none));
         assert!(take_patch_round(&mut entities, vec![1]).is_err());
+    }
+
+    #[test]
+    fn patch_nulls_follow_sliced_runs_and_both_dictionary_keys_and_values() {
+        use arrow_array::{DictionaryArray, Int32Array, Int64Array, RunArray, types::Int32Type};
+        let values = Int64Array::from(vec![Some(1), None, Some(3)]);
+        let runs = RunArray::<Int32Type>::try_new(&Int32Array::from(vec![2, 5, 7]), &values).unwrap().slice(1, 5);
+        let keys = Int32Array::from(vec![Some(2), Some(1), None, Some(0), Some(2), Some(1)]);
+        let dictionary = DictionaryArray::<Int32Type>::try_new(keys, Arc::new(values)).unwrap().slice(1, 5);
+        for column in [&runs as &dyn Array, &dictionary as &dyn Array] {
+            let nulls = column.logical_nulls().unwrap();
+            for row in 0..column.len() {
+                assert_eq!(patch_value_is_null(column, row), nulls.is_null(row));
+            }
+        }
+    }
+
+    #[test]
+    fn patch_visits_only_named_fields_in_submission_order_and_refuses_ambiguous_nulls() {
+        use arrow_array::{Int64Array, NullArray};
+        use arrow_schema::{DataType, Field};
+        let fields = vec![
+            Field::new("z", DataType::Int64, true), Field::new("bottom", DataType::Null, false),
+            Field::new("a", DataType::Int64, false),
+        ];
+        let document = rtdb_columnar::build_struct_array_owned(fields.into(), vec![
+            Arc::new(Int64Array::from(vec![None, Some(5)])), Arc::new(NullArray::new(2)),
+            Arc::new(Int64Array::from(vec![1, 2])),
+        ], 2, None).unwrap();
+        let names = |row, nulls| -> Result<Vec<String>> {
+            let mut names = Vec::new();
+            visit_patch_fields(document.as_struct(), row, nulls, |name| names.push(name.to_owned()))?;
+            Ok(names)
+        };
+        assert_eq!(names(0, RecordNulls::Stored).unwrap(), ["z", "a"]);
+        assert_eq!(names(0, RecordNulls::Absent).unwrap(), ["a"]);
+        assert_eq!(names(0, RecordNulls::Unstated).unwrap_err().code.name, "rtdb.tx/patch-null");
+        assert_eq!(names(1, RecordNulls::Unstated).unwrap(), ["z", "a"]);
     }
 }
