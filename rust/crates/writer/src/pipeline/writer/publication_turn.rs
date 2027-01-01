@@ -85,6 +85,15 @@ pub(super) fn purpose_of(
     }
 }
 
+/// The erase that a record absorbs. A derived record absorbs none, whatever it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    derived ==> out is None,
+    !derived ==> out == named,
+))]
+pub(super) fn absorbed<V>(derived: bool, named: Option<V>) -> Option<V> {
+    if derived { None } else { named }
+}
+
 /// The key that orders the waiting publications, lowest first. Only an erasure has a deadline.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

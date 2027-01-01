@@ -16,7 +16,7 @@ use rtdb_storage_encoding::coord::Lsn;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relief_step;
 use relief_step::{LoadFacts, due_bytes, reaches_due, relieved};
-pub(super) use relief_step::Relief;
+pub(super) use relief_step::{Release, Relief, ReliefWork, relief_work};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_pressure_w33_step;
 

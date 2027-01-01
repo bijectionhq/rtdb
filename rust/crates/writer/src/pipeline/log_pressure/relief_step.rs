@@ -27,6 +27,24 @@ pub enum Relief {
     Measure,
 }
 
+/// A relief step that runs in the writer's turn and uploads nothing.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    Root,
+    Trim,
+    Measure,
+}
+
+/// Who carries a relief step out. The first two need the slot of a cut, and the cut's end closes the step.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReliefWork {
+    Publish,
+    Cut,
+    Release(Release),
+}
+
 /// What the decision reads, with every byte comparison made.
 #[derive(Clone, Copy)]
 // lean-link: log_relief
@@ -89,6 +107,26 @@ pub fn relief(load: LoadFacts) -> Option<Relief> {
         return if load.live { Some(Relief::Cut) } else { Some(Relief::Root) };
     }
     None
+}
+
+/// Who carries `step` out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match step {
+        Relief::Publish => ReliefWork::Publish,
+        Relief::Cut => ReliefWork::Cut,
+        Relief::Root => ReliefWork::Release(Release::Root),
+        Relief::Trim => ReliefWork::Release(Release::Trim),
+        Relief::Measure => ReliefWork::Release(Release::Measure),
+    },
+))]
+pub fn relief_work(step: Relief) -> ReliefWork {
+    match step {
+        Relief::Publish => ReliefWork::Publish,
+        Relief::Cut => ReliefWork::Cut,
+        Relief::Root => ReliefWork::Release(Release::Root),
+        Relief::Trim => ReliefWork::Release(Release::Trim),
+        Relief::Measure => ReliefWork::Release(Release::Measure),
+    }
 }
 
 /// Nothing is left that this writer could release.

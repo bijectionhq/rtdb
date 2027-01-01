@@ -154,6 +154,25 @@ impl CutPhase {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CutSubmissionKind {
+    /// The kind of a write. Only one that erases bears on a checkpoint.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if erases { Self::ErasureWrite } else { Self::Other },
+    ))]
+    pub(super) fn of_write(erases: bool) -> Self {
+        if erases { Self::ErasureWrite } else { Self::Other }
+    }
+
+    /// The kind of a control, where `edits_checkpoint` says that it changes what a checkpoint reads.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if edits_checkpoint { Self::CheckpointSensitiveControl } else { Self::Other },
+    ))]
+    pub(super) fn of_control(edits_checkpoint: bool) -> Self {
+        if edits_checkpoint { Self::CheckpointSensitiveControl } else { Self::Other }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CutAction {
     /// The action for `kind` in `phase` ([`cut_action`]).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

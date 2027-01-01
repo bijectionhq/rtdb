@@ -41344,9 +41344,11 @@ rust/crates/writer/src/pipeline/writer.rs	admit_schemas	shell	thin async I/O orc
 rust/crates/writer/src/pipeline/writer.rs	admits_masks	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	advance_cut	shell	Dispatches each ready phase to the flush writer, retaining the attempt for images and advancing it through next_attempt on retry.
 rust/crates/writer/src/pipeline/writer.rs	advance_idle_owner_time	shell	Forwards the request to the actor, which samples and publishes under the settled epoch and returns the advance selected by idle_mark.
+rust/crates/writer/src/pipeline/writer.rs	advance_phase	shell	hands each finished phase to the flush step that follows it; cut_attempt and cut_slot decide the next attempt and event
 rust/crates/writer/src/pipeline/writer.rs	advance_receipt_witness	shell	Routes the horizon command and samples between publication checks, executes horizon_step and reports the horizon_visible result after checkpointing.
 rust/crates/writer/src/pipeline/writer.rs	allows_writes	shell	thin shell; delegates decision to verified publication_turn
 rust/crates/writer/src/pipeline/writer.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: base_anchored_receipt (this file)
+rust/crates/writer/src/pipeline/writer.rs	announce_cut	shell	tells the space watch of a cut that flush_start names
 rust/crates/writer/src/pipeline/writer.rs	answered	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	append_authority	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/writer.rs	append_control	shell	thin async I/O orchestration shell
@@ -41383,6 +41385,7 @@ rust/crates/writer/src/pipeline/writer.rs	checkpoint	shell	Uses checkpoint_intak
 rust/crates/writer/src/pipeline/writer.rs	checkpoint_work	shell	Projects each flush work variant to the matching checkpoint intake phase.
 rust/crates/writer/src/pipeline/writer.rs	close_turn	shell	commits or withdraws one publication
 rust/crates/writer/src/pipeline/writer.rs	commit	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	commit_checkpoint	shell	commits the prepared checkpoint and counts what is left by next_attempt
 rust/crates/writer/src/pipeline/writer.rs	commit_reserved	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
@@ -41390,12 +41393,15 @@ rust/crates/writer/src/pipeline/writer.rs	committed_masks	shell	Projects the mas
 rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	confirm_read	shell	forwards one request or control to the writer actor
 rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
+rust/crates/writer/src/pipeline/writer.rs	continue_checkpoint	shell	retires a cut without further work, else starts the next checkpoint step
 rust/crates/writer/src/pipeline/writer.rs	control	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	control_anchors	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	current_tx_status	shell	Passes the deciding flag and receipt namespace to inquiry::answer during durable lookup and records the result at the applied prefix.
 rust/crates/writer/src/pipeline/writer.rs	cut_after_waiting	shell	starts the next cut where upkeep_step::cuts_again says so
 rust/crates/writer/src/pipeline/writer.rs	cut_ended	shell	drives the turns that waited for a cut; plan_step and upkeep_step decide
 rust/crates/writer/src/pipeline/writer.rs	cut_idle	shell	begins a cut and sets the time of the next one
+rust/crates/writer/src/pipeline/writer.rs	cut_refused	shell	logs the refusal of a cut, notes it and recovers the writer
+rust/crates/writer/src/pipeline/writer.rs	cut_taken	shell	pairs the outcome of a step with the event that CutStep::taken decides
 rust/crates/writer/src/pipeline/writer.rs	cut_told	shell	names the phase of an ended cut step
 rust/crates/writer/src/pipeline/writer.rs	deadline	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	deadline_or_now	shell	passes values on without a branch of its own
@@ -41414,6 +41420,7 @@ rust/crates/writer/src/pipeline/writer.rs	durable_lookup	shell	thin async I/O or
 rust/crates/writer/src/pipeline/writer.rs	edits_checkpoint	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and sends one control; open callees: ask (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	end_cut	shell	logs a refused cut and recovers where plan_step::cut_effects asks for it
 rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	end_relief	shell	records how a relief act ended and recovers the writer where it failed
 rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
@@ -41426,6 +41433,7 @@ rust/crates/writer/src/pipeline/writer.rs	finish_trim	shell	Installs the prepare
 rust/crates/writer/src/pipeline/writer.rs	fixture	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	flush_pressure	shell	thin shell; verified plan_step::flush_window_exhausted decides
+rust/crates/writer/src/pipeline/writer.rs	follow_page	shell	carries out the action that duty_step::page_step decided
 rust/crates/writer/src/pipeline/writer.rs	fresh_planned_head	shell	forwards one request or control to the writer actor
 rust/crates/writer/src/pipeline/writer.rs	from	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	gap_before	shell	reads the writer state that upkeep_step::takes_write judges
@@ -41435,6 +41443,7 @@ rust/crates/writer/src/pipeline/writer.rs	head_floor	shell	Passes the committed 
 rust/crates/writer/src/pipeline/writer.rs	hear	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	hear_control	shell	takes one waiting control where none is pending
 rust/crates/writer/src/pipeline/writer.rs	hold_due	shell	passes values on without a branch of its own
+rust/crates/writer/src/pipeline/writer.rs	hold_publication	shell	offers a publication to the bounded line and refuses it where the line is full
 rust/crates/writer/src/pipeline/writer.rs	hold_publication_pages	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	holding	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	holds_lease	shell	Borrows the published snapshot and asks its seat whether the backend lease still holds.
@@ -41443,11 +41452,13 @@ rust/crates/writer/src/pipeline/writer.rs	idle_delay	shell	passes the call on wi
 rust/crates/writer/src/pipeline/writer.rs	ingest_poll	shell	Ingests successful observations, runs recovery on ingestion failure and publishes status.
 rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	Checks adjacent losses and passes the final edge and applied head to continues_loss_step before lookup. Ancestor::inherits_origin places any receipt.
 rust/crates/writer/src/pipeline/writer.rs	install_writer	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/writer.rs	interleave_write	shell	runs one batchable write as a burst; upkeep_step::takes_write admitted it
 rust/crates/writer/src/pipeline/writer.rs	into_anomaly	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	is_deciding	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	is_finished	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	keep	shell	hands each kind of upkeep to its handler and publishes the state after
+rust/crates/writer/src/pipeline/writer.rs	keep_duty	shell	hands each duty to its handler and publishes the status after
 rust/crates/writer/src/pipeline/writer.rs	key	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/writer.rs	keys_work	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	leased	shell	forwards one request or control to the writer actor
@@ -41462,6 +41473,7 @@ rust/crates/writer/src/pipeline/writer.rs	measure_owed_evidence	shell	measures t
 rust/crates/writer/src/pipeline/writer.rs	new	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	new_pipeline	shell	passes the prefix to pipeline_from; open callees: pipeline_from (this file), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	not_before	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/writer/src/pipeline/writer.rs	note_cut	shell	carries out the notes that plan_step::cut_effects decided
 rust/crates/writer/src/pipeline/writer.rs	note_flush_pressure	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	notify_decided	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	observe_first_write	shell	Test support attaches a preparation observer to a batchable first write.
@@ -41493,10 +41505,12 @@ rust/crates/writer/src/pipeline/writer.rs	prepare_dispatch	shell	Executes the cu
 rust/crates/writer/src/pipeline/writer.rs	prepare_for	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	prepare_work	shell	Holds the preparation permit while the joined read prefetches the published snapshot, leaving failed reads to the ordered turn.
 rust/crates/writer/src/pipeline/writer.rs	publish	shell	replaces the watched status and asks wakes_residency
+rust/crates/writer/src/pipeline/writer.rs	publish_catalog_gap	shell	publishes the catalog root and logs a refusal
 rust/crates/writer/src/pipeline/writer.rs	publish_cold_offload	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	publish_derived	shell	passes the record to publish_job of the pipeline
 rust/crates/writer/src/pipeline/writer.rs	publish_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	publish_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_now	shell	publishes one derived record, times it and answers its caller
 rust/crates/writer/src/pipeline/writer.rs	publish_snapshot	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	published_reaches	shell	reaches_horizon decides; open callees: published_witnessed_lo (this file)
 rust/crates/writer/src/pipeline/writer.rs	published_witnessed_lo	shell	thin delegation and state projection shell
@@ -41514,6 +41528,8 @@ rust/crates/writer/src/pipeline/writer.rs	refuse_unsettled	shell	sends the refus
 rust/crates/writer/src/pipeline/writer.rs	refuse_unsettled_after_cut	shell	sends the refusal to whoever waits
 rust/crates/writer/src/pipeline/writer.rs	refused_with_reason	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	release	shell	thin shell; delegates decision to verified turns
+rust/crates/writer/src/pipeline/writer.rs	release_space	shell	runs the release that relief_step::relief_work chose and says how it ended
+rust/crates/writer/src/pipeline/writer.rs	release_waiting	shell	runs the frozen turns in order; upkeep_step decides what goes between and after them
 rust/crates/writer/src/pipeline/writer.rs	relieve	shell	runs one relief step in an idle cut slot and records when it ran
 rust/crates/writer/src/pipeline/writer.rs	relieve_by_publishing	shell	finishes a raised floor, or starts the cut that publishes it
 rust/crates/writer/src/pipeline/writer.rs	relieve_log	shell	dispatches one relief step of the log
@@ -41543,6 +41559,7 @@ rust/crates/writer/src/pipeline/writer.rs	sample_under	shell	takes one idle time
 rust/crates/writer/src/pipeline/writer.rs	schedule	shell	maps a continuation to the schedule of plan_step
 rust/crates/writer/src/pipeline/writer.rs	send_boxed_work	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	send_live	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	serving	shell	gives each purpose its class; publication_turn::purpose_of decides the purpose
 rust/crates/writer/src/pipeline/writer.rs	settle_cut_step	shell	carries out the effects that plan_step::cut_effects decided
 rust/crates/writer/src/pipeline/writer.rs	settle_on_exit	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_epoch decides; open callees: require_settled_epoch (this file)
@@ -41559,6 +41576,7 @@ rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	Check
 rust/crates/writer/src/pipeline/writer.rs	stage_ordered	shell	Takes the grant of the staged candidate and folds its armed expiries with desk_step::earliest_step.
 rust/crates/writer/src/pipeline/writer.rs	start_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	start_cut_for	shell	Starts the flush upload in the idle slot and reports failed starts to the space watch and recovery path.
+rust/crates/writer/src/pipeline/writer.rs	start_idle_cut	shell	begins a cut where the verified phase machine has an idle slot
 rust/crates/writer/src/pipeline/writer.rs	status	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	sync	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	take_decided	shell	thin variant projection or dispatch over enum

@@ -238858,7 +238858,11 @@
         "rtdb_writer::pipeline::kept_packets::kept_packets_step::waits_to_fill": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
         "rtdb_writer::pipeline::suspension::suspension_step::scanned_record": "rust/crates/writer/src/pipeline/suspension_step.rs",
         "rtdb_writer::pipeline::flush::root_run::root_work": "rust/crates/writer/src/pipeline/flush/root_run.rs",
-        "rtdb_writer::pipeline::flush::drain_run::drain_work": "rust/crates/writer/src/pipeline/flush/drain_run.rs"
+        "rtdb_writer::pipeline::flush::drain_run::drain_work": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+        "rtdb_writer::pipeline::writer::publication_turn::absorbed": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+        "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_write": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+        "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_control": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::relief_work": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
       },
       "controls": {
         "show_unregistered_head": {
@@ -247196,6 +247200,48 @@
           "find": "Ask::Publish => Work::Write(DrainWrite::Publish),",
           "replace": "Ask::Publish => Work::Write(DrainWrite::Catch),",
           "defect": "Publishes a catalog root where a root through the head was asked for."
+        },
+        "a_derived_record_absorbs_an_erase": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::absorbed",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "if derived { None } else { named }",
+          "replace": "if derived { named } else { named }",
+          "defect": "Let a derived record go ahead as the rewrite of an erase."
+        },
+        "a_rewrite_loses_its_erase": {
+          "function": "rtdb_writer::pipeline::writer::publication_turn::absorbed",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "pub(super) fn absorbed<V>(derived: bool, named: Option<V>) -> Option<V> {\n",
+          "replace": "pub(super) fn absorbed<V>(derived: bool, named: Option<V>) -> Option<V> {\n    let derived = true;\n",
+          "defect": "Forget the erase that a rewrite absorbs, so that its deadline orders nothing."
+        },
+        "an_erasing_write_passes_a_checkpoint": {
+          "function": "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_write",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "if erases { Self::ErasureWrite } else { Self::Other }\n    }",
+          "replace": "if erases { Self::Other } else { Self::Other }\n    }",
+          "defect": "Let a write that erases run beside a checkpoint upload."
+        },
+        "a_checkpoint_edit_passes_a_checkpoint": {
+          "function": "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_control",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "if edits_checkpoint { Self::CheckpointSensitiveControl } else { Self::Other }\n    }",
+          "replace": "if edits_checkpoint { Self::Other } else { Self::Other }\n    }",
+          "defect": "Let a control change what a checkpoint upload reads."
+        },
+        "a_trim_publishes_a_root": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::relief_work",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Relief::Trim => ReliefWork::Release(Release::Trim),\n        Relief::Measure => ReliefWork::Release(Release::Measure),\n    }\n}",
+          "replace": "Relief::Trim => ReliefWork::Release(Release::Root),\n        Relief::Measure => ReliefWork::Release(Release::Measure),\n    }\n}",
+          "defect": "Publish a root again where the log was to be trimmed."
+        },
+        "a_relief_cut_waits_as_a_publication": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::relief_work",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "    match step {\n        Relief::Publish => ReliefWork::Publish,\n        Relief::Cut => ReliefWork::Cut,",
+          "replace": "    match step {\n        Relief::Publish => ReliefWork::Publish,\n        Relief::Cut => ReliefWork::Publish,",
+          "defect": "Publish a cut that was never taken."
         }
       },
       "left_out": {

@@ -138,11 +138,11 @@ use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx_contract::adapter::{AdapterSubmitOptions, SubmitScope};
 
-use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
+use super::log_pressure::{Release, Relief, ReliefMark, ReliefSchedule, ReliefWork, relief_work};
 use publication_turn::{Purpose, TurnLine};
 use upkeep_step::{Gap, cuts_again, takes_write};
 use super::bound_seed;
-use super::flush::{CheckpointOwner, CutWork, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PreparedTrim, PublicationBasis, ROOT_ATTEMPTS, UploadedCut, WRITER_UPLOAD_LEASE};
+use super::flush::{CheckpointOwner, CutUpload, CutWork, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PreparedTrim, PublicationBasis, ROOT_ATTEMPTS, RootCut, TrimPlan, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
     LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     Speculation, Uuid, missing_receipt,
@@ -1575,13 +1575,10 @@ impl CutSubmissionKind {
     fn of(submission: &Submission) -> Self {
         match submission {
             Submission::Shutdown(..) | Submission::End(..) => Self::ShutdownOrMove,
-            Submission::Flush(_)
-            | Submission::Park(_)
-            | Submission::AfterCut(_)
-            | Submission::IdleOwnerTime { .. }
-            | Submission::ReceiptWitness { .. } => Self::BarrierAfterCut,
-            Submission::Write(work) if work.request.uses_erasure() => Self::ErasureWrite,
-            Submission::Control(control) if edits_checkpoint(control) => Self::CheckpointSensitiveControl,
+            Submission::Flush(_) | Submission::Park(_) | Submission::AfterCut(_)
+            | Submission::IdleOwnerTime { .. } | Submission::ReceiptWitness { .. } => Self::BarrierAfterCut,
+            Submission::Write(work) => Self::of_write(work.request.uses_erasure()),
+            Submission::Control(control) => Self::of_control(edits_checkpoint(control)),
             _ => Self::Other,
         }
     }
@@ -1808,11 +1805,16 @@ struct Dues {
 
 /// Work that falls due in the writer itself, with what its source carried.
 enum Upkeep {
+    Cut(Result<(AppendAuthority, CutReady)>),
+    HoldLease,
+    Duty(Duty),
+}
+
+/// Upkeep after which the writer publishes its status, whatever came of it.
+enum Duty {
     IdleCut,
     Relief(ReliefMark),
-    Cut(Result<(AppendAuthority, CutReady)>),
     Recovery,
-    HoldLease,
     Page(PageUpkeep),
 }
 
@@ -2172,39 +2174,38 @@ impl WriterDesk {
     }
 
     async fn dispatch_publication(&mut self, record: Box<PreparedPublication>, reply: Reply<CatalogDecision>) {
+        self.start_idle_cut().await;
         let Self { database, status, cuts, .. } = self;
-        let monotonic = database.monotonic();
+        match plan_step::publication_wait(database.settled_prefix().map(|_| ()), cuts.is_active()) {
+            Err(error) => drop(reply.send(Err(error))),
+            Ok(true) => hold_publication(database, cuts, record, reply),
+            Ok(false) => publish_now(database, status, record, reply).await,
+        }
+    }
+
+    /// Begins a flush cut where none is in flight, and publishes the status that it leaves.
+    async fn start_idle_cut(&mut self) {
+        let Self { database, status, cuts, .. } = self;
         if let Some(slot) = cuts.idle() {
             start_cut(database, slot).await;
             status.publish(database);
-        }
-        match plan_step::publication_wait(database.settled_prefix().map(|_| ()), cuts.is_active()) {
-            Err(error) => drop(reply.send(Err(error))),
-            Ok(true) => {
-                let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
-                if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
-                    drop(reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
-                        "Derived publications are waiting for the flush cut in progress"))));
-                }
-            }
-            Ok(false) => {
-                let started = monotonic.now();
-                let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
-                tracing::debug!(target: "rtdb::writer::commit",
-                    publish_derived_us = monotonic.now().saturating_duration_since(started).as_micros() as u64);
-                ports::finish(database, status, reply, result);
-            }
         }
     }
 
     async fn keep(&mut self, upkeep: Upkeep) {
         match upkeep {
-            Upkeep::IdleCut => self.cut_idle().await,
-            Upkeep::Relief(mark) => self.relieve(mark).await,
-            Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
-            Upkeep::Recovery => self.recover().await,
-            Upkeep::HoldLease => return self.end_idle_hold().await,
-            Upkeep::Page(page) => self.turn_page(page).await,
+            Upkeep::Cut(uploaded) => self.cut_ended(uploaded).await,
+            Upkeep::HoldLease => self.end_idle_hold().await,
+            Upkeep::Duty(duty) => self.keep_duty(duty).await,
+        }
+    }
+
+    async fn keep_duty(&mut self, duty: Duty) {
+        match duty {
+            Duty::IdleCut => self.cut_idle().await,
+            Duty::Relief(mark) => self.relieve(mark).await,
+            Duty::Recovery => self.recover().await,
+            Duty::Page(page) => self.turn_page(page).await,
         }
         self.status.publish(&self.database);
     }
@@ -2237,15 +2238,19 @@ impl WriterDesk {
 
     async fn turn_page(&mut self, page: PageUpkeep) {
         let (action, reset_turn) = duty_step::page_step(page, self.run_page(page).await);
+        self.follow_page(action).await;
+        if reset_turn {
+            self.seed_turn = self.database.monotonic().now().saturating_add(bound_seed::TURN);
+        }
+    }
+
+    async fn follow_page(&mut self, action: Swept) {
         match action {
             Swept::Cut => self.begin_cut().await,
             Swept::Rest => {}
             Swept::RetryExpiry => self.database.defer_row_expiry(),
             Swept::RetrySeed => self.database.defer_bound_seed(),
             Swept::RetryReclaim => self.database.defer_bound_reclaim(),
-        }
-        if reset_turn {
-            self.seed_turn = self.database.monotonic().now().saturating_add(bound_seed::TURN);
         }
     }
 
@@ -2265,29 +2270,40 @@ impl WriterDesk {
     }
 
     async fn cut_ended(&mut self, uploaded: Result<(AppendAuthority, CutReady)>) {
-        let Self { database, status, input, controls, barrier, pending, revocations, cuts, .. } = self;
+        let Self { database, status, cuts, .. } = self;
         let CutLifecycle { upload, waiting } = cuts;
         *upload = Box::pin(finish_cut(database, status, uploaded, waiting, Continuation::IfDue)).await;
-        if upload.is_none() {
-            // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
-            let mut interleaved = false;
-            for turn in waiting.release() {
-                hear_control(pending, controls);
-                if takes_write(gap_before(&turn, database, pending.is_some(), barrier.is_some())) {
-                    match input.try_recv() {
-                        Ok(Submission::Write(work)) if work.batchable() => {
-                            Box::pin(burst(database, status, input, barrier,
-                                controls, pending, revocations, work, submission::Turn::BeforePublication)).await;
-                            interleaved = true;
-                        }
-                        Ok(other) => *barrier = Some(other),
-                        Err(mpsc::error::TryRecvError::Empty | mpsc::error::TryRecvError::Disconnected) => {}
-                    }
-                }
-                close_turn(turn, asks_to_leave(pending.as_ref()), database, status).await;
+        if upload.is_none() { self.release_waiting().await; }
+    }
+
+    /// Runs the publications that waited for the cut, each behind at most one foreground burst.
+    async fn release_waiting(&mut self) {
+        // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
+        let mut interleaved = false;
+        for turn in self.cuts.waiting.release() {
+            hear_control(&mut self.pending, &mut self.controls);
+            if takes_write(gap_before(&turn, &self.database, self.pending.is_some(), self.barrier.is_some())) {
+                interleaved |= self.interleave_write().await;
             }
-            cut_after_waiting(database, status, upload, pending.is_some(), interleaved).await;
+            close_turn(turn, asks_to_leave(self.pending.as_ref()), &mut self.database, &self.status).await;
         }
+        let leaves = self.pending.is_some();
+        cut_after_waiting(&mut self.database, &self.status, &mut self.cuts.upload, leaves, interleaved).await;
+    }
+
+    /// Whether a burst ran on the next submission. One that cannot join a burst waits as the barrier.
+    async fn interleave_write(&mut self) -> bool {
+        let Self { database, status, input, controls, barrier, pending, revocations, .. } = self;
+        match input.try_recv() {
+            Ok(Submission::Write(work)) if work.batchable() => {
+                Box::pin(burst(database, status, input, barrier,
+                    controls, pending, revocations, work, submission::Turn::BeforePublication)).await;
+                return true;
+            }
+            Ok(other) => *barrier = Some(other),
+            Err(mpsc::error::TryRecvError::Empty | mpsc::error::TryRecvError::Disconnected) => {}
+        }
+        false
     }
 
     async fn end_idle_hold(&mut self) {
@@ -2302,6 +2318,28 @@ impl WriterDesk {
     }
 }
 
+/// Holds `record` back until the cut in flight is published, or refuses it where too many wait.
+fn hold_publication(
+    database: &WriterCore, cuts: &mut CutLifecycle, record: Box<PreparedPublication>, reply: Reply<CatalogDecision>,
+) {
+    let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
+    if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
+        drop(reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
+            "Derived publications are waiting for the flush cut in progress"))));
+    }
+}
+
+async fn publish_now(
+    database: &mut WriterCore, status: &Observations, record: Box<PreparedPublication>, reply: Reply<CatalogDecision>,
+) {
+    let monotonic = database.monotonic();
+    let started = monotonic.now();
+    let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
+    tracing::debug!(target: "rtdb::writer::commit",
+        publish_derived_us = monotonic.now().saturating_duration_since(started).as_micros() as u64);
+    ports::finish(database, status, reply, result);
+}
+
 impl Sources<Turns, WriterNews> for WriterDesk {
     fn sources(&mut self, _: &Turns) -> Vec<(WriterSource, BoxFuture<'_, WriterNews>)> {
         let Self { database, input, controls, revocations, cuts, seed_turn, dues, .. } = self;
@@ -2312,7 +2350,7 @@ impl Sources<Turns, WriterNews> for WriterDesk {
                 let (epoch, observation) = revocations.next(database).await;
                 WriterNews::Submission(Submission::RevocationPoll(epoch, observation))
             }.boxed()),
-            (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Page(PageUpkeep::SeedTurn))),
+            (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Duty(Duty::Page(PageUpkeep::SeedTurn)))),
             (WriterSource::Input, async move {
                 input.recv().await.map_or(WriterNews::Closed, WriterNews::Submission)
             }.boxed()),
@@ -2342,7 +2380,7 @@ fn wake_after(
     let clock = Arc::clone(clock);
     async move {
         clock.sleep(delay).await;
-        WriterNews::Upkeep(Upkeep::Page(page))
+        WriterNews::Upkeep(Upkeep::Duty(Duty::Page(page)))
     }.boxed()
 }
 
@@ -2351,9 +2389,9 @@ fn planned_sources(
     clock: &Arc<dyn bijection_effects::Monotonic>, dues: &Dues,
 ) -> impl Iterator<Item = (WriterSource, BoxFuture<'static, WriterNews>)> {
     [
-        dues.idle_cut.map(|due| (WriterSource::IdleCut, wake_at(clock, due, Upkeep::IdleCut))),
-        dues.relief.map(|(mark, due)| (WriterSource::Relief, wake_at(clock, due, Upkeep::Relief(mark)))),
-        dues.recovery.map(|due| (WriterSource::Recovery, wake_at(clock, due, Upkeep::Recovery))),
+        dues.idle_cut.map(|due| (WriterSource::IdleCut, wake_at(clock, due, Upkeep::Duty(Duty::IdleCut)))),
+        dues.relief.map(|(mark, due)| (WriterSource::Relief, wake_at(clock, due, Upkeep::Duty(Duty::Relief(mark))))),
+        dues.recovery.map(|due| (WriterSource::Recovery, wake_at(clock, due, Upkeep::Duty(Duty::Recovery)))),
         dues.hold.as_ref().map(|(_, due)| (WriterSource::HoldLease, wake_at(clock, *due, Upkeep::HoldLease))),
         dues.expiry.map(|delay| (WriterSource::Expiry, wake_after(clock, delay, PageUpkeep::Expiry))),
         dues.seeding.map(|delay| (WriterSource::Seeding, wake_after(clock, delay, PageUpkeep::Seeding))),
@@ -2485,6 +2523,17 @@ impl CutReady {
             Self::Tables(_) | Self::Image(..) | Self::Checkpoint(..) | Self::Trim(..) => CutPhase::Checkpoint,
         }
     }
+
+    /// The name that the flow records the step under.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Files(_) => "files",
+            Self::Tables(_) => "tables",
+            Self::Image(..) => "image",
+            Self::Checkpoint(..) => "checkpoint",
+            Self::Trim(..) => "trim",
+        }
+    }
 }
 
 fn checkpoint_work(work: &CutWork) -> CheckpointWork {
@@ -2515,35 +2564,53 @@ impl CutTask {
         database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize,
         continuation: Continuation,
     ) -> Result<Option<Self>> {
-        let step = checkpoint_work(&work);
-        let Some(intake) = checkpoint_intake(attempt, ROOT_ATTEMPTS, step) else {
+        let Some(intake) = checkpoint_intake(attempt, ROOT_ATTEMPTS, checkpoint_work(&work)) else {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
         };
         let task = match work {
-            CutWork::Image(cut) => {
-                let checkpoint = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
-                rtdb_effects::task::spawn(async move {
-                    Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt))
-                })
-            }
-            CutWork::Retention(image) => {
-                let Some(plan) = database.settled_flush(epoch)?.prepare_retention(epoch, *image).await? else { return Ok(None) };
-                rtdb_effects::task::spawn(async move {
-                    Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt))
-                })
-            }
-            CutWork::Trim(plan) => {
-                let successor = if plan_step::probe_trim_successor(continuation.schedule()) && database.settled_prefix()?.bytes_due() {
-                    database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
-                        .map(|upload| AbortOnDropHandle::new(rtdb_effects::task::spawn(upload.upload())))
-                } else { None };
-                rtdb_effects::task::spawn(async move {
-                    Ok(CutReady::Trim(Box::new(plan.prepare().await?), successor))
-                })
-            }
+            CutWork::Image(cut) => Some(image_worker(database, epoch, cut, attempt).await?),
+            CutWork::Retention(image) => retention_worker(database, epoch, *image, attempt).await?,
+            CutWork::Trim(plan) => Some(trim_worker(database, epoch, plan, continuation).await?),
         };
-        Ok(Some(Self::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake }))
+        Ok(task.map(|task| Self::Checkpoint { epoch, task, intake }))
     }
+}
+
+type CutWorker = AbortOnDropHandle<Result<CutReady>>;
+
+async fn image_worker(database: &mut WriterCore, epoch: AppendAuthority, cut: RootCut, attempt: usize) -> Result<CutWorker> {
+    let checkpoint = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
+    Ok(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
+        Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt))
+    })))
+}
+
+/// `None` where the image no longer has a cut to retain for.
+async fn retention_worker(
+    database: &mut WriterCore, epoch: AppendAuthority, image: PreparedRoot, attempt: usize,
+) -> Result<Option<CutWorker>> {
+    let Some(plan) = database.settled_flush(epoch)?.prepare_retention(epoch, image).await? else { return Ok(None) };
+    Ok(Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
+        Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt))
+    }))))
+}
+
+async fn trim_worker(
+    database: &mut WriterCore, epoch: AppendAuthority, plan: Box<TrimPlan>, continuation: Continuation,
+) -> Result<CutWorker> {
+    let successor = trim_successor(database, epoch, continuation).await?;
+    Ok(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
+        Ok(CutReady::Trim(Box::new(plan.prepare().await?), successor))
+    })))
+}
+
+/// The upload of the next cut, where its bytes are due already while the log is trimmed for this one.
+async fn trim_successor(
+    database: &mut WriterCore, epoch: AppendAuthority, continuation: Continuation,
+) -> Result<Option<AbortOnDropHandle<Result<UploadedCut>>>> {
+    if !plan_step::probe_trim_successor(continuation.schedule()) || !database.settled_prefix()?.bytes_due() { return Ok(None); }
+    Ok(database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
+        .map(|upload| AbortOnDropHandle::new(rtdb_effects::task::spawn(upload.upload()))))
 }
 
 /// Captures a flush cut between append groups, then uploads its files in `slot` while the actor accepts more work.
@@ -2581,13 +2648,20 @@ async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief
     // Beside every step, so a step that keeps failing cannot hide that collection made room.
     measure_owed_evidence(database);
     if let Some(act) = act_of(step) { database.begin_space(act); }
-    let done = match step {
-        Relief::Publish => return Box::pin(relieve_by_publishing(database, slot, epoch)).await,
+    match relief_work(step) {
+        ReliefWork::Publish => Box::pin(relieve_by_publishing(database, slot, epoch)).await,
         // The policy's thresholds do not apply: the trim that follows needs these rows in a root.
-        Relief::Cut => return Box::pin(start_cut_for(database, slot, super::flush::Trigger::Park)).await,
-        Relief::Root => Box::pin(database.flush_writer().publish_covering_root(epoch)).await,
-        Relief::Trim => Box::pin(database.flush_writer().release_log(epoch)).await,
-        Relief::Measure => Ok(()),
+        ReliefWork::Cut => Box::pin(start_cut_for(database, slot, super::flush::Trigger::Park)).await,
+        ReliefWork::Release(release) => release_space(database, epoch, step, release).await,
+    }
+}
+
+/// Runs a relief step that needs no upload, and says how its act ended.
+async fn release_space(database: &mut WriterCore, epoch: AppendAuthority, step: Relief, release: Release) {
+    let done = match release {
+        Release::Root => Box::pin(database.flush_writer().publish_covering_root(epoch)).await,
+        Release::Trim => Box::pin(database.flush_writer().release_log(epoch)).await,
+        Release::Measure => Ok(()),
     };
     end_relief(database, step, done).await;
 }
@@ -2623,21 +2697,30 @@ async fn end_relief(database: &mut WriterCore, step: Relief, done: Result<()>) {
 
 async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: super::flush::Trigger) {
     let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
-    if database.require_prefix().is_ok_and(|prefix| database.flush_start(prefix, trigger).is_some()) { database.begin_space(SpaceAct::Cut); }
+    announce_cut(database, trigger);
     match Box::pin(database.flush_writer().begin_cut(epoch, trigger)).await {
-        Ok(Some(cut)) => {
-            let now = database.monotonic().now();
-            let used = database.write_state.unpublished.unpublished();
-            database.flush_cut.flow.begin(now, used);
-            slot.begin(epoch, AbortOnDropHandle::new(rtdb_effects::task::spawn(cut.upload())));
-        }
+        Ok(Some(cut)) => upload_cut(database, slot, epoch, cut),
         Ok(None) => database.space_watch.stopped(SpaceAct::Cut),
-        Err(error) => {
-            tracing::warn!(code = error.code.name, "A flush cut did not begin; the next group retries it");
-            database.note_space(SpaceAct::Cut, Some(&error));
-            Box::pin(database.writes().recover_after_failure()).await;
-        }
+        Err(error) => cut_refused(database, error).await,
     }
+}
+
+/// Tells the space watch of a cut that is about to begin.
+fn announce_cut(database: &WriterCore, trigger: super::flush::Trigger) {
+    if database.require_prefix().is_ok_and(|prefix| database.flush_start(prefix, trigger).is_some()) { database.begin_space(SpaceAct::Cut); }
+}
+
+fn upload_cut(database: &mut WriterCore, slot: IdleSlot<'_>, epoch: AppendAuthority, cut: CutUpload) {
+    let now = database.monotonic().now();
+    let used = database.write_state.unpublished.unpublished();
+    database.flush_cut.flow.begin(now, used);
+    slot.begin(epoch, AbortOnDropHandle::new(rtdb_effects::task::spawn(cut.upload())));
+}
+
+async fn cut_refused(database: &mut WriterCore, error: Anomaly) {
+    tracing::warn!(code = error.code.name, "A flush cut did not begin; the next group retries it");
+    database.note_space(SpaceAct::Cut, Some(&error));
+    Box::pin(database.writes().recover_after_failure()).await;
 }
 
 async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mut Option<CutTask>, waiting: &mut Waiting) {
@@ -2663,20 +2746,42 @@ async fn finish_trim(
 /// (`Advance`); a successor's files follow only a finished trim, a checkpoint step (`Handoff`).
 async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<CutStep> {
     let (epoch, phase) = ready?;
+    advance_phase(database, epoch, phase, continuation).await
+}
+
+async fn advance_phase(
+    database: &mut WriterCore, epoch: AppendAuthority, phase: CutReady, continuation: Continuation,
+) -> Result<CutStep> {
     let mut flush = database.settled_flush(epoch)?;
     let next = match phase {
-        CutReady::Files(uploaded) => {
-            let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
-            let task = rtdb_effects::task::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
-            return Ok(CutStep::Advance(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
-        }
-        CutReady::Tables(prepared) => flush.commit_tables(epoch, *prepared).await?
-            .map(|cut| (CutWork::Image(cut), 0)),
+        CutReady::Files(uploaded) => return plan_cut_tables(&mut flush, epoch, uploaded).await,
+        CutReady::Tables(prepared) => flush.commit_tables(epoch, *prepared).await?.map(|cut| (CutWork::Image(cut), 0)),
         CutReady::Image(image, attempt) => Some((CutWork::Retention(image), attempt)),
-        CutReady::Checkpoint(prepared, attempt) => flush.commit_cut(epoch, *prepared).await?
-            .map(|retry| (retry, writer_w31_step::next_attempt(attempt))),
+        CutReady::Checkpoint(prepared, attempt) => commit_checkpoint(&mut flush, epoch, *prepared, attempt).await?,
         CutReady::Trim(prepared, successor) => return finish_trim(&mut flush, epoch, prepared, successor).await,
     };
+    continue_checkpoint(database, epoch, next, continuation).await
+}
+
+/// The step that prepares the tables of the uploaded files. Files of a cut that is no longer pending end it.
+async fn plan_cut_tables(
+    flush: &mut super::flush::FlushWriter<'_>, epoch: AppendAuthority, uploaded: UploadedCut,
+) -> Result<CutStep> {
+    let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
+    let task = rtdb_effects::task::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
+    Ok(CutStep::Advance(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }))
+}
+
+/// Publishes the checkpoint, and answers the work that is left with the attempt that it is counted as.
+async fn commit_checkpoint(
+    flush: &mut super::flush::FlushWriter<'_>, epoch: AppendAuthority, prepared: PreparedCut, attempt: usize,
+) -> Result<Option<(CutWork, usize)>> {
+    Ok(flush.commit_cut(epoch, prepared).await?.map(|retry| (retry, writer_w31_step::next_attempt(attempt))))
+}
+
+async fn continue_checkpoint(
+    database: &mut WriterCore, epoch: AppendAuthority, next: Option<(CutWork, usize)>, continuation: Continuation,
+) -> Result<CutStep> {
     let Some((work, attempt)) = next else { return Ok(CutStep::Retire) };
     CutTask::checkpoint(database, epoch, work, attempt, continuation).await.map(CutStep::advance)
 }
@@ -2697,40 +2802,43 @@ async fn finish_cut(
     let schedule = Continuation::of(plan_step::step_cut_schedule(waiting.line.entries.is_empty(), continuation.schedule()));
     let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    let (finished, event) = match stepped {
-        Ok(step) => {
-            let (task, event) = step.taken(prior);
-            (Ok(task), event)
-        }
-        Err(error) => (Err(error), CutEvent::Retire),
-    };
+    let (finished, event) = cut_taken(stepped, prior);
     let effects = plan_step::cut_effects(
         event == CutEvent::Handoff, event == CutEvent::Advance,
         matches!(&finished, Ok(Some(_))), finished.is_ok(),
     );
     let now = clock.now();
     database.flush_cut.flow.advance(now, used, phase, effects.note_space, finished.is_ok());
+    note_cut(database, finished.as_ref().err(), effects, now, used);
+    settle_cut_step(database, status, finished, effects, started).await
+}
+
+/// The task that the slot goes on with after a step, and the event of the cut machine. A step that failed retires the cut.
+fn cut_taken(stepped: Result<CutStep>, prior: Option<CutPhase>) -> (Result<Option<CutTask>>, CutEvent) {
+    match stepped {
+        Ok(step) => {
+            let (task, event) = step.taken(prior);
+            (Ok(task), event)
+        }
+        Err(error) => (Err(error), CutEvent::Retire),
+    }
+}
+
+/// Tells the flow and the space watch what [`plan_step::cut_effects`] found due after a step.
+fn note_cut(database: &mut WriterCore, refused: Option<&Anomaly>, effects: plan_step::CutEffects, now: Tick, used: u64) {
     if effects.record_overlap {
         database.flush_cut.flow.begin(now, used);
         tracing::debug!(target: "rtdb::writer::flow", overlapping_uploads = 1u64);
     }
     // A step before the last one says nothing yet: the next one can still be refused.
-    if event != CutEvent::Advance { database.note_space(SpaceAct::Cut, finished.as_ref().err()); }
-    if let Ok(Some(_)) = &finished { database.begin_space(SpaceAct::Cut); }
-    settle_cut_step(database, status, finished, effects, started).await
+    if effects.note_space { database.note_space(SpaceAct::Cut, refused); }
+    if effects.keep_task { database.begin_space(SpaceAct::Cut); }
 }
 
 /// The phase of the cut whose step ended, and the name that the flow records it under. A step that failed has none.
 fn cut_told(ready: &Result<(AppendAuthority, CutReady)>) -> (Option<CutPhase>, &'static str) {
     let Ok((_, step)) = ready else { return (None, "failed") };
-    let name = match step {
-        CutReady::Files(_) => "files",
-        CutReady::Tables(_) => "tables",
-        CutReady::Image(..) => "image",
-        CutReady::Checkpoint(..) => "checkpoint",
-        CutReady::Trim(..) => "trim",
-    };
-    (Some(step.phase()), name)
+    (Some(step.phase()), step.name())
 }
 
 /// Hands back the step that the cut goes on with. A cut that ended or failed has none, and its writer recovers from what is left.
@@ -2744,16 +2852,22 @@ async fn settle_cut_step(
             schedule_checkpoint_us = clock.now().saturating_duration_since(started).as_micros() as u64);
         return Some(task);
     }
-    if let Err(error) = finished {
+    end_cut(database, status, finished.err(), effects.recover_after_failure, started).await;
+    None
+}
+
+/// Closes a cut that goes on with no step, and recovers the writer from what it left.
+async fn end_cut(database: &mut WriterCore, status: &Observations, refused: Option<Anomaly>, recovers: bool, started: Tick) {
+    let clock = database.monotonic();
+    if let Some(error) = refused {
         tracing::warn!(code = error.code.name, "A flush cut did not finish; the next group resumes it");
     }
-    if effects.recover_after_failure {
+    if recovers {
         Box::pin(database.writes().recover_after_failure()).await;
     }
     status.publish(database);
     tracing::debug!(target: "rtdb::writer::commit",
         finish_cut_us = clock.now().saturating_duration_since(started).as_micros() as u64);
-    None
 }
 
 /// An erasure precedes the catalog seal. Ordinary work yields one bounded intake to foreground writes.
@@ -2785,22 +2899,22 @@ impl PublicationTurn<PreparedPublication> {
         };
         let epoch = prefix.authority;
         match self {
-            Self::Catalog => {
-                if let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await
-                {
-                    tracing::warn!(code = error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
-                }
-            }
+            Self::Catalog => publish_catalog_gap(database, epoch).await,
             Self::Derived(_, record, reply) => {
                 let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
-                status.publish(database);
-                let _ = reply.send(result);
+                ports::finish(database, status, reply, result);
             }
         }
         Box::pin(database.writes().recover_after_failure()).await;
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",
             publication_turn_us = clock.now().saturating_duration_since(started).as_micros() as u64);
+    }
+}
+
+async fn publish_catalog_gap(database: &mut WriterCore, epoch: AppendAuthority) {
+    if let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await {
+        tracing::warn!(code = error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
 }
 
@@ -2840,12 +2954,18 @@ impl DerivedClass {
         record: &PublishRecord, deadline_of: impl Fn(rtdb_storage_encoding::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
-        let erase = publication.absorbs_erase.filter(|_| !record.is_derived());
-        match publication_turn::purpose_of(
+        let erase = publication_turn::absorbed(record.is_derived(), publication.absorbs_erase);
+        let purpose = publication_turn::purpose_of(
             erase.is_some(), rewrite.map(|rewrite| matches!(rewrite, CapRewrite::First)),
             publication.horizon.is_some(), publication.tail.is_some(), publication.inputs.len(), publication.outputs.len(),
-        ) {
-            Purpose::Erasure => Self::Erasure { deadline: erase.map_or(Timestamp::MIN, |erase| deadline_or_now(erase, deadline_of(erase))) },
+        );
+        Self::serving(purpose, erase.map_or(Timestamp::MIN, |erase| deadline_or_now(erase, deadline_of(erase))))
+    }
+
+    /// The class of `purpose`. Only an erasure has a deadline.
+    fn serving(purpose: Purpose, deadline: Timestamp) -> Self {
+        match purpose {
+            Purpose::Erasure => Self::Erasure { deadline },
             Purpose::RestoreIndexes => Self::RestoreIndexes,
             Purpose::Compaction => Self::Compaction,
             Purpose::Horizon => Self::Horizon,
