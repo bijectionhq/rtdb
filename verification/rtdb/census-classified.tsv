@@ -29262,6 +29262,7 @@ rust/crates/sql/src/attachment.rs	scope	shell	Projects the schemas of each input
 rust/crates/sql/src/attachment.rs	single_join	shell	Refuses a dependent without exactly one column, renames that column to the output with its own type, and joins it once.
 rust/crates/sql/src/attachment.rs	try_append	shell	Compares the partitions, the length and flags of the orders, and the keys, and coalesces only where the verified window_append_compatible admits it. A window has one key for each order entry.
 rust/crates/sql/src/batch.rs	batch_size	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/batch.rs	boundary_lexical_bytes	shell	Uses checked ByteSum arithmetic for four bytes per source byte and 256 fixed bytes.
 rust/crates/sql/src/batch.rs	child	shell	Retains the exact layer from prepare_child_layer or reconstructs the admitted leaf with its source and allowance
 rust/crates/sql/src/batch.rs	classify_extended_range	shell	Pairs the first token range with its PREPARE keyword and renders or retains only the range returned by extended_batch_shape
 rust/crates/sql/src/batch.rs	command_size	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -29322,6 +29323,7 @@ rust/crates/sql/src/bind.rs	control_expression	shell	thin SQL binder wrapper del
 rust/crates/sql/src/bind.rs	databases	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	default_database	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	expression_binder	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	expression_state	shell	Forwards the bind inputs and parameter cursor to ExpressionState.
 rust/crates/sql/src/bind.rs	grammar_records	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	insert_missing_id	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	insert_rows	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
@@ -29402,6 +29404,7 @@ rust/crates/sql/src/bind/query.rs	finish_ranked_relation	shell	thin SQL query-bi
 rust/crates/sql/src/bind/query.rs	from_pipeline	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	from_scope	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	full_join_merged_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	hybrid_reciprocal_expr	shell	Builds the CASE expression for a selected weighted reciprocal rank with zero for unselected rows.
 rust/crates/sql/src/bind/query.rs	hybrid_table	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	hybrid_windowed_expr	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	implicit_expression_label	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29529,6 +29532,8 @@ rust/crates/sql/src/control.rs	trim_end	shell	takes the end of the source and on
 rust/crates/sql/src/control.rs	typed_shape	shell	names the shape of a typed string
 rust/crates/sql/src/errors.rs	error	shell	Puts the rendered message under the fixed code SQL_ERROR.
 rust/crates/sql/src/errors.rs	grammar_rejected	shell	Puts the named construct into one fixed text under the fixed code SQL_ERROR.
+rust/crates/sql/src/errors.rs	identifier	shell	Copies the identifier text and quoting bit into the plan.
+rust/crates/sql/src/errors.rs	identifiers	shell	Maps each name component to a plan identifier in source order.
 rust/crates/sql/src/errors.rs	unsupported	shell	Puts the rendered message under the fixed code SQL_UNSUPPORTED.
 rust/crates/sql/src/expression.rs	aggregate	shell	Binds arguments and order keys, supplies the operand type to aggregate_input_step and assembles the aggregate field and filter
 rust/crates/sql/src/expression.rs	aggregate_argument	shell	Projects the sole argument into aggregate_operand and binds its selected COUNT star, exact SUM or ordinary expression
@@ -29618,6 +29623,7 @@ rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell 
 rust/crates/sql/src/expression.rs	sleep_value	shell	Resolves the duration overload and follows sleep_answer to attach, defer or call the effect
 rust/crates/sql/src/expression.rs	spelling	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	string_children	shell	Uses pattern_children for LIKE forms, then visits the written string operands or returns no children
+rust/crates/sql/src/expression.rs	string_function	shell	Renders a rejected string_unit_step measure as an illegal argument.
 rust/crates/sql/src/expression.rs	string_value	shell	Binds string operands in source order and uses string_unit_step and overlay_arguments_step for unit selection and length defaults
 rust/crates/sql/src/expression.rs	substring_value	shell	Requires the start before binding the target and start, then supplies the optional length to substring_arguments_step.
 rust/crates/sql/src/expression.rs	sum_inputs	shell	Folds include_scalar and scalar promotion over non-null legs before cast_shape
@@ -29633,6 +29639,7 @@ rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Supplies field synta
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Follows temporal_syntax_step to check clock precision or validate DATE_TRUNC arguments in grammar order
 rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	with_negation	shell	Supplies the NOT constructor to predicate.
 rust/crates/sql/src/json_access.rs	lower	shell	Builds field and zero-based subscript expressions in path order and applies the text cast selected by JsonAccess::returns_text
 rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal
 rust/crates/sql/src/json_access.rs	path_literal	shell	Projects a borrowed string or the signed integer from types::literal and propagates parse errors before signed_path
@@ -29672,6 +29679,7 @@ rust/crates/sql/src/parse.rs	has_returning	shell	thin SQL parser parameter-alloc
 rust/crates/sql/src/parse.rs	inner	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	is_explain	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	is_local_workload_statement	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	is_period_or_archive_column	shell	Reports whether the schema vocabulary recognizes the period name.
 rust/crates/sql/src/parse.rs	kind	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	last_setting_value	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	located	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
@@ -29739,12 +29747,15 @@ rust/crates/sql/src/parse.rs	visit_window_spec	shell	thin SQL parser parameter-a
 rust/crates/sql/src/parse.rs	xtql	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/period.rs	instant_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/period.rs	overlaps	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/period.rs	timestamp_literal	shell	Wraps UTC microseconds as a plan literal.
 rust/crates/sql/src/plan_ids.rs	allocate_symbol	shell	Installs and returns the checked counter returned by next_u64
 rust/crates/sql/src/plan_ids.rs	compile_inline	shell	Hands the current binder and parameter counter to compile_query_in
 rust/crates/sql/src/plan_ids.rs	field	shell	Forwards the field declaration to Binder::field
 rust/crates/sql/src/plan_ids.rs	internal_parameter	shell	Returns the previous parameter index after next_usize succeeds
+rust/crates/sql/src/plan_ids.rs	new	shell	Initializes the default binder and symbol cursor with the supplied parameter cursor.
 rust/crates/sql/src/plan_ids.rs	parameter	shell	Forwards index and type to Binder::parameter
 rust/crates/sql/src/plan_ids.rs	parameter_capture	shell	Pairs the internal parameter with the captured field expression at the same index
+rust/crates/sql/src/plan_ids.rs	parameter_types	shell	Borrows the parameter types from the binder.
 rust/crates/sql/src/plan_ids.rs	symbol	shell	Formats the supplied name with the allocated symbol
 rust/crates/sql/src/planning_diagnostic.rs	check	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	column_count	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
