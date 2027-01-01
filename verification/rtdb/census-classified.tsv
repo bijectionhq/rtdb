@@ -34684,6 +34684,7 @@ rust/crates/trust/src/policy.rs	valid	shell	Projects issuer, revision and revoca
 rust/crates/trust/src/policy.rs	versions	shell	Passes the root version and optional signer version to PolicyVersions::observed.
 rust/crates/trust/src/policy.rs	with_issuer	shell	Installs the assignment key at version one only when installs_issuer admits the snapshot.
 rust/crates/trust/src/principal/mod.rs	account	shell	Borrows the configured account or account carried by a role, if present.
+rust/crates/trust/src/principal/mod.rs	account_grant_ids	shell	Uses needs_implicit_denial to prepend the missing default digest and streams the configured grant digests.
 rust/crates/trust/src/principal/mod.rs	account_member	shell	Maps an account to the tenant member representation using the local incarnation or OIDC issuer and subject.
 rust/crates/trust/src/principal/mod.rs	account_role	shell	Pairs a proved account with the authenticated role and delegates to admit.
 rust/crates/trust/src/principal/mod.rs	admit	shell	Charges the checked principal allocation to the memory budget and stores the authority's receipt owner.
@@ -34704,7 +34705,9 @@ rust/crates/trust/src/principal/mod.rs	decision_visibility	shell	Projects the co
 rust/crates/trust/src/principal/mod.rs	digest	shell	Hashes the configured grant and, for a table role, its ordered length-prefixed table names.
 rust/crates/trust/src/principal/mod.rs	embedded_owner	shell	names the root account, the policy of the superuser and the proof of the embedding, and passes them to configured
 rust/crates/trust/src/principal/mod.rs	entry	shell	projects the login out of the authority, or none for a key alone
+rust/crates/trust/src/principal/mod.rs	eq	shell	Delegates tuple equality to PolicyGrant and BTreeMap for the default and overrides, excluding derived caches.
 rust/crates/trust/src/principal/mod.rs	for_account	shell	Separates the wildcard entry from named grants and constructs an empty grant for an absent default.
+rust/crates/trust/src/principal/mod.rs	from_grants	shell	Projects allocation sizes into charged and charge_override, folds include_footprint over default and overrides, and allocates the Arc.
 rust/crates/trust/src/principal/mod.rs	grant_id_on	shell	Hashes the name and grant returned by deciding.
 rust/crates/trust/src/principal/mod.rs	grant_ids	shell	Enumerates the wildcard and named grants and collects their digests.
 rust/crates/trust/src/principal/mod.rs	grants_some_footprint	shell	Scans the default and named entries using RightSet::contains for ReadFootprint.
@@ -34738,6 +34741,7 @@ rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and de
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with
 rust/crates/trust/src/rights.rs	iter	shell	iterates Right::ALL filtered by verified RightSet::contains
 rust/crates/trust/src/rights.rs	serialize	shell	collects RightSet::iter into Vec<Right> for serde
+rust/crates/trust/src/rights.rs	visit_seq	shell	Drains Serde SeqAccess for error precedence and folds each decoded right through RightSet::extend_distinct.
 rust/crates/trust/src/session.rs	admits_floor_request	shell	Supplies lifecycle, coverage, scope and rights facts to raises_floor.
 rust/crates/trust/src/session.rs	admits_lifecycle	shell	Checks the current lease before calling orders_lifecycle.
 rust/crates/trust/src/session.rs	authenticated	shell	Hashes the supplied signed token and stores the authenticated role and lease deadlines.

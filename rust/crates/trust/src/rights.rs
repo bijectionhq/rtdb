@@ -42,15 +42,12 @@ impl<'de> Visitor<'de> for WireRights {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Self::Value, A::Error> {
-        // A longer list must repeat a right.
-        // Finish reading it so a malformed element still fails before the distinctness check.
-        let mut rights = Right::ALL;
-        let mut count = 0usize;
+        // A malformed element takes precedence even after a duplicate.
+        let mut rights = Some(RightSet::NONE);
         while let Some(right) = sequence.next_element::<Right>()? {
-            if let Some(slot) = rights.get_mut(count) { *slot = right; }
-            count = count.saturating_add(1);
+            rights = RightSet::extend_distinct(rights, right);
         }
-        Ok(rights.get(..count).and_then(RightSet::from_distinct))
+        Ok(rights)
     }
 }
 

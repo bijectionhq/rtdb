@@ -153,7 +153,7 @@ pub struct AccessPolicy {
 
 impl PartialEq for AccessPolicy {
     fn eq(&self, other: &Self) -> bool {
-        self.default == other.default && self.overrides == other.overrides
+        (&self.default, &self.overrides) == (&other.default, &other.overrides)
     }
 }
 
@@ -170,10 +170,13 @@ impl AccessPolicy {
     pub fn from_grants(default: PolicyGrant, overrides: BTreeMap<String, PolicyGrant>) -> Arc<Self> {
         // Any principal can outlive the authenticator and retain the entire policy.
         let base = principal_w41_step::charged(default.memory_bytes(), size_of::<Self>(), size_of::<[usize; 2]>());
-        let retained = overrides.iter().fold(base, |bytes, (name, grant)| {
-            principal_w41_step::charged(principal_w41_step::charged(bytes, name.capacity(), 64), grant.memory_bytes(), 0)
+        let initial = (base, policy_step::include_footprint(false, default.rights));
+        let (retained, some_footprint) = overrides.iter().fold(initial, |(bytes, seen), (name, grant)| {
+            (
+                principal_w41_step::charge_override(bytes, name.capacity(), grant.memory_bytes()),
+                policy_step::include_footprint(seen, grant.rights),
+            )
         });
-        let some_footprint = std::iter::once(&default).chain(overrides.values()).any(|grant| grant.rights.contains(Right::ReadFootprint));
         Arc::new(Self { default, overrides, retained, some_footprint })
     }
 
@@ -188,7 +191,7 @@ impl AccessPolicy {
     pub fn account_grant_ids<'a>(
         grants: &'a BTreeMap<String, PolicyGrant>, actor: &'a rtdb_domain::tenant::PrincipalIdentity,
     ) -> impl Iterator<Item = [u8; 32]> + 'a {
-        let implicit = (!grants.contains_key("*")).then(|| PolicyGrant::rights(RightSet::NONE).digest(actor, "*"));
+        let implicit = policy_step::needs_implicit_denial(grants).then(|| PolicyGrant::rights(RightSet::NONE).digest(actor, "*"));
         implicit.into_iter().chain(grants.iter().map(move |(database, grant)| grant.digest(actor, database)))
     }
 

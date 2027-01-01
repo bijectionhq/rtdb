@@ -8,7 +8,7 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use crate::rights::RightSet;
+use crate::rights::{Right, RightSet};
 use rtdb_scalar::text_lookup::under;
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::text_order::{texts_compare_by_their_bytes, two_texts};
@@ -31,6 +31,23 @@ pub(crate) fn deciding<'a, 'n, G>(
         Some(grant) => (database, grant),
         None => ("*", default),
     }
+}
+
+/// A policy revision includes an implicit denial exactly when no default is named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    btree_map_inv(entries) ==> (out <==> (forall|held: String|
+        #[trigger] entries@.contains_key(held) ==> held@ != "*"@)),
+))]
+pub(super) fn needs_implicit_denial<G>(entries: &BTreeMap<String, G>) -> bool {
+    under(entries, "*").is_none()
+}
+
+/// The footprint cache records whether any grant seen so far permits a whole footprint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> seen || rights.holds(Right::ReadFootprint),
+))]
+pub(super) fn include_footprint(seen: bool, rights: RightSet) -> bool {
+    seen || rights.contains(Right::ReadFootprint)
 }
 
 /// A role has no configured rights, even when it also carries a proved account.

@@ -33,12 +33,22 @@ pub(super) fn charge_table(bytes: usize, schema: usize, table: usize) -> usize {
     charged(charged(bytes, schema, 0), table, 96)
 }
 
+/// Each database override retains its name, its grant and a fixed 64-byte entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == charge(bytes as int, name as int + grant as int, 64),
+))]
+pub(super) fn charge_override(bytes: usize, name: usize, grant: usize) -> usize {
+    charged(charged(bytes, name, 64), grant, 0)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     #[test]
     fn a_charge_stops_at_the_greatest_number() {
+        assert_eq!(charge_override(1, 2, 3), 70);
+        assert_eq!(charge_override(1, 2, usize::MAX), usize::MAX);
         assert_eq!(charge_table(1, 2, 3), 102);
         assert_eq!(charge_table(1, usize::MAX, 1), usize::MAX);
         assert_eq!(charged(1, 2, 32), 35);

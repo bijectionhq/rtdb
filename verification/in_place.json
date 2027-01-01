@@ -221050,6 +221050,10 @@
     },
     "rust/crates/trust": {
       "required": {
+        "rtdb_trust::principal::policy_step::include_footprint": "rust/crates/trust/src/principal/policy_step.rs",
+        "rtdb_trust::principal::policy_step::needs_implicit_denial": "rust/crates/trust/src/principal/policy_step.rs",
+        "rtdb_trust::principal::principal_w41_step::charge_override": "rust/crates/trust/src/principal/principal_w41_step.rs",
+        "rtdb_trust::rights::set::RightSet::extend_distinct": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::authorization::decision::database_grant": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::policy::decision::validated_successor": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::principal::principal_step::bearer_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
@@ -221162,6 +221166,34 @@
         "rtdb_trust::access::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
       },
       "controls": {
+        "trust_charge_override": {
+          "function": "rtdb_trust::principal::principal_w41_step::charge_override",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "find": "charged(charged(bytes, name, 64), grant, 0)",
+          "replace": "charged(charged(bytes, name, 0), grant, 0)",
+          "defect": "Omits the fixed charge for a database override."
+        },
+        "trust_extend_distinct": {
+          "function": "rtdb_trust::rights::set::RightSet::extend_distinct",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "Some(set) => if set.contains(right) { None }",
+          "replace": "Some(set) => if set.contains(right) { Some(set) }",
+          "defect": "Accepts a repeated wire right."
+        },
+        "trust_include_footprint": {
+          "function": "rtdb_trust::principal::policy_step::include_footprint",
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "seen || rights.contains(Right::ReadFootprint)",
+          "replace": "seen && rights.contains(Right::ReadFootprint)",
+          "defect": "Drops footprint authority unless both grants allow it."
+        },
+        "trust_needs_implicit_denial": {
+          "function": "rtdb_trust::principal::policy_step::needs_implicit_denial",
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "under(entries, \"*\").is_none()",
+          "replace": "under(entries, \"*\").is_some()",
+          "defect": "Adds implicit denial only for an explicit default."
+        },
         "trust_database_grant_step": {
           "function": "rtdb_trust::authorization::decision::database_grant",
           "file": "rust/crates/trust/src/authorization/decision.rs",

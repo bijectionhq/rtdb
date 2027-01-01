@@ -418,6 +418,22 @@ impl RightSet {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ceiling.covers(self)))]
     pub const fn is_subset_of(self, ceiling: Self) -> bool { ceiling.0 & self.0 == self.0 }
 
+    /// Once a wire sequence repeats a right, no later element can restore distinctness.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        prefix is None ==> out is None,
+        prefix matches Some(set) ==> {
+            &&& (out is Some <==> !set.holds(right))
+            &&& (out matches Some(next) ==> (forall|r: Right| #[trigger] next.holds(r)
+                <==> set.holds(r) || r == right))
+        },
+    ))]
+    pub(super) fn extend_distinct(prefix: Option<Self>, right: Right) -> Option<Self> {
+        match prefix {
+            None => None,
+            Some(set) => if set.contains(right) { None } else { Some(set.with(right)) },
+        }
+    }
+
     /// Builds a right set from a list of distinct rights, refusing any duplicate right.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
