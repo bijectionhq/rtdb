@@ -9,7 +9,7 @@ use std::{
     collections::VecDeque,
     future::poll_fn,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
     },
     task::{Poll, Waker},
@@ -47,6 +47,11 @@ struct Shared {
 }
 
 impl Shared {
+    /// The queue, also after a holder panicked: every change of it is whole before its guard drops.
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn next_id(&self) -> u64 {
         let mut previous = self.sequence.load(Ordering::Relaxed);
         loop {
@@ -99,7 +104,7 @@ impl SpanRecorder {
     /// Closes admission; the receiver drains the spans already recorded.
     pub fn close(&self) {
         let waker = {
-            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut queue = self.shared.lock();
             queue.closed = true;
             queue.waker.take()
         };
@@ -114,7 +119,7 @@ impl Tracer for SpanRecorder {
     fn transaction_enabled(&self) -> bool { self.transaction }
 
     fn start(&self, parent: Option<SpanContext>, name: &str, attributes: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn TraceSpan>> {
-        if self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).closed {
+        if self.shared.lock().closed {
             return None;
         }
         let trace_id = match parent {
@@ -124,17 +129,21 @@ impl Tracer for SpanRecorder {
         let span_id = self.shared.next_id().to_be_bytes();
         let mut span = OpenSpan {
             shared: Arc::clone(&self.shared),
-            span: RecordedSpan {
-                context: SpanContext { trace_id, span_id },
-                parent,
-                name: name.to_owned(),
-                attributes: Vec::new(),
-            },
+            span: RecordedSpan { context: SpanContext { trace_id, span_id }, parent, name: name.to_owned(), attributes: Vec::new() },
         };
         for (name, value) in attributes {
             span.attribute(name, *value);
         }
         Some(Box::new(span))
+    }
+}
+
+fn rendered(value: TraceValue<'_>) -> String {
+    match value {
+        TraceValue::Text(value) => value.to_owned(),
+        TraceValue::Integer(value) => value.to_string(),
+        TraceValue::Unsigned(value) => crate::observe_step::unsigned_attr_clamped(value).to_string(),
+        TraceValue::Boolean(value) => value.to_string(),
     }
 }
 
@@ -149,12 +158,7 @@ impl TraceSpan for OpenSpan {
     }
 
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
-        let value = match value {
-            TraceValue::Text(value) => value.to_owned(),
-            TraceValue::Integer(value) => value.to_string(),
-            TraceValue::Unsigned(value) => crate::observe_step::unsigned_attr_clamped(value).to_string(),
-            TraceValue::Boolean(value) => value.to_string(),
-        };
+        let value = rendered(value);
         match self.span.attributes.iter_mut().find(|(existing, _)| existing == name) {
             Some((_, existing)) => *existing = value,
             None => self.span.attributes.push((name.to_owned(), value)),
@@ -171,7 +175,7 @@ impl Drop for OpenSpan {
             attributes: std::mem::take(&mut self.span.attributes),
         };
         let waker = {
-            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut queue = self.shared.lock();
             if !crate::observe_step::span_queue_accepts(queue.closed, queue.spans.len(), self.shared.capacity) {
                 return;
             }
@@ -188,7 +192,7 @@ impl SpanReceiver {
     /// The next completed span, or `None` once the recorder is closed and drained.
     pub async fn next(&mut self) -> Option<RecordedSpan> {
         poll_fn(|cx| {
-            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut queue = self.shared.lock();
             if let Some(span) = queue.spans.pop_front() {
                 return Poll::Ready(Some(span));
             }
@@ -205,7 +209,7 @@ impl SpanReceiver {
 impl Drop for SpanReceiver {
     fn drop(&mut self) {
         let waker = {
-            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut queue = self.shared.lock();
             queue.closed = true;
             queue.spans.clear();
             queue.waker.take()

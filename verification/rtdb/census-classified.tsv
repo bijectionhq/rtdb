@@ -24531,6 +24531,7 @@ rust/crates/observe/src/observer.rs	record_durable_commit_lag	shell	thin telemet
 rust/crates/observe/src/observer.rs	record_query_warning	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/observer.rs	record_staged_commit_lag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/observer.rs	start_timer	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	with_database	shell	installs the worded database name in the incident
 rust/crates/observe/src/ports.rs	add	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	decode_hex	shell	span-recording checks one complete pair per byte and passes each pair to hex_byte in order
 rust/crates/observe/src/ports.rs	deregister	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
@@ -24552,13 +24553,15 @@ rust/crates/observe/src/ports.rs	start	shell	thin telemetry/trace shell delegati
 rust/crates/observe/src/ports.rs	transaction_enabled	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	valid_metric_segment	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	with_label	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
-rust/crates/observe/src/recording.rs	attribute	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	rendered	shell	writes each attribute value as text; unsigned_attr_clamped bounds the unsigned one
+rust/crates/observe/src/recording.rs	lock	shell	takes the queue lock, also after a holder panicked
+rust/crates/observe/src/recording.rs	attribute	shell	replaces the value of a held attribute name or adds the pair
 rust/crates/observe/src/recording.rs	close	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	count	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	next_id	shell	span-recording checks that only a successful atomic update returns the nonzero successor and every retry uses the observed value
 rust/crates/observe/src/recording.rs	record	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
-rust/crates/observe/src/recording.rs	start	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	start	shell	span-recording checks that a child inherits the trace and each span takes its own identifier; a closed queue starts none
 rust/crates/observe/src/recording.rs	take	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/recording.rs	trace_recording	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/registry.rs	drop	shell	Takes the one-shot deregistration callback and runs it when present.
