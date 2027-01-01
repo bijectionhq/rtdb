@@ -3486,7 +3486,7 @@ impl Reclamation<'_> {
         if !collection_w50_step::needs_swap_listing(probed.len()) { return Ok(()); }
         let candidates: BTreeMap<_, _> = probed.iter().map(|&(claim, _)| (&claim.object, SwapOwners::Missing)).collect();
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let owners = records.fold_claim_names(issuer, candidates, |owners, owner| {
+        let owners = records.fold_claim_names(issuer, candidates, |owners, owner, _| {
             if let Some(state) = owners.get_mut(&owner.object) { state.note(claims, &owner); }
         }).await?;
         for sample in probed.drain(..) {
@@ -3499,7 +3499,7 @@ impl Reclamation<'_> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let asked: BTreeMap<_, _> = claims.by_ring.chunk_by(|a, b| a.ring == b.ring)
             .filter_map(|group| group.first()?.ring).map(|ring| (ring, false)).collect();
-        let listed = records.fold_claim_names(issuer, asked, |others, owner| {
+        let listed = records.fold_claim_names(issuer, asked, |others, owner, _| {
             if let Some(ring) = owner.ring && let Some(found) = others.get_mut(&ring) {
                 *found = *found || !claims.owns(&owner);
             }
@@ -4428,7 +4428,7 @@ impl Reclamation<'_> {
         if !pages.is_sorted_by(|left, right| key(left) <= key(right)) {
             pages.sort_unstable_by(|left, right| key(left).cmp(key(right)));
         }
-        collection.fold_claim_names(db, BTreeSet::new(), |claimed, claim| {
+        collection.fold_claim_names(db, BTreeSet::new(), |claimed, claim, _| {
             if pages.binary_search_by(|page| key(page).cmp(&claim.object)).is_ok() { claimed.insert(claim.object); }
         }).await
     }
