@@ -558,6 +558,11 @@ impl HeadSection {
     /// Every entry in key order, as an immutable section.
     pub fn section(&self) -> Section { Section::sorted(self.entries.iter().map(|entry| (*entry.0).clone()).collect()) }
 
+    /// Writes the same bytes as [`Section::encode`] directly from the frozen tree.
+    pub fn encode(&self) -> Vec<u8> {
+        Section::encode_entries(self.entries.iter().map(|entry| entry.0.as_ref()))
+    }
+
     /// The entries whose keys lie in `range`, as an immutable section.
     pub fn within(&self, range: &KeyRange) -> Section {
         Section::sorted(self.entries_in(range).cloned().collect())
@@ -722,10 +727,11 @@ impl Section {
 
     /// The stored form of this section, which [`Section::decode`] reads back: a format tag, the entry count, each entry
     /// in order, then the restart directory.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Vec<u8> { Self::encode_entries(self.entries().iter()) }
+
+    fn encode_entries<'a>(entries: impl ExactSizeIterator<Item = &'a SignedEntry>) -> Vec<u8> {
         // Two tags, the key and sum widths, the version and four fixed-width numbers.
         const FIXED: usize = 2 + 2 * size_of::<u32>() + VersionId::ENCODED + 4 * size_of::<u64>();
-        let entries = self.entries();
         let mut out = Vec::with_capacity(ENTRIES_START + FIXED * entries.len() + size_of::<u64>());
         out.extend_from_slice(SECTION_FORMAT);
         out.extend_from_slice(&(entries.len() as u64).to_be_bytes());
@@ -733,7 +739,7 @@ impl Section {
         let mut block = BlockWriter::default();
         let mut restarts = RestartPlan::default();
         let mut directory = Vec::with_capacity(entries.len().div_ceil(RESTART_INTERVAL));
-        for (index, entry) in entries.iter().enumerate() {
+        for (index, entry) in entries.enumerate() {
             let continuing = block.frame.continuing(&entry.key);
             let restart = restarts.restarts(index, continuing);
             if restart { directory.push((index as u64, out.len() as u64)); }
@@ -2748,6 +2754,23 @@ mod tests {
         bytes[first] = header;
         bytes[SECTION_FORMAT.len() - 1] = 2;
         assert!(Section::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn frozen_head_bytes_match_the_materialized_section_across_places_and_restarts() {
+        let entries: Vec<_> = (0..=u8::MAX).rev().flat_map(|id| {
+            let mut item = entry(&[id / 70 + 1, 0, 1, id], id, 1, Sign::Plus, i128::from(id));
+            item.payload = vec![id / 5; 48];
+            let retraction = SignedEntry { at: 2, sign: Sign::Minus, ..item.clone() };
+            [retraction, item]
+        }).collect();
+        let head = HeadSection::default().applied(&entries);
+        for held in [HeadSection::default(), head.masking(|v| v.iid[0] % 3 == 0), head] {
+            let encoded = held.encode();
+            let section = held.section();
+            assert_eq!(encoded, section.encode());
+            assert_eq!(Section::decode(&encoded).unwrap(), section);
+        }
     }
 
     #[test]

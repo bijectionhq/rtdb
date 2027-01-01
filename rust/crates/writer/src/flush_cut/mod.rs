@@ -19,8 +19,7 @@ use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveBatch, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::coverage::{Extent, Group, decide, unfiled};
-use rtdb_index::section::SectionKey;
-use rtdb_index::section::Section;
+use rtdb_index::section::{HeadSection, Section, SectionKey};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
@@ -251,8 +250,7 @@ impl Flush<'_> {
         let mut objects = InStore::default();
         let (mut file, written) = write_l0(live, Vec::new(), through, &store, self.memory, self.seed, reserved, &mut objects).await?;
         // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
-        let sections: Vec<_> = self.frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
-        file.sections = write_sections(sections, &store, &names, &mut objects).await?;
+        file.sections = put_sections(self.frozen.sections(table), HeadSection::encode, &store, &names, &mut objects).await?;
         let (rows, recorded) = (u64::from(live.row_count()), recorded_rows(std::slice::from_ref(&file)));
         let kept = Written::of_flush(database, (flushed, through), rows, written)
             .and_then(|kept| kept.recorded(recorded, store.claims_for().map(Into::into)))
@@ -435,9 +433,18 @@ pub async fn write_sections(
     sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &ObjectAllocator,
     objects: &mut InStore,
 ) -> Result<Vec<publication::IndexSection>> {
-    let mut written = Vec::new();
+    put_sections(sections.into_iter(), |section| section.encode(), store, names, objects).await
+}
+
+/// Allocate and seal one section at a time, whether a cut borrows a head or a fork owns a rebuilt run.
+async fn put_sections<K: std::borrow::Borrow<SectionKey>, S>(
+    sections: impl Iterator<Item = (K, S)>, encode: impl Fn(S) -> Vec<u8>, store: &Arc<UnitStore>,
+    names: &ObjectAllocator, objects: &mut InStore,
+) -> Result<Vec<publication::IndexSection>> {
+    let mut written = Vec::with_capacity(sections.size_hint().0);
     for (key, section) in sections {
-        let object = objects.put(store, names.allocate()?, Output::Fixed(Bytes::from(section.encode()))).await?;
+        let object = objects.put(store, names.allocate()?, Output::Fixed(Bytes::from(encode(section)))).await?;
+        let key = key.borrow();
         written.push(publication::IndexSection {
             identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(object),
         });
@@ -627,6 +634,36 @@ mod tests {
         assert!(policy.due(500, None));
         assert!(policy.due(0, Some(Duration::from_secs(60))));
         assert!(!policy.due(0, None));
+    }
+
+    #[tokio::test]
+    async fn a_cut_seals_every_head_in_order_including_empty_sections() {
+        use rtdb_index::{projection::VersionId, section::{Sign, SignedEntry}};
+
+        let key = |id| SectionKey { table: TableRef::new("app", "rows"), identity: [id; 32], generation: 7 };
+        let entry = SignedEntry {
+            key: b"first".to_vec(), payload: vec![42; 48], sign: Sign::Plus, at: 3, time: 9,
+            version: VersionId { iid: [1; 16], system_from: 9, version: 3, ordinal: 1 }, summary: Default::default(),
+        };
+        let heads = [(key(1), HeadSection::default()), (key(2), HeadSection::default().applied(&[entry]))];
+        let store = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
+        let names = store.object_allocator().unwrap();
+        let mut objects = InStore::default();
+        let sections = put_sections(heads.iter().map(|(k, h)| (k, h)), HeadSection::encode, &store, &names, &mut objects).await.unwrap();
+        assert_eq!(sections.len(), heads.len());
+        let mut stored = Vec::new();
+        for (section, (key, head)) in sections.iter().zip(&heads) {
+            assert_eq!(section.identity.as_deref(), Some(key.identity.as_slice()));
+            assert_eq!(section.generation, Some(key.generation));
+            let object = section.object.as_ref().unwrap();
+            let name: ObjectName = object.name.clone().unwrap().try_into().unwrap();
+            let unit = UnitName::new(object_key(name).unwrap()).unwrap();
+            let (bytes, digest) = store.read_for_recovery(&unit).await.unwrap();
+            assert_eq!(object.sha256.as_deref(), Some(digest.as_slice()));
+            assert_eq!(bytes.as_ref(), head.section().encode().as_slice());
+            stored.push(name);
+        }
+        assert!(objects.are(stored.into_iter()));
     }
 
     #[tokio::test]
