@@ -31,7 +31,12 @@ pub struct BatchLimit {
 }
 
 impl BatchLimit {
-    pub fn new(input: BoxBatchCursor, offset: u64, remaining: Option<u64>, context: Arc<dyn BatchWork + Send>) -> Self {
+    pub fn new(mut input: BoxBatchCursor, offset: u64, remaining: Option<u64>, context: Arc<dyn BatchWork + Send>) -> Self {
+        if let Some(rows) = remaining.and_then(|take| offset.checked_add(take))
+            .and_then(|total| usize::try_from(total).ok()).and_then(std::num::NonZeroUsize::new)
+        {
+            input.request_prefix(rows);
+        }
         Self { input: Some(input), slice: RowSlice::new(offset, remaining), context }
     }
 }

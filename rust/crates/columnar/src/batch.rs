@@ -2913,6 +2913,10 @@ impl ColumnBatch {
 #[async_trait::async_trait]
 pub trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
+    /// Before the first pull, allow the cursor to omit rows after this prefix.
+    /// The caller still enforces the limit.
+    /// Only wrappers preserving rows, order and evaluation may forward the request.
+    fn request_prefix(&mut self, _rows: std::num::NonZeroUsize) {}
     /// A lower bound in the input's order on every row it has yet to emit.
     fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> { None }
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }

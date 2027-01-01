@@ -99,6 +99,7 @@ impl BatchCursor for BatchProject {
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         batch.project(&self.positions, &self.memory).map(Some)
     }
+    fn request_prefix(&mut self, rows: std::num::NonZeroUsize) { self.input.request_prefix(rows); }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         projected_bound(self.input.as_ref(), self.order)

@@ -130,6 +130,7 @@ impl rtdb_columnar::BatchCursor for TracedBatches {
         if let Some(rows) = trace_step::pull_rows(rows) { self.trace.completed(started, rows); }
         result
     }
+    fn request_prefix(&mut self, rows: std::num::NonZeroUsize) { self.input().request_prefix(rows); }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         self.input().skip_complete_pages(rows)
     }
@@ -212,6 +213,46 @@ mod tests {
         assert!(!operator_evidence_enabled(&context));
         assert!(operator_trace(&rtdb_plan::PhysicalNode::lower(Arc::new(Relation::unit())), &context).is_none());
         assert_eq!(context.memory.peak_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn finite_limit_reaches_the_source_through_tracing_analysis_and_projection() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use crate::operators::{BatchProject, batches::BatchLimit, expressions::retain_batch_state};
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+
+        struct Source(Arc<AtomicUsize>);
+
+        #[async_trait::async_trait]
+        impl BatchCursor for Source {
+            fn request_prefix(&mut self, rows: std::num::NonZeroUsize) {
+                assert_eq!(self.0.swap(rows.get(), Ordering::SeqCst), 0);
+            }
+            async fn next_batch(&mut self) -> rtdb_value::error::Result<Option<ColumnBatch>> { Ok(None) }
+        }
+
+        let (tracer, _receiver) = rtdb_observe::recording::trace_recording(32, true, true).unwrap();
+        let context = query_context().traced(Some(tracer.clone()), None);
+        let query = QueryTrace::start(&context).unwrap();
+        let context = context.traced(Some(tracer.clone()), Some(query.context()));
+        let physical = rtdb_plan::PhysicalNode::lower(Arc::new(Relation::unit()));
+        let node = crate::analysis::AnalysisNode::new(&physical, &context).unwrap();
+        let baseline = context.memory.used_bytes();
+        for (offset, fetch, expected) in [(2, Some(4), 6), (0, Some(0), 0), (3, Some(0), 3), (2, None, 0), (u64::MAX, Some(1), 0)] {
+            let request = Arc::new(AtomicUsize::new(0));
+            let source = Box::new(Source(Arc::clone(&request)));
+            let measured = crate::analysis::wrap_batches(source, Some(Arc::clone(&node)), &context);
+            let traced = super::wrap_batches(measured, Some(Arc::clone(&node)), &physical, &context);
+            let input = retain_batch_state(traced, context.memory.reserve(64).unwrap());
+            let project = BatchProject::new(input, vec![0], Arc::clone(&context.memory));
+            let mut cursor = BatchLimit::new(Box::new(project), offset, fetch, context.clone());
+            assert_eq!(request.load(Ordering::SeqCst), expected);
+            assert!(cursor.next_batch().await.unwrap().is_none());
+            drop(cursor);
+            assert_eq!(context.memory.used_bytes(), baseline);
+        }
+        drop(query);
+        tracer.close();
     }
 
     #[tokio::test]

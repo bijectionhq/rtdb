@@ -79,13 +79,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     pub(super) fn resolve_put_run(&self, mut run: PutRun<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
         let full = run.at == 0 && run.end == run.rows.len();
+        let limit = self.unfiltered_limit();
         if full || run.distinct() {
             let end = if full { run.iid_count } else { run.end };
+            let end = end.min(run.at.saturating_add(limit));
             let (count, bytes) = partition_step::put_reservation(run.at, end, size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             if self.filter.is_none() {
                 if self.read.scan.columns.is_empty() { return count_rows(task, count); }
-                if full && self.read.scan.nullness.is_empty() && !self.observation.observes_projection() {
+                if full && count == run.iid_count && self.read.scan.nullness.is_empty() && !self.observation.observes_projection() {
                     let columns = &self.read.scan.columns;
                     let memory = self.read.evaluator.memory();
                     let output = match run.rows {
@@ -102,7 +104,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             task.groups.get_mut(run.place).ok_or_else(row_past_page)?.reserve_exact(count);
         }
         let mut visited = 0;
-        while run.at < run.end {
+        while run.at < run.end && visited < limit {
             self.read.evaluator.check_cancelled_at(visited)?;
             let at = run.advance()?;
             self.emit_put(&mut run, at, &mut task)?;

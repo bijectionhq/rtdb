@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use futures::{future::{Either, join_all, select}, lock::Mutex};
 use tokio_util::sync::CancellationToken;
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::{Arc, OnceLock}};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, VecDeque}, num::NonZeroUsize, ops::ControlFlow, sync::{Arc, OnceLock}};
 
 use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
@@ -421,13 +421,15 @@ impl<W: ScanEvaluator> FilteredScan<'_, W> {
 
     fn apply_selection<'r>(
         selection: PredicateSelection, input: Option<ColumnBatch>, rows: &'r mut [ResolvedRow<(u32, u32)>],
-        memory: &Arc<MemoryBudget>,
+        limit: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<(&'r [ResolvedRow<(u32, u32)>], Option<ColumnBatch>)> {
         selection.validate_len(rows.len())?;
         if selection.is_empty() { return Ok((&[], None)); }
-        if selection.is_all() { return Ok((rows, input)); }
-        if let Some(span) = selection.contiguous_span() {
+        let count = selection.count().min(limit);
+        if count == rows.len() { return Ok((rows, input)); }
+        if let Some(mut span) = selection.contiguous_span() {
             drop(selection);
+            span.end = span.start + count;
             let page = match input {
                 Some(input) if input.filter_slice_fits(span.clone(), memory) => Some(input.slice(span.start, span.len(), memory)?),
                 _ => None,
@@ -436,20 +438,20 @@ impl<W: ScanEvaluator> FilteredScan<'_, W> {
         }
         drop(input);
         // Set bits are increasing, so writing a survivor cannot overwrite a future input.
-        for (out, at) in selection.mask().values().set_indices().enumerate() {
+        for (out, at) in selection.mask().values().set_indices().take(count).enumerate() {
             if out == at { continue; }
             let row = rows.get(at).ok_or_else(row_past_page)?.clone();
             *rows.get_mut(out).ok_or_else(row_past_page)? = row;
         }
-        Ok((rows.get(..selection.count()).ok_or_else(row_past_page)?, None))
+        Ok((rows.get(..count).ok_or_else(row_past_page)?, None))
     }
 
     async fn next_batch<'r>(
-        &self, rows: &'r mut [ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+        &self, rows: &'r mut [ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], limit: usize,
     ) -> Result<(&'r [ResolvedRow<(u32, u32)>], Option<ColumnBatch>)> {
         let (selection, input) = self.evaluate_group_filter(rows, batches).await?;
         self.evaluator.check_cancelled()?;
-        Self::apply_selection(selection, input, rows, self.evaluator.memory())
+        Self::apply_selection(selection, input, rows, limit, self.evaluator.memory())
     }
 }
 
@@ -486,6 +488,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
     loaded: BTreeMap<usize, LoadedPage>,
     pending: Option<(ResolvedGroups, usize)>,
     filter: Option<Arc<W::Filter>>,
+    prefix: Option<NonZeroUsize>,
     observation: Arc<dyn ScanObservation>,
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
     read_any_rows: bool,
@@ -513,11 +516,24 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility = RowVisibility::for_scan(&read.snapshot, &read.scan, read.bounds, &read.visibility);
         Self { read: Arc::new(read), visibility, candidate_iids, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            pending: None, filter: None, observation, join_filter, read_any_rows: false }
+            pending: None, filter: None, prefix: None, observation, join_filter, read_any_rows: false }
     }
 
     pub fn set_filter(&mut self, filter: Arc<W::Filter>) {
         self.filter = Some(filter);
+    }
+
+    /// The union owns the count across partitions and refreshes it before each pull.
+    pub(crate) fn set_prefix(&mut self, rows: NonZeroUsize) {
+        self.prefix = Some(rows);
+    }
+
+    fn output_limit(&self) -> usize {
+        self.prefix.map_or(usize::MAX, NonZeroUsize::get)
+    }
+
+    fn unfiltered_limit(&self) -> usize {
+        if self.filter.is_some() { usize::MAX } else { self.output_limit() }
     }
 
     pub fn pages(&self) -> &[Page] { &self.pages.entries }
@@ -1115,10 +1131,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let mut rows = std::mem::take(group);
                 let output = if let Some(filter) = self.filter.as_deref() {
                     let selection = FilteredScan { filter, evaluator: &self.read.evaluator };
-                    let (kept, input) = selection.next_batch(&mut rows, &task.batches).await?;
+                    let (kept, input) = selection.next_batch(&mut rows, &task.batches, self.output_limit()).await?;
                     if kept.is_empty() { continue; }
                     self.gather_group(kept, &task.batches, true, input.as_ref().map(|page| (filter.schema(), page)))?
                 } else {
+                    rows.truncate(self.output_limit());
                     self.gather_group(&rows, &task.batches, false, None)?
                 };
                 self.read.evaluator.check_cancelled()?;
@@ -1326,7 +1343,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             // A filtered task must return groups for the parent to evaluate, never a projected batch.
-            pending: None, filter: self.filter.clone(), observation: Arc::clone(&self.observation),
+            pending: None, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
     }
@@ -1561,8 +1578,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let headers = rows.headers();
         let observation = self.join_filter_for(join_iids.is_some());
         let (mut steps, mut admitted, mut rejected) = (0, 0, 0);
+        let limit = self.unfiltered_limit();
         while let Some(&raw) = headers.get(at) {
-            if raw.iid > upper { break; }
+            if raw.iid > upper || group.len() >= limit { break; }
             self.read.evaluator.check_cancelled_at(steps)?;
             steps += 1;
             if let Some(probe) = &mut join_iids && !probe.holds(&raw.iid) {
@@ -2404,6 +2422,54 @@ mod pruning_tests {
     }
 
     #[tokio::test]
+    async fn a_prefix_spans_local_partitions_and_releases_unread_groups() {
+        use crate::{ScanPart, ScanParts};
+        let memory = MemoryBudget::new(1 << 22);
+        for filtered in [false, true] {
+            let parts = VecDeque::from([
+                ScanPart::Local(scan_with_groups(&memory, &[&[], &[1]])),
+                ScanPart::Local(scan_with_groups(&memory, &[&[2, 0, 1], &[3]])),
+            ]);
+            let mut scan = ScanParts::new(parts, None, crate::discarding_scan_observation(), Arc::clone(&memory));
+            if filtered {
+                let columns = scan.front().unwrap().partition().unwrap().read.scan.columns.clone();
+                assert!(scan.try_filter(|_| Ok(Some(TestFilter(Schema::new(columns)?)))).unwrap());
+            }
+            scan.request_prefix(NonZeroUsize::new(3).unwrap());
+            let first = scan.next_batch().await.unwrap().unwrap();
+            assert_eq!(first.len, 1);
+            assert_eq!(first.columns[0].value(0).unwrap(), Value::I64(2));
+            let last = scan.next_batch().await.unwrap().unwrap();
+            assert_eq!(last.len, 2);
+            match &last.columns[0] {
+                Column::Arrow { array, .. } => assert_eq!(array.len(), last.len),
+                Column::Selected(column) => assert_eq!(column.cells.len(), last.len),
+            }
+            assert_eq!(last.columns[0].value(0).unwrap(), Value::I64(3));
+            assert_eq!(last.columns[0].value(1).unwrap(), Value::I64(1));
+            assert!(scan.is_empty());
+            assert!(scan.next_batch().await.unwrap().is_none());
+            drop((first, last));
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn a_prefix_counts_survivors_in_mask_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        for mask in [[false, true, true, true, false], [false, true, false, true, true]] {
+            let mut rows = [0, 1, 2, 3, 4].map(|row| ResolvedRow {
+                source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL,
+            });
+            let expected = if mask[2] { [1, 2] } else { [1, 3] };
+            let selection = PredicateSelection::from_bits(mask.into_iter(), &memory).unwrap();
+            let (kept, _) = FilteredScan::<TestEval>::apply_selection(selection, None, &mut rows, 2, &memory).unwrap();
+            assert_eq!(kept.iter().map(|row| row.source.1).collect::<Vec<_>>(), expected);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[tokio::test]
     async fn a_pull_gathers_only_its_group_and_keeps_unread_handles_funded() {
         let memory = MemoryBudget::new(1 << 22);
         for filtered in [false, true] {
@@ -2447,7 +2513,7 @@ mod pruning_tests {
             logical: Some(LogicalType::Scalar(ScalarType::I64)) };
         let input = ColumnBatch::settled(vec![column], rows.len(), memory.reserve(4096).unwrap()).unwrap();
         let mask = PredicateSelection::from_bits([false, true, true, true, false].into_iter(), &memory).unwrap();
-        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, Some(input), &mut rows, &memory).unwrap();
+        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, Some(input), &mut rows, usize::MAX, &memory).unwrap();
         assert_eq!(kept.as_ptr(), first);
         assert_eq!(kept, &original[1..4]);
         let page = page.unwrap();
@@ -2457,11 +2523,11 @@ mod pruning_tests {
         assert_eq!(rows, original);
         drop(page);
         let mask = PredicateSelection::from_bits([false, true, true, false, true].into_iter(), &memory).unwrap();
-        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, None, &mut rows, &memory).unwrap();
+        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, None, &mut rows, usize::MAX, &memory).unwrap();
         assert!(page.is_none());
         assert_eq!(kept.iter().map(|row| row.source.1).collect::<Vec<_>>(), [1, 1, 0]);
         let malformed = PredicateSelection::from_bits([true].into_iter(), &memory).unwrap();
-        assert!(FilteredScan::<TestEval>::apply_selection(malformed, None, &mut rows, &memory).is_err());
+        assert!(FilteredScan::<TestEval>::apply_selection(malformed, None, &mut rows, 1, &memory).is_err());
         assert_eq!(memory.used_bytes(), 0);
     }
 

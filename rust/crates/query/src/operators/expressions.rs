@@ -683,6 +683,8 @@ impl BatchCursor for RetainedBatchState {
         self.input.next_batch().await
     }
 
+    fn request_prefix(&mut self, rows: std::num::NonZeroUsize) { self.input.request_prefix(rows); }
+
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         self.input.skip_complete_pages(rows)
     }

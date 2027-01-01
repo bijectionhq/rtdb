@@ -3,7 +3,7 @@
 mod scan_parts_step;
 use scan_parts_step as step;
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ColumnBatch;
@@ -140,6 +140,7 @@ impl<W: ScanEvaluator> ScanPart<W> {
 /// Exact-route scan parts (union across partitions; the only variant that may hold remote fragments).
 pub struct UnionParts<W: ScanEvaluator> {
     parts: VecDeque<ScanPart<W>>,
+    prefix: Option<NonZeroUsize>,
     fragmenter: Option<Arc<dyn ScanFragmenter>>,
     observation: Arc<dyn ScanObservation>,
     memory: Arc<MemoryBudget>,
@@ -163,9 +164,18 @@ impl<W: ScanEvaluator> UnionParts<W> {
     async fn read_union(&mut self) -> Result<Option<ColumnBatch>> {
         self.dispatch_fragments();
         while let Some(part) = self.parts.front_mut() {
+            if let (Some(rows), ScanPart::Local(partition)) = (self.prefix, &mut *part) {
+                partition.set_prefix(rows);
+            }
             let batch = part.read_part(&self.memory, self.observation.as_ref()).await?;
             match step::advance(batch) {
-                step::Advance::Emit(batch) => return Ok(Some(batch)),
+                step::Advance::Emit(batch) => {
+                    if let Some(rows) = self.prefix {
+                        self.prefix = NonZeroUsize::new(rows.get().saturating_sub(batch.len));
+                        if self.prefix.is_none() { self.parts.clear(); }
+                    }
+                    return Ok(Some(batch));
+                }
                 step::Advance::Retire => { self.parts.pop_front(); }
             }
         }
@@ -195,11 +205,16 @@ impl<W: ScanEvaluator> ScanParts<W> {
         parts: VecDeque<ScanPart<W>>, fragmenter: Option<Arc<dyn ScanFragmenter>>,
         observation: Arc<dyn ScanObservation>, memory: Arc<MemoryBudget>,
     ) -> Self {
-        Self::Union(UnionParts { parts, fragmenter, observation, memory })
+        Self::Union(UnionParts { parts, prefix: None, fragmenter, observation, memory })
     }
 
     pub fn ordered(merge: crate::BoundMerge<W>) -> Self {
         Self::Ordered(merge)
+    }
+
+    /// Only a union drains its partitions in output order.
+    pub fn request_prefix(&mut self, rows: NonZeroUsize) {
+        if let Self::Union(union) = self { union.prefix = Some(rows); }
     }
 
     pub fn is_empty(&self) -> bool {

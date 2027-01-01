@@ -278,6 +278,7 @@ impl ScanCursor {
 #[async_trait]
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
+    fn request_prefix(&mut self, rows: std::num::NonZeroUsize) { self.parts.request_prefix(rows); }
     fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> { self.parts.remaining() }
 }
 

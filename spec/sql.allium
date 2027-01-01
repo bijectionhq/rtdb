@@ -100,6 +100,9 @@
 -- A materialized reference under this demand admits its input without polling it, retaining pages or opening spill replay.
 -- A later reference that needs rows materializes the binding once and shares that replay with other readers.
 -- A local partition scan resolves competing versions together and gathers output columns one surviving group per pull.
+-- A finite offset plus fetch can bound the rows gathered from local scans through positional projections.
+-- Only visible winners passing the scan predicate count toward this prefix across partitions.
+-- A residual predicate, a computed projection or a change of order stops this request.
 -- A live scan may read expiry and predicate fields and gather selected cells directly from compact puts.
 -- The resulting columns retain the values, nulls, set membership and order of reading the same puts through their Arrow view.
 -- It may test total IN and text pattern predicates on resolved columns before gathering the remaining output.
