@@ -254,6 +254,38 @@ impl WitnessRecoveryAuthority {
         self.keys.source_lineage(bucket).await
     }
 
+    async fn admit_exposure(&self, exposure: &RecoveryExposure<'_>) -> Result<()> {
+        let RecoveryExposure { cut, region, fence, replacement, now, .. } = *exposure;
+        if !cell_step::exposure_bound(
+            fence.loss.source_cell == self.cell, replacement.as_u128(), listed_region(&cut.bucket, region),
+        ) {
+            return Err(fault("Recovery exposure names another Cell, region or replacement"));
+        }
+        let view = self.witness.view(&self.cell, &[cut.bucket.database]).await?;
+        let witnessed = view.grant().map(|grant| (grant, grant.fence.loss == fence.loss, grant.fence.generation.get()));
+        let grant = authority_step::fenced(witnessed, fence.generation.get())
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"))?;
+        admit_reader(grant, now)?;
+        Self::check_exposure_bucket(&view, cut)
+    }
+
+    fn check_exposure_bucket(
+        view: &rtdb_recovery_proof::cell::CellRecoveryView, cut: &rtdb_recovery_proof::cell::DatabaseCut,
+    ) -> Result<()> {
+        let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket).ok_or_else(|| Anomaly::from_code(
+            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
+            "The certified recovery generation is not live",
+        ))?;
+        check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
+        if !cell_step::cut_retained(cut.covered_version, live.restorable_floor.0) {
+            return Err(Anomaly::from_code(
+                public::CUT_RETIRED.code(),
+                "Recovery exposure precedes the restorable floor",
+            ));
+        }
+        Ok(())
+    }
+
     async fn family_tip(&self, bucket: &Bucket) -> Result<Option<rtdb_recovery_proof::HeadIdentity>> {
         let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str())?, founder: bucket.founder };
         FamilyWitnessRead::read_index(self.witness.as_ref(), &family).await
@@ -296,28 +328,8 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
     /// Compare the settled fence and live reader, the live bucket and floor and the observed family head, register
     /// the exposure, then confirm the family head did not move across the registration.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure> {
-        let RecoveryExposure { cut, region, fence, observed_family, replacement, now } = exposure;
-        if !cell_step::exposure_bound(
-            fence.loss.source_cell == self.cell, replacement.as_u128(), listed_region(&cut.bucket, region),
-        ) {
-            return Err(fault("Recovery exposure names another Cell, region or replacement"));
-        }
-        let view = self.witness.view(&self.cell, &[cut.bucket.database]).await?;
-        let witnessed = view.grant().map(|grant| (grant, grant.fence.loss == fence.loss, grant.fence.generation.get()));
-        let grant = authority_step::fenced(witnessed, fence.generation.get())
-            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"))?;
-        admit_reader(grant, now)?;
-        let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket).ok_or_else(|| Anomaly::from_code(
-            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
-            "The certified recovery generation is not live",
-        ))?;
-        check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
-        if !cell_step::cut_retained(cut.covered_version, live.restorable_floor.0) {
-            return Err(Anomaly::from_code(
-                public::CUT_RETIRED.code(),
-                "Recovery exposure precedes the restorable floor",
-            ));
-        }
+        self.admit_exposure(&exposure).await?;
+        let RecoveryExposure { cut, region, fence, observed_family, replacement, .. } = exposure;
         let observed = (observed_family.revision, observed_family.digest.as_slice());
         let before = self.family_tip(&cut.bucket).await?;
         if !authority_step::still_current(before.as_ref().map(|tip| (tip.revision, tip.digest.as_slice())), observed) {

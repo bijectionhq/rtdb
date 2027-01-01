@@ -410,3 +410,78 @@ fn intervals_allow_stationary_marks_only_within_one_issuer() {
     assert_eq!(decoded_field(Err::<u8, _>(1)), None);
     assert_eq!(decoded_field(Ok::<_, u8>(2)), Some(2));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is None) <==> (done || remaining == 0),
+        out matches Some(left) ==> left + 1 == remaining,
+))]
+pub(super) fn next_attempt(remaining: usize, done: bool) -> Option<usize> {
+    if done || remaining == 0 { None } else { Some(remaining - 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> !empty && !nil,
+))]
+pub(super) fn enrollment_valid(empty: bool, nil: bool) -> bool {
+    !empty && !nil
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (cell && issuer),
+))]
+pub(super) fn same_enrollment(cell: bool, issuer: bool) -> bool {
+    cell && issuer
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (bucket && certified),
+))]
+pub(super) fn parked_identity(bucket: bool, certified: bool) -> bool {
+    bucket && certified
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> (same_fence == Some(true)),
+))]
+pub(super) fn retired_receipt(same_fence: Option<bool>) -> Option<()> {
+    match same_fence { Some(true) => Some(()), Some(false) | None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        applied ==> out == Some(outcome),
+        !applied ==> out is None,
+))]
+pub(super) fn confirmed_update<T>(applied: bool, outcome: T) -> Option<T> {
+    if applied { Some(outcome) } else { None }
+}
+
+#[cfg(test)]
+mod register_decisions {
+    use super::*;
+
+    #[test]
+    fn only_a_superseded_decision_with_budget_can_retry() {
+        assert_eq!(next_attempt(0, false), None);
+        assert_eq!(next_attempt(1, false), Some(0));
+        assert_eq!(next_attempt(1, true), None);
+        assert_eq!(confirmed_update(false, 7), None);
+        assert_eq!(confirmed_update(true, 7), Some(7));
+    }
+
+    #[test]
+    fn enrollment_and_replay_require_both_coordinates() {
+        assert!(!enrollment_valid(true, false));
+        assert!(!enrollment_valid(false, true));
+        assert!(!same_enrollment(false, true));
+        assert!(!parked_identity(true, false));
+        assert_eq!(retired_receipt(None), None);
+        assert_eq!(retired_receipt(Some(false)), None);
+        assert_eq!(retired_receipt(Some(true)), Some(()));
+    }
+}

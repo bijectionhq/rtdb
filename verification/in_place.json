@@ -57309,6 +57309,12 @@
     },
     "rust/crates/dr-recovery": {
       "required": {
+        "rtdb_dr_recovery::family_head::recovery::witness_step::same_enrollment": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::retired_receipt": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::parked_identity": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::next_attempt": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::enrollment_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::confirmed_update": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::image::image_step::extent_bounds": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::decoded_field": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::closure_interval_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
@@ -57416,6 +57422,42 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "dr_recovery_same_enrollment": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::same_enrollment",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    cell && issuer\n}",
+          "replace": "    cell || issuer\n}"
+        },
+        "dr_recovery_retired_receipt": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::retired_receipt",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    match same_fence { Some(true) => Some(()), Some(false) | None => None }\n}",
+          "replace": "    match same_fence { Some(false) => Some(()), Some(true) | None => None }\n}"
+        },
+        "dr_recovery_parked_identity": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::parked_identity",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    bucket && certified\n}",
+          "replace": "    bucket || certified\n}"
+        },
+        "dr_recovery_next_attempt": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::next_attempt",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    if done || remaining == 0 { None } else { Some(remaining - 1) }\n}",
+          "replace": "    if done || remaining == 0 { None } else { Some(remaining) }\n}"
+        },
+        "dr_recovery_enrollment_valid": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::enrollment_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    !empty && !nil\n}",
+          "replace": "    !empty || !nil\n}"
+        },
+        "dr_recovery_confirmed_update": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::confirmed_update",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    if applied { Some(outcome) } else { None }\n}",
+          "replace": "    if !applied { Some(outcome) } else { None }\n}"
+        },
         "dr_recovery_extent_bounds": {
           "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::extent_bounds",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",

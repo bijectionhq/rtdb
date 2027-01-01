@@ -11283,12 +11283,18 @@ rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	read_back	shell	Open
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	append_to	shell	projects one barrier entry into the serving, parked and unread collections
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	apply_admitted_writer	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	apply_give_up	shell	applies the selected give_up_exposure_step verdict to the slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	barrier_parked_admitted	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	bucket_page	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	change_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	change_page	shell	runs the caller's step over the page that BucketPage::checked accepts; open callees: update (this file), checked (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	check_barrier_point	shell	reads the prior manifest and compares the witnessed barrier point
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	check_predecessor	shell	verifies revision_follows and reads the committed predecessor
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	check_publication	shell	projects writer state and latest barrier into publication_step before the digest comparison
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	check_retirement	shell	checks the serving grant and deadline through retires
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	checked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	close_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	committed_at	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
@@ -11300,12 +11306,15 @@ rust/crates/dr-recovery/src/family_head/recovery/witness.rs	create_immutable	she
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	create_item	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	decide_parked_record	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	decode	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	eligible	shell	converts the keeper deadline verdict into an eligible publication or refusal
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	encode	shell	passes the value to canonical
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	enroll_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	enrolled	shell	initializes the issuer and serving generation for a new Cell
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	enrolled_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	exposure_predecessor	shell	Translates naming and same_exposure into a vacant slot, the original family identity, or a refusal of a spent or mismatched replacement.
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	from	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	generation	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	give_up_decision	shell	projects slot evidence into exposure_scope_matches, gives_up and give_up_exposure_step
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	give_up_exposure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	holds_epoch	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	latest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
@@ -11313,13 +11322,17 @@ rust/crates/dr-recovery/src/family_head/recovery/witness.rs	link	shell	thin reco
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_buckets	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_buckets_of	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	loss_change	shell	projects generation and loss evidence into grant_step and translates the decision
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	loss_covered	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	matching_head	shell	returns the observed head only on same_exposure
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	names	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	newest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	newest_eligible	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	next_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	now	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	open	shell	opens a stored exposure slot or initializes an unoccupied slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	parked_cut	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publication_revision	shell	applies publication_advances and next_revision_number to the newest cut
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publish	shell	opens the checked barrier, replays the original mark on both reads and checks its exact pass over the newest point under recovery-certificate
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publish_manifest	shell	applies publication_step and the predecessor and live bucket checks before advancing the observed record under recovery-certificate
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	published_manifest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
@@ -11330,18 +11343,24 @@ rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_immutable	shell
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_index	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_page	shell	reads one register; BucketPage::checked decides whether it is the page asked for; open callees: checked (this file), decode (this file)
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_pages	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_parts	shell	assembles named immutable parts and checks the digest
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_parked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	register_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	register_exposure_record	shell	Uses naming to bind the replacement and same_exposure to bind its cut, region and fence before applying exposure_step to the observed family.
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	reserve_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	retirement_receipt	shell	applies retired_receipt to the stored writer fence
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	settle_put	shell	tests ambiguous write readback with put_landed and preserves prior use uncertainty
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	tenure_statements	shell	reads the statements under the exact key of the cut
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	update	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	update_once	shell	reads one register version and applies confirmed_update to the conditional write
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	writer_fenced	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/dr-recovery/src/family_head/recovery/witness.rs	writer_loss_state	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	admit_exposure	shell	reads the scoped witness view and checks the fenced reader
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	bucket_key	shell	Passes the domain and generation through require_domain and regional_generation before encoding the binding.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	check_exposure_bucket	shell	projects the witnessed bucket into check_live_bucket and cut_retained
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (dr-recovery/src/family_head/recovery/family_state.rs)
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Forwards the generation chosen by local_key or reports the absent region.
