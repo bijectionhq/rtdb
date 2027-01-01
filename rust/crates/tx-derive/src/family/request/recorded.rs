@@ -804,6 +804,30 @@ fn answered_arm(kept: Option<proto::recorded_submission::Kept>) -> (Answered, pr
     }
 }
 
+/// A new record owns its selected body. Checking an opened record borrows that body.
+/// Both write the request's retry identity straight into the envelope.
+struct RecordFields<'key, B> {
+    key: &'key RetryIdentity,
+    anchor: Place,
+    body: B,
+}
+
+impl<B: std::borrow::Borrow<Body>> RecordFields<'_, B> {
+    fn encode_with_arm(&self, precomputed_arm: Option<&[u8]>) -> RecordedRequest {
+        match self.body.borrow() {
+            Body::Typed(submission) => submission.fields().record(&self.key, self.anchor, precomputed_arm),
+            Body::Native(commitment) => {
+                let mut payload = Vec::with_capacity(self.key.as_bytes().len() + 40);
+                encode_bytes_field(1, self.key.as_bytes(), &mut payload);
+                encode_bytes_field(2, commitment, &mut payload);
+                RecordedRequest(bind_place(payload, self.anchor))
+            }
+        }
+    }
+
+    fn encode(&self) -> RecordedRequest { self.encode_with_arm(None) }
+}
+
 impl Recorded {
     pub fn submission(&self) -> Option<&RecordedSubmission> {
         match &self.body {
@@ -820,12 +844,12 @@ impl Recorded {
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
     /// is committed to, and the record holds the effects it had.
-    fn of<Work, Replay, S: std::borrow::Borrow<Submit>>(
-        request: &GuardedWrite<Work, Replay, S>, canonical: Option<&CanonicalRequest>, answered: Answered,
+    fn of<'key, Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &'key GuardedWrite<Work, Replay, S>, canonical: Option<&CanonicalRequest>, answered: Answered,
         precomputed: Option<&Commitments>,
-    ) -> Result<Self> {
-        Ok(Self {
-            key: request.key.clone(), anchor: request.anchor,
+    ) -> Result<RecordFields<'key, Body>> {
+        Ok(RecordFields {
+            key: &request.key, anchor: request.anchor,
             body: Self::body_of(request, canonical, answered, precomputed)?,
         })
     }
@@ -843,20 +867,8 @@ impl Recorded {
         })
     }
 
-    fn encode_with_arm(&self, precomputed_arm: Option<&[u8]>) -> RecordedRequest {
-        match &self.body {
-            Body::Typed(submission) => submission.fields().record(&self.key, self.anchor, precomputed_arm),
-            Body::Native(commitment) => {
-                let mut payload = Vec::with_capacity(self.key.as_bytes().len() + 40);
-                encode_bytes_field(1, self.key.as_bytes(), &mut payload);
-                encode_bytes_field(2, commitment, &mut payload);
-                RecordedRequest(bind_place(payload, self.anchor))
-            }
-        }
-    }
-
     fn encode(&self) -> RecordedRequest {
-        self.encode_with_arm(None)
+        RecordFields { key: &self.key, anchor: self.anchor, body: &self.body }.encode()
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
@@ -909,23 +921,6 @@ impl RecordedRequest {
         request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
     ) -> Result<Self> {
         Ok(Recorded::of(request, None, answered, commitments)?.encode())
-    }
-
-    /// As [`Self::of_adapter_with_commitments`], returning both the wire bytes and the constructed [`Recorded`]
-    /// so the authoring path can pre-populate its decoded slot without immediately decoding what it just encoded.
-    pub fn of_adapter_with_commitments_opened<Work, Replay, S: std::borrow::Borrow<Submit>>(
-        request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
-    ) -> Result<(Self, Recorded)> {
-        Self::of_adapter_with_commitments_and_arm_opened(request, answered, commitments, None)
-    }
-
-    /// As [`Self::of_adapter_with_commitments_opened`], reusing pre-encoded `RequestArm` bytes when available.
-    pub fn of_adapter_with_commitments_and_arm_opened<Work, Replay, S: std::borrow::Borrow<Submit>>(
-        request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
-        arm_bytes: Option<&[u8]>,
-    ) -> Result<(Self, Recorded)> {
-        let decoded = Recorded::of(request, None, answered, commitments)?;
-        Ok((decoded.encode_with_arm(arm_bytes), decoded))
     }
 
     /// Encodes the `RecordedRequest` for an adapter submission directly from `&GuardedWrite`
@@ -1320,17 +1315,19 @@ mod tests {
         adapter.publication_manifest = Some([0x22; 32]);
         adapter.publication_intent = Some([0x33; 32]);
         for answered in [Answered::Applied, Answered::Full, Answered::Refused] {
-            let decoded = Recorded::of(&req, None, answered, Some(&parts)).unwrap();
-            let direct = decoded.encode_with_arm(Some(&arm_bytes));
-            let direct_no_arm = decoded.encode_with_arm(None);
+            let fields = Recorded::of(&req, None, answered, Some(&parts)).unwrap();
+            assert!(std::ptr::eq(fields.key, &req.key));
+            let direct = RecordedRequest::encode_adapter_direct(&req, answered, Some(&parts), Some(&arm_bytes)).unwrap().0;
+            assert_eq!(fields.encode_with_arm(Some(&arm_bytes)), direct);
+            let direct_no_arm = fields.encode();
             let prost_bytes = {
                 use proto::recorded_request::Body as Wire;
-                let Body::Typed(ref sub) = decoded.body else { unreachable!() };
+                let Body::Typed(ref sub) = fields.body else { unreachable!() };
                 let payload = proto::RecordedRequest {
-                    key: Some(decoded.key.as_bytes().to_vec()),
+                    key: Some(fields.key.as_bytes().to_vec()),
                     body: Some(Wire::Submission(sub.message())),
                 }.encode_to_vec();
-                RecordedRequest(bind_place(payload, decoded.anchor))
+                RecordedRequest(bind_place(payload, fields.anchor))
             };
             assert_eq!(direct, prost_bytes, "streamed RecordedRequest with precomputed arm must match prost ({answered:?})");
             assert_eq!(direct_no_arm, prost_bytes, "streamed RecordedRequest without precomputed arm must match prost ({answered:?})");
@@ -1465,6 +1462,21 @@ mod tests {
         let recorded = RecordedRequest::refused(&request).unwrap();
         assert!(!holds(recorded.as_bytes(), "then-word") && !holds(recorded.as_bytes(), "otherwise-word"));
         assert_eq!(recorded.decode().unwrap().key, request.key);
+        for anchor in [Place::Home, Place::At([1, 2, 3, 4])] {
+            request.anchor = anchor;
+            let canonical = request.canonical_request().unwrap();
+            let fields = Recorded::of(&request, Some(&canonical), Answered::Refused, None).unwrap();
+            assert!(std::ptr::eq(fields.key, &request.key));
+            let digest = Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize();
+            let message = proto::RecordedRequest {
+                key: Some(request.key.as_bytes().to_vec()),
+                body: Some(proto::recorded_request::Body::Native(digest.to_vec())),
+            };
+            let encoded = fields.encode();
+            assert_eq!(encoded, RecordedRequest(bind_place(message.encode_to_vec(), anchor)));
+            assert_eq!(encoded.decode().unwrap().encode(), encoded);
+        }
+        request.anchor = Place::Home;
         request.otherwise = effects("another-word");
         assert_ne!(RecordedRequest::refused(&request).unwrap(), recorded);
     }
