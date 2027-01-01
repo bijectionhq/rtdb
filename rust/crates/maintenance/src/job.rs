@@ -1606,67 +1606,68 @@ pub(crate) mod tests {
         assert!(rewrite < compaction);
     }
 
-    #[tokio::test]
-    async fn quiet_receipt_files_are_planned_once_witnessed_lo_reaches_earliest_horizon_and_never_loop_on_perpetual_files() {
+    fn test_descriptor(seq: u64, key: TrieKey) -> publication::File {
+        use rtdb_storage_encoding::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
+        let metadata = PhysicalObjectName { sequence: seq + 10_000, ..producer }.history_name();
+        let object = |name: ObjectName| Some(publication::PhysicalObject {
+            name: Some(name.into()), length: Some(128), sha256: Some(vec![seq as u8; 32]), ..Default::default()
+        });
+        publication::File {
+            data: object(name), metadata: object(metadata), trie_key: Some(key.to_string()), ..Default::default()
+        }
+    }
+
+    async fn test_tries(table: &TableRef, files: Vec<publication::File>, erase_after_first: bool) -> Arc<TableTries> {
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
         use rtdb_fold_persisted::catalog::PageCache;
-        use rtdb_storage_encoding::{coord::SpaceId, object::PhysicalObjectName};
+        use rtdb_storage_encoding::coord::SpaceId;
 
-        let table = rtdb_fold_core::temporal::time_map::receipts_table();
-        let make_file = |seq: u64, earliest_retry_horizon: Option<i64>| {
-            let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
-            let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
-            let metadata = PhysicalObjectName { sequence: seq + 10_000, ..producer }.history_name();
-            let object = |name: ObjectName| Some(publication::PhysicalObject {
-                name: Some(name.into()), length: Some(128), sha256: Some(vec![seq as u8; 32]), ..Default::default()
-            });
-            publication::File {
-                data: object(name),
-                metadata: object(metadata),
-                trie_key: Some(TrieKey::new(1, None, Vec::new(), Version(seq)).unwrap().to_string()),
-                summary: Some(publication::Summary { earliest_retry_horizon, ..Default::default() }),
-                ..Default::default()
-            }
-        };
-        let build_tries = |files: Vec<publication::File>, erase_after_first: bool| {
-            let table = table.clone();
-            async move {
-                let store = rtdb_unit_store::memory::writer();
-                let mut catalog = BoundedCatalog::empty(
-                    SpaceId([1; 32]),
-                    TableCatalog::default().with_entries_for([table.clone()]).unwrap(),
-                    store,
-                    rtdb_keys::memory::object_name_key(),
-                    PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        let store = rtdb_unit_store::memory::writer();
+        let mut catalog = BoundedCatalog::empty(
+            SpaceId([1; 32]),
+            TableCatalog::default().with_entries_for([table.clone()]).unwrap(),
+            store,
+            rtdb_keys::memory::object_name_key(),
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        );
+        let oid = catalog.table_catalog().entry(table).unwrap().oid;
+        let mut version = 1u64;
+        for (index, file) in files.into_iter().enumerate() {
+            let flushed = Version(index as u64);
+            let publication = Publication {
+                table_oid: oid, base: rtdb_storage_encoding::coord::Lsn(flushed.0), inputs: Vec::new(),
+                tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
+                absorbs_erase: None, horizon: None,
+            };
+            let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
+            catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
+            version += 1;
+            if erase_after_first && index == 0 {
+                let (taints, _owed) = rtdb_catalog::Taint::erased(
+                    Version(version), Timestamp(1), vec![(table.clone(), rtdb_storage_encoding::id::Iid([1; 16]), 0)],
                 );
-                let oid = catalog.table_catalog().entry(&table).unwrap().oid;
-                let mut version = 1u64;
-                for (index, file) in files.into_iter().enumerate() {
-                    let flushed = Version(index as u64);
-                    let publication = Publication {
-                        table_oid: oid, base: rtdb_storage_encoding::coord::Lsn(flushed.0), inputs: Vec::new(),
-                        tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
-                        absorbs_erase: None, horizon: None,
-                    };
-                    let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
-                    catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
-                    version += 1;
-                    if erase_after_first && index == 0 {
-                        let (taints, _owed) = rtdb_catalog::Taint::erased(
-                            Version(version), Timestamp(1), vec![(table.clone(), rtdb_storage_encoding::id::Iid([1; 16]), 0)],
-                        );
-                        for event in &taints {
-                            catalog = catalog.step(Version(version), event).unwrap();
-                        }
-                        version += 1;
-                    }
+                for event in &taints {
+                    catalog = catalog.step(Version(version), event).unwrap();
                 }
-                catalog.tries(&table).await.unwrap()
+                version += 1;
             }
+        }
+        catalog.tries(table).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn quiet_receipt_files_are_planned_once_witnessed_lo_reaches_earliest_horizon_and_never_loop_on_perpetual_files() {
+        let table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let make_file = |seq: u64, earliest_retry_horizon: Option<i64>| publication::File {
+            summary: Some(publication::Summary { earliest_retry_horizon, ..Default::default() }),
+            ..test_descriptor(seq, TrieKey::new(1, None, Vec::new(), Version(seq)).unwrap())
         };
 
         // File 1 (horizon 50) is tainted by an erase after it; file 2 (100), file 3 (200), file 4 (perpetual) are clean.
-        let tries = build_tries(vec![
+        let tries = test_tries(&table, vec![
             make_file(1, Some(50)),
             make_file(2, Some(100)),
             make_file(3, Some(200)),
@@ -1683,7 +1684,7 @@ pub(crate) mod tests {
             ReceiptWork { rewrite_pending: true, next_witness: Some(Timestamp(200)) });
         assert_eq!(ReceiptWork::from_files(&tries, Some(Timestamp(200))),
             ReceiptWork { rewrite_pending: true, next_witness: None });
-        let perpetual = build_tries(vec![make_file(11, None)], false).await;
+        let perpetual = test_tries(&table, vec![make_file(11, None)], false).await;
         assert_eq!(ReceiptWork::from_files(&perpetual, Some(Timestamp(200))), ReceiptWork::default());
 
         assert!(plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(99), 0).unwrap().is_empty(),
@@ -1696,14 +1697,14 @@ pub(crate) mod tests {
         assert_eq!(at_100[0].output.epoch(), 1);
 
         // Once the expired file is replaced by a perpetual-only file (earliest_retry_horizon = None), no loop is planned.
-        let after = build_tries(vec![
+        let after = test_tries(&table, vec![
             make_file(10, None),
             make_file(3, Some(200)),
             make_file(4, None),
         ], false).await;
         assert!(plan_receipt_reclamation_jobs(&after, Version(11), None, None, &BTreeSet::new(), None, Timestamp(100), 0).unwrap().is_empty());
 
-        let backlog = build_tries((1..=9).map(|id| make_file(id, Some(50))).collect(), false).await;
+        let backlog = test_tries(&table, (1..=9).map(|id| make_file(id, Some(50))).collect(), false).await;
         let mut attempted = BTreeSet::new();
         for turn in 0..9 {
             let jobs = plan_receipt_reclamation_jobs(
