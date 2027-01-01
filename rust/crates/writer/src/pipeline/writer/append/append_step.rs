@@ -155,7 +155,8 @@ pub(super) enum FrameWork {
     Apply,
 }
 
-/// A promoted frame still binds its exact digest. Replay skips frames the prefix already consumed.
+/// A promoted frame still binds its exact digest. A frame the prefix already consumed is not applied
+/// again, and the caller compares its digest with the one the prefix holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Promoted <==> promoted,
     out is Consumed <==> !promoted && at <= head,

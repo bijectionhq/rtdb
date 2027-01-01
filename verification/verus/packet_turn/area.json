@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::packet::turn": "rust/crates/tx/src/replay/packet.rs",
     "proof::packet::admits": "rust/crates/tx/src/replay/packet.rs",
+    "proof::packet::holds": "rust/crates/tx/src/replay/packet.rs",
     "proof::laws::a_due_packet_moves_the_fold_forward": "verification/verus/packet_turn/laws.rs",
     "proof::laws::a_retreat_is_never_admitted": "verification/verus/packet_turn/laws.rs",
     "proof::laws::admission_agrees_with_turn": "verification/verus/packet_turn/laws.rs"
@@ -63,6 +64,16 @@
         {"file": "rust/crates/tx/src/replay/packet.rs", "find": "if last > head { return Turn::Later; }", "replace": "if last >= head { return Turn::Later; }"}
       ],
       "expect": [{"file": "verification/verus/packet_turn/laws.rs", "function": "admission_agrees_with_turn", "category": "assertion failed"}]
+    },
+    "another_frame_is_taken_as_the_sealed_one": {
+      "defect": "A fold that read another frame at the position stands on the writer's own packet.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "            same\n", "replace": "            true\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/packet.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "a_frame_without_a_digest_is_taken": {
+      "defect": "A fold that holds no digest at the position answers that it took the sealed frame.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "None => false,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/packet.rs", "function": "holds", "category": "postcondition not satisfied"}]
     },
     "a_fold_stands_on_a_packet_past_its_head": {
       "defect": "A fold stands on a packet whose last record it has not applied.",

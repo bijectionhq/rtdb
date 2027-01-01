@@ -35197,6 +35197,7 @@ rust/crates/tx/src/replay.rs	settle_erased_staging	shell	thin orchestration shel
 rust/crates/tx/src/replay.rs	shown	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	staged_standing	shell	Fold the checked receipt versions, root settlements and due frames in order before returning the final standing and metadata version.
 rust/crates/tx/src/replay.rs	stand_on	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	require_folded	shell	Reads the digest held at one position and refuses where packet::holds does not find the sealed one.
 rust/crates/tx/src/replay.rs	stand_on_acknowledged	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	step_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	stopped	shell	Queries the installed cursor and uses trimmed_floor to distinguish a trim from the original failure.

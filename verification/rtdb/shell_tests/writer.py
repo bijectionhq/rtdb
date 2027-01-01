@@ -4406,6 +4406,7 @@ class WriterShellTests(ShellCase):
             (publication, "state.consumed().map(drop)", "Some(())"),
             (publication, "state.read_back(self.tail, exact)?;", ""),
             (publication, "state.index_frame(at, exact)", "Ok(())"),
+            (publication, "return state.require_folded(at, &exact)", "return Ok(())"),
             (publication, "live.writer.pipeline.apply_staged_group(state, frames)", "live.writer.pipeline.apply_staged_group(state, &mut [])"),
             (publication, "occupant.take() { occupant.withdraw(); }", "occupant.take() { drop(occupant); }"),
             (publication, "Self::withdraw_on_failure(claim.still_owned(self.database), &mut occupant)?",

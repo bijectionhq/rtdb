@@ -1048,7 +1048,7 @@ impl PublicationClaim {
         let Frame { write, charge, digest: exact } = frame;
         let at = write.at;
         match append_step::frame_work(fast, at.0, state.head.0) {
-            FrameWork::Consumed => return Ok(()),
+            FrameWork::Consumed => return state.require_folded(at, &exact),
             FrameWork::Promoted => {}
             FrameWork::Apply => receipts.extend(Self::fold_write(database, state, write, charge).await?),
         }

@@ -222379,6 +222379,7 @@
         "rtdb_tx::replay::newest_fact::fold": "rust/crates/tx/src/replay/newest_fact.rs",
         "rtdb_tx::replay::packet::admits": "rust/crates/tx/src/replay/packet.rs",
         "rtdb_tx::replay::packet::turn": "rust/crates/tx/src/replay/packet.rs",
+        "rtdb_tx::replay::packet::holds": "rust/crates/tx/src/replay/packet.rs",
         "rtdb_tx::replay::quiet::moved": "rust/crates/tx/src/replay/quiet.rs",
         "rtdb_tx::replay::replay_order::admits_checkpoint": "rust/crates/tx/src/replay/replay_order.rs",
         "rtdb_tx::replay::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
@@ -225573,6 +225574,20 @@
           "find": "Some(at) => if last < at { Turn::Behind }",
           "replace": "Some(at) => if last <= at { Turn::Behind }",
           "defect": "Treats a packet ending at the standing position as behind."
+        },
+        "replay_another_frame_is_taken_as_the_sealed_one": {
+          "function": "rtdb_tx::replay::packet::holds",
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "            same\n",
+          "replace": "            true\n",
+          "defect": "Stand on the writer's own packet over another frame at its position."
+        },
+        "replay_a_frame_without_a_digest_is_taken": {
+          "function": "rtdb_tx::replay::packet::holds",
+          "file": "rust/crates/tx/src/replay/packet.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Take a position without a held digest for the sealed frame."
         },
         "replay_first_packet_refused": {
           "function": "rtdb_tx::replay::packet::admits",

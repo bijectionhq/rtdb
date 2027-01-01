@@ -107,6 +107,8 @@
 -- A group is appended only if a position is left after it, so no frame takes the last position of a log (RTDB.System.Construction.AppendedFrames.fits).
 -- The acknowledged group carries its own ordered frame digests through publication.
 -- Neither a second vector of the same length nor a digest from another settlement may be substituted.
+-- Where a read already brought the prefix past a frame of the group, the digest that the prefix holds there must be the sealed one (RTDB.System.Construction.AcknowledgedFold.acknowledged_fold).
+-- Another digest, or none, withdraws the writer before it stands on the group.
 -- The span and final read-back hash do not authenticate interior bytes.
 -- Settle the observed packets against the prepared records on the sending seat before binding the acknowledged head.
 -- Grouped frame encoding offloads sealing only to the blocking threads of the multi-threaded runtime that hosts the writer actor, which drives the key assignment they await.

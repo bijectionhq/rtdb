@@ -58,3 +58,22 @@ pub(super) fn admits(last: u64, head: u64, continues: Option<bool>) -> bool {
         None => true,
     }
 }
+
+/// Whether the frame that the fold took at a position is the one its writer sealed there, by digest. A fold that holds no
+/// digest for the position can't tell, so the answer is no.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held matches Some(taken) && taken@ == sealed@),
+))]
+pub(super) fn holds(held: Option<[u8; 32]>, sealed: &[u8; 32]) -> bool {
+    match held {
+        Some(taken) => {
+            let same = taken == *sealed;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if same { assert(taken@ =~= sealed@); }
+            }
+            same
+        }
+        None => false,
+    }
+}

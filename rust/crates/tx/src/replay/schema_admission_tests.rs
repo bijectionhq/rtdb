@@ -111,6 +111,9 @@ async fn recovered_frames_cannot_shadow_or_displace_a_resident_digest() -> Resul
     assert!(state.index_frame(Lsn(0), [0; 32]).is_err());
     assert!(state.index_frame(Lsn(6), [0; 32]).is_err());
     assert_eq!(state.frame_digests(Lsn(6), Lsn(6)), Some(vec![6; 32]));
+    state.require_folded(Lsn(6), &[6; 32])?;
+    assert!(state.require_folded(Lsn(6), &[0; 32]).is_err(), "another frame stands at the position");
+    assert!(state.require_folded(Lsn(9), &[9; 32]).is_err(), "the state holds no frame at the position");
     assert_eq!(state.frame_digests(Lsn(5), Lsn(7)), Some([[5; 32], [6; 32], [7; 32]].concat()));
     assert!(state.frame_digests(Lsn(3), Lsn(5)).is_none());
     state.index_frame(Lsn(4), [4; 32])?;

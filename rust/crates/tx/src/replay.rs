@@ -1857,6 +1857,14 @@ impl Committed {
         Ok(())
     }
 
+    /// Refuses a frame that this state took at `at` from a read of the log unless it is the one that `digest` names. A
+    /// writer whose prefix passed its own acknowledged group asks this before it stands on that group.
+    pub fn require_folded(&self, at: Lsn, digest: &[u8; 32]) -> Result<()> {
+        let held = self.resident_frames.read(at.0, at.0).and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
+        if !packet::holds(held, digest) { return Err(rtdb_log::errors::record_changed(at)); }
+        Ok(())
+    }
+
     /// Fill a recovered prefix from the packet that covers `first`, which the caller has verified
     /// ([`CommittedPacket::verify`]). Return the next packet's first position only if more work remains.
     pub fn index_retained_batch(&mut self, packet: &CommittedPacket, first: Lsn, through: Lsn) -> Result<Option<Lsn>> {
