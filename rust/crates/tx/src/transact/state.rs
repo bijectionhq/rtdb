@@ -667,47 +667,137 @@ fn adapter_index_delta_valid(
     })
 }
 
-fn staged_change_key(write: &rtdb_submit::submit::Write) -> Option<(&rtdb_schema::model::TableName, Vec<u8>)> {
-    use rtdb_submit::submit::Write;
-    match write {
-        Write::Put { table, row } => Some((table, row.key())),
-        Write::Delete { table, key, .. } => Some((table, key.clone())),
-        Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::EndExpiries { .. }
-        | Write::FoldExpired { .. } | Write::Erase { .. } | Write::SetGlobal { .. } => None,
+/// The frame, staged rows and effects must name the same change postings, once each.
+struct RebindPostings<'a> {
+    position: [u8; 8],
+    rows: Vec<ExpectedChange<'a>>,
+}
+
+struct ExpectedChange<'a> {
+    table: &'a rtdb_schema::model::TableName,
+    place: std::borrow::Cow<'a, [u8]>,
+    id: &'a [u8],
+    progress: ChangeProgress,
+}
+
+enum ChangeProgress { Expected, Staged, Recorded }
+
+impl ExpectedChange<'_> {
+    fn address(&self) -> (&str, &str, &[u8], &[u8]) {
+        (&self.table.schema, &self.table.name, &self.place, self.id)
     }
 }
 
-fn build_adapter_staged_changes(
-    frame_writes: &[rtdb_submit::submit::Write], old_pos: u64,
-) -> Option<BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>> {
-    use rtdb_typed_index::seek::Index as TypedIndex;
-    let mut staged_changes = BTreeMap::new();
-    for write in frame_writes {
-        let (table, key) = staged_change_key(write)?;
-        let (place, id) = rtdb_storage_encoding::row_key::split_key(&key)?;
-        let posting = rtdb_typed_index::seek::changes_key(&place, old_pos, id);
-        let offset = posting.len().checked_sub(id.len() + 8)?;
-        if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() { return None; }
+impl<'a> RebindPostings<'a> {
+    fn of(writes: &'a [rtdb_submit::submit::Write], old_pos: u64) -> Option<Self> {
+        use rtdb_submit::submit::Write;
+        let mut rows = Vec::with_capacity(writes.len());
+        for write in writes {
+            let (table, place, id) = match write {
+                Write::Put { table, row } => (table, std::borrow::Cow::Borrowed(row.key.prefix.as_slice()), row.key.suffix.as_slice()),
+                Write::Delete { table, key, .. } => {
+                    let (place, id) = split_ordered_component_cow(key)?;
+                    (table, place, id)
+                }
+                Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::EndExpiries { .. }
+                | Write::FoldExpired { .. } | Write::Erase { .. } | Write::SetGlobal { .. } => return None,
+            };
+            rows.push(ExpectedChange { table, place, id, progress: ChangeProgress::Expected });
+        }
+        rows.sort_unstable_by(|a, b| a.address().cmp(&b.address()));
+        if rows.windows(2).any(|pair| matches!(pair, [a, b] if a.address() == b.address())) { return None; }
+        Some(Self { position: old_pos.to_be_bytes(), rows })
     }
-    Some(staged_changes)
+
+    /// The posting inserts the old position between the ordered place and the opaque row id.
+    fn posting(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<(&mut ChangeProgress, usize)> {
+        let (name, suffix) = table.table.rsplit_once('$')?;
+        if suffix != rtdb_typed_index::seek::Index::Changes.suffix() { return None; }
+        let Value::Binary(posting) = cells.get("_id")? else { return None };
+        let Value::Binary(key) = cells.get(rtdb_typed_index::seek::ROW_CELL)? else { return None };
+        let (place, id) = split_ordered_component_cow(key)?;
+        let offset = key.len().checked_sub(id.len())?;
+        if posting.strip_prefix(key.get(..offset)?)?.strip_prefix(self.position.as_slice())? != id { return None; }
+        let address = (table.schema.as_str(), name, place.as_ref(), id);
+        let index = self.rows.binary_search_by(|row| row.address().cmp(&address)).ok()?;
+        Some((&mut self.rows.get_mut(index)?.progress, offset))
+    }
+
+    fn staged(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
+        let (progress, offset) = self.posting(table, cells)?;
+        if !matches!(progress, ChangeProgress::Expected) { return None; }
+        *progress = ChangeProgress::Staged;
+        Some(offset)
+    }
+
+    fn recorded(&mut self, table: &TableRef, cells: &StructFields<Value>) -> Option<usize> {
+        let (progress, offset) = self.posting(table, cells)?;
+        if !matches!(progress, ChangeProgress::Staged) { return None; }
+        *progress = ChangeProgress::Recorded;
+        Some(offset)
+    }
+
+    fn consumed(&self) -> bool {
+        rebind_step::changes_consumed(
+            self.rows.iter().all(|row| !matches!(row.progress, ChangeProgress::Expected)),
+            self.rows.iter().all(|row| matches!(row.progress, ChangeProgress::Recorded)),
+        )
+    }
 }
 
-fn take_adapter_change(
-    pending: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>, table: &TableRef, cells: &StructFields<Value>,
-) -> Option<usize> {
-    let Value::Binary(id) = cells.get("_id")? else { return None; };
-    let (key, offset) = pending.remove(&(table.clone(), id.clone()))?;
-    (cells.get(rtdb_typed_index::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
+#[test]
+fn change_postings_require_one_staged_row_and_one_effect_at_the_original_position() {
+    use rtdb_schema::model::{PrimaryKey, Row, TableName, ValidTime};
+    use rtdb_storage_encoding::row_key::row_key;
+    use rtdb_submit::submit::{DeleteValidTime, Write};
+    use rtdb_typed_index::seek::{Index, ROW_CELL, changes_key};
+    let name = TableName::new("app", "records").unwrap();
+    let changes = Index::Changes.of(&name);
+    let id = b"\0id";
+    let put = Write::Put {
+        table: name.clone(),
+        row: Row {
+            key: PrimaryKey { prefix: b"a".to_vec(), suffix: id.to_vec() },
+            units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: BTreeMap::new(),
+        },
+    };
+    let delete = |place: &[u8]| Write::Delete {
+        table: name.clone(), key: row_key(place, id), valid: DeleteValidTime::All, units: BTreeSet::new(),
+    };
+    let cells = |place: &[u8], at: u64| StructFields::from([
+        ("_id".into(), Value::Binary(changes_key(place, at, id))),
+        (ROW_CELL.into(), Value::Binary(row_key(place, id))),
+    ]);
+    assert!(RebindPostings::of(&[put.clone(), delete(b"a")], 7).is_none());
+    let writes = [delete(b"a\0"), put];
+    let mut pending = RebindPostings::of(&writes, 7).unwrap();
+    let (a, escaped) = (cells(b"a", 7), cells(b"a\0", 7));
+    assert_eq!(pending.recorded(&changes, &a), None);
+    assert_eq!(pending.staged(&changes, &cells(b"a", 8)), None);
+    assert_eq!(pending.staged(&Index::Units.of(&name), &a), None);
+    assert_eq!(pending.staged(&TableRef::new("other", "records$changes"), &a), None);
+    let mut wrong = escaped.clone();
+    wrong.insert(ROW_CELL.into(), Value::Binary(row_key(b"a", id)));
+    assert_eq!(pending.staged(&changes, &wrong), None);
+    assert_eq!(pending.staged(&changes, &a), Some(row_key(b"a", &[]).len()));
+    assert_eq!(pending.staged(&changes, &a), None);
+    assert_eq!(pending.staged(&changes, &escaped), Some(row_key(b"a\0", &[]).len()));
+    assert!(!pending.consumed());
+    assert_eq!(pending.recorded(&changes, &escaped), Some(row_key(b"a\0", &[]).len()));
+    assert_eq!(pending.recorded(&changes, &escaped), None);
+    assert!(!pending.consumed());
+    assert_eq!(pending.recorded(&changes, &a), Some(row_key(b"a", &[]).len()));
+    assert!(pending.consumed());
 }
 
 fn collect_changes_pos_offsets(
     table: &TableRef, events: &[rtdb_format::event::StoredEvent],
-    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    staged_changes: &mut RebindPostings<'_>,
 ) -> Option<Vec<usize>> {
     let mut pos_offsets = Vec::with_capacity(events.len());
     for event in events {
         let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return None };
-        pos_offsets.push(take_adapter_change(staged_changes, table, cells)?);
+        pos_offsets.push(staged_changes.staged(table, cells)?);
     }
     Some(pos_offsets)
 }
@@ -728,7 +818,7 @@ fn adapter_table_role(sets: &AdapterTableSets, table: &TableRef) -> rebind_step:
 
 fn classify_adapter_table_rebind(
     table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_storage_encoding::time::EventHeader],
-    events: &[rtdb_format::event::StoredEvent], staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    events: &[rtdb_format::event::StoredEvent], staged_changes: &mut RebindPostings<'_>,
 ) -> Option<AdapterTableRebind> {
     use rebind_step::TableRole;
     match adapter_table_role(sets, table) {
@@ -741,7 +831,7 @@ fn classify_adapter_table_rebind(
 
 fn rebind_changes(
     table: &TableRef, headers: &[rtdb_storage_encoding::time::EventHeader], events: &[rtdb_format::event::StoredEvent],
-    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    staged_changes: &mut RebindPostings<'_>,
 ) -> Option<AdapterTableRebind> {
     if !headers_all_puts(headers) { return None; }
     collect_changes_pos_offsets(table, events, staged_changes).map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets })
@@ -788,7 +878,7 @@ fn build_one_adapter_table_meta(
     table: &TableRef, table_write: &rtdb_fold_persisted::live::TableWrite, head: &HeadState,
     sets: &AdapterTableSets, old_tx_id: rtdb_storage_encoding::position::TxId,
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    staged_changes: &mut RebindPostings<'_>,
 ) -> Result<Option<(AdapterTableMeta, usize, Arc<MemoryBudget>)>> {
     let Some(batch) = adapter_table_write_batch(table, table_write, head, old_tx_id) else { return Ok(None) };
     let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
@@ -810,7 +900,7 @@ fn adapter_ledger_valid(write: &StagedWrite, receipts: &TableRef) -> bool {
 fn build_adapter_table_metas(
     write: &StagedWrite, head: &HeadState, sets: &AdapterTableSets,
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    staged_changes: &mut RebindPostings<'_>,
 ) -> Result<Option<(Vec<AdapterTableMeta>, usize, Arc<MemoryBudget>)>> {
     let receipts = receipts_table();
     let old_tx_id = write.tx_key().tx_id;
@@ -829,7 +919,7 @@ fn build_adapter_table_metas(
 
 fn classify_one_adapter_put(
     idx: usize, table: &TableRef, valid: Interval, cells: &StructFields<Value>, sets: &AdapterTableSets,
-    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    effect_changes: &mut RebindPostings<'_>,
     index_indices: &mut Vec<usize>, changes_offsets: &mut Vec<(usize, usize)>,
 ) -> bool {
     use rebind_step::TableRole;
@@ -837,7 +927,7 @@ fn classify_one_adapter_put(
     match role {
         TableRole::Data => valid == Interval::ALL,
         TableRole::Index => { index_indices.push(idx); true }
-        TableRole::Changes => take_adapter_change(effect_changes, table, cells)
+        TableRole::Changes => effect_changes.recorded(table, cells)
             .is_some_and(|off| { changes_offsets.push((idx, off)); true }),
         TableRole::Unknown => false,
     }
@@ -845,7 +935,7 @@ fn classify_one_adapter_put(
 
 fn classify_one_adapter_effect(
     idx: usize, effect: &Effect, sets: &AdapterTableSets,
-    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    effect_changes: &mut RebindPostings<'_>,
     index_indices: &mut Vec<usize>, changes_offsets: &mut Vec<(usize, usize)>,
 ) -> bool {
     match effect {
@@ -857,9 +947,9 @@ fn classify_one_adapter_effect(
 
 fn classify_adapter_tx_effects(
     tx: &ResolvedTransact, sets: &AdapterTableSets,
-    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    effect_changes: &mut RebindPostings<'_>,
 ) -> Option<(Vec<usize>, Vec<(usize, usize)>)> {
-    let (mut index_indices, mut changes_offsets) = (Vec::new(), Vec::new());
+    let (mut index_indices, mut changes_offsets) = (Vec::new(), Vec::with_capacity(effect_changes.rows.len()));
     for (idx, effect) in tx.effects.iter().enumerate() {
         if !classify_one_adapter_effect(idx, effect, sets, effect_changes, &mut index_indices, &mut changes_offsets) { return None; }
     }
@@ -934,13 +1024,13 @@ mod rebinding {
             Ok(measure_plain_rebind_rows(table, definition, head, batch)?.map(|rows| (payload, rows)))
         }
 
-        fn adapter_rebind_inputs(
+        fn adapter_rebind_inputs<'f>(
             &self, head: &HeadState, reads: &ReadSet, referenced_tables: &ReferencedTables<'_>,
-            old_pos: u64, old_time: Timestamp, frame_writes: &[rtdb_submit::submit::Write],
-        ) -> Option<(AdapterTableSets, BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>)> {
+            old_pos: u64, old_time: Timestamp, frame_writes: &'f [rtdb_submit::submit::Write],
+        ) -> Option<(AdapterTableSets, RebindPostings<'f>)> {
             let sets = collect_adapter_table_sets(referenced_tables, head, reads, old_time)?;
             if !adapter_index_delta_valid(self.write(), &sets, old_pos, old_time) { return None; }
-            let changes = build_adapter_staged_changes(frame_writes, old_pos)?;
+            let changes = RebindPostings::of(frame_writes, old_pos)?;
             if !adapter_ledger_valid(self.write(), &receipts_table()) { return None; }
             Some((sets, changes))
         }
@@ -977,11 +1067,10 @@ mod rebinding {
             let Some((sets, mut staged_changes)) = self.adapter_rebind_inputs(head, reads, referenced_tables, old_pos, old_time, frame_writes) else {
                 return Ok(None);
             };
-            let mut effect_changes = staged_changes.clone();
             let lineage_keys = head.snapshot().lineage_keys().clone();
             let Some((tables, total_rows, budget)) = build_adapter_table_metas(self.write(), head, &sets, &lineage_keys, &mut staged_changes)? else { return Ok(None) };
             self.finish_adapter_rebind_plan(
-                tx, sets, tables, total_rows, budget, staged_changes, &mut effect_changes,
+                tx, sets, tables, total_rows, budget, staged_changes,
                 unchanged_bases, before_bound, split_frame, frame_len, lineage_keys,
             )
         }
@@ -990,13 +1079,12 @@ mod rebinding {
         fn finish_adapter_rebind_plan(
             &self, tx: &ResolvedTransact, sets: AdapterTableSets, tables: Vec<AdapterTableMeta>,
             total_rows: usize, budget: Arc<MemoryBudget>,
-            staged_changes: BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
-            effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+            mut changes: RebindPostings<'_>,
             unchanged_bases: Vec<u64>, before_bound: Option<Timestamp>, split_frame: SplitSubmitFrame,
             frame_len: usize, lineage_keys: rtdb_keys::lineage::LineageKeys,
         ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
-            let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, effect_changes) else { return Ok(None) };
-            if !rebind_step::changes_consumed(staged_changes.is_empty(), effect_changes.is_empty()) { return Ok(None); }
+            let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, &mut changes) else { return Ok(None) };
+            if !changes.consumed() { return Ok(None); }
             let Some((keyed_row_addresses, canonical_len)) = capture_adapter_row_addresses(&self.sections, total_rows)
                 .zip(tx.requested_bytes()) else { return Ok(None) };
             let bytes = plain_rebind_payload_bytes(tx, canonical_len)?.saturating_add(frame_len.saturating_mul(2));
