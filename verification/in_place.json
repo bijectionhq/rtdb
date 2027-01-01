@@ -42562,7 +42562,16 @@
         "rtdb_columnar::documents::shape::shape_step::exact_present": "rust/crates/columnar/src/documents/shape/shape_step.rs",
         "rtdb_columnar::documents::shape::shape_step::gather_layout": "rust/crates/columnar/src/documents/shape/shape_step.rs",
         "rtdb_columnar::documents::shape::shape_step::observe_candidate": "rust/crates/columnar/src/documents/shape/shape_step.rs",
-        "rtdb_columnar::documents::shape::shape_step::source_visible": "rust/crates/columnar/src/documents/shape/shape_step.rs"
+        "rtdb_columnar::documents::shape::shape_step::source_visible": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+        "rtdb_columnar::documents::batch_step::canonical_nulls": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::canonical_storage": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::diagnostic_float": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::diagnostic_null": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::diagnostic_sequence": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::ingest_candidate": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::ingest_scalar": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::submitted_layout": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::documents::batch_step::uuid_metadata": "rust/crates/columnar/src/documents/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47610,6 +47619,69 @@
           "find": "    exact || selectable\n",
           "replace": "    exact\n",
           "defect": "Reject selectable non-struct columns."
+        },
+        "columnar_canonical_nulls_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::canonical_nulls",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    count != 0 && whole\n",
+          "replace": "    whole\n",
+          "defect": "Keep a redundant all-valid bitmap."
+        },
+        "columnar_canonical_storage_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::canonical_storage",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    offset == 0 && only_rows\n",
+          "replace": "    only_rows\n",
+          "defect": "Allow scalar slices with a nonzero offset."
+        },
+        "columnar_diagnostic_float_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::diagnostic_float",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    span && compatible\n",
+          "replace": "    span\n",
+          "defect": "Use incompatible float spans."
+        },
+        "columnar_diagnostic_null_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::diagnostic_null",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    nullable || bottom\n",
+          "replace": "    nullable\n",
+          "defect": "Omit allowed bottom cells."
+        },
+        "columnar_diagnostic_sequence_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::diagnostic_sequence",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    list && bare\n",
+          "replace": "    list\n",
+          "defect": "Decode extended list scalars as containers."
+        },
+        "columnar_ingest_candidate_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::ingest_candidate",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    bare && !empty\n",
+          "replace": "    bare\n",
+          "defect": "Allow empty columns to infer a type."
+        },
+        "columnar_ingest_scalar_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::ingest_scalar",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    !null && (plain || temporal)\n",
+          "replace": "    plain || temporal\n",
+          "defect": "Treat null fields as ordinary scalar columns."
+        },
+        "columnar_submitted_layout_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::submitted_layout",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    unique && covered\n",
+          "replace": "    unique\n",
+          "defect": "Allow field names outside submitted columns."
+        },
+        "columnar_uuid_metadata_mutant": {
+          "function": "rtdb_columnar::documents::batch_step::uuid_metadata",
+          "file": "rust/crates/columnar/src/documents/batch_step.rs",
+          "find": "    fixed && count == 2 && named && empty\n",
+          "replace": "    fixed && named && empty\n",
+          "defect": "Accept extra UUID metadata."
         }
       },
       "left_out": {

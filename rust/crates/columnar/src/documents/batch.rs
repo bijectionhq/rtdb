@@ -47,26 +47,39 @@ impl DocumentBuilder {
         let cell = sole_charge(&mut cell)?;
         cell.settle_to(Value::document_retained_bytes(&document)?)?;
 
+        self.append_document(document, cell)?;
+        Ok(true)
+    }
+
+    fn append_document(&mut self, document: StructFields<Value>, cell: &mut MemoryReservation) -> Result<()> {
         let lease = sole_charge(&mut self.reservation)?;
         if batch_step::rows_need_grow(self.rows.len(), self.rows.capacity()) {
             let old = self.rows.capacity();
             let capacity = batch_step::next_row_capacity(old).ok_or_else(overflow)?;
             let entry = std::mem::size_of::<StructFields<Value>>();
             lease.extend(capacity.checked_mul(entry).ok_or_else(overflow)?)?;
-            self.rows.reserve_exact(capacity - old);
-            lease.settle_to(lease.bytes() - old * entry)?;
+            self.rows.reserve_exact(capacity.checked_sub(old).ok_or_else(overflow)?);
+            let held = old.checked_mul(entry).ok_or_else(overflow)?;
+            lease.settle_to(lease.bytes().checked_sub(held).ok_or_else(overflow)?)?;
         }
         lease.absorb(cell)?;
         self.rows.push(document);
-        Ok(true)
+        Ok(())
     }
 
     pub fn finish(self) -> Result<Documents> {
         let Self { mut rows, mut reservation } = self;
-        let mut names = BTreeSet::new();
-        let mut columns = Vec::new();
         let mut layout = reservation.budget().reserve(128)?;
         let layout_charge = sole_charge(&mut layout)?;
+        let columns = Self::column_names(&rows, layout_charge)?;
+        sole_charge(&mut reservation)?.absorb(layout_charge)?;
+        for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
+        Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
+    }
+
+    fn column_names(rows: &[StructFields<Value>], layout_charge: &mut MemoryReservation) -> Result<Vec<String>> {
+        let mut names = BTreeSet::new();
+        let mut columns = Vec::new();
         for name in rows.iter().flat_map(|row| row.keys()) {
             if names.contains(name) { continue; }
             layout_charge.extend(name.len().checked_add(256).ok_or_else(overflow)?)?;
@@ -79,9 +92,7 @@ impl DocumentBuilder {
             |bytes, name| bytes.checked_add(name.capacity()).ok_or_else(overflow),
         )?;
         layout_charge.settle_to(bytes)?;
-        sole_charge(&mut reservation)?.absorb(layout_charge)?;
-        for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
-        Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
+        Ok(columns)
     }
 }
 
@@ -148,14 +159,19 @@ impl Documents {
         let bytes = row_bytes.checked_add(column_bytes).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?;
         let reservation = memory.reserve(bytes)?;
         let _scratch = memory.reserve(columns.len().checked_mul(64).ok_or_else(overflow)?)?;
-        let names: BTreeSet<&str> = columns.iter().map(String::as_str).collect();
-        if !batch_step::unique_columns_match(names.len(), columns.len())
-            || rows.iter().any(|row| row.keys().any(|name| !names.contains(name.as_str())))
-        {
-            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document columns must be unique and cover every field in every row"));
-        }
+        Self::validate_order(&rows, &columns)?;
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
         Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
+    }
+
+    fn validate_order(rows: &[StructFields<Value>], columns: &[String]) -> Result<()> {
+        let names: BTreeSet<&str> = columns.iter().map(String::as_str).collect();
+        let unique = batch_step::unique_columns_match(names.len(), columns.len());
+        let covered = rows.iter().all(|row| row.keys().all(|name| names.contains(name.as_str())));
+        if !batch_step::submitted_layout(unique, covered) {
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document columns must be unique and cover every field in every row"));
+        }
+        Ok(())
     }
 
     pub fn rows(&self) -> &[StructFields<Value>] { &self.0.rows }
@@ -227,10 +243,15 @@ impl Documents {
                 document.insert(field.name().clone(), value);
             }
         }
-        if explicit.is_some_and(|fields| !batch_step::unique_columns_match(document.len(), fields.len())) {
+        Self::check_presence(explicit, document.len())?;
+        Ok(document)
+    }
+
+    fn check_presence(explicit: Option<&BTreeSet<String>>, count: usize) -> Result<()> {
+        if explicit.is_some_and(|fields| !batch_step::unique_columns_match(count, fields.len())) {
             return Err(Anomaly::from_code(crate::errors::DOCUMENT_PRESENCE, "Document presence names an unknown column"));
         }
-        Ok(document)
+        Ok(())
     }
 
     pub(crate) fn read_arrow_with_presence(
@@ -243,6 +264,13 @@ impl Documents {
         if array.fields() != &layout.physical {
             return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document arrays and their column layout differ"));
         }
+        Self::decode_rows(array, layout, omit_nulls, presence, memory)
+    }
+
+    fn decode_rows(
+        array: &StructArray, layout: Arc<DecodedDocumentLayout>, omit_nulls: bool,
+        presence: Option<&[BTreeSet<String>]>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let mut retained = array.len().checked_mul(std::mem::size_of::<StructFields<Value>>())
             .and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?;
         let mut reservation = memory.reserve(retained)?;
@@ -290,15 +318,22 @@ impl ArrowDocuments {
 
     fn admit_external_pages(pages: &[&RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let Some(page) = pages.iter().copied().find(|page| page.num_rows() != 0) else {
-            let fields = Fields::from(Vec::<Arc<arrow_schema::Field>>::new());
-            let layout = DecodedDocumentLayout::new(&fields, memory)?;
-            let array = StructArray::new_empty_fields(0, None);
-            return Ok(Self { array, layout, source_bytes: None });
+            return Self::empty_upload(memory);
         };
         if let Some(documents) = Self::from_canonical_ingest_pages(pages, memory)? {
             return Ok(documents);
         }
 
+        Self::align_upload(pages, page, memory)
+    }
+
+    fn empty_upload(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let fields = Fields::from(Vec::<Arc<arrow_schema::Field>>::new());
+        let layout = DecodedDocumentLayout::new(&fields, memory)?;
+        Ok(Self { array: StructArray::new_empty_fields(0, None), layout, source_bytes: None })
+    }
+
+    fn align_upload(pages: &[&RecordBatch], page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let original = page.schema_ref();
         let _schema = memory.reserve(crate::ipc::schema_translation_bound(original)?)?;
         let rows = pages.iter().try_fold(0usize, |rows, page| rows.checked_add(page.num_rows()).ok_or_else(overflow))?;
@@ -335,10 +370,16 @@ impl ArrowDocuments {
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(arrow_schema::Field, ArrayRef)>> {
         let known = if let [page] = pages {
-            let Some(ty) = ingest_type(field, page.column(index).as_ref())? else { return Ok(None); };
+            let source = argument_source(page, index)?;
+            let Some(ty) = ingest_type(field, source.as_ref())? else { return Ok(None); };
             Some(ty)
         } else { None };
         let array = canonical_argument_column(pages, index, memory)?;
+        Self::align_ingest_column(field, array, known, memory)
+    }
+
+    fn align_ingest_column(field: &arrow_schema::Field, array: ArrayRef, known: Option<LogicalType>, memory: &Arc<MemoryBudget>)
+        -> Result<Option<(arrow_schema::Field, ArrayRef)>> {
         let Some(ty) = (match known { Some(ty) => Some(ty), None => ingest_type(field, array.as_ref())? }) else {
             return Ok(None);
         };
@@ -353,7 +394,11 @@ impl ArrowDocuments {
         let Some(batch) = pages.iter().copied().find(|page| page.num_rows() != 0) else { return Ok(None); };
         let schema = batch.schema();
         if batch.num_columns() == 0 { return Ok(None); }
-        let _schema = memory.reserve(crate::ipc::schema_translation_bound(&schema)?)?;
+        Self::canonical_pages(pages, &schema, memory)
+    }
+
+    fn canonical_pages(pages: &[&RecordBatch], schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        let _schema = memory.reserve(crate::ipc::schema_translation_bound(schema)?)?;
         let mut fields = Vec::with_capacity(schema.fields().len());
         let mut columns = Vec::with_capacity(schema.fields().len());
         for (index, field) in schema.fields().iter().enumerate() {
@@ -375,16 +420,28 @@ impl ArrowDocuments {
 
     pub fn from_record_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let schema = batch.schema();
-        if batch.num_rows() == 0 || schema.fields().iter().any(|field| !compatible_document_field(field, true)) {
+        if !Self::compatible_batch(batch, true) {
             return Ok(None);
         }
-        if schema.fields().iter().zip(batch.columns()).any(|(field, array)| !Self::uuid_column_compatible(field, array)) {
+        if !Self::compatible_ids(batch) {
             return Ok(None);
         }
         let _schema = memory.reserve(crate::ipc::schema_translation_bound(&schema)?)?;
-        let names = schema.fields().iter().map(|field| field.name()).collect::<BTreeSet<_>>();
-        if !batch_step::unique_columns_match(names.len(), schema.fields().len()) { return Ok(None); }
+        if !Self::unique_names(&schema) { return Ok(None); }
         Self::prepare_columns(batch, &schema, memory)
+    }
+
+    fn compatible_ids(batch: &RecordBatch) -> bool {
+        batch.schema_ref().fields().iter().zip(batch.columns()).all(|(field, array)| Self::uuid_column_compatible(field, array))
+    }
+
+    fn compatible_batch(batch: &RecordBatch, normalize: bool) -> bool {
+        batch.num_rows() != 0 && batch.schema_ref().fields().iter().all(|field| compatible_document_field(field, normalize))
+    }
+
+    fn unique_names(schema: &Schema) -> bool {
+        let names = schema.fields().iter().map(|field| field.name()).collect::<BTreeSet<_>>();
+        batch_step::unique_columns_match(names.len(), schema.fields().len())
     }
 
     fn prepare_one_column(
@@ -395,16 +452,17 @@ impl ArrowDocuments {
         let logical = from_field(field)?;
         crate::validate_readable_column(field, array.as_ref(), &logical, memory)?;
         let presence = presence(array.len(), array.logical_null_count());
-        let array = if matches!(presence, Presence::Unseen | Presence::Null) {
-            Arc::new(arrow_array::NullArray::new(array.len())) as ArrayRef
-        } else if uuid_field(field) && matches!(presence, Presence::Nullable) {
-            canonical_nullable_uuid(array, memory)?
-        } else {
-            let Some(array) = normalized_document_array(array, memory)? else { return Ok(None); };
-            array
-        };
+        let Some(array) = Self::prepare_array(array, field, presence, memory)? else { return Ok(None); };
         let normalized = normalized_field(&field.clone().with_nullable(!matches!(presence, Presence::Filled)), &array);
         Ok(Some((normalized, array)))
+    }
+
+    fn prepare_array(array: &ArrayRef, field: &arrow_schema::Field, presence: Presence, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+        match presence {
+            Presence::Unseen | Presence::Null => Ok(Some(Arc::new(arrow_array::NullArray::new(array.len())))),
+            Presence::Nullable if uuid_field(field) => canonical_nullable_uuid(array, memory).map(Some),
+            Presence::Nullable | Presence::Filled => normalized_document_array(array, memory),
+        }
     }
 
     fn prepare_columns(batch: &RecordBatch, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
@@ -426,6 +484,11 @@ impl ArrowDocuments {
 
     pub(crate) fn from_source(array: &StructArray, layout: Arc<DecodedDocumentLayout>, source_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         if array.null_count() != 0 { return Ok(None); }
+        Self::validate_fixed(array, &layout, memory)?;
+        Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes) }))
+    }
+
+    fn validate_fixed(array: &StructArray, layout: &DecodedDocumentLayout, memory: &Arc<MemoryBudget>) -> Result<()> {
         let fixed = || array.fields().iter().zip(array.columns()).filter(|(field, _)| contains_fixed_size_list(field.data_type()));
         if fixed().next().is_some() {
             let bound = fixed().try_fold(4096usize, |bytes, (field, _)| {
@@ -437,7 +500,7 @@ impl ArrowDocuments {
                 crate::validate_readable_column(field, column.as_ref(), logical, memory)?;
             }
         }
-        Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes) }))
+        Ok(())
     }
 
     pub fn patch_parameter(&self, iids: &[rtdb_storage_encoding::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
@@ -466,13 +529,7 @@ impl ArrowDocuments {
 
     pub fn from_owned_payload(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let batch = batch.as_record_batch();
-        if batch.num_rows() == 0 || !batch.schema_ref().fields().iter().all(|field| compatible_document_field(field, false)) {
-            return Ok(None);
-        }
-        if !batch_step::unique_columns_match(
-            batch.schema_ref().fields().iter().map(|field| field.name()).collect::<BTreeSet<_>>().len(),
-            batch.num_columns(),
-        ) {
+        if !Self::compatible_batch(batch, false) || !Self::unique_names(batch.schema_ref()) {
             return Ok(None);
         }
         let layout = DecodedDocumentLayout::new(batch.schema_ref().fields(), memory)?;
@@ -547,14 +604,26 @@ impl ArrowDocuments {
         visit: impl FnOnce(crate::EntityIdRef<'_>) -> T,
     ) -> Result<T> {
         if let Some((index, reader)) = reader {
-            let column = self.array.column(*index);
+            let column = self.array.columns().get(*index).ok_or_else(|| invalid_documents("Document column is outside its page"))?;
             if column.data_type() != &DataType::Null && column.is_valid(row) {
-                if let Some(id) = reader.borrow_entity_id(column.as_ref(), row) { return Ok(visit(id)); }
-                let field = self.array.fields().get(*index).ok_or_else(|| invalid_documents("Document column is outside its page"))?;
-                let _scratch = memory.reserve(crate::estimate_read_cell_bytes(field, column.as_ref(), row)?)?;
-                if let Some(id) = reader.read_entity_id(column.as_ref(), row)? { return Ok(visit(id)); }
+                return self.visit_id(*index, reader, column, row, memory, visit);
             }
         }
+        self.visit_document_id(row, memory, visit)
+    }
+
+    fn visit_id<T>(&self, index: usize, reader: &ColumnReader<'_>, column: &ArrayRef, row: usize, memory: &Arc<MemoryBudget>,
+        visit: impl FnOnce(crate::EntityIdRef<'_>) -> T) -> Result<T> {
+        if let Some(id) = reader.borrow_entity_id(column.as_ref(), row) { return Ok(visit(id)); }
+        let field = self.array.fields().get(index).ok_or_else(|| invalid_documents("Document column is outside its page"))?;
+        {
+            let _scratch = memory.reserve(crate::estimate_read_cell_bytes(field, column.as_ref(), row)?)?;
+            if let Some(id) = reader.read_entity_id(column.as_ref(), row)? { return Ok(visit(id)); }
+        }
+        self.visit_document_id(row, memory, visit)
+    }
+
+    fn visit_document_id<T>(&self, row: usize, memory: &Arc<MemoryBudget>, visit: impl FnOnce(crate::EntityIdRef<'_>) -> T) -> Result<T> {
         if let Ok(Some(error)) = self.missing_float_document_id(row, memory) {
             return Err(error);
         }
@@ -687,12 +756,16 @@ fn convert_diagnostic_list<'a>(
 fn convert_diagnostic_null_or_absent(cell: ArrowCell<'_>, physical: ArrowCell<'_>, allow_bottom: bool) -> Result<Option<Option<serde_json::Value>>> {
     use serde_json::Value as Json;
     if cell.field.data_type() == &DataType::Null {
-        return Ok(Some((cell.field.is_nullable() || allow_bottom).then_some(Json::Null)));
+        return Ok(Some(batch_step::diagnostic_null(cell.field.is_nullable(), allow_bottom).then_some(Json::Null)));
     }
-    if cell.array.is_null(cell.row) || (physical.is_null()? && compatible_float_cell(cell, None)) {
+    if cell.array.is_null(cell.row) || masked_float(cell, physical)? {
         return Ok(Some(Some(Json::Null)));
     }
     Ok(None)
+}
+
+fn masked_float(cell: ArrowCell<'_>, physical: ArrowCell<'_>) -> Result<bool> {
+    Ok(physical.is_null()? && compatible_float_cell(cell, None))
 }
 
 fn convert_diagnostic_scalar(
@@ -721,11 +794,16 @@ fn convert_diagnostic_container(
     if matches!(cell.field.data_type(), DataType::Struct(_)) && let Some(fields) = cell.structure() {
         return Ok(Some(convert_diagnostic_struct(fields, depth, found_float, lease)?));
     }
-    if matches!(cell.field.data_type(), DataType::List(_) | DataType::FixedSizeList(..))
-        && cell.field.metadata().is_empty()
-        && let Some(items) = cell.sequence()
-    {
-        return Ok(Some(convert_diagnostic_list(items, depth, found_float, lease)?));
+    diagnostic_sequence(cell, depth, found_float, lease)
+}
+
+fn diagnostic_sequence(cell: ArrowCell<'_>, depth: usize, found_float: &mut bool, lease: &mut MemoryReservation)
+    -> Result<Option<Option<serde_json::Value>>> {
+    let list = matches!(cell.field.data_type(), DataType::List(_) | DataType::FixedSizeList(..));
+    if batch_step::diagnostic_sequence(list, cell.field.metadata().is_empty()) {
+        if let Some(items) = cell.sequence() {
+            return Ok(Some(convert_diagnostic_list(items, depth, found_float, lease)?));
+        }
     }
     Ok(None)
 }
@@ -740,9 +818,13 @@ fn convert_diagnostic_cell(
     if !batch_step::float_convert_depth_ok(depth, DIAGNOSTIC_MAX_DEPTH) { return Ok(None); }
     let physical = cell.physical()?;
     lease.extend(cell.field.name().len().checked_add(512).ok_or_else(overflow)?)?;
+    diagnostic_value(cell, physical, depth, allow_bottom, found_float, lease)
+}
+
+fn diagnostic_value(cell: ArrowCell<'_>, physical: ArrowCell<'_>, depth: usize, allow_bottom: bool,
+    found_float: &mut bool, lease: &mut MemoryReservation) -> Result<Option<serde_json::Value>> {
     if let Some((field, array, range)) = physical.sequence_range()
-        && physical.float_list_span().is_some()
-        && compatible_float_cell(cell, None)
+        && diagnostic_float(cell, physical)
     {
         return convert_diagnostic_float_list(field, array, range, depth, found_float, lease);
     }
@@ -750,6 +832,10 @@ fn convert_diagnostic_cell(
         return Ok(container);
     }
     convert_diagnostic_scalar(cell, physical, allow_bottom, lease)
+}
+
+fn diagnostic_float(cell: ArrowCell<'_>, physical: ArrowCell<'_>) -> bool {
+    batch_step::diagnostic_float(physical.float_list_span().is_some(), compatible_float_cell(cell, None))
 }
 
 fn ingest_struct_type(fields: &Fields, array: &dyn Array) -> Result<Option<LogicalType>> {
@@ -786,15 +872,19 @@ fn ingest_scalar_type(field: &arrow_schema::Field, array: &dyn Array) -> Result<
     let temporal = field.metadata().is_empty() && matches!(
         ty, DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_)
     );
-    if ty == &DataType::Null || !(plain_scalar_field(field) || temporal) { return Ok(None); }
+    if !batch_step::ingest_scalar(ty == &DataType::Null, plain_scalar_field(field), temporal) { return Ok(None); }
     Ok(Some(crate::execution_field_type(&field.clone().with_nullable(array.null_count() != 0))?))
 }
 
 fn ingest_type(field: &arrow_schema::Field, array: &dyn Array) -> Result<Option<LogicalType>> {
-    if !field.metadata().is_empty() || array.is_empty() { return Ok(None); }
+    if !batch_step::ingest_candidate(field.metadata().is_empty(), array.is_empty()) { return Ok(None); }
     if batch_step::all_null_column(array.logical_null_count(), array.len()) {
         return Ok((!field_is_bottom(field)).then_some(LogicalType::Null));
     }
+    ingest_present(field, array)
+}
+
+fn ingest_present(field: &arrow_schema::Field, array: &dyn Array) -> Result<Option<LogicalType>> {
     match field.data_type() {
         DataType::Struct(fields) => ingest_struct_type(fields, array),
         DataType::List(child) => ingest_list_type(child, array),
@@ -808,6 +898,10 @@ pub(super) fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayR
     if *target == DataType::Null && batch_step::all_null_column(array.logical_null_count(), array.len()) {
         return Ok(Arc::new(arrow_array::NullArray::new(array.len())));
     }
+    ingest_children(array, target)
+}
+
+fn ingest_children(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
     let data = array.to_data();
     let layout_error = |message| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, message);
     let children = match target {
@@ -854,19 +948,24 @@ fn invalid_documents(message: impl rtdb_value::error::Wording) -> Anomaly { Anom
 
 fn uuid_field(field: &arrow_schema::Field) -> bool {
     let metadata = field.metadata();
-    field.data_type() == &DataType::FixedSizeBinary(16)
-        && metadata.len() == 2
-        && metadata.get(crate::EXTENSION_NAME_KEY).is_some_and(|name| name == crate::ExtensionType::Uuid.name())
-        && metadata.get(crate::EXTENSION_METADATA_KEY).is_some_and(String::is_empty)
+    batch_step::uuid_metadata(
+        field.data_type() == &DataType::FixedSizeBinary(16), metadata.len(),
+        metadata.get(crate::EXTENSION_NAME_KEY).is_some_and(|name| name == crate::ExtensionType::Uuid.name()),
+        metadata.get(crate::EXTENSION_METADATA_KEY).is_some_and(String::is_empty),
+    )
 }
 
 fn contains_uuid(field: &arrow_schema::Field) -> bool {
     match field.data_type() {
         DataType::Struct(fields) => fields.iter().any(|field| contains_uuid(field)),
         DataType::List(field) | DataType::FixedSizeList(field, _) => contains_uuid(field),
-        DataType::Union(fields, _) => fields.iter().any(|(_, field)| contains_uuid(field)),
+        DataType::Union(fields, _) => union_has_uuid(fields),
         _ => uuid_field(field),
     }
+}
+
+fn union_has_uuid(fields: &arrow_schema::UnionFields) -> bool {
+    fields.iter().any(|(_, field)| contains_uuid(field))
 }
 
 fn canonical_nullable_uuid(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
@@ -892,25 +991,31 @@ fn canonical_buffers_valid(array: &dyn Array, buffers: &[arrow_buffer::Buffer]) 
     let len = array.len();
     match (array.data_type(), buffers) {
         (DataType::Boolean, [_]) => whole_bitmap(array.as_boolean().values()),
-        (DataType::Utf8 | DataType::Binary, [offsets, values]) => {
-            let offsets = offsets.typed_data::<i32>();
-            let last_eq = offsets.last().and_then(|&end| usize::try_from(end).ok()) == Some(values.len());
-            batch_step::offsets_exact(offsets.len(), len, offsets.first() == Some(&0), last_eq)
-        }
+        (DataType::Utf8 | DataType::Binary, [offsets, values]) => exact_bytes(len, offsets, values),
         (ty, [values]) => canonical_scalar_width(ty)
             .is_some_and(|width| batch_step::fixed_width_exact(len, width, values.len())),
         _ => false,
     }
 }
 
+fn exact_bytes(len: usize, offsets: &arrow_buffer::Buffer, values: &arrow_buffer::Buffer) -> bool {
+    let offsets = offsets.typed_data::<i32>();
+    let last_eq = offsets.last().and_then(|&end| usize::try_from(end).ok()) == Some(values.len());
+    batch_step::offsets_exact(offsets.len(), len, offsets.first() == Some(&0), last_eq)
+}
+
 pub(super) fn canonical_mutation_scalar(array: &dyn Array) -> bool {
     if array.data_type() == &DataType::Null { return true; }
-    if array.nulls().is_some_and(|nulls| nulls.null_count() == 0 || !whole_bitmap(nulls.inner())) {
+    if array.nulls().is_some_and(|nulls| !batch_step::canonical_nulls(nulls.null_count(), whole_bitmap(nulls.inner()))) {
         return false;
     }
+    canonical_data(array)
+}
+
+fn canonical_data(array: &dyn Array) -> bool {
     let data = array.to_data();
     let Ok(only_rows) = crate::holds_only_rows(&data) else { return false };
-    if data.offset() != 0 || !only_rows { return false; }
+    if !batch_step::canonical_storage(data.offset(), only_rows) { return false; }
     canonical_buffers_valid(array, data.buffers())
 }
 
@@ -919,19 +1024,22 @@ fn whole_bitmap(bitmap: &arrow_buffer::BooleanBuffer) -> bool {
     batch_step::whole_bitmap_valid(bitmap.offset(), bitmap.inner().len(), bitmap.len())
 }
 
+fn argument_source(page: &RecordBatch, index: usize) -> Result<&ArrayRef> {
+    page.columns().get(index).ok_or_else(|| invalid_documents("Document column is outside its page"))
+}
+
+fn lend_argument(array: &ArrayRef) -> bool {
+    let nulls = array.logical_null_count();
+    let canonical_signed = matches!(array.data_type(), DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64)
+        && canonical_mutation_scalar(array.as_ref());
+    let needs_copy = matches!(array.data_type(), DataType::Boolean | DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..));
+    batch_step::single_page_passthrough(canonical_signed, batch_step::all_null_column(nulls, array.len()), nulls == 0, needs_copy)
+}
+
 fn canonical_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     if let [page] = pages {
-        let array = page.column(index);
-        let nulls = array.logical_null_count();
-        let canonical_signed = matches!(array.data_type(), DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64)
-            && canonical_mutation_scalar(array.as_ref());
-        let needs_copy_type = matches!(array.data_type(), DataType::Boolean | DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..));
-        if batch_step::single_page_passthrough(
-            canonical_signed,
-            batch_step::all_null_column(nulls, array.len()),
-            nulls == 0,
-            needs_copy_type,
-        ) {
+        let array = argument_source(page, index)?;
+        if lend_argument(array) {
             return Ok(Arc::clone(array));
         }
     }

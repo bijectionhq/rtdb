@@ -8346,6 +8346,33 @@ rust/crates/columnar/src/documents/batch.rs	whole_bitmap	shell	thin document-bat
 rust/crates/columnar/src/documents/batch.rs	with_column_order	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	with_entity_id	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	invalid_documents	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/columnar/src/documents/batch.rs	align_ingest_column	shell	Infers missing logical type evidence and aligns the ingest array.
+rust/crates/columnar/src/documents/batch.rs	align_upload	shell	Builds a canonical argument column for each uploaded field.
+rust/crates/columnar/src/documents/batch.rs	append_document	shell	Applies next_row_capacity and absorbs the cell lease before appending.
+rust/crates/columnar/src/documents/batch.rs	argument_source	shell	Borrows a checked argument column from a record batch.
+rust/crates/columnar/src/documents/batch.rs	canonical_data	shell	Applies canonical_storage before validating the buffer shape.
+rust/crates/columnar/src/documents/batch.rs	canonical_pages	shell	Constructs a record batch from individually admitted ingest columns.
+rust/crates/columnar/src/documents/batch.rs	check_presence	shell	Compares the decoded count to the explicit field set with unique_columns_match.
+rust/crates/columnar/src/documents/batch.rs	column_names	shell	Collects first-seen names and settles their layout charge.
+rust/crates/columnar/src/documents/batch.rs	compatible_batch	shell	Visits nonempty Arrow batch fields through compatible_document_field.
+rust/crates/columnar/src/documents/batch.rs	compatible_ids	shell	Checks UUID column compatibility across the batch.
+rust/crates/columnar/src/documents/batch.rs	decode_rows	shell	Covers temporary row allocations and settles each decoded document.
+rust/crates/columnar/src/documents/batch.rs	diagnostic_float	shell	Supplies span and layout evidence to the float diagnostic step.
+rust/crates/columnar/src/documents/batch.rs	diagnostic_sequence	shell	Supplies list type and metadata evidence to diagnostic_sequence.
+rust/crates/columnar/src/documents/batch.rs	diagnostic_value	shell	Dispatches diagnostic values to float, container and scalar readers.
+rust/crates/columnar/src/documents/batch.rs	empty_upload	shell	Constructs the empty document layout and struct.
+rust/crates/columnar/src/documents/batch.rs	exact_bytes	shell	Checks offset buffer edges through offsets_exact.
+rust/crates/columnar/src/documents/batch.rs	ingest_children	shell	Rebuilds container children recursively with Arrow layout validation.
+rust/crates/columnar/src/documents/batch.rs	ingest_present	shell	Selects the non-null ingest type reader from Arrow layout.
+rust/crates/columnar/src/documents/batch.rs	lend_argument	shell	Projects Arrow null counts and storage evidence for single_page_passthrough.
+rust/crates/columnar/src/documents/batch.rs	masked_float	shell	Checks physical nulls for compatible float cells.
+rust/crates/columnar/src/documents/batch.rs	prepare_array	shell	Dispatches on Presence to construct null, UUID or normalized storage.
+rust/crates/columnar/src/documents/batch.rs	union_has_uuid	shell	Traverses union legs for UUID metadata.
+rust/crates/columnar/src/documents/batch.rs	unique_names	shell	Applies unique_columns_match to the schema name set.
+rust/crates/columnar/src/documents/batch.rs	validate_fixed	shell	Reserves scratch and checks every fixed list column against the decoded type.
+rust/crates/columnar/src/documents/batch.rs	validate_order	shell	Supplies name uniqueness and field coverage to submitted_layout.
+rust/crates/columnar/src/documents/batch.rs	visit_document_id	shell	Produces float diagnostics or invokes the visitor on a decoded row ID.
+rust/crates/columnar/src/documents/batch.rs	visit_id	shell	Borrows or reads a present entity ID under its read reservation.
 rust/crates/columnar/src/documents/canonical.rs	agrees_with_named	shell	finds the declared leg of the same name and compares its type
 rust/crates/columnar/src/documents/canonical.rs	align	shell	keeps an equal layout, and otherwise relays the column under a reservation and compares the types
 rust/crates/columnar/src/documents/canonical.rs	clean_packed_null	shell	value_window and zeroed decide; reads the bytes under a null

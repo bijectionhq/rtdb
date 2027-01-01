@@ -218,3 +218,76 @@ pub fn copy_column_base_bound(rows: usize, page_count: usize) -> Option<usize> {
     };
     combined.checked_add(4096)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unique && covered),
+))]
+pub(crate) fn submitted_layout(unique: bool, covered: bool) -> bool {
+    unique && covered
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (nullable || bottom),
+))]
+pub(crate) fn diagnostic_null(nullable: bool, bottom: bool) -> bool {
+    nullable || bottom
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (list && bare),
+))]
+pub(crate) fn diagnostic_sequence(list: bool, bare: bool) -> bool {
+    list && bare
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (span && compatible),
+))]
+pub(crate) fn diagnostic_float(span: bool, compatible: bool) -> bool {
+    span && compatible
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!null && (plain || temporal)),
+))]
+pub(crate) fn ingest_scalar(null: bool, plain: bool, temporal: bool) -> bool {
+    !null && (plain || temporal)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bare && !empty),
+))]
+pub(crate) fn ingest_candidate(bare: bool, empty: bool) -> bool {
+    bare && !empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (fixed && count == 2 && named && empty),
+))]
+pub(crate) fn uuid_metadata(fixed: bool, count: usize, named: bool, empty: bool) -> bool {
+    fixed && count == 2 && named && empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count != 0 && whole),
+))]
+pub(crate) fn canonical_nulls(count: usize, whole: bool) -> bool {
+    count != 0 && whole
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (offset == 0 && only_rows),
+))]
+pub(crate) fn canonical_storage(offset: usize, only_rows: bool) -> bool {
+    offset == 0 && only_rows
+}
+
+#[test]
+fn canonical_storage_excludes_slices_and_redundant_masks() {
+    assert!(!canonical_nulls(0, true));
+    assert!(!canonical_nulls(1, false));
+    assert!(canonical_nulls(1, true));
+    assert!(canonical_storage(0, true));
+    assert!(!canonical_storage(1, true));
+    assert!(!canonical_storage(0, false));
+}
