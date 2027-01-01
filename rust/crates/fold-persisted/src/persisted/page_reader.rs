@@ -893,6 +893,22 @@ mod decoding {
             Ok((batch, charged))
         }
 
+        /// A resident candidate can stop prefetch. Actual reads must still check
+        /// the projection, object and page digests, lease and reader's budget.
+        pub fn scan_cache_hint(&self, columns: &[String]) -> impl Fn(usize) -> bool {
+            let fp = self.opened().and_then(|opened| {
+                if !reader_step::page_cache_reusable(opened.layout.directory.is_some(), self.published_digest().is_some()) {
+                    return None;
+                }
+                let prepared = match opened.layout.decoder.narrow_put_projection(columns) {
+                    Some(PageProjection::PutColumns(names)) => PreparedProjection::narrow_scan(names),
+                    _ => PreparedProjection::new(DataProjection::Full),
+                };
+                Some(prepared.fp)
+            });
+            move |page| fp.is_some_and(|fp| self.storage.may_have_decoded(&self.key, page, fp))
+        }
+
         pub async fn decode_scan_page(
             &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: &[String],
         ) -> Result<Arc<IndexBatch>> {

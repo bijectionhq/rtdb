@@ -50,9 +50,9 @@ impl ScanSource for Source {
 impl RangeFile for File {
     fn damaged(&self, message: &str) -> rtdb_value::error::Anomaly { unreachable!("The page {} has its published rows: {message}", self.key) }
 
-    async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+    async fn read_grouped(&mut self, _: &[usize], _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
 
-    fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+    fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
         assert_eq!(read.page, 0);

@@ -905,7 +905,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             count += 1;
         }
         let (candidates, _) = candidates.split_at(count);
-        data.read_grouped(candidates, self.read.evaluator.memory()).await
+        data.read_grouped(candidates, self.decode_columns()?, self.read.evaluator.memory()).await
     }
 
     fn lookahead_entry_page(
@@ -945,12 +945,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     fn read_ahead_from(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
         let PageSource::File { file, page, .. } = self.pages.page(index).source else { return Ok(None); };
+        let Some(projection) = self.files.projection.get() else { return Ok(None); };
         let Some(data) = self.files.file(file).try_lock() else { return Ok(None); };
         let memory = self.read.evaluator.memory();
         let (pages, loaded, tasks) = (&self.pages, &self.loaded, &mut self.tasks);
         let mut candidates = (0..=SCAN_LOOK_AHEAD_TASKS)
             .map_while(|offset| Self::lookahead_page_for(pages, loaded, tasks, index, file, page, offset, pruning));
-        data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, memory)
+        data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, &projection.columns, memory)
     }
 
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
@@ -2203,11 +2204,11 @@ mod pruning_tests {
             rtdb_fold_persisted::errors::CORRUPT_DATA_FILE.because(message).with_context("key", self.key.to_string().into())
         }
         /// The key of each page that is read in a group is lost.
-        async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
+        async fn read_grouped(&mut self, _: &[usize], _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
             let lost = Err(rtdb_unit_contract::error::Error::KeyPunctured { key: self.key.to_string() });
             Ok(Some(RangeReadBatch { remaining: 1, pages: futures::StreamExt::boxed(futures::stream::iter([lost])) }))
         }
-        fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+        fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &[String], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
         async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
             self.decodes.fetch_add(1, Ordering::SeqCst);
             Ok(Arc::clone(&self.batches[read.page]))

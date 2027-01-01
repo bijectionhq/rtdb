@@ -36,15 +36,17 @@ impl RangeFile for PrimaryRangeFile {
     fn damaged(&self, message: &str) -> Anomaly { self.0.damaged(message) }
 
     async fn read_grouped(
-        &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,
+        &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         if !range_scan_step::can_group(pages.len()) { return Ok(None); }
         if self.0.ensure_parquet(memory).await?.is_some() { return Ok(None); }
         self.0.open(memory).await?;
         let opened = self.0.opened().ok_or_else(super::unopened)?;
+        let cached = self.0.scan_cache_hint(columns);
         let mut ranges = Vec::with_capacity(pages.len());
         let mut bytes = 0;
         for page in pages {
+            if cached(*page) { break; }
             let range = opened.layout.decoder.page_range(*page)?;
             let Some(total) = range_scan_step::extend_group(bytes, range.start, range.end, MAX_SCAN_BATCH_BYTES) else { break; };
             bytes = total;
@@ -55,17 +57,19 @@ impl RangeFile for PrimaryRangeFile {
 
     fn read_ahead(
         &self, pages: &mut dyn Iterator<Item = usize>,
-        max_pages: usize, memory: &Arc<MemoryBudget>,
+        max_pages: usize, columns: &[String], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>> {
         let Some(opened) = self.0.opened() else { return Ok(None); };
         if opened.layout.directory.is_none() { return Ok(None); }
         if !self.0.storage().object_store().keeps_scan_ranges(self.0.key()) { return Ok(None); }
+        let cached = self.0.scan_cache_hint(columns);
+        let mut pages = pages.take_while(|page| !cached(*page));
         let Some(first_page) = pages.next() else { return Ok(None); };
         let headroom = range_scan_step::free_bytes(memory.limit_bytes(), memory.used_bytes());
         let maximum_bytes = range_scan_step::ahead_budget(headroom, MAX_SCAN_BATCH_BYTES);
         let Ok(_reservation) = memory.reserve(max_pages * std::mem::size_of::<std::ops::Range<u64>>()) else { return Ok(None); };
         let layout = &opened.layout;
-        let ranges = ahead_ranges(first_page, pages, max_pages, maximum_bytes, |page| layout.decoder.page_range(page))?;
+        let ranges = ahead_ranges(first_page, &mut pages, max_pages, maximum_bytes, |page| layout.decoder.page_range(page))?;
         self.scan_group(layout.file_size, ranges, memory)
     }
 

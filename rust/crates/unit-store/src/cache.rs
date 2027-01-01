@@ -325,6 +325,12 @@ impl BufferPool {
 
     pub fn object_store(&self) -> &Arc<UnitStore> { &self.store }
 
+    /// A candidate for a later checked lookup. This can only suppress speculative I/O.
+    pub fn may_have_decoded(&self, unit: &ObjectKey, page: usize, projection_fingerprint: u64) -> bool {
+        let key = crate::decoded_cache::DecodedCacheKey::new(ScopedKey::new(self.id, unit.clone()), page, projection_fingerprint);
+        self.budget.decoded_cache().contains(&key)
+    }
+
     /// A decoded page of `unit` that this pool or a view of it cached, if `accepts` takes it.
     pub fn get_decoded<T: Decoded>(
         &self, unit: &ObjectKey, page: usize, projection_fingerprint: u64, accepts: impl FnOnce(&T) -> bool,
@@ -659,10 +665,17 @@ mod pool_tests {
         let read = |pool: &BufferPool| pool.get_decoded::<Vec<u8>>(&unit, 0, 1, |_| true).map(|value| value.to_vec());
 
         assert!(first.insert_decoded(unit.clone(), 0, 1, Arc::new(vec![7_u8]), 64));
+        let before = budget.decoded_cache_stats();
+        assert!(first.may_have_decoded(&unit, 0, 1));
+        assert!(!first.may_have_decoded(&unit, 0, 2));
+        assert!(!second.may_have_decoded(&unit, 0, 1));
+        let after = budget.decoded_cache_stats();
+        assert_eq!((after.hits, after.misses), (before.hits, before.misses));
         assert_eq!((read(&first), read(&first.observe_io().0), read(&second)), (Some(vec![7]), Some(vec![7]), None));
         assert!(second.insert_decoded(unit.clone(), 0, 1, Arc::new(vec![8_u8]), 64));
         assert_eq!((read(&first), read(&second)), (Some(vec![7]), Some(vec![8])));
         assert_eq!(budget.invalidate_decoded_unit(&unit), 2);
+        assert!(!first.may_have_decoded(&unit, 0, 1));
         assert_eq!((read(&first), read(&second)), (None, None));
     }
 

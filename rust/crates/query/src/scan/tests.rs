@@ -1409,14 +1409,22 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_p
 }
 
 #[tokio::test]
-async fn a_point_reuses_its_projected_page_without_a_pool_cache() {
+async fn a_point_reuses_its_projected_page_with_and_without_a_pool_cache() {
+    point_page_reads(0, [1, 2]).await;
+    point_page_reads(2 << 20, [1, 1]).await;
+}
+
+async fn point_page_reads(decoded_bytes: usize, expected: [usize; 2]) {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
     let data = fixture_data_key(&state, &table);
     let probe = Probe::new();
     let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
-    let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
+    let budget = rtdb_unit_store::cache_budget::CacheBudget::with_decoded_cache_limit(
+        MemoryBudget::new(8 << 20), decoded_bytes, rtdb_effects::system::monotonic(),
+    );
+    let storage = Arc::new(BufferPool::with_budget(observed, budget));
     let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
         partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
@@ -1426,7 +1434,7 @@ async fn a_point_reuses_its_projected_page_without_a_pool_cache() {
     };
     let keys = [events[1].iid].into();
     let read = PointRead { gatherer: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
-    for reads in 1..=2 {
+    for reads in expected {
         let PointOutcome::Batch(batch) = read.read(window, &keys).await.unwrap()
             else { panic!("Expected an admitted point batch"); };
         assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
@@ -1464,7 +1472,7 @@ async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() 
         let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
         let scoped = units.reader(|blob| probe.decorate(blob)).with_disk_cache(Arc::clone(&cache), ObjectKey::new("db").unwrap());
         let storage = Arc::new(BufferPool::new(Arc::new(scoped), 8 << 20, rtdb_effects::system::monotonic()));
-        let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
+        let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
@@ -1485,6 +1493,19 @@ async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() 
             assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [first.clone(), second.start..last.end]).await);
         }
         drop(cursor);
+        if !stop_after_first && !corrupt {
+            let reads = page_reads(&inner, &probe, &key).await;
+            let decodes = PageReader::page_decodes(&storage);
+            let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
+            let mut warm = ScanCursor::open(scan, execution, None).await.unwrap();
+            for value in 1..=3 {
+                let page = warm.next_batch().await.unwrap().unwrap();
+                assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(value));
+            }
+            assert!(warm.next_batch().await.unwrap().is_none());
+            assert_eq!(page_reads(&inner, &probe, &key).await, reads);
+            assert_eq!(PageReader::page_decodes(&storage), decodes);
+        }
         cache.close_and_wait().await;
     }
 }

@@ -365,6 +365,11 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
         self.get_if(key, |_| true).map(|(value, _)| value)
     }
 
+    /// Scheduling hint only. Leave recency and hit counters to the actual lookup.
+    pub(crate) fn contains(&self, key: &DecodedCacheKey) -> bool {
+        self.max_bytes != 0 && self.shard(key.shard_index()).inner.lock().entries.contains_key(key)
+    }
+
     #[allow(clippy::indexing_slicing, reason = "`shard_slot` is proved to stay below the number of shards.")]
     fn shard(&self, idx: usize) -> &PaddedShard<V> {
         &self.shards[decoded_cache_step::shard_slot(idx, DECODED_CACHE_SHARDS)]

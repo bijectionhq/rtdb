@@ -49,12 +49,12 @@ pub trait RangeFile: Send + Sync {
     fn damaged(&self, message: &str) -> Anomaly;
 
     async fn read_grouped(
-        &mut self, pages: &[usize], memory: &Arc<MemoryBudget>,
+        &mut self, pages: &[usize], columns: &[String], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>>;
 
     fn read_ahead(
         &self, pages: &mut dyn Iterator<Item = usize>,
-        max_pages: usize, memory: &Arc<MemoryBudget>,
+        max_pages: usize, columns: &[String], memory: &Arc<MemoryBudget>,
     ) -> Result<Option<RangeReadBatch>>;
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>>;
