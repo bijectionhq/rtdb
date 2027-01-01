@@ -26,6 +26,9 @@ const MAX_FILTER_TERMS: usize = 1024;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod filter_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision;
+use decision::{Branch, Test, branch};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_match;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod kind;
@@ -93,13 +96,13 @@ impl Column {
     }
 
     fn read_system(&self, row: &Row) -> Value {
-        match self {
-            Self::Id => Value::Id(row.key.suffix.clone()),
-            Self::Units => Value::List(row.units.iter().map(|unit| Value::Binary(unit.clone())).collect()),
-            Self::ValidFrom => Value::Timestamp(row.valid.from),
-            Self::ValidTo => row.valid.to.map_or(Value::Null, Value::Timestamp),
-            Self::Expires => row.expires.map_or(Value::Null, Value::Timestamp),
-            Self::Field(_) => Value::Null,
+        use decision::Source;
+        match decision::source(self) {
+            Source::Id => Value::Id(row.key.suffix.clone()),
+            Source::Units => Value::List(row.units.iter().map(|unit| Value::Binary(unit.clone())).collect()),
+            Source::Time(kind) => decision::system_time(kind, row.valid.from, row.valid.to, row.expires)
+                .map_or(Value::Null, Value::Timestamp),
+            Source::Field(_) => Value::Null,
         }
     }
 
@@ -114,12 +117,16 @@ impl Column {
 
     fn check<'a>(&self, def: &'a TableDef) -> Result<Option<&'a ColumnType>, String> {
         let field = match self {
-            Self::Field(name) => def.readable_type(name).map(Some),
+            Self::Field(name) => def.readable_type(name),
             _ => None,
         };
-        match filter_step::column_check_verdict(self.kind(), field.is_some(), def.valid_time(), def.expires, def.instant_series()) {
-            filter_step::ColumnCheckVerdict::OkField => Ok(field.flatten()),
-            filter_step::ColumnCheckVerdict::OkSystem => Ok(None),
+        self.check_access(field.is_some(), def)?;
+        Ok(field)
+    }
+
+    fn check_access(&self, readable: bool, def: &TableDef) -> Result<(), String> {
+        match filter_step::column_check_verdict(self.kind(), readable, def.valid_time(), def.expires, def.instant_series()) {
+            filter_step::ColumnCheckVerdict::OkField | filter_step::ColumnCheckVerdict::OkSystem => Ok(()),
             filter_step::ColumnCheckVerdict::MissingField => Err(format!("Table {} has no column {:?}", def.table, self)),
             filter_step::ColumnCheckVerdict::NoValidTime => Err(format!("Table {} has no valid time", def.table)),
             filter_step::ColumnCheckVerdict::NoLifetime => Err(format!("Table {} has no lifetime", def.table)),
@@ -289,21 +296,19 @@ fn collect_filter_terms(terms: &[Filter], out: &mut BTreeSet<String>) {
 /// The fields every reader decodes to evaluate `filter`, including its keyset and indexed IN residual.
 /// A reader that narrows its decoded columns keeps these, so an absent cell never reads as null.
 pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
-    match filter {
-        Filter::Compare { column, .. }
-        | Filter::In { column, .. }
-        | Filter::Prefix { column, .. }
-        | Filter::IsNull(column)
-        | Filter::Contains { column, .. } => collect_column_field(column, out),
-        Filter::Spatial { column, .. } => { out.insert(column.clone()); }
-        Filter::Keyset { order, .. } => order.iter().for_each(|key| collect_column_field(&key.column, out)),
-        Filter::And(terms) | Filter::Or(terms) => collect_filter_terms(terms, out),
-        Filter::Not(inner) => collect_filter_fields(inner, out),
-        Filter::KeyIn { residual, .. } => {
-            if let Some(residual) = residual {
-                collect_filter_fields(residual, out);
-            }
-        }
+    match branch(filter) {
+        Branch::Leaf(test) => collect_test_fields(test, out),
+        Branch::Terms(terms) => collect_filter_terms(terms, out),
+        Branch::Negated(term) => collect_filter_fields(term, out),
+        Branch::Membership(residual) => residual.iter().for_each(|term| collect_filter_fields(term, out)),
+    }
+}
+
+fn collect_test_fields(test: Test<'_>, out: &mut BTreeSet<String>) {
+    match test {
+        Test::Single(column, _) | Test::In(column, _) => collect_column_field(column, out),
+        Test::Spatial(name, _) => { out.insert(name.clone()); }
+        Test::Keyset(order, _) => order.iter().for_each(|key| collect_column_field(&key.column, out)),
     }
 }
 
@@ -398,16 +403,7 @@ impl MembershipIntervalSet {
     pub fn new(intervals: Vec<MembershipInterval>) -> Option<Self> {
         let mut previous_upper = None;
         for interval in &intervals {
-            if !filter_step::interval_bounds_valid(
-                interval.output_prefix.len(), rtdb_schema::model::MAX_KEY_BYTES,
-                interval.lower.as_ref().map(Vec::len),
-                interval.upper.as_ref().map(Vec::len),
-            ) {
-                return None;
-            }
-            let (lower, upper) = interval.selector().key_range(&[]).ok()?;
-            if previous_upper.is_some_and(|previous| previous > lower) { return None; }
-            previous_upper = Some(upper);
+            previous_upper = Some(interval.next_upper(previous_upper)?);
         }
         (!intervals.is_empty()).then_some(Self(intervals))
     }
@@ -418,6 +414,16 @@ impl MembershipIntervalSet {
 }
 
 impl MembershipInterval {
+    fn next_upper(&self, previous: Option<Vec<u8>>) -> Option<Vec<u8>> {
+        let bounds = filter_step::interval_bounds_valid(
+            self.output_prefix.len(), rtdb_schema::model::MAX_KEY_BYTES,
+            self.lower.as_ref().map(Vec::len), self.upper.as_ref().map(Vec::len),
+        );
+        if !bounds { return None; }
+        let (lower, upper) = self.selector().key_range(&[]).ok()?;
+        decision::interval_step(previous.map(|end| end > lower)).then_some(upper)
+    }
+
     fn selector(&self) -> MembershipSelectorRef<'_> {
         MembershipSelectorRef::Range { lower: self.lower.as_deref(), upper: self.upper.as_deref() }
     }
@@ -455,11 +461,12 @@ impl MembershipSelectorRef<'_> {
         match self {
             Self::Group(values) | Self::Prefix(values) => prefix(values),
             Self::Range { lower, upper } => {
-                let (place_start, place_end) = prefix(&[])?;
-                let lo = lower.map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_start);
-                let hi = upper.map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_end);
-                if lo >= hi { return Err(invalid("The ordered membership range is empty or reversed")); }
-                Ok((lo, hi))
+                let (start, end) = prefix(&[])?;
+                let lo = lower.map_or(Ok(start), |values| prefix(values).map(|bound| bound.0))?;
+                let hi = upper.map_or(Ok(end), |values| prefix(values).map(|bound| bound.0))?;
+                let increasing = lo < hi;
+                decision::ordered_range(lo, hi, increasing)
+                    .ok_or_else(|| invalid("The ordered membership range is empty or reversed"))
             }
         }
     }
@@ -468,14 +475,19 @@ impl MembershipSelectorRef<'_> {
 impl Filter {
     /// Whether every column the filter observes can be supplied by a projection.
     pub fn references_only(&self, admits: &impl Fn(&Column) -> bool) -> bool {
-        match self {
-            Self::Compare { column, .. } | Self::In { column, .. } | Self::Prefix { column, .. }
-            | Self::IsNull(column) | Self::Contains { column, .. } => admits(column),
-            Self::Spatial { column, .. } => admits(&Column::Field(column.clone())),
-            Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
-            Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
-            Self::Not(term) => term.references_only(admits),
-            Self::KeyIn { .. } => false,
+        match branch(self) {
+            Branch::Leaf(test) => Self::test_references(test, admits),
+            Branch::Terms(terms) => terms.iter().all(|term| term.references_only(admits)),
+            Branch::Negated(term) => term.references_only(admits),
+            Branch::Membership(_) => false,
+        }
+    }
+
+    fn test_references(test: Test<'_>, admits: &impl Fn(&Column) -> bool) -> bool {
+        match test {
+            Test::Single(column, _) | Test::In(column, _) => admits(column),
+            Test::Spatial(name, _) => admits(&Column::Field(name.clone())),
+            Test::Keyset(order, _) => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
         }
     }
 
@@ -509,21 +521,29 @@ impl Filter {
     }
 
     fn check_within(&self, def: &TableDef, terms: &mut usize) -> Result<(), String> {
-        *terms = filter_step::term_budget_step(*terms, MAX_FILTER_TERMS)
-            .ok_or_else(|| format!("A predicate holds more than {MAX_FILTER_TERMS} terms"))?;
-        match self {
-            Self::Compare { column, .. } | Self::Prefix { column, .. } | Self::IsNull(column) | Self::Contains { column, .. } => {
-                column.check(def).map(drop)
-            }
-            Self::Spatial { column, area } => {
-                Column::Field(column.clone()).check(def)?;
-                area.check_predicate()
-            }
-            Self::In { column, values } => Self::check_in(column, values.len(), def),
-            Self::Keyset { order, key, .. } => Self::check_keyset(order, key.0.len(), def),
-            Self::And(nested) | Self::Or(nested) => Self::check_compound(nested, def, terms),
-            Self::Not(term) => term.check_within(def, terms),
-            Self::KeyIn { .. } => Err("An indexed IN must be the outer filter of a typed read".to_owned()),
+        filter_step::term_budget_step(*terms, MAX_FILTER_TERMS)
+            .ok_or_else(|| format!("A predicate holds more than {MAX_FILTER_TERMS} terms"))
+            .and_then(|next| {
+                *terms = next;
+                Self::check_branch(branch(self), def, terms)
+            })
+    }
+
+    fn check_branch(node: Branch<'_>, def: &TableDef, terms: &mut usize) -> Result<(), String> {
+        match node {
+            Branch::Leaf(test) => Self::check_test(test, def),
+            Branch::Terms(nested) => Self::check_compound(nested, def, terms),
+            Branch::Negated(term) => term.check_within(def, terms),
+            Branch::Membership(_) => Err("An indexed IN must be the outer filter of a typed read".to_owned()),
+        }
+    }
+
+    fn check_test(test: Test<'_>, def: &TableDef) -> Result<(), String> {
+        match test {
+            Test::Single(column, _) => column.check(def).map(drop),
+            Test::Spatial(column, area) => Column::Field(column.clone()).check(def).and_then(|_| area.check_predicate()),
+            Test::In(column, values) => Self::check_in(column, values.len(), def),
+            Test::Keyset(order, key) => Self::check_keyset(order, key.0.len(), def),
         }
     }
 
@@ -550,13 +570,11 @@ impl Filter {
 
     /// A spatial leaf requires the exact geometry evaluator, even below a disjunction or negation.
     pub fn has_spatial(&self) -> bool {
-        match self {
-            Self::Spatial { .. } => true,
-            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::has_spatial),
-            Self::Not(term) => term.has_spatial(),
-            Self::KeyIn { residual, .. } =>
-                residual.as_deref().is_some_and(Self::has_spatial),
-            _ => false,
+        match branch(self) {
+            Branch::Leaf(test) => decision::spatial_test(test),
+            Branch::Terms(terms) => terms.iter().any(Self::has_spatial),
+            Branch::Negated(term) | Branch::Membership(Some(term)) => term.has_spatial(),
+            Branch::Membership(None) => false,
         }
     }
 
@@ -603,13 +621,17 @@ pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
     for (index, key) in order.iter().enumerate() {
         let dup = order.iter().take(index).any(|prior| prior.column == key.column);
         let ordered = key.column.check(def)?.is_none_or(|ty| ty.ordered());
-        match filter_step::order_column_admitted(dup, key.column == Column::Units, ordered) {
-            filter_step::OrderColumnVerdict::Admit => {}
-            filter_step::OrderColumnVerdict::Duplicate => return Err("An order names a column twice".to_owned()),
-            filter_step::OrderColumnVerdict::Unorderable => return Err("An order names a column the store cannot order".to_owned()),
-        }
+        order_result(filter_step::order_column_admitted(dup, key.column == Column::Units, ordered))?;
     }
     Ok(())
+}
+
+fn order_result(verdict: filter_step::OrderColumnVerdict) -> Result<(), String> {
+    match verdict {
+        filter_step::OrderColumnVerdict::Admit => Ok(()),
+        filter_step::OrderColumnVerdict::Duplicate => Err("An order names a column twice".to_owned()),
+        filter_step::OrderColumnVerdict::Unorderable => Err("An order names a column the store cannot order".to_owned()),
+    }
 }
 
 /// The rows of one table, at named places or at every place, that satisfy an optional filter.
@@ -688,12 +710,11 @@ impl Predicate {
     /// An exact-only union has an ordinary, nonempty place selection.
     pub fn literal_union(&self) -> Option<Predicate> {
         let Some(Filter::KeyIn { union, residual }) = &self.filter else { return None };
-        if !self.partition_in.is_empty() || !self.partition_prefixes.is_empty()
-            || residual.as_deref().is_some_and(Filter::contains_key_in)
-        { return None; }
-        let places = union.selectors().map(|selector| match selector {
-            KeySource::Literal(place) if place.len() <= rtdb_schema::model::MAX_KEY_BYTES => Some(place.clone()),
-            KeySource::Literal(_) | KeySource::Indexed { .. } | KeySource::IndexedIntervals { .. } => None,
+        if !decision::literal_scope(
+            self.partition_in.len(), self.partition_prefixes.len(), residual.as_deref().is_some_and(Filter::contains_key_in),
+        ) { return None; }
+        let places = union.selectors().map(|selector| {
+            decision::literal_source(selector, rtdb_schema::model::MAX_KEY_BYTES).cloned()
         }).collect::<Option<_>>()?;
         Some(Predicate { table: self.table.clone(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
     }
@@ -771,8 +792,10 @@ impl Predicate {
         Stands {
             listed: self.partition_in.contains(place),
             prefix_match: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
-            member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
-                || self.memberships().any(|(family, _)| place.starts_with(family))),
+            member: decision::member_place(
+                self.has_membership(), self.exact_destinations().any(|destination| destination.as_slice() == place),
+                self.memberships().any(|(family, _)| place.starts_with(family)),
+            ),
         }
     }
 
@@ -829,12 +852,15 @@ impl Predicate {
         if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), rtdb_schema::model::MAX_KEY_BYTES, self.table == membership.registry.table)) {
             return Err("An indexed projection requires a bounded prefix and a separate source table".to_owned());
         }
-        if !self.exact_destinations().all(|place| is_place(place))
-            || !self.memberships().all(|(_, membership)| is_place(&membership.registry.partition_key))
-        {
-            return Err("An indexed IN destination or registry place is empty or longer than a key".to_owned());
-        }
-        Ok(())
+        self.valid_membership_places().then_some(())
+            .ok_or_else(|| "An indexed IN destination or registry place is empty or longer than a key".to_owned())
+    }
+
+    fn valid_membership_places(&self) -> bool {
+        decision::places_fit(
+            self.exact_destinations().all(|place| is_place(place)),
+            self.memberships().all(|(_, membership)| is_place(&membership.registry.partition_key)),
+        )
     }
 
     pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
@@ -846,6 +872,15 @@ impl Predicate {
     }
 
     fn check_filter(&self, def: &TableDef, filter: Option<&Filter>) -> Result<(), String> {
+        self.check_table(def)?;
+        check_partitions(&self.partition_in, &self.partition_prefixes)?;
+        if !decision::usable_window(def.instant_series(), self.valid.section_window().width() == 0) {
+            return Err("A valid-time selection starts before the greatest instant, which marks an open end".to_owned());
+        }
+        filter.map_or(Ok(()), |filter| filter.check(def))
+    }
+
+    fn check_table(&self, def: &TableDef) -> Result<(), String> {
         match filter_step::check_filter_precheck(
             def.table == self.table,
             def.valid_time(),
@@ -857,13 +892,7 @@ impl Predicate {
             filter_step::FilterPrecheckVerdict::NoValidTime => return Err(format!("Table {} has no valid time", def.table)),
             filter_step::FilterPrecheckVerdict::Ok | filter_step::FilterPrecheckVerdict::ZeroWidthOpenWindow => {}
         }
-        check_partitions(&self.partition_in, &self.partition_prefixes)?;
-        // An index stores an open end as the greatest instant, so a window that starts there would skip every open row.
-        // An instant series keeps a sample at that instant and reads it through its own ranges.
-        if !def.instant_series() && self.valid.section_window().width() == 0 {
-            return Err("A valid-time selection starts before the greatest instant, which marks an open end".to_owned());
-        }
-        filter.map_or(Ok(()), |filter| filter.check(def))
+        Ok(())
     }
 
     /// The ids the predicate pins its rows to, if its filter does.

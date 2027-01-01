@@ -41178,3 +41178,21 @@ rust/crates/read/src/read/arrow_value.rs	validate_nested	shell	Routes nested col
 rust/crates/read/src/read/arrow_value.rs	validate_struct_at	shell	Looks up the declared member arrays for one live parent.
 rust/crates/read/src/read/primary.rs	byte_type	shell	Maps text to UTF-8 and the other byte layouts to binary.
 rust/crates/read/src/read/primary.rs	primitive_type	shell	Maps a fixed scalar layout to its Arrow type.
+rust/crates/read/src/filter.rs	check_access	shell	Formats the column access verdict for the table and column.
+rust/crates/read/src/filter.rs	check_branch	shell	Visits a classified branch and refuses membership inside a row filter.
+rust/crates/read/src/filter.rs	check_table	shell	Maps the table and valid-time precheck to the corresponding predicate refusal.
+rust/crates/read/src/filter.rs	check_test	shell	Dispatches each classified leaf to the declared column and shape checks.
+rust/crates/read/src/filter.rs	collect_test_fields	shell	Collects the declared field names of the projected leaf or keyset.
+rust/crates/read/src/filter.rs	next_upper	shell	Validates bound widths before encoding and admitting one interval against the preceding end.
+rust/crates/read/src/filter.rs	order_result	shell	Translates order_column_admitted into the corresponding order error.
+rust/crates/read/src/filter.rs	test_references	shell	Asks the caller about each column, including the implicit id of a keyset.
+rust/crates/read/src/filter.rs	valid_membership_places	shell	Projects destination and registry widths for places_fit.
+rust/crates/read/src/filter/leaf.rs	prepare_area	shell	Prepares a scorer only for a vacant column and area pair.
+rust/crates/read/src/filter/leaf.rs	score_row	shell	Evaluates the terms for a selected address and publishes only without a refusal.
+rust/crates/read/src/filter/operand.rs	column_fault	shell	Looks up the visible type and attaches the supplied fault to its column.
+rust/crates/read/src/filter/operand.rs	geometry_shape	shell	Passes canonicality of geometry operands to geometry_fault.
+rust/crates/read/src/filter/operand.rs	named_conjunct	shell	Applies is_key to the ids named by the conjunct.
+rust/crates/read/src/filter/operand.rs	operand_target	shell	Renders the item qualifier selected by item_fault.
+rust/crates/read/src/filter/operand.rs	probe_fault	shell	Selects the kind or containment check for a classified single-column probe.
+rust/crates/read/src/filter/operand.rs	spatial_operand	shell	Maps spatial_fault to the declared spatial field.
+rust/crates/read/src/filter/operand.rs	time_name	shell	Names a classified validity or expiry timestamp.

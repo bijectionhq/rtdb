@@ -54,17 +54,18 @@ impl<'a> SpatialTests<'a> {
     }
 
     fn prepare(&mut self, filter: &'a Filter) -> Result<(), String> {
-        match filter {
-            Filter::Spatial { column, area } => {
-                if let std::collections::btree_map::Entry::Vacant(slot) = self.scorers.entry((column.as_str(), area)) {
-                    slot.insert(SpatialRowScorer::new(area, column)?);
-                }
-            }
-            Filter::Not(term) => self.prepare(term)?,
-            Filter::And(terms) | Filter::Or(terms) => {
-                for term in terms { self.prepare(term)?; }
-            }
-            _ => {}
+        use super::{Branch, Test, branch};
+        match branch(filter) {
+            Branch::Leaf(Test::Spatial(column, area)) => self.prepare_area(column, area),
+            Branch::Negated(term) => self.prepare(term),
+            Branch::Terms(terms) => terms.iter().try_for_each(|term| self.prepare(term)),
+            Branch::Leaf(_) | Branch::Membership(_) => Ok(()),
+        }
+    }
+
+    fn prepare_area(&mut self, column: &'a str, area: &'a SpatialArea) -> Result<(), String> {
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.scorers.entry((column, area)) {
+            slot.insert(SpatialRowScorer::new(area, column)?);
         }
         Ok(())
     }
@@ -72,11 +73,16 @@ impl<'a> SpatialTests<'a> {
     pub fn matches(&self, row: &Row) -> bool {
         let predicate = self.predicate;
         match leaf_w45_step::route(!self.scorers.is_empty(), self.refusal.get().is_some()) {
-            RowRoute::Direct => return predicate.matches(row),
-            RowRoute::Refused => return false,
-            RowRoute::Score => {}
+            RowRoute::Direct => predicate.matches(row),
+            RowRoute::Refused => false,
+            RowRoute::Score => self.score_row(row),
         }
-        if !predicate.admits_place(&row.key.prefix) || !predicate.valid.admits(&row.valid) { return false; }
+    }
+
+    fn score_row(&self, row: &Row) -> bool {
+        if !super::decision::score_row(self.predicate.admits_place(&row.key.prefix), self.predicate.valid.admits(&row.valid)) {
+            return false;
+        }
         let matched = self.terms.iter().all(|term| meaning::decided(term, &|column| self.scored(row, column), true));
         leaf_w45_step::selected(matched, self.refusal.get().is_some())
     }

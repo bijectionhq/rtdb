@@ -7,6 +7,7 @@ mod operand_step;
 mod operand_w43_step;
 
 use std::{borrow::Cow, fmt};
+use super::decision::{self, Branch, Probe, Test};
 
 use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning, needs::conjuncts, unmet::{Conjunct, first_refused, is_key}};
 use rtdb_schema::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
@@ -22,8 +23,10 @@ impl fmt::Display for MistypedOperand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let column = self.column.name();
         match self.fault {
-            Fault::Operand { wants, given } => write!(f, "The operand for column {column} must be {wants:?}, and it is {given:?}"),
-            Fault::Item { wants, given } => write!(f, "The operand for an item of column {column} must be {wants:?}, and it is {given:?}"),
+            Fault::Operand { wants, given } | Fault::Item { wants, given } => {
+                let target = operand_target(self.fault);
+                write!(f, "The operand for {target}column {column} must be {wants:?}, and it is {given:?}")
+            }
             fault @ (Fault::NoList(kind) | Fault::NoPrefix(kind) | Fault::NoOrder(kind) | Fault::NoSpatial(kind)) =>
                 write!(f, "Column {column} is {kind:?}, and {}", test_requirement(fault)),
             Fault::Length { wants, given } => write!(f, "The operand for column {column} must be a vector of {wants} components, and it has {given}"),
@@ -31,6 +34,10 @@ impl fmt::Display for MistypedOperand {
                 write!(f, "The operand for column {column} {}", shape_message(fault)),
         }
     }
+}
+
+fn operand_target(fault: Fault) -> &'static str {
+    if decision::item_fault(fault) { "an item of " } else { "" }
 }
 
 fn test_requirement(fault: Fault) -> &'static str {
@@ -51,15 +58,22 @@ fn shape_message(fault: Fault) -> &'static str {
     }
 }
 
+fn time_name(kind: decision::Time) -> &'static str {
+    match kind {
+        decision::Time::Start => VALID_FROM,
+        decision::Time::End => VALID_TO,
+        decision::Time::Expiry => EXPIRES,
+    }
+}
+
 impl Column {
     fn name(&self) -> &str {
-        match self {
-            Self::Id => ID,
-            Self::Units => UNITS,
-            Self::ValidFrom => VALID_FROM,
-            Self::ValidTo => VALID_TO,
-            Self::Expires => EXPIRES,
-            Self::Field(name) => name,
+        use decision::Source;
+        match decision::source(self) {
+            Source::Id => ID,
+            Source::Units => UNITS,
+            Source::Time(kind) => time_name(kind),
+            Source::Field(name) => name,
         }
     }
 
@@ -81,17 +95,7 @@ impl Kind {
     }
 
     fn plain_type(ty: &ColumnType) -> Option<Self> {
-        Some(match ty {
-            ColumnType::Bool => Self::Bool,
-            ColumnType::Int64 => Self::Int64,
-            ColumnType::Float64 => Self::Float64,
-            ColumnType::Utf8 => Self::Utf8,
-            ColumnType::Binary => Self::Binary,
-            ColumnType::Timestamp => Self::Timestamp,
-            ColumnType::Id => Self::Id,
-            ColumnType::Vector { .. } | ColumnType::List(_) | ColumnType::Struct(_) | ColumnType::Decimal { .. }
-            | ColumnType::Point | ColumnType::Geometry => return None,
-        })
+        decision::plain_column(ty)
     }
 
     fn composed_type(ty: &ColumnType) -> Option<Self> {
@@ -112,29 +116,12 @@ impl Kind {
 
     /// The kind of a value that is one number, one instant or one run of bytes.
     fn of_plain(value: &Value) -> Option<Self> {
-        Some(match value {
-            Value::Bool(_) => Self::Bool,
-            Value::Int64(_) => Self::Int64,
-            Value::Float64(_) => Self::Float64,
-            Value::Utf8(_) => Self::Utf8,
-            Value::Binary(_) => Self::Binary,
-            Value::Timestamp(_) => Self::Timestamp,
-            Value::Id(_) => Self::Id,
-            Value::Null | Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Decimal { .. } | Value::Geometry(_) => return None,
-        })
+        decision::plain_value(value)
     }
 
     /// The kind of a value that is made of parts.
     fn of_composed(value: &Value) -> Option<Self> {
-        Some(match value {
-            Value::Vector(_) => Self::Vector,
-            Value::Point { .. } => Self::Point,
-            Value::List(_) => Self::List,
-            Value::Struct(_) => Self::Struct,
-            Value::Decimal { .. } => Self::Decimal,
-            Value::Geometry(_) => Self::Geometry,
-            Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_) | Value::Timestamp(_) | Value::Id(_) => return None,
-        })
+        decision::composed_value(value)
     }
 }
 
@@ -151,9 +138,13 @@ fn shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
             .find_map(|value| kind::listed(Kind::of_type(item), Kind::of_value(value)).or_else(|| shape(item, value))),
         (ColumnType::Vector { dims }, Value::Vector(components)) => kind::measured(*dims, components.len()),
         (ColumnType::Struct(fields), Value::Struct(values)) => struct_shape(fields, values),
-        (ColumnType::Geometry, Value::Geometry(wkb)) => operand_step::geometry_fault(canonical_geometry(wkb)).then_some(Fault::NotCanonical),
-        _ => None,
+        _ => geometry_shape(ty, value),
     }
+}
+
+fn geometry_shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
+    let (ColumnType::Geometry, Value::Geometry(wkb)) = (ty, value) else { return None; };
+    operand_step::geometry_fault(canonical_geometry(wkb)).then_some(Fault::NotCanonical)
 }
 
 fn struct_shape(fields: &[rtdb_schema::model::FieldType], values: &std::collections::BTreeMap<String, Value>) -> Option<Fault> {
@@ -193,32 +184,43 @@ impl Filter {
     /// The first test whose operand is of a kind that its column does not compare with. A null operand is of every kind,
     /// as its test is unknown for each row.
     pub fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
-        let (column, fault) = match self {
-            Self::Compare { column, op, value } => (column, comparison(column.shown(def)?.as_ref(), *op, value)),
-            Self::In { column, values } => {
-                let ty = column.shown(def)?;
-                (column, values.iter().find_map(|value| operand(&ty, value)))
-            }
-            Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
-            Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
-            Self::Spatial { column, .. } => {
-                let fault = operand_w43_step::spatial_fault(Kind::of_type(def.readable_type(column)?))?;
-                return Some(MistypedOperand { column: Column::Field(column.clone()), fault });
-            }
-            Self::IsNull(_) | Self::KeyIn { .. } => return None,
-            Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),
-        };
-        fault.map(|fault| MistypedOperand { column: column.clone(), fault })
-    }
-
-    fn nested_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
-        match self {
-            Self::And(terms) | Self::Or(terms) => terms.iter().find_map(|term| term.mistyped_operand(def)),
-            Self::Not(term) => term.mistyped_operand(def),
-            Self::Keyset { order, key, .. } => key.mistyped(order, def),
-            _ => None,
+        match decision::branch(self) {
+            Branch::Leaf(test) => Self::nested_operand(test, def),
+            Branch::Terms(terms) => terms.iter().find_map(|term| term.mistyped_operand(def)),
+            Branch::Negated(term) => term.mistyped_operand(def),
+            Branch::Membership(_) => None,
         }
     }
+
+    fn nested_operand(test: Test<'_>, def: &TableDef) -> Option<MistypedOperand> {
+        match test {
+            Test::Single(column, probe) => column_fault(column, def, |ty| probe_fault(probe, ty)),
+            Test::In(column, values) => column_fault(column, def, |ty| values.iter().find_map(|v| operand(ty, v))),
+            Test::Spatial(name, _) => spatial_operand(name, def),
+            Test::Keyset(order, key) => key.mistyped(order, def),
+        }
+    }
+}
+
+fn column_fault(
+    column: &Column, def: &TableDef, check: impl FnOnce(&ColumnType) -> Option<Fault>,
+) -> Option<MistypedOperand> {
+    let fault = check(column.shown(def)?.as_ref())?;
+    Some(MistypedOperand { column: column.clone(), fault })
+}
+
+fn probe_fault(probe: Probe<'_>, ty: &ColumnType) -> Option<Fault> {
+    match probe {
+        Probe::Compare(op, value) => comparison(ty, op, value),
+        Probe::Contains(value) => contained(ty, value),
+        Probe::Prefix(prefix) => kind::begun(Kind::of_type(ty), Kind::of_value(prefix)),
+        Probe::Null => None,
+    }
+}
+
+fn spatial_operand(name: &str, def: &TableDef) -> Option<MistypedOperand> {
+    let fault = operand_w43_step::spatial_fault(Kind::of_type(def.readable_type(name)?))?;
+    Some(MistypedOperand { column: Column::Field(name.to_owned()), fault })
 }
 
 /// Why no row can meet a predicate that its caller meant to be met by one.
@@ -252,14 +254,19 @@ impl Column {
 impl Filter {
     /// The column that a conjunct asks about, and what a row can hold for it. Bounds that no value meets are not asked about.
     fn meetable(&self, def: &TableDef) -> (Conjunct, Column) {
-        let held = |key: &[u8]| is_key(key.len(), MAX_KEY_BYTES);
         match self {
             Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
             Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(operand_step::id_prefix(prefix.len(), MAX_KEY_BYTES)), Column::Id),
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } =>
-                (Conjunct::Key(held(unit)), Column::Units),
-            _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
+                (Conjunct::Key(is_key(unit.len(), MAX_KEY_BYTES)), Column::Units),
+            _ => (self.named_conjunct(), Column::Id),
         }
+    }
+
+    fn named_conjunct(&self) -> Conjunct {
+        meaning::named_ids(self).map_or(Conjunct::Other, |ids| {
+            Conjunct::Key(ids.iter().any(|id| is_key(id.len(), MAX_KEY_BYTES)))
+        })
     }
 }
 

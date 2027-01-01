@@ -148436,6 +148436,22 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::filter::decision::branch": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::composed_value": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::interval_step": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::item_fault": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::literal_scope": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::literal_source": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::member_place": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::ordered_range": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::places_fit": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::plain_column": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::plain_value": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::score_row": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::source": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::spatial_test": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::system_time": "rust/crates/read/src/filter/decision.rs",
+        "rtdb_read::filter::decision::usable_window": "rust/crates/read/src/filter/decision.rs",
         "rtdb_read::read::arrow_rows::arrow_rows_step::empty_record": "rust/crates/read/src/read/arrow_rows_step.rs",
         "rtdb_read::read::arrow_value::arrow_value_step::has_live_rows": "rust/crates/read/src/read/arrow_value_step.rs",
         "rtdb_read::read::arrow_value::arrow_value_step::instant_type": "rust/crates/read/src/read/arrow_value_step.rs",
@@ -148960,6 +148976,125 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_branch_contains": {
+          "function": "rtdb_read::filter::decision::branch",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "Probe::Contains(value)",
+          "replace": "Probe::Prefix(value)",
+          "defect": "Misroute the contains operand."
+        },
+        "read_branch_prefix": {
+          "function": "rtdb_read::filter::decision::branch",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "Probe::Prefix(prefix)",
+          "replace": "Probe::Contains(prefix)",
+          "defect": "Misroute the prefix operand."
+        },
+        "read_composed_value": {
+          "function": "rtdb_read::filter::decision::composed_value",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    match value {\n        Value::Vector(_) => Some(Kind::Vector),\n",
+          "replace": "    match value {\n        Value::Vector(_) => None,\n",
+          "defect": "Lose the Vector operand kind."
+        },
+        "read_interval_step": {
+          "function": "rtdb_read::filter::decision::interval_step",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    !overlaps.unwrap_or(false)\n",
+          "replace": "    true\n",
+          "defect": "Accept overlapping output intervals."
+        },
+        "read_item_fault": {
+          "function": "rtdb_read::filter::decision::item_fault",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    matches!(fault, super::kind::Fault::Item { .. })\n",
+          "replace": "    matches!(fault, super::kind::Fault::Operand { .. })\n",
+          "defect": "Blame the column instead of its item."
+        },
+        "read_literal_scope": {
+          "function": "rtdb_read::filter::decision::literal_scope",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    !nested && places == 0 && prefixes == 0\n",
+          "replace": "    places == 0 && prefixes == 0\n",
+          "defect": "Discard nested membership while lowering a union."
+        },
+        "read_literal_source": {
+          "function": "rtdb_read::filter::decision::literal_source",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "        super::KeySource::Literal(place) if place.len() <= max => Some(place),\n",
+          "replace": "        super::KeySource::Literal(place) if place.len() < max => Some(place),\n",
+          "defect": "Drop a maximum-width literal place."
+        },
+        "read_member_place": {
+          "function": "rtdb_read::filter::decision::member_place",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    indexed && (exact || family)\n",
+          "replace": "    indexed && exact\n",
+          "defect": "Ignore membership families."
+        },
+        "read_ordered_range": {
+          "function": "rtdb_read::filter::decision::ordered_range",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    if increasing { Some((start, end)) } else { None }\n",
+          "replace": "    if increasing { Some((end, start)) } else { None }\n",
+          "defect": "Reverse the endpoints of a valid range."
+        },
+        "read_places_fit": {
+          "function": "rtdb_read::filter::decision::places_fit",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    sources && destinations\n",
+          "replace": "    sources\n",
+          "defect": "Ignore invalid membership destinations."
+        },
+        "read_plain_column": {
+          "function": "rtdb_read::filter::decision::plain_column",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    match value {\n        ColumnType::Bool => Some(Kind::Bool),\n",
+          "replace": "    match value {\n        ColumnType::Bool => None,\n",
+          "defect": "Lose the Bool operand kind."
+        },
+        "read_plain_value": {
+          "function": "rtdb_read::filter::decision::plain_value",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    match value {\n        Value::Bool(_) => Some(Kind::Bool),\n",
+          "replace": "    match value {\n        Value::Bool(_) => None,\n",
+          "defect": "Lose the Bool operand kind."
+        },
+        "read_score_row": {
+          "function": "rtdb_read::filter::decision::score_row",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    time && place\n",
+          "replace": "    time || place\n",
+          "defect": "Score a row outside the requested place or time."
+        },
+        "read_source": {
+          "function": "rtdb_read::filter::decision::source",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "        Column::ValidTo => Source::Time(Time::End),\n",
+          "replace": "        Column::ValidTo => Source::Time(Time::Expiry),\n",
+          "defect": "Read expiry in place of valid end."
+        },
+        "read_spatial_test": {
+          "function": "rtdb_read::filter::decision::spatial_test",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    matches!(test, Test::Spatial(..))\n",
+          "replace": "    matches!(test, Test::In(..))\n",
+          "defect": "Prepare membership values as spatial tests."
+        },
+        "read_system_time": {
+          "function": "rtdb_read::filter::decision::system_time",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    match kind { Time::Start => Some(start), Time::End => end, Time::Expiry => expiry }\n",
+          "replace": "    match kind { Time::Start => Some(start), Time::End => end, Time::Expiry => end }\n",
+          "defect": "Substitute the validity end for expiry."
+        },
+        "read_usable_window": {
+          "function": "rtdb_read::filter::decision::usable_window",
+          "file": "rust/crates/read/src/filter/decision.rs",
+          "find": "    !empty || series\n",
+          "replace": "    !empty\n",
+          "defect": "Refuse the last instant of an instant series."
+        },
         "read_empty_record": {
           "function": "rtdb_read::read::arrow_rows::arrow_rows_step::empty_record",
           "file": "rust/crates/read/src/read/arrow_rows_step.rs",
