@@ -2,7 +2,7 @@
 //!
 //! Provides:
 //! - Direct O(1) / primitive-slice accumulation for `COUNT(*)`, `COUNT(col)`,
-//!   `SUM(i64/f64)`, `AVG(i64/f64)`, `MIN(i64/f64/utf8)`, and `MAX(i64/f64/utf8)`.
+//!   `SUM(i64/f64)`, `AVG(i64/f64)`, `MIN(i64/f64/utf8)`, `MAX(i64/f64/utf8)`, `EVERY` and `ANY`.
 //!   Integer sums and averages keep an exact 128-bit sum and a contributor
 //!   count per group and narrow once at the end. Floating sums and averages
 //!   use `LinearSum`'s exact order-independent superaccumulator so single-thread
@@ -17,11 +17,12 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use arrow_array::types::{Float64Type, Int64Type};
-use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, NullArray, PrimitiveArray, StringArray};
+use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, BooleanArray, NullArray, PrimitiveArray, StringArray};
 use arrow_buffer::{NullBuffer, NullBufferBuilder, ScalarBuffer};
 use arrow_schema::DataType;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection};
+use rtdb_lang::junction;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Field as PlanField};
 use rtdb_storage_encoding::exact_sum::{LinearSum, Total};
 use {
@@ -49,7 +50,7 @@ use super::arrow_window::ArrowWindow;
 use super::flat_keys::flat_window;
 use super::group_order::{Merge, Step};
 use super::group_table::GroupTable;
-use super::grouped::{GroupMapping, GroupStates, ScalarGroups};
+use super::grouped::{GroupMapping, GroupStates, ScalarGroups, state_at};
 use super::part_merge::{refuses, wins};
 use super::morsel::{
     MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers, slice_arrow_batch_readonly,
@@ -263,10 +264,12 @@ impl VectorizedKind {
             AggregateFunction::Average => Fold::Average,
             AggregateFunction::Min => Fold::Min,
             AggregateFunction::Max => Fold::Max,
+            AggregateFunction::Every => Fold::Every,
+            AggregateFunction::Any => Fold::Any,
             // Page-backed aggregates retain selected positions across batches.
             AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. }
             | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion | AggregateFunction::StMakeLine
-            | AggregateFunction::Count | AggregateFunction::CountStar | AggregateFunction::Every | AggregateFunction::Any
+            | AggregateFunction::Count | AggregateFunction::CountStar
             | AggregateFunction::VariancePopulation | AggregateFunction::VarianceSample
             | AggregateFunction::StddevPopulation | AggregateFunction::StddevSample => return None,
         }, input, output)
@@ -281,6 +284,7 @@ impl VectorizedKind {
             Self::MinI64 | Self::MaxI64 => AccStorage::I64 { values: Vec::new(), valid: Vec::new() },
             Self::MinF64 | Self::MaxF64 => AccStorage::F64 { values: Vec::new(), valid: Vec::new() },
             Self::MinUtf8 | Self::MaxUtf8 => AccStorage::Utf8 { values: Vec::new(), string_bytes: 0 },
+            Self::Every | Self::Any => AccStorage::Boolean(Vec::new()),
         }
     }
 }
@@ -296,6 +300,7 @@ enum AccStorage {
     I64 { values: Vec<i64>, valid: Vec<u8> },
     F64 { values: Vec<f64>, valid: Vec<u8> },
     Utf8 { values: Vec<Option<String>>, string_bytes: usize },
+    Boolean(Vec<Option<bool>>),
 }
 
 pub(crate) struct VectorizedAccumulator {
@@ -336,7 +341,8 @@ impl VectorizedAccumulator {
         if array.data_type() == &DataType::Null { return Some(array); }
         let scalar = input_of(self.kind);
         let laid_out = matches!((&scalar, array.data_type()),
-            (ScalarType::I64, DataType::Int64) | (ScalarType::F64, DataType::Float64) | (ScalarType::Utf8, DataType::Utf8));
+            (ScalarType::I64, DataType::Int64) | (ScalarType::F64, DataType::Float64) | (ScalarType::Utf8, DataType::Utf8)
+            | (ScalarType::Bool, DataType::Boolean));
         let declared = logical.is_none_or(|logical| without_nullability(logical) == &LogicalType::Scalar(scalar));
         (declared && laid_out).then_some(array)
     }
@@ -374,6 +380,10 @@ impl VectorizedAccumulator {
                 values.reserve_exact(additional);
                 values.resize(count, None);
             }
+            AccStorage::Boolean(values) => {
+                values.reserve_exact(additional);
+                values.resize(count, None);
+            }
         }
         self.reservation = reservation;
         Ok(())
@@ -386,6 +396,7 @@ impl VectorizedAccumulator {
             AccStorage::I64 { values, .. } => values.len(),
             AccStorage::F64 { values, .. } => values.len(),
             AccStorage::Utf8 { values, .. } => values.len(),
+            AccStorage::Boolean(values) => values.len(),
         }
     }
 
@@ -398,6 +409,7 @@ impl VectorizedAccumulator {
             AccStorage::F64 { .. } => vectorized_agg_step::flat_pair_bytes(count, size_of::<f64>() + size_of::<u8>()),
             AccStorage::Utf8 { string_bytes, .. } =>
                 vectorized_agg_step::flat_plus_extra_bytes(count, size_of::<Option<String>>(), *string_bytes),
+            AccStorage::Boolean(_) => vectorized_agg_step::flat_pair_bytes(count, size_of::<Option<bool>>()),
         };
         bytes.ok_or_else(agg_size_error)
     }
@@ -452,6 +464,11 @@ impl VectorizedAccumulator {
                 accumulate_f64_storage(values, valid, array, mapping, filter, is_min, winners, work),
             AccStorage::Utf8 { values, string_bytes } =>
                 accumulate_utf8_storage(values, string_bytes, array, mapping, filter, is_min, work),
+            AccStorage::Boolean(values) => {
+                let cells = array.downcast::<BooleanArray>().ok_or_else(storage_mismatch)?;
+                accumulate_boolean(values, cells, mapping, filter, self.kind == VectorizedKind::Every, work)?;
+                Ok(false)
+            }
         }
     }
 
@@ -514,6 +531,7 @@ impl VectorizedAccumulator {
             AccStorage::I64 { values, valid } => emit_valid::<Int64Type>(values, valid, field, self.reservation),
             AccStorage::F64 { values, valid } => emit_valid::<Float64Type>(values, valid, field, self.reservation),
             AccStorage::Utf8 { values, string_bytes } => emit_text(&values, string_bytes, memory),
+            AccStorage::Boolean(values) => emit_boolean(values, field, self.reservation),
         }
     }
 
@@ -552,6 +570,16 @@ impl VectorizedAccumulator {
             }
             (AccStorage::Utf8 { values, string_bytes }, AccStorage::Utf8 { values: src_vals, .. }) =>
                 merge_utf8_extremum(values, string_bytes, src_vals, id_map, is_min),
+            (AccStorage::Boolean(values), AccStorage::Boolean(partial)) => {
+                let every = self.kind == VectorizedKind::Every;
+                for (local, value) in partial.into_iter().enumerate() {
+                    if let Some(value) = value {
+                        let slot = state_at(values, mapped_group(id_map, local))?;
+                        *slot = Some(junction::joins(*slot, value, every));
+                    }
+                }
+                false
+            }
             _ => return Err(storage_mismatch()),
         };
         if needs_settle { self.settle()?; }
@@ -665,6 +693,12 @@ fn demote_storage(kind: VectorizedKind, storage: AccStorage, groups: &mut Scalar
             demote_f64(values, valid, groups),
         (VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8, AccStorage::Utf8 { values, .. }) =>
             demote_utf8(values, groups, memory),
+        (VectorizedKind::Every | VectorizedKind::Any, AccStorage::Boolean(values)) => {
+            for (dst, value) in groups.values.iter_mut().zip(values) {
+                if let Some(value) = value { dst.accumulator = ScalarState::Boolean(value); }
+            }
+            Ok(())
+        }
         _ => Err(storage_mismatch()),
     }
 }
@@ -769,6 +803,14 @@ fn merge_utf8_extremum(values: &mut [Option<String>], string_bytes: &mut usize, 
     byte_delta != 0
 }
 
+fn emit_boolean(
+    values: Vec<Option<bool>>, field: &PlanField, mut charge: Arc<MemoryReservation>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let masks = if values.contains(&None) { 2 } else { 1 };
+    super::sole(&mut charge)?.extend(masks * PredicateSelection::bitmap_bound(values.len()))?;
+    flat_result(BooleanArray::from(values), field, charge)
+}
+
 fn emit_float(
     cells: impl ExactSizeIterator<Item = Result<Option<f64>>>,
     field: &PlanField,
@@ -855,6 +897,51 @@ fn storage_mismatch() -> Anomaly { super::broken("An accumulator and its input h
 
 fn overflow() -> Anomaly {
     Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
+}
+
+/// Intersect three independently sliced bitmaps.
+/// Each nonempty global word contributes its conjunction or disjunction.
+/// Grouped words scatter only their present lanes.
+fn accumulate_boolean(
+    out: &mut [Option<bool>], array: ArrowWindow<&BooleanArray>, mapping: GroupMapping<'_>,
+    filter: Option<&PredicateSelection>, every: bool, work: &impl BatchWork,
+) -> Result<()> {
+    let len = array.len();
+    if let Some(filter) = filter {
+        filter.validate_len(len)?;
+        if filter.is_empty() { return work.check_cancelled(); }
+    }
+    let selection = filter.filter(|mask| !mask.is_all()).map(|mask| mask.mask().values().bit_chunks());
+    let validity = present_nulls(array.nulls()).map(|nulls| nulls.inner().bit_chunks());
+    let values = array.values().bit_chunks();
+    let mut selected = selection.as_ref().map(|bits| bits.iter_padded());
+    let mut valid = validity.as_ref().map(|bits| bits.iter_padded());
+    for (index, word) in values.iter_padded().take(len.div_ceil(64)).enumerate() {
+        let start = index * 64;
+        work.check_cancelled_at(start)?;
+        let mut present = u64::MAX >> (64 - (len - start).min(64));
+        if let Some(bits) = &mut selected { present &= bits.next().ok_or_else(storage_mismatch)?; }
+        if let Some(bits) = &mut valid { present &= bits.next().ok_or_else(storage_mismatch)?; }
+        if present == 0 { continue; }
+        match mapping {
+            GroupMapping::Global(_) => {
+                let slot = state_at(out, 0)?;
+                let value = if every { word & present == present } else { word & present != 0 };
+                *slot = Some(junction::joins(*slot, value, every));
+                if *slot == Some(!every) { break; }
+            }
+            GroupMapping::Grouped(groups) => {
+                while let Some(rest) = vectorized_agg_step::mask_remainder(present) {
+                    let lane = present.trailing_zeros();
+                    let group = *groups.get(start + lane as usize).ok_or_else(storage_mismatch)?;
+                    let slot = state_at(out, group as usize)?;
+                    *slot = Some(junction::joins(*slot, word & (1u64 << lane) != 0, every));
+                    present = rest;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Adds each selected non-null value exactly and counts it.
@@ -1405,6 +1492,86 @@ mod tests {
     }
 
     #[test]
+    fn boolean_reductions_align_sliced_masks_and_ignore_padding_and_absent_lanes() {
+        use arrow_buffer::BooleanBuffer;
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let memory = exec.memory();
+        let before = memory.used_bytes();
+        for len in [0usize, 1, 63, 64, 65, 127, 131, 1025] {
+            let groups: Vec<i32> = (0..len).map(|i| (i % 5) as i32).collect();
+            let filter = PredicateSelection::settled(
+                BooleanBuffer::from_iter((0..len + 3).map(|i| i % 4 == 2)).slice(3, len),
+                memory.reserve(4096).unwrap(),
+            ).unwrap();
+            let nulls = NullBuffer::new(BooleanBuffer::from_iter((0..len + 7).map(|i| i % 5 != 3)).slice(7, len));
+            for constant in [Some(true), Some(false), None] {
+                let values = BooleanBuffer::from_iter((0..len + 11).map(|i| constant.unwrap_or(i % 3 == 0))).slice(11, len);
+                for validity in [None, Some(nulls.clone())] {
+                    let array = BooleanArray::new(values.clone(), validity);
+                    for mask in [None, Some(&filter)] {
+                        for every in [true, false] {
+                            for (mapping, count) in [(GroupMapping::Global(len), 1), (GroupMapping::Grouped(&groups), 6)] {
+                                let mut actual = vec![None; count];
+                                let mut expected = vec![None; count];
+                                for (row, group) in mapping.iter().enumerate() {
+                                    if array.is_null(row) || mask.is_some_and(|m| !m.contains(row)) { continue; }
+                                    let old = expected[group].unwrap_or(every);
+                                    expected[group] = Some(if every { old && array.value(row) } else { old || array.value(row) });
+                                }
+                                let held = memory.reserve(memory.available_bytes()).unwrap();
+                                accumulate_boolean(&mut actual, ArrowWindow::all(&array), mapping, mask, every, &exec).unwrap();
+                                drop(held);
+                                assert_eq!(actual, expected, "len={len}, every={every}, groups={count}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(memory.used_bytes(), before);
+    }
+
+    #[test]
+    fn boolean_partials_merge_by_group_and_demote_without_changing_empty_groups() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let memory = exec.memory();
+        let before = memory.used_bytes();
+        for kind in [VectorizedKind::Every, VectorizedKind::Any] {
+            let every = kind == VectorizedKind::Every;
+            let merged = || {
+                let make = |cells: &[Option<bool>]| {
+                    let mut acc = VectorizedAccumulator::empty(kind, memory).unwrap();
+                    acc.ensure(cells.len()).unwrap();
+                    let AccStorage::Boolean(values) = &mut acc.storage else { panic!() };
+                    values.copy_from_slice(cells);
+                    acc
+                };
+                let mut dst = make(&[Some(every), None, Some(!every)]);
+                let src = make(&[Some(every), Some(!every), None, Some(every)]);
+                dst.merge_from(src, Some(&[1, 0, 3, 2]), 4, None).unwrap();
+                dst
+            };
+            let expected = [Some(!every), Some(every), Some(!every), None];
+            let (col, owner) = merged().finish(4, &answer(ScalarType::Bool), &exec).unwrap();
+            let Column::Arrow { array, field, .. } = col else { panic!() };
+            assert!(field.is_nullable());
+            assert_eq!(field.data_type(), &DataType::Boolean);
+            assert!(array.as_boolean().iter().eq(expected));
+            drop((array, owner));
+            let mut acc = merged();
+            let wrong = ColumnBatch::from_rows(&[vec![Value::I64(1)]], memory).unwrap();
+            assert!(!acc.try_accumulate(&wrong, Some(0), GroupMapping::Global(1), None, 4, &exec).unwrap());
+            let states = acc.into_scalar_groups().unwrap();
+            assert!(states.values.iter().map(|state| match &state.accumulator {
+                ScalarState::Empty => None,
+                ScalarState::Boolean(value) => Some(*value),
+                _ => panic!(),
+            }).eq(expected));
+        }
+        assert_eq!(memory.used_bytes(), before);
+    }
+
+    #[test]
     fn selected_aggregates_read_only_the_window_and_intersect_its_validity_with_the_filter() {
         use arrow_array::{Float64Array, Int64Array};
         use rtdb_columnar::{SelectedColumn, SelectedRows};
@@ -1420,6 +1587,7 @@ mod tests {
         let ints: ArrayRef = Arc::new(Int64Array::from_iter((0_i64..160).map(|i| (i % 5 != 2).then_some(i - 93))));
         let floats: ArrayRef = Arc::new(Float64Array::from_iter((0..160).map(|i| (i % 3 != 1).then_some(i as f64 * 0.125))));
         let texts: ArrayRef = Arc::new(StringArray::from_iter((0..160).map(|i| (i % 4 != 0).then(|| format!("é/{i:03}")))));
+        let flags: ArrayRef = Arc::new(BooleanArray::from_iter((0..160).map(|i| (i % 5 != 2).then_some(i % 2 == 0))));
         for (kind, input, output, source) in [
             (SumI64, ScalarType::I64, ScalarType::I64, ints.clone()),
             (AvgI64, ScalarType::I64, ScalarType::F64, ints.clone()),
@@ -1428,6 +1596,8 @@ mod tests {
             (MaxF64, ScalarType::F64, ScalarType::F64, floats),
             (MinUtf8, ScalarType::Utf8, ScalarType::Utf8, texts.clone()),
             (MaxUtf8, ScalarType::Utf8, ScalarType::Utf8, texts),
+            (Every, ScalarType::Bool, ScalarType::Bool, flags.clone()),
+            (Any, ScalarType::Bool, ScalarType::Bool, flags),
         ] {
             let logical = LogicalType::Scalar(input).maybe();
             let field = Arc::new(rtdb_columnar::to_field("v", &logical).unwrap());

@@ -20,6 +20,8 @@ pub enum Fold {
     Average,
     Min,
     Max,
+    Every,
+    Any,
 }
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
@@ -37,6 +39,8 @@ pub enum VectorizedKind {
     MaxF64,
     MinUtf8,
     MaxUtf8,
+    Every,
+    Any,
 }
 
 /// An exact integer sum as the answer of an aggregate.
@@ -68,6 +72,8 @@ pub open spec fn computes(kind: VectorizedKind) -> (Fold, ScalarType, ScalarType
         VectorizedKind::MaxF64 => (Fold::Max, ScalarType::F64, ScalarType::F64),
         VectorizedKind::MinUtf8 => (Fold::Min, ScalarType::Utf8, ScalarType::Utf8),
         VectorizedKind::MaxUtf8 => (Fold::Max, ScalarType::Utf8, ScalarType::Utf8),
+        VectorizedKind::Every => (Fold::Every, ScalarType::Bool, ScalarType::Bool),
+        VectorizedKind::Any => (Fold::Any, ScalarType::Bool, ScalarType::Bool),
     }
 }
 
@@ -91,22 +97,28 @@ pub fn kind_of(fold: Fold, input: &ScalarType, output: &ScalarType) -> Option<Ve
             Fold::Sum | Fold::SqlSum => Some(VectorizedKind::SumI64),
             Fold::Min => Some(VectorizedKind::MinI64),
             Fold::Max => Some(VectorizedKind::MaxI64),
-            Fold::Average => None,
+            Fold::Average | Fold::Every | Fold::Any => None,
         },
         (ScalarType::I64, ScalarType::F64) => match fold {
             Fold::Average => Some(VectorizedKind::AvgI64),
             _ => None,
         },
-        (ScalarType::F64, ScalarType::F64) => Some(match fold {
-            Fold::Sum => VectorizedKind::SumF64,
-            Fold::SqlSum => VectorizedKind::SqlSumF64,
-            Fold::Average => VectorizedKind::AvgF64,
-            Fold::Min => VectorizedKind::MinF64,
-            Fold::Max => VectorizedKind::MaxF64,
-        }),
+        (ScalarType::F64, ScalarType::F64) => match fold {
+            Fold::Sum => Some(VectorizedKind::SumF64),
+            Fold::SqlSum => Some(VectorizedKind::SqlSumF64),
+            Fold::Average => Some(VectorizedKind::AvgF64),
+            Fold::Min => Some(VectorizedKind::MinF64),
+            Fold::Max => Some(VectorizedKind::MaxF64),
+            Fold::Every | Fold::Any => None,
+        },
         (ScalarType::Utf8, ScalarType::Utf8) => match fold {
             Fold::Min => Some(VectorizedKind::MinUtf8),
             Fold::Max => Some(VectorizedKind::MaxUtf8),
+            _ => None,
+        },
+        (ScalarType::Bool, ScalarType::Bool) => match fold {
+            Fold::Every => Some(VectorizedKind::Every),
+            Fold::Any => Some(VectorizedKind::Any),
             _ => None,
         },
         _ => None,
@@ -121,6 +133,7 @@ pub fn input_of(kind: VectorizedKind) -> ScalarType {
         VectorizedKind::SumF64 | VectorizedKind::SqlSumF64 | VectorizedKind::AvgF64 | VectorizedKind::MinF64
             | VectorizedKind::MaxF64 => ScalarType::F64,
         VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => ScalarType::Utf8,
+        VectorizedKind::Every | VectorizedKind::Any => ScalarType::Bool,
     }
 }
 
@@ -157,15 +170,19 @@ mod tests {
 
     #[test]
     fn a_kind_reads_the_cells_of_its_argument() {
-        for input in [ScalarType::I64, ScalarType::F64, ScalarType::Utf8, ScalarType::I32] {
-            for output in [ScalarType::I64, ScalarType::F64, ScalarType::Utf8] {
-                for fold in [Fold::Sum, Fold::SqlSum, Fold::Average, Fold::Min, Fold::Max] {
+        for input in [ScalarType::I64, ScalarType::F64, ScalarType::Utf8, ScalarType::I32, ScalarType::Bool] {
+            for output in [ScalarType::I64, ScalarType::F64, ScalarType::Utf8, ScalarType::Bool] {
+                for fold in [Fold::Sum, Fold::SqlSum, Fold::Average, Fold::Min, Fold::Max, Fold::Every, Fold::Any] {
                     if let Some(kind) = kind_of(fold, &input, &output) { assert_eq!(input_of(kind), input); }
                 }
             }
         }
         assert_eq!(kind_of(Fold::SqlSum, &ScalarType::I64, &ScalarType::I64), Some(VectorizedKind::SumI64));
         assert_eq!(kind_of(Fold::Sum, &ScalarType::Utf8, &ScalarType::Utf8), None);
+        assert_eq!(kind_of(Fold::Every, &ScalarType::Bool, &ScalarType::Bool), Some(VectorizedKind::Every));
+        assert_eq!(kind_of(Fold::Any, &ScalarType::Bool, &ScalarType::Bool), Some(VectorizedKind::Any));
+        assert_eq!(kind_of(Fold::Any, &ScalarType::F64, &ScalarType::F64), None);
+        assert_eq!(kind_of(Fold::Every, &ScalarType::Bool, &ScalarType::I64), None);
     }
 
     #[test]

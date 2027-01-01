@@ -1734,7 +1734,8 @@ async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
     let f_vi = plan_field(2, "vi", LogicalType::Scalar(ScalarType::I64).maybe());
     let f_vf = plan_field(3, "vf", LogicalType::Scalar(ScalarType::F64).maybe());
     let f_vs = plan_field(4, "vs", LogicalType::Scalar(ScalarType::Utf8).maybe());
-    let schema = Schema::new(vec![f_ki.clone(), f_ks.clone(), f_vi.clone(), f_vf.clone(), f_vs.clone()]).unwrap();
+    let f_vb = plan_field(5, "vb", LogicalType::Scalar(ScalarType::Bool).maybe());
+    let schema = Schema::new(vec![f_ki.clone(), f_ks.clone(), f_vi.clone(), f_vf.clone(), f_vs.clone(), f_vb.clone()]).unwrap();
 
     let s_keys = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
     let v_strs = ["apple", "banana", "cherry", "date", "elderberry", "fig"];
@@ -1743,6 +1744,7 @@ async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
     let mut vi = Vec::with_capacity(n);
     let mut vf = Vec::with_capacity(n);
     let mut vs = Vec::with_capacity(n);
+    let mut vb = Vec::with_capacity(n);
     for _ in 0..n {
         let r = rng.next_u64();
         ki.push(if r % 23 == 0 { None } else { Some((r % 64) as i64) });
@@ -1756,6 +1758,7 @@ async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
             _ => Some((((r % 1000) as f64) - 500.0) * 0.125),
         });
         vs.push(if r % 11 == 0 { None } else { Some(v_strs[(r as usize) % v_strs.len()]) });
+        vb.push((r % 9 != 0).then_some(r % 4 < 2));
     }
 
     let batch = make_batch(
@@ -1765,6 +1768,7 @@ async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
             arrow_col("vi", Arc::new(Int64Array::from(vi)), f_vi.data_type.clone()),
             arrow_col("vf", Arc::new(Float64Array::from(vf)), f_vf.data_type.clone()),
             arrow_col("vs", Arc::new(StringArray::from(vs)), f_vs.data_type.clone()),
+            arrow_col("vb", Arc::new(BooleanArray::from(vb)), f_vb.data_type.clone()),
         ],
         n,
         mem,
@@ -1775,13 +1779,15 @@ async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
         AggregateExpr { field: plan_field(10, "c_star", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(11, "c_vi", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::Count, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr.clone(), order_by: vec![] },
         AggregateExpr { field: plan_field(12, "sum_vi", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Sum, argument: Some(f_vi.expression()), distinct: false, filter: None, order_by: vec![] },
-        AggregateExpr { field: plan_field(13, "avg_vi", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr, order_by: vec![] },
+        AggregateExpr { field: plan_field(13, "avg_vi", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr.clone(), order_by: vec![] },
         AggregateExpr { field: plan_field(14, "sum_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Sum, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(15, "avg_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(16, "min_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Min, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(17, "max_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Max, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(18, "min_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Min, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
         AggregateExpr { field: plan_field(19, "max_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Max, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(20, "every_vb", f_vb.data_type.clone()), function: AggregateFunction::Every, argument: Some(f_vb.expression()), distinct: false, filter: filter_expr, order_by: vec![] },
+        AggregateExpr { field: plan_field(21, "any_vb", f_vb.data_type.clone()), function: AggregateFunction::Any, argument: Some(f_vb.expression()), distinct: false, filter: None, order_by: vec![] },
     ];
 
     let serial_cfg = MorselConfig::serial();
