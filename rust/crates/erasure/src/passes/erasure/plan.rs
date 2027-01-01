@@ -873,35 +873,46 @@ impl PageIndex for RootPages<'_, '_> {
 /// The receipt entries one erase closes beside its units (`rtdb_fold_core::erasure::dependency`): the rows it names, their
 /// tables' aggregates and the lineage-wide entry, for the receipts ordered before it, and the withheld entry of its own.
 pub(super) struct ReceiptDependencies {
-    /// Each entry by its digest, with the least source version that names it. A line that shares none of an entry's
-    /// sources holds no row the erase named through it.
-    closed: BTreeMap<[u8; 32], u64>,
+    /// The least source of each digest, in ascending order. Each line reads a prefix of the same array.
+    sources: Vec<u64>,
+    /// The withheld digest follows the ordinary entries. It participates in the file filter alone here.
     digests: Vec<[u8; 32]>,
 }
 
 impl ReceiptDependencies {
-    fn name_source(closed: &mut BTreeMap<[u8; 32], u64>, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, source: u64) {
-        for digest in [dependency::subject_digest(table, iid), dependency::aggregate_digest(table)] {
-            closed.entry(digest).and_modify(|held| *held = plan_step::first_dependency_source(*held, source)).or_insert(source);
-        }
+    fn name_source(closed: &mut BTreeMap<[u8; 32], u64>, digest: [u8; 32], source: u64) {
+        closed.entry(digest).and_modify(|held| *held = plan_step::first_dependency_source(*held, source)).or_insert(source);
     }
 
     fn version_sources(subjects: &ErasedSubjects, closed: &mut BTreeMap<[u8; 32], u64>) {
         for (table, rows) in &subjects.versions {
+            let mut earliest = None;
             for (iid, versions) in rows {
-                if let Some(first) = versions.iter().map(|mark| mark.version).min() { Self::name_source(closed, table, *iid, first); }
+                let Some(first) = versions.iter().map(|mark| mark.version).reduce(plan_step::first_dependency_source) else { continue };
+                Self::name_source(closed, dependency::subject_digest(table, *iid), first);
+                earliest = Some(earliest.map_or(first, |prior| plan_step::first_dependency_source(prior, first)));
             }
+            if let Some(first) = earliest { Self::name_source(closed, dependency::aggregate_digest(table), first); }
         }
     }
 
     pub(super) fn of(subjects: &ErasedSubjects) -> Self {
         let mut closed = BTreeMap::from([(dependency::any_digest(), 0)]);
         for (table, iids) in &subjects.tables {
-            for iid in iids.keys() { Self::name_source(&mut closed, table, *iid, 0); }
+            if !iids.is_empty() { Self::name_source(&mut closed, dependency::aggregate_digest(table), 0); }
+            for iid in iids.keys() { Self::name_source(&mut closed, dependency::subject_digest(table, *iid), 0); }
         }
         Self::version_sources(subjects, &mut closed);
-        let digests = closed.keys().copied().chain([dependency::withheld_digest()]).collect();
-        Self { closed, digests }
+        let mut ordered: Vec<_> = closed.into_iter().map(|(digest, first)| (first, digest)).collect();
+        ordered.sort_unstable();
+        let mut sources = Vec::with_capacity(ordered.len());
+        let mut digests = Vec::with_capacity(ordered.len() + 1);
+        for (first, digest) in ordered {
+            sources.push(first);
+            digests.push(digest);
+        }
+        digests.push(dependency::withheld_digest());
+        Self { sources, digests }
     }
 
     /// Whether `file` of `table` may hold a version the erase reaches through its attachment.
@@ -911,10 +922,9 @@ impl ReceiptDependencies {
     }
 
     /// The entries the erase closes on the line `source` binds.
-    fn on(&self, source: SourceCut) -> Vec<[u8; 32]> {
-        self.closed.iter()
-            .filter(|(_, first)| plan_step::receipt_dependency_in_prefix(**first, source.through))
-            .map(|(digest, _)| *digest).collect()
+    fn on(&self, source: SourceCut) -> &[[u8; 32]] {
+        let count = self.sources.partition_point(|&first| plan_step::receipt_dependency_in_prefix(first, source.through));
+        self.digests.split_at(count).0
     }
 
     /// The versions of `table` in `content` that carry a closed unit, the receipts before the erase that name one of these
@@ -924,7 +934,7 @@ impl ReceiptDependencies {
     ) -> Result<rtdb_fold_persisted::persisted::HeldVersions> {
         let mut found = content.held_versions(closed_units).await?;
         if *table == receipts_table() {
-            found.absorb(content.held_versions(&self.on(source)).await?, |recorded| source.precedes_erase(recorded));
+            found.absorb(content.held_versions(self.on(source)).await?, |recorded| source.precedes_erase(recorded));
             found.absorb(content.held_versions(&[dependency::withheld_digest()]).await?, |recorded| {
                 plan_step::withheld_receipt(recorded.version, source.below)
             });
@@ -1652,6 +1662,43 @@ mod tests {
         let selected = held_subjects(&subjects, &receipts, &BTreeMap::from([(iid, BTreeSet::from([version]))]));
         assert_eq!(selected.slot(&receipts, iid, version.time, version.version, version.ordinal), Some(Slot::Tombstone),
             "the receipt keeps its slot, so its key stays occupied once its body bytes are rewritten");
+    }
+
+    #[test]
+    fn receipt_files_borrow_one_prefix_per_line_with_the_earliest_source_of_each_digest() {
+        let all = TableRef::new("public", "whole");
+        let exact = TableRef::new("public", "exact");
+        let empty = TableRef::new("public", "empty");
+        let [one, two, last] = [1, 2, 3].map(|n| Iid([n; 16]));
+        let mark = |time, version| EraseMark { time: Timestamp(time), version, ordinal: 0 };
+        let subjects = ErasedSubjects {
+            t_e: Timestamp(100), version: 10,
+            tables: BTreeMap::from([(all.clone(), BTreeMap::from([(one, 7)])), (empty.clone(), BTreeMap::new())]),
+            versions: BTreeMap::from([
+                (all.clone(), BTreeMap::from([(one, BTreeSet::from([mark(40, 4)]))])),
+                (empty, BTreeMap::from([(one, BTreeSet::new())])),
+                (exact.clone(), BTreeMap::from([
+                    (one, BTreeSet::from([mark(10, 9), mark(20, 5)])),
+                    (two, BTreeSet::from([mark(30, 2)])),
+                    (last, BTreeSet::from([mark(40, u64::MAX)])),
+                ])),
+            ]),
+        };
+        let dependencies = ReceiptDependencies::of(&subjects);
+        let entries = [
+            (0, dependency::any_digest()), (0, dependency::aggregate_digest(&all)), (0, dependency::subject_digest(&all, one)),
+            (2, dependency::subject_digest(&exact, two)), (2, dependency::aggregate_digest(&exact)),
+            (5, dependency::subject_digest(&exact, one)), (u64::MAX, dependency::subject_digest(&exact, last)),
+        ];
+        for through in [0, 1, 2, 4, 5, 9, u64::MAX - 1, u64::MAX] {
+            let prefix = dependencies.on(SourceCut { through, ..SourceCut::same_line_fixture(10) });
+            let expected: BTreeSet<_> = entries.iter().filter(|(at, _)| *at <= through).map(|(_, digest)| *digest).collect();
+            assert_eq!(prefix.as_ptr(), dependencies.digests.as_ptr());
+            assert_eq!(prefix.len(), expected.len());
+            assert_eq!(prefix.iter().copied().collect::<BTreeSet<_>>(), expected);
+        }
+        assert_eq!(dependencies.digests.last(), Some(&dependency::withheld_digest()));
+        assert_eq!(dependencies.digests.len(), entries.len() + 1);
     }
 
     #[test]
