@@ -228,15 +228,8 @@ impl<'a> FlatKey<'a> {
             };
             if let Some(order) = ordered { return Ok(order); }
         }
-        // Amortize the bucket setup on large blocks. Wide tuples benefit from
-        // comparing only the leading keys until a tie is reached.
-        if flat_order_step::use_radix(len, keys.len(), keys.iter().all(|key| key.key.is_word())) {
-            return radix_order(keys, len, work);
-        }
-        if let [key] = keys
-            && let FlatCells::Bytes(cells) = &key.cells
-            && cells.len() == len
-            && let Some(order) = byte_order::try_order(cells, key.key.descending, key.key.nulls_first, || work.check_cancelled())?
+        if flat_order_step::use_radix(len, keys.len())
+            && let Some(order) = radix_order(keys, len, || work.check_cancelled())?
         {
             return Ok(order);
         }
@@ -244,11 +237,7 @@ impl<'a> FlatKey<'a> {
         super::stable_sort(len, |left, right| {
             work.check_cancelled_at(comparisons)?;
             comparisons = sort_step::retained_bytes(comparisons, 1).ok_or_else(sort_size_error)?;
-            for key in keys {
-                let order = key.compare(left, right)?;
-                if !order.is_eq() { return Ok(order); }
-            }
-            Ok(Ordering::Equal)
+            compare_tuple(keys, left, right)
         })
     }
 
@@ -314,21 +303,91 @@ fn ordered_run<T: Copy, E>(
     Ok(Some(if reverse { positions.rev().collect() } else { positions.collect() }))
 }
 
-/// Stable least-significant-byte passes over the same ordering words as Top-K.
-/// Process secondary keys first. Each scatter preserves the preceding order
-/// within a bucket, so equal tuples retain their original input order.
-fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
-    let mut order: Vec<_> = (0..len).collect();
-    let mut scratch = vec![0; len];
-    let check = || work.check_cancelled();
-    for key in keys.iter().rev() {
-        match &key.cells {
-            FlatCells::Dense(words) => radix_key(words, key.key, &mut order, &mut scratch, check)?,
-            FlatCells::Words(words) => radix_key(words, key.key, &mut order, &mut scratch, check)?,
-            FlatCells::Bytes(_) => return Err(super::super::broken("A radix sort key has no ordering words")),
+#[inline]
+fn compare_tuple(keys: &[FlatKey<'_>], left: usize, right: usize) -> Result<Ordering> {
+    for key in keys {
+        let order = key.compare(left, right)?;
+        if !order.is_eq() { return Ok(order); }
+    }
+    Ok(Ordering::Equal)
+}
+
+/// Tiny partitions retain the order of earlier passes, including exact ties.
+#[allow(clippy::indexing_slicing, reason = "Both positions of each adjacent swap lie inside the partition.")]
+fn insertion<E>(
+    rows: &mut [usize], compare: impl Fn(usize, usize) -> std::result::Result<Ordering, E>,
+) -> std::result::Result<(), E> {
+    for i in 1..rows.len() {
+        let mut j = i;
+        while j > 0 && compare(rows[j - 1], rows[j])?.is_gt() {
+            rows.swap(j - 1, j);
+            j -= 1;
         }
     }
-    Ok(order)
+    Ok(())
+}
+
+enum Destination { Rows, Scratch }
+
+/// Every pass stably reorders input ordinals using the same two buffers.
+/// If a byte partition exceeds its skew bound the caller starts a comparison sort from input order.
+#[allow(clippy::indexing_slicing, reason = "All keys cover the block. Each pass permutes only its own slice of ordinals.")]
+fn radix_order(keys: &[FlatKey<'_>], len: usize, check: impl Fn() -> Result<()> + Copy) -> Result<Option<Vec<usize>>> {
+    let mut order: Vec<_> = (0..len).collect();
+    let mut scratch = vec![0; len];
+    let pass = |key: &FlatKey<'_>, rows: &mut [usize], scratch: &mut [usize]| -> Result<Option<Destination>> {
+        match &key.cells {
+            FlatCells::Dense(words) => radix_key(words, key.key, rows, scratch, check).map(Some),
+            FlatCells::Words(words) => radix_key(words, key.key, rows, scratch, check).map(Some),
+            FlatCells::Bytes(cells) => {
+                if cells.len() != len { return Err(super::super::broken("A radix sort key has the wrong row count")); }
+                let done = byte_order::reorder(cells, rows, scratch, key.key.descending, key.key.nulls_first, check)?;
+                Ok(done.then_some(Destination::Rows))
+            }
+        }
+    };
+
+    // Resolve a mixed tuple's leading key first. Only ties need the more
+    // expensive secondary passes, which run least significant key first.
+    let split = keys.len() > 1 && keys.iter().any(|key| !key.key.is_word());
+    let (whole, tail) = keys.split_at(if split { 1 } else { keys.len() });
+    for key in whole.iter().rev() {
+        match pass(key, &mut order, &mut scratch)? {
+            Some(Destination::Rows) => {}
+            Some(Destination::Scratch) => std::mem::swap(&mut order, &mut scratch),
+            None => return Ok(None),
+        }
+    }
+    if let [leading] = whole && !tail.is_empty() {
+        let tied = |a: usize, b: usize| match &leading.cells {
+            FlatCells::Dense(values) => values[a] == values[b],
+            FlatCells::Words(values) => values[a] == values[b],
+            FlatCells::Bytes(values) => values[a] == values[b],
+        };
+        let mut start = 0;
+        for end in 1..=len {
+            if end % 1024 == 0 { check()?; }
+            if end < len && tied(order[end - 1], order[end]) { continue; }
+            if end - start > 1 {
+                let rows = &mut order[start..end];
+                if flat_order_step::compare_ties(rows.len()) {
+                    check()?;
+                    insertion(rows, |a, b| compare_tuple(tail, a, b))?;
+                } else {
+                    for key in tail.iter().rev() {
+                        let spare = &mut scratch[start..end];
+                        match pass(key, rows, spare)? {
+                            Some(Destination::Rows) => {}
+                            Some(Destination::Scratch) => rows.copy_from_slice(spare),
+                            None => return Ok(None),
+                        }
+                    }
+                }
+            }
+            start = end;
+        }
+    }
+    Ok(Some(order))
 }
 
 /// A small range crossing zero or a byte boundary can differ in many
@@ -344,34 +403,55 @@ fn radix_digits(varying: u64, min: u64, max: u64) -> (u64, u64) {
     if passes(shifted) < passes(varying) { (min, shifted) } else { (0, varying) }
 }
 
-fn radix_key<Word: Copy + Into<Option<u64>>>(
-    words: &[Word], key: SortKey, order: &mut Vec<usize>, scratch: &mut Vec<usize>, check: impl Fn() -> Result<()>,
+/// Histograms and ranges do not depend on order. Read the original
+/// contiguous words for a full pass and gather only for a tied subset.
+#[inline]
+fn visit_words<Word: Copy>(
+    words: &[Word], order: &[usize], check: &impl Fn() -> Result<()>, mut visit: impl FnMut(Word) -> Result<()>,
 ) -> Result<()> {
+    if order.len() == words.len() {
+        for chunk in words.chunks(1024) {
+            check()?;
+            for &word in chunk { visit(word)?; }
+        }
+    } else {
+        for chunk in order.chunks(1024) {
+            check()?;
+            for &row in chunk {
+                let word = *words.get(row).ok_or_else(|| super::super::broken("A radix sort position is outside its storage"))?;
+                visit(word)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn radix_key<'a, Word: Copy + Into<Option<u64>>>(
+    words: &[Word], key: SortKey, mut order: &'a mut [usize], mut scratch: &'a mut [usize], check: impl Fn() -> Result<()>,
+) -> Result<Destination> {
     let missing = || super::super::broken("A radix sort position is outside its storage");
     let mut varying = 0u64;
     let mut first = None;
     let mut min = u64::MAX;
     let mut max = 0u64;
     let mut has_null = false;
-    for chunk in words.chunks(1024) {
-        check()?;
-        for &word in chunk {
-            match word.into() {
-                Some(word) => {
-                    min = min.min(word);
-                    max = max.max(word);
-                    varying = flat_order_step::variation(varying, *first.get_or_insert(word), word);
-                },
-                None => has_null = true,
-            }
+    visit_words(words, order, &check, |word| {
+        match word.into() {
+            Some(word) => {
+                min = min.min(word);
+                max = max.max(word);
+                varying = flat_order_step::variation(varying, *first.get_or_insert(word), word);
+            },
+            None => has_null = true,
         }
-    }
-    if first.is_none() { return Ok(()); }
+        Ok(())
+    })?;
+    if first.is_none() { return Ok(Destination::Rows); }
     // One stable scatter separates all NULLs, even when the most
     // significant byte is constant among present words.
     let (base, digits) = radix_digits(varying, min, max);
-    let mut shifts = (0..64).step_by(8).filter(|&shift| flat_order_step::needs_pass(digits, shift, has_null && digits == 0));
-    let Some(mut shift) = shifts.next() else { return Ok(()) };
+    let mut shifts = (0..64).step_by(8).filter(move |&shift| flat_order_step::needs_pass(digits, shift, has_null && digits == 0));
+    let Some(mut shift) = shifts.next() else { return Ok(Destination::Rows) };
     let bucket = |word: Option<u64>, shift| {
         let rank = word.map(|value| value.saturating_sub(base));
         flat_order_step::radix_bucket(rank, shift, key.descending, key.nulls_first)
@@ -382,13 +462,9 @@ fn radix_key<Word: Copy + Into<Option<u64>>>(
         *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
         Ok(())
     };
-    for chunk in words.chunks(1024) {
-        check()?;
-        for &word in chunk {
-            increment(&mut offsets, bucket(word.into(), shift))?;
-        }
-    }
-    // Each scatter sees every word exactly once. Count the following
+    visit_words(words, order, &check, |word| increment(&mut offsets, bucket(word.into(), shift)))?;
+    let mut flipped = false;
+    // Each scatter sees every selected row exactly once. Count the following
     // digit while its word is hot, avoiding another walk over the keys.
     loop {
         let next = shifts.next();
@@ -409,12 +485,30 @@ fn radix_key<Word: Copy + Into<Option<u64>>>(
                 *dest = sort_step::retained_bytes(*dest, 1).ok_or_else(sort_size_error)?;
             }
         }
-        std::mem::swap(order, scratch);
+        std::mem::swap(&mut order, &mut scratch);
+        flipped = !flipped;
         let Some(next) = next else { break };
+        if has_null {
+            // NULLs now occupy their final prefix or suffix. Mirror it once
+            // so that both buffers agree, then scatter only present rows.
+            let slot = counts.get_mut(bucket(None, next)).ok_or_else(missing)?;
+            let n = std::mem::take(slot);
+            let cut = if key.nulls_first { n } else { order.len().checked_sub(n).ok_or_else(missing)? };
+            let (left, right) = order.split_at_mut_checked(cut).ok_or_else(missing)?;
+            let (left_out, right_out) = scratch.split_at_mut_checked(cut).ok_or_else(missing)?;
+            if key.nulls_first {
+                left_out.copy_from_slice(left);
+                (order, scratch) = (right, right_out);
+            } else {
+                right_out.copy_from_slice(right);
+                (order, scratch) = (left, left_out);
+            }
+            has_null = false;
+        }
         shift = next;
         offsets = counts;
     }
-    Ok(())
+    Ok(if flipped { Destination::Scratch } else { Destination::Rows })
 }
 
 #[cfg(test)]
@@ -434,7 +528,7 @@ mod tests {
 
     #[test]
     fn translated_and_sparse_radix_passes_preserve_nulls_and_prior_ties() {
-        for row_set in 0..6 {
+        for row_set in 0..7 {
             let words: Vec<_> = (0..4096u64).map(|i| {
                 if i % 17 == 0 { return None; }
                 let mix = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -444,6 +538,7 @@ mod tests {
                     2 => mix & 0x8000_0000_0000_001f,
                     3 => mix,
                     4 => 7,
+                    5 if i % 23 == 0 => mix,
                     _ => return None,
                 })
             }).collect();
@@ -454,8 +549,42 @@ mod tests {
                     let mut expected = order.clone();
                     expected.sort_by(|&a, &b| key.words(words[a], words[b]));
                     let mut scratch = vec![0; order.len()];
-                    radix_key(&words, key, &mut order, &mut scratch, || Ok(())).unwrap();
+                    if let Destination::Scratch = radix_key(&words, key, &mut order, &mut scratch, || Ok(())).unwrap() {
+                        order = scratch;
+                    }
                     assert_eq!(order, expected, "case {row_set}, descending {descending}, nulls first {nulls_first}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_radix_refines_only_leading_ties_and_preserves_prior_passes() {
+        let n = 8192;
+        let payloads: Vec<_> = (0..n).map(|i| {
+            let code = (i * 73 + i / 7) % 521;
+            vec![0, 255, (code / 4) as u8, (code % 4) as u8]
+        }).collect();
+        for groups in [1, 7, 485, 512, 530, 8192] {
+            for descending in [false, true] {
+                let text = SortKey { kind: SortKind::Key(KeyKind::Binary), descending, nulls_first: !descending };
+                let number = SortKey { kind: SortKind::Key(KeyKind::I64), descending: !descending, nulls_first: descending };
+                let leading = (0..n).map(|i| (i % 43 != 0).then_some((i * 197 % groups) as u64)).collect();
+                let bytes = payloads.iter().enumerate().map(|(i, v)| {
+                    (i % 31 != 0).then_some(if i % 23 == 0 { &v[..2] } else { v.as_slice() })
+                }).collect();
+                let trailing = (0..n).map(|i| (i % 37 != 0).then_some((i % 13) as u64)).collect();
+                let mut keys = [
+                    FlatKey { key: number, cells: FlatCells::Words(leading) },
+                    FlatKey { key: text, cells: FlatCells::Bytes(bytes) },
+                    FlatKey { key: number, cells: FlatCells::Words(trailing) },
+                ];
+                for _ in 0..keys.len() {
+                    let mut expected: Vec<_> = (0..n).collect();
+                    expected.sort_by(|&a, &b| compare_tuple(&keys, a, b).unwrap());
+                    let actual = radix_order(&keys, n, || Ok(())).unwrap().unwrap();
+                    assert_eq!(actual, expected);
+                    keys.rotate_left(1);
                 }
             }
         }

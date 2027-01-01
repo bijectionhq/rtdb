@@ -4,20 +4,16 @@
 
 use super::flat_order_step::{
     BucketWork, bucket_work, byte_bucket, common_bytes, compare_suffixes, remaining_skew,
-    terminal_bucket, use_byte_order,
+    terminal_bucket,
 };
 
-pub(super) fn try_order<E>(
-    cells: &[Option<&[u8]>], descending: bool, nulls_first: bool, check: impl Fn() -> Result<(), E>,
-) -> Result<Option<Vec<usize>>, E> {
-    if !use_byte_order(cells.len()) { return Ok(None); }
-    let mut keys = ByteKeys { cells, descending, nulls_first, check, skew_budget: cells.len() };
-    let mut order: Vec<_> = (0..cells.len()).collect();
-    let mut scratch = vec![0; cells.len()];
-    match keys.partition(&mut order, &mut scratch, 0)? {
-        Progress::Ordered => Ok(Some(order)),
-        Progress::Skewed => Ok(None),
-    }
+/// The caller supplies the rows of one tied group or the entire block.
+pub(super) fn reorder<E>(
+    cells: &[Option<&[u8]>], order: &mut [usize], scratch: &mut [usize],
+    descending: bool, nulls_first: bool, check: impl Fn() -> Result<(), E>,
+) -> Result<bool, E> {
+    let mut keys = ByteKeys { cells, descending, nulls_first, check, skew_budget: order.len() };
+    Ok(matches!(keys.partition(order, scratch, 0)?, Progress::Ordered))
 }
 
 struct ByteKeys<'a, C> {
@@ -64,13 +60,12 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
         loop {
             if compare_suffixes(order.len()) {
                 (self.check)()?;
-                // Only real bytes recurse. The input ordinal breaks exact ties.
+                // Only real bytes recurse. Equal suffixes keep their prior order.
                 let suffix = |row: usize| self.cells[row].map(|bytes| &bytes[prefix..]);
-                order.sort_unstable_by(|&a, &b| {
+                super::insertion(order, |a, b| {
                     let by_value = suffix(a).cmp(&suffix(b));
-                    let directed = if self.descending { by_value.reverse() } else { by_value };
-                    directed.then(a.cmp(&b))
-                });
+                    Ok(if self.descending { by_value.reverse() } else { by_value })
+                })?;
                 return Ok(Progress::Ordered);
             }
 
@@ -143,6 +138,14 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
 mod tests {
     use super::*;
     use std::{cell::Cell, cmp::Ordering};
+
+    fn try_order<E>(
+        cells: &[Option<&[u8]>], descending: bool, nulls_first: bool, check: impl Fn() -> Result<(), E>,
+    ) -> Result<Option<Vec<usize>>, E> {
+        let mut order: Vec<_> = (0..cells.len()).collect();
+        let mut scratch = vec![0; cells.len()];
+        Ok(reorder(cells, &mut order, &mut scratch, descending, nulls_first, check)?.then_some(order))
+    }
 
     #[test]
     fn bytes_preserve_occurrences_prefixes_and_null_placement() {

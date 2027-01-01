@@ -27514,7 +27514,7 @@ rust/crates/query/src/operators/sort/batches.rs	working_set	shell	thin sort batc
 rust/crates/query/src/operators/sort/byte_order.rs	bucket	shell	Borrows the next optional cell byte for byte_bucket to rank NULL, end and real symbols.
 rust/crates/query/src/operators/sort/byte_order.rs	partition	shell	Polls cancellation, sorts leaves selected by compare_suffixes and scatters byte_bucket ranks. Uses terminal_bucket, remaining_skew and bucket_work to schedule child slices.
 rust/crates/query/src/operators/sort/byte_order.rs	skip_common	shell	Polls cancellation while narrowing borrowed suffixes to the length from common_bytes on prefix mismatch.
-rust/crates/query/src/operators/sort/byte_order.rs	try_order	shell	Allocates ordinal and scratch buffers after use_byte_order admits the block and forwards partition progress or cancellation.
+rust/crates/query/src/operators/sort/byte_order.rs	reorder	shell	Applies byte partitions to the supplied ordinal and scratch buffers and reports whether comparison fallback is needed.
 rust/crates/query/src/operators/sort/flat_order.rs	append	shell	Polls cancellation and appends borrowed cells from the bound Arrow reader.
 rust/crates/query/src/operators/sort/flat_order.rs	bind	shell	Downcasts the Arrow storage selected by the key kind after kind_fits accepts the logical type.
 rust/crates/query/src/operators/sort/flat_order.rs	bytes	shell	Borrows the bytes of a variable or fixed binary cell for a full comparison.
@@ -27523,14 +27523,19 @@ rust/crates/query/src/operators/sort/flat_order.rs	compare	shell	Checks ordinal 
 rust/crates/query/src/operators/sort/flat_order.rs	compare_bytes	shell	Adapts lex_native comparison to directed null and direction handling.
 rust/crates/query/src/operators/sort/flat_order.rs	directed	shell	Delegates comparison direction and null placement to key_order.
 rust/crates/query/src/operators/sort/flat_order.rs	fixed_bytes	shell	Reads a fixed binary cell when present accepts its Arrow validity bit.
-rust/crates/query/src/operators/sort/flat_order.rs	flat_key_bytes	shell	Supplies concrete Rust layout sizes to flat_storage.
+rust/crates/query/src/operators/sort/flat_order.rs	compare_tuple	shell	Compares a sequence of columns until the first distinct key or error.
+rust/crates/query/src/operators/sort/flat_order.rs	insertion	shell	Moves adjacent ordinals only for a strict inversion within a bounded partition.
+rust/crates/query/src/operators/sort/flat_order.rs	key_bytes	shell	Supplies concrete Rust layout sizes to flat_storage.
 rust/crates/query/src/operators/sort/flat_order.rs	is_word	shell	Projects the key kind and its variable and fixed byte flags for word_decides.
 rust/crates/query/src/operators/sort/flat_order.rs	key_word	shell	Dispatches a key cell to its signed, boolean or byte prefix encoder.
 rust/crates/query/src/operators/sort/flat_order.rs	new	shell	Allocates cell buffers selected by the contracted word_decides predicate.
 rust/crates/query/src/operators/sort/flat_order.rs	of	shell	Projects the scalar beneath nullability for sort_kind and passes its reader choice through.
 rust/crates/query/src/operators/sort/flat_order.rs	order	shell	Dispatches via use_radix and supplies the stable sorter with cancellable lexicographic comparisons.
 rust/crates/query/src/operators/sort/flat_order.rs	ordered_run	shell	Polls cancellation while feeding adjacent comparisons to stands_after and extends_run, then collects positions in the accepted direction.
-rust/crates/query/src/operators/sort/flat_order.rs	radix_order	shell	Traverses keys and scatters rows with cancellation and checked offsets using variation, needs_pass and radix_bucket.
+rust/crates/query/src/operators/sort/flat_order.rs	radix_digits	shell	Chooses a translation only when needs_pass reports fewer digits over the translated range.
+rust/crates/query/src/operators/sort/flat_order.rs	radix_key	shell	Scatters selected rows with cancellation and checked offsets using variation, needs_pass and radix_bucket.
+rust/crates/query/src/operators/sort/flat_order.rs	radix_order	shell	Orders the block or tied groups using radix_key and byte partitions and refines small groups selected by compare_ties.
+rust/crates/query/src/operators/sort/flat_order.rs	visit_words	shell	Visits contiguous keys for full permutations and selected ordinals for tied subgroups with cancellation checks.
 rust/crates/query/src/operators/sort/flat_order.rs	word	shell	Reads a present Arrow cell and passes it to the encoder for its physical type.
 rust/crates/query/src/operators/sort/flat_order.rs	words	shell	Adapts the order from compare_words to the directed comparator.
 rust/crates/query/src/operators/sort/mod.rs	declared	shell	asks the plan for key types and reserves their storage

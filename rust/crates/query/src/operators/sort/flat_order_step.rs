@@ -107,10 +107,10 @@ pub(super) fn prefix(bytes: &[u8]) -> [u8; 8] {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (rows >= 2048 && width <= 2 && all_words),
+    ensures out <==> (rows >= 2048 && width > 0 && width <= 8),
 ))]
-pub(super) fn use_radix(rows: usize, width: usize, all_words: bool) -> bool {
-    all_words && width <= 2 && rows >= 2048
+pub(super) fn use_radix(rows: usize, width: usize) -> bool {
+    rows >= 2048 && width > 0 && width <= 8
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -163,10 +163,10 @@ pub(super) fn radix_bucket(word: Option<u64>, shift: u64, descending: bool, null
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> rows >= 2048,
+    ensures out <==> rows <= 16,
 ))]
-pub(super) fn use_byte_order(rows: usize) -> bool {
-    rows >= 2048
+pub(super) fn compare_ties(rows: usize) -> bool {
+    rows <= 16
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -252,8 +252,8 @@ mod radix_tests {
 
     #[test]
     fn byte_order_boundaries_and_tail_selection() {
-        assert!(!use_byte_order(2047));
-        assert!(use_byte_order(2048));
+        assert!(compare_ties(16));
+        assert!(!compare_ties(17));
         assert!(compare_suffixes(8));
         assert!(!compare_suffixes(9));
         assert!(terminal_bucket(257, 257, 0));
@@ -274,11 +274,12 @@ mod radix_tests {
     }
 
     #[test]
-    fn radix_requires_large_narrow_word_blocks() {
-        assert!(use_radix(2048, 2, true));
-        assert!(!use_radix(2047, 2, true));
-        assert!(!use_radix(2048, 3, true));
-        assert!(!use_radix(2048, 2, false));
+    fn radix_requires_large_blocks_with_bounded_key_width() {
+        assert!(use_radix(2048, 1));
+        assert!(use_radix(2048, 8));
+        assert!(!use_radix(2047, 2));
+        assert!(!use_radix(2048, 0));
+        assert!(!use_radix(2048, 9));
     }
 
     #[test]
