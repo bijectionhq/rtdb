@@ -73,17 +73,33 @@ pub(super) async fn retire_root_objects(
     resume_closed(store, retirement, &inventory.missing).await?;
     let Some((_, newest)) = inventory.selected() else { return Ok(0) };
     let objects = &inventory.objects;
-    if records.is_disposed(db).await? {
-        return Ok(0);
-    }
-    // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
-    let rooted = super::newest_rooted(store.as_ref(), db).await?;
-    if StoredGenerations::read(store.as_ref(), domain, db, log, rooted).await?.stored() != Coverage::Known {
-        return Ok(0);
-    }
+    if !rankable(store, &records, db, domain, log).await? { return Ok(0); }
     let ranking = rank_inventory(store, domain, names, cache, db, witnessed, seen, log, codec,
         restorable, &records, newest, objects, cut).await?;
     retire_ranked(store, retirement, db, before, &records, registry, &inventory, ranking).await
+}
+
+async fn rankable(store: &UnitStore, records: &CollectionRecords<'_>, db: Uuid, domain: &str, log: &dyn RtdbLog) -> Result<bool> {
+    if records.is_disposed(db).await? { return Ok(false); }
+    // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
+    let rooted = super::newest_rooted(store, db).await?;
+    Ok(StoredGenerations::read(store, domain, db, log, rooted).await?.stored() == Coverage::Known)
+}
+
+fn retention_floors(
+    seen: &SeenDatabase, newest: &durable_roots::RootRef, witnessed: Option<rtdb_domain::lapse::WitnessedLower>,
+    meta: Option<&rtdb_fold_persisted::history::DbHead>,
+) -> (Option<Timestamp>, Option<Timestamp>) {
+    let parked_through = match seen.state {
+        State::Writing(_) => None,
+        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => Some(through),
+    };
+    let witnessed = witnessed.filter(|_| root_objects_w50_step::is_fenced(
+        parked_through.is_none(), parked_through.map_or(0, |through| through.0), newest.through.0,
+    ));
+    let scoped_hold_floor = meta.and_then(|meta| meta.live_scoped_hold_floor(witnessed));
+    let pin_floor = meta.and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
+    (scoped_hold_floor, pin_floor)
 }
 
 async fn rank_inventory(
@@ -99,15 +115,7 @@ async fn rank_inventory(
         restorable.time_micros, catalog.fold().read_floor().0, newest.root_publish.t_through.0,
         meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,
     )));
-    let parked_through = match seen.state {
-        State::Writing(_) => None,
-        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => Some(through),
-    };
-    let witnessed = witnessed.filter(|_| root_objects_w50_step::is_fenced(
-        parked_through.is_none(), parked_through.map_or(0, |through| through.0), newest.through.0,
-    ));
-    let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
-    let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
+    let (scoped_hold_floor, pin_floor) = retention_floors(seen, newest, witnessed, meta.as_ref());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
     let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?.into_value();
     let listed: Vec<RootObjectInfo> = objects.iter().map(|(key, root)| listed_root(key, root)).collect();
@@ -135,20 +143,35 @@ async fn retained_replacement(
     objects: &[(ObjectKey, ColdRoot)],
 ) -> Result<Option<RetainedRootReplacement>> {
     let Some(meta) = meta else { return Ok(None) };
-    let Some(raised) = meta.raised_floor() else { return Ok(None) };
-    let Some(required) = rtdb_reclaim::history::replacement_version(
-        raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,
-        pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),
-    ) else { return Ok(None) };
-    if !present_recovery_basis(seen, newest)? { return Ok(None); }
-    if !root_serves_pruned_floor(newest, catalog, required, raised.time).await? { return Ok(None); }
-    if rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, log)
-        .home(Version(required), newest.through).await?.is_none() {
-        return Ok(None);
-    }
+    let Some((required, time)) = replacement_cut(meta, restorable, pin_floor, scoped_hold_floor) else { return Ok(None) };
+    if !replacement_ready(store, domain, db, seen, log, newest, catalog, required, time).await? { return Ok(None); }
     let materialized_birth = materialized_birth(objects, meta.fork_edge().is_some());
     // The ranking honours this only while its own scan selects the same publication.
     Ok(Some(RetainedRootReplacement { basis: root_identity(newest), materialized_birth }))
+}
+
+async fn replacement_ready(
+    store: &Arc<UnitStore>, domain: &str, db: Uuid, seen: &SeenDatabase, log: &dyn RtdbLog,
+    newest: &durable_roots::RootRef, catalog: &BoundedCatalog, required: u64, time: Timestamp,
+) -> Result<bool> {
+    if !present_recovery_basis(seen, newest)? { return Ok(false); }
+    if !root_serves_pruned_floor(newest, catalog, required, time).await? { return Ok(false); }
+    if rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, log)
+        .home(Version(required), newest.through).await?.is_none() {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn replacement_cut(
+    meta: &rtdb_fold_persisted::history::DbHead, restorable: RestorableFloor, pin_floor: Option<Timestamp>, scoped_hold_floor: Option<Timestamp>,
+) -> Option<(u64, Timestamp)> {
+    let raised = meta.raised_floor()?;
+    let required = rtdb_reclaim::history::replacement_version(
+        raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,
+        pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),
+    )?;
+    Some((required, raised.time))
 }
 
 fn materialized_birth(objects: &[(ObjectKey, ColdRoot)], has_edge: bool) -> Option<ObjectKey> {
@@ -162,26 +185,41 @@ async fn retire_ranked(
     records: &CollectionRecords<'_>, registry: RootRegister, inventory: &RootInventory, ranking: RootRankingInput,
 ) -> Result<usize> {
     let mut deleted = 0;
-    let damaged = inventory.damaged.iter()
-        .filter_map(|(key, _)| superseded_damaged(&ranking, key.clone(), durable_roots::root_key_identity(db, key)));
+    let damaged = damaged_candidates(inventory, &ranking, db);
     for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {
         let key = superseded.object().clone();
         if !root_objects_step::below_cut(before, durable_roots::root_key_position(db, &key).map(|at| at.0)) { continue; }
-        // An intervening observation can change the ranking and the restore basis,
-        // even if the candidate itself was never retained.
-        let probe = RetirementProbe::begin(store.as_ref(), &key).await?;
-        // A claim is released only once the register holds its root, so the register is read after the claims.
-        let claims = records.claims_listing(db).await?;
-        if claims.contains_key(&key) { continue; }
-        let current = Dated::read(records.read_root_register(db)).await?;
-        if current.as_ref() != Some(&registry) { break; }
-        let lineage = lineage_protected_roots(store.as_ref(), db).await?;
-        let claimed = claims.with(claims.contains_key(&key));
-        let register_kept = current.map(|current| current.as_ref() == Some(&registry));
-        let Some(unneeded) = superseded.unneeded(&claimed, &register_kept, &lineage) else { continue };
-        deleted += close_ranked(store, retirement, &key, probe, unneeded).await?;
+        let Some(count) = retire_candidate(store, retirement, db, records, &registry, &key, superseded).await? else { break };
+        deleted += count;
     }
     Ok(deleted)
+}
+
+fn damaged_candidates<'a>(
+    inventory: &'a RootInventory, ranking: &'a RootRankingInput, db: Uuid,
+) -> impl Iterator<Item = rtdb_reclaim::Superseded> + 'a {
+    inventory.damaged.iter()
+        .filter_map(move |(key, _)| superseded_damaged(ranking, key.clone(), durable_roots::root_key_identity(db, key)))
+}
+
+/// A changed register invalidates the remaining ranking. A held candidate only skips its own removal.
+async fn retire_candidate(
+    store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement, db: Uuid,
+    records: &CollectionRecords<'_>, registry: &RootRegister, key: &ObjectKey, superseded: rtdb_reclaim::Superseded,
+) -> Result<Option<usize>> {
+    // An intervening observation can change the ranking and the restore basis,
+    // even if the candidate itself was never retained.
+    let probe = RetirementProbe::begin(store.as_ref(), key).await?;
+    // A claim is released only once the register holds its root, so the register is read after the claims.
+    let claims = records.claims_listing(db).await?;
+    if claims.contains_key(key) { return Ok(Some(0)); }
+    let current = Dated::read(records.read_root_register(db)).await?;
+    if current.as_ref() != Some(registry) { return Ok(None); }
+    let lineage = lineage_protected_roots(store.as_ref(), db).await?;
+    let claimed = claims.with(claims.contains_key(key));
+    let register_kept = current.map(|current| current.as_ref() == Some(registry));
+    let Some(unneeded) = superseded.unneeded(&claimed, &register_kept, &lineage) else { return Ok(Some(0)) };
+    close_ranked(store, retirement, key, probe, unneeded).await.map(Some)
 }
 
 async fn close_ranked(
@@ -271,7 +309,11 @@ async fn protects_birth_root(store: &UnitStore, db: Uuid, child: Uuid) -> Result
     if lineage::release_birth_root(store, db, child).await? { return Ok(false); }
     let replaced = CollectionRecords::new(store).has_published_root(child).await?;
     let refusal = refuse_unrecorded(store, db, child).await?;
-    Ok(match root_objects_step::reference_of(refusal, replaced) {
+    Ok(birth_reference_kept(db, child, root_objects_step::reference_of(refusal, replaced)))
+}
+
+fn birth_reference_kept(db: Uuid, child: Uuid, reference: Reference) -> bool {
+    match reference {
         Reference::Read => true,
         Reference::Orphaned => {
             tracing::warn!(database = %db, %child,
@@ -279,7 +321,7 @@ async fn protects_birth_root(store: &UnitStore, db: Uuid, child: Uuid) -> Result
             true
         }
         Reference::Unread => false,
-    })
+    }
 }
 
 /// Refuses the birth of a child that has neither record, and says whether that was admitted. `None`: the child has one.

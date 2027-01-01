@@ -60,12 +60,7 @@ impl Reclamation<'_> {
                 late_erase_step::newest_root(held, next, next.1 >= held.1)
             }) else { return Ok(()) };
             let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
-            let taken = self.take_for_late_erases(seen, &inventory, newest).await;
-            let damaged = taken.as_ref().is_err_and(is_damaged);
-            if let Some(error) = late_erase_step::take_result(taken, damaged)? {
-                tracing::warn!(database = %db, code = error.code.name,
-                    "An erase near its deadline waits, because a damaged page hides which objects are superseded");
-            }
+            self.review_late_inventory(seen, &inventory, newest).await?;
             if late_erase_step::point_lost(self.recovery_claims(db).await?.complete) {
                 super::super::erasure::ErasureIncident::RecoveryPointLost {
                     database: db, objects: damaged_objects(incomplete),
@@ -73,6 +68,17 @@ impl Reclamation<'_> {
             }
             Ok(())
         })
+    }
+
+    async fn review_late_inventory(&self, seen: &SeenDatabase, inventory: &RootInventory, newest: RegisteredRoot) -> Result<()> {
+        let db = seen.database;
+        let taken = self.take_for_late_erases(seen, inventory, newest).await;
+        let damaged = taken.as_ref().is_err_and(is_damaged);
+        if let Some(error) = late_erase_step::take_result(taken, damaged)? {
+            tracing::warn!(database = %db, code = error.code.name,
+                "An erase near its deadline waits, because a damaged page hides which objects are superseded");
+        }
+        Ok(())
     }
 
     async fn take_for_late_erases(
@@ -88,11 +94,18 @@ impl Reclamation<'_> {
         let Some(&(oldest, _)) = roots.kept.first() else { return Ok(()) };
 
         let going = self.superseded_objects(db, oldest, &live).await?;
+        self.release_superseded(seen, oldest, late, &roots, &going).await
+    }
+
+    async fn release_superseded(
+        &self, seen: &SeenDatabase, oldest: u64, late: bool, roots: &Roots<'_>, going: &BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        let db = seen.database;
         let released = released_by_custody(db.as_u128());
-        let mut next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
+        let mut next = step(late, !going.is_empty(), released, self.point_needs(db, roots, going).await?);
         if next == Step::Withdraw {
-            self.withdraw_points(db, &roots).await?;
-            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
+            self.withdraw_points(db, roots).await?;
+            next = step(late, !going.is_empty(), released, self.point_needs(db, roots, going).await?);
         }
         if next == Step::Collect { self.collect_superseded(seen, oldest).await?; }
         if collection_w50_step::warn_custody(late, !going.is_empty(), released) { warn_held(db); }

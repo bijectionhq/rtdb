@@ -11992,6 +11992,18 @@ rust/crates/erasure/src/passes/collection/erase_retirement.rs	review_prefix	shel
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	review_sources	shell	Loads current source images and passes the joined family answers through Review before returning them together.
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	review_window	shell	Obtains eligibility from retire_through and routes the resulting image and family readings through the ordered review.
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	settle_family	shell	Uses reviews_named_departure on the second reading, raises and publishes the settlement, then checks outlives under check_unit_survival.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	covered_receipt	shell	Pair the archive receipt with the review advanced by its coverage.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	entry_ready	shell	Compare the recovery region and read named retirements when enabled.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	loss_origins	shell	Follow declared losses and record the shared cut of each predecessor.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	publish_retirement	shell	Publish the retirement before deleting its entry.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	raise_and_close	shell	Publish marks after covers_position and apply check_unit_survival before departure.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	read_source_members	shell	Read the source units at the contributing position before reading images.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	remaining_positions	shell	Filter settled positions through is_passed when retirement is disabled.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	remove_passed	shell	Remove only the stored prefix counted by passed_entries.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	report_review	shell	Dispatch the metric action selected by telling.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	report_short_units	shell	Raise the closed-units incident for a short run.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	review_family_images	shell	Prepare and read family images before passing the Images review step.
+rust/crates/erasure/src/passes/collection/erase_retirement.rs	shared_floor	shell	Find the nearest recorded origin and apply shared to its inherited cut.
 rust/crates/erasure/src/passes/collection/family_points.rs	claimed	shell	Refreshes claims under answer_holds before reading the cached roots.
 rust/crates/erasure/src/passes/collection/family_points.rs	claimed_by_roots	shell	Feeds catalog answers and cached gaps to point_holds and propagates other failures.
 rust/crates/erasure/src/passes/collection/family_points.rs	outlives_points	shell	Consults needs_points, claimed and withdrawal::step, withdrawing each selected member once before refreshing its claims.
@@ -12049,6 +12061,8 @@ rust/crates/erasure/src/passes/collection/late_erase.rs	take_for_late_erases	she
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
 rust/crates/erasure/src/passes/collection/late_erase.rs	superseded_objects	shell	Reads claims and retirements under falls_under and filters the reachability walk through superseded
+rust/crates/erasure/src/passes/collection/late_erase.rs	release_superseded	shell	Apply the withdrawal step and refresh point needs after withdrawal.
+rust/crates/erasure/src/passes/collection/late_erase.rs	review_late_inventory	shell	Apply take_result to the inventory read and report damaged pages.
 rust/crates/erasure/src/passes/collection/root_objects.rs	close_ranked	shell	Closes the probed key under dated evidence and counts only a successful retirement.
 rust/crates/erasure/src/passes/collection/root_objects.rs	content_of	shell	names each kind of root
 rust/crates/erasure/src/passes/collection/root_objects.rs	lineage_protected_roots	shell	gathers the pinned roots of the edges and the protected roots of each birth under the dates of their readings
@@ -12064,6 +12078,13 @@ rust/crates/erasure/src/passes/collection/root_objects.rs	retained_replacement	s
 rust/crates/erasure/src/passes/collection/root_objects.rs	retire_ranked	shell	Probes only ranked roots below the cut and refreshes claims, register and lineage in order before asking unneeded.
 rust/crates/erasure/src/passes/collection/root_objects.rs	retire_root_objects	shell	Reads the restore floor, register and inventory, resumes owed closes and requires certified generations before ranking.
 rust/crates/erasure/src/passes/collection/root_objects.rs	unreferenced_birth_root	shell	reads whether the child has its own root; root_objects_step::unreferenced_root decides what it protects
+rust/crates/erasure/src/passes/collection/root_objects.rs	birth_reference_kept	shell	Report orphaned references and apply the reference_of decision.
+rust/crates/erasure/src/passes/collection/root_objects.rs	damaged_candidates	shell	Apply superseded_damaged to the registered identity of each damaged object.
+rust/crates/erasure/src/passes/collection/root_objects.rs	rankable	shell	Read disposal status and stored generation coverage before ranking.
+rust/crates/erasure/src/passes/collection/root_objects.rs	replacement_cut	shell	Project the raised floor and pin limits into replacement_version.
+rust/crates/erasure/src/passes/collection/root_objects.rs	replacement_ready	shell	Read the recovery basis, pruned floor and archive in order.
+rust/crates/erasure/src/passes/collection/root_objects.rs	retention_floors	shell	Apply is_fenced before using witnessed time for scoped holds and pins.
+rust/crates/erasure/src/passes/collection/root_objects.rs	retire_candidate	shell	Recheck claims, register and lineage under a probe before closing an unneeded root.
 rust/crates/erasure/src/passes/collection/rooted.rs	in_published_roots	shell	Visits only published catalogs, intersects each with the remaining candidates and propagates an incomplete walk under shared-reach
 rust/crates/erasure/src/passes/collection/rooted.rs	missing_registered_custody	shell	reads the register again after the object was missing and tells an operator of a lost one; custody::still_published decides
 rust/crates/erasure/src/passes/collection/rooted.rs	missing_root_custody	shell	names the root of a missing object, and holds a birth root until the database publishes one of its own

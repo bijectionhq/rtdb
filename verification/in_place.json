@@ -59881,7 +59881,9 @@
         "rtdb_erasure::progress::progress_step::search_end": "rust/crates/erasure/src/progress/progress_step.rs",
         "rtdb_erasure::receipt::window::member_claim": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::publication_check": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::unread_point": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::unread_point": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::covers_position": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
+        "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::prefix": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -62919,6 +62921,20 @@
           "find": "    damaged || birth_gone",
           "replace": "    damaged && birth_gone",
           "defect": "Require both read hazards to retain a claim."
+        },
+        "erasure_covers_position_mutant": {
+          "function": "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::covers_position",
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
+          "find": "    position <= raised",
+          "replace": "    position < raised",
+          "defect": "Refuse coverage at the exact raised frontier."
+        },
+        "erasure_prefix_mutant": {
+          "function": "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::prefix",
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
+          "find": "Progress::OutOfOrder => Prefix { previous, advance: false, pending: false, deleted: false },",
+          "replace": "Progress::OutOfOrder => Prefix { previous, advance: true, pending: false, deleted: false },",
+          "defect": "Continue an ordered review after encountering an out-of-order entry."
         }
       },
       "left_out": {
