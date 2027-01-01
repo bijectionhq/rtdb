@@ -251,6 +251,13 @@ pub enum PageSource {
 struct PageHide { cap: Option<ForkCap> }
 
 impl PageHide {
+    fn for_page(page: &Page) -> Self {
+        match page.source {
+            PageSource::File { cap, .. } => Self { cap },
+            PageSource::Live { .. } => Self::default(),
+        }
+    }
+
     /// Ancestral erases survive the fork cut.
     fn clip_header(&self, header: EventHeader) -> Option<EventHeader> {
         match self.cap {
@@ -1446,11 +1453,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
     }
 
-    async fn load_task_pages(
-        &mut self, selected: &[usize], range_lower: Iid, range_upper: Iid, pruning: PruningOptions,
-    ) -> Result<(Vec<Vec<ResolvedRow<(u32, u32)>>>, Vec<Arc<MemoryReservation>>, Vec<Head>)> {
-        let (mut groups, mut group_reservations, mut heads) =
-            (Vec::with_capacity(selected.len()), Vec::with_capacity(selected.len()), Vec::with_capacity(selected.len()));
+    async fn load_task_pages(&mut self, selected: &[usize], pruning: PruningOptions) -> Result<()> {
         let mut batch = self.take_initial_batch(selected, pruning)?;
         for (group, index) in selected.iter().copied().enumerate() {
             if batch.is_none() { batch = self.scan_batch(selected.get(group..).ok_or_else(row_past_page)?).await?; }
@@ -1458,15 +1461,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.load(index, wire).await?;
             let row_count = loaded_rows(&self.loaded, index)?.len();
             self.note_loaded_rows(row_count);
-            let rows = loaded_rows(&self.loaded, index)?;
-            groups.push(Vec::new());
-            group_reservations.push(self.read.evaluator.memory().reserve(256)?);
-            heads.extend(Self::initial_head(rows, range_lower, range_upper, self.pages.page(index).priority, group)?);
         }
         if let (Some(batch), [index]) = (batch, selected) {
             self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
-        Ok((groups, group_reservations, heads))
+        Ok(())
+    }
+
+    fn empty_groups(&self, count: usize, reservation: Arc<MemoryReservation>) -> Result<ResolvedGroups> {
+        let mut group_reservations = Vec::with_capacity(count);
+        for _ in 0..count { group_reservations.push(self.read.evaluator.memory().reserve(256)?); }
+        Ok(ResolvedGroups {
+            groups: vec![Vec::new(); count], batches: Vec::new(), _reservation: reservation, group_reservations,
+        })
     }
 
     fn initial_head(rows: &ActiveRows, lower: Iid, upper: Iid, priority: usize, group: usize) -> Result<Option<Head>> {
@@ -1541,36 +1548,36 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn resolve_heads_loop(
         &self,
         active: &[&ActiveRows],
         caps: &[PageHide],
         range_lower: Iid,
         range_upper: Iid,
-        heads: &mut Vec<Head>,
-        resolver: &mut HistoryResolver,
-        as_of: &mut Option<AsOfResolver>,
-        mut task: ResolvedGroups,
+        mut heads: Cow<'_, [Head]>,
+        reservation: Arc<MemoryReservation>,
     ) -> Result<ResolvedScanTask> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
-        if scope.is_none() && join_iids.is_none() {
-            match heads.as_slice() {
-                [head] => {
-                    if let Some(run) = self.put_run(active, caps, head, range_upper)? {
-                        return self.resolve_put_run(run, task);
-                    }
-                }
-                [left, right] if as_of.is_some() => {
+        let unrestricted = scope.is_none() && join_iids.is_none();
+        if unrestricted && let [head] = heads.as_ref()
+            && let Some(run) = self.put_run(active, caps, head, range_upper)?
+        {
+            return self.resolve_put_run(run, active.len(), reservation);
+        }
+        let mut task = self.empty_groups(active.len(), reservation)?;
+        let mut as_of = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?;
+        if unrestricted && as_of.is_some() {
+            match heads.as_ref() {
+                [left, right] => {
                     if let Some(left) = self.put_run(active, caps, left, range_upper)?
                         && let Some(right) = self.put_run(active, caps, right, range_upper)?
                     {
                         return self.resolve_put_pair(left, right, task);
                     }
                 }
-                [_, _, _, ..] if as_of.is_some() => {
-                    if let Some(merge) = self.put_merge(active, caps, heads, range_upper)? {
+                [_, _, _, ..] => {
+                    if let Some(merge) = self.put_merge(active, caps, &heads, range_upper)? {
                         return self.resolve_put_merge(merge, task);
                     }
                 }
@@ -1580,12 +1587,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let ResolvedGroups { groups, group_reservations, batches, .. } = &mut task;
         if scope.is_none()
             && let ([rows], [cap], [head], [group], Some(point)) =
-                (active, caps, heads.as_slice(), groups.as_mut_slice(), as_of.as_mut())
+                (active, caps, heads.as_ref(), groups.as_mut_slice(), as_of.as_mut())
         {
             let start = head.rank.4;
             *batches = self.resolve_point_page(rows, cap, start, range_upper, point, join_iids, group, group_reservations)?;
             return Ok(ResolvedScanTask::Groups(task));
         }
+        let mut resolver = self.history_resolver()?;
+        let heads = heads.to_mut();
         let mut handles = vec![Vec::new(); active.len()];
         let join_filter_headers = self.join_filter_for(join_iids.is_some());
         let (mut visited, mut rejected_iids) = (0usize, 0u64);
@@ -1602,7 +1611,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let (handle, group) = handles.get_mut(place).zip(groups.get_mut(place)).ok_or_else(row_past_page)?;
             self.dispatch_masked_head(
                 header, rows, ordinal, handle, batches,
-                resolver, as_of, heads, id, after, group, group_reservations,
+                &mut resolver, &mut as_of, heads, id, after, group, group_reservations,
             )?;
         }
         record_join_filter_headers(join_filter_headers, visited, rejected_iids);
@@ -1807,24 +1816,36 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let pruning = self.pruning();
         let selected = self.select_task_pages(task, pruning).await?;
-        let PageRange { lower: range_lower, upper: range_upper } = task.range.confined(self.read.confined);
-        let (groups, group_reservations, mut heads) = self.load_task_pages(&selected, range_lower, range_upper, pruning).await?;
-        let admitted = self.read.policy.basis;
-        let bounds = self.read.bounds;
-        let mut resolver = self.history_resolver()?;
-        let mut as_of = point_resolver(bounds, self.read.scan.clamp_valid_time, admitted)?;
-        let active: Vec<&ActiveRows> = selected.iter().map(|&index| loaded_rows(&self.loaded, index)).collect::<Result<_>>()?;
-        let caps: Vec<PageHide> = selected.iter().map(|index| match self.pages.page(*index).source {
-            PageSource::File { cap, .. } => PageHide { cap },
-            PageSource::Live { .. } => PageHide::default(),
-        }).collect();
-        let resolved = self.resolve_heads_loop(
-            &active, &caps, range_lower, range_upper, &mut heads, &mut resolver, &mut as_of,
-            ResolvedGroups { groups, batches: Vec::new(), _reservation: reservation, group_reservations },
-        )?;
+        self.load_task_pages(&selected, pruning).await?;
+        let resolved = self.resolve_loaded_pages(&selected, task.range.confined(self.read.confined), reservation)?;
         // A page is kept for the tasks still to come that read it: those above this one.
         self.loaded.retain(|index, _| self.pages.page(*index).upper > task.range.upper);
         Ok(resolved)
+    }
+
+    fn resolve_loaded_pages(
+        &self, selected: &[usize], PageRange { lower, upper }: PageRange, reservation: Arc<MemoryReservation>,
+    ) -> Result<ResolvedScanTask> {
+        // A single head already stands in resolution order. Only the general merge needs a mutable heap.
+        if let [index] = selected {
+            let rows = loaded_rows(&self.loaded, *index)?;
+            let page = self.pages.page(*index);
+            let head = Self::initial_head(rows, lower, upper, page.priority, 0)?;
+            return self.resolve_heads_loop(
+                &[rows], &[PageHide::for_page(page)], lower, upper, Cow::Borrowed(head.as_slice()), reservation,
+            );
+        }
+        let mut heads = Vec::with_capacity(selected.len());
+        let mut active = Vec::with_capacity(selected.len());
+        let mut caps = Vec::with_capacity(selected.len());
+        for (group, &index) in selected.iter().enumerate() {
+            let rows = loaded_rows(&self.loaded, index)?;
+            let page = self.pages.page(index);
+            heads.extend(Self::initial_head(rows, lower, upper, page.priority, group)?);
+            active.push(rows);
+            caps.push(PageHide::for_page(page));
+        }
+        self.resolve_heads_loop(&active, &caps, lower, upper, Cow::Owned(heads), reservation)
     }
 
     fn gather_nullness_column(
@@ -2428,11 +2449,7 @@ mod pruning_tests {
             let read = Arc::get_mut(&mut scan.read).unwrap();
             read.bounds = TemporalBounds { valid_time: interval(4, 5), system_time: interval(3, 4) };
             read.scan.clamp_valid_time = clamp;
-            let task = ResolvedGroups {
-                groups: vec![Vec::new()], batches: Vec::new(), _reservation: memory.reserve(1024).unwrap(),
-                group_reservations: vec![memory.reserve(256).unwrap()],
-            };
-            let ResolvedScanTask::Groups(task) = scan.resolve_put_run(open(&scan).unwrap(), task).unwrap()
+            let ResolvedScanTask::Groups(task) = scan.resolve_put_run(open(&scan).unwrap(), 1, memory.reserve(1024).unwrap()).unwrap()
                 else { panic!("a partial page retains its winning rows") };
             let winners = task.groups[0].iter().map(|row| (row.system_time.lower().0, row.valid_time)).collect::<Vec<_>>();
             assert_eq!(winners, if clamp {
@@ -2477,13 +2494,7 @@ mod pruning_tests {
         }).collect::<Vec<_>>();
         let mut caps = [PageHide::default(); 4];
         let resolve = |scan: &PartitionScan<TestEval>, caps: &[PageHide]| {
-            let mut resolver = scan.history_resolver().unwrap();
-            let mut point = point_resolver(scan.read.bounds, false, None).unwrap();
-            let task = ResolvedGroups {
-                groups: vec![Vec::new(); pages.len()], batches: Vec::new(), _reservation: memory.reserve(4096).unwrap(),
-                group_reservations: vec![memory.reserve(256).unwrap()],
-            };
-            scan.resolve_heads_loop(&active, caps, lo, hi, &mut original.clone(), &mut resolver, &mut point, task).unwrap()
+            scan.resolve_heads_loop(&active, caps, lo, hi, Cow::Borrowed(&original), memory.reserve(4096).unwrap()).unwrap()
         };
         let winners = |result| {
             let ResolvedScanTask::Groups(task) = result else { panic!("expected rows") };
@@ -2509,6 +2520,12 @@ mod pruning_tests {
         Arc::get_mut(&mut scan.read).unwrap().scan.columns.clear();
         let ResolvedScanTask::Projected(block) = resolve(&scan, &caps) else { panic!("expected a count") };
         assert_eq!(block.len, 5);
+        drop(block);
+        let single = scan.resolve_heads_loop(
+            &active[..1], &caps[..1], lo, hi, Cow::Borrowed(&original[..1]), memory.reserve(4096).unwrap(),
+        ).unwrap();
+        let ResolvedScanTask::Projected(block) = single else { panic!("expected a clipped count") };
+        assert_eq!(block.len, 3);
         drop(block);
         assert_eq!(memory.used_bytes(), baseline);
         let _full = memory.reserve((1 << 22) - baseline).unwrap();

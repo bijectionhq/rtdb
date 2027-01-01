@@ -123,16 +123,21 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(Some(PutRun { rows, priority, place, at, end, winners, history, fragment, one_time, row_valid_time, handles: Vec::new() }))
     }
 
-    pub(super) fn resolve_put_run(&self, mut run: PutRun<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
+    pub(super) fn resolve_put_run(
+        &self, mut run: PutRun<'_>, groups: usize, reservation: Arc<MemoryReservation>,
+    ) -> Result<ResolvedScanTask> {
         let full = partition_step::full_run(run.at, run.end, run.rows.len());
         let limit = self.unfiltered_limit();
-        if full || run.every_row() {
+        let output_size = if full || run.every_row() {
             let end = if full { run.winners } else { run.end };
             let end = end.min(run.at.saturating_add(limit));
             let (count, bytes) = partition_step::put_reservation(run.at, end, size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             if self.filter.is_none() {
-                if self.read.scan.columns.is_empty() { return count_rows(task, count); }
+                if self.read.scan.columns.is_empty() {
+                    let charge = self.read.evaluator.memory().reserve(256)?;
+                    return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)));
+                }
                 if partition_step::direct_puts(full, count, run.winners,
                     !self.read.scan.nullness.is_empty()) && !self.observation.observes_projection() {
                     let columns = &self.read.scan.columns;
@@ -147,6 +152,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     if let Some(output) = output { return Ok(ResolvedScanTask::Projected(output)); }
                 }
             }
+            Some((count, bytes))
+        } else { None };
+        let mut task = self.empty_groups(groups, reservation)?;
+        if let Some((count, bytes)) = output_size {
             task.group_reservations.push(self.read.evaluator.memory().reserve(bytes)?);
             task.groups.get_mut(run.place).ok_or_else(row_past_page)?.reserve_exact(count);
         }
