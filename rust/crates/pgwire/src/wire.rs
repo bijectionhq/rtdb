@@ -114,6 +114,71 @@ impl<R: AsyncRead + Unpin> Reader<R> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Column { pub name: String, pub ty: PgType, pub format: Format }
+
+fn frame_header(tag: u8, body_len: usize) -> Result<[u8; 5]> {
+    let length = body_len.checked_add(4).and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| protocol("Output message too large"))?;
+    let [a, b, c, d] = length.to_be_bytes();
+    Ok([tag, a, b, c, d])
+}
+
+/// Completion tags, session parameters and short descriptions fit inline.
+/// A longer description owns one allocation including its header.
+enum ControlFrame {
+    Inline { bytes: [u8; 64], used: usize },
+    Large(Vec<u8>),
+}
+
+impl ControlFrame {
+    fn new(total: usize) -> Result<Self> {
+        if total <= 64 { return Ok(Self::Inline { bytes: [0; 64], used: 0 }); }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(total)
+            .map_err(|why| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, why.to_string()))?;
+        Ok(Self::Large(bytes))
+    }
+
+    fn put(&mut self, data: &[u8]) -> Result<()> {
+        let short = || protocol("Output message exceeds its reserved length");
+        match self {
+            Self::Inline { bytes, used } => {
+                let room = bytes.get_mut(*used..).and_then(|rest| rest.get_mut(..data.len())).ok_or_else(short)?;
+                room.copy_from_slice(data);
+                *used += data.len();
+            }
+            Self::Large(bytes) => {
+                if data.len() > bytes.capacity() - bytes.len() { return Err(short()); }
+                bytes.extend_from_slice(data);
+            }
+        }
+        Ok(())
+    }
+
+    fn cstring(&mut self, text: &str) -> Result<()> {
+        if text.contains('\0') { return Err(protocol("PostgreSQL string contains a zero byte")); }
+        self.put(text.as_bytes())?;
+        self.put(&[0])
+    }
+
+    fn count(&mut self, value: usize) -> Result<()> {
+        self.put(&u16::try_from(value).map_err(|_| protocol("PostgreSQL list exceeds u16"))?.to_be_bytes())
+    }
+
+    fn complete(&self, total: usize) -> Result<&[u8]> {
+        match self {
+            Self::Inline { bytes, used } if *used == total => Ok(bytes.split_at(*used).0),
+            Self::Large(bytes) if bytes.len() == total => Ok(bytes),
+            _ => Err(protocol("Output message differs from its declared length")),
+        }
+    }
+}
+
+impl std::fmt::Write for ControlFrame {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.put(text.as_bytes()).map_err(|_| std::fmt::Error)
+    }
+}
+
 pub(crate) struct Writer<W> {
     output: W,
     memory: Arc<MemoryBudget>,
@@ -129,11 +194,16 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub async fn flush(&mut self) -> Step<()> {
         self.output.flush().await.map_err(delivery)
     }
-    pub async fn send(&mut self, tag: u8, body: &[u8]) -> Step<()> {
-        self.send_header(tag, body.len()).await?;
-        self.finish_frame(body).await
+    /// Fixed replies range from an empty acknowledgement to the eight-byte COPY terminator.
+    pub async fn send<const N: usize>(&mut self, tag: u8, body: &[u8; N]) -> Step<()> {
+        const { assert!(N <= 8); }
+        let mut frame = [0; 13];
+        let (prefix, payload) = frame.split_at_mut(5);
+        prefix.copy_from_slice(&frame_header(tag, N)?);
+        payload.split_at_mut(N).0.copy_from_slice(body);
+        self.finish_frame(frame.split_at(5 + N).0).await
     }
-    /// Takes the rest of a frame, including its header when it was encoded in place.
+    /// Offers a complete frame to the transport.
     pub async fn finish_frame(&mut self, bytes: &[u8]) -> Step<()> {
         self.output.write_all(bytes).await.map_err(delivery)?;
         if rtdb_buggify::buggify!("pgwire.wire.flush_after_frame", 120_000) {
@@ -142,40 +212,56 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         Ok(())
     }
     pub async fn copy_data_parts<'a>(&mut self, body_len: usize, parts: impl Iterator<Item = &'a [u8]> + Send) -> Step<()> {
-        self.send_header(b'd', body_len).await?;
+        self.output.write_all(&frame_header(b'd', body_len)?).await.map_err(delivery)?;
         for part in parts {
             self.output.write_all(part).await.map_err(delivery)?;
         }
         Ok(())
     }
-    async fn send_header(&mut self, tag: u8, body_len: usize) -> Step<()> {
-        let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
-        let [a, b, c, d] = length.to_be_bytes();
-        self.output.write_all(&[tag, a, b, c, d]).await.map_err(delivery)
-    }
     pub async fn empty(&mut self, tag: u8) -> Step<()> { self.send(tag, &[]).await }
-    pub async fn string(&mut self, tag: u8, text: &str) -> Step<()> { self.record(tag, text.len() + 1, |bytes| cstring(bytes, text)).await }
+    pub async fn string(&mut self, tag: u8, text: &str) -> Step<()> { self.record(tag, text.len() + 1, |frame| frame.cstring(text)).await }
     /// Writes the `CommandComplete` that `string(b'C', &format!("{command} {rows}"))` would.
     pub async fn command_rows(&mut self, command: &str, rows: u64) -> Step<()> {
         let digits = rows.checked_ilog10().map_or(1, |digits| digits as usize + 1);
-        self.record(b'C', command.len() + digits + 2, |bytes| {
+        self.record(b'C', command.len() + digits + 2, |frame| {
             if command.contains('\0') { return Err(protocol("PostgreSQL string contains a zero byte")); }
-            bytes.extend_from_slice(command.as_bytes());
-            bytes.push(b' ');
-            use std::io::Write as _;
-            write!(bytes, "{rows}").map_err(|_| protocol("Command tag is too large"))?;
-            bytes.push(0);
-            Ok(())
+            use std::fmt::Write as _;
+            frame.put(command.as_bytes())?;
+            write!(frame, " {rows}\0").map_err(|_| protocol("Command tag is too large"))
         }).await
     }
     pub async fn auth(&mut self, method: i32) -> Step<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
-    pub async fn parameter(&mut self, key: &str, value: &str) -> Step<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
+    pub async fn parameter(&mut self, key: &str, value: &str) -> Step<()> {
+        self.record(b'S', key.len() + value.len() + 2, |frame| { frame.cstring(key)?; frame.cstring(value) }).await?;
+        self.flush().await
+    }
     pub async fn ready(&mut self, status: u8) -> Step<()> { self.send(b'Z', &[status]).await?; self.flush().await }
-    pub async fn backend_key(&mut self, process: i32, secret: i32) -> Step<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&secret.to_be_bytes()); Ok(()) }).await }
-    pub async fn parameters(&mut self, oids: &[i32]) -> Step<()> { self.record(b't', 2 + oids.len() * 4, |bytes| { count(bytes, oids.len())?; for oid in oids { bytes.extend_from_slice(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes()); } Ok(()) }).await }
+    pub async fn backend_key(&mut self, process: i32, secret: i32) -> Step<()> {
+        self.record(b'K', 8, |frame| { frame.put(&process.to_be_bytes())?; frame.put(&secret.to_be_bytes()) }).await
+    }
+    pub async fn parameters(&mut self, oids: &[i32]) -> Step<()> {
+        self.record(b't', 2 + oids.len() * 4, |frame| {
+            frame.count(oids.len())?;
+            for oid in oids { frame.put(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes())?; }
+            Ok(())
+        }).await
+    }
     pub async fn columns(&mut self, columns: &[Column], fallback: PgType) -> Step<()> {
         let bound = columns.iter().try_fold(2usize, |n, column| n.checked_add(column.name.len() + 19).ok_or_else(|| protocol("Column description too large")))?;
-        self.record(b'T', bound, |bytes| { count(bytes, columns.len())?; for column in columns { let ty = if column.ty == PgType::Default { fallback } else { column.ty }; let descriptor = ty.descriptor(); cstring(bytes, &column.name)?; bytes.extend_from_slice(&0i32.to_be_bytes()); bytes.extend_from_slice(&0i16.to_be_bytes()); bytes.extend_from_slice(&descriptor.oid.to_be_bytes()); bytes.extend_from_slice(&descriptor.length.to_be_bytes()); bytes.extend_from_slice(&(-1i32).to_be_bytes()); bytes.extend_from_slice(&column.format.code().to_be_bytes()); } Ok(()) }).await
+        self.record(b'T', bound, |frame| {
+            frame.count(columns.len())?;
+            for column in columns {
+                let ty = if column.ty == PgType::Default { fallback } else { column.ty };
+                let descriptor = ty.descriptor();
+                frame.cstring(&column.name)?;
+                frame.put(&[0; 6])?;
+                frame.put(&descriptor.oid.to_be_bytes())?;
+                frame.put(&descriptor.length.to_be_bytes())?;
+                frame.put(&(-1i32).to_be_bytes())?;
+                frame.put(&column.format.code().to_be_bytes())?;
+            }
+            Ok(())
+        }).await
     }
     pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.diagnostic_code().len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
@@ -204,13 +290,26 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     pub async fn notice(&mut self, message: &str) -> Step<()> { self.fields(b'N', &[(b'S', "NOTICE"), (b'V', "NOTICE"), (b'C', "00000"), (b'M', message)]).await }
     pub async fn planning_warning(&mut self, message: &str) -> Step<()> { self.fields(b'N', &[(b'S', "WARNING"), (b'V', "WARNING"), (b'C', "01000"), (b'M', message)]).await }
-    async fn fields(&mut self, tag: u8, fields: &[(u8, &str)]) -> Step<()> { let bound = fields.iter().try_fold(1usize, |n, (_, text)| n.checked_add(text.len() + 2).ok_or_else(|| protocol("Error fields too large")))?; self.record(tag, bound, |bytes| { for (tag, value) in fields { bytes.push(*tag); cstring(bytes, value)?; } bytes.push(0); Ok(()) }).await?; self.flush().await }
-    async fn record(&mut self, tag: u8, length: usize, fill: impl FnOnce(&mut Vec<u8>) -> Result<()>) -> Step<()> { let _charge = self.memory.reserve(length + 256)?; let mut body = Vec::with_capacity(length); fill(&mut body)?; self.send(tag, &body).await }
+    async fn fields(&mut self, tag: u8, fields: &[(u8, &str)]) -> Step<()> {
+        let bound = fields.iter().try_fold(1usize, |n, (_, text)| n.checked_add(text.len() + 2).ok_or_else(|| protocol("Error fields too large")))?;
+        self.record(tag, bound, |frame| {
+            for (tag, value) in fields { frame.put(&[*tag])?; frame.cstring(value)?; }
+            frame.put(&[0])
+        }).await?;
+        self.flush().await
+    }
+    async fn record(&mut self, tag: u8, length: usize, fill: impl FnOnce(&mut ControlFrame) -> Result<()>) -> Step<()> {
+        let header = frame_header(tag, length)?;
+        let _charge = self.memory.reserve(length + 256)?;
+        let total = length + header.len();
+        let mut frame = ControlFrame::new(total)?;
+        frame.put(&header)?;
+        fill(&mut frame)?;
+        self.finish_frame(frame.complete(total)?).await
+    }
     #[cfg(test)] pub fn into_inner(self) -> W { self.output }
 }
 
-pub(crate) fn cstring(bytes: &mut Vec<u8>, value: &str) -> Result<()> { if value.contains('\0') { return Err(protocol("PostgreSQL string contains a zero byte")); } bytes.extend_from_slice(value.as_bytes()); bytes.push(0); Ok(()) }
-fn count(bytes: &mut Vec<u8>, value: usize) -> Result<()> { bytes.extend_from_slice(&u16::try_from(value).map_err(|_| protocol("PostgreSQL list exceeds u16"))?.to_be_bytes()); Ok(()) }
 fn json_bytes(value: &serde_json::Value) -> Result<usize> { match value { serde_json::Value::String(value) => Ok(value.capacity() + 64), serde_json::Value::Array(values) => values.iter().try_fold(values.capacity() * 64, |bytes, value| bytes.checked_add(json_bytes(value)?).ok_or_else(|| protocol("Error detail too large"))), serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes: usize, (key, value)| bytes.checked_add(key.capacity()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).and_then(|n| n.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))), _ => Ok(64) } }
 
 fn misread(why: Misread) -> Anomaly {
@@ -237,6 +336,36 @@ impl<'a> Input<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_frames_keep_the_header_inline_up_to_the_last_available_byte() {
+        let mut inline = ControlFrame::new(64).unwrap();
+        assert!(matches!(inline, ControlFrame::Inline { .. }));
+        inline.put(&[1; 64]).unwrap();
+        assert!(inline.put(&[2]).is_err());
+        assert_eq!(inline.complete(64).unwrap(), &[1; 64]);
+        let mut large = ControlFrame::new(65).unwrap();
+        let ControlFrame::Large(bytes) = &large else { panic!("large description") };
+        let allocation = bytes.as_ptr();
+        large.put(&[3; 65]).unwrap();
+        assert_eq!(large.complete(65).unwrap().as_ptr(), allocation);
+        assert_eq!(frame_header(b'T', i32::MAX as usize - 4).unwrap(), [b'T', 0x7f, 0xff, 0xff, 0xff]);
+        assert!(frame_header(b'T', i32::MAX as usize - 3).is_err());
+        assert!(frame_header(b'T', usize::MAX).is_err());
+    }
+
+    #[tokio::test]
+    async fn malformed_or_unfunded_control_replies_never_offer_a_header() {
+        let memory = MemoryBudget::new(320);
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        assert!(writer.record(b't', 2, |frame| frame.put(&[1])).await.is_err());
+        assert!(writer.record(b't', 2, |frame| frame.put(&[1, 2, 3])).await.is_err());
+        assert!(writer.parameter("name", "a\0b").await.is_err());
+        assert!(writer.record(b'T', 64, |frame| frame.put(&[1; 63])).await.is_err());
+        assert!(writer.parameters(&[1; 16]).await.is_err());
+        assert!(writer.into_inner().is_empty());
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn cancellation_during_result_delivery_closes_the_connection() {

@@ -1614,16 +1614,24 @@ mod tests {
         ];
         let mut writer = Writer::new(Writes::default(), Arc::clone(&memory));
         let held = memory.used_bytes();
+        writer.parameters(&[0; 16]).await.unwrap();
+        writer.columns(&columns, PgType::Text).await.unwrap();
         let result = write_result_rows(&batch, &columns, &layout, &SessionEnvironment::default(), &memory, 0..3, &mut writer).await;
         let Err(Failure::Refused(error)) = result else { panic!("the third integer exceeds int4") };
         assert_eq!(crate::error::state(&error), "22003");
         assert_eq!(memory.used_bytes(), held);
         writer.send(b'Z', b"I").await.unwrap();
+        let mut parameters = b"t\0\0\0\x46\0\x10".to_vec();
+        for _ in 0..16 { parameters.extend_from_slice(&25i32.to_be_bytes()); }
+        let mut description = b"T\0\0\0\x2e\0\x02".to_vec();
+        description.extend_from_slice(b"n\0\0\0\0\0\0\0\0\0\0\x17\0\x04\xff\xff\xff\xff\0\x01");
+        description.extend_from_slice(b"s\0\0\0\0\0\0\0\0\0\0\x19\xff\xff\xff\xff\xff\xff\0\0");
         assert_eq!(writer.into_inner().0, [
+            parameters,
+            description,
             b"D\0\0\0\x13\0\x02\0\0\0\x04\0\0\0\x2a\0\0\0\x01z".to_vec(),
             b"D\0\0\0\x0e\0\x02\xff\xff\xff\xff\0\0\0\0".to_vec(),
-            b"Z\0\0\0\x05".to_vec(),
-            b"I".to_vec(),
+            b"Z\0\0\0\x05I".to_vec(),
         ]);
     }
 
