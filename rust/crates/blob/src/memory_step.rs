@@ -5,6 +5,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use std::cmp::Ordering;
+
+/// Keep equality for the provider's page decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> order != Some(Ordering::Less),
+))]
+pub(super) fn include_exact(order: Option<Ordering>) -> bool {
+    match order {
+        Some(Ordering::Less) => false,
+        Some(Ordering::Equal) => true,
+        Some(Ordering::Greater) | None => true,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> current == u64::MAX,
     out matches Some(next) ==> next == current + 1,

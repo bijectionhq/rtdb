@@ -16046,6 +16046,7 @@
         "s3"
       ],
       "required": {
+        "rtdb_blob::memory::memory_step::include_exact": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::contract_step::AbortSeen::fenced": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
@@ -16234,6 +16235,13 @@
         "rtdb_blob::memory::memory_step::conditional_read": "rust/crates/blob/src/memory_step.rs"
       },
       "controls": {
+        "blob_inventory_skips_equal_key": {
+          "function": "rtdb_blob::memory::memory_step::include_exact",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some(Ordering::Equal) => true,",
+          "replace": "Some(Ordering::Equal) => false,",
+          "defect": "Drop the exact key at the inclusive cursor before the provider decides page membership."
+        },
         "listing_rejects_string_equality": {
           "function": "rtdb_blob::object::listing::compare",
           "file": "rust/crates/blob/src/object/listing.rs",

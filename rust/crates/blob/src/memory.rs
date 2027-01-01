@@ -99,7 +99,9 @@ impl State {
     /// An exact key and its descendants are separate ranges: `a-` sorts between `a` and `a/`.
     /// Seek to the cursor inclusively so the provider's page decision still handles equality.
     fn inventory<'a>(&'a self, prefix: Option<&'a ObjectKey>, cursor: Option<&str>) -> impl Iterator<Item = &'a BlobMeta> + use<'a> {
-        let exact = prefix.filter(|key| cursor.is_none_or(|at| key.as_str() >= at)).and_then(|key| self.versions.get(key));
+        let exact = prefix
+            .filter(|key| memory_step::include_exact(cursor.map(|at| key.as_str().cmp(at))))
+            .and_then(|key| self.versions.get(key));
         let directory = prefix.map(|key| format!("{key}/"));
         let start = directory.as_deref().max(cursor).map_or(Unbounded, Included);
         let descendants = self.versions.range::<str, _>((start, Unbounded))
@@ -642,6 +644,12 @@ mod tests {
             .map(|s| ObjectKey::new(s).unwrap());
         for key in keys.iter().rev() {
             store.create(key, Bytes::new()).await.unwrap();
+        }
+        {
+            let state = store.state.read();
+            let exact = &keys[0];
+            let mut candidates = state.inventory(Some(exact), Some(exact.as_str()));
+            assert_eq!(candidates.next().map(|meta| &meta.key), Some(exact));
         }
         for prefix in [None, Some("a"), Some("a/b"), Some("b"), Some("é"), Some("absent")] {
             let prefix = prefix.map(|s| ObjectKey::new(s).unwrap());

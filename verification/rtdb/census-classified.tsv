@@ -3710,6 +3710,7 @@ rust/crates/blob/src/memory.rs	fork_id	shell	checks the namespace of a fork toke
 rust/crates/blob/src/memory.rs	get_if_changed	shell	Checks the lease and passes the locked lookup and tag comparison to conditional_read, cloning bytes and tag only for Changed.
 rust/crates/blob/src/memory.rs	get_tagged	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	head	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	inventory	shell	Uses include_exact for the prefix lookup and chains it with the ordered map range starting at the later of the directory and cursor, stopping at the first key outside the prefix.
 rust/crates/blob/src/memory.rs	list_children	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	list_page	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	list_versions	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
