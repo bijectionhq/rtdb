@@ -2764,6 +2764,7 @@ rust/crates/adapter-services/src/idle_owner.rs	poll_shutdown	shell	Forwards the 
 rust/crates/adapter-services/src/idle_owner.rs	poll_write	shell	Forwards the task context and bytes to the pinned peer stream and returns its write poll.
 rust/crates/adapter-services/src/idle_owner.rs	serve	shell	Serves one supplied stream and logs a connection failure selected by idle_owner_step::session_failure.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	charges the frame and checked fields before decoding the bytes accepted by mark_codec_step
+rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decoder	shell	Constructs the tonic MarkDecoder with a clone of the codec’s decode memory handle.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost encoder for the selected message types
 rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	Validate the selected relay witness and replace the header.
 rust/crates/adapter-services/src/ingress.rs	admit_route	shell	authorizes the resolved home and binds it to the private request origin
