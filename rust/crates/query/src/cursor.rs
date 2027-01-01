@@ -17,7 +17,7 @@ use crate::operators::expression_execution::cancelled;
 use crate::{QueryBinding, QueryContext, cursor_step, execution::Execution, invalid, trace::CursorTrace};
 use crate::operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
-use crate::operators::CompiledQuery;
+use crate::operators::{CompiledQuery, ParameterProjection};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use crate::operators::{EmittedRelation, RuntimeSchema};
 
@@ -243,14 +243,18 @@ impl PreparedQuery {
     }
 
     pub fn is_parameter_projection(&self) -> bool {
+        self.parameter_projection().is_some()
+    }
+
+    fn parameter_projection(&self) -> Option<&ParameterProjection> {
         if !cursor_step::parameter_projection_eligible(
             matches!(self.output, QueryOutput::Rows),
             self.settings.as_ref() == &rtdb_plan::QuerySettings::default(),
             self.required_parameter_count,
         ) {
-            return false;
+            return None;
         }
-        relation_is_parameter_projection(self.relation())
+        self.compiled.parameter_projection(self.relation())
     }
 
     /// Opens a pure parameter projection using the bound arrays when their fields have the emitted layout.
@@ -266,28 +270,36 @@ impl PreparedQuery {
         let batch = arguments.as_record_batch();
         if !cursor_step::parameter_projection_batch_ready(
             batch.num_rows(), batch.num_columns(), types.len(), self.required_parameter_count,
-        ) || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
+        ) {
             return Ok(None);
         }
+        let Some(projection) = self.parameter_projection() else { return Ok(None); };
+        if !types.iter().all(direct_parameter_type) { return Ok(None); }
         let context = context.execution_child_with_memory(Arc::clone(&context.memory));
         let operator = projection_operator_context(&context);
         let schema = self.emit_result_schema(operator.binding(), types)?;
         let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
-        let Some(projected) = self.build_parameter_projection_batch(arguments, &operator, runtime_schema.schema())? else {
+        let Some(projected) = self.build_parameter_projection_batch(projection, arguments, &operator, runtime_schema.schema())? else {
             return Ok(None);
         };
         Ok(Some(self.finish_parameter_projection_cursor(schema, runtime_schema, projected, context, operator)))
     }
 
     fn build_parameter_projection_batch(
-        &self, arguments: &FundedBatch, operator: &Arc<QueryContext>, logical: &Schema,
+        &self, projection: &ParameterProjection, arguments: &FundedBatch, operator: &Arc<QueryContext>, logical: &Schema,
     ) -> Result<Option<FundedBatch>> {
         let batch = arguments.as_record_batch();
         let memory = &operator.memory;
-        let computed = self.maybe_compute_projection_columns(arguments, operator)?;
+        let computed = match projection {
+            ParameterProjection::Direct(_) => None,
+            ParameterProjection::Computed(_) => {
+                let Some(columns) = self.compute_projection_columns(arguments, operator)? else { return Ok(None); };
+                Some(columns)
+            }
+        };
         let arrow = ResultArrowSchema::new(logical, 0..logical.len(), &|_| false, memory)?;
         let fields = arrow.schema().fields();
-        let Some((sources, _sources_charge)) = collect_projection_sources(self.relation(), batch, computed.as_ref(), fields, memory)? else {
+        let Some((sources, _sources_charge)) = collect_projection_sources(projection, batch, computed.as_ref(), fields, memory)? else {
             return Ok(None);
         };
         let bytes = fields.len().checked_mul(size_of::<FundedColumn>())
@@ -300,12 +312,9 @@ impl PreparedQuery {
         arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory).map(Some)
     }
 
-    fn maybe_compute_projection_columns(
+    fn compute_projection_columns(
         &self, arguments: &FundedBatch, operator: &Arc<QueryContext>,
     ) -> Result<Option<(Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>> {
-        if !self.compiled.projection_has_computation(|| projection_has_computation(self.relation())) {
-            return Ok(None);
-        }
         let batch = arguments.as_record_batch();
         let bytes = self.allocation_bound()?
             .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
@@ -581,17 +590,6 @@ fn catalog_database_at_cut(context: &QueryContext, database: &str) -> bool {
     }))
 }
 
-fn relation_is_parameter_projection(mut relation: &Relation) -> bool {
-    loop {
-        match relation.node() {
-            RelationNode::Values { rows } => return matches!(rows.as_slice(), [row] if row.iter().all(parameter_projection_expression)),
-            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
-                if expressions.iter().all(|expression| parameter_projection_expression(&expression.expr)) => relation = input,
-            _ => return false,
-        }
-    }
-}
-
 fn projection_operator_context(context: &Arc<QueryContext>) -> Arc<QueryContext> {
     if context.tracing.query_tracer().is_some() { context.operator_scope() } else { Arc::clone(context) }
 }
@@ -599,7 +597,7 @@ fn projection_operator_context(context: &Arc<QueryContext>) -> Arc<QueryContext>
 type ProjectionSources<'a> = (Vec<(&'a ArrayRef, bool)>, Arc<MemoryReservation>);
 
 fn collect_projection_sources<'a>(
-    relation: &Relation, batch: &'a arrow_array::RecordBatch,
+    projection: &ParameterProjection, batch: &'a arrow_array::RecordBatch,
     computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>,
     fields: &arrow_schema::Fields, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ProjectionSources<'a>>> {
@@ -608,7 +606,7 @@ fn collect_projection_sources<'a>(
     let charge = memory.reserve(sources_bytes)?;
     let mut sources = Vec::with_capacity(fields.len());
     for (position, field) in fields.iter().enumerate() {
-        let Some((array, source, direct)) = projection_source_at(relation, batch, computed, position) else {
+        let Some((array, source, direct)) = projection_source_at(projection, batch, computed, position) else {
             return Ok(None);
         };
         if field.data_type() != array.data_type() || field.metadata() != source.metadata() {
@@ -620,10 +618,10 @@ fn collect_projection_sources<'a>(
 }
 
 fn projection_source_at<'a>(
-    relation: &Relation, batch: &'a arrow_array::RecordBatch,
+    projection: &ParameterProjection, batch: &'a arrow_array::RecordBatch,
     computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>, position: usize,
 ) -> Option<(&'a ArrayRef, &'a ArrowField, bool)> {
-    if let Some(index) = projected_parameter(relation, position) {
+    if let Some(index) = projection.argument(position) {
         return batch.columns().get(index).map(|array| (array, batch.schema_ref().field(index), true));
     }
     let (columns, _) = computed?;
@@ -691,26 +689,6 @@ async fn measured_open<T>(context: Arc<QueryContext>, mut open: std::pin::Pin<Bo
     std::future::poll_fn(|context| {
         stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || task.as_mut().poll(context))
     }).await
-}
-
-fn projected_parameter(mut relation: &Relation, mut position: usize) -> Option<usize> {
-    loop {
-        match relation.node() {
-            RelationNode::Values { rows } => return match rows.first()?.get(position)? {
-                Expr::Parameter { index, .. } => Some(*index),
-                _ => None,
-            },
-            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-                match &expressions.get(position)?.expr {
-                    Expr::Parameter { index, .. } => return Some(*index),
-                    Expr::Column { id, .. } => position = input.schema().position(*id)?,
-                    _ => return None,
-                }
-                relation = input;
-            }
-            _ => return None,
-        }
-    }
 }
 
 fn parameter_projection_size() -> rtdb_value::error::Anomaly {
@@ -797,25 +775,6 @@ fn buffers_share_memory(data: &[arrow_buffer::Buffer], source: &[arrow_buffer::B
         (buffer.as_ptr() as usize).checked_sub(input.as_ptr() as usize)
             .is_some_and(|offset| offset <= input.len())
     }))
-}
-
-/// Whether a parameter projection computes `expression`. It may leave the row to the ordinary plan after that, so nothing
-/// that draws is computed here.
-fn parameter_projection_expression(expression: &Expr) -> bool {
-    stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expression {
-        Expr::Parameter { .. } | Expr::Column { .. } => true,
-        _ => rtdb_eval::is_compute_expr(expression) && !expression.is_volatile(),
-    })
-}
-
-fn projection_has_computation(mut relation: &Relation) -> bool {
-    loop {
-        if relation.expressions().iter().any(|expr| !matches!(expr, Expr::Column { .. } | Expr::Parameter { .. })) { return true; }
-        match relation.node() {
-            RelationNode::Project { input, .. } | RelationNode::Rename { input, .. } => relation = input,
-            _ => return false,
-        }
-    }
 }
 
 fn project_bound_columns(
@@ -1477,10 +1436,10 @@ mod tests {
         let copy = query.recharged(&MemoryBudget::new(1 << 20))?;
         assert!(Arc::ptr_eq(&copy.compiled, &query.compiled));
         assert_eq!(copy.allocation_bound()?, fresh);
-        assert_eq!(copy.compiled.projection_has_computation(|| projection_has_computation(copy.relation())),
-            projection_has_computation(query.relation()));
-        assert_eq!(query.compiled.projection_has_computation(|| !projection_has_computation(query.relation())),
-            projection_has_computation(query.relation()));
+        assert!(query.is_parameter_projection());
+        let shape = query.parameter_projection().unwrap();
+        assert_eq!(shape, &ParameterProjection::Direct(Box::new([0])));
+        assert!(std::ptr::eq(shape, copy.parameter_projection().unwrap()));
         Ok(())
     }
 

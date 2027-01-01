@@ -14,6 +14,7 @@ mod row_batch_policy;
 mod row_chains;
 
 pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, ProjectionTemplate, Projections, StackedFilters};
+pub(crate) use compiled::ParameterProjection;
 pub use row_batch_policy::RowBatchPolicy;
 pub use runtime_schema::{EmittedRelation, RuntimeSchema};
 

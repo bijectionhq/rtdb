@@ -144,6 +144,8 @@
 -- Redemption admits the exact cut under the current authority and await floor before binding the statement against that cut.
 -- The captured cap and any narrower statement cap remain in force when the resulting token is redeemed again.
 -- A fast parameter projection runs in that same execution context.
+-- Its plan may retain the argument slot of each direct copy across rebindings.
+-- Every binding checks the actual Arrow fields and evaluates reached computations in the current statement context, including those beneath a later projection.
 
 ---- External tables
 

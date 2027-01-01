@@ -19,7 +19,7 @@ pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
     pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
     reads: OnceLock<PlanReads>,
-    projection_has_computation: OnceLock<bool>,
+    parameter_projection: OnceLock<Option<ParameterProjection>>,
     row_batches: OnceLock<RowBatchPolicy>,
 }
 
@@ -32,8 +32,8 @@ impl CompiledQuery {
         self.reads.get_or_init(|| PlanReads::of(physical))
     }
 
-    pub fn projection_has_computation(&self, decide: impl FnOnce() -> bool) -> bool {
-        *self.projection_has_computation.get_or_init(decide)
+    pub(crate) fn parameter_projection(&self, relation: &Relation) -> Option<&ParameterProjection> {
+        self.parameter_projection.get_or_init(|| ParameterProjection::of(relation)).as_ref()
     }
 
     pub fn row_batches(&self, physical: &PhysicalNode) -> RowBatchPolicy {
@@ -47,6 +47,73 @@ impl CompiledQuery {
         };
         let bound = rtdb_plan::relation_allocation_bound(relation)?;
         Ok(*self.allocation_bound.get_or_init(|| bound))
+    }
+}
+
+/// An argument slot for each output that can use its input array.
+/// A computed expression in any layer must still run even when every final output is a copy.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ParameterProjection {
+    Direct(Box<[usize]>),
+    Computed(Box<[Option<usize>]>),
+}
+
+impl ParameterProjection {
+    fn of(root: &Relation) -> Option<Self> {
+        let mut computed = false;
+        let mut admitted = |expr: &Expr| {
+            if matches!(expr, Expr::Parameter { .. } | Expr::Column { .. }) { return true; }
+            computed = true;
+            // A layout mismatch can still hand the row to the ordinary plan after evaluation.
+            stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || rtdb_eval::is_compute_expr(expr) && !expr.is_volatile())
+        };
+        let mut layer = root;
+        loop {
+            match layer.node() {
+                RelationNode::Values { rows } => {
+                    let [row] = rows.as_slice() else { return None; };
+                    if !row.iter().all(&mut admitted) { return None; }
+                    break;
+                }
+                RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+                    if !expressions.iter().all(|named| admitted(&named.expr)) { return None; }
+                    layer = input;
+                }
+                _ => return None,
+            }
+        }
+        let sources = (0..root.schema().len()).map(|slot| Self::resolve(root, slot));
+        if computed { Some(Self::Computed(sources.collect())) }
+        else { sources.collect::<Option<_>>().map(Self::Direct) }
+    }
+
+    fn resolve(mut layer: &Relation, mut slot: usize) -> Option<usize> {
+        loop {
+            let (expr, input) = match layer.node() {
+                RelationNode::Values { rows } => (rows.first()?.get(slot)?, None),
+                RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+                    (&expressions.get(slot)?.expr, Some(input.as_ref()))
+                }
+                _ => return None,
+            };
+            match expr {
+                Expr::Parameter { index, .. } => return Some(*index),
+                Expr::Column { id, .. } => {
+                    layer = input?;
+                    if layer.schema().fields().get(slot).is_none_or(|field| field.id != *id) {
+                        slot = layer.schema().position(*id)?;
+                    }
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    pub(crate) fn argument(&self, position: usize) -> Option<usize> {
+        match self {
+            Self::Direct(slots) => slots.get(position).copied(),
+            Self::Computed(slots) => slots.get(position).copied().flatten(),
+        }
     }
 }
 
@@ -414,13 +481,33 @@ mod tests {
     }
 
     #[test]
-    fn projection_decisions_belong_to_only_one_compiled_query() {
+    fn parameter_projections_keep_permutations_and_reached_computations_per_plan() -> Result<()> {
+        use rtdb_plan::NamedExpr;
+        use rtdb_storage_encoding::value::Value;
+        let input = parameter_values(L::Scalar(ScalarType::I64));
+        let field = &input.schema().fields()[0];
+        let named = |id, expr| NamedExpr { field: Field { id: ColumnId(id), ..field.clone() }, expr };
+        let reordered = Arc::new(Arc::clone(&input).project(vec![
+            named(1, Expr::Parameter { index: 3, data_type: field.data_type.clone() }),
+            named(2, field.expression()),
+        ])?);
+        let source = &reordered.schema().fields()[0];
+        let direct = Arc::clone(&reordered).project(vec![
+            named(3, reordered.schema().fields()[1].expression()), named(4, source.expression()), named(5, source.expression()),
+        ])?;
+        let mixed = Arc::new(Arc::clone(&reordered).project(vec![
+            named(6, Expr::Literal(Value::I64(5))), named(7, source.expression()),
+        ])?);
+        let outer = Arc::clone(&mixed).project(vec![named(8, mixed.schema().fields()[1].expression())])?;
         let first = CompiledQuery::new();
         let other = CompiledQuery::new();
-        assert!(!first.projection_has_computation(|| false));
-        assert!(other.projection_has_computation(|| true));
-        assert!(!first.projection_has_computation(|| true));
-        assert!(other.projection_has_computation(|| false));
+        let copies = first.parameter_projection(&direct).unwrap();
+        assert_eq!(copies, &ParameterProjection::Direct(Box::new([0, 3, 3])));
+        assert!(std::ptr::eq(copies, first.parameter_projection(&direct).unwrap()));
+        assert_eq!(ParameterProjection::of(&mixed), Some(ParameterProjection::Computed(Box::new([None, Some(3)]))));
+        assert_eq!(other.parameter_projection(&outer), Some(&ParameterProjection::Computed(Box::new([Some(3)]))));
+        assert_eq!(copies.argument(2), Some(3));
+        Ok(())
     }
 
     #[test]
