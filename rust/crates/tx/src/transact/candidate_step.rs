@@ -346,3 +346,107 @@ pub fn tighten_valid_floor(current: i64, candidate: i64) -> i64 {
 pub(super) fn needs_meta_advance(advanced: bool) -> bool {
     !advanced
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!(!expires && !own && !labelled && !placed)),
+))]
+pub(super) fn retain_identity(expires: bool, own: bool, labelled: bool, placed: bool) -> bool {
+    expires || own || labelled || placed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!dropped || changes),
+))]
+pub(super) fn adapter_target(dropped: bool, changes: bool) -> bool {
+    changes || !dropped
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (visibility || prior || observed),
+))]
+pub(super) fn track_versions(visibility: bool, prior: bool, observed: bool) -> bool {
+    visibility || prior || observed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (labelled ==> literal),
+))]
+pub(super) fn delete_time(labelled: bool, literal: bool) -> bool {
+    !labelled || literal
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (family || pending),
+))]
+pub(super) fn already_closed(family: bool, pending: bool) -> bool {
+    family || pending
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (time && span && position),
+))]
+pub(super) fn source_coords(time: bool, span: bool, position: bool) -> bool {
+    time && span && position
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (at == time && version == target && ordinal == index),
+))]
+pub(super) fn marked_version(at: i64, version: u64, ordinal: u64, time: i64, target: u64, index: u64) -> bool {
+    at == time && version == target && ordinal == index
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (constrained && (declared || touched)),
+))]
+pub(super) fn check_ranges(constrained: bool, declared: bool, touched: bool) -> bool {
+    constrained && (declared || touched)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!reserved && ordered),
+))]
+pub(super) fn ordered_column(reserved: bool, ordered: bool) -> bool {
+    ordered && !reserved
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start < end && live),
+))]
+pub(super) fn visible_slice(start: i64, end: i64, live: bool) -> bool {
+    live && start < end
+}
+
+#[cfg(test)]
+mod candidate_decisions {
+    use super::*;
+
+    #[test]
+    fn only_unobserved_plain_puts_can_give_up_the_identity() {
+        assert!(!retain_identity(false, false, false, false));
+        assert!(retain_identity(true, false, false, false));
+        assert!(retain_identity(false, false, true, false));
+        assert!(retain_identity(false, false, false, true));
+        assert!(track_versions(false, true, false));
+        assert!(already_closed(false, true));
+    }
+
+    #[test]
+    fn kept_versions_need_the_exact_mark_and_a_live_span() {
+        assert!(marked_version(-1, 2, 3, -1, 2, 3));
+        assert!(!marked_version(-1, 2, 3, -1, 2, 4));
+        assert!(!source_coords(true, true, false));
+        assert!(!visible_slice(1, 1, true));
+        assert!(!visible_slice(1, 2, false));
+    }
+
+    #[test]
+    fn candidate_admission_preserves_table_and_time_rules() {
+        assert!(adapter_target(true, true));
+        assert!(!adapter_target(true, false));
+        assert!(delete_time(true, true));
+        assert!(!delete_time(true, false));
+        assert!(check_ranges(true, true, false));
+        assert!(!ordered_column(true, true));
+    }
+}

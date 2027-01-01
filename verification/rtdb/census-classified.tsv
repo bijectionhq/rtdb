@@ -31871,7 +31871,7 @@ rust/crates/tx/src/transact/candidate.rs	execute	shell	thin candidate declaratio
 rust/crates/tx/src/transact/candidate.rs	execute_adapter	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	execute_adapter_decl	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	execute_adapter_erase_versions	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate.rs	execute_adapter_op	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	execute_adapter_op	shell	Dispatches deletes, version erasures and expiry folds.
 rust/crates/tx/src/transact/candidate.rs	execute_catalog	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	execute_delete	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	execute_erase_effect	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -31933,6 +31933,54 @@ rust/crates/tx/src/transact/candidate.rs	write_definition	shell	thin candidate d
 rust/crates/tx/src/transact/candidate.rs	resolve_family	shell	Copies the issuer, position and units of a family erase into one effect with its part.
 rust/crates/tx/src/transact/candidate.rs	write_owned_put	shell	Splits the interval through put_intervals and stages what candidate_step::owned_put answers: the full write, nothing, or one put with its own version.
 rust/crates/tx/src/transact/candidate.rs	write_plain_put_owned	shell	Stamps the written basis and stages the live interval that put_intervals returns, if there is one.
+rust/crates/tx/src/transact/candidate.rs	adapter_table	shell	Reads the table definition and uses adapter_target to admit the write.
+rust/crates/tx/src/transact/candidate.rs	admit_adapter_cells	shell	Sorts and validates supplied cells before identity insertion.
+rust/crates/tx/src/transact/candidate.rs	append_delete	shell	Records the local deletion before emitting the placed or ordinary delete.
+rust/crates/tx/src/transact/candidate.rs	append_put	shell	Records the local ordinal before appending the put.
+rust/crates/tx/src/transact/candidate.rs	apply_limit	shell	Dispatches lifetime and constraint declarations.
+rust/crates/tx/src/transact/candidate.rs	apply_schema	shell	Checks the key before assigning it and declaring the schema.
+rust/crates/tx/src/transact/candidate.rs	branch_floor	shell	Combines the catalog and row read floors.
+rust/crates/tx/src/transact/candidate.rs	can_declare	shell	Checks dropped_redeclare_allowed for the requested declaration.
+rust/crates/tx/src/transact/candidate.rs	carrier_put	shell	Borrows binary row identities from put effects.
+rust/crates/tx/src/transact/candidate.rs	catalog_floor	shell	Projects declaration kinds onto full history or a constraint time.
+rust/crates/tx/src/transact/candidate.rs	check_index_name	shell	Checks catalog names and existing index definitions.
+rust/crates/tx/src/transact/candidate.rs	check_label_gate	shell	Maps LabelledPutGate into typed admission errors.
+rust/crates/tx/src/transact/candidate.rs	check_put_units	shell	Borrows binary units or decodes the unit collection for check_units.
+rust/crates/tx/src/transact/candidate.rs	check_ranges_at	shell	Asks count_at_most about each active range.
+rust/crates/tx/src/transact/candidate.rs	check_side_targets	shell	Validates maintained SQL targets at the table generation.
+rust/crates/tx/src/transact/candidate.rs	close_units	shell	Closes each named unit in order.
+rust/crates/tx/src/transact/candidate.rs	column_placed	shell	Checks for placement on a column other than the row identity.
+rust/crates/tx/src/transact/candidate.rs	counted	shell	Applies a range to the visible cells.
+rust/crates/tx/src/transact/candidate.rs	declared_count_at	shell	Counts matching visible histories on a declared table.
+rust/crates/tx/src/transact/candidate.rs	deletion_interval	shell	Applies delete_time before resolving the interval.
+rust/crates/tx/src/transact/candidate.rs	erase_rows	shell	Checks placement before erasing each row.
+rust/crates/tx/src/transact/candidate.rs	execute_adapter_delete	shell	Checks dependent units before executing a delete.
+rust/crates/tx/src/transact/candidate.rs	execute_adapter_put	shell	Checks placement and units before writing the prepared put.
+rust/crates/tx/src/transact/candidate.rs	execute_expiry_fold	shell	Validates transferred events before recording a fold.
+rust/crates/tx/src/transact/candidate.rs	execute_lowered	shell	Routes the lowered operation to its handler.
+rust/crates/tx/src/transact/candidate.rs	finish_visibility	shell	Applies the selected visibility_declare_action.
+rust/crates/tx/src/transact/candidate.rs	has_kept_projection	shell	Looks for projections maintained across erasure.
+rust/crates/tx/src/transact/candidate.rs	has_range_constraints	shell	Reads active range constraints.
+rust/crates/tx/src/transact/candidate.rs	history_schema_error	shell	Maps schema admission failures to SCHEMA_HISTORY.
+rust/crates/tx/src/transact/candidate.rs	install_side_index	shell	Checks the existing declaration and targets before insertion.
+rust/crates/tx/src/transact/candidate.rs	kept_deadline	shell	Reads expiry when present in the definition.
+rust/crates/tx/src/transact/candidate.rs	literal_cell	shell	Recognizes literal cells.
+rust/crates/tx/src/transact/candidate.rs	local_at	shell	Looks up the newest version admitted by local_version_visible.
+rust/crates/tx/src/transact/candidate.rs	needs_index_key	shell	Checks whether any index requires byte keys for the column.
+rust/crates/tx/src/transact/candidate.rs	ordered_key_column	shell	Feeds the reserved name and key family to ordered_column.
+rust/crates/tx/src/transact/candidate.rs	placement_declaration_error	shell	Reports placement declarations outside placement handling.
+rust/crates/tx/src/transact/candidate.rs	prepare_tracking	shell	Projects visibility, prior writes and observations into track_versions.
+rust/crates/tx/src/transact/candidate.rs	read_generation	shell	Reads the table generation or the start of history.
+rust/crates/tx/src/transact/candidate.rs	require_mark	shell	Requires an exact marked_version in the erasure.
+rust/crates/tx/src/transact/candidate.rs	reset_storage	shell	Replaces the definition with dropped_storage at this position.
+rust/crates/tx/src/transact/candidate.rs	retained_history	shell	Drops earlier history when the candidate erased it.
+rust/crates/tx/src/transact/candidate.rs	segment_version	shell	Reads the winning version and applies visible_slice.
+rust/crates/tx/src/transact/candidate.rs	store_identity	shell	Stores the identity in the form selected by retain_identity.
+rust/crates/tx/src/transact/candidate.rs	tighten_rows	shell	Tightens the read floor for each put using least_start.
+rust/crates/tx/src/transact/candidate.rs	vacated_counted	shell	Checks the vacated location against the current generation.
+rust/crates/tx/src/transact/candidate.rs	validate_constraint_name	shell	Reports the empty constraint name.
+rust/crates/tx/src/transact/candidate.rs	validate_side_columns	shell	Validates the side index partition and stored columns.
+rust/crates/tx/src/transact/candidate.rs	validate_stored_names	shell	Validates each user-defined column name.
 rust/crates/tx/src/transact/candidate/tally.rs	accumulate	shell	adds the signed steps of each group
 rust/crates/tx/src/transact/candidate/tally.rs	add_segment	shell	GroupedCount::sighted decides; adds one step at each end of the segment
 rust/crates/tx/src/transact/candidate/tally.rs	after_write	shell	selects the post-write history with needs_tolerant over all missing-column sets and propagates the chosen read

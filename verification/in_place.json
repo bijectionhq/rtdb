@@ -210726,6 +210726,16 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::candidate_step::adapter_target": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::already_closed": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::check_ranges": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::delete_time": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::marked_version": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::ordered_column": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::retain_identity": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::source_coords": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::track_versions": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::visible_slice": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::outcome::wire_step::binary_item_len": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::outcome::wire_step::clean_tail": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::outcome::wire_step::consumed_effects": "rust/crates/tx/src/transact/outcome/wire_step.rs",
@@ -211576,6 +211586,76 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_adapter_target_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::adapter_target",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    changes || !dropped\n",
+          "replace": "    !dropped\n",
+          "defect": "Reject change records for a dropped table."
+        },
+        "tx_already_closed_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::already_closed",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    family || pending\n",
+          "replace": "    family\n",
+          "defect": "Ignore units closed earlier in the candidate."
+        },
+        "tx_check_ranges_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::check_ranges",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    constrained && (declared || touched)\n",
+          "replace": "    constrained && touched\n",
+          "defect": "Skip constraints on newly declared tables."
+        },
+        "tx_delete_time_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::delete_time",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    !labelled || literal\n",
+          "replace": "    !labelled && literal\n",
+          "defect": "Reject literal deletes on labelled rows."
+        },
+        "tx_marked_version_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::marked_version",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    at == time && version == target && ordinal == index\n",
+          "replace": "    at == time && version == target\n",
+          "defect": "Accept another ordinal of the same version."
+        },
+        "tx_ordered_column_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::ordered_column",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    ordered && !reserved\n",
+          "replace": "    ordered\n",
+          "defect": "Allow the system ID in a primary key."
+        },
+        "tx_retain_identity_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::retain_identity",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    expires || own || labelled || placed\n",
+          "replace": "    own || labelled || placed\n",
+          "defect": "Lose the identity of a trailing TTL delete."
+        },
+        "tx_source_coords_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::source_coords",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    time && span && position\n",
+          "replace": "    time && span\n",
+          "defect": "Match a predecessor at another log position."
+        },
+        "tx_track_versions_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::track_versions",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    visibility || prior || observed\n",
+          "replace": "    visibility || observed\n",
+          "defect": "Forget prior candidate writes."
+        },
+        "tx_visible_slice_mutant": {
+          "function": "rtdb_tx::transact::candidate_step::visible_slice",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    live && start < end\n",
+          "replace": "    live && start <= end\n",
+          "defect": "Yield a zero-width visibility interval."
+        },
         "tx_binary_item_len_mutant": {
           "function": "rtdb_tx::transact::outcome::wire_step::binary_item_len",
           "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",

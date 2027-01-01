@@ -12,6 +12,7 @@ use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
 use super::*;
 use crate::erased_units;
+use super::adapter_resolve::LoweredOp;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted_row;
@@ -127,6 +128,27 @@ pub(super) struct Decided {
 mod candidate_reads {
     use super::*;
 
+    fn read_generation(meta: &DbHead, table: &TableRef) -> u64 {
+        meta.table(table).map_or(0, |definition| definition.generation)
+    }
+
+    fn local_at(own: Option<&Own>, at: Timestamp, position: u64, generation: u64) -> Option<&LocalVersion> {
+        own?.versions.iter().rev().find(|version| candidate_step::local_version_visible(
+            version.valid.contains(at), version.put.is_some(), position, generation,
+        ))
+    }
+
+    fn retained_history(prior: Option<Vec<Version>>, erased: bool) -> Vec<Version> {
+        match prior {
+            Some(history) if !erased => history,
+            Some(_) | None => Vec::new(),
+        }
+    }
+
+    pub(super) fn counted(history: &[Version], range: &CountRange, index: &IndexDefinition, at: Timestamp) -> bool {
+        visible(history, at).and_then(|version| version.cells.as_ref()).is_some_and(|cells| range.counts(index, cells))
+    }
+
     impl Rows for Candidate<'_> {
         fn meta(&self) -> &DbHead { &self.meta }
         fn reads(&self) -> &Reads<'_> { self.view.reads }
@@ -140,11 +162,8 @@ mod candidate_reads {
             let own = self.own.get(table).and_then(|rows| rows.get(id));
             // Even a covering local write needs the same predecessor read-set check as standing().
             let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
-            let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
-            if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
-                .find(|version| candidate_step::local_version_visible(
-                    version.valid.contains(at), version.put.is_some(), self.cut.basis.position(), generation,
-                ))
+            let generation = read_generation(&self.meta, table);
+            if let Some(version) = local_at(own, at, self.cut.basis.position(), generation)
             {
                 return version.put.map(|_| version.materialize(self)).transpose();
             }
@@ -154,7 +173,7 @@ mod candidate_reads {
         fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
             let mut entities: BTreeMap<EntityId, Vec<Version>> = self.view.reads.table(table)?.into_iter().collect();
             for (id, own) in self.own.get(table).into_iter().flatten() {
-                let prior = entities.remove(id).filter(|_| !own.erased).unwrap_or_default();
+                let prior = retained_history(entities.remove(id), own.erased);
                 let history = own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
                     .collect::<Result<Vec<_>>>()?;
                 entities.insert(id.clone(), history);
@@ -166,20 +185,15 @@ mod candidate_reads {
         }
 
         fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
-            let in_range = |history: &[Version]| visible(history, at)
-                .and_then(|version| version.cells.as_ref())
-                .is_some_and(|cells| range.counts(index, cells));
+            let in_range = |history: &[Version]| counted(history, range, index, at);
             if self.declared.contains(&range.table) {
-                return Ok(self.entities(&range.table)?.iter().filter(|(_, history)| in_range(history)).count() as u64);
+                return self.declared_count_at(range, index, at);
             }
             let mut count = self.view.count(range, index, at)?;
             let table = &range.table;
             for (id, _) in self.own.get(table).into_iter().flatten() {
                 // A row this decision moved to another place was counted at the place it left.
-                let vacated = match self.view.reads.vacated_iid(table, id) {
-                    Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid, at)?)),
-                    None => false,
-                };
+                let vacated = self.vacated_counted(range, id, index, at)?;
                 let head = !vacated && in_range(&self.view.standing(table, id, at)?);
                 let after = in_range(&self.standing(table, id, at)?);
                 count = counted_row::recount(count, vacated, head, after);
@@ -198,10 +212,7 @@ mod candidate_reads {
             // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
             // closure from the root's ledger entry, which every family member reads before it decides a write.
             let in_family = self.view.head.snapshot().closes_one([digest]);
-            if matches!(in_family, Ok(true)) {
-                return Ok(true);
-            }
-            if self.closing.contains(&digest) {
+            if candidate_step::already_closed(matches!(in_family, Ok(true)), self.closing.contains(&digest)) {
                 return Ok(true);
             }
             let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
@@ -395,53 +406,46 @@ impl<'a> Candidate<'a> {
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>), NotApplied> {
-        static EMPTY_TABLE: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
-        validate_table(table)?;
-        let is_changes = rtdb_query::sections::seek::is_changes(table);
-        let definition = self.meta.definition(table, self.cut.basis)
-            .unwrap_or_else(|| EMPTY_TABLE.get_or_init(BranchTable::default));
-        if !is_changes && definition.dropped {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table).into());
-        }
+        let definition = self.adapter_table(table)?;
         self.check_adapter_put_visibility(definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
-        cells.sort_keys();
-        if cells.contains_key("_id") {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately").into());
-        }
-        validate_primary_key(definition, cells, &id)?;
-        definition.schema.admit_key(&id)?;
-        validate_cells(definition, cells)?;
+        admit_adapter_cells(definition, cells, &id)?;
         let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
-        let need_id_after = expires_at.is_some() || self.track_own || definition.visibility.is_some()
-            || self.placement_ref(table).column().is_some_and(|column| column != "_id");
-        let kept_id = if need_id_after {
-            cells.insert("_id".into(), id.as_value());
-            if definition.visibility.is_some() {
-                let owned = definition.clone();
-                self.authorize_write(table, &id, valid, &owned, Some(cells))?;
-            }
-            Some(id)
-        } else {
-            let value = match id {
-                EntityId::Binary(bytes) => Value::Binary(bytes),
-                other => other.as_value(),
-            };
-            cells.insert("_id".into(), value);
-            None
-        };
+        let keep = candidate_step::retain_identity(
+            expires_at.is_some(), self.track_own, definition.visibility.is_some(), self.column_placed(table),
+        );
+        let kept_id = store_identity(cells, id, keep);
+        if let Some(id) = &kept_id && definition.visibility.is_some() {
+            let owned = definition.clone();
+            self.authorize_write(table, id, valid, &owned, Some(cells))?;
+        }
         Ok((valid, expires_at, kept_id))
+    }
+
+    fn adapter_table(&self, table: &TableRef) -> Result<&BranchTable> {
+        static EMPTY_TABLE: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
+        validate_table(table)?;
+        let definition = match self.meta.definition(table, self.cut.basis) {
+            Some(definition) => definition,
+            None => EMPTY_TABLE.get_or_init(BranchTable::default),
+        };
+        if !candidate_step::adapter_target(definition.dropped, rtdb_query::sections::seek::is_changes(table)) {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table));
+        }
+        Ok(definition)
+    }
+
+    fn column_placed(&self, table: &TableRef) -> bool {
+        self.placement_ref(table).column().is_some_and(|column| column != "_id")
     }
 
     fn check_adapter_put_visibility(
         &self, definition: &BranchTable, cells: &StructFields<Value>, valid: Option<ValidTime>,
     ) -> Result<()> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
-        match candidate_step::labelled_put_valid(true, cells.contains_key(&visibility.column), valid.is_some_and(ValidTime::is_literal), true) {
-            LabelledPutGate::Admit => Ok(()),
-            LabelledPutGate::InvalidLabel => Err(invalid_label()),
-            LabelledPutGate::InvalidTimeOrCells => Err(labelled_time_error()),
-        }
+        Self::check_label_gate(candidate_step::labelled_put_valid(
+            true, cells.contains_key(&visibility.column), valid.is_some_and(ValidTime::is_literal), true,
+        ))
     }
 
     fn execute_adapter_erase_versions(
@@ -458,30 +462,39 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_adapter_op(&mut self, op: super::adapter_resolve::LoweredOp, cut: Cut) -> std::result::Result<(), NotApplied> {
-        use super::adapter_resolve::LoweredOp;
+    fn execute_adapter_op(&mut self, op: LoweredOp, cut: Cut) -> Result<()> {
         match op {
-            LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } => self.execute_adapter_decl(op)?,
-            LoweredOp::Delete { table, id, locality, valid, units } => {
-                rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
-            }
-            LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionScope::unrestricted())?,
-            LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } =>
-                self.execute_adapter_erase_versions(table, id, versions, ends_visible)?,
-            LoweredOp::FoldExpired { table, place, projection, events } => {
-                if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
-                    return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor").into());
-                }
-                self.effects.push(Effect::FoldExpired { table, place, projection, events });
-            }
-            LoweredOp::Put { .. } | LoweredOp::CloseUnits(_) => return Err(crate::errors::invalid_record().into()),
+            LoweredOp::Delete { table, id, locality, valid, units } =>
+                self.execute_adapter_delete(&table, &id, locality.as_ref(), valid, cut, &units),
+            LoweredOp::EraseVersions { table, id, versions, ends_visible } =>
+                self.execute_adapter_erase_versions(table, id, versions, ends_visible),
+            LoweredOp::FoldExpired { table, place, projection, events } =>
+                self.execute_expiry_fold(table, place, projection, events, cut),
+            LoweredOp::Row(_) | LoweredOp::Put { .. } | LoweredOp::CloseUnits(_) | LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } =>
+                Err(crate::errors::invalid_record()),
         }
+    }
+
+    fn execute_adapter_delete(
+        &mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>, cut: Cut,
+        units: &BTreeSet<Vec<u8>>,
+    ) -> Result<()> {
+        rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+        self.execute_delete(table, [(id, locality)], valid, cut, units)
+    }
+
+    fn execute_expiry_fold(
+        &mut self, table: rtdb_schema::model::TableName, place: Vec<u8>, projection: [u8; 32],
+        events: BTreeSet<rtdb_submit::submit::ExpiredEvent>, cut: Cut,
+    ) -> Result<()> {
+        if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
+            return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor"));
+        }
+        self.effects.push(Effect::FoldExpired { table, place, projection, events });
         Ok(())
     }
 
     fn execute_adapter_decl(&mut self, op: super::adapter_resolve::LoweredOp) -> std::result::Result<(), NotApplied> {
-        use super::adapter_resolve::LoweredOp;
         match op {
             LoweredOp::Catalog(effect) => {
                 let CatalogEffect::Declare { table, .. } = &effect;
@@ -497,62 +510,84 @@ impl<'a> Candidate<'a> {
     pub(super) fn execute_adapter(
         &mut self, ops: super::adapter_resolve::Lowered, author: Author,
     ) -> std::result::Result<(), NotApplied> {
-        use super::adapter_resolve::LoweredOp;
         self.author = author;
-        self.track_own = self.meta.has_visibility_history()
-            || !self.before.is_empty()
-            || ops.iter().any(|op| match op {
-                LoweredOp::Put { table, .. } => self.tallied(table),
-                _ => true,
-            });
-        self.track_touched = self.track_own
-            || self.meta.tables(self.cut.basis).any(|(_, definition)| !definition.constraints.is_empty());
+        self.prepare_tracking(&ops);
         self.effects.reserve(ops.len());
         let cut = self.terms();
-        for op in ops {
-            match op {
-                LoweredOp::Put { table, id, valid, mut cells } => {
-                    let (valid, expires_at, kept_id) = self.prepare_adapter_put(&table, id, valid, &mut cells, cut)?;
-                    if let Some(ref id) = kept_id {
-                        self.key_placed(&table, id, Some(&cells))?;
-                    }
-                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    if let Some(unit_cell) = cells.get(rtdb_schema::model::UNITS) {
-                        if let Value::List(list) = unit_cell
-                            && (0..list.len()).all(|i| list.view().binary(i).is_some())
-                        {
-                            let view = list.view();
-                            rtdb_query::erase::check_units(&*self, (0..list.len()).filter_map(|i| view.binary(i)))?;
-                        } else {
-                            let units = erased_units::row_units(Some(unit_cell));
-                            rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                        }
-                    }
-                    if let Some(id) = kept_id {
-                        self.write_owned_put(table, id, valid, cells, expires_at)?;
-                    } else {
-                        self.write_plain_put_owned(table, valid, cells)?;
-                    }
-                }
-                LoweredOp::CloseUnits(units) => {
-                    for unit in units {
-                        self.close_unit(&unit)?;
-                    }
-                }
-                other => self.execute_adapter_op(other, cut)?,
+        for op in ops { self.execute_lowered(op, cut)?; }
+        Ok(self.fold_tallies()?)
+    }
+
+    fn execute_lowered(&mut self, op: LoweredOp, cut: Cut) -> std::result::Result<(), NotApplied> {
+        match op {
+            LoweredOp::Put { table, id, valid, cells } => self.execute_adapter_put(table, id, valid, cells, cut),
+            LoweredOp::CloseUnits(units) => self.close_units(units).map_err(NotApplied::from),
+            LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } => self.execute_adapter_decl(op),
+            LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionScope::unrestricted()).map_err(NotApplied::from),
+            other => self.execute_adapter_op(other, cut).map_err(NotApplied::from),
+        }
+    }
+
+    fn prepare_tracking(&mut self, ops: &super::adapter_resolve::Lowered) {
+        let observe = ops.iter().any(|op| match op {
+            LoweredOp::Put { table, .. } => self.tallied(table),
+            LoweredOp::CloseUnits(_) | LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. }
+            | LoweredOp::Delete { .. } | LoweredOp::Row(_) | LoweredOp::EraseVersions { .. } | LoweredOp::FoldExpired { .. } => true,
+        });
+        self.track_own = candidate_step::track_versions(self.meta.has_visibility_history(), !self.before.is_empty(), observe);
+        self.track_touched = self.track_own || self.has_range_constraints();
+    }
+
+    fn vacated_counted(&self, range: &CountRange, id: &EntityId, index: &IndexDefinition, at: Timestamp) -> Result<bool> {
+        let table = &range.table;
+        let Some(iid) = self.view.reads.vacated_iid(table, id) else { return Ok(false); };
+        let prior = self.view.reads.standing_iid(table, iid, at)?;
+        Ok(candidate_reads::counted(&current_generation(&self.meta, table, prior), range, index, at))
+    }
+
+    fn declared_count_at(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
+        Ok(self.entities(&range.table)?.iter().filter(|(_, history)| candidate_reads::counted(history, range, index, at)).count() as u64)
+    }
+
+    fn has_range_constraints(&self) -> bool {
+        self.meta.tables(self.cut.basis).any(|(_, def)| !def.constraints.is_empty())
+    }
+
+    fn close_units(&mut self, units: BTreeSet<Vec<u8>>) -> Result<()> {
+        for unit in units { self.close_unit(&unit)?; }
+        Ok(())
+    }
+
+    fn execute_adapter_put(
+        &mut self, table: TableRef, id: EntityId, valid: Option<ValidTime>, mut cells: StructFields<Value>, cut: Cut,
+    ) -> std::result::Result<(), NotApplied> {
+        let (valid, expires_at, kept_id) = self.prepare_adapter_put(&table, id, valid, &mut cells, cut)?;
+        if let Some(id) = &kept_id { self.key_placed(&table, id, Some(&cells))?; }
+        if let Some(cell) = cells.get(rtdb_schema::model::UNITS) { self.check_put_units(cell)?; }
+        match kept_id {
+            Some(id) => self.write_owned_put(table, id, valid, cells, expires_at)?,
+            None => self.write_plain_put_owned(table, valid, cells)?,
+        }
+        Ok(())
+    }
+
+    fn check_put_units(&self, cell: &Value) -> Result<()> {
+        if let Value::List(list) = cell {
+            let view = list.view();
+            if (0..list.len()).all(|i| view.binary(i).is_some()) {
+                return rtdb_query::erase::check_units(self, (0..list.len()).filter_map(|i| view.binary(i)));
             }
         }
-        Ok(self.fold_tallies()?)
+        let units = erased_units::row_units(Some(cell));
+        rtdb_query::erase::check_units(self, units.iter().map(Vec::as_slice))
     }
 
     fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_submit::submit::Key>) -> Result<BTreeMap<rtdb_submit::submit::Key, RowCell>> {
         let mut cells_by_key = BTreeMap::new();
-        for effect in &self.effects {
-            let Effect::Put { table, cells, .. } = effect else { continue; };
-            let Some(Value::Binary(bytes)) = cells.get("_id") else { continue; };
-            let key = rtdb_submit::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
+        for (table, cells, bytes) in self.effects.iter().filter_map(carrier_put) {
+            let key = rtdb_submit::submit::Key { table: table.clone(), bytes: bytes.to_vec().into() };
             if carriers.contains(&key) {
-                let cell = self.registered_cell(table, &EntityId::Binary(bytes.clone()), cells)?;
+                let cell = self.registered_cell(table, &EntityId::Binary(bytes.to_vec()), cells)?;
                 cells_by_key.insert(key, cell);
             }
         }
@@ -561,15 +596,18 @@ impl<'a> Candidate<'a> {
 
     fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_schema::model::Defined>> {
         use crate::typed::cells;
-        use rtdb_typed_index::index_projection;
         use rtdb_schema::model::TableName;
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
         let defined = cells::decode_definition(&stored)?;
-        let has_kept = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
-            .any(|(_, projection, _, _)| index_projection::keeps_on_erase(&projection));
-        Ok(has_kept.then_some(defined))
+        Ok(self.has_kept_projection(&defined).then_some(defined))
+    }
+
+    fn has_kept_projection(&self, defined: &rtdb_schema::model::Defined) -> bool {
+        use rtdb_typed_index::index_projection;
+        index_projection::maintained_keys(defined, 0, self.cut.system_time.0)
+            .any(|(_, projection, _, _)| index_projection::keeps_on_erase(&projection))
     }
 
     fn load_kept_visible_row(
@@ -583,7 +621,7 @@ impl<'a> Candidate<'a> {
         }
         let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(None); };
         let Some(stored) = visible.cells.as_ref() else { return Ok(None); };
-        let deadline = if expires { crate::typed::cells::expiry(stored)? } else { None };
+        let deadline = kept_deadline(stored, expires)?;
         Ok(Some((visible, deadline)))
     }
 
@@ -592,9 +630,12 @@ impl<'a> Candidate<'a> {
     ) -> Result<rtdb_index::projection::VersionId> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
-        let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
-            && super::db_writer::event_version(source) == visible.position
-            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if crate::record_effect::same_image(cells, stored))).ok_or_else(forged)?;
+        let source = events.iter().find(|source| {
+            candidate_step::source_coords(
+                source.system_from == visible.system_from, source.valid_time == visible.valid,
+                super::db_writer::event_version(source) == visible.position,
+            ) && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if crate::record_effect::same_image(cells, stored))
+        }).ok_or_else(forged)?;
         Ok(rtdb_fold_persisted::index::derive::version_of(source))
     }
 
@@ -629,9 +670,7 @@ impl<'a> Candidate<'a> {
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let stored = visible.cells.as_ref().ok_or_else(forged)?;
         let version = self.erased_source_version(table, iid, &visible, stored)?;
-        if !versions.iter().any(|mark| mark.time == visible.system_from && mark.version == version.version && mark.ordinal == version.ordinal) {
-            return Err(forged());
-        }
+        require_mark(versions, visible.system_from, &version)?;
         self.build_kept_counts(table, &defined, row_id, &visible, version, deadline, kept)
     }
 
@@ -687,10 +726,7 @@ impl<'a> Candidate<'a> {
         valid: Option<ValidTime>, cut: Cut, units: &BTreeSet<Vec<u8>>,
     ) -> Result<()> {
         let definition = self.write_definition(table)?;
-        if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
-            return Err(labelled_time_error());
-        }
-        let valid = effective_valid(valid, cut.system_time)?;
+        let valid = deletion_interval(&definition, valid, cut)?;
         for (id, locality) in rows {
             let placed = self.key_placed_delete(table, id, locality)?;
             self.authorize_write(table, id, valid, &definition, None)?;
@@ -715,25 +751,24 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_erase_effect(&mut self, effect: &RowEffect) -> Result<()> {
-        match effect {
-            RowEffect::Erase { table, ids, .. } => {
-                let definition = self.erase_definition(table)?;
-                for id in ids {
-                    self.key_placed_erase(table, id, None)?;
-                    self.erase_entity(table, id, &definition)?;
-                }
-            }
-            RowEffect::ErasePlaced { table, rows, .. } => {
-                let definition = self.erase_definition(table)?;
-                for row in rows {
-                    self.key_placed_erase(table, &row.id, Some(&row.locality))?;
-                    self.erase_entity(table, &row.id, &definition)?;
-                }
-            }
-            _ => {}
+    fn erase_rows<'r>(
+        &mut self, table: &TableRef, rows: impl Iterator<Item = (&'r EntityId, Option<&'r EntityId>)>,
+    ) -> Result<()> {
+        let definition = self.erase_definition(table)?;
+        for (id, locality) in rows {
+            self.key_placed_erase(table, id, locality)?;
+            self.erase_entity(table, id, &definition)?;
         }
         Ok(())
+    }
+
+    fn execute_erase_effect(&mut self, effect: &RowEffect) -> Result<()> {
+        match effect {
+            RowEffect::Erase { table, ids } => self.erase_rows(table, ids.iter().map(|id| (id, None))),
+            RowEffect::ErasePlaced { table, rows } =>
+                self.erase_rows(table, rows.iter().map(|row| (&row.id, Some(&row.locality)))),
+            RowEffect::Put { .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. } => Ok(()),
+        }
     }
 
     fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionScope) -> Result<()> {
@@ -765,8 +800,12 @@ impl<'a> Candidate<'a> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
         let has_label = matches!(row.cells.get(&visibility.column), Some(Cell::Value(_)));
         let valid_literal = row.valid.is_some_and(ValidTime::is_literal);
-        let all_literal = row.cells.values().all(|cell| matches!(cell, Cell::Value(_)));
-        match candidate_step::labelled_put_valid(true, has_label, valid_literal, all_literal) {
+        let all_literal = row.cells.values().all(literal_cell);
+        Self::check_label_gate(candidate_step::labelled_put_valid(true, has_label, valid_literal, all_literal))
+    }
+
+    fn check_label_gate(gate: LabelledPutGate) -> Result<()> {
+        match gate {
             LabelledPutGate::Admit => Ok(()),
             LabelledPutGate::InvalidLabel => Err(invalid_label()),
             LabelledPutGate::InvalidTimeOrCells => Err(labelled_time_error()),
@@ -844,36 +883,39 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    fn append_put(&mut self, table: &TableRef, id: &EntityId, valid: Interval, cells: StructFields<Value>) {
+        if self.track_own {
+            let put = Some(self.effects.len());
+            self.with_own(table, id, |own| own.versions.push(LocalVersion { valid, put }));
+        }
+        self.effects.push(Effect::Put { table: table.clone(), valid, cells });
+    }
+
+    fn append_delete(&mut self, table: &TableRef, id: &EntityId, valid: Interval, units: &BTreeSet<Vec<u8>>) -> Result<()> {
+        if self.track_own {
+            self.with_own(table, id, |own| own.versions.push(LocalVersion { valid, put: None }));
+        }
+        let effect = if self.column_placed(table) {
+            let iid = self.view.reads.entity_iid(table, id)?;
+            Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid, valid, units: units.clone() }
+        } else {
+            Effect::Delete { table: table.clone(), id: id.clone(), valid, units: units.clone() }
+        };
+        self.effects.push(effect);
+        Ok(())
+    }
+
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.
     fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, written: Written<'_>) -> Result<()> {
         self.remember(table, &id)?;
-        let mut writes = [None, None];
-        let empty = BTreeSet::new();
-        let units = match written {
+        match written {
             Written::Put(mut cells, expires_at) => {
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
                 let (live, expired) = put_intervals(valid, expires_at)?;
-                writes[0] = live.map(|span| (span, Some(cells)));
-                writes[1] = expired.map(|span| (span, None));
-                &empty
+                if let Some(span) = live { self.append_put(table, &id, span, cells); }
+                if let Some(span) = expired { self.append_delete(table, &id, span, &BTreeSet::new())?; }
             }
-            Written::Delete(carried) => {
-                writes[0] = Some((valid, None));
-                carried
-            }
-        };
-        let by_column = self.placement_ref(table).column().is_some_and(|column| column != "_id");
-        for (valid, cells) in writes.into_iter().flatten() {
-            let put = cells.as_ref().map(|_| self.effects.len());
-            if self.track_own {
-                self.with_own(table, &id, |own| own.versions.push(LocalVersion { valid, put }));
-            }
-            self.effects.push(match cells {
-                Some(cells) => Effect::Put { table: table.clone(), valid, cells },
-                // A TTL delete follows the put at the iid the decision keyed it at.
-                None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid, units: units.clone() },
-                None => Effect::Delete { table: table.clone(), id: id.clone(), valid, units: units.clone() },
-            });
+            Written::Delete(units) => self.append_delete(table, &id, valid, units)?,
         }
         self.touch(table);
         Ok(())
@@ -974,7 +1016,7 @@ impl<'a> Candidate<'a> {
                 validate_primary_key(declared, &cells, &id)?;
                 declared.schema.admit_key(&id)
                     .and_then(|()| validate_cells(declared, &cells))
-                    .map_err(|error| Anomaly::from_code(crate::errors::SCHEMA_HISTORY, format!("Existing rows do not conform to the declared schema: {}", error.message.unwrap_or_default())))?;
+                    .map_err(history_schema_error)?;
             }
         }
         Ok(())
@@ -1020,7 +1062,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn declare_schema(&self, table: &TableRef, definition: &mut BranchTable, columns: &StructFields<LogicalType>) -> Result<()> {
-        for name in columns.keys().filter(|name| *name != "_id") { validate_column(name)?; }
+        validate_stored_names(columns.keys().map(|name| name.as_str()))?;
         let schema = definition.schema.declare(columns)?;
         if let Some(visibility) = &definition.visibility { validate_label_column(&schema, visibility)?; }
         if std::mem::take(&mut definition.dropped) {
@@ -1050,30 +1092,39 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn declare_index(&self, table: &TableRef, definition: &mut BranchTable, index: &IndexDefinition) -> Result<()> {
-        let columns = index.columns().collect::<BTreeSet<_>>();
-        if !candidate_step::index_columns_valid(index.name.is_empty(), columns.len(), index.additional_columns.len()) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "An index needs a name and distinct columns"));
-        }
-        for name in columns.into_iter().filter(|name| *name != "_id") { validate_column(name)?; }
+    fn check_index_name(&self, table: &TableRef, definition: &BranchTable, index: &IndexDefinition) -> Result<()> {
         if self.index_name_conflicts_primary(table, &index.name) {
             return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already covers another table"));
         }
         if definition.indexes.get(&index.name).is_some_and(|old| old != index) {
             return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
         }
+        Ok(())
+    }
+
+    fn declare_index(&self, table: &TableRef, definition: &mut BranchTable, index: &IndexDefinition) -> Result<()> {
+        let columns = index.columns().collect::<BTreeSet<_>>();
+        if !candidate_step::index_columns_valid(index.name.is_empty(), columns.len(), index.additional_columns.len()) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "An index needs a name and distinct columns"));
+        }
+        validate_stored_names(columns.into_iter())?;
+        self.check_index_name(table, definition, index)?;
         if index.uses_byte_keys(&definition.schema) { self.validate_existing_index_keys(table, index)?; }
         definition.indexes.insert(index.name.clone(), index.clone());
         Ok(())
     }
 
     fn validate_side_index_shape(&self, table: &TableRef, side: &SideIndexDeclaration) -> Result<()> {
-        use rtdb_format_keys::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
         rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&side.name)?;
         let unique = side.columns.iter().collect::<BTreeSet<_>>().len();
         if !candidate_step::side_index_columns_valid(side.columns.len(), unique) {
             return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
         }
+        Self::validate_side_columns(side)
+    }
+
+    fn validate_side_columns(side: &SideIndexDeclaration) -> Result<()> {
+        use rtdb_format_keys::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
         if side.kind == VECTOR_KIND { VectorSpec::validate_partition_columns(&side.partition_columns)?; }
         else if side.kind == SPATIAL_KIND { SpatialSpec::validate_partition_columns(&side.partition_columns)?; }
         for column in side.columns.iter().chain(&side.partition_columns) { validate_column(column)?; }
@@ -1092,6 +1143,10 @@ impl<'a> Candidate<'a> {
         if self.index_name_conflicts_side(table, &side.name) {
             return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
         }
+        Self::install_side_index(table, definition, side, cut)
+    }
+
+    fn install_side_index(table: &TableRef, definition: &mut BranchTable, side: &SideIndexDeclaration, cut: Cut) -> Result<bool> {
         let next = rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.clone(), name: side.name.clone(), kind: side.kind.clone(), columns: side.columns.clone(),
             partition_columns: side.partition_columns.clone(), generation: cut.basis.position(), spec: side.spec.clone(),
@@ -1101,11 +1156,16 @@ impl<'a> Candidate<'a> {
             if prior.same_definition(&next) { return Ok(true); }
             return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name"));
         }
-        if rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
-            rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
-        }
+        Self::check_side_targets(&next, definition)?;
         definition.side_indexes.insert(side.name.clone(), next);
         Ok(false)
+    }
+
+    fn check_side_targets(next: &rtdb_schema_vocab::index_declaration::IndexDeclaration, definition: &BranchTable) -> Result<()> {
+        if rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
+            rtdb_fold_persisted::index::sql::targets(next, definition.generation)?;
+        }
+        Ok(())
     }
 
     fn declare_ttl(definition: &mut BranchTable, ttl: Option<u64>, cut: Cut) -> Result<()> {
@@ -1115,8 +1175,15 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    fn check_ranges_at(&self, definition: &BranchTable, at: Timestamp) -> Result<()> {
+        for range in definition.constraints.values() {
+            if !self.count_at_most(range, at)? { return Err(Anomaly::capacity_exceeded()); }
+        }
+        Ok(())
+    }
+
     fn declare_constraint(table: &TableRef, definition: &mut BranchTable, name: &str, range: Option<&CountRange>) -> Result<()> {
-        if name.is_empty() { return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A constraint needs a name")); }
+        validate_constraint_name(name)?;
         if let Some(range) = range {
             if !candidate_step::range_constraint_target_valid(&range.table == table, definition.indexes.contains_key(&range.index)) {
                 return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "Declare the constraint's range index on the same table"));
@@ -1155,6 +1222,10 @@ impl<'a> Candidate<'a> {
         let needs_row_check = candidate_step::visibility_declare_action(definition.ttl_micros.is_some(), same, definition.visibility.is_some(), false)
             == VisibilityDeclareAction::Admit;
         let holds_rows = needs_row_check && self.table_holds_live_rows(table)?;
+        Self::finish_visibility(definition, visibility, same, holds_rows)
+    }
+
+    fn finish_visibility(definition: &mut BranchTable, visibility: &ScopeTagColumn, same: bool, holds_rows: bool) -> Result<bool> {
         match candidate_step::visibility_declare_action(definition.ttl_micros.is_some(), same, definition.visibility.is_some(), holds_rows) {
             VisibilityDeclareAction::RefuseTtlConflict => Err(labelled_time_error()),
             VisibilityDeclareAction::NoOp => Ok(false),
@@ -1192,28 +1263,37 @@ impl<'a> Candidate<'a> {
 
     fn apply_policy_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
         match change {
-            Declaration::Drop => { *definition = dropped_storage(std::mem::take(definition), cut.basis.position()); Ok(false) }
-            Declaration::Visibility(visibility) => self.declare_visibility(table, definition, visibility),
-            Declaration::Erasable => { definition.erasable = true; Ok(false) }
-            Declaration::History(access) => { definition.history = *access; Ok(false) }
-            Declaration::DropIndex(name) => Self::declare_drop_index(definition, name).map(|()| false),
-            Declaration::SingleScopePerTx => self.declare_single_scope(definition).map(|()| false),
-            _ => Err(Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")),
+            Declaration::Drop => reset_storage(definition, cut),
+            Declaration::Visibility(visibility) => return self.declare_visibility(table, definition, visibility),
+            Declaration::Erasable => definition.erasable = true,
+            Declaration::History(access) => definition.history = *access,
+            _ => return Err(placement_declaration_error()),
         }
+        Ok(false)
     }
 
     fn apply_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
         match change {
-            Declaration::Schema(columns, primary_key) => {
-                check_declared_key(definition, columns, primary_key)?;
-                definition.primary_key.clone_from(primary_key);
-                self.declare_schema(table, definition, columns).map(|()| false)
-            }
+            Declaration::Schema(columns, key) => self.apply_schema(table, definition, columns, key),
             Declaration::Index(index) => self.declare_index(table, definition, index).map(|()| false),
             Declaration::SideIndex(side) => self.declare_side_index(table, definition, side, cut),
+            Declaration::DropIndex(name) => Self::declare_drop_index(definition, name).map(|()| false),
+            other => self.apply_limit(table, definition, other, cut),
+        }
+    }
+
+    fn apply_schema(&self, table: &TableRef, definition: &mut BranchTable, columns: &StructFields<LogicalType>, key: &[String]) -> Result<bool> {
+        check_declared_key(definition, columns, key)?;
+        definition.primary_key = key.to_vec();
+        self.declare_schema(table, definition, columns).map(|()| false)
+    }
+
+    fn apply_limit(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
+        match change {
             Declaration::Ttl(ttl) => Self::declare_ttl(definition, *ttl, cut).map(|()| false),
             Declaration::Constraint { name, range } => Self::declare_constraint(table, definition, name, range.as_ref()).map(|()| false),
             Declaration::GroupedConstraint { name, rule } => Self::declare_grouped_constraint(definition, name, rule).map(|()| false),
+            Declaration::SingleScopePerTx => self.declare_single_scope(definition).map(|()| false),
             other => self.apply_policy_declaration(table, definition, other, cut),
         }
     }
@@ -1222,8 +1302,11 @@ impl<'a> Candidate<'a> {
         validate_table(table)?;
         let cut = self.terms();
         let previous = self.meta.table(table).cloned();
-        let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        if !candidate_step::dropped_redeclare_allowed(definition.dropped, matches!(change, Declaration::Schema(..))) {
+        let mut definition = match self.meta.definition(table, self.cut.basis) {
+            Some(definition) => definition.clone(),
+            None => BranchTable::default(),
+        };
+        if !can_declare(&definition, change) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         if self.apply_declaration(table, &mut definition, change, cut)? { return Ok(()); }
@@ -1238,19 +1321,13 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         let constrained = self.meta.tables(self.cut.basis)
             .filter(|(table, definition)| {
-                !definition.constraints.is_empty() && (self.declared.contains(*table) || self.touched.contains(*table))
+                candidate_step::check_ranges(!definition.constraints.is_empty(), self.declared.contains(*table), self.touched.contains(*table))
             })
             .collect::<Vec<_>>();
-        for (table, _) in &constrained {
-            require_constraint_clearance(visibility)?;
-        }
+        if !constrained.is_empty() { require_constraint_clearance(visibility)?; }
         self.check_grouped_clearance(visibility)?;
         for (_, definition) in constrained {
-            for range in definition.constraints.values() {
-                if !self.count_at_most(range, cut.system_time)? {
-                    return Err(Anomaly::capacity_exceeded());
-                }
-            }
+            self.check_ranges_at(definition, cut.system_time)?;
         }
         self.check_grouped_counts()
     }
@@ -1278,6 +1355,11 @@ fn collect_segment_edges(history: &[Version], within: Interval) -> Vec<(Timestam
     edges
 }
 
+fn segment_version<'a>(history: &'a [Version], active: &BTreeSet<usize>, from: Timestamp, to: Timestamp) -> Option<&'a Version> {
+    let version = history.get(*active.first()?)?;
+    candidate_step::visible_slice(from.0, to.0, version.cells.is_some()).then_some(version)
+}
+
 /// Sweep half-open intervals in time order. The smallest active ordinal is the newest
 /// version, including a delete. Keep every boundary even if the winning version stays put.
 fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item = (Timestamp, Timestamp, &Version)> {
@@ -1287,9 +1369,7 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
         while let Some((from, starts, index)) = edges.next() {
             if starts { active.insert(index); } else { active.remove(&index); }
             let &(to, _, _) = edges.peek()?;
-            if from < to && let Some(&first) = active.first()
-                && let Some(version) = history.get(first) && version.cells.is_some()
-            {
+            if let Some(version) = segment_version(history, &active, from, to) {
                 return Some((from, to, version));
             }
         }
@@ -1322,42 +1402,48 @@ fn tighten_floor(floor: &mut Timestamp, candidate: Timestamp) {
 
 fn fold_table_constraint_floor(meta: &DbHead, table: &TableRef, floor: &mut Timestamp) {
     let Some(definition) = meta.table(table) else { return; };
-    for range in definition.constraints.values() {
-        if let Some(at) = range.valid_at { tighten_floor(floor, at); }
-    }
-    for rule in definition.grouped_constraints.values() {
-        if let Some(at) = rule.valid_at { tighten_floor(floor, at); }
-    }
+    let ranges = definition.constraints.values().map(|range| range.valid_at);
+    let groups = definition.grouped_constraints.values().map(|rule| rule.valid_at);
+    for at in ranges.chain(groups).flatten() { tighten_floor(floor, at); }
 }
 
 fn read_valid_from_guards(request: &GuardedWrite, floor: &mut Timestamp) -> bool {
     for guard in request.requires.iter().chain(&request.guards) {
-        match guard {
+        let at = match guard {
             Guard::Unchanged(_) => return false,
-            Guard::Version { valid_at, .. } => if let Some(at) = *valid_at { tighten_floor(floor, at); },
-            Guard::CountAtMost { range, .. } => if let Some(at) = range.valid_at { tighten_floor(floor, at); },
-        }
+            Guard::Version { valid_at, .. } => *valid_at,
+            Guard::CountAtMost { range, .. } => range.valid_at,
+        };
+        if let Some(at) = at { tighten_floor(floor, at); }
     }
     true
 }
 
+fn catalog_floor(change: &Declaration) -> Option<Option<Timestamp>> {
+    match change {
+        Declaration::Schema(..) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) => None,
+        Declaration::Constraint { range, .. } => Some(range.as_ref().and_then(|range| range.valid_at)),
+        Declaration::GroupedConstraint { rule, .. } => Some(rule.valid_at),
+        Declaration::SideIndex(_) | Declaration::Ttl(_) | Declaration::Drop | Declaration::SingleScopePerTx
+        | Declaration::Erasable | Declaration::History(_) | Declaration::DropIndex(_) => Some(None),
+    }
+}
+
 fn read_valid_from_catalog(meta: &DbHead, catalog: &[CatalogEffect], floor: &mut Timestamp) -> bool {
-    for effect in catalog {
-        let CatalogEffect::Declare { table, change } = effect;
-        match change {
-            Declaration::Schema(..) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) => return false,
-            Declaration::Constraint { range: Some(range), .. } => {
-                fold_table_constraint_floor(meta, table, floor);
-                if let Some(at) = range.valid_at { tighten_floor(floor, at); }
-            }
-            Declaration::GroupedConstraint { rule, .. } => {
-                fold_table_constraint_floor(meta, table, floor);
-                if let Some(at) = rule.valid_at { tighten_floor(floor, at); }
-            }
-            _ => fold_table_constraint_floor(meta, table, floor),
-        }
+    for CatalogEffect::Declare { table, change } in catalog {
+        let Some(at) = catalog_floor(change) else { return false; };
+        fold_table_constraint_floor(meta, table, floor);
+        if let Some(at) = at { tighten_floor(floor, at); }
     }
     true
+}
+
+fn branch_floor(meta: &DbHead, catalog: &[CatalogEffect], rows: &[RowEffect], cut: Cut, floor: &mut Timestamp) -> bool {
+    read_valid_from_catalog(meta, catalog, floor) && read_valid_from_rows(meta, rows, cut, floor)
+}
+
+fn tighten_rows(floor: &mut Timestamp, rows: &[Row], time: Timestamp) {
+    for row in rows { tighten_floor(floor, rtdb_tx_contract::valid_time::least_start(row.valid, time)); }
 }
 
 fn read_valid_from_rows(meta: &DbHead, rows: &[RowEffect], cut: Cut, floor: &mut Timestamp) -> bool {
@@ -1365,7 +1451,7 @@ fn read_valid_from_rows(meta: &DbHead, rows: &[RowEffect], cut: Cut, floor: &mut
         match effect {
             RowEffect::Put { table, rows, .. } => {
                 fold_table_constraint_floor(meta, table, floor);
-                for row in rows { tighten_floor(floor, rtdb_tx_contract::valid_time::least_start(row.valid, cut.system_time)); }
+                tighten_rows(floor, rows, cut.system_time);
             }
             RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
                 fold_table_constraint_floor(meta, table, floor);
@@ -1378,15 +1464,10 @@ fn read_valid_from_rows(meta: &DbHead, rows: &[RowEffect], cut: Cut, floor: &mut
 }
 
 pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Timestamp {
-    if request.adapter.is_some() { return Timestamp::MIN; }
     let mut floor = cut.system_time;
-    if !read_valid_from_guards(request, &mut floor) { return Timestamp::MIN; }
+    if request.adapter.is_some() || !read_valid_from_guards(request, &mut floor) { return Timestamp::MIN; }
     for branch in [&request.then, &request.otherwise] {
-        if !read_valid_from_catalog(meta, &branch.catalog, &mut floor)
-            || !read_valid_from_rows(meta, &branch.rows, cut, &mut floor)
-        {
-            return Timestamp::MIN;
-        }
+        if !branch_floor(meta, &branch.catalog, &branch.rows, cut, &mut floor) { return Timestamp::MIN; }
     }
     floor
 }
@@ -1418,6 +1499,30 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
     Ok(())
 }
 
+fn history_schema_error(error: Anomaly) -> Anomaly {
+    Anomaly::from_code(crate::errors::SCHEMA_HISTORY, format!("Existing rows do not conform to the declared schema: {}", error.message.unwrap_or_default()))
+}
+
+fn validate_stored_names<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
+    for name in names {
+        if name != "_id" { validate_column(name)?; }
+    }
+    Ok(())
+}
+
+fn validate_constraint_name(name: &str) -> Result<()> {
+    if name.is_empty() { return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A constraint needs a name")); }
+    Ok(())
+}
+
+fn can_declare(definition: &BranchTable, change: &Declaration) -> bool {
+    candidate_step::dropped_redeclare_allowed(definition.dropped, matches!(change, Declaration::Schema(..)))
+}
+
+fn ordered_key_column(columns: &StructFields<LogicalType>, name: &str) -> bool {
+    candidate_step::ordered_column(name == "_id", columns.get(name).is_some_and(|ty| rtdb_format_keys::ordered_index_key::family(ty).is_some()))
+}
+
 fn check_declared_key(definition: &BranchTable, columns: &StructFields<LogicalType>, key: &[String]) -> Result<()> {
     use candidate_step::KeyDeclaration;
     match candidate_step::key_declaration(definition.schema.is_declared(), definition.primary_key.as_slice() == key, key.is_empty()) {
@@ -1425,7 +1530,7 @@ fn check_declared_key(definition: &BranchTable, columns: &StructFields<LogicalTy
         KeyDeclaration::Implicit => Ok(()),
         KeyDeclaration::CheckColumns => {
             if rtdb_schema_vocab::primary_key::valid(key, |name| {
-                name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format_keys::ordered_index_key::family(ty).is_some())
+                ordered_key_column(columns, name)
             }) {
                 Ok(())
             } else {
@@ -1442,12 +1547,77 @@ fn validate_primary_key(definition: &BranchTable, cells: &StructFields<Value>, i
     Ok(())
 }
 
+fn kept_deadline(stored: &StructFields<Value>, expires: bool) -> Result<Option<i64>> {
+    if expires { crate::typed::cells::expiry(stored) } else { Ok(None) }
+}
+
+fn require_mark(
+    marks: &[rtdb_fold_core::erasure::EraseMark], time: Timestamp, version: &rtdb_index::projection::VersionId,
+) -> Result<()> {
+    if marks.iter().any(|mark| candidate_step::marked_version(
+        mark.time.0, mark.version, mark.ordinal, time.0, version.version, version.ordinal,
+    )) { return Ok(()); }
+    Err(super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor"))
+}
+
+fn literal_cell(cell: &Cell) -> bool {
+    matches!(cell, Cell::Value(_))
+}
+
+fn carrier_put(effect: &Effect) -> Option<(&TableRef, &StructFields<Value>, &[u8])> {
+    let Effect::Put { table, cells, .. } = effect else { return None; };
+    let Value::Binary(bytes) = cells.get("_id")? else { return None; };
+    Some((table, cells, bytes.as_slice()))
+}
+
+fn reset_storage(definition: &mut BranchTable, cut: Cut) {
+    *definition = dropped_storage(std::mem::take(definition), cut.basis.position());
+}
+
+fn placement_declaration_error() -> Anomaly {
+    Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")
+}
+
+fn deletion_interval(definition: &BranchTable, valid: Option<ValidTime>, cut: Cut) -> Result<Interval> {
+    if !candidate_step::delete_time(definition.visibility.is_some(), valid.is_some_and(ValidTime::is_literal)) {
+        return Err(labelled_time_error());
+    }
+    effective_valid(valid, cut.system_time)
+}
+
+fn admit_adapter_cells(definition: &BranchTable, cells: &mut StructFields<Value>, id: &EntityId) -> Result<()> {
+    cells.sort_keys();
+    if cells.contains_key("_id") {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately"));
+    }
+    validate_primary_key(definition, cells, id)?;
+    definition.schema.admit_key(id)?;
+    validate_cells(definition, cells)
+}
+
+fn store_identity(cells: &mut StructFields<Value>, id: EntityId, keep: bool) -> Option<EntityId> {
+    if keep {
+        cells.insert("_id".into(), id.as_value());
+        return Some(id);
+    }
+    let value = match id {
+        EntityId::Binary(bytes) => Value::Binary(bytes),
+        other => other.as_value(),
+    };
+    cells.insert("_id".into(), value);
+    None
+}
+
+fn needs_index_key(definition: &BranchTable, name: &str) -> bool {
+    definition.indexes.values().any(|index| index.column == name && index.uses_byte_keys(&definition.schema))
+}
+
 fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Result<()> {
     for (name, cell) in cells {
         if name == "_id" { continue; }
         validate_column(name)?;
         definition.schema.admit_value(name, cell)?;
-        if definition.indexes.values().any(|index| index.column == *name && index.uses_byte_keys(&definition.schema)) {
+        if needs_index_key(definition, name) {
             validate_index_key(name, cell)?;
         }
     }
