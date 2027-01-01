@@ -2038,6 +2038,42 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_by_the
 }
 
 #[tokio::test]
+async fn extension_aliases_keep_cold_columns_across_an_offset_and_a_computed_suffix() {
+    use rtdb_plan::{BinaryOp, NamedExpr, Relation};
+
+    let (state, table, _, store, _) = persisted_page_fixture().await;
+    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+    let source = scan.columns[0].clone();
+    let named = |id, expr: Expr| NamedExpr {
+        field: Field { id: ColumnId(id), name: format!("extra_{id}"), data_type: expr.data_type(), ..source.clone() },
+        expr,
+    };
+    let scan = Arc::new(Relation::scan(scan).unwrap());
+    let copies = Arc::new(scan.extend(vec![named(1, source.expression()), named(2, source.expression())]).unwrap());
+    let one = || Expr::Literal(Value::I64(1));
+    let limited = Arc::new(copies.limit(Some(one()), Some(one())).unwrap());
+    let plus = Expr::binary(BinaryOp::Add, source.expression(), one());
+    let relation = Arc::new(limited.extend(vec![named(3, plus)]).unwrap());
+    let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+    let mut cursor = crate::open_columns::build_columns(runtime, execution).await.unwrap().unwrap();
+    let page = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(page.len, 1);
+    assert_eq!(page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>(), [2, 2, 2, 3].map(Value::I64));
+    for alias in &page.columns[1..3] {
+        match (&page.columns[0], alias) {
+            (Column::Arrow { array: a, .. }, Column::Arrow { array: b, .. }) => {
+                let values = |array: &arrow_array::ArrayRef| array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().as_ptr();
+                assert_eq!(values(a), values(b));
+            }
+            (Column::Selected(a), Column::Selected(b)) => assert!(Arc::ptr_eq(&a.sources, &b.sources)),
+            _ => panic!(),
+        }
+    }
+    assert!(cursor.next_batch().await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn stacked_filters_and_limit_keep_cold_scan_vectors() {
     use rtdb_plan::{BinaryOp, NamedExpr, Relation};
 

@@ -266,7 +266,9 @@ async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pu
     let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
     let batches: BoxBatchCursor = match projection {
         ProjectionTemplate::Positions(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
-            .preserving_remaining(!positions.is_empty())),
+            .preserving_remaining(!positions.is_empty() || matches!(runtime.physical().operator(), Op::Extend { .. }))),
+        ProjectionTemplate::Append(suffix) => Box::new(BatchExpressions::appending(batches, suffix, execution.expressions())
+            .preserving_remaining(projects_distance(runtime.relation()))),
         ProjectionTemplate::Expressions(projections) => {
             let copies = matches!(runtime.physical().operator(), Op::Extend { expressions } if expressions.iter().all(NamedExpr::is_positional));
             Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
@@ -1182,7 +1184,7 @@ mod template_tests {
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Project(ProjectionTemplate::Positions(positions)) if positions.as_ref() == [1, 0])));
         assert!(fresh.iter().any(|node| matches!(node.physical().operator(), Op::Extend { .. })
-            && matches!(operator_template(node).unwrap(), OperatorTemplate::Project(ProjectionTemplate::Expressions(_)))));
+            && matches!(operator_template(node).unwrap(), OperatorTemplate::Project(ProjectionTemplate::Append(_)))));
         for (node, fresh) in emitted.iter().zip(&fresh) {
             let template = node.operators().template(|| operator_template(node)).unwrap();
             assert_eq!(*template, operator_template(fresh).unwrap());

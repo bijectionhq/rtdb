@@ -390,6 +390,12 @@ impl BatchExpressions {
         }
     }
 
+    pub(crate) fn appending(input: BoxBatchCursor, projections: &super::Projections, execution: ExpressionExecution) -> Self {
+        let mut cursor = Self::admitted(input, projections, execution);
+        cursor.passthrough = projections.schema.len();
+        cursor
+    }
+
     pub fn validating_input(mut self, validate: bool) -> Self {
         self.validate_input = validate;
         self

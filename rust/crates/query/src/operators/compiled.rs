@@ -306,11 +306,12 @@ pub enum OperatorTemplate {
     Other,
 }
 
-/// A positional projection needs only its ordered input slots. A computed one binds the whole expression list.
+/// An extension can keep its input slots and bind only its computed suffix.
 #[derive(Debug, PartialEq)]
 pub enum ProjectionTemplate {
     Positions(Arc<[usize]>),
     Expressions(Projections),
+    Append(Projections),
 }
 
 impl ProjectionTemplate {
@@ -325,6 +326,22 @@ impl ProjectionTemplate {
     }
 
     pub(crate) fn bind_extension(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
+        let copies_input = schema.fields().iter().all(|field| {
+            rtdb_columnar::plain_scalar(&field.data_type).is_some_and(rtdb_columnar::copyable)
+        });
+        if copies_input {
+            if expressions.iter().all(rtdb_plan::NamedExpr::is_positional) {
+                let aliases = expressions.iter().enumerate().map(|(index, named)| {
+                    column_slot(schema, index, named.expr.direct_column_id()?)
+                });
+                if let Some(positions) = (0..schema.len()).map(Some).chain(aliases).collect::<Option<Arc<[usize]>>>() {
+                    return Ok(Self::Positions(positions));
+                }
+            }
+            let suffix = expressions.iter().map(|named| named.expr.clone()).collect();
+            return Projections::new(Arc::new(schema.clone()), suffix).map(Self::Append);
+        }
+        // A column whose representation needs admission must still be evaluated before the suffix.
         let projections = schema.fields().iter().map(rtdb_plan::Field::expression)
             .chain(expressions.iter().map(|named| named.expr.clone())).collect();
         Projections::new(Arc::new(schema.clone()), projections).map(Self::Expressions)
@@ -459,12 +476,23 @@ mod tests {
         ] {
             assert_eq!(ProjectionTemplate::bind(&schema, &columns).unwrap(), ProjectionTemplate::Positions(slots.into()));
         }
+        let aliases = [copy(0, 55), copy(1, 42), copy(2, 55)];
+        assert_eq!(ProjectionTemplate::bind_extension(&schema, &aliases).unwrap(), ProjectionTemplate::Positions(Arc::from([0, 1, 2, 2, 0, 2])));
         let literal = rtdb_plan::NamedExpr { field: field(1), expr: Expr::Literal(rtdb_storage_encoding::value::Value::I64(1)) };
+        let template = ProjectionTemplate::bind_extension(&schema, std::slice::from_ref(&literal)).unwrap();
+        let ProjectionTemplate::Append(suffix) = template else { panic!() };
+        assert_eq!(suffix.programs.len(), 1);
+        assert_eq!(suffix.schema.as_ref(), &schema);
+        let checked = Schema::new(vec![Field { data_type: L::Scalar(ScalarType::Uri), ..field(55) }]).unwrap();
+        let template = ProjectionTemplate::bind_extension(&checked, &[copy(0, 55)]).unwrap();
+        let ProjectionTemplate::Expressions(projections) = template else { panic!() };
+        assert_eq!(projections.programs.len(), 2);
         let template = ProjectionTemplate::bind(&schema, &[copy(0, 42), literal]).unwrap();
         let ProjectionTemplate::Expressions(projections) = template else { panic!() };
         assert_eq!(projections.programs.len(), 2);
         let missing = copy(0, 0);
         let error = rtdb_eval::Program::bind_builtin(&missing.expr, &schema).unwrap_err();
+        assert_eq!(ProjectionTemplate::bind_extension(&schema, std::slice::from_ref(&missing)).unwrap_err(), error);
         assert_eq!(ProjectionTemplate::bind(&schema, &[missing]).unwrap_err(), error);
     }
 
