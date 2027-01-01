@@ -1924,20 +1924,31 @@ impl ErasureReader {
     /// `ledger` with the runs that hold the units of its retired entries. `known` is the reading before it, whose filters are kept.
     /// Where the runs do not open, the masks say so for each unit that they do not name, and everything else goes on. The next
     /// refresh tries again.
-    async fn with_runs(&self, db: Uuid, ledger: Arc<CapturedLedger>, known: Option<&Arc<CapturedLedger>>) -> Arc<CapturedLedger> {
+    async fn with_runs(&self, db: Uuid, mut ledger: Arc<CapturedLedger>, known: Option<&Arc<CapturedLedger>>) -> Arc<CapturedLedger> {
         let (Some(marks), Some(relied)) = (&self.marks, ledger.relied.filter(|_| ledger.lacks_runs())) else { return ledger };
         let known = known.and_then(|known| known.runs.as_deref());
         match OpenRuns::open(self.store.as_ref(), &self.domain, db, relied, known, Arc::clone(&marks.clock), self.memory.as_ref()).await {
             Ok(runs) => {
-                let (runs, mut ledger) = (Arc::new(runs), Arc::unwrap_or_clone(ledger));
-                ledger.masks.open_runs(*db.as_bytes(), Arc::clone(&runs) as Arc<dyn RunsOfUnits>);
-                ledger.runs = Some(runs);
-                Arc::new(ledger)
+                let runs = Arc::new(runs);
+                let opened = Arc::make_mut(&mut ledger);
+                opened.masks.open_runs(*db.as_bytes(), Arc::clone(&runs) as Arc<dyn RunsOfUnits>);
+                opened.runs = Some(runs);
+                ledger
             }
             Err(error) => {
                 tracing::warn!(database = %self.own, ledger = %db, code = error.code.name, "The closed units of the retired erases are not known. A write that names a unit is refused until they are");
                 ledger
             }
+        }
+    }
+
+    /// Move only the ledgers that need runs out of this refresh's private map.
+    /// A newly read ledger is unique, while a retry must leave every earlier capture unchanged.
+    async fn install_runs(&self, judged: &mut CapturedLedgers, captured: &CapturedLedgers) {
+        let missing: Vec<_> = judged.extract_if(.., |_, ledger| ledger.lacks_runs()).collect();
+        for (db, ledger) in missing {
+            let opened = self.with_runs(db, ledger, captured.get(&db)).await;
+            judged.insert(db, opened);
         }
     }
 
@@ -2107,9 +2118,7 @@ impl ErasureReader {
         let chain = chain.await?;
         let masked = self.read_chain_marks(&chain, ancestors).await?;
         let mut judged = self.refresh_chain(&chain, &masked, &captured).await?;
-        for (db, ledger) in &mut judged {
-            *ledger = self.with_runs(*db, Arc::clone(ledger), captured.get(db)).await;
-        }
+        self.install_runs(&mut judged, &captured).await;
         // Nothing changes until every ledger is read, so that a reading never names an entry whose erases
         // it does not hold.
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -4234,9 +4243,22 @@ mod tests {
             assert!(closes_one(&masks, None, [[9; 32], [5; 32]]).unwrap(), "one that is closed for certain is enough");
             assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_none(), "the runs are tried again");
 
+            let before = Arc::clone(&reader.cache.lock().unwrap().ledgers);
             put_once(&sealing, &marker.key).await.unwrap();
             keys.publish().await.unwrap();
+            let mark = reader.marks.as_ref().unwrap().read(issuer).await.unwrap();
+            let fresh = reader.refresh_ledger(&issuer, Some(mark), None).await.unwrap();
+            assert!(fresh.lacks_runs());
+            let allocation = Arc::as_ptr(&fresh).addr();
+            let mut judged = BTreeMap::from([(issuer, fresh)]);
+            reader.install_runs(&mut judged, &before).await;
+            assert_eq!(Arc::as_ptr(&judged[&issuer]).addr(), allocation);
+            assert!(judged[&issuer].runs.is_some());
+
             let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
+            let after = Arc::clone(&reader.cache.lock().unwrap().ledgers);
+            assert!(before[&issuer].lacks_runs() && after[&issuer].runs.is_some());
+            assert!(!Arc::ptr_eq(&before[&issuer], &after[&issuer]));
             assert_eq!(masks.closes(&[3; 32]), Closes::Ask, "the filter admits it, and only the page knows");
             assert!(!masks.closes_in_memory(&[3; 32]));
             let refused = closes_one(&masks, None, [[3; 32]]).unwrap_err();
