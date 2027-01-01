@@ -136942,6 +136942,8 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::operators::vectorized_agg_step::full_mask": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+        "rtdb_query::operators::vectorized_agg_step::mask_remainder": "rust/crates/query/src/operators/vectorized_agg_step.rs",
         "rtdb_query::join_statistics::join_statistics_step::page_source": "rust/crates/query/src/join_statistics_step.rs",
         "rtdb_query::operators::join_filters::join_filters_step::reads_rows": "rust/crates/query/src/operators/join_filters/join_filters_step.rs",
         "rtdb_query::operators::vectorized_join::vectorized_join_step::direct_offset": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
@@ -138746,6 +138748,18 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_vectorized_agg_full_mask": {
+          "function": "rtdb_query::operators::vectorized_agg_step::full_mask",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+          "find": "    bits == u64::MAX\n}",
+          "replace": "    bits != 0\n}"
+        },
+        "query_vectorized_agg_mask_remainder": {
+          "function": "rtdb_query::operators::vectorized_agg_step::mask_remainder",
+          "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
+          "find": "Some(bits & (bits - 1))",
+          "replace": "Some(bits - 1)"
+        },
         "query_join_filters_reads_rows": {
           "function": "rtdb_query::operators::join_filters::join_filters_step::reads_rows",
           "file": "rust/crates/query/src/operators/join_filters/join_filters_step.rs",

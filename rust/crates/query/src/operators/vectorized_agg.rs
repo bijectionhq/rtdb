@@ -178,13 +178,13 @@ fn for_each_masked(
     for (index, mut bits) in words.take(len.div_ceil(64)).enumerate() {
         let start = index * 64;
         work.check_cancelled_at(start)?;
-        if bits == u64::MAX {
+        if vectorized_agg_step::full_mask(bits) {
             for row in start..start + 64 { take(row, group(row)); }
         } else {
-            while bits != 0 {
+            while let Some(rest) = vectorized_agg_step::mask_remainder(bits) {
                 let row = start + bits.trailing_zeros() as usize;
                 take(row, group(row));
-                bits &= bits - 1;
+                bits = rest;
             }
         }
     }

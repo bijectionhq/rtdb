@@ -403,3 +403,31 @@ pub fn merge_reservation_bytes(
         None => usize::MAX,
     }
 }
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> bits == u64::MAX,
+))]
+pub(crate) fn full_mask(bits: u64) -> bool {
+    bits == u64::MAX
+}
+
+/// The caller visits the lowest set lane before continuing with this remainder.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> bits == 0,
+    out matches Some(rest) ==> rest == (bits & ((bits - 1) as u64)),
+))]
+pub(crate) fn mask_remainder(bits: u64) -> Option<u64> {
+    if bits == 0 { None } else { Some(bits & (bits - 1)) }
+}
+
+#[test]
+fn aggregate_mask_walk_keeps_the_high_lane_until_its_turn() {
+    let high = 1u64 << 63;
+    assert!(full_mask(u64::MAX));
+    assert!(!full_mask(high | 1));
+    assert_eq!(mask_remainder(high | 1), Some(high));
+    assert_eq!(mask_remainder(high), Some(0));
+    assert_eq!(mask_remainder(0), None);
+}
