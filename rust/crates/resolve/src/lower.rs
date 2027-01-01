@@ -275,12 +275,17 @@ fn assign_names(events: &mut [SessionEvent]) -> Result<BTreeSet<Iid>> {
 fn take_put_id(operation: &mut StoredOperation) -> Result<Option<EntityId>> {
     let StoredOperation::Put(document) = operation else { return Ok(None); };
     let Some(value) = document.get_mut("_id") else { return Ok(None); };
-    Ok(Some(match std::mem::replace(value, Value::Undefined) {
-        Value::Utf8(text) => EntityId::String(text),
-        Value::Keyword(keyword) => EntityId::Keyword(keyword),
-        Value::Binary(bytes) => EntityId::Binary(bytes),
-        other => other.owned_entity_id()?,
-    }))
+    into_owned_id(std::mem::replace(value, Value::Undefined)).map(Some)
+}
+
+/// Consumes a decoded cell with the same accepted types as [`Value::owned_entity_id`].
+pub(super) fn into_owned_id(value: Value) -> Result<EntityId> {
+    match value {
+        Value::Utf8(text) => Ok(EntityId::String(text)),
+        Value::Keyword(keyword) => Ok(EntityId::Keyword(keyword)),
+        Value::Binary(bytes) => Ok(EntityId::Binary(bytes)),
+        other => other.owned_entity_id(),
+    }
 }
 
 fn put_values(events: &[SessionEvent], column: &str) -> Result<BTreeMap<Iid, EntityId>> {
@@ -323,6 +328,18 @@ mod tests {
         let SessionInputs { rows, unnamed, localities } = prepare_session(staged, |_| &HOME).unwrap();
         assert!(unnamed.is_empty());
         rows.session_ops(&BTreeMap::new(), &localities).unwrap()
+    }
+
+    #[test]
+    fn consuming_an_identity_cell_preserves_its_kind_and_refusals() {
+        for value in [
+            Value::Utf8("name".into()), Value::Keyword("name".to_owned().into()), Value::Binary(vec![1, 2]),
+            Value::I8(-1), Value::I16(3), Value::I32(9), Value::I64(i64::MIN), Value::Uuid([5; 16]),
+            Value::Bool(false), Value::Null, Value::Undefined, Value::DateDay(0), Value::U64(7),
+        ] {
+            let expected = value.owned_entity_id();
+            assert_eq!(into_owned_id(value), expected);
+        }
     }
 
     #[test]
