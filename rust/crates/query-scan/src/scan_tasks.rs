@@ -20,25 +20,49 @@ impl PageRange {
         let (lower, upper) = child_ends((self.lower.0, self.upper.0), usize::from(depth), bucket);
         Self { lower: Iid(lower), upper: Iid(upper) }
     }
+
+    /// The common prefix must end on a whole base-four digit. A page already forms a task
+    /// only when it covers every suffix of that prefix, including the two endpoints.
+    fn is_prefix(self) -> bool {
+        let lower = u128::from_be_bytes(self.lower.0);
+        let upper = u128::from_be_bytes(self.upper.0);
+        let bits = (lower ^ upper).leading_zeros() & !1;
+        let suffix = u128::MAX.checked_shr(bits).unwrap_or(0);
+        lower & suffix == 0 && upper == (lower | suffix)
+    }
 }
 
 pub struct ScanTask { pub range: PageRange, pub pages: Vec<usize>, _reservation: Arc<MemoryReservation> }
 struct Work { task: ScanTask, depth: u8 }
 struct ReadyTasks { tasks: VecDeque<ScanTask>, _reservation: Arc<MemoryReservation> }
+enum Remaining {
+    Ordered { ranges: Vec<PageRange>, next: usize },
+    Split(Subdivision),
+}
+struct Subdivision { ranges: Vec<PageRange>, stack: Vec<Work>, memory: Arc<MemoryBudget> }
+
 /// Tasks leave the plan in ascending order of their IID ranges.
-pub struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, ready: Option<ReadyTasks>, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
+pub struct ScanTaskPlan { remaining: Remaining, ready: Option<ReadyTasks>, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl ScanTaskPlan {
     pub fn new(ranges: impl ExactSizeIterator<Item=PageRange>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(scan_tasks_step::plan_overhead(std::mem::size_of::<Work>()))).ok_or_else(size)?;
         let reservation = memory.reserve(bound)?;
         let ranges: Vec<_> = ranges.collect();
         if ranges.iter().any(|range|range.lower > range.upper) { return Err(invalid(crate::errors::SCAN_PAGE_RANGE,"Source page has inverted IID bounds")); }
-        let mut plan = Self { ranges,stack: Vec::with_capacity(scan_tasks_step::stack_capacity()),ready: None,memory: Arc::clone(memory),_reservation: reservation };
-        if scan_tasks_step::has_pages(plan.ranges.len()) {
-            let reservation = plan.memory.reserve(index_bytes(plan.ranges.len())?)?;
-            plan.stack.push(Work { task: ScanTask { range: PageRange { lower: Iid([0;16]),upper: Iid([255;16]) },pages: (0..plan.ranges.len()).collect(),_reservation: reservation },depth: 0 });
-        }
-        Ok(plan)
+        let ordered = ranges.iter().zip(ranges.iter().skip(1)).all(|(left, right)| left.upper < right.lower);
+        let remaining = if ordered && ranges.iter().all(|range| range.is_prefix()) {
+            Remaining::Ordered { ranges, next: 0 }
+        } else {
+            let mut stack = Vec::with_capacity(scan_tasks_step::stack_capacity());
+            let indices = memory.reserve(index_bytes(ranges.len())?)?;
+            let task = ScanTask {
+                range: PageRange { lower: Iid([0;16]), upper: Iid([255;16]) },
+                pages: (0..ranges.len()).collect(), _reservation: indices,
+            };
+            stack.push(Work { task, depth: 0 });
+            Remaining::Split(Subdivision { ranges, stack, memory: Arc::clone(memory) })
+        };
+        Ok(Self { remaining, ready: None, memory: Arc::clone(memory), _reservation: reservation })
     }
     pub fn next(&mut self) -> Result<Option<ScanTask>> {
         if let Some(mut ready) = self.ready.take()
@@ -75,6 +99,22 @@ impl ScanTaskPlan {
         Some(())
     }
 
+    fn advance(&mut self) -> Result<Option<ScanTask>> {
+        match &mut self.remaining {
+            Remaining::Split(subdivision) => subdivision.advance(),
+            Remaining::Ordered { ranges, next } => {
+                let Some(&range) = ranges.get(*next) else { return Ok(None); };
+                // A failed lookahead must leave the page available on demand.
+                let reservation = self.memory.reserve(index_bytes(1)?)?;
+                let task = ScanTask { range, pages: vec![*next], _reservation: reservation };
+                *next += 1;
+                Ok(Some(task))
+            }
+        }
+    }
+}
+
+impl Subdivision {
     fn advance(&mut self) -> Result<Option<ScanTask>> {
         use scan_tasks_step::PartitionStep;
         while let Some(work) = self.stack.last() {
@@ -162,9 +202,53 @@ mod tests {
     }
 
     #[test]
+    fn only_complete_base_four_prefixes_can_be_emitted_directly() {
+        let mut path = root();
+        assert!(path.is_prefix());
+        for depth in 0..64 {
+            path = path.child(depth, depth % 4);
+            assert!(path.is_prefix());
+        }
+        assert_eq!(path.lower, path.upper);
+        let half = PageRange { lower: root().lower, upper: root().child(0, 1).upper };
+        assert!(!half.is_prefix());
+        let shifted = PageRange { lower: Iid(1u128.to_be_bytes()), upper: Iid(4u128.to_be_bytes()) };
+        assert!(!shifted.is_prefix());
+        let memory = MemoryBudget::new(1 << 20);
+        let mut plan = ScanTaskPlan::new([shifted].into_iter(), &memory).unwrap();
+        for id in 1u128..=4 {
+            let iid = Iid(id.to_be_bytes());
+            assert_eq!(plan.next().unwrap().unwrap().range, PageRange { lower: iid, upper: iid });
+        }
+        assert!(plan.next().unwrap().is_none());
+    }
+
+    #[test]
+    fn ordered_disjoint_paths_advance_only_after_funding() {
+        let ranges = [root().child(0, 0), root().child(0, 1).child(1, 2), root().child(0, 3)];
+        let memory = MemoryBudget::new(1 << 20);
+        let mut plan = ScanTaskPlan::new(ranges.into_iter(), &memory).unwrap();
+        assert!(matches!(&plan.remaining, Remaining::Ordered { .. }));
+        let reserved = memory.used_bytes();
+        let pressure = memory.reserve(memory.limit_bytes() - reserved - READY_TASK_BYTES).unwrap();
+        assert!(plan.look_ahead(0).is_none());
+        assert_eq!(memory.used_bytes(), reserved + pressure.bytes());
+        drop(pressure);
+        assert_eq!(plan.look_ahead(0).unwrap().pages, [0]);
+        for (page, range) in ranges.into_iter().enumerate() {
+            let task = plan.next().unwrap().unwrap();
+            assert_eq!(task.range, range);
+            assert_eq!(task.pages, [page]);
+        }
+        assert!(plan.next().unwrap().is_none());
+        drop(plan);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn scan_read_ahead_retries_unfunded_task_splits_in_order() {
         let memory = MemoryBudget::new(1 << 20);
-        let ranges = [0, 1, 2, 3].map(|bucket| root().child(0, bucket));
+        let ranges = [3, 2, 1, 0].map(|bucket| root().child(0, bucket));
         let mut plan = ScanTaskPlan::new(ranges.into_iter(), &memory).unwrap();
         let reserved = memory.used_bytes();
         let pressure = memory.reserve(memory.limit_bytes() - reserved - READY_TASK_BYTES - index_bytes(1).unwrap() * 2).unwrap();
@@ -172,9 +256,9 @@ mod tests {
         assert!(plan.look_ahead(0).is_none());
         assert_eq!(memory.used_bytes(), reserved + pressure.bytes());
         drop(pressure);
-        assert_eq!(plan.look_ahead(0).unwrap().pages, [0]);
-        assert_eq!(plan.look_ahead(1).unwrap().pages, [1]);
-        for page in 0..4 {
+        assert_eq!(plan.look_ahead(0).unwrap().pages, [3]);
+        assert_eq!(plan.look_ahead(1).unwrap().pages, [2]);
+        for page in (0..4).rev() {
             assert_eq!(plan.next().unwrap().unwrap().pages, [page]);
         }
         assert!(plan.next().unwrap().is_none());

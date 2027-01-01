@@ -185,6 +185,8 @@ A late response can fail despite a timely open, and transport loss leaves caller
 ## SQL scan filtering
 
 `ScanCursor::open` intersects a partition share with the requested IID range.
+`ScanTaskPlan` issues sorted, disjoint, complete base-four prefixes in order without splitting them again.
+Other page ranges use the subdivision stack so an ancestor page participates in every overlapping task.
 `plan::access::selected_ids` uses an identity disjunction only when it can bind every arm within the selection limit.
 The key union can include collisions and repeated literals, so the SQL residual still checks identity.
 A page spanning 1 through 8 and a worker spanning 2 through 9 each meet candidates {1, 9}, yet share no candidate.
