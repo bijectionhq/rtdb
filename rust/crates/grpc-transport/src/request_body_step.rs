@@ -45,6 +45,14 @@ pub(crate) fn large_budget(limit: usize, largest: usize) -> usize {
     if floor > share { floor } else { share }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    split ==> out == small,
+    !split ==> out == usize::MAX,
+))]
+pub(super) fn small_limit(split: bool, small: usize) -> usize {
+    if split { small } else { usize::MAX }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (bytes > small),
 ))]

@@ -20842,6 +20842,10 @@ rust/crates/grpc-transport/src/request_body.rs	size_hint	shell	forwards the size
 rust/crates/grpc-transport/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
 rust/crates/grpc-transport/src/request_body.rs	pending_frame	shell	Polls the stall deadline and translates expiry into the transport status.
 rust/crates/grpc-transport/src/request_body.rs	unadmitted	shell	Creates memory scopes with limits supplied by small_budget and large_budget.
+rust/crates/grpc-transport/src/request_body.rs	clone	shell	Shares the call charge through Arc or clones the per-message memory scopes for streaming.
+rust/crates/grpc-transport/src/request_body.rs	passing	shell	Consumes the decoder to reuse its memory scopes without retaining a call charge, allocating standalone memory only for an unused slot.
+rust/crates/grpc-transport/src/request_body.rs	shared	shell	Initializes the standalone call charge once and borrows the shared Arc from the OnceLock.
+rust/crates/grpc-transport/src/request_body.rs	small_limit	shell	Projects the budget variant into the split flag for request_body_step::small_limit.
 rust/crates/grpc-transport/src/router.rs	register	shell	Inserts the named service and asserts fresh_registration on the displaced value.
 rust/crates/grpc-transport/src/router.rs	route	shell	Slices the path at service_bounds and looks up the resulting key in the service map.
 rust/crates/grpc/src/router.rs	routes	shell	Borrows the service table for registration through Arc::make_mut, preserving other listeners' routes.

@@ -105125,7 +105125,8 @@
         "rtdb_grpc_transport::request_body::request_body_step::prefix_ready": "rust/crates/grpc-transport/src/request_body_step.rs",
         "rtdb_grpc_transport::request_body::request_body_step::reset_timer": "rust/crates/grpc-transport/src/request_body_step.rs",
         "rtdb_grpc_transport::request_body::request_body_step::small_budget": "rust/crates/grpc-transport/src/request_body_step.rs",
-        "rtdb_grpc_transport::request_body::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs"
+        "rtdb_grpc_transport::request_body::request_body_step::with_frame": "rust/crates/grpc-transport/src/request_body_step.rs",
+        "rtdb_grpc_transport::request_body::request_body_step::small_limit": "rust/crates/grpc-transport/src/request_body_step.rs"
       },
       "controls": {
         "grpc_delivers_refused_frame": {
@@ -105307,6 +105308,13 @@
           "find": "_ => Charge::Reserve(large),",
           "replace": "_ => Charge::Reserve(!large),",
           "defect": "Reserve a large body from the share of the small ones."
+        },
+        "grpc_admitted_splits_budget": {
+          "function": "rtdb_grpc_transport::request_body::request_body_step::small_limit",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "find": "if split { small } else { usize::MAX }",
+          "replace": "small",
+          "defect": "Applies the pre-admission size threshold to an admitted call with a single budget."
         }
       }
     },

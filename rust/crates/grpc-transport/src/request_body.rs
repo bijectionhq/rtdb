@@ -77,10 +77,11 @@ impl RequestMemory {
 
     /// An admitted message stays in one budget at every size.
     fn small_limit(&self) -> usize {
-        match &self.0 {
-            Budgets::Single(_) => usize::MAX,
-            Budgets::Unadmitted(_) => SMALL,
-        }
+        let split = match &self.0 {
+            Budgets::Single(_) => false,
+            Budgets::Unadmitted(_) => true,
+        };
+        request_body_step::small_limit(split, SMALL)
     }
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
