@@ -533,6 +533,8 @@ Read settings and detached query constructors require an explicit reader or deci
 The session takes the reader scope from the authorized attachment and verifies a held read's database identifier before opening its catalog.
 Every execution context holds its plaintext delivery scope from construction.
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
+After opening its tables, a prepared plan can reuse a successful stored-schema comparison for the same captured database map and schema visibility.
+The plan holds only a weak identity for this comparison, and always checks missing, external and system bindings afresh.
 The [SQL parity matrix](sql-parity.md) records the current grammar, binding and window execution observations to qualify before changing their owners.
 Direct session SQL queries hold the selected catalog and its capture pins in `QueryAdmission` during binding.
 Protocol preparation and schema-only requests borrow the admitted catalog through `StatementPreparation` and leave a bare `BEGIN` pending.

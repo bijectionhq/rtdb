@@ -52,7 +52,7 @@ pub fn declared_field_types(declared: Vec<Option<L>>, fields: &[L], mode: Emissi
 
 fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, modes: [EmissionMode; N]) -> [Vec<Option<L>>; N] {
     fn collect(relation: &Relation, declarations: &mut [Vec<Option<L>>], local: &mut Vec<usize>, modes: &[EmissionMode]) {
-        for expression in relation.expressions() {
+        relation.for_each_expression(|expression| {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
                     let shadowed = local.contains(index);
@@ -64,7 +64,7 @@ fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, m
                     }
                 }
             });
-        }
+        });
         if let RelationNode::Apply { input, dependent, arguments, .. } | RelationNode::Mark { input, dependent, arguments, .. } = relation.node() {
             collect(input, declarations, local, modes);
             let outer = local.len();
@@ -72,7 +72,7 @@ fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, m
             collect(dependent, declarations, local, modes);
             local.truncate(outer);
         } else {
-            for child in relation.children() { collect(child, declarations, local, modes); }
+            relation.for_each_child(|child| collect(child, declarations, local, modes));
         }
     }
     let mut declarations = modes.map(|_| vec![None; width]);

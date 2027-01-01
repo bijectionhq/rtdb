@@ -23,6 +23,7 @@ use crate::operators::{EmittedRelation, RuntimeSchema, declared_field_types, dec
 
 #[derive(Clone)]
 pub struct PreparedQuery { physical: Arc<PhysicalNode>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
+    checked_tables: Arc<std::sync::OnceLock<crate::context::DatabaseSnapshotIdentity>>,
     compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>>, assumed: Option<Arc<Assumed>> }
 
 /// The constants that a plan assumes to have a value, and the query as it was written.
@@ -88,7 +89,8 @@ impl PreparedQuery {
         let assumed = Assumed::over(constants, relation);
         let relation = plan;
         let required_parameter_count = cursor_step::required_parameter_count(0, relation.parameter_count(), settings.parameter_count());
-        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed })
+        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count,
+            _plan_reservation: None, checked_tables: Arc::default(), compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
     pub fn from_prepared(prepared: rtdb_plan::PreparedStatement, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -114,7 +116,7 @@ impl PreparedQuery {
         );
         let compiled = Arc::new(CompiledQuery::new());
         Ok(Self { physical, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
-            join_statistics: join_statistics.into_recorded(), assumed })
+            checked_tables: Arc::default(), join_statistics: join_statistics.into_recorded(), assumed })
     }
 
     /// The plan for an execution that waits for `parameters`: another one where a constant that this plan assumes to have a
@@ -130,7 +132,8 @@ impl PreparedQuery {
         let physical = PhysicalNode::lower(rtdb_plan::prepare(Arc::clone(&assumed.written), decorrelates())?);
         let _plan_reservation = self._plan_reservation.as_ref()
             .map(|reservation| reserve_plan(physical.logical(), &self.settings, reservation.budget())).transpose()?;
-        let query = Self { physical, _plan_reservation, compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed: None, ..self.clone() };
+        let query = Self { physical, _plan_reservation, checked_tables: Arc::default(), compiled: Arc::new(CompiledQuery::new()),
+            join_statistics: None, assumed: None, ..self.clone() };
         Ok(assumed.unassuming.get_or_init(|| query))
     }
     pub fn schema(&self) -> &Schema { match &self.output { QueryOutput::Rows => self.physical.schema(), QueryOutput::Plan(plan) => &plan.schema, QueryOutput::Analyze(schema) => schema } }
@@ -391,8 +394,14 @@ impl PreparedQuery {
     fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(self.relation()) }
 
     fn check_dependencies(&self, context: &QueryContext, deps: &[&rtdb_plan::TableBinding]) -> Result<()> {
+        // The statement has already opened its tables. Repeated binds at that same capture
+        // can share the schema comparison without retaining a snapshot or any rows.
+        let checked = self.checked_tables.get();
+        if checked.is_some_and(|source| source.matches_stored_bindings(&context.catalog)) { return Ok(()); }
+        let mut stored = checked.is_none() && !deps.is_empty();
         for dependency in deps {
             let current = context.catalog.table(&dependency.name)?;
+            stored = stored && dependency.source().is_stored() && current.as_ref().is_some_and(|table| table.source().is_stored());
             let verdict = cursor_step::dependency_verdict(
                 current.is_some(),
                 dependency.oid.is_none() && dependency.columns.is_empty(),
@@ -408,6 +417,7 @@ impl PreparedQuery {
                 }
             }
         }
+        if stored { self.checked_tables.get_or_init(|| context.catalog.database_snapshot_identity()); }
         Ok(())
     }
 

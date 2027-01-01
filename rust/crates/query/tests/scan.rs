@@ -1106,6 +1106,10 @@ async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_v
     state.apply(&first.stage().unwrap()).unwrap();
     let old = query_context(state.value().snapshot(), Arc::clone(&store), false);
     let prepared = PreparedQuery::new(scan(&old, &["v"], TemporalFilter::Default, TemporalFilter::Default, None)).unwrap();
+    for _ in 0..2 {
+        let cursor = prepared.execute(Arc::clone(&old), vec![]).await.unwrap();
+        assert_eq!(collect_rows(cursor).await.unwrap(), vec![vec![Value::I64(1)]]);
+    }
     let mut second = tx(&state, &budget, 1, 200);
     second.put(table(), document(2, Value::Utf8("x".into())), Interval::ALL).unwrap();
     state.apply(&second.stage().unwrap()).unwrap();

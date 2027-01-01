@@ -296,17 +296,41 @@ pub struct CatalogSnapshot {
 /// Identity of the captured database map, whose partitions provide row counts and sketches.
 /// A weak handle prevents address reuse without retaining a read or its files.
 /// Replacing a database through `Arc::make_mut` detaches the handle even with a sole reader.
-pub(crate) struct DatabaseSnapshotIdentity(std::sync::Weak<BTreeMap<String, DatabaseSnapshot>>);
+pub(crate) struct DatabaseSnapshotIdentity {
+    databases: std::sync::Weak<BTreeMap<String, DatabaseSnapshot>>,
+    restricts_schema: bool,
+}
 
 impl DatabaseSnapshotIdentity {
     pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> bool {
-        std::ptr::eq(self.0.as_ptr(), Arc::as_ptr(&catalog.databases))
+        std::ptr::eq(self.databases.as_ptr(), Arc::as_ptr(&catalog.databases))
     }
+
+    /// Stored table types also depend on whether a reader sees only the declared schema.
+    /// System and external bindings have different inputs and cannot use this comparison.
+    pub(crate) fn matches_stored_bindings(&self, catalog: &CatalogSnapshot) -> bool {
+        self.restricts_schema == catalog.restricts_schema && self.matches(catalog)
+    }
+}
+
+#[test]
+fn stored_bindings_follow_schema_visibility_and_snapshot_replacement() {
+    let database = crate::context::MemoryDatabase::default();
+    let snapshot = database.snapshot(rtdb_effects::system::monotonic());
+    let mut catalog = CatalogSnapshot::new("db", BTreeMap::from([("db".into(), snapshot)])).unwrap();
+    let identity = catalog.database_snapshot_identity();
+    assert!(identity.matches_stored_bindings(&catalog.clone()));
+    catalog.restricts_schema = true;
+    assert!(identity.matches(&catalog));
+    assert!(!identity.matches_stored_bindings(&catalog));
+    catalog.restricts_schema = false;
+    *catalog.database_mut("db").unwrap() = database.snapshot(rtdb_effects::system::monotonic());
+    assert!(!identity.matches_stored_bindings(&catalog));
 }
 
 impl CatalogSnapshot {
     pub(crate) fn database_snapshot_identity(&self) -> DatabaseSnapshotIdentity {
-        DatabaseSnapshotIdentity(Arc::downgrade(&self.databases))
+        DatabaseSnapshotIdentity { databases: Arc::downgrade(&self.databases), restricts_schema: self.restricts_schema }
     }
 
     /// A committed read of `databases`, `default_database` among them.
