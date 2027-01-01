@@ -24,7 +24,7 @@ use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
 pub(super) use arrow::decimal_display;
 pub(crate) use arrow::PrimitiveColumn;
-pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
+pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
 
 #[derive(Debug, Default)]
 pub struct SessionEnvironment { parameters: BTreeMap<String, Option<String>>, _reservation: Option<Arc<MemoryReservation>> }
@@ -309,7 +309,7 @@ fn array_payload<'a, T>(
     encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut output)?;
+    let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut String::new(), &mut output)?;
     if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls) {
         let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
         *flags = 1i32.to_be_bytes();
@@ -323,17 +323,17 @@ fn write_array_payload<'a, T>(
     cells: impl ExactSizeIterator<Item = T>,
     has_nulls: bool,
     mut encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
+    scratch: &mut String,
     output: &mut impl Write,
 ) -> Result<bool> {
     let element = array_element_type(ty)?;
     let binary = format == Format::Binary;
     if binary { write_array_header(ty, element, cells.len(), has_nulls, output)?; } else { write_bytes(output, b"{")?; }
     let mut saw_null = false;
-    let mut scratch = String::new();
     for (index, cell) in cells.enumerate() {
         if output_w29_step::is_separated(binary, index) { write_bytes(output, b",")?; }
         let cell = encode(element, cell)?;
-        if binary { saw_null |= write_binary_cell(element, cell, output)?; } else { write_text_cell(ty, element, cell, &mut scratch, output)?; }
+        if binary { saw_null |= write_binary_cell(element, cell, output)?; } else { write_text_cell(ty, element, cell, scratch, output)?; }
     }
     if !binary { write_bytes(output, b"}")?; }
     Ok(saw_null)
@@ -424,9 +424,6 @@ fn interval_parts(value: &Value) -> Result<(i32, i32, i64)> {
     rtdb_storage_encoding::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
 }
 fn decimal_text(value: &rtdb_storage_encoding::decimal_text::DecimalValue) -> String { rtdb_storage_encoding::decimal_text::decimal_text(value) }
-fn float_text(value: f64, single: Option<f32>) -> String {
-    single.map_or_else(|| rtdb_scalar::float_text::java_f64_text(value), rtdb_scalar::float_text::java_f32_text)
-}
 fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::from_code(UNSUPPORTED_VALUE_OPERATION, format!("{} has no {operation}", ty.descriptor().name)) }
 fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::from_code(INCOMPATIBLE_VALUE, format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
 
@@ -471,25 +468,24 @@ fn json_elements(value: &Value, ld: bool, output: &mut String, depth: usize) -> 
 fn json_scalar(value: &Value, ld: bool, output: &mut String) -> Result<()> {
     match value {
         Value::Null | Value::Undefined => output.push_str("null"),
-        Value::Bool(value) => output.push_str(&value.to_string()),
+        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
         Value::F32(value) => json_float(f64::from(*value), Some(*value), output)?,
         Value::F64(value) => json_float(*value, None, output)?,
         Value::Decimal(value) => json_tagged("xt:decimal", &decimal_text(value), ld, output)?,
         Value::Utf8(value) => json_string(value, output)?,
-        value => match integer_text(value) { Some(text) => output.push_str(&text), None => json_text(value, ld, output)? },
+        value => match rtdb_storage_encoding::numeric::integer(value) {
+            Some(integer) => {
+                use std::fmt::Write as _;
+                write!(output, "{integer}").map_err(invalid)?;
+            }
+            None => json_text(value, ld, output)?,
+        },
     }
     Ok(())
 }
-fn integer_text(value: &Value) -> Option<String> {
-    match value {
-        Value::I8(value) => Some(value.to_string()), Value::I16(value) => Some(value.to_string()), Value::I32(value) => Some(value.to_string()), Value::I64(value) => Some(value.to_string()),
-        Value::U8(value) => Some(value.to_string()), Value::U16(value) => Some(value.to_string()), Value::U32(value) => Some(value.to_string()), Value::U64(value) => Some(value.to_string()),
-        _ => None,
-    }
-}
 fn json_float(value: f64, single: Option<f32>, output: &mut String) -> Result<()> {
     if !value.is_finite() { return Err(invalid("JSON cannot encode a non-finite number")); }
-    output.push_str(&float_text(value, single));
+    rtdb_scalar::float_text::write_java_float(output, value, single);
     Ok(())
 }
 /// A number that JSON-LD names by its type, and that plain JSON writes without quotes.

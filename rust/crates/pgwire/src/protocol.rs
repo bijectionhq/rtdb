@@ -12,7 +12,7 @@ use rtdb_session::restart::{judged_loss, on_newest_root};
 mod row_codec;
 use row_codec::{DataRow, ResultColumn, decode_transit_argument};
 
-use crate::codec::{CellEncoder, Format, SessionEnvironment};
+use crate::codec::{CellEncoder, CellScratch, Format, SessionEnvironment};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_session::session_control::{ControlKind, SessionControl};
 use rtdb_session::connection::ControlArguments;
@@ -1433,11 +1433,11 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
         })
         .collect();
     let mut body = DataRow::new(memory)?;
-    let mut float_text = String::new();
+    let mut cells = CellScratch::new(memory);
     for row in rows {
         body.begin(count)?;
         for encoder in &encoders {
-            encoder.write(row, memory, &mut float_text, &mut body)?;
+            encoder.write(row, &mut cells, &mut body)?;
         }
         writer.finish_frame(body.frame()?).await?;
     }
@@ -1689,10 +1689,10 @@ mod tests {
             for format in [Format::Text, Format::Binary] {
                 let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
-                write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual).unwrap();
+                write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &mut CellScratch::new(&memory), &mut actual).unwrap();
                 assert_eq!(actual.bytes.as_ref(), &(-1i32).to_be_bytes());
                 actual.bytes.clear();
-                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut actual);
+                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &mut CellScratch::new(&memory), &mut actual);
                 match crate::codec::encode_value(ty, format, &value, &environment) {
                     Ok(payload) => {
                         direct.unwrap();
@@ -1712,7 +1712,7 @@ mod tests {
         let mut output = DataRow::new(&memory).unwrap();
         let encoder = CellEncoder::new(PgType::Int8, Format::Text, &logical, &environment);
         for row in 0..array.len() {
-            write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row }, &memory, &mut output).unwrap();
+            write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row }, &mut CellScratch::new(&memory), &mut output).unwrap();
         }
         assert_eq!(output.bytes.as_ref(), b"\0\0\0\x017\0\0\0\x02-5");
     }
@@ -1738,7 +1738,7 @@ mod tests {
             for format in [Format::Text, Format::Binary] {
                 let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
-                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual);
+                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &mut CellScratch::new(&memory), &mut actual);
                 let codec = crate::codec::encode_value(ty, format, &value, &environment);
                 if fits {
                     let payload = codec.unwrap();
@@ -1798,7 +1798,7 @@ mod tests {
                 let start = output.bytes.len();
                 for row in 0..2 {
                     let cell = ArrowCell { field: &field, array: array.as_ref(), row };
-                    write_cell(&encoder, cell, &memory, &mut output).unwrap();
+                    write_cell(&encoder, cell, &mut CellScratch::new(&memory), &mut output).unwrap();
                 }
                 let end = start + 4 + payload.len();
                 assert_eq!(&output.bytes[start..start + 4], &(payload.len() as i32).to_be_bytes());
@@ -1829,7 +1829,7 @@ mod tests {
             let memory = MemoryBudget::new(limit);
             let mut output = DataRow::new(&memory).unwrap();
             let encoder = CellEncoder::new(PgType::Numeric, Format::Binary, &logical, &environment);
-            let error = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
+            let error = write_cell(&encoder, cell, &mut CellScratch::new(&memory), &mut output).unwrap_err();
             assert_eq!(error.code.name, code);
             if matches!(scale, i32::MIN | i32::MAX) {
                 assert_eq!(error, crate::codec::encode_value(PgType::Numeric, Format::Binary, &value, &environment).unwrap_err());
@@ -1871,7 +1871,7 @@ mod tests {
                 let mut actual = DataRow::new(&memory).unwrap();
                 actual.cell(b"previous").unwrap();
                 let start = actual.bytes.len();
-                write_cell(&encoder, cell, &memory, &mut actual).unwrap();
+                write_cell(&encoder, cell, &mut CellScratch::new(&memory), &mut actual).unwrap();
                 assert_eq!(&actual.bytes[start..start + 4], &(expected.len() as i32).to_be_bytes());
                 assert_eq!(&actual.bytes[start + 4..], &expected);
                 assert_eq!(memory.used_bytes(), actual.bytes.capacity() + 256);
@@ -1892,7 +1892,7 @@ mod tests {
             let mut output = DataRow::new(&memory).unwrap();
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
             let encoder = CellEncoder::new(PgType::Json, Format::Text, &logical, &environment);
-            let actual = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
+            let actual = write_cell(&encoder, cell, &mut CellScratch::new(&memory), &mut output).unwrap_err();
             if let Err(expected) = crate::codec::encode_value(PgType::Json, Format::Text, &value, &environment) {
                 assert_eq!(actual, expected);
             } else {
@@ -1911,7 +1911,7 @@ mod tests {
         let logical = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary);
         let env = SessionEnvironment::default();
         let encoder = CellEncoder::new(PgType::Bytes, Format::Text, &logical, &env);
-        write_cell(&encoder, ArrowCell { field: &field, array: &values, row: 0 }, &memory, &mut output).unwrap();
+        write_cell(&encoder, ArrowCell { field: &field, array: &values, row: 0 }, &mut CellScratch::new(&memory), &mut output).unwrap();
         assert_eq!(output.bytes.len(), 6 + input.len() * 2);
         assert!(memory.used_bytes() >= output.bytes.capacity());
         drop(output);

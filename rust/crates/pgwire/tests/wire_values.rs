@@ -1,6 +1,6 @@
 use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pgwire::codec::{CellEncoder, Format, SessionEnvironment, decode, encode, encode_value, read_text};
+use rtdb_pgwire::codec::{CellEncoder, CellScratch, Format, SessionEnvironment, decode, encode, encode_value, read_text};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::{logical::TimeUnit, value::Value};
 
@@ -245,11 +245,12 @@ fn cell_encoder_streams_primitives_and_nulls_without_fallback_duplication() {
     let field = rtdb_columnar::to_field("n", &logical).unwrap();
     let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
     let encoder = CellEncoder::new(PgType::Int8, Format::Text, &logical, &env);
+    let mut scratch = CellScratch::new(&memory);
     let mut out = Vec::new();
-    assert!(encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut out).unwrap());
+    assert!(encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &mut scratch, &mut out).unwrap());
     assert_eq!(out, b"42");
     out.clear();
-    assert!(!encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut out).unwrap());
+    assert!(!encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &mut scratch, &mut out).unwrap());
     assert!(out.is_empty());
 }
 

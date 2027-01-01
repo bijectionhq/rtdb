@@ -12,6 +12,9 @@ See https://github.com/bijectionhq/bijection/blob/main/llm-wiki/wiki/connectors/
 == Ownership
 
 The codecs are passive functions.
+The frontend shares one `CellScratch` across the `CellEncoder` calls for a delivery chunk.
+The chunk pays for its column descriptors and float buffer, and each numeric or array cell returns its temporary charge as soon as the writer finishes or fails.
+The row keeps its own charge until the transport has taken its frame and the chunk releases the reusable buffer.
 `decode` reserves before constructing the value and returns `DecodedValue`; `into_parts` transfers the value together with the reservation that must accompany it.
 `encode` returns an optional `EncodedValue`, with SQL null represented by absence and payload storage charged until that owner is dropped.
 `SessionEnvironment::new` reserves before copying session parameters and the effective timezone.

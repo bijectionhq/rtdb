@@ -13,7 +13,7 @@ use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 use super::{
     Anomaly, ArrayElement, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
     PgType, Result, SessionEnvironment, TextDialect, Value, Write, array_element_type,
-    array_payload, date_binary, date_text, duration_text, encode, encode_value, float_text,
+    array_payload, date_binary, date_text, duration_text, encode, encode_value,
     interval_text, invalid, nanos, size_error, time_binary, time_text,
     timestamp_text, unsupported, write_array_payload, write_bytes,
     write_error, write_integer, write_json, write_range, write_timestamp,
@@ -25,6 +25,37 @@ mod arrow_step;
 mod scalar;
 use arrow_step::{Stored, Wanted};
 use scalar::{json_integer, range_bounds, temporal_text, write_scalar};
+
+/// One writer's scratch for a run of cells on the same budget.
+/// The caller covers the small float buffer alongside its row encoders.
+pub struct CellScratch<'a> {
+    memory: &'a Arc<MemoryBudget>,
+    pub(crate) float: String,
+    workspace: Option<MemoryReservation>,
+}
+
+impl<'a> CellScratch<'a> {
+    pub fn new(memory: &'a Arc<MemoryBudget>) -> Self {
+        Self { memory, float: String::new(), workspace: None }
+    }
+
+    /// Keep a private reservation control, releasing its entire charge after each write.
+    fn with_workspace<T>(&mut self, bytes: usize, write: impl FnOnce(&mut String) -> Result<T>) -> Result<T> {
+        let lease = match &mut self.workspace {
+            Some(lease) => {
+                lease.cover(bytes)?;
+                lease
+            }
+            slot @ None => {
+                let lease = Arc::try_unwrap(self.memory.reserve(bytes)?).map_err(|_| size_error())?;
+                slot.insert(lease)
+            }
+        };
+        let result = write(&mut self.float);
+        lease.settle_to(0)?;
+        result
+    }
+}
 
 /// PostgreSQL type, format and logical interpretation of a result column.
 pub struct CellEncoder<'a> {
@@ -62,10 +93,10 @@ impl<'a> CellEncoder<'a> {
     pub fn write_cell(
         &self,
         cell: ArrowCell<'_>,
-        memory: &Arc<MemoryBudget>,
+        scratch: &mut CellScratch<'_>,
         output: &mut impl Write,
     ) -> Result<bool> {
-        match write_arrow_cell(self.ty, self.format, cell, self.environment, memory, output)? {
+        match write_arrow_cell(self.ty, self.format, cell, self.environment, scratch, output)? {
             ArrowWrite::Written => Ok(true),
             ArrowWrite::Null => Ok(false),
             ArrowWrite::Unsupported => {
@@ -75,6 +106,7 @@ impl<'a> CellEncoder<'a> {
                     cell.field,
                     cell.array,
                     cell.row,
+                    &mut scratch.float,
                     output,
                 )? {
                     ArrowWrite::Written => Ok(true),
@@ -86,7 +118,7 @@ impl<'a> CellEncoder<'a> {
                             self.logical,
                             cell,
                             self.environment,
-                            memory,
+                            scratch.memory,
                         )? {
                             None => Ok(false),
                             Some(encoded) => {
@@ -112,18 +144,19 @@ fn write_primitive_cell(
     field: &arrow_schema::Field,
     array: &dyn arrow_array::Array,
     row: usize,
+    float: &mut String,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     if let DataType::Union(fields, UnionMode::Dense) = array.data_type() {
         if arrow_step::is_annotated(!field.metadata().is_empty(), false) {
             return Ok(ArrowWrite::Unsupported);
         }
-        return write_active_child(ty, format, fields, array, row, output);
+        return write_active_child(ty, format, fields, array, row, float, output);
     }
     let Some(column) = PrimitiveColumn::bind(ty, format, field, array) else {
         return Ok(ArrowWrite::Unsupported);
     };
-    if column.write(row, &mut String::new(), output)? {
+    if column.write(row, float, output)? {
         Ok(ArrowWrite::Written)
     } else {
         Ok(ArrowWrite::Null)
@@ -137,6 +170,7 @@ fn write_active_child(
     fields: &arrow_schema::UnionFields,
     array: &dyn arrow_array::Array,
     row: usize,
+    float: &mut String,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     let union = array
@@ -154,6 +188,7 @@ fn write_active_child(
         child,
         union.child(tag).as_ref(),
         union.value_offset(row),
+        float,
         output,
     )
 }
@@ -334,22 +369,22 @@ pub fn write_arrow_cell(
     format: Format,
     cell: ArrowCell<'_>,
     environment: &SessionEnvironment,
-    memory: &Arc<MemoryBudget>,
+    scratch: &mut CellScratch<'_>,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     let ty = resolved(ty, environment);
     let early = match ty {
         PgType::Transit => Some(ArrowWrite::Unsupported),
         PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s =>
-            Some(write_arrow_array(ty, format, cell, memory, output)?),
-        PgType::Numeric => Some(write_arrow_numeric(format, cell, memory, output)?),
+            Some(write_arrow_array(ty, format, cell, scratch, output)?),
+        PgType::Numeric => Some(write_arrow_numeric(format, cell, scratch, output)?),
         PgType::Keyword => write_keyword(cell, output)?,
         PgType::Int2 | PgType::Int4 | PgType::Int8 => write_other_integer(ty, format, cell, output)?,
         _ => None,
     };
     match early {
         Some(write) => Ok(write),
-        None => write_rendered(ty, format, cell, environment, memory, output),
+        None => write_rendered(ty, format, cell, environment, scratch, output),
     }
 }
 
@@ -425,7 +460,7 @@ fn write_rendered(
     format: Format,
     cell: ArrowCell<'_>,
     environment: &SessionEnvironment,
-    memory: &Arc<MemoryBudget>,
+    scratch: &mut CellScratch<'_>,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     if !is_rendered(ty) {
@@ -436,7 +471,8 @@ fn write_rendered(
         return Ok(ArrowWrite::Null);
     }
     if matches!(ty, PgType::Json | PgType::JsonLd) {
-        json_cell(cell, ty == PgType::JsonLd, output, Some(memory), 0)?;
+        let mut json = JsonWriter { ld: ty == PgType::JsonLd, memory: Some(scratch.memory), float: &mut scratch.float };
+        json_cell(cell, &mut json, output, 0)?;
     } else if !write_scalar(ty, format, cell.physical()?, environment, output)? {
         return Ok(ArrowWrite::Unsupported);
     }
@@ -461,7 +497,7 @@ pub(in crate::codec) fn decimal_display(parameters: DecimalParameters, mut buffe
 fn write_arrow_numeric(
     format: Format,
     cell: ArrowCell<'_>,
-    memory: &Arc<MemoryBudget>,
+    scratch: &mut CellScratch<'_>,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     if cell.is_null()? {
@@ -474,14 +510,12 @@ fn write_arrow_numeric(
         Format::Binary => {
             let coefficient = coefficient(&buffer, parameters)?;
             super::super::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
-            let _scratch = memory.reserve(8192)?;
-            super::super::binary::write_numeric(coefficient, parameters.scale, output)?;
+            scratch.with_workspace(8192, |_| super::super::binary::write_numeric(coefficient, parameters.scale, output))?;
         }
-        Format::Text => {
-            let _scratch = memory.reserve(8192)?;
+        Format::Text => scratch.with_workspace(8192, |_| {
             let decimal = decimal_display(parameters, buffer).ok_or_else(size_error)?;
-            write!(output, "{decimal}").map_err(write_error)?;
-        }
+            write!(output, "{decimal}").map_err(write_error)
+        })?,
     }
     Ok(ArrowWrite::Written)
 }
@@ -535,7 +569,8 @@ fn encode_numeric(
 fn encode_json(cell: ArrowCell<'_>, ld: bool, memory: &Arc<MemoryBudget>) -> Result<Option<EncodedValue>> {
     let reservation = memory.reserve(structured_bound(cell)?)?;
     let mut bytes = Vec::new();
-    json_cell(cell, ld, &mut bytes, None, 0)?;
+    let mut json = JsonWriter { ld, memory: None, float: &mut String::new() };
+    json_cell(cell, &mut json, &mut bytes, 0)?;
     settle(bytes, reservation)
 }
 
@@ -586,7 +621,7 @@ fn write_arrow_array(
     ty: PgType,
     format: Format,
     cell: ArrowCell<'_>,
-    memory: &Arc<MemoryBudget>,
+    scratch: &mut CellScratch<'_>,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     if cell.is_null()? {
@@ -608,15 +643,17 @@ fn write_arrow_array(
         };
         has_nulls |= matches!(value, ArrayElement::Null);
     }
-    let _reservation = memory.reserve(array_bound(ty, cell, range.len())?)?;
-    write_array_payload(
-        ty,
-        format,
-        values(),
-        has_nulls,
-        |element, value| typed_array_element(element, value.physical()?)?.ok_or_else(size_error),
-        output,
-    )?;
+    scratch.with_workspace(array_bound(ty, cell, range.len())?, |float| {
+        write_array_payload(
+            ty,
+            format,
+            values(),
+            has_nulls,
+            |element, value| typed_array_element(element, value.physical()?)?.ok_or_else(size_error),
+            float,
+            output,
+        )
+    })?;
     Ok(ArrowWrite::Written)
 }
 
@@ -678,11 +715,18 @@ fn read_leaf(cell: ArrowCell<'_>) -> Result<Value> {
     rtdb_columnar::read_value(cell.field, cell.array, cell.row)
 }
 
+/// Retained JSON has already paid for the whole cell.
+/// A streaming writer admits validation of unrenderable leaves as it reaches them.
+struct JsonWriter<'a> {
+    ld: bool,
+    memory: Option<&'a Arc<MemoryBudget>>,
+    float: &'a mut String,
+}
+
 fn json_cell(
     cell: ArrowCell<'_>,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
     depth: usize,
 ) -> Result<()> {
     if !arrow_step::admits_depth(depth) {
@@ -695,28 +739,27 @@ fn json_cell(
     if let Some(text) = cell.utf8() {
         return write_json(output, &text);
     }
-    json_value(cell, ld, output, memory, depth)
+    json_value(cell, json, output, depth)
 }
 
 /// Writes a cell that is neither null nor text.
 fn json_value(
     cell: ArrowCell<'_>,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
     depth: usize,
 ) -> Result<()> {
     if let Some((parameters, buffer)) = cell.decimal_coefficient()? {
-        return json_decimal(parameters, buffer, ld, output);
+        return json_decimal(parameters, buffer, json.ld, output);
     }
     if let Some(children) = cell.structure() {
-        return json_object(children, ld, output, memory, depth);
+        return json_object(children, json, output, depth);
     }
     match cell.sequence_kind() {
-        Some(ListKind::Map { .. }) => json_map(cell, ld, output, memory, depth),
+        Some(ListKind::Map { .. }) => json_map(cell, json, output, depth),
         Some(kind @ (ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set)) =>
-            json_sequence(cell, kind == ListKind::Set, ld, output, memory, depth),
-        _ => json_leaf(cell, ld, output, memory),
+            json_sequence(cell, kind == ListKind::Set, json, output, depth),
+        _ => json_leaf(cell, json, output),
     }
 }
 
@@ -737,9 +780,8 @@ fn json_decimal(
 /// Writes the children that are not null, each under the name of its field.
 fn json_object<'a>(
     children: impl Iterator<Item = ArrowCell<'a>>,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
     depth: usize,
 ) -> Result<()> {
     write_bytes(output, b"{")?;
@@ -754,16 +796,15 @@ fn json_object<'a>(
         comma = true;
         write_json(output, child.field.name())?;
         write_bytes(output, b":")?;
-        json_cell(child, ld, output, memory, depth + 1)?;
+        json_cell(child, json, output, depth + 1)?;
     }
     write_bytes(output, b"}")
 }
 
 fn json_map(
     cell: ArrowCell<'_>,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
     depth: usize,
 ) -> Result<()> {
     write_bytes(output, b"{")?;
@@ -772,9 +813,9 @@ fn json_map(
         if arrow_step::needs_comma(index) {
             write_bytes(output, b",")?;
         }
-        json_map_key(key, output, memory)?;
+        json_map_key(key, output, json.memory)?;
         write_bytes(output, b":")?;
-        json_cell(value, ld, output, memory, depth + 1)?;
+        json_cell(value, json, output, depth + 1)?;
     }
     write_bytes(output, b"}")
 }
@@ -782,12 +823,11 @@ fn json_map(
 fn json_sequence(
     cell: ArrowCell<'_>,
     set: bool,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
     depth: usize,
 ) -> Result<()> {
-    let tagged = arrow_step::tags_set(ld, set);
+    let tagged = arrow_step::tags_set(json.ld, set);
     if tagged {
         write_bytes(output, b"{\"@type\":\"xt:set\",\"@value\":")?;
     }
@@ -796,7 +836,7 @@ fn json_sequence(
         if arrow_step::needs_comma(index) {
             write_bytes(output, b",")?;
         }
-        json_cell(child, ld, output, memory, depth + 1)?;
+        json_cell(child, json, output, depth + 1)?;
     }
     write_bytes(output, if tagged { b"]}" } else { b"]" })
 }
@@ -824,9 +864,8 @@ fn extension_of(field: &arrow_schema::Field) -> Option<Option<rtdb_storage_encod
 
 fn json_leaf(
     cell: ArrowCell<'_>,
-    ld: bool,
+    json: &mut JsonWriter<'_>,
     output: &mut impl Write,
-    memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
     if let Some(value) = json_integer(cell) {
         return write!(output, "{value}").map_err(write_error);
@@ -834,11 +873,11 @@ fn json_leaf(
     let ArrowCell { field, array, row } = cell;
     match (field.data_type(), extension_of(field)) {
         (DataType::Boolean, None) => write_bytes(output, boolean_text(array.as_boolean().value(row))),
-        (DataType::Float32 | DataType::Float64, None) => json_float(cell, output),
+        (DataType::Float32 | DataType::Float64, None) => json_float(cell, json.float, output),
         (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Keyword))) =>
-            json_scalar_text(output, ld, "xt:keyword", array.as_string::<i32>().value(row)),
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_uuid(cell, ld, output),
-        _ => json_temporal(cell, ld, output, memory),
+            json_scalar_text(output, json.ld, "xt:keyword", array.as_string::<i32>().value(row)),
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_uuid(cell, json.ld, output),
+        _ => json_temporal(cell, json.ld, output, json.memory),
     }
 }
 
@@ -846,13 +885,13 @@ fn boolean_text(value: bool) -> &'static [u8] {
     if value { b"true" } else { b"false" }
 }
 
-fn json_float(ArrowCell { array, row, .. }: ArrowCell<'_>, output: &mut impl Write) -> Result<()> {
+fn json_float(ArrowCell { array, row, .. }: ArrowCell<'_>, float: &mut String, output: &mut impl Write) -> Result<()> {
     let single = array.as_primitive_opt::<Float32Type>().map(|values| values.value(row));
     let value = single.map_or_else(|| array.as_primitive::<Float64Type>().value(row), f64::from);
     if !value.is_finite() {
         return Err(invalid("JSON cannot encode a non-finite number"));
     }
-    write_bytes(output, float_text(value, single).as_bytes())
+    super::write_float_cell(value, single, float, output)
 }
 
 fn json_uuid(cell: ArrowCell<'_>, ld: bool, output: &mut impl Write) -> Result<()> {
@@ -913,7 +952,7 @@ fn json_leaf_key(
         (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Keyword))) => {
             write_json(output, &array.as_string::<i32>().value(row))
         }
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_leaf(key, false, output, None),
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_uuid(key, false, output),
         _ => {
             if let Some((_, text)) = temporal_text(key)? {
                 return write_json(output, &text);
@@ -967,10 +1006,71 @@ fn map_entry(cell: ArrowCell<'_>) -> Result<(ArrowCell<'_>, ArrowCell<'_>)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ArrowCell, ArrowWrite, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
+        ArrowCell, ArrowWrite, CellEncoder, CellScratch, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
         encode_arrow, encode_value, write_arrow_cell,
     };
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+
+    #[test]
+    fn array_and_nested_json_floats_share_one_buffer_across_rows() {
+        let memory = MemoryBudget::new(1 << 20);
+        let environment = SessionEnvironment::default();
+        let mut scratch = CellScratch::new(&memory);
+        scratch.float.reserve(64);
+        let allocation = scratch.float.as_ptr();
+        let numbers = Value::list(vec![Value::F64(f64::from_bits(1)), Value::Null, Value::F64(-0.0)]);
+        let object = Value::Struct(StructFields::from([
+            ("bool".into(), Value::Bool(true)),
+            ("integer".into(), Value::U64(u64::MAX)),
+            ("nested".into(), numbers.clone()),
+        ]));
+        for (ty, value, expected) in [
+            (PgType::Float8s, numbers, "{4.9E-324,NULL,-0.0}"),
+            (PgType::JsonLd, object, r#"{"bool":true,"integer":18446744073709551615,"nested":[4.9E-324,null,-0.0]}"#),
+        ] {
+            let logical = value.logical_type();
+            let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
+            let field = rtdb_columnar::to_field("values", &logical).unwrap();
+            let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+            let encoder = CellEncoder::new(ty, Format::Text, &logical, &environment);
+            let mut out = Vec::new();
+            scratch.float.clear();
+            assert!(encoder.write_cell(cell, &mut scratch, &mut out).unwrap());
+            assert_eq!(out.as_slice(), expected.as_bytes());
+            assert_eq!(out, encode_value(ty, Format::Text, &value, &environment).unwrap());
+            assert_eq!(scratch.float.as_ptr(), allocation);
+            assert_eq!(scratch.float, "-0.0");
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn numeric_workspace_returns_the_charge_on_failure_and_rechecks_admission_on_reuse() {
+        let memory = MemoryBudget::new(8192);
+        let environment = SessionEnvironment::default();
+        let value = Value::Decimal(DecimalValue::new(123i32.to_be_bytes().to_vec(), 8, 2, 32).unwrap());
+        let logical = value.logical_type();
+        let field = rtdb_columnar::to_field("amount", &logical).unwrap();
+        let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
+        let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+        let encoder = CellEncoder::new(PgType::Numeric, Format::Text, &logical, &environment);
+        let mut scratch = CellScratch::new(&memory);
+        let mut full: &mut [u8] = &mut [];
+        assert!(encoder.write_cell(cell, &mut scratch, &mut full).is_err());
+        assert_eq!(scratch.workspace.as_ref().unwrap().bytes(), 0);
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(memory.peak_bytes(), 8192);
+        let held = memory.reserve(1).unwrap();
+        let mut output = Vec::new();
+        assert!(encoder.write_cell(cell, &mut scratch, &mut output).unwrap_err().is_memory_exhausted());
+        assert!(output.is_empty());
+        assert_eq!(memory.used_bytes(), 1);
+        drop(held);
+        assert!(encoder.write_cell(cell, &mut scratch, &mut output).unwrap());
+        assert_eq!(output, b"1.23");
+        assert_eq!(scratch.workspace.as_ref().unwrap().bytes(), 0);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn signed_decimal_widths_and_scales_have_one_spelling_in_each_arrow_writer() {
@@ -994,7 +1094,7 @@ mod tests {
             let linked = format!(r#"{{"@type":"xt:decimal","@value":"{text}"}}"#);
             for (ty, expected) in [(PgType::Numeric, text), (PgType::Json, text), (PgType::JsonLd, linked.as_str())] {
                 let mut out = Vec::new();
-                let written = write_arrow_cell(ty, Format::Text, cell, &environment, &memory, &mut out).unwrap();
+                let written = write_arrow_cell(ty, Format::Text, cell, &environment, &mut CellScratch::new(&memory), &mut out).unwrap();
                 assert!(matches!(written, ArrowWrite::Written));
                 assert_eq!(out.as_slice(), expected.as_bytes());
                 let retained = encode_arrow(ty, Format::Text, &logical, cell, &environment, &memory).unwrap().unwrap();
@@ -1049,7 +1149,7 @@ mod tests {
                 let expected = encode_value(ty, format, &value, &environment).unwrap();
                 let mut bytes = Vec::new();
                 assert!(matches!(
-                    write_arrow_cell(ty, format, cell, &environment, &memory, &mut bytes).unwrap(),
+                    write_arrow_cell(ty, format, cell, &environment, &mut CellScratch::new(&memory), &mut bytes).unwrap(),
                     ArrowWrite::Written
                 ));
                 assert_eq!(bytes, expected, "{ty:?} {format:?}");
@@ -1070,7 +1170,7 @@ mod tests {
         let mut output = Vec::new();
         let written = write_arrow_cell(
             PgType::Float4s, Format::Binary, cell, &SessionEnvironment::default(),
-            &MemoryBudget::new(1 << 20), &mut output,
+            &mut CellScratch::new(&MemoryBudget::new(1 << 20)), &mut output,
         ).unwrap();
         assert!(matches!(written, ArrowWrite::Written));
         let words = [1i32, 1, 700, 2, 1, 4, 0x7fa0_0001, -1];
@@ -1087,13 +1187,13 @@ mod tests {
         let environment = SessionEnvironment::default();
         let mut output = Vec::new();
         let error = write_arrow_cell(
-            PgType::Int8s, Format::Binary, cell, &environment, &MemoryBudget::new(0), &mut output,
+            PgType::Int8s, Format::Binary, cell, &environment, &mut CellScratch::new(&MemoryBudget::new(0)), &mut output,
         ).err().unwrap();
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert!(output.is_empty());
 
         write_arrow_cell(
-            PgType::Int8s, Format::Binary, cell, &environment, &MemoryBudget::new(1 << 20), &mut output,
+            PgType::Int8s, Format::Binary, cell, &environment, &mut CellScratch::new(&MemoryBudget::new(1 << 20)), &mut output,
         ).unwrap();
         assert_eq!(output, encode_value(PgType::Int8s, Format::Binary, &value, &environment).unwrap());
     }
@@ -1112,7 +1212,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         for format in [Format::Text, Format::Binary] {
             let mut output = b"previous cell".to_vec();
-            let written = write_arrow_cell(PgType::Texts, format, cell, &environment, &memory, &mut output).unwrap();
+            let written = write_arrow_cell(PgType::Texts, format, cell, &environment, &mut CellScratch::new(&memory), &mut output).unwrap();
             assert!(matches!(written, ArrowWrite::Unsupported));
             assert_eq!(output.as_slice(), b"previous cell");
             let actual = encode_arrow(PgType::Texts, format, &logical, cell, &environment, &memory).err().unwrap();
@@ -1138,7 +1238,7 @@ mod tests {
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
             for format in [Format::Text, Format::Binary] {
                 let mut output = Vec::new();
-                let actual = write_arrow_cell(ty, format, cell, &environment, &memory, &mut output);
+                let actual = write_arrow_cell(ty, format, cell, &environment, &mut CellScratch::new(&memory), &mut output);
                 match encode_value(ty, format, &value, &environment) {
                     Ok(expected) => {
                         assert!(matches!(actual.unwrap(), ArrowWrite::Written));
@@ -1168,7 +1268,7 @@ mod tests {
         ].into_iter().enumerate() {
             let cell = ArrowCell { field: &field, array: array.as_ref(), row };
             let mut output = Vec::new();
-            let written = write_arrow_cell(ty, Format::Binary, cell, &environment, &memory, &mut output).unwrap();
+            let written = write_arrow_cell(ty, Format::Binary, cell, &environment, &mut CellScratch::new(&memory), &mut output).unwrap();
             assert!(matches!(written, ArrowWrite::Written));
             assert_eq!(output, expected);
         }

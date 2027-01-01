@@ -2,7 +2,7 @@ use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, 
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pgwire::codec::{CellEncoder, Format, decode, decode_argument};
+use rtdb_pgwire::codec::{CellEncoder, CellScratch, Format, decode, decode_argument};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::value::Value;
 
@@ -239,7 +239,7 @@ fn binary_float_arrow_output_preserves_same_width_bits() {
             .unwrap().unwrap();
         let encoder = CellEncoder::new(ty, Format::Binary, &logical, &environment);
         let mut streamed = Vec::new();
-        assert!(encoder.write_cell(cell, &memory, &mut streamed).unwrap());
+        assert!(encoder.write_cell(cell, &mut CellScratch::new(&memory), &mut streamed).unwrap());
         assert_eq!(streamed.as_slice(), encoded.as_slice());
         assert_eq!(encoded.as_slice(), payload);
     }

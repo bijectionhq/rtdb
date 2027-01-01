@@ -20,7 +20,7 @@ pub mod transit;
 
 pub use wire::Format;
 pub(crate) use output::PrimitiveColumn;
-pub use output::{ArrowWrite, CellEncoder, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
+pub use output::{ArrowWrite, CellEncoder, CellScratch, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
 use rtdb_storage_encoding::pg_type::PgType;
 pub use text::{read_text, read_text_column};
 pub use text::{read_tstzrange, text_value_reader, tstzrange_field};

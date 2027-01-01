@@ -41,12 +41,12 @@ impl<'a> ResultColumn<'a> {
     }
 
     pub(super) fn write(
-        &self, row: usize, memory: &Arc<MemoryBudget>, scratch: &mut String, out: &mut DataRow,
+        &self, row: usize, scratch: &mut CellScratch<'_>, out: &mut DataRow,
     ) -> Result<()> {
         match self {
             Self::Primitive(values) => {
                 let mut payload = DataRowPayload::new(out, true);
-                if values.write(row, scratch, &mut payload)? {
+                if values.write(row, &mut scratch.float, &mut payload)? {
                     payload.finish()
                 } else {
                     payload.row.null_cell()
@@ -54,7 +54,7 @@ impl<'a> ResultColumn<'a> {
             }
             Self::Cell { encoder, field, array } => {
                 let cell = rtdb_columnar::ArrowCell { field, array: *array, row };
-                write_cell(encoder, cell, memory, out)
+                write_cell(encoder, cell, scratch, out)
             }
         }
     }
@@ -63,7 +63,7 @@ impl<'a> ResultColumn<'a> {
 pub(super) fn write_cell(
     encoder: &CellEncoder<'_>,
     cell: rtdb_columnar::ArrowCell<'_>,
-    memory: &Arc<MemoryBudget>,
+    scratch: &mut CellScratch<'_>,
     out: &mut DataRow,
 ) -> Result<()> {
     if encoder.pg_type() == PgType::Transit {
@@ -75,7 +75,7 @@ pub(super) fn write_cell(
         return payload.finish();
     }
     let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);
-    if encoder.write_cell(cell, memory, &mut payload)? {
+    if encoder.write_cell(cell, scratch, &mut payload)? {
         payload.finish()
     } else {
         payload.row.null_cell()
@@ -204,8 +204,9 @@ mod tests {
     fn bound_arrays_keep_sliced_validity_and_wire_bytes_in_both_formats() {
         let memory = MemoryBudget::new(1 << 20);
         let environment = SessionEnvironment::default();
-        let mut scratch = String::with_capacity(64);
-        let allocation = scratch.as_ptr();
+        let mut scratch = CellScratch::new(&memory);
+        scratch.float.reserve(64);
+        let allocation = scratch.float.as_ptr();
         let mut out = DataRow::new(&memory).unwrap();
         for (ty, value) in [
             (PgType::Int2, Value::I8(-128)),
@@ -231,16 +232,16 @@ mod tests {
                 let bound = ResultColumn::bind(encoder, &field, slice.as_ref());
                 assert!(matches!(bound, ResultColumn::Primitive(_)), "{ty:?}");
                 out.bytes.clear();
-                bound.write(0, &memory, &mut scratch, &mut out).unwrap();
-                bound.write(1, &memory, &mut scratch, &mut out).unwrap();
+                bound.write(0, &mut scratch, &mut out).unwrap();
+                bound.write(1, &mut scratch, &mut out).unwrap();
                 let payload = crate::codec::encode_value(ty, format, &value, &environment).unwrap();
                 assert_eq!(&out.bytes[..4], &(-1i32).to_be_bytes());
                 assert_eq!(&out.bytes[4..8], &(payload.len() as i32).to_be_bytes());
                 assert_eq!(&out.bytes[8..], payload.as_slice());
-                assert_eq!(scratch.as_ptr(), allocation);
+                assert_eq!(scratch.float.as_ptr(), allocation);
             }
         }
-        assert!(!scratch.is_empty());
+        assert!(!scratch.float.is_empty());
     }
 
     #[test]
