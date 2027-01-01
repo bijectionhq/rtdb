@@ -56,6 +56,13 @@ pub(crate) struct Meters {
     entries: BTreeMap<u64, Instrument>,
 }
 
+fn read_timer(timer: &mut histogram::Timer, now_ms: i64, step: bool) -> histogram::Snapshot {
+    let read = step::timer_reader::<fn(&mut histogram::Timer, i64) -> histogram::Snapshot>(
+        step, histogram::Timer::step_snapshot, histogram::Timer::snapshot,
+    );
+    read(timer, now_ms)
+}
+
 impl Meters {
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
@@ -80,12 +87,11 @@ impl Meters {
                     counter.observe(total.load(Ordering::Relaxed));
                     CatalogMetric::Counter { name, tags: labels, count: counter.value(now_ms, step) }
                 }
-                Meter::Gauge { value } => {
-                    CatalogMetric::Gauge { name, tags: labels, unit: None, value: value.load(Ordering::Relaxed) as f64 }
-                }
+                Meter::Gauge { value } => CatalogMetric::Gauge {
+                    name, tags: labels, unit: None, value: value.load(Ordering::Relaxed) as f64,
+                },
                 Meter::Timer { timer } => {
-                    let mut timer = timer.lock();
-                    let snapshot = if step { timer.step_snapshot(now_ms) } else { timer.snapshot(now_ms) };
+                    let snapshot = read_timer(&mut timer.lock(), now_ms, step);
                     timer_metric(name, labels, snapshot)
                 }
             });

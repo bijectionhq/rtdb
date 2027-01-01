@@ -187,6 +187,16 @@ pub(crate) struct TraceRecord {
     _reservation: Arc<MemoryReservation>,
 }
 impl TraceRecord {
+    fn store_attribute(&mut self, attribute: Option<Attribute>) {
+        self.dropped_attributes = trace_step::after_attribute(self.dropped_attributes, attribute.is_some());
+        if let Some(attribute) = attribute {
+            match self.attributes.iter_mut().find(|held| held.name == attribute.name) {
+                Some(held) => *held = attribute,
+                None => self.attributes.push(attribute),
+            }
+        }
+    }
+
     pub(crate) fn attributes(&self) -> impl Iterator<Item = (&str, &str)> { self.attributes.iter().map(|attribute| (attribute.name.as_str(), attribute.value.text())) }
     /// Encodes `records` as one OTLP/HTTP protobuf `ExportTraceServiceRequest` whose one scope carries every span, in order.
     /// The reservation bounds the request messages and their encoding while both live, then shrinks to the encoded bytes
@@ -338,13 +348,8 @@ impl TraceSpan for RecordedSpan {
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
         let known = self.record.attributes.iter().any(|attribute| attribute.name == name);
         let refused = trace_step::refuses_attribute(known, self.record.attributes.len(), ATTRIBUTES);
-        let attribute = if refused { None } else { self.funded(name, value) };
-        let record = &mut self.record;
-        let Some(attribute) = attribute else { record.dropped_attributes = trace_step::one_more(record.dropped_attributes); return; };
-        match record.attributes.iter_mut().find(|held| held.name == name) {
-            Some(held) => *held = attribute,
-            None => record.attributes.push(attribute),
-        }
+        let attribute = (!refused).then(|| self.funded(name, value)).flatten();
+        self.record.store_attribute(attribute);
     }
 }
 impl Drop for RecordedSpan {

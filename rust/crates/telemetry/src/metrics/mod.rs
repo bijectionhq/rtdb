@@ -60,13 +60,19 @@ fn shard_index() -> usize {
     thread_local! { static SHARD: usize = registry_step::shard_of(NEXT_SHARD.fetch_add(1, std::sync::atomic::Ordering::Relaxed), SAMPLE_SHARDS); }
     SHARD.with(|shard| *shard)
 }
+impl Shard {
+    fn drain_into(shards: &[Self], pending: &mut Vec<Sample>) {
+        for shard in shards { pending.extend(shard.0.lock().drain(..)); }
+    }
+}
+
 struct State { timers: Vec<histogram::Timer>, counters: Counters, pending: Vec<Sample> }
 impl State {
     /// Applies every shard's samples in the order of their clock readings, as a lock taken per sample would have.
     #[allow(clippy::indexing_slicing, reason = "There is a timer for every `ExecutionTimer`, and a sample holds the index of one.")]
     fn absorb(&mut self, shards: &[Shard]) {
-        for shard in shards { self.pending.extend(shard.0.lock().drain(..)); }
-        self.pending.sort_unstable_by_key(|sample| sample.now_ms);
+        Shard::drain_into(shards, &mut self.pending);
+        self.pending.sort_unstable_by(|a, b| registry_step::sample_order(a.now_ms, b.now_ms));
         for sample in self.pending.drain(..) { self.timers[sample.timer].record(sample.elapsed, sample.now_ms); }
     }
 }

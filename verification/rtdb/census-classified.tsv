@@ -33235,7 +33235,7 @@ rust/crates/telemetry/src/metric_export/points.rs	points	shell	names the points 
 rust/crates/telemetry/src/metric_export/points.rs	size_error	shell	answers the one anomaly of a size that overflows
 rust/crates/telemetry/src/metric_export/points.rs	summary	shell	adds the sum and the count, and the average and the maximum where shows_extremes says so
 rust/crates/telemetry/src/metric_export/points.rs	truncate_utf16	shell	takes characters while units_after leaves room
-rust/crates/telemetry/src/metrics/accept.rs	counted	shell	reads the counter of each total
+rust/crates/telemetry/src/metrics/accept.rs	counted	shell	Loads only the atomic counter selected by accept_step::reader.
 rust/crates/telemetry/src/metrics/accept.rs	listed	shell	counts up from zero until total_at ends the list
 rust/crates/telemetry/src/metrics/accept.rs	register_accept	shell	tags the name of each total with the listener and registers them in the order of total_at
 rust/crates/telemetry/src/metrics/accept.rs	totals	shell	reads each total in the order of total_at
@@ -33267,9 +33267,9 @@ rust/crates/telemetry/src/metrics/meter.rs	register_counter	shell	Builds the cou
 rust/crates/telemetry/src/metrics/meter.rs	register_gauge	shell	Builds the gauge cell and attaches its registration.
 rust/crates/telemetry/src/metrics/meter.rs	register_meter	shell	Reserves checked descriptor bytes and inserts a unique descriptor under its next registration id.
 rust/crates/telemetry/src/metrics/meter.rs	register_timer	shell	registers the timer that the handle records into; open callees: register_meter (this file), origin (host/src/key_births.rs)
-rust/crates/telemetry/src/metrics/meter.rs	rows	shell	Samples the registered counter, gauge or timer and attaches registry labels.
+rust/crates/telemetry/src/metrics/meter.rs	rows	shell	Reads each instrument with timer_reader selecting the scrape period for timers.
 rust/crates/telemetry/src/metrics/meter.rs	set	shell	one atomic store
-rust/crates/telemetry/src/metrics/mod.rs	absorb	shell	drains the shards and records the samples in the order of their clock
+rust/crates/telemetry/src/metrics/mod.rs	absorb	shell	Drains each shard and applies samples in registry_step::sample_order.
 rust/crates/telemetry/src/metrics/mod.rs	connection_event	shell	adds one to the counter of the event
 rust/crates/telemetry/src/metrics/mod.rs	counter	shell	puts a count in the field that names it
 rust/crates/telemetry/src/metrics/mod.rs	counter_rows	shell	lists each counter under its name
@@ -33322,7 +33322,7 @@ rust/crates/telemetry/src/metrics/step.rs	new	shell	starts a counter, an observe
 rust/crates/telemetry/src/metrics/step.rs	observe	shell	credits the growth from observed_change and installs the new high-water mark
 rust/crates/telemetry/src/metrics/step.rs	value	shell	reads a counter or a counted pair and installs the returned meter state
 rust/crates/telemetry/src/metrics/trace.rs	admit_span	shell	reserves the bytes of a span and draws the identity that it needs
-rust/crates/telemetry/src/metrics/trace.rs	attribute	shell	trace_step::refuses_attribute and attribute_charge decide whether a span keeps an attribute
+rust/crates/telemetry/src/metrics/trace.rs	attribute	shell	Funds admitted attributes and applies after_attribute to count drops.
 rust/crates/telemetry/src/metrics/trace.rs	attribute_bytes	shell	sums the encoded lengths of one attribute
 rust/crates/telemetry/src/metrics/trace.rs	attributes	shell	projects the attributes of a record
 rust/crates/telemetry/src/metrics/trace.rs	close	shell	closes the queue
@@ -33361,6 +33361,16 @@ rust/crates/telemetry/src/tracing.rs	drop	shell	passes the call to close
 rust/crates/telemetry/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (telemetry/src/metrics/trace.rs)
 rust/crates/telemetry/src/tracing.rs	open	shell	reserves the checked tracing_step allocation and connects the recorder to its receiver
 rust/crates/telemetry/src/tracing.rs	size_error	shell	reports a checked allocation overflow through invalid
+rust/crates/telemetry/src/logging/template.rs	invalid	shell	Formats the template refusal with the fixed JSON_TEMPLATE anomaly code.
+rust/crates/telemetry/src/logging/template.rs	refused	shell	Formats the template refusal with the fixed JSON_TEMPLATE anomaly code.
+rust/crates/telemetry/src/logging/template.rs	unsupported	shell	Formats the template refusal with the fixed JSON_TEMPLATE anomaly code.
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
+rust/crates/telemetry/src/metric_export/mod.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
+rust/crates/telemetry/src/metrics/meter.rs	read_timer	shell	Invokes the snapshot method selected by timer_reader.
+rust/crates/telemetry/src/metrics/mod.rs	drain_into	shell	Drains the shards under one lock at a time.
+rust/crates/telemetry/src/metrics/trace.rs	store_attribute	shell	Stores a funded value by name and applies after_attribute to the drop count.
+rust/crates/telemetry/src/settings.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
+rust/crates/telemetry/src/tracing.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
 rust/crates/testkit/src/lib.rs	anchors	shell	wraps the base64 text of the client root in PEM lines and parses it as the anchors of the memory cell
 rust/crates/testkit/src/lib.rs	crash_keeper	shell	crashes and restarts the selected keeper without its unsynced tail
 rust/crates/testkit/src/lib.rs	create	shell	orders the database from the admin client and returns the client of that database

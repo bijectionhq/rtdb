@@ -121,3 +121,13 @@ pub(super) fn unix_nanos(micros: i64) -> u64 {
         u64::MAX
     }
 }
+
+/// A refused attribute and a failed reservation both lose one update.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    funded ==> out == dropped,
+    !funded && dropped < u32::MAX ==> out == dropped + 1,
+    dropped == u32::MAX ==> out == u32::MAX,
+))]
+pub(super) fn after_attribute(dropped: u32, funded: bool) -> u32 {
+    if funded { dropped } else { one_more(dropped) }
+}

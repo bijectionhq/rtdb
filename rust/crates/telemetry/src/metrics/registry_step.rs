@@ -127,3 +127,23 @@ pub(super) fn tagged_row_bytes(bytes: usize, key: usize, value: usize) -> Option
     let Some(whole) = keyed.checked_add(value) else { return None; };
     whole.checked_add(256)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == std::cmp::Ordering::Less) <==> left < right,
+    (out == std::cmp::Ordering::Equal) <==> left == right,
+    (out == std::cmp::Ordering::Greater) <==> left > right,
+))]
+pub(super) fn sample_order(left: i64, right: i64) -> std::cmp::Ordering {
+    if left < right { std::cmp::Ordering::Less }
+    else if left > right { std::cmp::Ordering::Greater }
+    else { std::cmp::Ordering::Equal }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn sample_order_handles_ties_and_the_full_clock_range() {
+    use std::cmp::Ordering;
+    assert_eq!(sample_order(i64::MAX, i64::MIN), Ordering::Greater);
+    assert_eq!(sample_order(0, 0), Ordering::Equal);
+    assert_eq!(sample_order(-1, 0), Ordering::Less);
+}

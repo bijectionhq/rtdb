@@ -55,3 +55,27 @@ pub(super) fn total_at(place: usize) -> Option<Total> {
         _ => None,
     }
 }
+
+/// Select the reader before taking any atomic loads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match total {
+        Total::Accepted => out == readers.0,
+        Total::RefusedPermits => out == readers.1,
+        Total::Errors => out == readers.2,
+        Total::HandshakeFailures => out == readers.3,
+        Total::AlpnMismatches => out == readers.4,
+        Total::Silent => out == readers.5,
+        Total::Unread => out == readers.6,
+    },
+))]
+pub(super) fn reader<T>(total: Total, readers: (T, T, T, T, T, T, T)) -> T {
+    match total {
+        Total::Accepted => readers.0,
+        Total::RefusedPermits => readers.1,
+        Total::Errors => readers.2,
+        Total::HandshakeFailures => readers.3,
+        Total::AlpnMismatches => readers.4,
+        Total::Silent => readers.5,
+        Total::Unread => readers.6,
+    }
+}

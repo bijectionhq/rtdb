@@ -29,15 +29,13 @@ fn name(total: Total) -> &'static str {
 }
 
 fn counted(accept: &AcceptMetrics, total: Total) -> u64 {
-    match total {
-        Total::Accepted => accept.accepted(),
-        Total::RefusedPermits => accept.refused_permits(),
-        Total::Errors => accept.accept_errors.load(Ordering::Relaxed),
-        Total::HandshakeFailures => accept.handshake_failures(),
-        Total::AlpnMismatches => accept.alpn_mismatches(),
-        Total::Silent => accept.silent(),
-        Total::Unread => accept.unread(),
-    }
+    let read = accept_step::reader::<fn(&AcceptMetrics) -> u64>(total, (
+        AcceptMetrics::accepted, AcceptMetrics::refused_permits,
+        |metrics| metrics.accept_errors.load(Ordering::Relaxed),
+        AcceptMetrics::handshake_failures, AcceptMetrics::alpn_mismatches,
+        AcceptMetrics::silent, AcceptMetrics::unread,
+    ));
+    read(accept)
 }
 
 fn totals(accept: &AcceptMetrics) -> Vec<u64> {

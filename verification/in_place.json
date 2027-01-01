@@ -215560,7 +215560,11 @@
         "rtdb_telemetry::tracing::tracing_step::reported_rejections": "rust/crates/telemetry/src/tracing_step.rs",
         "rtdb_telemetry::tracing::tracing_step::reservation": "rust/crates/telemetry/src/tracing_step.rs",
         "rtdb_telemetry::tracing::tracing_step::settings_bytes": "rust/crates/telemetry/src/tracing_step.rs",
-        "rtdb_telemetry::tracing::tracing_step::warning_only": "rust/crates/telemetry/src/tracing_step.rs"
+        "rtdb_telemetry::tracing::tracing_step::warning_only": "rust/crates/telemetry/src/tracing_step.rs",
+        "rtdb_telemetry::metrics::accept::accept_step::reader": "rust/crates/telemetry/src/metrics/accept_step.rs",
+        "rtdb_telemetry::metrics::trace::trace_step::after_attribute": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+        "rtdb_telemetry::metrics::registry_step::sample_order": "rust/crates/telemetry/src/metrics/registry_step.rs",
+        "rtdb_telemetry::metrics::meter::meter_step::timer_reader": "rust/crates/telemetry/src/metrics/meter_step.rs"
       },
       "controls": {
         "w11_cfg_otlp_interval_allows_subms": {
@@ -216892,6 +216896,30 @@
           "find": "ensures total(buckets.take(upto)) <= total(buckets),",
           "replace": "ensures total(buckets.take(upto)) < total(buckets),",
           "defect": "Says that all buckets hold more than themselves."
+        },
+        "telemetry_l2_reader": {
+          "file": "rust/crates/telemetry/src/metrics/accept_step.rs",
+          "find": "Total::Unread => readers.6",
+          "function": "rtdb_telemetry::metrics::accept::accept_step::reader",
+          "replace": "Total::Unread => readers.5"
+        },
+        "telemetry_l2_after_attribute": {
+          "function": "rtdb_telemetry::metrics::trace::trace_step::after_attribute",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+          "find": "if funded { dropped } else { one_more(dropped) }",
+          "replace": "if funded { one_more(dropped) } else { dropped }"
+        },
+        "telemetry_l2_sample_order": {
+          "function": "rtdb_telemetry::metrics::registry_step::sample_order",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
+          "find": "if left < right { std::cmp::Ordering::Less }",
+          "replace": "if left <= right { std::cmp::Ordering::Less }"
+        },
+        "telemetry_l2_timer_reader": {
+          "function": "rtdb_telemetry::metrics::meter::meter_step::timer_reader",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
+          "find": "if step { interval } else { cumulative }",
+          "replace": "if step { cumulative } else { interval }"
         }
       },
       "left_out": {

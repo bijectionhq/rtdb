@@ -85,3 +85,11 @@ pub(super) fn next_registration(id: u64) -> Option<u64> {
 pub(super) fn timer_ms(elapsed: u128) -> i64 {
     if elapsed <= i64::MAX as u128 { elapsed as i64 } else { i64::MAX }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    step ==> out == interval,
+    !step ==> out == cumulative,
+))]
+pub(super) fn timer_reader<T>(step: bool, interval: T, cumulative: T) -> T {
+    if step { interval } else { cumulative }
+}
