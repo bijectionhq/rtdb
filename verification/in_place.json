@@ -151861,6 +151861,10 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::partition_step::file_location": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::file_projection": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::file_put_end": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::visibility::visibility_step::stored_projection": "rust/crates/query-scan/src/visibility_step.rs",
         "rtdb_query_scan::partition_step::skip_versions": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::page_metadata::page_metadata_step::like_probe": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::partition_step::text_operations": "rust/crates/query-scan/src/partition_step.rs",
@@ -152054,6 +152058,34 @@
         "rtdb_query_scan::visibility::visibility_step::stored_in_put": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "query_scan_file_location": {
+          "function": "rtdb_query_scan::partition_step::file_location",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "Some((0, index as u32))",
+          "replace": "Some((1, index as u32))",
+          "defect": "Address a file row in the second batch"
+        },
+        "query_scan_file_projection": {
+          "function": "rtdb_query_scan::projection::projection_step::file_projection",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "winners != 0 && winners == rows && consecutive",
+          "replace": "winners == rows && consecutive",
+          "defect": "Open an empty page at row zero"
+        },
+        "query_scan_file_put_end": {
+          "function": "rtdb_query_scan::projection::projection_step::file_put_end",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "if end <= puts { Some(end) }",
+          "replace": "if end < puts { Some(end) }",
+          "defect": "Reject the last put in a complete slice"
+        },
+        "query_scan_stored_projection": {
+          "function": "rtdb_query_scan::visibility::visibility_step::stored_projection",
+          "file": "rust/crates/query-scan/src/visibility_step.rs",
+          "find": "None | Some(SystemColumn::Id) => true,",
+          "replace": "None => true, Some(SystemColumn::Id) => false,",
+          "defect": "Reject the stored document key"
+        },
         "point_skips_next_iid": {
           "function": "rtdb_query_scan::partition_step::skip_versions",
           "file": "rust/crates/query-scan/src/partition_step.rs",

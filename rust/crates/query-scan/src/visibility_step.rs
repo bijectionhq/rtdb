@@ -7,6 +7,26 @@
 use vstd::prelude::*;
 use rtdb_schema_vocab::SystemColumn;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (column == None || column == Some(SystemColumn::Id)),
+))]
+pub(crate) fn stored_projection(column: Option<SystemColumn>) -> bool {
+    match column {
+        None | Some(SystemColumn::Id) => true,
+        Some(SystemColumn::Iid | SystemColumn::ValidFrom | SystemColumn::ValidTo |
+            SystemColumn::SystemFrom | SystemColumn::SystemTo | SystemColumn::WrittenBasis |
+            SystemColumn::RangeEventPosition) => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn stored_projection_excludes_written_basis() {
+    assert!(stored_projection(None));
+    assert!(stored_projection(Some(SystemColumn::Id)));
+    assert!(!stored_projection(Some(SystemColumn::WrittenBasis)));
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn generation(expired: bool) -> bool { !expired }

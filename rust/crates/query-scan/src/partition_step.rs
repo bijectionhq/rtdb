@@ -19,6 +19,22 @@ pub const LOCATED_IID_FRACTION: usize = 8;
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const MIN_PARALLEL_HEADROOM: usize = 8 * 1024 * 1024;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (index <= u32::MAX as usize),
+        out matches Some(at) ==> at.0 == 0 && at.1 as int == index,
+))]
+pub(crate) fn file_location(index: usize) -> Option<(u32, u32)> {
+    if index <= u32::MAX as usize { Some((0, index as u32)) } else { None }
+}
+
+#[cfg(test)]
+#[test]
+fn file_rows_use_slot_zero_without_truncation() {
+    assert_eq!(file_location(u32::MAX as usize), Some((0, u32::MAX)));
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(file_location(u32::MAX as usize + 1), None);
+}
+
 /// Precheck outcome for `PartitionScan::leaf_matches`.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

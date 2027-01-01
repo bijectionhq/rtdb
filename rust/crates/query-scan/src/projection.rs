@@ -267,18 +267,18 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
 }
 
 fn stored_only(columns: &[Field]) -> bool {
-    columns.iter().all(|field| matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id)))
+    columns.iter().all(|field| crate::visibility::stored_projection(SystemColumn::from_name(&field.name)))
 }
 
 /// Every row wins, and the page's operation offsets name one contiguous slice.
 pub(crate) fn gather_file_puts(
     batch: &IndexBatch, winners: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
-    if winners == 0 || winners != batch.len() || !batch.consecutive_operations() || !stored_only(columns) { return Ok(None); }
+    if !projection_step::file_projection(winners, batch.len(), batch.consecutive_operations()) || !stored_only(columns) { return Ok(None); }
     let op = batch.view().operations()?;
     let source = Source::from_leg(batch, op, op.type_id(0))?;
     let start = op.value_offset(0);
-    let end = start.checked_add(winners).filter(|end| *end <= source.put.len())
+    let end = projection_step::file_put_end(start, winners, source.put.len())
         .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"))?;
     let mut cells = PutCells::Span(source, start..end);
     gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)

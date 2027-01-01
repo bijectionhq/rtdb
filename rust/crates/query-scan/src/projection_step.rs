@@ -165,6 +165,34 @@ pub(super) fn lend_span(span: usize, picks: usize, expected: usize) -> Option<bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (winners > 0 && winners == rows && consecutive),
+))]
+pub(super) fn file_projection(winners: usize, rows: usize, consecutive: bool) -> bool {
+    winners != 0 && winners == rows && consecutive
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (start + winners <= puts),
+        out matches Some(end) ==> end == start + winners,
+))]
+pub(super) fn file_put_end(start: usize, winners: usize, puts: usize) -> Option<usize> {
+    let end = start.checked_add(winners)?;
+    if end <= puts { Some(end) } else { None }
+}
+
+#[cfg(test)]
+#[test]
+fn file_projection_requires_a_complete_nonempty_contiguous_page() {
+    assert!(file_projection(2, 2, true));
+    assert!(!file_projection(0, 0, true));
+    assert!(!file_projection(1, 2, true));
+    assert!(!file_projection(2, 2, false));
+    assert_eq!(file_put_end(3, 2, 5), Some(5));
+    assert_eq!(file_put_end(3, 2, 4), None);
+    assert_eq!(file_put_end(usize::MAX, 1, usize::MAX), None);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (batches <= winners && stored_only),
 ))]
 pub(super) fn live_projection(batches: usize, winners: usize, stored_only: bool) -> bool {

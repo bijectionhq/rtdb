@@ -307,7 +307,8 @@ impl ActiveRows {
     fn location(&self, index: usize) -> Result<(u32, u32)> {
         match self {
             Self::Live { rows, .. } => rows.locations().get(index).copied().ok_or_else(row_past_page),
-            Self::File(_) => Ok((0, u32::try_from(index).map_err(|_| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing"))?)),
+            Self::File(_) => partition_step::file_location(index)
+                .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing")),
             Self::Absent => Err(absent_row()),
         }
     }

@@ -28047,6 +28047,7 @@ rust/crates/query-scan/src/partition.rs	load_page	shell	thin partition scan wrap
 rust/crates/query-scan/src/partition.rs	load_scan_cold_tries	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	load_task_pages	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	loaded_rows	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	location	shell	Reads a live location or maps file_location and absent pages to typed row errors.
 rust/crates/query-scan/src/partition.rs	lookahead_entry_page	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	lookahead_page_for	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	make_join_iid_probe	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -28065,6 +28066,7 @@ rust/crates/query-scan/src/partition.rs	page	shell	thin partition scan wrapper d
 rust/crates/query-scan/src/partition.rs	page_descriptor_bytes	shell	reads the page reservation size when present
 rust/crates/query-scan/src/partition.rs	parallel_reservation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	path_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	puts	shell	Dispatches to the live or file page put metadata accessor and returns no metadata for an absent page.
 rust/crates/query-scan/src/partition.rs	resolve_point_page	shell	Drives cancellation, visibility, point resolution and row emission, using skip_versions and later_row to leave a settled IID before winner filtering
 rust/crates/query-scan/src/partition.rs	resolve_put_span	shell	Seeks the bounded live page, reserves put_reservation bytes and resolves batch handles and intervals using partition_step decisions
 rust/crates/query-scan/src/partition.rs	visible_put_span	shell	Reads snapshot masks only for unrestricted winners and runs a fresh point resolver when probe_puts permits it
@@ -28139,9 +28141,11 @@ rust/crates/query-scan/src/point_settling.rs	stop	shell	looks up where a row sto
 rust/crates/query-scan/src/point_settling.rs	take_unresolved	shell	hands on the row where take_pending finds its mark
 rust/crates/query-scan/src/point_settling.rs	takes_file	shell	hands the stop of a row to file_reaches
 rust/crates/query-scan/src/point_settling.rs	within	shell	lists the asked rows between bounds that is_inverted does not refuse
+rust/crates/query-scan/src/projection.rs	from_leg	shell	Downcasts the Arrow union child to a put struct and borrows it alongside the batch without acquiring custody.
 rust/crates/query-scan/src/projection.rs	fund_column	shell	attaches external reservations and uses the checked trailing capacity for the first one
 rust/crates/query-scan/src/projection.rs	gather	shell	adapts an unfunded derived column to the funded gather callback
 rust/crates/query-scan/src/projection.rs	gather_columns	shell	Reserves the reserve_bytes bound, invokes the column builder in field order and passes each lease to fund_column.
+rust/crates/query-scan/src/projection.rs	gather_file_puts	shell	Applies file_projection and stored_only before opening the Arrow union, then gathers the span bounded by file_put_end.
 rust/crates/query-scan/src/projection.rs	gather_live_puts	shell	Reads field kinds and headers for live_projection and keep_location, reserves scratch and gathers the selected locations.
 rust/crates/query-scan/src/projection.rs	gather_with_funded_columns	shell	opens operation arrays once per batch and passes resolved cells and funded columns to their builders
 rust/crates/query-scan/src/projection.rs	history_column	shell	appends nullable event positions under the projection offset limit
@@ -28160,6 +28164,7 @@ rust/crates/query-scan/src/projection.rs	slice_bytes	shell	adds optional logical
 rust/crates/query-scan/src/projection.rs	slice_rows	shell	checks a contiguous run against can_slice
 rust/crates/query-scan/src/projection.rs	stored	shell	uses the slice bound and header charge to lend a contiguous column or gather the selected cells
 rust/crates/query-scan/src/projection.rs	stored_child	shell	looks up the requested Arrow field and attaches the source reservation
+rust/crates/query-scan/src/projection.rs	stored_only	shell	Looks up each field in the schema vocabulary and folds stored_projection over the columns.
 rust/crates/query-scan/src/projection.rs	temporal_column	shell	projects the requested temporal endpoint with the corresponding open-end convention
 rust/crates/query-scan/src/range_source.rs	page_directory	shell	borrows the sealed directory from the opened point index
 rust/crates/query-scan/src/scan_parts.rs	answered	shell	awaits the dispatch and decodes the chosen peer reply

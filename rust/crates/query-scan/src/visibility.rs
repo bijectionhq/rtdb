@@ -7,6 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod visibility_step;
 
+pub(crate) use visibility_step::stored_projection;
 
 use rtdb_columnar::ArrowCell;
 use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
