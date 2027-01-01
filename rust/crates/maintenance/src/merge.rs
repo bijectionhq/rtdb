@@ -415,6 +415,67 @@ struct MergeRun {
 /// The rows of one page, after the input that holds it and its place there.
 type PageOfRows = (usize, usize, Vec<PageEvent>);
 
+/// One inclusive IID interval, shared by every page of the task.
+enum TaskPath {
+    Whole,
+    Part(std::ops::RangeInclusive<[u8; 16]>),
+}
+
+impl TaskPath {
+    fn of(path: &[u8]) -> Result<Self> {
+        if path.is_empty() { return Ok(Self::Whole); }
+        let (first, last) = rtdb_format::metadata::iid_path::path_range(path)?;
+        Ok(Self::Part(first.0..=last.0))
+    }
+
+    /// Count without assuming that a damaged page is ordered.
+    fn count(&self, page: &EventBatch) -> Result<usize> {
+        let Self::Part(range) = self else { return Ok(page.len()); };
+        let view = page.iids()?;
+        if let Some(keys) = view.plain_keys() {
+            return Ok(keys.iter().filter(|key| range.contains(*key)).count());
+        }
+        (0..page.len()).try_fold(0, |n, row| Ok(n + usize::from(range.contains(&view.get(row)?.0))))
+    }
+
+    /// Validate every header, including the ones another task takes.
+    /// A selected event keeps its physical row ordinal for redaction and merge precedence.
+    fn select(&self, page: &EventBatch, count: usize) -> Result<Vec<PageEvent>> {
+        if count == page.len() { return page.page_events(); }
+        let Self::Part(range) = self else { return Err(unplaced()); };
+        let event_at = page.prepare_page_events()?;
+        let mut selected = Vec::with_capacity(count);
+        for row in 0..page.len() {
+            let event = event_at(row)?;
+            if range.contains(&event.iid.0) {
+                if selected.len() == count { return Err(unplaced()); }
+                selected.push(event);
+            }
+        }
+        if selected.len() != count { return Err(unplaced()); }
+        Ok(selected)
+    }
+
+    /// The page owns its Arrow buffers. Fund only the selected descriptors and one transient header.
+    fn read(
+        &self, raw: &arrow_array::RecordBatch, memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
+        damaged: impl Fn(Anomaly) -> Anomaly + Copy,
+    ) -> Result<Vec<PageEvent>> {
+        let initial = match self { Self::Whole => raw.num_rows(), Self::Part(_) => raw.num_rows().min(1) };
+        let mut charge = memory.reserve(page_events_bound(initial)?)?;
+        let held = Arc::get_mut(&mut charge).ok_or_else(unplaced)?;
+        let page = EventBatch::new(raw.clone()).map_err(damaged)?;
+        let count = self.count(&page).map_err(damaged)?;
+        held.cover(page_events_bound(count.saturating_add(1).min(page.len()))?)?;
+        let events = self.select(&page, count).map_err(damaged)?;
+        if !events.is_empty() {
+            held.settle_to(page_events_bound(count)?)?;
+            charges.push(charge);
+        }
+        Ok(events)
+    }
+}
+
 /// How many events share the time of each erase, with the charge of the entry.
 type EraseTimes = BTreeMap<(rtdb_storage_encoding::id::Iid, Timestamp), (Arc<MemoryReservation>, usize)>;
 
@@ -874,16 +935,13 @@ impl SegmentCompactor {
 
     /// The rows of one page that the task of `path` takes.
     fn read_rows(
-        &self, job: &CompactionJob, input: &mut InputSegment, place: &planner::Page, path: &[u8],
+        &self, job: &CompactionJob, input: &mut InputSegment, place: &planner::Page, path: &TaskPath,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
         let damaged = |error| data_told(&self.store, &input.data_key, error);
         let batch = read_event_page(&mut input.data.reader, page, &self.memory).map_err(damaged)?;
-        charges.push(self.memory.reserve(page_events_bound(batch.as_record_batch().num_rows())?)?);
-        let mut events = EventBatch::new(batch.as_record_batch().clone()).and_then(|batch| batch.page_events()).map_err(damaged)?;
-        // The task of another path takes the page's other rows.
-        events.retain(|event| planner::matches_path(event.iid, path));
+        let events = path.read(batch.as_record_batch(), &self.memory, charges, damaged)?;
         *tally = tally.reading(events.len() as u64);
         // The output gets bounds of its own, so the rewrite repairs what it tells here, and it goes on.
         let passed_over = place.passed_over(&events);
@@ -995,7 +1053,7 @@ impl SegmentCompactor {
 
     #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
     fn masked_page(
-        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
+        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &TaskPath,
         positions: EventPositionLayout, indexed: bool, survivors: Option<&IndexSurvivors>,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
@@ -1045,13 +1103,13 @@ impl SegmentCompactor {
     /// then return every cursor even on a budget refusal so the spill retry can reuse it.
     async fn read_pages(&self, inputs: &mut Vec<InputSegment>, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun, indexed: bool,
         cancellation: &CancellationToken) -> Result<(Vec<PageOfRows>, Vec<Arc<MemoryReservation>>)> {
+        let path = TaskPath::of(if merge_w35_step::job_path_leads(run.job.part.len(), path.len()) { &run.job.part } else { path })?;
         let mut readers = std::mem::take(inputs);
         let mut tallies = std::mem::take(&mut run.tallies);
         let executor = self.clone();
         let read_job = Arc::clone(&run.job);
         let survivors = run.survivors.clone();
         let positions = run.positions;
-        let path = if merge_w35_step::job_path_leads(read_job.part.len(), path.len()) { read_job.part.clone() } else { path.to_vec() };
         let token = cancellation.clone();
         let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
             let mut charges = Vec::new();

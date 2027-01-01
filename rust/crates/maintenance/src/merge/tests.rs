@@ -138,6 +138,71 @@ fn task_run(memory: Arc<MemoryBudget>, recency_mode: RecencyMode) -> Result<(Seg
 }
 
 #[test]
+fn task_paths_fund_only_the_selected_physical_rows_of_spanning_pages() -> Result<()> {
+    let rows: Vec<_> = (0..768u16).map(|row| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([((row / 3) as u8).reverse_bits(); 16]), system_from: Timestamp(i64::from(row)),
+        valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
+    }).collect();
+    for encoding in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
+        let batch = stored_page(&rows, encoding)?;
+        for path in [vec![], vec![0], vec![3, 3], vec![1, 0, 1, 1, 3], [1, 2, 3, 0].repeat(16)] {
+            let expected: Vec<_> = rows.iter().enumerate().filter(|(_, row)| planner::matches_path(row.iid, &path)).collect();
+            let path = TaskPath::of(&path)?;
+            let peak = page_events_bound((expected.len() + 1).min(rows.len()))?;
+            let memory = MemoryBudget::new(peak);
+            let mut charges = Vec::new();
+            let selected = path.read(&batch, &memory, &mut charges, std::convert::identity)?;
+            assert_eq!(selected.len(), expected.len());
+            assert_eq!(selected.capacity(), expected.len());
+            assert_eq!(memory.used_bytes(), if expected.is_empty() { 0 } else { page_events_bound(expected.len())? });
+            for (event, (ordinal, original)) in selected.iter().zip(expected) {
+                assert_eq!(event.page_ordinal(), ordinal);
+                assert_eq!(event.header(), original.header());
+            }
+            drop(selected);
+            charges.clear();
+            assert_eq!(memory.used_bytes(), 0);
+            let short = MemoryBudget::new(peak - 1);
+            let error = path.read(&batch, &short, &mut charges, |_| panic!()).err().unwrap();
+            assert!(error.is_memory_exhausted());
+            assert!(charges.is_empty());
+            assert_eq!(short.used_bytes(), 0);
+        }
+    }
+    assert!(TaskPath::of(&[4]).is_err());
+    assert!(TaskPath::of(&[0; 65]).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_damaged_header_after_the_selected_rows_still_refuses_the_page() -> Result<()> {
+    let rows = [0u8, 255].map(|n| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 2).unwrap(),
+        recency: None, operation: StoredOperation::DELETE,
+    });
+    let batch = stored_page(&rows, None)?;
+    let mut columns = batch.columns().to_vec();
+    columns[batch.schema().index_of("_valid_to").unwrap()] =
+        Arc::new(arrow_array::TimestampMicrosecondArray::from(vec![2, -1]).with_timezone("UTC"));
+    let damaged = arrow_array::RecordBatch::try_new(batch.schema(), columns).unwrap();
+    let memory = MemoryBudget::new(page_events_bound(2)?);
+    for part in [0, 1] {
+        let mut charges = Vec::new();
+        let reported = std::cell::Cell::new(false);
+        let result = TaskPath::of(&[part])?.read(&damaged, &memory, &mut charges, |error| {
+            reported.set(true);
+            error
+        });
+        assert!(result.is_err() && reported.get());
+        assert!(charges.is_empty());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn source_ranks_keep_input_order_for_equal_scan_keys() -> Result<()> {
     use rtdb_storage_encoding::coord::Version;
 
