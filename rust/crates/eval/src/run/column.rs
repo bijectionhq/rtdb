@@ -821,33 +821,35 @@ fn read_boolean_vector(
     let array = vector.column.array();
     if let Some(array) = array.as_any().downcast_ref::<BooleanArray>() { return Ok(array.clone()); }
     if array.data_type() == &DataType::Null { return Ok(BooleanArray::new_null(len)); }
+    collect_booleans(vector, len, ctx, message)
+}
+
+fn collect_booleans(vector: &Vector, len: usize, ctx: &EvalContext<'_>, message: &'static str) -> Result<BooleanArray> {
     let mut out = arrow_array::builder::BooleanBuilder::with_capacity(len);
     for i in 0..len {
         if column_step::read_vector_cancel_due(i) { ctx.check_cancelled()?; }
-        match vector.read(i)? {
-            Value::Bool(value) => out.append_value(value),
-            value if is_null(&value) => out.append_null(),
-            _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
-        }
+        out.append_option(boolean_cell(&vector.read(i)?, message)?);
     }
     Ok(out.finish())
 }
 
+fn boolean_cell(value: &Value, message: &'static str) -> Result<Option<bool>> {
+    let bit = match value { Value::Bool(bit) => Some(*bit), _ => None };
+    if column_step::boolean_admitted(bit.is_some(), is_null(value)) {
+        Ok(bit)
+    } else {
+        Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message))
+    }
+}
+
 impl BatchValue {
-    fn boolean(
-        &self,
-        len: usize,
-        ctx: &EvalContext<'_>,
-        message: &'static str,
-    ) -> Result<BooleanArray> {
-        let mismatch = || Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message);
+    fn boolean(&self, len: usize, ctx: &EvalContext<'_>, message: &'static str) -> Result<BooleanArray> {
         match self {
-            Self::Scalar(Value::Bool(value)) => Ok(BooleanArray::new(
-                if *value { arrow_buffer::BooleanBuffer::new_set(len) } else { arrow_buffer::BooleanBuffer::new_unset(len) },
-                None,
-            )),
-            Self::Scalar(value) if is_null(value) => Ok(BooleanArray::new_null(len)),
-            Self::Scalar(_) => Err(mismatch()),
+            Self::Scalar(value) => match boolean_cell(value, message)? {
+                Some(true) => Ok(BooleanArray::new(arrow_buffer::BooleanBuffer::new_set(len), None)),
+                Some(false) => Ok(BooleanArray::new(arrow_buffer::BooleanBuffer::new_unset(len), None)),
+                None => Ok(BooleanArray::new_null(len)),
+            },
             Self::Array(vector) => read_boolean_vector(vector, len, ctx, message),
         }
     }
@@ -875,12 +877,9 @@ impl BatchValue {
             Self::Scalar(value) => value.logical_type(),
             Self::Array(vector) => vector.logical.unencoded(),
         };
+        let logical = match logical { LogicalType::Maybe(inner) => *inner, ty => ty };
         match logical {
             LogicalType::Scalar(scalar) => Some(scalar),
-            LogicalType::Maybe(inner) => match *inner {
-                LogicalType::Scalar(scalar) => Some(scalar),
-                _ => None,
-            },
             _ => None,
         }
     }
@@ -930,12 +929,22 @@ fn compare_arrow_relation(relation: Relation, left: &dyn Datum, right: &dyn Datu
     let out = match relation {
         Relation::Eq => cmp::eq(left, right),
         Relation::NotEq => cmp::neq(left, right),
-        Relation::Lt => cmp::lt(left, right),
-        Relation::LtEq => cmp::lt_eq(left, right),
-        Relation::Gt => cmp::gt(left, right),
-        Relation::GtEq => cmp::gt_eq(left, right),
+        Relation::Lt | Relation::LtEq => ordered_arrow(left, right, false, relation == Relation::LtEq),
+        Relation::Gt | Relation::GtEq => ordered_arrow(left, right, true, relation == Relation::GtEq),
     };
     out.map_err(rtdb_columnar::arrow_error)
+}
+
+fn ordered_arrow(
+    left: &dyn Datum, right: &dyn Datum, greater: bool, inclusive: bool,
+) -> std::result::Result<BooleanArray, arrow_schema::ArrowError> {
+    use arrow_ord::cmp;
+    match (greater, inclusive) {
+        (false, false) => cmp::lt(left, right),
+        (false, true) => cmp::lt_eq(left, right),
+        (true, false) => cmp::gt(left, right),
+        (true, true) => cmp::gt_eq(left, right),
+    }
 }
 
 fn compare_arrow(
@@ -945,21 +954,43 @@ fn compare_arrow(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_))) || !arrow_comparable(left, right)? {
+    if scalar_pair(left, right) || !arrow_comparable(left, right)? {
         return Ok(None);
     }
     let Some(relation) = op.relation() else { return Ok(None) };
+    compare_physical(relation, left, right, len, ctx)
+}
+
+fn compare_physical(
+    relation: Relation,
+    left: &BatchValue,
+    right: &BatchValue,
+    len: usize,
+    ctx: &EvalContext<'_>,
+) -> Result<Option<BatchValue>> {
     if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
         let result = rtdb_lang::functions::comparison::try_compare_arrow(relation, left.operand(), right.operand(), len, ctx)?;
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         return result.map(|result| Vector::new(result, logical).map(BatchValue::Array)).transpose();
     }
-    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
-    let _scratch = bitmap_scratch(len, ctx)?;
-    boolean_result(compare_arrow_relation(relation, left.as_ref(), right.as_ref())?, ctx).map(Some)
+    compare_datums(relation, left, right, len, ctx).map(Some)
 }
 
-fn numeric_binary_op(op: BinaryOp) -> Option<fn(&dyn Datum, &dyn Datum) -> std::result::Result<ArrayRef, arrow_schema::ArrowError>> {
+fn compare_datums(
+    relation: Relation,
+    left: &BatchValue,
+    right: &BatchValue,
+    len: usize,
+    ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
+    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
+    let _scratch = bitmap_scratch(len, ctx)?;
+    boolean_result(compare_arrow_relation(relation, left.as_ref(), right.as_ref())?, ctx)
+}
+
+type NumericKernel = fn(&dyn Datum, &dyn Datum) -> std::result::Result<ArrayRef, arrow_schema::ArrowError>;
+
+fn numeric_binary_op(op: BinaryOp) -> Option<NumericKernel> {
     match op {
         BinaryOp::Add => Some(arrow_arith::numeric::add),
         BinaryOp::Subtract => Some(arrow_arith::numeric::sub),
@@ -986,36 +1017,60 @@ fn numeric_binary(
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
     let Some(operation) = numeric_binary_op(op) else { return Ok(None); };
-    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_))) { return Ok(None); }
+    let Some(float) = numeric_inputs(left, right) else { return Ok(None); };
+    if left.physical_type()? != right.physical_type()? { return Ok(None); }
+    run_numeric(operation, left, right, len, ctx, float).map(Some)
+}
+
+fn numeric_inputs(left: &BatchValue, right: &BatchValue) -> Option<bool> {
+    if scalar_pair(left, right) { return None; }
     let scalar = left.monomorphic_scalar();
-    if scalar != right.monomorphic_scalar()
-        || !matches!(scalar, Some(ScalarType::I64 | ScalarType::F64))
-        || left.physical_type()? != right.physical_type()?
-    {
-        return Ok(None);
-    }
+    let float = matches!(scalar, Some(ScalarType::F64));
+    column_step::numeric_pair(
+        scalar == right.monomorphic_scalar(),
+        matches!(scalar, Some(ScalarType::I64)),
+        float,
+    ).then_some(float)
+}
+
+fn scalar_pair(left: &BatchValue, right: &BatchValue) -> bool {
+    matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_)))
+}
+
+fn run_numeric(
+    operation: NumericKernel,
+    left: &BatchValue,
+    right: &BatchValue,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    float: bool,
+) -> Result<BatchValue> {
     // Arrow computes a float for each row, also under a null, and that value is cleared in a second column.
-    let bytes = column_step::numeric_binary_scratch_bytes(len, scalar == Some(ScalarType::F64))
+    let bytes = column_step::numeric_binary_scratch_bytes(len, float)
         .ok_or_else(column_index_error)?;
     let _scratch = ctx.budget.reserve(bytes)?;
     let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
     let result = operation(left.as_ref(), right.as_ref()).map_err(map_numeric_arrow_error)?;
     ctx.check_cancelled()?;
     let result = rtdb_columnar::column_rows_only(result)?;
-    Ok(Some(BatchValue::Array(Vector::from_arrow(result, ctx)?)))
+    Vector::from_arrow(result, ctx).map(BatchValue::Array)
 }
 
 fn preserves_decimal(logical: &LogicalType, target: &CastTarget) -> bool {
     let source = logical.unencoded();
     let source = match &source { LogicalType::Maybe(value) => value.as_ref(), source => source };
     let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = source else { return false; };
+    decimal_target(target, *precision, *scale, *bit_width)
+}
+
+fn decimal_target(target: &CastTarget, precision: i32, scale: i32, bit_width: u16) -> bool {
     match target {
-        CastTarget::DecimalDefault => column_step::decimal_cast_preserved(true, *precision, *scale, *bit_width, 0, 0, 0),
+        CastTarget::DecimalDefault => column_step::decimal_cast_preserved(true, precision, scale, bit_width, 0, 0, 0),
         CastTarget::Decimal { precision: p, scale: s, bit_width: w, .. } => {
-            column_step::decimal_cast_preserved(false, *precision, *scale, *bit_width, *p, *s, *w)
+            column_step::decimal_cast_preserved(false, precision, scale, bit_width, *p, *s, *w)
         }
         CastTarget::Logical(LogicalType::Scalar(ScalarType::Decimal { precision: p, scale: s, bit_width: w })) => {
-            column_step::decimal_cast_preserved(false, *precision, *scale, *bit_width, *p, *s, *w)
+            column_step::decimal_cast_preserved(false, precision, scale, bit_width, *p, *s, *w)
         }
         _ => false,
     }
@@ -1028,13 +1083,17 @@ fn widen_target_tag(target: &CastTarget) -> Option<WidenTargetTag> {
         CastTarget::SqlText => LogicalType::Scalar(ScalarType::Utf8),
         _ => return None,
     };
-    Some(match logical {
+    Some(widen_scalar_tag(logical))
+}
+
+fn widen_scalar_tag(logical: LogicalType) -> WidenTargetTag {
+    match logical {
         LogicalType::Scalar(ScalarType::I32) => WidenTargetTag::I32,
         LogicalType::Scalar(ScalarType::I64) => WidenTargetTag::I64,
         LogicalType::Scalar(ScalarType::F64) => WidenTargetTag::F64,
         LogicalType::Scalar(ScalarType::Utf8) => WidenTargetTag::Utf8,
         _ => WidenTargetTag::Other,
-    })
+    }
 }
 
 fn widen_source_tag(dt: &DataType) -> WidenSourceTag {
@@ -1043,6 +1102,12 @@ fn widen_source_tag(dt: &DataType) -> WidenSourceTag {
         DataType::Int16 => WidenSourceTag::Int16,
         DataType::Int32 => WidenSourceTag::Int32,
         DataType::Int64 => WidenSourceTag::Int64,
+        other => widen_non_integer(other),
+    }
+}
+
+fn widen_non_integer(dt: &DataType) -> WidenSourceTag {
+    match dt {
         DataType::Float32 => WidenSourceTag::Float32,
         DataType::Float64 => WidenSourceTag::Float64,
         DataType::Utf8 => WidenSourceTag::Utf8,
@@ -1052,10 +1117,9 @@ fn widen_source_tag(dt: &DataType) -> WidenSourceTag {
 
 fn cast_widening_eligible(input: &Vector, plan: &CastPlan) -> Result<bool> {
     let source_ty = input.logical.unencoded();
-    if !matches!(source_ty, LogicalType::Scalar(_) | LogicalType::Maybe(_))
-        || rtdb_columnar::to_field("value", &source_ty)?.metadata() != input.field.metadata()
-        || !input.field.metadata().is_empty()
-    {
+    if !matches!(source_ty, LogicalType::Scalar(_) | LogicalType::Maybe(_)) { return Ok(false); }
+    let field = rtdb_columnar::to_field("value", &source_ty)?;
+    if !column_step::plain_metadata(field.metadata() == input.field.metadata(), input.field.metadata().is_empty()) {
         return Ok(false);
     }
     let Some(target) = widen_target_tag(&plan.target) else { return Ok(false); };
@@ -1070,14 +1134,18 @@ fn cast_widening(
 ) -> Result<Option<Vector>> {
     let BatchValue::Array(input) = input else { return Ok(None); };
     if !cast_widening_eligible(input, plan)? { return Ok(None); }
+    widen_array(input, ty, ctx).map(Some)
+}
+
+fn widen_array(input: &Vector, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Vector> {
     let source = input.column.array();
     let ty = if column_step::field_is_nullable(source.logical_null_count()) { ty.clone().maybe() } else { ty.clone() };
     let field = rtdb_columnar::to_field("value", &ty)?;
     if source.data_type() == field.data_type() {
-        return Ok(Some(Vector::new(input.column.clone(), ty)?));
+        return Vector::new(input.column.clone(), ty);
     }
     let bytes = column_step::cast_widening_scratch_bytes(source.len()).ok_or_else(column_index_error)?;
     let _scratch = ctx.budget.reserve(bytes)?;
     let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
-    Vector::new(ChargedColumn::built(result, ctx.budget)?, ty).map(Some)
+    Vector::new(ChargedColumn::built(result, ctx.budget)?, ty)
 }

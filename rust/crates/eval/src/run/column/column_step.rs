@@ -276,3 +276,24 @@ pub(crate) fn decimal_cast_preserved(
 ) -> bool {
     target_is_default || (src_p == dst_p && src_s == dst_s && src_w == dst_w)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && (integer || float)),
+))]
+pub(crate) fn numeric_pair(same: bool, integer: bool, float: bool) -> bool {
+    same && (integer || float)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (boolean || null),
+))]
+pub(crate) fn boolean_admitted(boolean: bool, null: bool) -> bool {
+    boolean || null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && empty),
+))]
+pub(crate) fn plain_metadata(same: bool, empty: bool) -> bool {
+    same && empty
+}
