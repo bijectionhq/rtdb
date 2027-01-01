@@ -629,22 +629,23 @@ fn connection<T: JoinTree>(
     plan: &JoinInput<T>, planned: &BTreeSet<ColumnId>, remaining: &std::collections::VecDeque<JoinInput<T>>,
     conditions: &[Condition], classes: Option<&EqualityClasses>,
 ) -> Option<(usize, Option<Expr>)> {
+    let mut implied = classes.map(|classes| classes.connections(plan.plan.logical().schema()));
     remaining.iter().enumerate().find_map(|(index, candidate)| {
-        let candidate = candidate.plan.logical();
-        let ids = candidate.schema().ids();
-        if conditions.iter().any(|(columns, _)| connects(planned, &ids, columns)) {
+        let candidate = candidate.plan.logical().schema();
+        if conditions.iter().any(|(columns, _)| connects(planned, candidate, columns)) {
             return Some((index, None));
         }
-        let equality = classes?.connection(plan.plan.logical().schema(), candidate.schema())?;
+        let connect = implied.as_mut()?;
+        let equality = connect(candidate)?;
         Some((index, Some(equality)))
     })
 }
 
-fn connects(planned: &BTreeSet<ColumnId>, candidate: &BTreeSet<ColumnId>, columns: &BTreeSet<ColumnId>) -> bool {
+fn connects(planned: &BTreeSet<ColumnId>, candidate: &Schema, columns: &BTreeSet<ColumnId>) -> bool {
     step::joins_sides(
         columns.iter().any(|id| planned.contains(id)),
-        columns.iter().any(|id| candidate.contains(id)),
-        columns.iter().all(|id| planned.contains(id) || candidate.contains(id)),
+        columns.iter().any(|id| candidate.get(*id).is_some()),
+        columns.iter().all(|id| planned.contains(id) || candidate.get(*id).is_some()),
     )
 }
 
@@ -1775,13 +1776,12 @@ fn connect_group<T: JoinTree>(
     mut plan: JoinInput<T>, remaining: &mut std::collections::VecDeque<JoinInput<T>>,
     conditions: &mut Vec<Condition>, classes: Option<&EqualityClasses>, statistics: &mut Option<&mut dyn TableStatistics>,
 ) -> Result<JoinInput<T>> {
-    let ids = |relation: &T| relation.logical().schema().ids();
+    let mut planned = plan.plan.logical().schema().ids();
     loop {
-        let planned = ids(&plan.plan);
         let Some((index, implied)) = connection(&plan, &planned, remaining, conditions, classes) else { break; };
         let Some(candidate) = remaining.remove(index) else { break; };
-        let joined = planned.union(&ids(&candidate.plan)).copied().collect::<BTreeSet<_>>();
-        let (used, kept): (Vec<_>, Vec<_>) = std::mem::take(conditions).into_iter().partition(|(columns, _)| step::consume_condition(columns.is_empty(), columns.is_subset(&joined)));
+        planned.extend(candidate.plan.logical().schema().fields().iter().map(|field| field.id));
+        let (used, kept): (Vec<_>, Vec<_>) = std::mem::take(conditions).into_iter().partition(|(columns, _)| step::consume_condition(columns.is_empty(), columns.is_subset(&planned)));
         *conditions = kept;
         let condition = implied.into_iter().chain(used.into_iter().map(|(_, condition)| condition)).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
         plan = plan.join(candidate, JoinKind::Inner, condition, statistics)?;

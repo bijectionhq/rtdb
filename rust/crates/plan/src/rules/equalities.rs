@@ -66,13 +66,19 @@ impl EqualityClasses {
         equality_step::implies(a == b, equality_step::same_class(self.class(*a), self.class(*b)))
     }
 
-    pub(crate) fn connection(&self, left: &Schema, right: &Schema) -> Option<Expr> {
-        if !equality_step::has_classes(self.0.len()) { return None; }
-        let classes: BTreeMap<_, _> = left.fields().iter().filter_map(|field| Some((self.class(field.id)?, field))).collect();
-        right.fields().iter().find_map(|field| {
-            let other = classes.get(&self.class(field.id)?)?;
-            Some(Expr::binary(BinaryOp::Eq, other.expression(), field.expression()))
-        })
+    /// Index the current intermediate once, only if a candidate needs an implied equality.
+    pub(crate) fn connections<'a>(&'a self, left: &'a Schema) -> impl FnMut(&Schema) -> Option<Expr> + 'a {
+        let mut indexed = None;
+        move |right: &Schema| {
+            if !equality_step::has_classes(self.0.len()) { return None; }
+            let classes = indexed.get_or_insert_with(|| {
+                left.fields().iter().filter_map(|field| Some((self.class(field.id)?, field))).collect::<BTreeMap<_, _>>()
+            });
+            right.fields().iter().find_map(|field| {
+                let other = classes.get(&self.class(field.id)?)?;
+                Some(Expr::binary(BinaryOp::Eq, other.expression(), field.expression()))
+            })
+        }
     }
 }
 
@@ -130,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn a_column_that_equals_itself_is_not_implied() {
+    fn a_class_connects_distinct_columns_across_candidates_and_never_implies_self_equality() {
         let field = |id: u32| Field {
             id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::I64).maybe(),
@@ -143,6 +149,12 @@ mod tests {
         assert!(!classes.imply(&equal(0, 0)));
         assert!(!classes.imply(&equal(0, 3)));
         assert!(!classes.imply(&equal(3, 3)));
+        let schema = |ids: &[usize]| Schema::new(ids.iter().map(|&id| fields[id].clone()).collect()).unwrap();
+        let left = schema(&[0]);
+        let mut connect = classes.connections(&left);
+        assert_eq!(connect(&schema(&[3])), None);
+        assert_eq!(connect(&schema(&[3, 2])), Some(equal(0, 2)));
+        assert_eq!(connect(&schema(&[2])), Some(equal(0, 2)));
     }
 }
 
