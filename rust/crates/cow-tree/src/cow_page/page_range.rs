@@ -221,6 +221,28 @@ pub(super) fn rows_in<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at:
     (first, past)
 }
 
+/// Select exactly the children whose last key reaches the start and whose first key precedes the end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        total_keys(count, first_at),
+        total_keys(count, last_at),
+        ascending(keys_of(count, first_at)),
+        ascending(keys_of(count, last_at)),
+    ensures
+        out.0 <= count, out.1 <= count,
+        forall|row: int| 0 <= row < count ==> (out.0 <= row < out.1) == (
+            !lex::before(#[trigger] keys_of(count, last_at)[row], start@)
+            && lex::before(#[trigger] keys_of(count, first_at)[row], end@)
+        ),
+))]
+pub(super) fn children_in<'a, F: Fn(usize) -> &'a [u8] + Copy, L: Fn(usize) -> &'a [u8] + Copy>(
+    count: usize, first_at: F, last_at: L, start: &[u8], end: &[u8],
+) -> (usize, usize) {
+    let begin = below(count, last_at, start);
+    let end = below(count, first_at, end);
+    (begin, end)
+}
+
 /// Whether a child whose keys lie from `first` to `last` can hold a key of `start..end`.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!lex::before(last@, start@) && lex::before(first@, end@))))]

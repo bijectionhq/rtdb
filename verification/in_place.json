@@ -49857,7 +49857,8 @@
         "rtdb_cow_tree::split_step::rounded_up_covers": "rust/crates/cow-tree/src/split_step.rs",
         "rtdb_cow_tree::split_step::top": "rust/crates/cow-tree/src/split_step.rs",
         "rtdb_cow_tree::cow_page::cow_page_step::dense_column": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
-        "rtdb_cow_tree::cow_tree_step::needs_parent": "rust/crates/cow-tree/src/cow_tree_step.rs"
+        "rtdb_cow_tree::cow_tree_step::needs_parent": "rust/crates/cow-tree/src/cow_tree_step.rs",
+        "rtdb_cow_tree::cow_page::page_range::children_in": "rust/crates/cow-tree/src/cow_page/page_range.rs"
       },
       "controls": {
         "fences_include_sentinel": {
@@ -50262,6 +50263,13 @@
           "find": "fn needs_parent(pages: usize) -> bool {\n    pages > 1\n}",
           "replace": "fn needs_parent(pages: usize) -> bool {\n    pages >= 1\n}",
           "defect": "Republish a singleton root forever."
+        },
+        "page_children_skip_spanning_child": {
+          "function": "rtdb_cow_tree::cow_page::page_range::children_in",
+          "file": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+          "find": "let begin = below(count, last_at, start);",
+          "replace": "let begin = below(count, first_at, start);",
+          "defect": "Skip a child that starts before the lower bound but includes it."
         }
       }
     },

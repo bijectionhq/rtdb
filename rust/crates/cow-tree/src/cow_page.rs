@@ -432,11 +432,13 @@ impl BranchRows {
         // Ordered, disjoint fences make each column ascending.
         // The last key is inclusive, the upper limit on the first key is exclusive.
         let count = self.addresses.len();
-        let first = |start: &[u8]| page_range::below(count, |row| self.lasts.value(row), start);
+        let last_at = |row| self.lasts.value(row);
         let (start, end) = match keys {
             Keys::All => (0, count),
-            Keys::From(start) => (first(start), count),
-            Keys::In(range) => (first(&range.start), page_range::below(count, |row| self.firsts.value(row), &range.end)),
+            Keys::From(start) => (page_range::below(count, last_at, start), count),
+            Keys::In(range) => page_range::children_in(
+                count, |row| self.firsts.value(row), last_at, &range.start, &range.end,
+            ),
         };
         self.addresses.iter().zip(&self.digests).enumerate().take(end).skip(start)
             .map(move |(row, (&address, &digest))| {
