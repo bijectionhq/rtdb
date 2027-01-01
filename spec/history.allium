@@ -1602,6 +1602,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Recovery refuses an incomplete entry, an index outside the stored caps or multiple entries for one cap.
     -- A cap without an entry has no valid-time limit.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
+    -- A census revision applies every change to a page before naming it. Unchanged paths keep their pages and removed subtrees need no new name.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
     -- A protected part's directory leaf names every sealed payload page in order.
     -- Exactly the protected alternative owns a nonempty set of unit digests.

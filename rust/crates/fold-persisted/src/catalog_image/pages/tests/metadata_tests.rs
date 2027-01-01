@@ -59,6 +59,57 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_census_batch_allocates_only_the_pages_in_its_delta() -> Result<()> {
+    use crate::census::RowSize;
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
+
+    let store = rtdb_unit_store::memory::writer();
+    let keys = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
+    let inventory = crate::catalog::roots::base_inventory();
+    let mut meta = DbHead::genesis([1; 16]);
+    let valid = Interval::new(Timestamp(1), Timestamp::MAX)?;
+    let size = RowSize { key_bytes: 8, value_bytes: 13, index_bytes: 0 };
+    let row_id = |prefix: u8, n: u16| {
+        let mut iid = [0; 16];
+        iid[0] = prefix;
+        iid[1] = (n % 16) as u8;
+        iid[2..4].copy_from_slice(&n.to_le_bytes());
+        (Iid::MIN, Iid(iid))
+    };
+    for prefix in [0x10, 0x30, 0x50] {
+        for n in 0..640 {
+            meta.census_fold_mut().put(row_id(prefix, n), Timestamp(1), valid, size)?;
+        }
+    }
+    let base = empty.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
+    let root = written(&base, &empty, &store).await;
+    let base = BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache), &crate::BaseHead).await?;
+
+    // Drop one branch, change another, keep one untouched and add a new branch.
+    let larger = RowSize { value_bytes: 21, ..size };
+    for n in 0..640 {
+        meta.census_fold_mut().erase(row_id(0x10, n))?;
+        meta.census_fold_mut().put(row_id(0x30, n), Timestamp(2), valid, larger)?;
+        meta.census_fold_mut().put(row_id(0x70, n), Timestamp(2), valid, size)?;
+    }
+    let next = base.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
+    let delta = next.write_delta(&base, Lsn(2))?;
+    // The top page takes its name from the cut. Only the other pages take ordinals.
+    assert_eq!(next.next_page() - base.next_page(), (delta.pages.len() - 1) as u64);
+    let unchanged = next.with_head_image_with(&meta, &crate::BaseHead, &inventory)?;
+    assert_eq!(unchanged.next_page(), next.next_page());
+
+    let root = written(&next, &base, &store).await;
+    let restored = BoundedCatalog::install(root, store, keys, cache, &crate::BaseHead).await?;
+    let head = restored.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    assert_eq!(head.census_fold().rows(), meta.census_fold().rows());
+    Ok(())
+}
+
+#[tokio::test]
 async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
     use crate::census::{CensusFold, RowSize};
     use rtdb_storage_encoding::id::Iid;

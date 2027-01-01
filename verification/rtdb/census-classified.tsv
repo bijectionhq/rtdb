@@ -15711,7 +15711,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	changes	shell
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	checked	shell	refuses an empty branch; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	children	shell	gives the children of a checked branch, and none for a leaf
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	cut	shell	puts each row under the byte of `key_at` with `push_under`
-rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	edited	shell	applies each change of a map difference to the tree
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	edited	shell	routes the map difference together and keeps the tree when it is empty
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	encode_snapshot	shell	packs the rows of a census and emits its root page
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	life_edges	shell	walks the pages of a test census and records each edge once
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	localize	shell	passes the root to its node; census_pages_step::localizing and keeps_branch decide there
@@ -15725,9 +15725,9 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	revised	shell
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	shift_fresh	shell	passes the root to its node; census_pages_step::shifting decides there
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	snapshot_key	shell	one address in the object space of the catalog
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	take_leaf	shell	admits rows by census_pages_step::admits_page and admits_row
-rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update	shell	passes one change to the leaf or the child that holds its row
-rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_branch	shell	replaces one child; census_pages_step::keeps_page drops an empty branch
-rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_leaf	shell	carries out the edit that census_pages_step::leaf_edit decides
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update	shell	opens a changed leaf once or routes its edits to the branch
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_branch	shell	replaces changed children in key order and census_pages_step::keeps_page drops an empty branch
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_leaf	shell	applies census_pages_step::leaf_edit to each edit before packing the surviving rows
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses

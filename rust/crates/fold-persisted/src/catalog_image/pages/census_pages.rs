@@ -34,6 +34,8 @@ pub(super) struct CensusPages {
     tree: Option<Arc<Node>>,
 }
 
+type Change<'a> = (RowId, Option<&'a Row>);
+
 #[derive(Debug)]
 struct Node {
     page: PageRef,
@@ -78,17 +80,14 @@ impl CensusPages {
         Ok(Self { rows: rows.clone(), tree })
     }
 
-    /// The tree after each change from these rows to `rows`.
+    /// Route the whole difference together. Name a changed page only after applying every edit below it.
     fn edited(&self, rows: &OrdMap<RowId, Row>, names: &mut impl PageNames) -> Result<Option<Arc<Node>>> {
-        let mut tree = self.tree.clone();
-        for change in self.rows.diff(rows) {
-            let (id, after) = match change {
-                DiffItem::Add(id, row) | DiffItem::Update { new: (id, row), .. } => (*id, Some(row)),
-                DiffItem::Remove(id, _) => (*id, None),
-            };
-            tree = Node::update(tree.as_deref(), names, 0, id, after)?;
-        }
-        Ok(tree)
+        let changes: Vec<_> = self.rows.diff(rows).map(|change| match change {
+            DiffItem::Add(id, row) | DiffItem::Update { new: (id, row), .. } => (*id, Some(row)),
+            DiffItem::Remove(id, _) => (*id, None),
+        }).collect();
+        if changes.is_empty() { return Ok(self.tree.clone()); }
+        Node::update(self.tree.as_deref(), names, 0, changes)
     }
 
     pub(super) async fn read(store: &PageStore, page: Option<PageRef>, weight: &mut usize) -> Result<Self> {
@@ -162,40 +161,45 @@ impl Node {
         Self::branch(names, children)
     }
 
-    fn update(node: Option<&Self>, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
-        let Some(node) = node else {
-            return after.map(|row| Self::pack(names, depth, vec![(id, row.clone())])).transpose();
+    fn update(node: Option<&Self>, names: &mut impl PageNames, depth: usize, changes: Vec<Change<'_>>) -> Result<Option<Arc<Self>>> {
+        let rows = match node {
+            None => Vec::new(),
+            Some(branch) if !branch.children.is_empty() => return branch.update_branch(names, depth, changes),
+            Some(leaf) => {
+                let CensusPage::Leaf(rows) = decode(&leaf.bytes)? else {
+                    return Err(corrupt("A census branch has no children"));
+                };
+                rows
+            }
         };
-        if node.children.is_empty() {
-            node.update_leaf(names, depth, id, after)
-        } else {
-            node.update_branch(names, depth, id, after)
-        }
+        Self::update_leaf(names, depth, rows, changes)
     }
 
-    fn update_branch(&self, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
-        let key = key_at(id, depth);
+    fn update_branch(&self, names: &mut impl PageNames, depth: usize, changes: Vec<Change<'_>>) -> Result<Option<Arc<Self>>> {
         let mut children = self.children.clone();
-        match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, id, after)? {
-            Some(child) => { children.insert(key, child); }
-            None => { children.remove(&key); }
+        for (key, edits) in cut(changes, depth) {
+            match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, edits)? {
+                Some(child) => { children.insert(key, child); }
+                None => { children.remove(&key); }
+            }
         }
         census_pages_step::keeps_page(children.len()).then(|| Self::branch(names, children)).transpose()
     }
 
-    fn update_leaf(&self, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
-        let CensusPage::Leaf(mut rows) = decode(&self.bytes)? else {
-            return Err(corrupt("A census branch has no children"));
-        };
-        let (found, index) = match rows.binary_search_by_key(&id, |(id, _)| *id) {
-            Ok(index) => (true, index),
-            Err(index) => (false, index),
-        };
-        match (census_pages_step::leaf_edit(found, after.is_some()), after) {
-            (LeafEdit::Replace, Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
-            (LeafEdit::Insert, Some(row)) => rows.insert(index, (id, row.clone())),
-            (LeafEdit::Remove, _) => { rows.remove(index); }
-            _ => return Err(corrupt("A census continuation lost a row")),
+    fn update_leaf(
+        names: &mut impl PageNames, depth: usize, mut rows: Vec<(RowId, Row)>, changes: Vec<Change<'_>>,
+    ) -> Result<Option<Arc<Self>>> {
+        for (id, after) in changes {
+            let (found, index) = match rows.binary_search_by_key(&id, |(id, _)| *id) {
+                Ok(index) => (true, index),
+                Err(index) => (false, index),
+            };
+            match (census_pages_step::leaf_edit(found, after.is_some()), after) {
+                (LeafEdit::Replace, Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
+                (LeafEdit::Insert, Some(row)) => rows.insert(index, (id, row.clone())),
+                (LeafEdit::Remove, _) => { rows.remove(index); }
+                _ => return Err(corrupt("A census continuation lost a row")),
+            }
         }
         census_pages_step::keeps_page(rows.len()).then(|| Self::pack(names, depth, rows)).transpose()
     }
@@ -297,7 +301,7 @@ impl Node {
 fn key_at((table, iid): RowId, depth: usize) -> u8 { census_shape::byte_at(iid.0, table.0, depth) }
 
 /// The rows of each child of a branch at `depth`, by the byte that leads to the child.
-fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>> {
+fn cut<T>(rows: Vec<(RowId, T)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, T)>> {
     let mut groups = BTreeMap::new();
     for (id, row) in rows {
         rtdb_storage_encoding::rows::push_under(&mut groups, key_at(id, depth), (id, row));
