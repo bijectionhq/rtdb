@@ -8,13 +8,16 @@ use rtdb_value::timestamp::Timestamp;
 
 use super::DecodedLease;
 
-/// Physical bounds of ordered puts with one common valid interval.
+/// Physical bounds of ordered puts whose valid intervals all intersect.
 #[derive(Debug)]
 pub struct PutBounds {
     pub oldest: usize,
     pub newest: usize,
     pub through: u64,
     pub iid_count: usize,
+    /// Absent for identical intervals. Otherwise only a point in this
+    /// intersection can be settled from the first put of each IID.
+    pub overlap: Option<rtdb_value::time::Interval>,
 }
 
 /// Physical facts only. Each reader checks its own path, cut and masks.

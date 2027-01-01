@@ -1921,7 +1921,7 @@ rust/crates/fold-persisted/src/live/state/staged.rs	from_batch_with_types	shell	
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch	shell	Shares the batch schema and lazy empty declarations and constructs a home placement write.
 rust/crates/fold-persisted/src/live/state/staged.rs	with_declarations_if_nonempty	shell	Keeps the existing write for an empty field map and passes supplied fields to the declaration merger.
 rust/crates/fold-persisted/src/live/state/table.rs	filter_rows	shell	Runs compact or decoded predicates and realizes filter_action by sharing batches, dropping them or copying retained system-time groups.
-rust/crates/fold-persisted/src/live/state/table.rs	bounds	shell	Projects header times, transaction positions, put tags, interval equality and IID comparisons into table_step::initial_put_span and extend_put_span, then stores their bounds.
+rust/crates/fold-persisted/src/live/state/table.rs	bounds	shell	Intersects valid intervals and stores the time, position and IID bounds from table_step::initial_put_span and extend_put_span.
 rust/crates/fold-persisted/src/live/state/table.rs	collect_compact_keys	shell	Scans put headers and stages missing binary directory entries from compact ID slices, reporting unavailable IDs to the caller.
 rust/crates/fold-persisted/src/live/state/table.rs	filter_events	shell	Runs the fallible predicate over decoded events and realizes filter_action by sharing, copying time groups or omitting the batch.
 rust/crates/fold-persisted/src/live/state/table.rs	key	shell	Borrows the bytes following the fixed width IID prefix written by BinaryKey::new.
@@ -28414,13 +28414,13 @@ rust/crates/query-scan/src/partition.rs	resolve_point_page	shell	Drives cancella
 rust/crates/query-scan/src/partition.rs	resolve_put_span	shell	Seeks the bounded live page, reserves put_reservation bytes and resolves batch handles and intervals using partition_step decisions
 rust/crates/query-scan/src/partition.rs	select_compact	shell	Populate budgeted predicate bits from checked compact cells using UTF-8 equality or starts_with and report schema errors.
 rust/crates/query-scan/src/partition.rs	unfiltered_limit	shell	Supply filter presence and the nonzero prefix to scan_limit before selection.
-rust/crates/query-scan/src/partition.rs	visible_put_span	shell	Reads snapshot masks only for unrestricted winners and runs a fresh point resolver when probe_puts permits it
+rust/crates/query-scan/src/partition.rs	visible_put_span	shell	Checks the common interval for point reads and uses a fresh resolver after the snapshot and mask checks.
 rust/crates/query-scan/src/partition/put_runs.rs	advance	shell	Move the cursor by checked increment for distinct_puts or seek the next IID through after_iid_index.
 rust/crates/query-scan/src/partition/put_runs.rs	count_rows	shell	Transfer a group reservation to a zero-column ColumnBatch with the resolved count.
 rust/crates/query-scan/src/partition/put_runs.rs	distinct	shell	Supply stored IID and active row counts to distinct_puts.
 rust/crates/query-scan/src/partition/put_runs.rs	advance_first	shell	Advance the least IID cursor and replace it in the heap or pop the finished run.
 rust/crates/query-scan/src/partition/put_runs.rs	earlier	shell	Choose between competing admitted rows with the storage rank precedence.
-rust/crates/query-scan/src/partition/put_runs.rs	emit_put	shell	Resolve cached_handle and the stored version interval before appending the funded row.
+rust/crates/query-scan/src/partition/put_runs.rs	emit_put	shell	Resolves cached_handle and each winning version's system and valid intervals before appending the funded row.
 rust/crates/query-scan/src/partition/put_runs.rs	first	shell	Borrow the header at the bounded put_cursor index.
 rust/crates/query-scan/src/partition/put_runs.rs	put_merge	shell	Reserve cursor storage via put_reservation and collect all admitted runs before the first advance.
 rust/crates/query-scan/src/partition/put_runs.rs	put_run	shell	Open an unmasked visible span, seek within_put_bound and attach shared_system_time metadata.

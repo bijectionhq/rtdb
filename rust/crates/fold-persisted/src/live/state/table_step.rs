@@ -362,7 +362,7 @@ pub(super) fn initial_put_span(time: i64) -> PutSpan {
 
 /// The first row compares against itself and cannot introduce a duplicate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> (put && same_interval && order != Ordering::Less),
+    out is Some <==> (put && order != Ordering::Less),
     out matches Some(next) ==> {
         &&& next.oldest == (if row.1 < span.oldest.1 { row } else { span.oldest })
         &&& next.newest == (if row.1 > span.newest.1 { row } else { span.newest })
@@ -373,9 +373,9 @@ pub(super) fn initial_put_span(time: i64) -> PutSpan {
     },
 ))]
 pub(super) fn extend_put_span(
-    span: PutSpan, row: (usize, i64), position: u64, put: bool, same_interval: bool, order: Ordering,
+    span: PutSpan, row: (usize, i64), position: u64, put: bool, order: Ordering,
 ) -> Option<PutSpan> {
-    if !put || !same_interval { return None; }
+    if !put { return None; }
     let iid_count = match order {
         Ordering::Less => return None,
         Ordering::Equal => span.iid_count,

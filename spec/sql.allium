@@ -107,6 +107,8 @@
 -- A later reference that needs rows materializes the binding once and shares that replay with other readers.
 -- A local partition scan resolves competing versions together and gathers output columns one surviving group per pull.
 -- At one valid and system instant, overlapping pages of admitted puts may merge by IID when every page passes the cut.
+-- When the puts have different valid intervals, every interval must contain that instant. Each winner keeps its own
+-- valid interval unless the request clamps it to the instant. A history range resolves the versions individually.
 -- Each shared IID contributes only its first version in full temporal and source order, including for a count without columns.
 -- A finite offset plus fetch can bound the rows gathered from local scans through positional projections.
 -- An extension of direct scalar copies can forward this bound and keeps its input columns before the aliases.

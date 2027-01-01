@@ -20,6 +20,7 @@ pub(super) struct PutRun<'a> {
     iid_count: usize,
     fragment: TemporalBounds,
     one_time: bool,
+    row_valid_time: bool,
     handles: Vec<u32>,
 }
 
@@ -104,14 +105,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if caps.get(place).ok_or_else(row_past_page)?.cap.is_some() { return Ok(None); }
         let rows = *active.get(place).ok_or_else(row_past_page)?;
         let Some(puts) = rows.puts() else { return Ok(None); };
-        let Some(fragment) = self.visible_put_span(puts.newest, puts.through, partition_step::distinct_puts(puts.iid_count, rows.len()))? else { return Ok(None); };
+        let Some(fragment) = self.visible_put_span(&puts, partition_step::distinct_puts(puts.iid_count, rows.len()))? else { return Ok(None); };
         let upper = u128::from_be_bytes(upper.0);
         let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
         let end = if rows.headers().last().is_some_and(|last| !within(last)) {
             rows.seek(at, |header| within(&header))?
         } else { rows.len() };
         let one_time = partition_step::shared_system_time(puts.oldest.system_from.0, puts.newest.system_from.0);
-        Ok(Some(PutRun { rows, priority, place, at, end, iid_count: puts.iid_count, fragment, one_time, handles: Vec::new() }))
+        let row_valid_time = puts.overlap.is_some() && !self.read.scan.clamp_valid_time;
+        Ok(Some(PutRun { rows, priority, place, at, end, iid_count: puts.iid_count, fragment, one_time, row_valid_time, handles: Vec::new() }))
     }
 
     pub(super) fn resolve_put_run(&self, mut run: PutRun<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
@@ -214,12 +216,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Some(handle) => (handle, row),
             None => self.resolve_batch_source(run.rows, at, &mut run.handles, &mut task.batches)?.2,
         };
-        let system_time = if run.one_time { run.fragment.system_time } else {
-            let from = run.rows.headers().get(at).ok_or_else(row_past_page)?.system_from;
-            rtdb_value::time::Interval::new(from, run.fragment.system_time.upper())?
-        };
+        let mut times = run.fragment;
+        if !run.one_time || run.row_valid_time {
+            let row = run.rows.headers().get(at).ok_or_else(row_past_page)?;
+            if !run.one_time { times.system_time = rtdb_value::time::Interval::new(row.system_from, times.system_time.upper())?; }
+            if run.row_valid_time { times.valid_time = row.valid_time; }
+        }
         let group = task.groups.get_mut(run.place).ok_or_else(row_past_page)?;
-        self.push_resolved_row(source, run.fragment.valid_time, system_time, group, &mut task.group_reservations)
+        self.push_resolved_row(source, times.valid_time, times.system_time, group, &mut task.group_reservations)
     }
 }
 

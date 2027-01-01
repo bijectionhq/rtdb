@@ -613,8 +613,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if !self.path_matches(lower, upper) { return Ok(()); }
         let Some(rows) = self.live_rows(segment, leaf)? else { return Ok(()); };
         let temporal = match rows.puts() {
-            Some(puts) => summarize_headers([*puts.oldest, *puts.newest]),
-            None => summarize_headers(rows.headers().iter().copied()),
+            Some(puts) if puts.overlap.is_none() => summarize_headers([*puts.oldest, *puts.newest]),
+            _ => summarize_headers(rows.headers().iter().copied()),
         };
         pages.push(Page {
             lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true,
@@ -1629,10 +1629,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(batches)
     }
 
-    /// All versions are puts over the same valid interval. If the newest system time passes
-    /// the cut and horizon, every earlier put passes too. Use a fresh resolver so a miss leaves
-    /// the ordinary resolution in version order.
-    fn visible_put_span(&self, newest: &EventHeader, through: u64, distinct: bool) -> Result<Option<TemporalBounds>> {
+    /// If the newest system time passes the cut and horizon, every earlier put passes too.
+    /// Different valid intervals must all contain the requested point. Use a fresh resolver
+    /// so a miss leaves ordinary resolution in version order.
+    fn visible_put_span(&self, puts: &PagePuts<'_>, distinct: bool) -> Result<Option<TemporalBounds>> {
+        let (newest, through) = (puts.newest, puts.through);
         let table = &self.read.scan.table.name.table;
         let unmasked = self.visibility.admits_every_winner()
             .then(|| self.read.snapshot.admits_unmasked_puts_through(table, through));
@@ -1640,6 +1641,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         if let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)? {
+            if puts.overlap.is_some_and(|valid| !valid.contains(self.read.bounds.valid_time.lower())) { return Ok(None); }
             return Ok(match probe.resolve(*newest)? {
                 ControlFlow::Break(fragment) => fragment,
                 ControlFlow::Continue(()) => None,
@@ -1647,7 +1649,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         // A first put has no newer version to split it. A range can also see older versions
         // unless every IID occurs once or every first put covers the requested history.
-        if !distinct && !covers_history(*newest, self.read.bounds) { return Ok(None); }
+        if puts.overlap.is_some() || (!distinct && !covers_history(*newest, self.read.bounds)) { return Ok(None); }
         let mut fragment = None;
         self.history_resolver()?.resolve_fragments(newest, |valid_time, system_time| {
             fragment = Some(TemporalBounds { valid_time, system_time });
@@ -2364,6 +2366,61 @@ mod pruning_tests {
             );
         }
         fields
+    }
+
+    #[test]
+    fn intersecting_put_intervals_require_one_common_point_and_retain_the_winners_own_dates() {
+        use rtdb_fold_persisted::live::TableWrite;
+        use rtdb_format::trie::TrieConfig;
+
+        let memory = MemoryBudget::new(1 << 22);
+        let mut scan = scan_with_groups(&memory, &[]);
+        let page = |end| {
+            let events = [
+                put_event(make_iid(0, 1), 3, (4, 12), b"a", 1, &[]),
+                put_event(make_iid(0, 1), 1, (0, 11), b"a", 2, &[]),
+                put_event(make_iid(0, 2), 2, (1, end), b"a", 3, &[]),
+                put_event(make_iid(0, 3), 1, (2, 15), b"a", 4, &[]),
+            ];
+            let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
+            let table = LiveTable::new(TableRef::new("public", "groups"), TrieConfig::default())
+                .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(3)).unwrap();
+            let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
+            ActiveRows::Live { table: Arc::new(table), rows }
+        };
+        let interval = |a, b| Interval::from_micros(a, b).unwrap();
+        assert!(page(4).puts().is_none());
+        let rows = page(8);
+        assert_eq!(rows.puts().unwrap().overlap, Some(interval(4, 8)));
+        let cap = [PageHide::default()];
+        let head = standing(rows.header(0).unwrap(), (0, 0, 0));
+        let active = [&rows];
+        let upper = make_iid(0, 2);
+        let open = |scan: &PartitionScan<TestEval>| scan.put_run(&active, &cap, &head, upper).unwrap();
+        let held = memory.used_bytes();
+        for clamp in [false, true] {
+            let read = Arc::get_mut(&mut scan.read).unwrap();
+            read.bounds = TemporalBounds { valid_time: interval(4, 5), system_time: interval(3, 4) };
+            read.scan.clamp_valid_time = clamp;
+            let task = ResolvedGroups {
+                groups: vec![Vec::new()], batches: Vec::new(), _reservation: memory.reserve(1024).unwrap(),
+                group_reservations: vec![memory.reserve(256).unwrap()],
+            };
+            let ResolvedScanTask::Groups(task) = scan.resolve_put_run(open(&scan).unwrap(), task).unwrap()
+                else { panic!("a partial page retains its winning rows") };
+            let winners = task.groups[0].iter().map(|row| (row.system_time.lower().0, row.valid_time)).collect::<Vec<_>>();
+            assert_eq!(winners, if clamp {
+                vec![(3, interval(4, 5)), (2, interval(4, 5))]
+            } else {
+                vec![(3, interval(4, 12)), (2, interval(1, 8))]
+            });
+        }
+        // A point outside the intersection, a history window and an earlier system cut use ordinary resolution.
+        for (valid, system) in [(interval(3, 4), 3), (interval(8, 9), 3), (interval(5, 7), 3), (interval(5, 6), 2)] {
+            Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds { valid_time: valid, system_time: interval(system, system + 1) };
+            assert!(open(&scan).is_none());
+        }
+        assert_eq!(memory.used_bytes(), held);
     }
 
     #[test]
