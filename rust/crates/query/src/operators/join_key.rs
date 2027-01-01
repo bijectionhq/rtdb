@@ -71,29 +71,36 @@ pub struct JoinLayout {
     _reservation: Arc<MemoryReservation>,
 }
 
-struct InputBuilder<'a> { original: &'a Schema, fields: Vec<Field>, expressions: Vec<Expr>, key_positions: Vec<usize> }
+struct InputBuilder<'a> { original: &'a Schema, appended: Vec<Field>, expressions: Vec<Expr>, key_positions: Vec<usize> }
 
 impl<'a> InputBuilder<'a> {
-    fn new(schema: &'a Schema) -> Self { Self { original: schema, fields: schema.fields().to_vec(), expressions: Vec::new(), key_positions: Vec::new() } }
-    fn key(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
-        let id = self.project(expression, next_id)?;
-        let position = self.fields.iter().position(|field| field.id == id)
-            .ok_or_else(|| invalid(super::errors::JOIN_KEY, "Join key column is absent"))?;
+    fn new(original: &'a Schema) -> Self {
+        Self { original, appended: Vec::new(), expressions: Vec::new(), key_positions: Vec::new() }
+    }
+
+    fn key(&mut self, expression: &mut Expr, column: KeyColumn) -> Result<()> {
+        let position = match column {
+            KeyColumn::Existing(id) => self.original.position(ColumnId(id))
+                .ok_or_else(|| invalid(super::errors::JOIN_KEY, "Join key column is absent"))?,
+            KeyColumn::Fresh(id) => {
+                let position = sum_of(self.original.len(), self.appended.len()).ok_or_else(size_error)?;
+                let field = Field { id: ColumnId(id), name: format!("?join-expr-{id}"), qualifier: None,
+                    qualified_only: false, unnamed: false, data_type: expression.data_type() };
+                self.expressions.push(std::mem::replace(expression, field.expression()));
+                self.appended.push(field);
+                position
+            }
+            KeyColumn::Exhausted => return Err(invalid(super::errors::COLUMN_ID, "Join key column identifiers are exhausted")),
+        };
         self.key_positions.push(position);
         Ok(())
     }
-    fn project(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<ColumnId> {
-        let id = match key_column(expression.direct_column_id().map(|id| id.0), next_id) {
-            KeyColumn::Existing(id) => return Ok(ColumnId(id)),
-            KeyColumn::Fresh(id) => id,
-            KeyColumn::Exhausted => return Err(invalid(super::errors::COLUMN_ID, "Join key column identifiers are exhausted")),
-        };
-        let field = Field { id: ColumnId(id), name: format!("?join-expr-{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: expression.data_type() };
-        self.expressions.push(std::mem::replace(expression, field.expression()));
-        self.fields.push(field);
-        Ok(ColumnId(id))
+
+    fn finish(self) -> Result<JoinInput> {
+        let schema = if self.appended.is_empty() { self.original.clone() }
+            else { Schema::new(self.original.fields().iter().cloned().chain(self.appended).collect())? };
+        Ok(JoinInput { original: self.original.clone(), schema, expressions: self.expressions, key_positions: self.key_positions })
     }
-    fn finish(self) -> Result<JoinInput> { Ok(JoinInput { original: self.original.clone(), schema: Schema::new(self.fields)?, expressions: self.expressions, key_positions: self.key_positions }) }
 }
 
 impl JoinLayout {
@@ -105,34 +112,29 @@ impl JoinLayout {
         let condition_bound = condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0);
         let bound = join_key_step::with_condition(bound, condition_bound).ok_or_else(size_error)?;
         let reservation = memory.reserve(bound)?;
-        let mut next_id = join_key_step::first_free_id(maximum_id(left), maximum_id(right));
+        let first_free = || join_key_step::first_free_id(maximum_id(left), maximum_id(right));
         let mut left = InputBuilder::new(left.schema());
         let mut right = InputBuilder::new(right.schema());
-        let comparisons = condition.cloned().map(|condition| project_keys(condition, &mut left, &mut right, &mut next_id)).transpose()?.unwrap_or_default();
+        let comparisons = condition.cloned().map(|condition| project_keys(condition, &mut left, &mut right, first_free)).transpose()?.unwrap_or_default();
         let condition = comparisons.iter().cloned().reduce(|first,second|Expr::binary(BinaryOp::And,first,second));
         let left = left.finish()?; let right = right.finish()?;
         let schema = left.schema.concat(&right.schema)?;
         let theta_schema = schema.clone();
         Ok(Self { left, right, schema, theta_schema, condition, comparisons, _reservation: reservation })
     }
-    pub fn resolve_types(&mut self,left: &Schema,right: &Schema,execution: &ExpressionExecution) -> Result<()> {
+    pub fn resolve_types(&mut self, left: &Schema, right: &Schema, execution: &ExpressionExecution) -> Result<()> {
         let scope = execution.scope()?;
-        let bound = layout_bytes(
-            rtdb_plan::schema_allocation_bound(left)?,
-            rtdb_plan::schema_allocation_bound(right)?,
-            self._reservation.bytes(),
-        ).ok_or_else(size_error)?;
+        let left_bound = rtdb_plan::schema_allocation_bound(left)?;
+        let right_bound = rtdb_plan::schema_allocation_bound(right)?;
+        let bound = layout_bytes(left_bound, right_bound, self._reservation.bytes()).ok_or_else(size_error)?;
         scope.reserve(bound)?;
-        self.left.resolve_types(left,execution,&scope)?;
-        self.right.resolve_types(right,execution,&scope)?;
-        let originals = sum_of(
-            rtdb_plan::schema_allocation_bound(&self.left.original)?,
-            rtdb_plan::schema_allocation_bound(&self.right.original)?,
-        ).ok_or_else(size_error)?;
+        self.left.resolve_types(left)?;
+        self.right.resolve_types(right)?;
+        let originals = sum_of(left_bound, right_bound).ok_or_else(size_error)?;
         let bound = join_key_step::resolved_bytes(
             originals,
-            rtdb_plan::schema_allocation_bound(&self.left.schema).map_err(|_| size_error())?,
-            rtdb_plan::schema_allocation_bound(&self.right.schema).map_err(|_| size_error())?,
+            self.left.projected_bound(left_bound)?,
+            self.right.projected_bound(right_bound)?,
             self._reservation.bytes(),
         ).ok_or_else(size_error)?;
         let reservation = execution.context.memory().reserve(bound)?;
@@ -144,7 +146,13 @@ impl JoinLayout {
 }
 
 impl JoinInput {
-    fn resolve_types(&mut self,input: &Schema,_execution: &ExpressionExecution,_scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
+    fn projected_bound(&self, original: usize) -> Result<usize> {
+        if self.expressions.is_empty() { return Ok(original); }
+        rtdb_plan::schema_allocation_bound(&self.schema).map_err(|_| size_error())
+    }
+
+    fn resolve_types(&mut self, input: &Schema) -> Result<()> {
+        if std::ptr::eq(self.original.fields(), input.fields()) { return Ok(()); }
         let mut planned = self.original.fields().iter().map(|field| field.id.0);
         let mut runtime = input.fields().iter().map(|field| field.id.0);
         loop {
@@ -154,13 +162,11 @@ impl JoinInput {
                 ColumnCheck::Mismatch => return Err(invalid(super::errors::JOIN_SCHEMA, "Runtime join columns disagree with the planned layout")),
             }
         }
-        let mut fields = input.fields().to_vec();
-        for (field,expression) in self.schema.fields().iter().skip(self.original.len()).zip(&self.expressions) {
-            let data_type = expression.data_type();
-            let mut field = field.clone();field.data_type = data_type;fields.push(field);
-        }
+        self.schema = if self.expressions.is_empty() { input.clone() } else {
+            let keys = self.schema.fields().iter().skip(self.original.len());
+            Schema::new(input.fields().iter().chain(keys).cloned().collect())?
+        };
         self.original = input.clone();
-        self.schema = Schema::new(fields)?;
         Ok(())
     }
     /// Whether a key of a row can fail.
@@ -296,7 +302,17 @@ impl KeyedBatches {
 }
 
 /// Makes each equality between the sides a key, and leaves the rest as one condition of a pair.
-fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>) -> Result<Vec<Expr>> {
+fn project_keys(
+    condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, first_free: impl FnOnce() -> Option<u32>,
+) -> Result<Vec<Expr>> {
+    // Only the first computed key needs to walk the input plans for a fresh identifier.
+    let mut first_free = Some(first_free);
+    let mut next_id = None;
+    let mut project = |input: &mut InputBuilder<'_>, expression: &mut Expr| {
+        let existing = expression.direct_column_id().map(|id| id.0);
+        if existing.is_none() && let Some(start) = first_free.take() { next_id = start(); }
+        input.key(expression, key_column(existing, &mut next_id))
+    };
     let mut keys = Vec::new(); let mut predicates = Vec::new();
     for mut conjunct in rtdb_plan::conjuncts(condition) {
         let Some(side) = rtdb_plan::key_side_of(&conjunct, left.original, right.original) else {
@@ -305,8 +321,8 @@ fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputB
         };
         if let Expr::Binary { left: first, right: second, .. } = &mut conjunct {
             match side {
-                KeySide::Left => { left.key(first, next_id)?; right.key(second, next_id)?; }
-                KeySide::Right => { right.key(first, next_id)?; left.key(second, next_id)?; }
+                KeySide::Left => { project(left, first)?; project(right, second)?; }
+                KeySide::Right => { project(right, first)?; project(left, second)?; }
             }
         }
         keys.push(conjunct);
@@ -330,6 +346,27 @@ mod tests {
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())
+    }
+
+    #[test]
+    fn direct_keys_skip_id_discovery_and_share_the_runtime_fields() {
+        let left = input(0);
+        let right = input(1);
+        let mut build = InputBuilder::new(left.schema());
+        let mut probe = InputBuilder::new(right.schema());
+        let condition = Expr::binary(BinaryOp::Eq, right.schema().fields()[0].expression(), left.schema().fields()[0].expression());
+        assert_eq!(project_keys(condition.clone(), &mut build, &mut probe, || panic!()).unwrap(), [condition]);
+        let mut build = build.finish().unwrap();
+        let probe = probe.finish().unwrap();
+        assert_eq!(build.key_positions(), &[0]);
+        assert_eq!(probe.key_positions(), &[0]);
+        assert!(std::ptr::eq(build.schema.fields(), left.schema().fields()));
+        assert!(std::ptr::eq(probe.schema.fields(), right.schema().fields()));
+        let runtime = left.schema().nullable().unwrap();
+        build.resolve_types(&runtime).unwrap();
+        assert!(std::ptr::eq(build.schema.fields(), runtime.fields()));
+        assert!(std::ptr::eq(build.original.fields(), runtime.fields()));
+        assert_eq!(build.resolve_types(right.schema()).unwrap_err().code, super::super::errors::JOIN_SCHEMA);
     }
 
     #[test]
@@ -385,10 +422,17 @@ mod tests {
         let computed = Expr::Coalesce(vec![left.schema().fields()[0].expression(), Expr::Literal(Value::I64(0))]);
         let equality = Expr::binary(BinaryOp::Eq, computed.clone(), right.schema().fields()[0].expression());
         let memory = MemoryBudget::new(1 << 24);
-        let layout = JoinLayout::new(&left, &right, Some(&Expr::binary(BinaryOp::And, equality.clone(), equality)), &memory).unwrap();
+        let mut layout = JoinLayout::new(&left, &right, Some(&Expr::binary(BinaryOp::And, equality.clone(), equality)), &memory).unwrap();
         assert_eq!(layout.left.expressions, [computed.clone(), computed]);
         assert!(layout.right.expressions.is_empty());
         assert_eq!(layout.left.schema.len(), 3);
+        assert_eq!(layout.left.key_positions(), &[1, 2]);
+        assert_eq!(layout.right.key_positions(), &[0, 0]);
+        let planned = layout.left.schema.clone();
+        let runtime = left.schema().nullable().unwrap();
+        layout.left.resolve_types(&runtime).unwrap();
+        assert_eq!(layout.left.schema.fields()[0], runtime.fields()[0]);
+        assert_eq!(layout.left.schema.fields()[1..], planned.fields()[1..]);
         let Some(Expr::Binary { op: BinaryOp::And, left, right }) = &layout.condition else { panic!("Expected conjunction") };
         for (expression, expected) in [(left, ColumnId(2)), (right, ColumnId(3))] {
             assert!(matches!(expression.as_ref(), Expr::Binary { op: BinaryOp::Eq, left, right } if matches!(left.as_ref(), Expr::Column { id, .. } if *id == expected) && matches!(right.as_ref(), Expr::Column { id: ColumnId(1), .. })));
