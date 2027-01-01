@@ -37,6 +37,7 @@
     "proof::schema_step::initial_null": "rust/crates/columnar/src/schema_step.rs",
     "proof::schema_step::same_legs": "rust/crates/columnar/src/schema_step.rs",
     "proof::schema_step::run_layout": "rust/crates/columnar/src/schema_step.rs",
+    "proof::schema_step::struct_build": "rust/crates/columnar/src/schema_step.rs",
     "proof::name_validation_step::has_byte": "rust/crates/domain/src/name_validation_step.rs",
     "proof::name_validation_step::byte_at": "rust/crates/domain/src/name_validation_step.rs",
     "proof::name_validation_step::advance": "rust/crates/domain/src/name_validation_step.rs",
@@ -506,6 +507,74 @@
         {
           "file": "rust/crates/columnar/src/schema_step.rs",
           "function": "run_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c14_schema_struct_build_nulls": {
+      "defect": "Keeps a validity shorter than the empty struct.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "Some(found) if found != length => StructBuild::WrongNulls(found),",
+          "replace": "Some(found) if found > length => StructBuild::WrongNulls(found),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "function": "struct_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c14_schema_struct_build_child": {
+      "defect": "Takes a first child shorter than the struct.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "if found != length { return StructBuild::WrongChild(found); }",
+          "replace": "if found > length { return StructBuild::WrongChild(found); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "function": "struct_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c14_schema_struct_build_empty": {
+      "defect": "Builds an empty struct from fields without children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    } else if fields == 0 {\n",
+          "replace": "    } else {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "function": "struct_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c14_schema_struct_build_layout": {
+      "defect": "Puts a union child straight into the struct array.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    if by_data { StructBuild::ByData } else { StructBuild::Direct }\n",
+          "replace": "    StructBuild::Direct\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "function": "struct_build",
           "category": "postcondition not satisfied"
         }
       ]

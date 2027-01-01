@@ -7996,6 +7996,7 @@ rust/crates/columnar/src/conform.rs	struct_layout	shell	lacks_required decides; 
 rust/crates/columnar/src/conform.rs	unchanged_leaf	shell	keeps_leaf decides; reads the types of the array and its fields
 rust/crates/columnar/src/conform.rs	union_layout	shell	walks the declared legs by name
 rust/crates/columnar/src/conform.rs	whole	shell	names the sign and the width of a scalar
+rust/crates/columnar/src/conform.rs	fault	shell	puts the code of the caller and its text together; its caller has already refused
 rust/crates/columnar/src/conform/physical.rs	additional_bytes	shell	Delegates to physical_step::empty_bottom
 rust/crates/columnar/src/conform/physical.rs	bottom	shell	Delegates to physical_step::bottom_storage
 rust/crates/columnar/src/conform/physical.rs	child_at	shell	Arrow child reconstruction and reservation handling around physical_step
@@ -8147,6 +8148,7 @@ rust/crates/columnar/src/documents/batch.rs	value_at	shell	thin document-batch w
 rust/crates/columnar/src/documents/batch.rs	whole_bitmap	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	with_column_order	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	with_entity_id	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
+rust/crates/columnar/src/documents/batch.rs	invalid_documents	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/columnar/src/documents/canonical.rs	agrees_with_named	shell	finds the declared leg of the same name and compares its type
 rust/crates/columnar/src/documents/canonical.rs	align	shell	keeps an equal layout, and otherwise relays the column under a reservation and compares the types
 rust/crates/columnar/src/documents/canonical.rs	clean_packed_null	shell	value_window and zeroed decide; reads the bytes under a null
@@ -8246,6 +8248,7 @@ rust/crates/columnar/src/documents/shape.rs	value	shell	Document field and Arrow
 rust/crates/columnar/src/documents/shape.rs	widen_child	shell	Delegates to shape_step::widen_child
 rust/crates/columnar/src/documents/shape.rs	write_document_column	shell	Document field and Arrow cell assembly around shape_step layout rules
 rust/crates/columnar/src/documents/shape.rs	writer	shell	Document field and Arrow cell assembly around shape_step layout rules
+rust/crates/columnar/src/documents/shape.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/columnar/src/documents/stored.rs	copied	shell	folds add_estimate over copy estimates from base_charge, copies every source row in order and settles the copy's lease
 rust/crates/columnar/src/documents/stored.rs	stored_field	shell	retype_column protects encoded layouts and visible_presence chooses nullability from the combined and parent masks
 rust/crates/columnar/src/documents/stored.rs	stored_layout	shell	walks structural children, passing the parent mask to records and expanding it by the funded writer's padding for fixed lists
@@ -8353,6 +8356,7 @@ rust/crates/columnar/src/float_vectors.rs	float_vector_kind	shell	Checks the fix
 rust/crates/columnar/src/float_vectors.rs	from_list	shell	Extracts the child field and its float, null or union builder from the Arrow list layout.
 rust/crates/columnar/src/float_vectors.rs	pack_float_vectors	shell	Reserves packed_floats from float_extent, builds the same list slots, restores the requested metadata and settles retained_column.
 rust/crates/columnar/src/float_vectors.rs	primitive_child	shell	Appends each decoded component or its null to the Arrow builder, propagating read and width errors.
+rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	puts one fixed error code and the text of the Arrow error together
 rust/crates/columnar/src/frame_digest.rs	frame_digest	shell	Feeds each borrowed frame part to sha2 in iteration order and returns the fixed-size digest.
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
@@ -8413,6 +8417,8 @@ rust/crates/columnar/src/funded.rs	with_replaced_column	shell	thin funded Arrow 
 rust/crates/columnar/src/funded.rs	wrap_slice	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	wrap_transport_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	zero_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
+rust/crates/columnar/src/funded.rs	adopt_group	shell	keeps the buffers under one owner that charges the bytes of their reservation once
+rust/crates/columnar/src/funded.rs	from_union_arrays_with_owners	shell	hands the parts to the checked Arrow union builder and keeps the shared owners beside the array
 rust/crates/columnar/src/gather.rs	detached	shell	copies a selection of one layout whole, or each fragment on its own; gather_step counts the rows of a fragment
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
 rust/crates/columnar/src/gather.rs	gather_rows	shell	checks each source with columns_fit and all_held, then reserves gather_header and extends it by each gathered column's retained bytes
@@ -8535,6 +8541,7 @@ rust/crates/columnar/src/ipc.rs	text_bound	shell	ipc_step::text_bound or the one
 rust/crates/columnar/src/ipc.rs	type_metrics	shell	walks the parts of a type; ipc_step::is_too_deep ends it and ipc_step::together adds them
 rust/crates/columnar/src/ipc.rs	with_part	shell	ipc_step::together or the one error
 rust/crates/columnar/src/ipc.rs	zeroed_blocks	shell	allocates and zeroes the blocks that its caller counted
+rust/crates/columnar/src/ipc.rs	invalid_schema	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/columnar/src/ipc/framing.rs	padded	shell	maps aligned_prefix refusal to an invalid-input I/O error
 rust/crates/columnar/src/ipc/framing.rs	read_message_prefix	shell	reads the extent selected by prefix_extent and delegates decoding to MessagePrefix::take
 rust/crates/columnar/src/join_positions.rs	end_row	shell	delegates run length and insertion to ProbeRows and reservation to grow
@@ -8598,6 +8605,7 @@ rust/crates/columnar/src/lib.rs	memory	shell	Borrows the underlying BatchWork bu
 rust/crates/columnar/src/lib.rs	run	shell	Invokes the supplied work once for worker zero on the serial port.
 rust/crates/columnar/src/lib.rs	size_error	shell	Constructs the fixed COLUMN_SIZE anomaly for an unrepresentable page size.
 rust/crates/columnar/src/lib.rs	workers	shell	Returns the default serial port or forwards the worker lookup through Arc to the underlying BatchWork.
+rust/crates/columnar/src/lib.rs	invalid	shell	puts the code of the caller and its text together; its caller has already refused
 rust/crates/columnar/src/memory.rs	built	shell	reserves Arrow's reported size and transfers the reservation to the admitted transport
 rust/crates/columnar/src/memory.rs	cover_built	shell	deduplicates the bases selected by memory_step::backing, folds added and covers the total computed by built_bytes
 rust/crates/columnar/src/memory.rs	from_funded	shell	retains the reservations selected by funded_step::sole_owner_kind
@@ -8806,6 +8814,8 @@ rust/crates/columnar/src/schema.rs	union_type	shell	decodes Arrow fields recursi
 rust/crates/columnar/src/schema.rs	unsigned_or_float	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	validate_map_entries	shell	adapts Arrow metadata to the shared scalar and layout predicates
 rust/crates/columnar/src/schema.rs	with_extension	shell	translates column storage to Arrow types and attaches extension metadata
+rust/crates/columnar/src/schema.rs	build_struct_array_owned	shell	schema_step::struct_build decides; builds the array it names or words the length that it refuses
+rust/crates/columnar/src/schema.rs	extension_layout_error	shell	puts one fixed error code and the name of the extension together; its caller has already refused
 rust/crates/columnar/src/selection.rs	build	shell	reserves mask space, invokes the supplied builder, settles its storage and validates the emitted length
 rust/crates/columnar/src/selection.rs	contains	shell	Reads a single bit from the settled Arrow mask.
 rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first Arrow run and hands the contiguity decision to single_span
@@ -8823,6 +8833,7 @@ rust/crates/columnar/src/spans.rs	span_source	shell	borrows the contiguous Arrow
 rust/crates/columnar/src/text.rs	binary_cell	shell	borrows the selected Arrow bytes after ordinary_binary checks the field and extension
 rust/crates/columnar/src/text.rs	selected_cell	shell	checks cell_layout_valid at each indirection and follows parts::held to the non-null Arrow slot
 rust/crates/columnar/src/text.rs	text_cell	shell	follows the admitted union leg or run and borrows UTF-8 after cell_is_null_value excludes missing rows
+rust/crates/columnar/src/text.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/columnar/src/unnest_runs.rs	full_capacity	shell	forwards the unnest run vector's observed full capacity from RowRuns
 rust/crates/columnar/src/unnest_runs.rs	reserve_to	shell	forwards the charged unnest capacity to RowRuns::reserve_to
 rust/crates/columnar/src/unnest_runs.rs	runs	shell	iterates RowRuns::count in order and pairs each borrowed piece with RowRuns::length

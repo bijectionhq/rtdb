@@ -105,3 +105,43 @@ pub(crate) fn same_legs(nullable: bool, seen_null: bool, distinct: usize, expect
 pub(crate) fn run_layout(nullable: bool, end_null: bool, ends: &str, values: &str) -> bool {
     !nullable && !end_null && ends == "run_ends" && values == "values"
 }
+
+/// How a struct array is built from its children, or the length that disagrees with that of the struct.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StructBuild {
+    /// The struct has neither fields nor children, so only its length is stored.
+    Empty,
+    /// The children go through the array data builder.
+    ByData,
+    /// The children go straight into the struct array.
+    Direct,
+    WrongNulls(usize),
+    WrongChild(usize),
+}
+
+/// Chooses how to build a struct of `length` rows with `fields` fields, whose first child has `first` rows and whose validity has `nulls` rows.
+/// `by_data` says that a child is run-end encoded or a union.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match first {
+            Some(found) => if found != length { out == StructBuild::WrongChild(found) }
+                else { out == (if by_data { StructBuild::ByData } else { StructBuild::Direct }) },
+            None => fields != 0 ==> out == (if by_data { StructBuild::ByData } else { StructBuild::Direct }),
+        },
+        first is None && fields == 0 ==> match nulls {
+            Some(found) => out == (if found == length { StructBuild::Empty } else { StructBuild::WrongNulls(found) }),
+            None => out is Empty,
+        },
+))]
+pub(crate) fn struct_build(fields: usize, first: Option<usize>, length: usize, nulls: Option<usize>, by_data: bool) -> StructBuild {
+    if let Some(found) = first {
+        if found != length { return StructBuild::WrongChild(found); }
+    } else if fields == 0 {
+        return match nulls {
+            Some(found) if found != length => StructBuild::WrongNulls(found),
+            _ => StructBuild::Empty,
+        };
+    }
+    if by_data { StructBuild::ByData } else { StructBuild::Direct }
+}

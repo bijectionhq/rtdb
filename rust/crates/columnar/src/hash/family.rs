@@ -124,6 +124,12 @@ pub fn family<T>(source: &T, first: usize, end: usize) -> Family<'_, T> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> TreeNode for Family<'_, T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match *self {
+            Self::Parent(_, first, end) => out == child_count_spec(first as nat, end as nat),
+            Self::Child(..) => out == 0,
+        },
+    ))]
     fn count(&self) -> usize {
         match self {
             Self::Parent(_, first, end) => child_count(*first, *end),
@@ -131,6 +137,13 @@ impl<T> TreeNode for Family<'_, T> {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match *self {
+            Self::Parent(source, first, _) =>
+                out == Self::Child(source, child_position_spec(first as nat, at as nat) as usize),
+            Self::Child(..) => false,
+        },
+    ))]
     #[allow(clippy::unreachable, reason = "The TreeNode contract excludes a child of a leaf.")]
     fn member(&self, at: usize) -> Self {
         match self {

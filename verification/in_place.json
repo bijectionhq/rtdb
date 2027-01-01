@@ -42145,6 +42145,7 @@
         "rtdb_columnar::schema::schema_step::run_layout": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::run_value": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::same_legs": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::schema::schema_step::struct_build": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::union_fits": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::valid_list_size": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::wrap_nullable": "rust/crates/columnar/src/schema_step.rs",
@@ -45127,6 +45128,34 @@
           "file": "rust/crates/columnar/src/schema_step.rs",
           "find": "    nullable == seen_null && distinct == expected\n",
           "replace": "    nullable == seen_null && distinct <= expected\n"
+        },
+        "w19_c14_schema_struct_build_nulls": {
+          "function": "rtdb_columnar::schema::schema_step::struct_build",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "Some(found) if found != length => StructBuild::WrongNulls(found),",
+          "replace": "Some(found) if found > length => StructBuild::WrongNulls(found),",
+          "defect": "Keeps a validity shorter than the empty struct."
+        },
+        "w19_c14_schema_struct_build_child": {
+          "function": "rtdb_columnar::schema::schema_step::struct_build",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "if found != length { return StructBuild::WrongChild(found); }",
+          "replace": "if found > length { return StructBuild::WrongChild(found); }",
+          "defect": "Takes a first child shorter than the struct."
+        },
+        "w19_c14_schema_struct_build_empty": {
+          "function": "rtdb_columnar::schema::schema_step::struct_build",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    } else if fields == 0 {\n",
+          "replace": "    } else {\n",
+          "defect": "Builds an empty struct from fields without children."
+        },
+        "w19_c14_schema_struct_build_layout": {
+          "function": "rtdb_columnar::schema::schema_step::struct_build",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "    if by_data { StructBuild::ByData } else { StructBuild::Direct }\n",
+          "replace": "    StructBuild::Direct\n",
+          "defect": "Puts a union child straight into the struct array."
         },
         "w19_c14_schema_union_fits": {
           "function": "rtdb_columnar::schema::schema_step::union_fits",

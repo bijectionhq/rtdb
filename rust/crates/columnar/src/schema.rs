@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
 
+use schema_step::StructBuild;
 use rtdb_storage_encoding::ordered::{OrderedSet, StructFields};
 use std::sync::Arc;
 
@@ -28,35 +29,30 @@ pub fn build_struct_array_owned(
     length: usize,
     nulls: Option<arrow_buffer::NullBuffer>,
 ) -> Result<arrow_array::ArrayRef> {
-    if fields.is_empty() && arrays.is_empty() {
-        if let Some(ref null_buf) = nulls
-            && null_buf.len() != length
-        {
-            return Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
-                format!("Null buffer length {} does not match struct length {length}", null_buf.len()),
-            )));
+    let by_data = arrays.iter().any(|a| matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _)));
+    let (first, null_rows) = (arrays.first().map(|array| array.len()), nulls.as_ref().map(|nulls| nulls.len()));
+    match schema_step::struct_build(fields.len(), first, length, null_rows, by_data) {
+        StructBuild::Empty => Ok(Arc::new(arrow_array::StructArray::new_empty_fields(length, nulls))),
+        StructBuild::ByData => {
+            let data = arrow_data::ArrayData::builder(DataType::Struct(fields))
+                .len(length)
+                .nulls(nulls)
+                .child_data(arrays.iter().map(|array| array.to_data()).collect())
+                .build()
+                .map_err(super::arrow_error)?;
+            Ok(arrow_array::make_array(data))
         }
-        return Ok(Arc::new(arrow_array::StructArray::new_empty_fields(length, nulls)));
+        StructBuild::Direct => {
+            let array = arrow_array::StructArray::try_new(fields, arrays, nulls).map_err(super::arrow_error)?;
+            Ok(Arc::new(array))
+        }
+        StructBuild::WrongNulls(found) => Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
+            format!("Null buffer length {found} does not match struct length {length}"),
+        ))),
+        StructBuild::WrongChild(found) => Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
+            format!("Struct child length {found} does not match struct length {length}"),
+        ))),
     }
-    if let Some(first) = arrays.first()
-        && first.len() != length
-    {
-        return Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
-            format!("Struct child length {} does not match struct length {length}", first.len()),
-        )));
-    }
-    if arrays.iter().any(|a| matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _))) {
-        let data = arrow_data::ArrayData::builder(DataType::Struct(fields))
-            .len(length)
-            .nulls(nulls)
-            .child_data(arrays.iter().map(|array| array.to_data()).collect())
-            .build()
-            .map_err(super::arrow_error)?;
-        return Ok(arrow_array::make_array(data));
-    }
-    let array = arrow_array::StructArray::try_new(fields, arrays, nulls)
-        .map_err(super::arrow_error)?;
-    Ok(Arc::new(array))
 }
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.
@@ -522,6 +518,27 @@ fn interval_name(unit: IntervalUnit) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_struct_has_the_length_of_its_first_child_and_an_empty_one_that_of_its_validity() {
+        let child: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![1, 2]));
+        let fields = Fields::from(vec![Field::new("x", DataType::Int64, false)]);
+        let nulls = |rows| Some(arrow_buffer::NullBuffer::new_valid(rows));
+        let build = |fields: &Fields, arrays: &[arrow_array::ArrayRef], length, nulls| build_struct_array(fields.clone(), arrays, length, nulls);
+        assert_eq!(build(&fields, &[Arc::clone(&child)], 2, nulls(2)).unwrap().len(), 2);
+        assert_eq!(build(&Fields::empty(), &[], 3, nulls(3)).unwrap().len(), 3);
+        assert_eq!(build(&Fields::empty(), &[], 3, None).unwrap().len(), 3);
+        for refused in [
+            build(&fields, &[Arc::clone(&child)], 1, None),
+            build(&fields, &[Arc::clone(&child)], 3, None),
+            build(&fields, &[child], 2, nulls(1)),
+            build(&Fields::empty(), &[], 3, nulls(2)),
+            build(&Fields::empty(), &[], 3, nulls(4)),
+            build(&fields, &[], 0, None),
+        ] {
+            assert_eq!(refused.unwrap_err().code.name, crate::errors::RTDB_INVALID_ARROW.name);
+        }
+    }
 
     #[test]
     fn a_scalar_type_is_read_back_from_its_field() {
