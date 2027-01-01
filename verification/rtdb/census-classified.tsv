@@ -36603,6 +36603,7 @@ rust/crates/tx/src/transact/system_tables.rs	write_index_changes	shell	Writes ea
 rust/crates/tx/src/transact/system_tables.rs	next_declaration	shell	Looks up the next declaration of a name and compares it with the last.
 rust/crates/tx/src/transact/system_tables.rs	write_ranges	shell	Writes the changed range constraints.
 rust/crates/tx/src/transact/system_tables.rs	write_groups	shell	Writes the changed grouped constraints.
+rust/crates/tx-derive/src/typed/cells.rs	append_visible	shell	Maps and appends rows from newest_visible for tables without valid time or timeline_versions otherwise, retaining owned tombstones while reading the timeline.
 rust/crates/tx-derive/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	binary_list	shell	Maps list elements through bytes_value and delegates vector admission to cells_step::binary_list_fits_vector.
 rust/crates/tx-derive/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx-derive/src/typed/cells/common.rs)
