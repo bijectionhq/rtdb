@@ -21876,6 +21876,7 @@ rust/crates/lang/src/functions/arithmetic.rs	math_and_trig_defs	shell	thin arith
 rust/crates/lang/src/functions/arithmetic.rs	meta_double_type	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	operator_and_sign_defs	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	operator_overload	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic.rs	operator_result	shell	Bind the declared arithmetic operator to its type callback.
 rust/crates/lang/src/functions/arithmetic.rs	round_def	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	scalar_operand	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	sql_math_and_extremum_defs	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -36054,13 +36055,16 @@ rust/crates/lang/src/cast/execution.rs	truncate_fraction	shell	thin type-casting
 rust/crates/lang/src/cast/execution.rs	try_apply_arrow	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	try_apply_arrow_signed	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	abs_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	apply_range	shell	Translate the range verdict to a result or typed arithmetic refusal.
 rust/crates/lang/src/functions/arithmetic/execution.rs	calendar_shift	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	ceil_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	date_difference	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	div_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	div_zero	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	division_callbacks	shell	Bind the integer, floating and row implementations of the same operation.
 rust/crates/lang/src/functions/arithmetic/execution.rs	division_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	division_float_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	division_i64	shell	Lift the selected integer operation over paired present rows with checked narrowing.
 rust/crates/lang/src/functions/arithmetic/execution.rs	division_int_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	division_typed_narrow	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	eval_abs	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -36098,10 +36102,13 @@ rust/crates/lang/src/functions/arithmetic/execution.rs	eval_sqrt	shell	thin arit
 rust/crates/lang/src/functions/arithmetic/execution.rs	eval_sub	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	eval_tan	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	eval_tanh	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	extremum_value	shell	Retain the present candidate selected by extremum::replaces.
 rust/crates/lang/src/functions/arithmetic/execution.rs	faulted	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	float_div	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	float_math_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	float_mod	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	float_operation	shell	Call the floating primitive or checked division and remainder routines.
+rust/crates/lang/src/functions/arithmetic/execution.rs	float_verdict	shell	Supply floating point observations to float_range_verdict.
 rust/crates/lang/src/functions/arithmetic/execution.rs	floats	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	floor_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	in_range	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
@@ -36110,30 +36117,42 @@ rust/crates/lang/src/functions/arithmetic/execution.rs	integer_div	shell	thin ar
 rust/crates/lang/src/functions/arithmetic/execution.rs	integer_mod	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	is_null	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	is_null_only_operand	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	log_pair	shell	Apply the logarithm ratio to two present numeric operands.
 rust/crates/lang/src/functions/arithmetic/execution.rs	mod_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	moved_ticks	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	movement_operands	shell	Separate the single date or timestamp from its offset.
 rust/crates/lang/src/functions/arithmetic/execution.rs	negate_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	numeric_input_number	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	numeric_pair	shell	Borrow the pair when both operands have numeric column readers.
+rust/crates/lang/src/functions/arithmetic/execution.rs	numeric_sign	shell	Try the exact integer sign operation before the other numeric formats.
 rust/crates/lang/src/functions/arithmetic/execution.rs	operate	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	operate_elsewhere	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	out_of_domain	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	refused	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	round_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	round_pair	shell	Check the scale only for finite numeric input.
 rust/crates/lang/src/functions/arithmetic/execution.rs	round_places	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	round_scaled	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	round_shortest_decimal	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	rounded_magnitude	shell	Convert the rounded decimal coefficient to a double at the requested scale.
 rust/crates/lang/src/functions/arithmetic/execution.rs	shift_offset_parts	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	shift_timestamp	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	sign_change_integer	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	sign_change_other	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	sign_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	sign_double_column	shell	Lift signed_f64 over a readable double column.
 rust/crates/lang/src/functions/arithmetic/execution.rs	sign_float_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	sign_int_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	signed_column	shell	Use the integer reader first and defer floating columns to sign_float_column.
+rust/crates/lang/src/functions/arithmetic/execution.rs	signed_f32	shell	Reinterpret the sign_bits_32 result at the input width.
+rust/crates/lang/src/functions/arithmetic/execution.rs	signed_f64	shell	Reinterpret the sign_bits_64 result at the input width.
 rust/crates/lang/src/functions/arithmetic/execution.rs	sql_round_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	sql_round_pair	shell	Decode SQL rounding operands after strict null propagation.
 rust/crates/lang/src/functions/arithmetic/execution.rs	stored	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	stored_integer	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	stored_temporal	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	tick_scale	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
+rust/crates/lang/src/functions/arithmetic/execution.rs	timestamp_zone	shell	Borrow a timestamp zone from an arithmetic operand.
 rust/crates/lang/src/functions/arithmetic/execution.rs	type_mismatch	shell	Construct a typed anomaly for FUNCTION_TYPE_MISMATCH.
 rust/crates/lang/src/functions/arithmetic/execution.rs	unary_f64	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic/execution.rs	whole_number	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step

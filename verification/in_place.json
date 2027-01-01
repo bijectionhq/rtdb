@@ -117478,7 +117478,9 @@
         "rtdb_lang::types_step::date_needs_millis": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::explicit_leg_refused": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::collection_step::bound_input": "rust/crates/lang/src/collection_step.rs",
-        "rtdb_lang::comparison_step::membership_truth": "rust/crates/lang/src/comparison_step.rs"
+        "rtdb_lang::comparison_step::membership_truth": "rust/crates/lang/src/comparison_step.rs",
+        "rtdb_lang::arithmetic_step::sign_bits_32": "rust/crates/lang/src/arithmetic_step.rs",
+        "rtdb_lang::arithmetic_step::sign_bits_64": "rust/crates/lang/src/arithmetic_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121317,6 +121319,20 @@
           "find": "        IdEqAnyStep::Unknown => None,",
           "replace": "        IdEqAnyStep::Unknown => Some(false),",
           "defect": "Collapse an unknown array comparison to false."
+        },
+        "lang_sign_bits_32_mutant": {
+          "function": "rtdb_lang::arithmetic_step::sign_bits_32",
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "    if abs { bits & 0x7fffffffu32 } else { bits ^ 0x80000000u32 }",
+          "replace": "    if abs { bits & 0x7fffffffu32 } else { bits }",
+          "defect": "Leave the sign unchanged on negation."
+        },
+        "lang_sign_bits_64_mutant": {
+          "function": "rtdb_lang::arithmetic_step::sign_bits_64",
+          "file": "rust/crates/lang/src/arithmetic_step.rs",
+          "find": "    if abs { bits & 0x7fffffffffffffffu64 } else { bits ^ 0x8000000000000000u64 }",
+          "replace": "    if abs { bits & 0x7fffffffffffffffu64 } else { bits }",
+          "defect": "Leave the sign unchanged on negation."
         }
       }
     },

@@ -123,15 +123,19 @@ fn sql_math_pair_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
 fn operator_overload(op: Arithmetic, kernel: Kernel) -> ComputeOverload {
     ComputeOverload {
         params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-        result: ResultRule::Derived(match op {
-            Arithmetic::Add => |args| arithmetic_result(Arithmetic::Add, args),
-            Arithmetic::Subtract => |args| arithmetic_result(Arithmetic::Subtract, args),
-            Arithmetic::Multiply => |args| arithmetic_result(Arithmetic::Multiply, args),
-            Arithmetic::Divide => |args| arithmetic_result(Arithmetic::Divide, args),
-            Arithmetic::Remainder => |args| arithmetic_result(Arithmetic::Remainder, args),
-        }),
+        result: ResultRule::Derived(operator_result(op)),
         kernel,
         volatility: Volatility::Immutable,
+    }
+}
+
+fn operator_result(op: Arithmetic) -> fn(&[LogicalType]) -> Result<LogicalType> {
+    match op {
+        Arithmetic::Add => |args| arithmetic_result(Arithmetic::Add, args),
+        Arithmetic::Subtract => |args| arithmetic_result(Arithmetic::Subtract, args),
+        Arithmetic::Multiply => |args| arithmetic_result(Arithmetic::Multiply, args),
+        Arithmetic::Divide => |args| arithmetic_result(Arithmetic::Divide, args),
+        Arithmetic::Remainder => |args| arithmetic_result(Arithmetic::Remainder, args),
     }
 }
 

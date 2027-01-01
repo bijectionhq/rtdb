@@ -289,3 +289,28 @@ pub(crate) fn round_returns_unchanged(value_is_zero: bool, magnitude: u64) -> bo
     let scaled_abs_ge_finer = scaled_is_finite && magnitude >= ((1023u64 + 55) << 52u64);
     value_is_zero || !scaled_is_finite || scaled_abs_ge_finer
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    abs ==> out == (bits & 0x7fffffffu32),
+    !abs ==> out == (bits ^ 0x80000000u32),
+))]
+pub(crate) fn sign_bits_32(bits: u32, abs: bool) -> u32 {
+    if abs { bits & 0x7fffffffu32 } else { bits ^ 0x80000000u32 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    abs ==> out == (bits & 0x7fffffffffffffffu64),
+    !abs ==> out == (bits ^ 0x8000000000000000u64),
+))]
+pub(crate) fn sign_bits_64(bits: u64, abs: bool) -> u64 {
+    if abs { bits & 0x7fffffffffffffffu64 } else { bits ^ 0x8000000000000000u64 }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn float_signs_preserve_nan_payloads_and_flip_zero() {
+    assert_eq!(sign_bits_32(0xffc01234, true), 0x7fc01234);
+    assert_eq!(sign_bits_64(0xfff8000000001234, true), 0x7ff8000000001234);
+    assert_eq!(sign_bits_32(0, false), (-0.0f32).to_bits());
+    assert_eq!(sign_bits_64((-0.0f64).to_bits(), false), 0);
+}
