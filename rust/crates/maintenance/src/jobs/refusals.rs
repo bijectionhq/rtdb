@@ -34,7 +34,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusals_step;
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 
 use bijection_effects::Tick;
 use {rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::id::TableRef, rtdb_reclaim::unit_evidence::holds_writes};
@@ -108,22 +108,34 @@ struct Warm {
     wait: Wait,
 }
 
-#[derive(Default)]
 struct Standings {
-    files: BTreeMap<(Uuid, ObjectName), Standing>,
-    unexplained: BTreeMap<(Uuid, TableRef), Unexplained>,
-    apart: BTreeMap<(Uuid, TableRef), Apart>,
-    jobs: Vec<Unanswered>,
-    paused: Vec<Paused>,
-    warm: BTreeMap<(Uuid, ObjectName), Warm>,
-    unbuilt: BTreeMap<(Uuid, TableRef), Unbuilt>,
+    owner: Uuid,
+    files: BTreeMap<ObjectName, Standing>,
+    unexplained: BTreeMap<TableRef, Unexplained>,
+    apart: BTreeMap<TableRef, Apart>,
+    warm: BTreeMap<ObjectName, Warm>,
+    unbuilt: BTreeMap<TableRef, Unbuilt>,
     /// The files that owe a removal and were read since this process began, and hold no row that keeps a merge from them.
-    sound: BTreeSet<(Uuid, ObjectName)>,
+    sound: BTreeSet<ObjectName>,
 }
 
-/// Active: the refusals that stand, by database.
+/// A pass can expire jobs and pauses of any database.
 #[derive(Default)]
-pub(super) struct Refusals(Mutex<Standings>);
+struct Delays {
+    jobs: Vec<Unanswered>,
+    paused: Vec<Paused>,
+}
+
+type Directory = BTreeMap<Uuid, Arc<Mutex<Standings>>>;
+
+/// Passive register.
+/// Only lookups and empty entry removal share the directory lock between databases.
+/// Never wait for a database under that lock or acquire either lock while holding the job delays.
+#[derive(Default)]
+pub(super) struct Refusals {
+    directory: Mutex<Directory>,
+    delays: Mutex<Delays>,
+}
 
 /// What one planning pass takes from the refusals of its database.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -134,8 +146,39 @@ pub(super) struct Review {
 }
 
 impl Refusals {
-    fn standings(&self) -> std::sync::MutexGuard<'_, Standings> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn directory(&self) -> MutexGuard<'_, Directory> {
+        self.directory.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn delays(&self) -> MutexGuard<'_, Delays> {
+        self.delays.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn record<R>(&self, database: Uuid, write: impl FnOnce(&mut Standings) -> R) -> R {
+        let entry = self.directory().entry(database).or_insert_with(|| Arc::new(Mutex::new(Standings::new(database)))).clone();
+        self.visit(database, entry, write)
+    }
+
+    /// With no entry, observe any job delays under the directory guard so no file can appear between the two observations.
+    fn inspect<R>(&self, database: Uuid, read: impl FnOnce(Option<&mut Standings>) -> R) -> R {
+        let directory = self.directory();
+        let Some(entry) = directory.get(&database).cloned() else { return read(None) };
+        drop(directory);
+        self.visit(database, entry, |standings| read(Some(standings)))
+    }
+
+    fn visit<R>(&self, database: Uuid, entry: Arc<Mutex<Standings>>, apply: impl FnOnce(&mut Standings) -> R) -> R {
+        let answer = apply(&mut entry.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        drop(entry);
+        // Check the current entry only when the directory is its sole owner.
+        // Even a planner still waiting for the database keeps its entry installed.
+        let mut directory = self.directory();
+        if let Some(only) = directory.get_mut(&database).and_then(Arc::get_mut)
+            && only.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty()
+        {
+            directory.remove(&database);
+        }
+        answer
     }
 
     /// Remembers the files that one job of one table of `database`, planned at the root of log position `root`, was
@@ -143,52 +186,53 @@ impl Refusals {
     /// that took a file already refused is that file's trial: its other inputs are not held for it.
     pub(super) fn note(&self, database: Uuid, root: u64, files: Vec<(ObjectName, RefusedFile)>, now: Tick) -> Vec<Refused> {
         let Some((_, first)) = files.first() else { return Vec::new() };
-        let table = (database, first.table.clone());
-        let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _, unbuilt: _, sound: _ } = &mut *standings;
+        let table = first.table.clone();
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
-        let (blame, trial) = Self::trial(&files, held, database, unexplained.remove(&table), root, now);
-        let retry_at = match blame {
-            Blame::Table => return Self::separate(apart, table, files, later, report_at),
-            Blame::Rewrite { root } => {
-                unexplained.insert(table, Unexplained { root, until: later });
-                now
-            }
-            Blame::Files => later,
-        };
-        Self::hold(held, database, files, trial, (retry_at, report_at))
+        self.record(database, |standings| {
+            let Standings { files: held, unexplained, apart, .. } = standings;
+            let (blame, trial) = Self::trial(&files, held, unexplained.remove(&table), root, now);
+            let retry_at = match blame {
+                Blame::Table => return Self::separate(apart, database, table, files, later, report_at),
+                Blame::Rewrite { root } => {
+                    unexplained.insert(table, Unexplained { root, until: later });
+                    now
+                }
+                Blame::Files => later,
+            };
+            Self::hold(held, files, trial, (retry_at, report_at))
+        })
     }
 
     /// Remembers `files`, or after a trial those of them that were refused before.
     fn hold(
-        held: &mut BTreeMap<(Uuid, ObjectName), Standing>, database: Uuid, mut files: Vec<(ObjectName, RefusedFile)>, trial: bool,
+        held: &mut BTreeMap<ObjectName, Standing>, mut files: Vec<(ObjectName, RefusedFile)>, trial: bool,
         (retry_at, report_at): (Tick, Tick),
     ) -> Vec<Refused> {
-        if trial { files.retain(|(name, _)| held.contains_key(&(database, *name))); }
+        if trial { files.retain(|(name, _)| held.contains_key(name)); }
         files.into_iter().map(|(name, refused)| {
-            held.insert((database, name), Standing { refused: refused.clone(), wait: Wait::new(retry_at, report_at) });
+            held.insert(name, Standing { refused: refused.clone(), wait: Wait::new(retry_at, report_at) });
             Refused::File(refused)
         }).collect()
     }
 
     fn trial(
-        files: &[(ObjectName, RefusedFile)], held: &BTreeMap<(Uuid, ObjectName), Standing>,
-        database: Uuid, before: Option<Unexplained>, root: u64, now: Tick,
+        files: &[(ObjectName, RefusedFile)], held: &BTreeMap<ObjectName, Standing>,
+        before: Option<Unexplained>, root: u64, now: Tick,
     ) -> (Blame, bool) {
         let before = before.filter(|before| now < before.until);
         let all_judged = files.iter().all(|(_, refused)| refused.file.read.is_some());
-        let one_known = files.iter().any(|(name, _)| held.contains_key(&(database, *name)));
+        let one_known = files.iter().any(|(name, _)| held.contains_key(name));
         let blame = blame(files.len(), all_judged, one_known, before.map(|before| before.root), root);
         (blame, refusals_step::trial_only(blame == Blame::Files, all_judged, one_known))
     }
 
     fn separate(
-        apart: &mut BTreeMap<(Uuid, TableRef), Apart>, table: (Uuid, TableRef),
+        apart: &mut BTreeMap<TableRef, Apart>, database: Uuid, table: TableRef,
         files: Vec<(ObjectName, RefusedFile)>, later: Tick, report_at: Tick,
     ) -> Vec<Refused> {
         let files = files.into_iter().map(|(_, refused)| refused.file).collect();
-        let refused = RefusedTable { database: table.0, table: table.1.clone(), files };
+        let refused = RefusedTable { database, table: table.clone(), files };
         apart.insert(table, Apart { wait: Wait::new(later, report_at), refused: refused.clone() });
         vec![Refused::Table(refused)]
     }
@@ -196,7 +240,7 @@ impl Refusals {
     /// Remembers that `job` of `database` got no usable reply, and gives what to report.
     pub(super) fn note_job(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
         let refused = RefusedJob { database, job: job.clone(), why: JobRefusal::Unusable };
-        let mut standings = self.standings();
+        let mut standings = self.delays();
         standings.jobs.retain(|standing| refusals_step::keep_job(standing.wait.holds(now), standing.refused == refused));
         standings.jobs.push(Unanswered { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
         Refused::Job(refused)
@@ -217,26 +261,31 @@ impl Refusals {
     /// Remembers that index sections of `table` could not be built, of `file` where one is known, and gives what to report once
     /// that has lasted since the first failure. [`Self::owing_sections`] ends it.
     pub(super) fn note_unbuilt(&self, database: Uuid, table: &TableRef, file: Option<&str>, code: &str, now: Tick) -> Option<Refused> {
-        let mut standings = self.standings();
-        let unbuilt = standings.unbuilt.entry((database, table.clone())).or_insert_with(|| {
-            let lasts = now.saturating_add(UNBUILT);
-            Unbuilt { since: now, wait: Wait::new(lasts, lasts) }
+        let since = self.record(database, |standings| {
+            let unbuilt = standings.unbuilt.entry(table.clone()).or_insert_with(|| {
+                let lasts = now.saturating_add(UNBUILT);
+                Unbuilt { since: now, wait: Wait::new(lasts, lasts) }
+            });
+            unbuilt.wait.asked(now, now.saturating_add(REPEAT)).report.then_some(unbuilt.since)
         });
-        let since = now.saturating_duration_since(unbuilt.since);
-        unbuilt.wait.asked(now, now.saturating_add(REPEAT)).report.then(|| Refused::Section(UnbuiltSection {
-            database, table: table.clone(), file: file.map(str::to_owned), code: code.to_owned(), minutes: refusals_step::minutes(since.as_secs()),
+        since.map(|since| Refused::Section(UnbuiltSection {
+            database, table: table.clone(), file: file.map(str::to_owned), code: code.to_owned(),
+            minutes: refusals_step::minutes(now.saturating_duration_since(since).as_secs()),
         }))
     }
 
     /// Forgets the unbuilt sections of each table of `database` that is not in `owing`: the tables that a plan found without a
     /// section, or could not plan.
     pub(super) fn owing_sections(&self, database: Uuid, owing: &BTreeSet<TableRef>) {
-        self.standings().unbuilt.retain(|(owner, table), _| refusals_step::keep_entry(*owner == database, owing.contains(table)));
+        self.inspect(database, |entry| {
+            let Some(standings) = entry else { return };
+            standings.unbuilt.retain(|table, _| refusals_step::keep_entry(standings.owner == database, owing.contains(table)));
+        });
     }
 
     /// Holds back the jobs of the kind and table of `job` for `wait`.
     fn pause(&self, database: Uuid, job: &JobKind, now: Tick, wait: Duration) {
-        let mut standings = self.standings();
+        let mut standings = self.delays();
         standings.paused.retain(|standing| refusals_step::keep_pause(now < standing.retry_at, standing.holds(database, job)));
         standings.paused.push(Paused { database, job: job.clone(), retry_at: now.saturating_add(wait) });
     }
@@ -244,16 +293,17 @@ impl Refusals {
     /// Remembers that the run `name` stays warm, and gives what to report. The rewrite read all its rows, so a trial of the
     /// file ends here.
     pub(super) fn note_warm(&self, name: ObjectName, refused: RefusedGraduation, now: Tick) -> Refused {
-        let key = (refused.database, name);
-        let mut standings = self.standings();
-        standings.files.remove(&key);
-        standings.warm.insert(key, Warm { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
+        let warm = Warm { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) };
+        self.record(refused.database, |standings| {
+            standings.files.remove(&name);
+            standings.warm.insert(name, warm);
+        });
         Refused::Graduation(refused)
     }
 
     /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
     pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
-        let mut standings = self.standings();
+        let mut standings = self.delays();
         if standings.is_paused(database, job, now) { return (true, None); }
         let Some(standing) = standings.unanswered(database, job, now) else { return (false, None) };
         let asked = standing.wait.asked(now, now.saturating_add(REPEAT));
@@ -262,38 +312,54 @@ impl Refusals {
 
     /// The store keys of the refused files of `database` that `owes` selects.
     pub(super) fn owing(&self, database: Uuid, owes: impl Fn(&ObjectName) -> bool) -> Vec<String> {
-        self.standings().files.iter().filter(|((owner, name), _)| *owner == database && owes(name))
-            .map(|(_, standing)| standing.refused.file.file.clone()).collect()
+        self.inspect(database, |entry| {
+            let Some(standings) = entry else { return Vec::new() };
+            standings.files.iter().filter(|(name, _)| owes(name))
+                .map(|(_, standing)| standing.refused.file.file.clone()).collect()
+        })
     }
 
     /// The files of `database` that owe their removals without the database refusing writes for them
     /// ([`rtdb_reclaim::unit_evidence::holds_writes`]).
     pub(super) fn aside(&self, database: Uuid) -> BTreeSet<ObjectName> {
-        self.standings().files.iter()
-            .filter(|((owner, _), standing)| refusals_step::aside(*owner == database, holds_writes(standing.refused.file.evidence())))
-            .map(|((_, name), _)| *name).collect()
+        self.inspect(database, |entry| {
+            let Some(standings) = entry else { return BTreeSet::new() };
+            standings.files.iter()
+                .filter(|(_, standing)| refusals_step::aside(standings.owner == database, holds_writes(standing.refused.file.evidence())))
+                .map(|(name, _)| *name).collect()
+        })
     }
 
     /// The files of `owed`, which `database` owes its removals in, that nothing is known of yet: neither refused nor read. A new
     /// process knows of none, and it would refuse writes for a file that no rewrite takes.
     pub(super) fn unread(&self, database: Uuid, owed: &BTreeSet<ObjectName>) -> BTreeSet<ObjectName> {
-        let mut standings = self.standings();
-        standings.sound.retain(|(owner, name)| refusals_step::keep_entry(*owner == database, owed.contains(name)));
-        owed.iter().filter(|name| refusals_step::unread(standings.sound.contains(&(database, **name)), standings.files.contains_key(&(database, **name))))
-            .copied().collect()
+        self.inspect(database, |entry| {
+            let standings = entry?;
+            standings.sound.retain(|name| refusals_step::keep_entry(standings.owner == database, owed.contains(name)));
+            Some(owed.iter().filter(|name| refusals_step::unread(standings.sound.contains(*name), standings.files.contains_key(*name)))
+                .copied().collect())
+        }).unwrap_or_else(|| owed.clone())
     }
 
     /// Remembers that `file` of `database` was read, and no row of it keeps a merge from it.
-    pub(super) fn note_sound(&self, database: Uuid, file: ObjectName) { self.standings().sound.insert((database, file)); }
+    pub(super) fn note_sound(&self, database: Uuid, file: ObjectName) {
+        self.record(database, |standings| { standings.sound.insert(file); });
+    }
 
     /// The tables of `database` with a refused file, a run that stays warm or a job that had no memory or ended late, and those apart.
     pub(super) fn tables(&self, database: Uuid) -> BTreeSet<TableRef> {
-        let standings = self.standings();
-        standings.files.iter().filter(|((owner, _), _)| *owner == database).map(|(_, standing)| standing.refused.table.clone())
-            .chain(standings.apart.keys().filter(|(owner, _)| *owner == database).map(|(_, table)| table.clone()))
-            .chain(standings.warm.values().filter(|warm| warm.refused.database == database).map(|warm| warm.refused.table.clone()))
-            .chain(standings.paused.iter().filter(|paused| paused.database == database)
-                .map(|paused| paused.job.table().clone())).collect()
+        self.inspect(database, |entry| {
+            let mut tables = BTreeSet::new();
+            if let Some(standings) = entry {
+                let names = standings.files.values().map(|standing| &standing.refused.table)
+                    .chain(standings.apart.keys()).chain(standings.warm.values().map(|warm| &warm.refused.table));
+                for table in names {
+                    if !tables.contains(table) { tables.insert(table.clone()); }
+                }
+            }
+            tables.extend(self.delays().paused.iter().filter(|paused| paused.database == database).map(|paused| paused.job.table().clone()));
+            tables
+        })
     }
 
     /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
@@ -302,11 +368,18 @@ impl Refusals {
     pub(super) fn review(&self, database: Uuid, live: &LiveFiles, now: Tick) -> Review {
         let again = now.saturating_add(REPEAT);
         let mut review = Review::default();
-        let mut standings = self.standings();
-        standings.retain_live(database, live, now);
-        standings.review_warm(database, now, again, &mut review);
-        standings.review_files(database, now, again, &mut review);
-        standings.review_apart(database, now, again, &mut review);
+        let mut gone = Vec::new();
+        self.inspect(database, |entry| {
+            self.delays().paused.retain(|paused| now < paused.retry_at);
+            let Some(standings) = entry else { return };
+            standings.retain_live(database, live, now, &mut gone);
+            standings.review_warm(now, again, &mut review);
+            standings.review_files(now, again, &mut review);
+            standings.review_apart(now, again, &mut review);
+        });
+        for (table, file) in gone {
+            tracing::info!(%database, %table, %file, "A file a rewrite could not account for was merged or is gone");
+        }
         review
     }
 }
@@ -318,7 +391,7 @@ fn catalog_holds(live: &LiveFiles, table: &TableRef, name: &ObjectName) -> bool 
     refusals_step::catalog_holds(live.get(table).map(|files| files.as_ref().map(|files| files.contains(name))))
 }
 
-impl Standings {
+impl Delays {
     /// Whether the jobs of the kind and table of `job` still wait at `now`.
     fn is_paused(&mut self, database: Uuid, job: &JobKind, now: Tick) -> bool {
         self.paused.retain(|standing| now < standing.retry_at);
@@ -330,42 +403,53 @@ impl Standings {
         self.jobs.retain(|standing| standing.wait.holds(now));
         self.jobs.iter_mut().find(|standing| refusals_step::same_job(standing.refused.database == database, standing.refused.job == *job))
     }
+}
 
-    fn retain_files(&mut self, database: Uuid, live: &LiveFiles) {
-        self.files.retain(|(owner, name), standing| {
-            if refusals_step::keep_entry(*owner == database, catalog_holds(live, &standing.refused.table, name)) { return true; }
-            tracing::info!(%database, table = %standing.refused.table, file = %standing.refused.file.file,
-                "A file a rewrite could not account for was merged or is gone");
-            false
+impl Standings {
+    fn new(owner: Uuid) -> Self {
+        Self {
+            owner, files: BTreeMap::new(), unexplained: BTreeMap::new(), apart: BTreeMap::new(),
+            warm: BTreeMap::new(), unbuilt: BTreeMap::new(), sound: BTreeSet::new(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        let Self { owner: _, files, unexplained, apart, warm, unbuilt, sound } = self;
+        files.is_empty() && unexplained.is_empty() && apart.is_empty() && warm.is_empty() && unbuilt.is_empty() && sound.is_empty()
+    }
+
+    fn retain_files(&mut self, database: Uuid, live: &LiveFiles, gone: &mut Vec<(TableRef, String)>) {
+        let removed = self.files.extract_if(.., |name, standing| {
+            !refusals_step::keep_entry(self.owner == database, catalog_holds(live, &standing.refused.table, name))
+        });
+        gone.extend(removed.map(|(_, standing)| (standing.refused.table, standing.refused.file.file)));
+    }
+
+    fn retain_live(&mut self, database: Uuid, live: &LiveFiles, now: Tick, gone: &mut Vec<(TableRef, String)>) {
+        self.retain_files(database, live, gone);
+        self.apart.retain(|table, apart| refusals_step::keep_wait(self.owner == database, apart.wait.holds(now), live.contains_key(table)));
+        self.warm.retain(|name, warm| {
+            refusals_step::keep_wait(self.owner == database, warm.wait.holds(now), catalog_holds(live, &warm.refused.table, name))
         });
     }
 
-    fn retain_live(&mut self, database: Uuid, live: &LiveFiles, now: Tick) {
-        self.retain_files(database, live);
-        self.apart.retain(|(owner, table), apart| refusals_step::keep_wait(*owner == database, apart.wait.holds(now), live.contains_key(table)));
-        self.paused.retain(|paused| now < paused.retry_at);
-        self.warm.retain(|(owner, name), warm| {
-            refusals_step::keep_wait(*owner == database, warm.wait.holds(now), catalog_holds(live, &warm.refused.table, name))
-        });
-    }
-
-    fn review_warm(&mut self, database: Uuid, now: Tick, again: Tick, review: &mut Review) {
-        for ((_, name), warm) in self.warm.iter_mut().filter(|((owner, _), _)| *owner == database) {
+    fn review_warm(&mut self, now: Tick, again: Tick, review: &mut Review) {
+        for (name, warm) in &mut self.warm {
             review.held.warm.insert(*name);
             if warm.wait.asked(now, again).report { review.reports.push(Refused::Graduation(warm.refused.clone())); }
         }
     }
 
-    fn review_files(&mut self, database: Uuid, now: Tick, again: Tick, review: &mut Review) {
-        for ((_, name), standing) in self.files.iter_mut().filter(|((owner, _), _)| *owner == database) {
+    fn review_files(&mut self, now: Tick, again: Tick, review: &mut Review) {
+        for (name, standing) in &mut self.files {
             let asked = standing.wait.asked(now, again);
             if asked.report { review.reports.push(Refused::File(standing.refused.clone())); }
             if asked.waits { review.held.withheld.insert(*name); } else { review.held.due.insert(*name); }
         }
     }
 
-    fn review_apart(&mut self, database: Uuid, now: Tick, again: Tick, review: &mut Review) {
-        for ((_, table), apart) in self.apart.iter_mut().filter(|((owner, _), _)| *owner == database) {
+    fn review_apart(&mut self, now: Tick, again: Tick, review: &mut Review) {
+        for (table, apart) in &mut self.apart {
             review.held.apart.insert(table.clone());
             if apart.wait.asked(now, again).report { review.reports.push(Refused::Table(apart.refused.clone())); }
         }
@@ -407,6 +491,55 @@ mod tests {
 
     fn whole(files: impl IntoIterator<Item = u64>) -> Vec<(ObjectName, RefusedFile)> {
         files.into_iter().map(|file| refused(file, 0, None)).collect()
+    }
+
+    #[test]
+    fn a_review_holds_only_its_database_and_keeps_a_waiting_planners_entry() {
+        let refusals = Refusals::default();
+        let other = Uuid::from_u128(2);
+        let now = rtdb_effects::system::monotonic().now();
+        assert!(refusals.tables(DATABASE).is_empty());
+        assert_eq!(refusals.unread(DATABASE, &names([1])), names([1]));
+        assert!(refusals.directory().is_empty());
+        refusals.note_sound(other, name(1));
+        refusals.note(DATABASE, 1, vec![refused(1, 0, Some(4))], now);
+        let waiting = refusals.inspect(DATABASE, |entry| {
+            assert!(entry.unwrap().files.contains_key(&name(1)));
+            let directory = refusals.directory.try_lock().unwrap();
+            assert!(directory.get(&other).unwrap().try_lock().is_ok());
+            assert!(refusals.delays.try_lock().is_ok());
+            let current = directory.get(&DATABASE).unwrap();
+            assert!(current.try_lock().is_err());
+            Arc::clone(current)
+        });
+        assert_eq!(refusals.review(DATABASE, &LiveFiles::new(), now), Review::default());
+        assert!(Arc::ptr_eq(refusals.directory().get(&DATABASE).unwrap(), &waiting));
+        refusals.visit(DATABASE, waiting, |entry| { entry.sound.insert(name(2)); });
+        assert_eq!(refusals.unread(DATABASE, &names([1, 2])), names([1]));
+        assert_eq!(refusals.unread(other, &names([1, 2])), names([2]));
+        assert!(refusals.unread(DATABASE, &BTreeSet::new()).is_empty());
+        assert!(!refusals.directory().contains_key(&DATABASE));
+        assert!(refusals.directory().contains_key(&other));
+    }
+
+    #[test]
+    fn reviewing_an_idle_database_expires_pauses_but_preserves_the_other_databases_files_and_reports() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        let job = JobKind::ColdOffload { table: TableRef::new("other", "table") };
+        refusals.note_starved(DATABASE, &job, now);
+        let refused = [3, 1, 2].into_iter().map(|i| refused(i, 1, Some(0))).collect();
+        let reports = refusals.note(DATABASE, 1, refused, now);
+        assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table(), job.table().clone()]));
+        let later = now.saturating_add(STARVED);
+        assert_eq!(refusals.review(Uuid::from_u128(2), &LiveFiles::new(), later), Review::default());
+        assert_eq!(refusals.directory().len(), 1);
+        assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]));
+        let review = refusals.review(DATABASE, &live(1..=3), later);
+        assert_eq!(review.held, held(1..=3, []));
+        assert_eq!(review.reports, [reports[1].clone(), reports[2].clone(), reports[0].clone()]);
+        assert_eq!(refusals.review(DATABASE, &LiveFiles::new(), later), Review::default());
+        assert!(refusals.directory().is_empty());
     }
 
     #[test]
