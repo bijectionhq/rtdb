@@ -124295,6 +124295,7 @@
     },
     "rust/crates/local-log": {
       "required": {
+        "rtdb_local_log::client::client_w33_step::reported": "rust/crates/local-log/src/client/client_w33_step.rs",
         "rtdb_local_log::client::client_w33_step::counted_on": "rust/crates/local-log/src/client/client_w33_step.rs",
         "rtdb_local_log::installation_step::digit": "rust/crates/local-log/src/installation_step.rs",
         "rtdb_local_log::installation_step::hex_pair": "rust/crates/local-log/src/installation_step.rs",
@@ -124302,6 +124303,13 @@
         "rtdb_local_log::payload::payload_step::key_held": "rust/crates/local-log/src/payload/payload_step.rs"
       },
       "controls": {
+        "local_log_l2_reported": {
+          "function": "rtdb_local_log::client::client_w33_step::reported",
+          "file": "rust/crates/local-log/src/client/client_w33_step.rs",
+          "find": "        Err(error) => (None, Err(error)),",
+          "replace": "        Err(_) => (None, Ok(())),",
+          "defect": "A runtime that was not built is told as standing."
+        },
         "a_decimal_digit_is_one_too_high": {
           "function": "rtdb_local_log::installation_step::digit",
           "file": "rust/crates/local-log/src/installation_step.rs",

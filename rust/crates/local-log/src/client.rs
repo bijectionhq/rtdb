@@ -3,11 +3,11 @@
 //! The log needs no runtime around its calls, but its writers, its timers and its keeper are tasks that somebody drives. This
 //! client is synchronous, so it owns that runtime. The caller's thread waits for each call and never polls it: inside another
 //! runtime a yield there would wake only once the caller returned. So a caller that blocks its runtime stops nothing here.
-use std::{future::Future, io, sync::{Arc, mpsc}};
+use std::{future::Future, io, path::PathBuf, sync::{Arc, mpsc}};
 
 use bijection_effects::{Key32, Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
 use logkeeper::LogBackend as _;
-use logkeeper_local::{LocalError, LocalLog};
+use logkeeper_local::{LocalConfig, LocalError, LocalLog};
 use rtdb_value::timestamp::Timestamp;
 use tokio::runtime::{Builder, Runtime};
 
@@ -42,25 +42,35 @@ impl SteppedWorker {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<io::Result<()>>(1);
         let thread = std::thread::Builder::new()
             .name("rtdb-embedded-sim".into())
-            .spawn(move || {
-                let runtime = match Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build() {
-                    Ok(rt) => {
-                        let _ = ready_tx.send(Ok(()));
-                        rt
-                    }
-                    Err(err) => {
-                        let _ = ready_tx.send(Err(err));
-                        return;
-                    }
-                };
-                while let Ok(job) = rx.recv() {
-                    job(&runtime);
-                }
-                runtime.shutdown_background();
-            })?;
+            .spawn(move || drive(idle, ready_tx, rx))?;
         ready_rx.recv().map_err(|_| io::Error::other("the stepped log thread stopped"))??;
         Ok(Self { tx: Some(tx), thread: Some(thread) })
     }
+
+    /// Runs the call on the one stepped thread, so that every call stays on the same timeline without a blocking task of its own.
+    fn run<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
+        &self, work: impl FnOnce() -> F + Send + 'static,
+    ) -> io::Result<T> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        let job: SteppedJob = Box::new(move |runtime: &Runtime| {
+            let _ = reply.send(runtime.block_on(work()));
+        });
+        self.tx.as_ref().ok_or_else(stopped)?.send(job).map_err(|_| stopped())?;
+        answer.recv().map_err(|_| stopped())
+    }
+}
+
+/// The life of the stepped thread: it tells whether its runtime stands, then runs each job on it until the last sender is gone.
+#[cfg(feature = "sim")]
+fn drive(idle: crate::Idle, ready: mpsc::SyncSender<io::Result<()>>, jobs: mpsc::Receiver<SteppedJob>) {
+    let built = Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build();
+    let (runtime, told) = client_w33_step::reported(built);
+    let _ = ready.send(told);
+    let Some(runtime) = runtime else { return };
+    while let Ok(job) = jobs.recv() {
+        job(&runtime);
+    }
+    runtime.shutdown_background();
 }
 
 #[cfg(feature = "sim")]
@@ -73,6 +83,10 @@ impl Drop for SteppedWorker {
             let _ = thread.join();
         }
     }
+}
+
+fn stopped() -> io::Error {
+    io::Error::other("the log's runtime stopped")
 }
 
 impl Worker {
@@ -135,26 +149,18 @@ impl Worker {
     fn run<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
         &self, work: impl FnOnce() -> F + Send + 'static,
     ) -> io::Result<T> {
-        let stopped = || io::Error::other("the log's runtime stopped");
         #[cfg(target_arch = "wasm32")]
         {
             return Ok(self.runtime.as_ref().ok_or_else(stopped)?.block_on(work()));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            #[cfg(feature = "sim")]
+            if let Some(stepped) = &self.stepped {
+                return stepped.run(work);
+            }
             let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
             let (reply, answer) = mpsc::sync_channel(1);
-            #[cfg(feature = "sim")]
-            if let Some(tx) = self.stepped.as_ref().and_then(|stepped| stepped.tx.as_ref()) {
-                // Dispatch onto the dedicated single-thread stepped worker so every call stays
-                // on the same thread timeline without spawning a tokio blocking task per call.
-                let job: SteppedJob = Box::new(move |runtime: &Runtime| {
-                    let result = runtime.block_on(work());
-                    let _ = reply.send(result);
-                });
-                tx.send(job).map_err(|_| stopped())?;
-                return answer.recv().map_err(|_| stopped());
-            }
             // Spawn directly onto the worker's async runtime to avoid waking a
             // blocking-pool thread and creating a nested block_on parker per call.
             // A panic drops `reply`, closing the channel and returning Err.
@@ -230,6 +236,40 @@ pub struct Client {
 #[derive(Clone, Copy)]
 pub enum Opening { Create, Existing }
 
+/// The log as the store answered it, and the timeline that it goes by.
+type Opened = (Result<LocalLog, LocalError>, Arc<dyn Monotonic>);
+
+fn open_directory(worker: &Worker, path: PathBuf, mut config: LocalConfig, opening: Opening) -> io::Result<Opened> {
+    let executor = worker.executor.clone();
+    worker.run(move || async move {
+        config.ports.monotonic = Arc::new(DirectoryRuntime { timeline: config.ports.monotonic, executor });
+        let clock = config.ports.monotonic.clone();
+        let log = match opening {
+            Opening::Create => LocalLog::create(&path, config).await,
+            Opening::Existing => LocalLog::open(&path, config).await,
+        };
+        (log, clock)
+    })
+}
+
+/// A simulated log keeps the timeline of its simulation, bound to the runtime that drives it.
+#[cfg(feature = "sim")]
+fn open_memory(
+    worker: &Worker, memory: logkeeper_local::LocalMemory, mut config: LocalConfig, opening: Opening,
+) -> io::Result<Opened> {
+    worker.run(move || async move {
+        if let Some(bound) = config.ports.monotonic.on_current_runtime() {
+            config.ports.monotonic = bound;
+        }
+        let clock = config.ports.monotonic.clone();
+        let log = match opening {
+            Opening::Create => LocalLog::create_memory(&memory, config).await,
+            Opening::Existing => LocalLog::open_memory(&memory, config).await,
+        };
+        (log, clock)
+    })
+}
+
 impl Client {
     pub fn open(
         medium: &Medium, key: Key32, installation: InstallationId, effects: rtdb_effects::Effects, opening: Opening,
@@ -237,38 +277,11 @@ impl Client {
         let worker = Arc::new(Worker::for_medium(medium)?);
         // The embedded cluster is reserved and cannot name a hosted database.
         let group = crate::group("rtdb-embedded", installation, "main").ok_or(io::ErrorKind::InvalidInput)?;
-        let mut config = crate::config(key, group, &effects);
+        let config = crate::config(key, group, &effects);
         let (log, monotonic) = match medium {
-            Medium::Directory(path) => {
-                let path = path.clone();
-                let executor = worker.executor.clone();
-                worker.run(move || async move {
-                    config.ports.monotonic = Arc::new(DirectoryRuntime {
-                        timeline: config.ports.monotonic, executor,
-                    });
-                    let clock = config.ports.monotonic.clone();
-                    let log = match opening {
-                        Opening::Create => LocalLog::create(&path, config).await,
-                        Opening::Existing => LocalLog::open(&path, config).await,
-                    };
-                    (log, clock)
-                })?
-            }
+            Medium::Directory(path) => open_directory(&worker, path.clone(), config, opening)?,
             #[cfg(feature = "sim")]
-            Medium::Memory(memory, _) => {
-                let memory = logkeeper_local::LocalMemory::on(memory.0.clone());
-                worker.run(move || async move {
-                    if let Some(bound) = config.ports.monotonic.on_current_runtime() {
-                        config.ports.monotonic = bound;
-                    }
-                    let clock = config.ports.monotonic.clone();
-                    let log = match opening {
-                        Opening::Create => LocalLog::create_memory(&memory, config).await,
-                        Opening::Existing => LocalLog::open_memory(&memory, config).await,
-                    };
-                    (log, clock)
-                })?
-            }
+            Medium::Memory(memory, _) => open_memory(&worker, logkeeper_local::LocalMemory::on(memory.0.clone()), config, opening)?,
         };
         let log = log.map_err(unopened)?;
         Ok(Self { worker, log, monotonic })

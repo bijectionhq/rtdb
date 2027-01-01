@@ -23547,6 +23547,10 @@ rust/crates/lang/src/value_ops.rs	sql_eq_list_views	shell	thin value-ops wrapper
 rust/crates/lang/src/value_ops.rs	sql_eq_values	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	timestamp_micros	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lineage/src/lib.rs	is_birth	shell	Projects both parent records onto the evidence compared by same_birth, omitting the keeper witness.
+rust/crates/local-log/src/client.rs	open_memory	shell	binds the simulated timeline to the running runtime and creates or opens the log as asked
+rust/crates/local-log/src/client.rs	open_directory	shell	binds directory execution to the worker and creates or opens the log as asked
+rust/crates/local-log/src/client.rs	stopped	shell	constructs the error of a runtime that is gone
+rust/crates/local-log/src/client.rs	drive	shell	tells through client_w33_step::reported whether the runtime stands, then runs each job until the senders are gone
 rust/crates/local-log/src/client.rs	adapter	shell	Binds the scoped adapter to the log.
 rust/crates/local-log/src/client.rs	alone	shell	builds the runtime of a simulated log with the hook of its host
 rust/crates/local-log/src/client.rs	backend	shell	Binds the scoped adapter to the log.
@@ -23562,13 +23566,13 @@ rust/crates/local-log/src/client.rs	execute	shell	binds the scoped adapter to th
 rust/crates/local-log/src/client.rs	for_medium	shell	starts the worker with the simulation idle hook when the medium supplies one
 rust/crates/local-log/src/client.rs	now	shell	reads the monotonic clock; client_w33_step::counted_on decides
 rust/crates/local-log/src/client.rs	offload	shell	submits blocking work to the worker
-rust/crates/local-log/src/client.rs	open	shell	binds directory execution to the worker while leaving the simulated port intact
+rust/crates/local-log/src/client.rs	open	shell	starts the worker of the medium, names the embedded group and opens the log through open_directory or open_memory
 rust/crates/local-log/src/client.rs	parallel	shell	reports the worker's parallelism
-rust/crates/local-log/src/client.rs	run	shell	hands one call to the runtime of the log and waits for its answer; a runtime that is gone is named
+rust/crates/local-log/src/client.rs	run	shell	hands one call to the stepped thread or the runtime of the log and waits for its answer; a runtime that is gone is an error
 rust/crates/local-log/src/client.rs	sleep	shell	waits on the supplied timeline
 rust/crates/local-log/src/client.rs	sleep_until	shell	waits on the supplied timeline
 rust/crates/local-log/src/client.rs	spawn	shell	submits tasks to the worker
-rust/crates/local-log/src/client.rs	start	shell	builds the runtime of the log with two threads
+rust/crates/local-log/src/client.rs	start	shell	builds the runtime of the log with two threads, or the stepped thread of a simulated one and waits for its report
 rust/crates/local-log/src/client.rs	stopwatch	shell	reads the monotonic clock before the signed time that it counts on from
 rust/crates/local-log/src/client.rs	through_suspend	shell	reads the supplied suspend clock
 rust/crates/local-log/src/client.rs	unopened	shell	Translates a full local store to StorageFull and preserves the original error as the cause.
