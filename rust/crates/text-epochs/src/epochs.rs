@@ -396,32 +396,33 @@ impl ExpiryTimeline {
 enum PartitionUpdate { Delta, Image, InheritedErasure }
 
 /// What a selection has summed over the partitions it read so far.
-struct Tally {
+struct Tally<'a> {
     statistics: TextStatistics,
-    /// For each term, the labels that publish its frequency.
-    frequent: Vec<BTreeSet<TextLabel>>,
+    terms: &'a [[u8; 32]],
+    /// Number of distinct labels publishing each term. Their identities are already in the witness.
+    frequent: Vec<usize>,
     partitions: usize,
 }
 
-impl Tally {
-    fn of_terms(terms: usize) -> Self {
+impl<'a> Tally<'a> {
+    fn of_terms(terms: &'a [[u8; 32]]) -> Self {
         Self {
-            statistics: TextStatistics { documents: 0, length: 0, frequencies: vec![0; terms] },
-            frequent: vec![BTreeSet::new(); terms], partitions: 0,
+            statistics: TextStatistics { documents: 0, length: 0, frequencies: vec![0; terms.len()] },
+            terms, frequent: vec![0; terms.len()], partitions: 0,
         }
     }
 
     /// Adds what `epochs` published by `at`, and names the samples. A partition that had published nothing adds nothing.
-    fn count_partition(&mut self, label: TextLabel, epochs: &CorpusEpochs, at: Version, terms: &[[u8; 32]]) -> Option<PartitionAxes> {
+    fn count_partition(&mut self, epochs: &CorpusEpochs, at: Version, first_label_visit: bool) -> Option<PartitionAxes> {
         let ((documents, n), (length, l)) = epochs.denominators(at)?;
         self.partitions += 1;
         self.statistics.documents += n;
         self.statistics.length += l;
         let mut selected_terms = BTreeMap::new();
-        for ((term, labels), frequency) in terms.iter().zip(&mut self.frequent).zip(&mut self.statistics.frequencies) {
+        for ((term, labels), frequency) in self.terms.iter().zip(&mut self.frequent).zip(&mut self.statistics.frequencies) {
             if let Some((_, version, df)) = epochs.published_frequency(term, at) {
                 selected_terms.insert(*term, (version, df));
-                labels.insert(label);
+                if first_label_visit { *labels += 1; }
                 *frequency += df;
             }
         }
@@ -432,10 +433,12 @@ impl Tally {
 
     fn published(self, epochs: EpochSelection) -> PublishedStatistics {
         let partitions = self.partitions;
-        let rare = self.frequent.into_iter().map(|labels| match epochs_step::rare_term_mode(labels.len(), partitions) {
+        let rare = self.terms.iter().zip(self.frequent).map(|(term, count)| match epochs_step::rare_term_mode(count, partitions) {
             RareMode::Published => RareTerm::Published,
             RareMode::Exact => RareTerm::Exact,
-            RareMode::Except => RareTerm::Except(labels),
+            RareMode::Except => RareTerm::Except(epochs.versions.iter().filter_map(|(&label, axes)| {
+                axes.as_ref()?.terms.contains_key(term).then_some(label)
+            }).collect()),
         }).collect();
         PublishedStatistics { epochs, statistics: self.statistics, rare }
     }
@@ -660,10 +663,12 @@ impl PlaceEpochs {
     }
 
     fn tally_selected(&self, selected: Vec<TextLabel>, terms: &[[u8; 32]], at: Version, all: bool) -> PublishedStatistics {
-        let mut tally = Tally::of_terms(terms.len());
+        let mut tally = Tally::of_terms(terms);
         let mut versions = BTreeMap::new();
         for label in selected {
-            let published = self.images.partitions.get(&label).and_then(|epochs| tally.count_partition(label, epochs, at, terms));
+            let published = self.images.partitions.get(&label).and_then(|epochs| {
+                tally.count_partition(epochs, at, all || !versions.contains_key(&label))
+            });
             versions.insert(label, published);
         }
         tally.published(EpochSelection { all, versions })
@@ -1893,6 +1898,36 @@ mod tests {
         let promoted = dropped.apply(Version(13), 0, change(term, 1), Version(0)).unwrap();
         assert_eq!(select(&promoted, 13, &[term]).statistics.frequencies, [4096]);
         assert_eq!(promoted.images.partitions[&None].documents.at(Version(13)).unwrap().0, Version(10));
+    }
+
+    #[test]
+    fn only_mixed_terms_collect_the_distinct_labels_in_their_witness() -> Result<()> {
+        let label = Some([5; 32]);
+        let vacant = Some([6; 32]);
+        let [every, plain, tagged, absent] = [1, 2, 3, 4].map(|id| [id; 32]);
+        let corpus = |extra: [u8; 32]| CorpusDelta {
+            documents: 6000, length: 30_000,
+            frequencies: BTreeMap::from([(every.to_vec(), 5000), (extra.to_vec(), 4500)]),
+        };
+        let place = PlaceEpochs::from_corpora(Version(1), Some("label"), BTreeMap::from([
+            (None, corpus(plain)), (label, corpus(tagged)),
+        ]))?;
+        let terms = [tagged, every, absent, plain, every];
+        let select = |labels: Option<Vec<TextLabel>>| place.select(Version(1), 0, labels, &terms, 5).unwrap().unwrap();
+        let restricted = select(Some(vec![label, vacant, None]));
+        assert_eq!(restricted.statistics.frequencies, [4500, 10_000, 0, 4500, 10_000]);
+        assert_eq!(restricted.rare, [
+            RareTerm::Except(BTreeSet::from([label])), RareTerm::Published, RareTerm::Exact,
+            RareTerm::Except(BTreeSet::from([None])), RareTerm::Published,
+        ]);
+        assert_eq!(select(None).rare, restricted.rare);
+        assert_eq!(select(Some(vec![vacant])).rare, vec![RareTerm::Published; terms.len()]);
+        let repeated = select(Some(vec![label, label, None]));
+        assert_eq!(repeated.statistics.frequencies, [9000, 15_000, 0, 4500, 15_000]);
+        assert_eq!(repeated.rare[1], RareTerm::Except(BTreeSet::from([None, label])));
+        assert_eq!(repeated.rare[0], restricted.rare[0]);
+        assert_eq!(place.first_change(&repeated.epochs, Version(1), Version(2)), None);
+        Ok(())
     }
 
     #[test]
