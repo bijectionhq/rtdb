@@ -148,47 +148,53 @@ struct CounterEdits<F, E> {
 enum ZeroCounts { Keep, Remove }
 
 impl<Count: Copy + Default + PartialEq> PartitionCounters<'_, Count> {
-    fn edit<E>(
-        &mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>,
+    fn edit<E, Term: AsRef<[u8]> + Into<Vec<u8>>>(
+        &mut self, edits: CounterEdits<impl IntoIterator<Item = (Term, i128)>, impl IntoIterator<Item = (i64, i128)>>,
         zeros: ZeroCounts, edit_count: impl Fn(Count, i128) -> std::result::Result<Count, E>,
     ) -> std::result::Result<(), E> {
         *self.documents = edit_count(*self.documents, edits.documents)?;
         *self.length = edit_count(*self.length, edits.length)?;
-        Self::edit_counts(self.frequencies, edits.frequencies, zeros, &edit_count)?;
-        Self::edit_counts(self.expiries, edits.expiries, zeros, &edit_count)
+        let next = |before, change| {
+            let after = edit_count(before, change)?;
+            let remove = epochs_step::remove_counter(matches!(zeros, ZeroCounts::Remove), after == Count::default());
+            Ok::<_, E>((!remove).then_some(after))
+        };
+        for (term, change) in edits.frequencies {
+            self.edit_frequency(term, change, &next)?;
+        }
+        for (at, change) in edits.expiries {
+            let entry = self.expiries.entry(at);
+            let before = match &entry {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(_) => Count::default(),
+            };
+            store_expiry(entry, next(before, change)?);
+        }
+        Ok(())
     }
 
-    fn edit_counts<K: Ord, E>(
-        counts: &mut BTreeMap<K, Count>, changes: impl IntoIterator<Item = (K, i128)>,
-        zeros: ZeroCounts, edit_count: impl Fn(Count, i128) -> std::result::Result<Count, E>,
+    fn edit_frequency<E>(
+        &mut self, term: impl AsRef<[u8]> + Into<Vec<u8>>, change: i128,
+        next: impl FnOnce(Count, i128) -> std::result::Result<Option<Count>, E>,
     ) -> std::result::Result<(), E> {
-        for (key, change) in changes {
-            edit_entry(counts.entry(key), change, zeros, &edit_count)?;
+        let held = self.frequencies.get_mut(term.as_ref());
+        let after = next(held.as_deref().copied().unwrap_or_default(), change)?;
+        match (held, after) {
+            (Some(value), Some(after)) => *value = after,
+            (Some(_), None) => { self.frequencies.remove(term.as_ref()); }
+            (None, Some(after)) => { self.frequencies.insert(term.into(), after); }
+            (None, None) => {}
         }
         Ok(())
     }
 }
 
-fn edit_entry<K: Ord, Count: Copy + Default + PartialEq, E>(
-    entry: Entry<'_, K, Count>, change: i128, zeros: ZeroCounts,
-    edit_count: impl Fn(Count, i128) -> std::result::Result<Count, E>,
-) -> std::result::Result<(), E> {
-    let before = match &entry {
-        Entry::Occupied(entry) => *entry.get(),
-        Entry::Vacant(_) => Count::default(),
-    };
-    let after = edit_count(before, change)?;
-    let remove = epochs_step::remove_counter(matches!(zeros, ZeroCounts::Remove), after == Count::default());
-    store_count(entry, after, remove);
-    Ok(())
-}
-
-fn store_count<K: Ord, Count>(entry: Entry<'_, K, Count>, after: Count, remove: bool) {
-    match (entry, remove) {
-        (Entry::Occupied(entry), true) => { entry.remove(); }
-        (Entry::Occupied(mut entry), false) => { *entry.get_mut() = after; }
-        (Entry::Vacant(entry), false) => { entry.insert(after); }
-        (Entry::Vacant(_), true) => {}
+fn store_expiry<Count>(entry: Entry<'_, i64, Count>, after: Option<Count>) {
+    match (entry, after) {
+        (Entry::Occupied(entry), None) => { entry.remove(); }
+        (Entry::Occupied(mut entry), Some(after)) => { *entry.get_mut() = after; }
+        (Entry::Vacant(entry), Some(after)) => { entry.insert(after); }
+        (Entry::Vacant(_), None) => {}
     }
 }
 
@@ -200,10 +206,10 @@ impl PartitionDelta {
         }
     }
 
-    fn edits(&self) -> CounterEdits<impl Iterator<Item = (Vec<u8>, i128)> + '_, impl Iterator<Item = (i64, i128)> + '_> {
+    fn edits(&self) -> CounterEdits<impl Iterator<Item = (&[u8], i128)> + '_, impl Iterator<Item = (i64, i128)> + '_> {
         CounterEdits {
             documents: self.corpus.documents, length: self.corpus.length,
-            frequencies: self.corpus.frequencies.iter().map(|(term, &count)| (term.clone(), count)),
+            frequencies: self.corpus.frequencies.iter().map(|(term, &count)| (term.as_slice(), count)),
             expiries: self.expiries.iter().map(|(&at, &count)| (at, count)),
         }
     }
@@ -216,7 +222,9 @@ impl PartitionDelta {
         let Ok(()) = self.counters().edit(other.edits(), ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta));
     }
 
-    fn subtract(&mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>) {
+    fn subtract(&mut self, edits: CounterEdits<
+        impl IntoIterator<Item = (impl AsRef<[u8]> + Into<Vec<u8>>, i128)>, impl IntoIterator<Item = (i64, i128)>,
+    >) {
         let Ok(()) = self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count - delta));
     }
 
@@ -1372,6 +1380,46 @@ mod tests {
 
     fn delta(corpus: CorpusDelta) -> PartitionDelta {
         PartitionDelta { corpus, ..PartitionDelta::default() }
+    }
+
+    #[test]
+    fn counter_edits_own_a_term_only_when_it_enters_the_map() -> Result<()> {
+        use std::cell::Cell;
+
+        struct Term<'a>(&'a [u8], &'a Cell<usize>);
+        impl AsRef<[u8]> for Term<'_> {
+            fn as_ref(&self) -> &[u8] { self.0 }
+        }
+        impl<'a> From<Term<'a>> for Vec<u8> {
+            fn from(term: Term<'a>) -> Self {
+                term.1.set(term.1.get() + 1);
+                term.0.to_vec()
+            }
+        }
+
+        let copies = Cell::new(0);
+        let edit = |change| CounterEdits {
+            documents: 0, length: 0, frequencies: [(Term(b"term", &copies), change)], expiries: [(3, change)],
+        };
+        let add = |before: i128, change| before.checked_add(change).ok_or_else(invalid);
+        let mut delta = PartitionDelta::default();
+        delta.counters().edit(edit(0), ZeroCounts::Remove, add)?;
+        assert_eq!(copies.get(), 0);
+        for change in [4, 1, -3, -2] {
+            delta.counters().edit(edit(change), ZeroCounts::Keep, add)?;
+        }
+        assert_eq!(copies.get(), 1);
+        assert_eq!(delta.corpus.frequencies[b"term".as_slice()], 0);
+        assert_eq!(delta.expiries[&3], 0);
+        delta.counters().edit(edit(0), ZeroCounts::Remove, add)?;
+        assert_eq!(delta, PartitionDelta::default());
+        assert_eq!(copies.get(), 1);
+        delta.counters().edit(edit(i128::MAX), ZeroCounts::Remove, add)?;
+        assert!(delta.counters().edit(edit(1), ZeroCounts::Remove, add).is_err());
+        assert_eq!(delta.corpus.frequencies[b"term".as_slice()], i128::MAX);
+        assert_eq!(delta.expiries[&3], i128::MAX);
+        assert_eq!(copies.get(), 2);
+        Ok(())
     }
 
     #[test]
