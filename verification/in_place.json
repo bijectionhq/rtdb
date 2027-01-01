@@ -15001,7 +15001,8 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs"
+        "rtdb_auth::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::password::password_step::verification_kib": "rust/crates/auth/src/password/password_step.rs"
       },
       "controls": {
         "auth_malformed_key_restriction": {
@@ -16133,6 +16134,13 @@
           "find": "client_credentials {\n        Refusal::Client\n",
           "replace": "client_credentials {\n        Refusal::Password\n",
           "defect": "Answers a refused client as an account with a wrong password."
+        },
+        "auth_invalid_params_charge": {
+          "function": "rtdb_auth::password::password_step::verification_kib",
+          "file": "rust/crates/auth/src/password/password_step.rs",
+          "find": "None => 0,",
+          "replace": "None => 1,",
+          "defect": "Charge a KiB for parameters rejected before hashing."
         }
       }
     },

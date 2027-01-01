@@ -68,7 +68,7 @@ impl PasswordHash {
         };
         let (memory_kib, iterations) = password_step::work_factor(simulation);
         let params = Params::new(memory_kib, iterations, 1, Some(32)).map_err(hash_error)?;
-        let _reservation = memory.reserve(hash_memory(&params)?)?;
+        let _reservation = memory.reserve(hash_memory(params.m_cost())?)?;
         let salt = SaltString::encode_b64(&salt(entropy)?).map_err(hash_error)?;
         let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password(password.as_bytes(), &salt).map_err(hash_error)?;
         Ok(Self::Argon2id(hash.to_string()))
@@ -82,12 +82,12 @@ impl PasswordHash {
 }
 
 fn argon2id_memory<'a>(parsed: &'a PhcHash<'a>) -> Result<usize> {
-    let Ok(params) = Params::try_from(parsed) else { return Ok(0); };
-    hash_memory(&params)
+    let cost = Params::try_from(parsed).ok().map(|params| params.m_cost());
+    hash_memory(password_step::verification_kib(cost))
 }
 
-fn hash_memory(params: &Params) -> Result<usize> {
-    password_step::memory_bytes(params.m_cost())
+fn hash_memory(kib: u32) -> Result<usize> {
+    password_step::memory_bytes(kib)
         .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
 }
 

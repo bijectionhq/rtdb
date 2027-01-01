@@ -24,6 +24,19 @@ pub(super) fn work_factor(simulated: bool) -> (u32, u32) {
     if simulated { (64, 1) } else { (65536, 3) }
 }
 
+/// Invalid parameters fail before hashing and need no working memory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        parsed matches Some(kib) ==> out == kib,
+        parsed is None ==> out == 0,
+))]
+pub(super) fn verification_kib(parsed: Option<u32>) -> u32 {
+    match parsed {
+        Some(kib) => kib,
+        None => 0,
+    }
+}
+
 /// The bytes of a memory cost, or none where they pass what memory can address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
