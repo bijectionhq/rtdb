@@ -5,6 +5,7 @@
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
 //! Use `--persisted` for Arrow files in an in-memory object store. Updates remain live above them.
 //! `--cold` opens a fresh buffer pool on those files before each sample, outside the timer.
+//! `--prepare` includes parsing, planning and releasing a new prepared statement in each sample.
 //! `--io` reports total transfers, bytes, page decodes and decoded hits across the timed samples.
 //! The in-memory key lease clock stays at the snapshot cut throughout the benchmark.
 //! CPU measures the calling thread only. Wall time includes work the query awaits on other threads.
@@ -142,6 +143,17 @@ impl Reader {
     }
 }
 
+fn prepare(context: &QueryContext, sql: &str) -> Result<PreparedQuery> {
+    let statement = rtdb_sql::prepare_in(
+        sql,
+        &rtdb_xtql::Xtql,
+        &context.catalog,
+        &PrepareOptions::default(),
+        &context.memory,
+    )?;
+    PreparedQuery::from_prepared_in(statement, &context.catalog, &context.memory)
+}
+
 async fn run(
     context: &Arc<QueryContext>,
     query: &PreparedQuery,
@@ -242,19 +254,19 @@ async fn main() -> Result<()> {
     let updates = args.iter().any(|arg| arg == "--updates");
     let chunked = args.iter().any(|arg| arg == "--chunked");
     let cold = args.iter().any(|arg| arg == "--cold");
+    let replan = args.iter().any(|arg| arg == "--prepare");
     let measure_io = args.iter().any(|arg| arg == "--io");
     let persisted = cold || args.iter().any(|arg| arg == "--persisted");
     args.retain(|arg| {
         !matches!(
             arg.as_str(),
-            "--bench" | "--updates" | "--chunked" | "--persisted" | "--cold" | "--io"
+            "--bench" | "--updates" | "--chunked" | "--persisted" | "--cold" | "--prepare" | "--io"
         )
     });
     let scale = args.first().map_or(100_000, |arg| arg.parse::<i64>().unwrap());
     assert!(matches!(scale, 10_000 | 100_000 | 1_000_000));
     let input = fixture(scale, updates, chunked, persisted).await?;
     let shared = input.open(measure_io)?;
-    let context = &shared.context;
     let effects = rtdb_effects::system::effects();
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
     let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
@@ -335,14 +347,7 @@ async fn main() -> Result<()> {
         {
             continue;
         }
-        let statement = rtdb_sql::prepare_in(
-            sql,
-            &rtdb_xtql::Xtql,
-            &context.catalog,
-            &PrepareOptions::default(),
-            &context.memory,
-        )?;
-        let query = PreparedQuery::from_prepared_in(statement, &context.catalog, &context.memory)?;
+        let prepared = (!replan).then(|| prepare(&shared.context, sql)).transpose()?;
         let samples = args
             .get(2)
             .map_or(if matches!(name, "point" | "miss") { 1000 } else { 31 }, |arg| {
@@ -367,7 +372,17 @@ async fn main() -> Result<()> {
             let before = reader.counts();
             let cpu_start = cpu_now()?;
             let start = Instant::now();
-            let rows = run(&reader.context, &query, args, capture.then_some(&mut captured)).await?;
+            let rows = {
+                let single;
+                let query = match &prepared {
+                    Some(query) => query,
+                    None => {
+                        single = prepare(&reader.context, sql)?;
+                        &single
+                    }
+                };
+                run(&reader.context, query, args, capture.then_some(&mut captured)).await?
+            };
             let elapsed = start.elapsed();
             let cpu_end = cpu_now()?;
             assert_eq!(rows, expected, "{sql}");
@@ -390,6 +405,7 @@ async fn main() -> Result<()> {
             .get(samples / 2)
             .map_or_else(|| "n/a".to_string(), |t| format!("{:10.1} us", t.as_secs_f64() * 1e6));
         let mode = if cold { " cold=true" } else { "" };
+        let prepare = if replan { " prepare=true" } else { "" };
         let io = if measure_io {
             let [transfers, bytes, decodes, hits] = totals;
             format!(" transfers={transfers} bytes={bytes} decodes={decodes} hits={hits}")
@@ -397,7 +413,7 @@ async fn main() -> Result<()> {
             String::new()
         };
         println!(
-            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}{mode}{io}",
+            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}{mode}{prepare}{io}",
             times[samples / 2].as_secs_f64() * 1e6,
             times[(samples * 95).div_ceil(100) - 1].as_secs_f64() * 1e6
         );
