@@ -325,14 +325,23 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
     let snapshot = state.value().snapshot();
     let store = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, execution, _) = descriptor_scan(snapshot, table, store);
-    scan.system_time = TemporalFilter::Default;
-    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
-    let mut values = Vec::new();
-    while let Some(page) = cursor.next_page().await.unwrap() {
-        values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+    for (valid, system, expected) in [
+        (TemporalFilter::All, TemporalFilter::Default, vec![2, 3]),
+        (TemporalFilter::Default, TemporalFilter::Default, vec![2, 3]),
+        (TemporalFilter::Default, TemporalFilter::At(Box::new(Expr::Literal(Value::instant(99, TimeUnit::Microsecond, "UTC")))), vec![1]),
+    ] {
+        (scan.valid_time, scan.system_time) = (valid, system);
+        let mut cursor = ScanCursor::open(scan.clone(), execution.clone(), None).await.unwrap();
+        let mut values = Vec::new();
+        while let Some(page) = cursor.next_page().await.unwrap() {
+            for row in page.rows() {
+                let Value::I64(value) = row.values[0] else { panic!("expected v") };
+                values.push(value);
+            }
+        }
+        values.sort_unstable();
+        assert_eq!(values, expected);
     }
-    values.sort_by_key(|value| match value { Value::I64(value) => *value, other => panic!("{other:?}") });
-    assert_eq!(values, [Value::I64(2), Value::I64(3)]);
 }
 
 #[tokio::test]

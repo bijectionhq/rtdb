@@ -118,6 +118,11 @@ impl RowVisibility {
         columns
     }
 
+    /// Table-wide admission is sufficient only without a generation boundary or row lifetimes.
+    pub(crate) fn admits_every_winner(&self) -> bool {
+        self.live_at.is_none() && self.shown.generation() == Some(0) && !self.visibility.restricts_table()
+    }
+
     /// Called only on winning versions after bitemporal resolution.
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
         self.admits_located_winner(&batch.header(row)?, batch, row)

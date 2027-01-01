@@ -206,15 +206,15 @@ fn gather_live(
         for (rows, range) in &positions {
             if request.cancellation.is_cancelled() { return Err(cancelled()); }
             let Some(rows) = rows else { continue; };
-            for index in range.clone() { settling.offer(rows.headers[index]); }
+            for index in range.clone() { settling.offer(rows.headers()[index]); }
         }
         settling.settle()?;
         for (rows, range) in positions {
             if request.cancellation.is_cancelled() { return Err(cancelled()); }
             let Some(rows) = rows else { continue; };
             for index in range {
-                let header = rows.headers[index];
-                if settling.keeps(header) && !gathered.take_live(header, segment.row_at(rows.located[index])?)? {
+                let header = rows.headers()[index];
+                if settling.keeps(header) && !gathered.take_live(header, segment.row_at(rows.locations()[index])?)? {
                     return Ok(false);
                 }
             }

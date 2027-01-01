@@ -287,7 +287,7 @@ struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
     fn headers(&self) -> &[EventHeader] {
         match self {
-            Self::Live { rows, .. } => &rows.headers,
+            Self::Live { rows, .. } => rows.headers(),
             Self::File(batch) => batch.headers(),
             Self::Absent => &[],
         }
@@ -296,13 +296,13 @@ impl ActiveRows {
     /// The batch holding row `index`, the slot that names it within this page, and the row's position in it.
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
-            Self::Live { table, rows } => { let at = rows.located.get(index).copied().ok_or_else(row_past_page)?; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
+            Self::Live { table, rows } => { let at = rows.locations().get(index).copied().ok_or_else(row_past_page)?; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
             Self::File(batch) => Ok((0, batch, u32::try_from(index).map_err(|_| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing"))?)),
             Self::Absent => Err(absent_row()),
         }
     }
     fn header(&self, index: usize) -> Result<EventHeader> {
-        match self { Self::Live { rows, .. } => rows.headers.get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
+        match self { Self::Live { rows, .. } => rows.headers().get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
     fn after_iid_index(&self, row: usize, id: u128) -> Result<Option<usize>> {
         row_heads::later_row(row, self.len(), id, |at| self.header(at).map(|h| u128::from_be_bytes(h.iid.0)))
@@ -520,7 +520,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
         // contributes nothing, and an empty summary would stop the file pages' pruning.
         let rows = segment.located_rows_of(leaf, iids, self.read.evaluator.memory())?;
-        Ok((!rows.located.is_empty()).then_some(rows))
+        Ok((!rows.locations().is_empty()).then_some(rows))
     }
 
     fn visit_live_leaf(
@@ -531,7 +531,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let (lower, upper) = path_range(leaf.path())?;
         if !self.path_matches(lower, upper) { return Ok(()); }
         let Some(rows) = self.live_rows(segment, leaf)? else { return Ok(()); };
-        let temporal = summarize_headers(rows.headers.iter().copied());
+        let temporal = match rows.puts() {
+            Some(puts) => summarize_headers([*puts.oldest, *puts.newest]),
+            None => summarize_headers(rows.headers().iter().copied()),
+        };
         pages.push(Page {
             lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true,
             summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None },
@@ -1460,6 +1463,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &self, rows: &ActiveRows, cap: &PageHide, mut at: usize, upper: Iid, point: &mut AsOfResolver,
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
+        if cap.cap.is_none()
+            && let ActiveRows::Live { rows: live, .. } = rows
+            && let Some(puts) = live.puts()
+            && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
+        {
+            return self.resolve_put_span(rows, live, at, upper, puts, fragment, group, reservations);
+        }
         let (mut batches, mut handles) = (Vec::new(), Vec::new());
         let headers = rows.headers();
         let mut visited = 0;
@@ -1479,6 +1489,63 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let (batch, row, source) = self.resolve_batch_source(rows, ordinal, &mut handles, &mut batches)?;
             if self.visibility.admits_located_winner(&raw, batch, row as usize)? {
                 self.push_resolved_row(source, fragment.valid_time, fragment.system_time, group, reservations)?;
+            }
+        }
+        Ok(batches)
+    }
+
+    /// All versions are puts over the same valid interval. If the newest system time passes the
+    /// point read's cut and horizon, every earlier put passes too. Probe with a fresh cell so
+    /// that an earlier historical read can still resolve the page in ordinary version order.
+    fn visible_put_span(&self, newest: &EventHeader, through: u64) -> Result<Option<TemporalBounds>> {
+        let table = &self.read.scan.table.name.table;
+        if !self.visibility.admits_every_winner() || !self.read.snapshot.admits_unmasked_puts_through(table, through) {
+            return Ok(None);
+        }
+        let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?
+            else { return Ok(None); };
+        Ok(match probe.resolve(*newest)? {
+            ControlFlow::Break(fragment) => fragment,
+            ControlFlow::Continue(()) => None,
+        })
+    }
+
+    /// The first put of each IID wins. Only its source and possibly its system start vary.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_put_span(
+        &self, rows: &ActiveRows, live: &LocatedRows, start: usize, upper: Iid,
+        puts: rtdb_fold_persisted::live::LivePuts<'_>, fragment: TemporalBounds,
+        group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Vec<Arc<IndexBatch>>> {
+        let headers = live.headers();
+        let end = if headers.last().is_some_and(|last| last.iid > upper) {
+            rows.seek(start, |header| header.iid <= upper)?
+        } else { headers.len() };
+        if puts.distinct {
+            let count = end - start;
+            let bytes = count.checked_mul(std::mem::size_of::<ResolvedRow<(u32, u32)>>())
+                .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
+            reservations.push(self.read.evaluator.memory().reserve(bytes)?);
+            group.reserve_exact(count);
+        }
+        let (mut batches, mut handles) = (Vec::new(), Vec::new());
+        let one_time = puts.oldest.system_from == puts.newest.system_from;
+        let mut at = start;
+        while at < end {
+            self.read.evaluator.check_cancelled_at(group.len())?;
+            let (slot, row) = live.locations().get(at).copied().ok_or_else(row_past_page)?;
+            let source = match handles.get(slot as usize).copied() {
+                Some(handle) if handle != u32::MAX => (handle, row),
+                _ => self.resolve_batch_source(rows, at, &mut handles, &mut batches)?.2,
+            };
+            let system_time = if one_time { fragment.system_time } else {
+                let from = headers.get(at).ok_or_else(row_past_page)?.system_from;
+                rtdb_value::time::Interval::new(from, fragment.system_time.upper())?
+            };
+            self.push_resolved_row(source, fragment.valid_time, system_time, group, reservations)?;
+            if puts.distinct { at += 1; } else {
+                let id = u128::from_be_bytes(headers.get(at).ok_or_else(row_past_page)?.iid.0);
+                at = rows.after_iid_index(at, id)?.unwrap_or(end);
             }
         }
         Ok(batches)

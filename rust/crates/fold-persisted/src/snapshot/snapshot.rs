@@ -607,6 +607,15 @@ impl Snapshot {
         let change = Change { position, time: None, erase: event.op == rtdb_storage_encoding::time::EventOp::Erase };
         self.visible.caps.admits(change, || position.is_some_and(|position| self.visible.staged_times.contains_key(&position)))
     }
+
+    /// Every positioned put through this position passes the cut without invoking a staged-write exception.
+    /// No slot or unit attachment can mask one of this table's puts. Receipts always require their columns.
+    pub fn admits_unmasked_puts_through(&self, table: &TableRef, through: u64) -> bool {
+        let change = Change { position: Some(through), time: None, erase: false };
+        let masks = self.lineage_erasures();
+        self.visible.caps.admits(change, || false) && masks.table(table).is_none()
+            && crate::erasure::unit_mask_columns(masks, table).is_empty()
+    }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {
             self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });

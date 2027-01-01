@@ -327,6 +327,10 @@ The ordinal is a separate 64-bit limb, since packing both domains into 128 bits 
 `positioned_pages_iff` includes the cross-page comparisons, and `compacted_positioned_fold` needs the retained marker in admission.
 The heap may order multiple physical occurrences by source, but replay into an already advanced basis resolver refuses a repeated coordinate.
 An unrestricted as-of scan with one ordered page walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
+Located live rows summarize puts over a common valid interval by their extreme system times, greatest transaction position and whether IIDs repeat.
+Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
+If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
+Otherwise the read resolves each version as usual.
 Restart from the same captured version with fresh staging or resume strictly beyond the last processed event with the full resolver state.
 Version admission precedes time admission for tied instants.
 `positioned_delivery_before_deadline` still requires a fresh keeper judgment for a missed touching erase.

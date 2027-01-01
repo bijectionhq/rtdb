@@ -297,7 +297,62 @@ impl BinaryKeys {
 
 /// A trie leaf's rows in iid order, each located in its table's relation with its header copied out.
 #[derive(Debug)]
-pub struct LocatedRows { pub located: Vec<(u32, u32)>, pub headers: Vec<EventHeader>, pub(super) _reservation: Option<Arc<MemoryReservation>> }
+pub struct LocatedRows {
+    pub(crate) located: Vec<(u32, u32)>,
+    pub(crate) headers: Vec<EventHeader>,
+    puts: OnceLock<Option<PutBounds>>,
+    pub(super) _reservation: Option<Arc<MemoryReservation>>,
+}
+
+/// Facts about stored versions only. A read still has to admit the positions, times and disclosure.
+#[derive(Debug)]
+struct PutBounds { oldest: usize, newest: usize, through: u64, distinct: bool }
+
+/// A leaf of puts over one common valid interval, in IID order.
+pub struct LivePuts<'a> {
+    pub oldest: &'a EventHeader,
+    pub newest: &'a EventHeader,
+    pub through: u64,
+    pub distinct: bool,
+}
+
+impl PutBounds {
+    fn of(headers: &[EventHeader]) -> Option<Self> {
+        let first = headers.first()?;
+        let mut previous = None;
+        let (mut oldest, mut newest) = ((0, first), (0, first));
+        let mut through = 0;
+        let mut distinct = true;
+        for (index, header) in headers.iter().enumerate() {
+            if header.op != EventOp::Put || header.valid_time != first.valid_time { return None; }
+            if let Some(iid) = previous {
+                if header.iid < iid { return None; }
+                distinct &= header.iid != iid;
+            }
+            previous = Some(header.iid);
+            if header.system_from < oldest.1.system_from { oldest = (index, header); }
+            if header.system_from > newest.1.system_from { newest = (index, header); }
+            if let Some(position) = header.position.and_then(|p| u64::try_from(p.transaction.0).ok()) {
+                through = through.max(position);
+            }
+        }
+        Some(Self { oldest: oldest.0, newest: newest.0, through, distinct })
+    }
+}
+
+impl LocatedRows {
+    pub fn headers(&self) -> &[EventHeader] { &self.headers }
+    pub fn locations(&self) -> &[(u32, u32)] { &self.located }
+
+    /// A sparse lookup need never summarize the leaf. Repeated scans share only its immutable bounds.
+    pub fn puts(&self) -> Option<LivePuts<'_>> {
+        let bounds = self.puts.get_or_init(|| PutBounds::of(&self.headers)).as_ref()?;
+        Some(LivePuts {
+            oldest: self.headers.get(bounds.oldest)?, newest: self.headers.get(bounds.newest)?,
+            through: bounds.through, distinct: bounds.distinct,
+        })
+    }
+}
 
 /// The leaves a snapshot's scans have located, keyed by the leaf's address in the snapshot's own trie.
 /// A clone starts empty so each snapshot releases its own located-row reservations when dropped.
@@ -420,7 +475,7 @@ impl LiveTable {
             headers.push(batch.header(offset as usize)?);
             located.push((chunk, offset));
         }
-        Ok(Arc::new(LocatedRows { located, headers, _reservation }))
+        Ok(Arc::new(LocatedRows { located, headers, puts: OnceLock::new(), _reservation }))
     }
     /// The header of a row `locate` found.
     pub fn header_at(&self, (chunk, offset): (u32, u32)) -> Result<EventHeader> {

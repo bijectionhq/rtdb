@@ -745,6 +745,9 @@ use arrow_array::Array;
         let leaf = live.trie().leaves()[0];
         let located = live.located_rows(leaf).unwrap();
         assert!(Arc::ptr_eq(&located, &live.located_rows(leaf).unwrap()));
+        let puts = located.puts().unwrap();
+        assert!(puts.distinct);
+        assert_eq!((puts.oldest.system_from, puts.newest.system_from), (Timestamp(0), Timestamp(2)));
         assert_eq!(located.headers.iter().map(|header| header.system_from).collect::<OrderedSet<_>>(), (0..3).map(Timestamp).collect());
         let appended = live.append(&put(3, &memory), Timestamp(3)).unwrap();
         assert_eq!(appended.relation().len(), 4);
@@ -756,6 +759,8 @@ use arrow_array::Array;
         }
         let relocated = appended.located_rows(appended.trie().leaves()[0]).unwrap();
         assert!(!Arc::ptr_eq(&located, &relocated));
+        assert_eq!(relocated.puts().unwrap().newest.system_from, Timestamp(3));
+        assert_eq!(located.puts().unwrap().newest.system_from, Timestamp(2));
         assert_eq!(relocated.headers.len(), 4);
         for (at, header) in relocated.located.iter().zip(&relocated.headers) { assert_eq!(appended.header_at(*at).unwrap(), *header); }
         drop((located, relocated, live, appended));

@@ -303,7 +303,7 @@ impl Branch {
                 let (leaf, range) = segment.iid_rows(media.iids[key], Some(&media.memory)).unwrap();
                 if let Some(leaf) = leaf {
                     for i in range {
-                        rows.push((leaf.headers[i], segment.row_at(leaf.located[i]).unwrap()));
+                        rows.push((leaf.headers()[i], segment.row_at(leaf.locations()[i]).unwrap()));
                     }
                 }
             } else {
