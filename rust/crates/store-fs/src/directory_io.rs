@@ -12,6 +12,10 @@ use rtdb_unit_contract::ObjectKey;
 #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
 use crate::settled::{ReadPathStep, inspect_path_step};
 
+pub(crate) fn optional_path<T>(path: &Path, result: io::Result<T>) -> Result<Option<T>> {
+    crate::bucket::if_present(result).map_err(|error| Error::io(path, error))
+}
+
 pub(super) fn require_read_caller(caller: &Weak<()>) -> Result<()> {
     if caller.strong_count() == 0 {
         return Err(Error::Closed("filesystem read has no caller".into()));
@@ -28,19 +32,22 @@ pub(super) fn inspect_read_path(
     while let Some(segment) = segments.next() {
         path.push(segment);
         require_read_caller(caller)?;
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(&path, error)),
-        };
+        let Some(metadata) = optional_path(&path, fs::symlink_metadata(&path))? else { return Ok(None) };
         let kind = metadata.file_type();
-        match inspect_path_step(kind.is_symlink(), kind.is_dir(), segments.peek().is_some()) {
-            ReadPathStep::Reject => return Err(Error::InvalidKey(prefix.to_string())),
-            ReadPathStep::Descend => {}
-            ReadPathStep::Found => return Ok(Some((path, kind))),
+        if path_found(kind, segments.peek().is_some(), prefix)? {
+            return Ok(Some((path, kind)));
         }
     }
     Ok(None)
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+fn path_found(kind: fs::FileType, more: bool, prefix: &ObjectKey) -> Result<bool> {
+    match inspect_path_step(kind.is_symlink(), kind.is_dir(), more) {
+        ReadPathStep::Reject => Err(Error::InvalidKey(prefix.to_string())),
+        ReadPathStep::Descend => Ok(false),
+        ReadPathStep::Found => Ok(true),
+    }
 }
 
 /// Opens a directory for flushing its namespace updates.

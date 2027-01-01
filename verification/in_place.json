@@ -210571,6 +210571,14 @@
     },
     "rust/crates/store-fs": {
       "required": {
+        "rtdb_store_fs::settled::flush_result": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::bucket_step::log_components": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::settled::sync_scope": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::probe_result": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::metadata_extent": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::optional_directory": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::confirmed": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::path_pair": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::bucket_step::component": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::counter_bytes": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::bucket_step::entry": "rust/crates/store-fs/src/bucket_step.rs",
@@ -210618,6 +210626,62 @@
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
+        "store_fs_flush_result_step": {
+          "function": "rtdb_store_fs::settled::flush_result",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Err(error) if missing && root_present => Flush::Nowhere(error)",
+          "replace": "Err(error) if missing => Flush::Nowhere(error)",
+          "defect": "Certify absence after the root disappeared."
+        },
+        "store_fs_log_components_step": {
+          "function": "rtdb_store_fs::bucket_step::log_components",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "(Some(r), Some(s), Some(c)) => Some((r, s, c))",
+          "replace": "(Some(r), Some(s), Some(c)) => Some((c, s, r))",
+          "defect": "Swap row and column directories."
+        },
+        "store_fs_sync_scope_step": {
+          "function": "rtdb_store_fs::settled::sync_scope",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    matches!(normal, Some(true))",
+          "replace": "    !matches!(normal, Some(false))",
+          "defect": "Permit a path outside the storage root."
+        },
+        "store_fs_probe_result_step": {
+          "function": "rtdb_store_fs::settled::probe_result",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "match unsupported { Some(error) => Err(error), None => Ok(()) }",
+          "replace": "match unsupported { Some(error) => Ok(()), None => Ok(()) }",
+          "defect": "Report an unsupported barrier as durable."
+        },
+        "store_fs_metadata_extent_step": {
+          "function": "rtdb_store_fs::settled::metadata_extent",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if exact { Some(raw) } else { None }\n}",
+          "replace": "    if exact { None } else { Some(raw) }\n}",
+          "defect": "Pass a malformed metadata extent."
+        },
+        "store_fs_optional_directory_step": {
+          "function": "rtdb_store_fs::settled::optional_directory",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    missing && !root\n}",
+          "replace": "    missing || !root\n}",
+          "defect": "Treat a missing storage root as an absent child."
+        },
+        "store_fs_confirmed_step": {
+          "function": "rtdb_store_fs::settled::confirmed",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if same_parent { Some(value) } else { None }\n}",
+          "replace": "    if same_parent { None } else { Some(value) }\n}",
+          "defect": "Trust a changed parent."
+        },
+        "store_fs_path_pair_step": {
+          "function": "rtdb_store_fs::settled::path_pair",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Some(pair) => pair, None => single",
+          "replace": "Some(pair) => single, None => single",
+          "defect": "Ignore a delimiter in a nested path."
+        },
         "a_wrong_last_letter_still_says_fsync": {
           "function": "rtdb_store_fs::settled::parse_sync_setting",
           "file": "rust/crates/store-fs/src/settled.rs",

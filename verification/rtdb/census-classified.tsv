@@ -31721,6 +31721,7 @@ rust/crates/store-fs/src/bucket.rs	invalid	shell	constructs the InvalidData I/O 
 rust/crates/store-fs/src/bucket.rs	list	shell	requests a page with no cursor and the maximum limit and returns its entries
 rust/crates/store-fs/src/bucket.rs	list_page	shell	walks and syncs matching objects using bucket_step::listed and Logkeeper bucket_rules for cursor order, lookahead and truncation
 rust/crates/store-fs/src/bucket.rs	lock	shell	creates the bucket root and opens and exclusively locks its .lock file
+rust/crates/store-fs/src/bucket.rs	log_path	shell	Projects the three log_components, validates log_pair and encodes the two identifiers as byte directories.
 rust/crates/store-fs/src/bucket.rs	name_of	shell	joins path components or reconstructs the log key at the midpoint checked by bucket_step
 rust/crates/store-fs/src/bucket.rs	new	shell	owns the supplied name and root path alongside the sync policy and clock
 rust/crates/store-fs/src/bucket.rs	put_if	shell	uses Logkeeper bucket_rules::put under the lock, reclaims the stage file, writes, syncs, announces, publishes and settles
@@ -31729,7 +31730,10 @@ rust/crates/store-fs/src/bucket.rs	relative	shell	splits the key, delegates comp
 rust/crates/store-fs/src/bucket.rs	tag	shell	formats the SHA-256 digest returned by the library as a lowercase object tag
 rust/crates/store-fs/src/bucket.rs	versioning	shell	reports the filesystem bucket’s fixed Unversioned capability through the bucket future
 rust/crates/store-fs/src/bucket.rs	walk	shell	traverses the directory stack using bucket_step::visible and bucket_step::entry and visits decoded object leaves
+rust/crates/store-fs/src/bucket.rs	walk_entry	shell	Applies bucket_step::entry to a visible directory entry and queues the child or visits its object.
 rust/crates/store-fs/src/directory_io.rs	open_for_sync	shell	opens a directory handle for fsync and validates non-symlink directory via settled::is_sync_dir_valid on Windows
+rust/crates/store-fs/src/directory_io.rs	optional_path	shell	Translates a path error after if_present distinguishes a missing entry.
+rust/crates/store-fs/src/directory_io.rs	path_found	shell	Renders inspect_path_step as completion, descent or invalid key.
 rust/crates/store-fs/src/durability.rs	from	shell	maps AppleSync enum to rtdb_blob::durable::SyncPolicy
 rust/crates/store-fs/src/durability.rs	from_setting	shell	delegates policy parsing to settled::parse_sync_setting and maps None to APPLE_SYNC error
 rust/crates/store-fs/src/durability.rs	probe_full_sync	shell	creates a probe temp file and tests F_FULLFSYNC or fsync durability
@@ -31742,6 +31746,7 @@ rust/crates/store-fs/src/durability.rs	sync_publication_parents	shell	extracts p
 rust/crates/store-fs/src/durability.rs	synchronize_directory	shell	puts the path into the error of sync_directory
 rust/crates/store-fs/src/durability.rs	try_sync_publication_volume	shell	fsyncs same-device ancestors and issues one F_FULLFSYNC on Apple root
 rust/crates/store-fs/src/durability.rs	unsupported_full_sync	shell	invokes Apple F_FULLFSYNC fcntl and classifies ENOTSUP/EINVAL/ENOTTY
+rust/crates/store-fs/src/durability.rs	within_root	shell	Projects the relative components into sync_scope.
 rust/crates/store-fs/src/member_directory.rs	certifies_complete	shell	verifies directory handle identity or caller liveness for complete listing certification
 rust/crates/store-fs/src/member_directory.rs	confirm	shell	re-walks a missing directory path and compares parent identity via settled::is_same_identity
 rust/crates/store-fs/src/member_directory.rs	identity	shell	reads the device and inode of one metadata call
@@ -31753,15 +31758,17 @@ rust/crates/store-fs/src/member_directory.rs	open	shell	opens a platform directo
 rust/crates/store-fs/src/member_directory.rs	open_at	shell	executes one O_NOFOLLOW openat syscall for a single path component
 rust/crates/store-fs/src/member_directory.rs	open_child	shell	opens one child directory component under a pinned directory
 rust/crates/store-fs/src/member_directory.rs	open_directory	shell	walks the prefix and calls DirectoryPath::confirm to recheck a missing suffix and its parent identity
-rust/crates/store-fs/src/member_directory.rs	open_locked_directory	shell	opens one Windows directory lease handle and checks reparse flag via settled::is_plain_windows_entry
+rust/crates/store-fs/src/member_directory.rs	open_locked_directory	shell	Uses optional_directory to preserve root errors and validates the leased handle with is_plain_windows_entry.
 rust/crates/store-fs/src/member_directory.rs	open_regular	shell	opens a regular file without following symlinks and verifies parent identity or reparse flags
+rust/crates/store-fs/src/member_directory.rs	open_root	shell	Checks the caller and opens the root directory without following links.
 rust/crates/store-fs/src/member_directory.rs	same_directory	shell	re-opens directory and compares (dev, ino) via settled::is_same_identity
-rust/crates/store-fs/src/member_directory.rs	walk_directory	shell	walks O_DIRECTORY|O_NOFOLLOW components from root to prefix
+rust/crates/store-fs/src/member_directory.rs	walk_directory	shell	Opens each path_pair relative to the preceding handle and retains the parent of a missing suffix.
 rust/crates/store-fs/src/names.rs	announce	shell	advances change count via settled::raised, clears cached directory, and writes lock file
 rust/crates/store-fs/src/names.rs	create	shell	announces directory change, publishes staged file via rtdb_blob::durable, and settles via RootGuard::settle
 rust/crates/store-fs/src/names.rs	directory_of	shell	computes parent directory path of an ObjectKey under root
 rust/crates/store-fs/src/names.rs	drop	shell	releases the OS file lock on RootGuard drop
 rust/crates/store-fs/src/names.rs	find	shell	opens regular file and settles directory durability via settled::Unsettled::settled
+rust/crates/store-fs/src/names.rs	flush_directory	shell	Performs the required sync and passes missing and root status to flush_result.
 rust/crates/store-fs/src/names.rs	held	shell	takes shared holder lock and opens the CAS lock file
 rust/crates/store-fs/src/names.rs	is_durable	shell	checks membership in the synced set and passes the lock-file read result to settled::count_still_current
 rust/crates/store-fs/src/names.rs	is_missing	shell	checks whether an I/O error has ErrorKind::NotFound
@@ -31775,9 +31782,10 @@ rust/crates/store-fs/src/names.rs	refused_error	shell	converts settled::Refused 
 rust/crates/store-fs/src/names.rs	remember_durable	shell	inserts newly synced directory into the remembered durable set
 rust/crates/store-fs/src/names.rs	remove	shell	announces directory change, unlinks object file, and settles via RootGuard::settle
 rust/crates/store-fs/src/names.rs	replace	shell	announces directory change, publishes replacement via rtdb_blob::durable, and records durable directory
-rust/crates/store-fs/src/names.rs	settle	shell	computes Flush and delegates durability ruling to settled::Unsettled::settled
+rust/crates/store-fs/src/names.rs	settle	shell	Passes the flush_directory observation to Unsettled::settled and records certified durability.
+rust/crates/store-fs/src/object_metadata.rs	checked_metadata	shell	Renders metadata_extent as the fixed payload or invalid data.
 rust/crates/store-fs/src/object_metadata.rs	existing_file_tag	shell	formats fallback filesystem tag from OS inode/timestamp metadata
-rust/crates/store-fs/src/object_metadata.rs	read	shell	reads xattr/stream bytes, validates length via settled::is_xattr_length_valid, and unpacks via settled::unpack_object_metadata
+rust/crates/store-fs/src/object_metadata.rs	read	shell	Delegates missing attributes to optional and verifies the exact extent before unpacking.
 rust/crates/store-fs/src/object_metadata.rs	stream	shell	appends Windows alternate data stream suffix to file path
 rust/crates/store-fs/src/object_metadata.rs	write	shell	packs metadata via settled::pack_object_metadata and writes platform xattr or stream
 rust/crates/store/src/register.rs	__from_macro_family	shell	compile-time macro guard asserting WriteDiscipline::allows_delete

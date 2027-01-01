@@ -605,3 +605,59 @@ pub(crate) fn matches_expected_length(expected: Option<u64>, actual: u64) -> boo
 pub(crate) fn is_xattr_length_valid(length: isize) -> bool {
     length == METADATA_BYTES as isize
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_parent { Some(value) } else { None },
+))]
+pub(crate) fn confirmed<T>(value: T, same_parent: bool) -> Option<T> {
+    if same_parent { Some(value) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match ran {
+        Ok(()) => out == Flush::Ran(Ok(())),
+        Err(error) => out == if missing && root_present { Flush::Nowhere(error) } else { Flush::Ran(Err(error)) },
+    },
+))]
+pub(crate) fn flush_result<E>(ran: Result<(), E>, missing: bool, root_present: bool) -> Flush<E> {
+    match ran {
+        Err(error) if missing && root_present => Flush::Nowhere(error),
+        result => Flush::Ran(result),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> normal == Some(true),
+))]
+pub(crate) fn sync_scope(normal: Option<bool>) -> bool {
+    matches!(normal, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match unsupported { Some(error) => out == Err(error), None => out == Ok(()) },
+))]
+pub(crate) fn probe_result<E>(unsupported: Option<E>) -> Result<(), E> {
+    match unsupported { Some(error) => Err(error), None => Ok(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if exact { Some(raw) } else { None },
+))]
+pub(crate) fn metadata_extent<T>(raw: T, exact: bool) -> Option<T> {
+    if exact { Some(raw) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures split == None ==> out == single,
+        split matches Some(pair) ==> out == pair,
+))]
+pub(crate) fn path_pair<T>(split: Option<(T, T)>, single: (T, T)) -> (T, T) {
+    match split { Some(pair) => pair, None => single }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !root && missing,
+))]
+pub(crate) fn optional_directory(root: bool, missing: bool) -> bool {
+    missing && !root
+}

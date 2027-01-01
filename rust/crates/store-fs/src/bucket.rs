@@ -43,19 +43,22 @@ fn relative(key: &str) -> io::Result<PathBuf> {
     if let (Some(keys), Some(scope), Some(log)) = (parts.next(), parts.next(), parts.next())
         && bucket_step::log_prefix(keys == "keys", log == "log")
     {
-        let (Some(row), Some(segment), Some(column)) = (parts.next(), parts.next(), parts.next())
-            else { return Err(invalid()); };
-        if !bucket_step::log_pair(row.as_bytes(), segment == "seg", column.as_bytes(), parts.next().is_some()) {
-            return Err(invalid());
-        }
-        let mut path = PathBuf::from("keys").join(scope).join("log");
-        for byte in row.as_bytes().chunks_exact(2).chain(column.as_bytes().chunks_exact(2)) {
-            path.push(std::str::from_utf8(byte).map_err(|_| invalid())?);
-        }
-        path.set_extension("obj");
-        return Ok(path);
+        return log_path(scope, parts);
     }
     Ok(PathBuf::from(format!("{key}.obj")))
+}
+
+fn log_path<'a>(scope: &str, mut parts: impl Iterator<Item = &'a str>) -> io::Result<PathBuf> {
+    let (row, segment, column) = bucket_step::log_components(parts.next(), parts.next(), parts.next()).ok_or_else(invalid)?;
+    if !bucket_step::log_pair(row.as_bytes(), segment == "seg", column.as_bytes(), parts.next().is_some()) {
+        return Err(invalid());
+    }
+    let mut path = PathBuf::from("keys").join(scope).join("log");
+    for byte in row.as_bytes().chunks_exact(2).chain(column.as_bytes().chunks_exact(2)) {
+        path.push(std::str::from_utf8(byte).map_err(|_| invalid())?);
+    }
+    path.set_extension("obj");
+    Ok(path)
 }
 
 fn name_of(parts: &[String]) -> io::Result<String> {
@@ -87,7 +90,7 @@ fn announce(mut lock: &File) -> io::Result<()> {
     lock.write_all(&settled::raised(count).ok_or_else(invalid)?.to_be_bytes())
 }
 
-fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+pub(crate) fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     let missing = result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
     bucket_step::optional(result, missing)
 }
@@ -105,23 +108,32 @@ fn walk(root: &Path, mut visit: impl FnMut(&fs::DirEntry, String) -> io::Result<
         for item in fs::read_dir(directory)? {
             let item = item?;
             let name = item.file_name().into_string().map_err(|_| invalid())?;
-            if !bucket_step::visible(name.as_bytes()) { continue; }
-            let kind = item.file_type()?;
-            match bucket_step::entry(kind.is_dir(), kind.is_file(), name.strip_suffix(".obj")) {
-                Entry::Directory => {
-                    let mut path = parts.clone();
-                    path.push(name);
-                    pending.push((item.path(), path));
-                }
-                Entry::Object(leaf) => {
-                    let mut path = parts.clone();
-                    path.push(leaf.to_owned());
-                    visit(&item, name_of(&path)?)?;
-                }
-                Entry::Skip => continue,
-                Entry::Invalid => return Err(invalid()),
+            if bucket_step::visible(name.as_bytes()) {
+                walk_entry(item, name, &parts, &mut pending, &mut visit)?;
             }
         }
+    }
+    Ok(())
+}
+
+fn walk_entry(
+    item: fs::DirEntry, name: String, parts: &[String], pending: &mut Vec<(PathBuf, Vec<String>)>,
+    visit: &mut impl FnMut(&fs::DirEntry, String) -> io::Result<()>,
+) -> io::Result<()> {
+    let kind = item.file_type()?;
+    match bucket_step::entry(kind.is_dir(), kind.is_file(), name.strip_suffix(".obj")) {
+        Entry::Directory => {
+            let mut path = parts.to_vec();
+            path.push(name);
+            pending.push((item.path(), path));
+        }
+        Entry::Object(leaf) => {
+            let mut path = parts.to_vec();
+            path.push(leaf.to_owned());
+            visit(&item, name_of(&path)?)?;
+        }
+        Entry::Skip => {},
+        Entry::Invalid => return Err(invalid()),
     }
     Ok(())
 }

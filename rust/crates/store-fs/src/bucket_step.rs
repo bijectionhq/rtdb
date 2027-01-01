@@ -177,3 +177,14 @@ pub(crate) fn entry<T>(directory: bool, file: bool, leaf: Option<T>) -> Entry<T>
 pub(crate) fn listed(in_prefix: bool, after_cursor: bool) -> bool {
     in_prefix && after_cursor
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> row is Some && segment is Some && column is Some,
+        out matches Some((r, s, c)) ==> row == Some(r) && segment == Some(s) && column == Some(c),
+))]
+pub(crate) fn log_components<T>(row: Option<T>, segment: Option<T>, column: Option<T>) -> Option<(T, T, T)> {
+    match (row, segment, column) {
+        (Some(r), Some(s), Some(c)) => Some((r, s, c)),
+        _ => None,
+    }
+}

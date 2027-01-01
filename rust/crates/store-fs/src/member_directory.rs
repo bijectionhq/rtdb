@@ -138,7 +138,7 @@ mod platform {
         key: &ObjectKey,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
-        let (prefix, name) = key.as_str().rsplit_once('/').unwrap_or(("", key.as_str()));
+        let (prefix, name) = crate::settled::path_pair(key.as_str().rsplit_once('/'), ("", key.as_str()));
         let Some(directory) = open_directory(root, prefix, caller)? else {
             return Ok(None);
         };
@@ -146,10 +146,8 @@ mod platform {
         let result = open_at(&directory, name, &path, OFlags::NONBLOCK, caller)?;
         require_read_caller(caller)?;
         let held = identity(&directory).map_err(|error| Error::io(&path, error))?;
-        if !same_directory(root, prefix, held, caller)? {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
-        Ok(result)
+        crate::settled::confirmed(result, same_directory(root, prefix, held, caller)?)
+            .ok_or_else(|| Error::InvalidKey(key.to_string()))
     }
 
     fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> Result<bool> {
@@ -185,12 +183,20 @@ mod platform {
                 let expected = identity(&parent).map_err(|error| Error::io(&path, error))?;
                 require_read_caller(caller)?;
                 let observed = identity(&current).map_err(|error| Error::io(&path, error))?;
-                if crate::settled::is_same_identity(expected, observed) {
-                    return Ok(None);
-                }
+                return crate::settled::confirmed(None, crate::settled::is_same_identity(expected, observed))
+                    .ok_or_else(|| Error::InvalidKey(path.display().to_string()));
             }
             Err(Error::InvalidKey(path.display().to_string()))
         }
+    }
+
+    fn open_root(root: &Path, caller: &Weak<()>) -> Result<File> {
+        require_read_caller(caller)?;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(root)
+            .map_err(|error| Error::io(root, error))
     }
 
     fn walk_directory<'a>(
@@ -198,16 +204,11 @@ mod platform {
         prefix: &'a str,
         caller: &Weak<()>,
     ) -> Result<DirectoryPath<'a>> {
-        require_read_caller(caller)?;
-        let mut directory = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(root)
-            .map_err(|error| Error::io(root, error))?;
+        let mut directory = open_root(root, caller)?;
         let mut path = root.to_path_buf();
         let mut suffix = prefix;
         while !suffix.is_empty() {
-            let (component, remaining) = suffix.split_once('/').unwrap_or((suffix, ""));
+            let (component, remaining) = crate::settled::path_pair(suffix.split_once('/'), (suffix, ""));
             path.push(component);
             let Some(child) = open_at(&directory, component, &path, OFlags::DIRECTORY, caller)?
             else {
@@ -418,24 +419,14 @@ mod platform {
         key: &ObjectKey,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
-        let prefix = key
-            .as_str()
-            .rsplit_once('/')
-            .map_or("", |(parent, _)| parent);
+        let (prefix, _) = crate::settled::path_pair(key.as_str().rsplit_once('/'), ("", key.as_str()));
         let Some(_directory_leases) = lock_directories(root, prefix, caller)? else {
             return Ok(None);
         };
         let path = root.join(key.as_str());
         require_read_caller(caller)?;
-        let file = match OpenOptions::new()
-            .read(true)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(&path)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(&path, error)),
-        };
+        let opened = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(&path);
+        let Some(file) = crate::directory_io::optional_path(&path, opened)? else { return Ok(None) };
         require_read_caller(caller)?;
         let metadata = file.metadata().map_err(|error| Error::io(&path, error))?;
         if !crate::settled::is_plain_windows_entry(
@@ -489,11 +480,9 @@ mod platform {
             .share_mode(FILE_SHARE_READ)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path);
-        let directory = match opened {
-            Ok(directory) => directory,
-            Err(error) if !is_root && error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(path, error)),
-        };
+        let missing = opened.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+        let Some(directory) = crate::bucket_step::optional(opened, crate::settled::optional_directory(is_root, missing))
+            .map_err(|error| Error::io(path, error))? else { return Ok(None) };
         require_read_caller(caller)?;
         let metadata = directory.metadata().map_err(|error| Error::io(path, error))?;
         if !crate::settled::is_plain_windows_entry(
@@ -508,16 +497,11 @@ mod platform {
 
     fn lock_directories(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<Vec<File>>> {
         let mut path = root.to_path_buf();
-        let mut directories = Vec::new();
-        let components =
-            std::iter::once("").chain(prefix.split('/').filter(|component| !component.is_empty()));
-        for component in components {
-            if !component.is_empty() {
-                path.push(component);
-            }
-            let Some(directory) = open_locked_directory(&path, component.is_empty(), caller)? else {
-                return Ok(None);
-            };
+        let Some(lease) = open_locked_directory(root, true, caller)? else { return Ok(None) };
+        let mut directories = vec![lease];
+        for component in prefix.split('/').filter(|component| !component.is_empty()) {
+            path.push(component);
+            let Some(directory) = open_locked_directory(&path, false, caller)? else { return Ok(None) };
             directories.push(directory);
         }
         Ok(Some(directories))
@@ -580,11 +564,7 @@ mod platform {
             return Err(Error::InvalidKey(key.to_string()));
         }
         require_read_caller(caller)?;
-        match fs::File::open(&path) {
-            Ok(file) => Ok(Some(file)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(Error::io(&path, error)),
-        }
+        crate::directory_io::optional_path(&path, fs::File::open(&path))
     }
 
     pub(crate) struct PinnedDirectory;

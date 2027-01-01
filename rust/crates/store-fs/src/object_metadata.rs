@@ -14,6 +14,12 @@ use crate::settled::{METADATA_BYTES, is_xattr_length_valid, pack_object_metadata
 
 type RawMetadata = [u8; METADATA_BYTES];
 
+#[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+fn checked_metadata(raw: RawMetadata, exact: bool) -> io::Result<Option<RawMetadata>> {
+    crate::settled::metadata_extent(raw, exact).map(Some)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid object metadata length"))
+}
+
 pub(crate) fn tag(generation: Uuid) -> Tag {
     Tag(format!("fs:{generation}"))
 }
@@ -89,22 +95,14 @@ mod platform {
 
     pub(super) fn read(file: &File, _path: &Path) -> io::Result<Option<RawMetadata>> {
         let mut raw = [0; METADATA_BYTES];
-        let length = match fgetxattr(file, ATTRIBUTE, &mut raw[..]) {
-            Ok(length) => length,
-            #[cfg(target_os = "linux")]
-            Err(error) if error.raw_os_error() == libc::ENODATA => return Ok(None),
-            #[cfg(target_vendor = "apple")]
-            Err(error) if error.raw_os_error() == libc::ENOATTR => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        // The returned byte count is bounded by the fixed output slice.
-        if !is_xattr_length_valid(length as isize) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid object metadata length",
-            ));
-        }
-        Ok(Some(raw))
+        let result = fgetxattr(file, ATTRIBUTE, raw.as_mut_slice());
+        #[cfg(target_os = "linux")]
+        let absent = libc::ENODATA;
+        #[cfg(target_vendor = "apple")]
+        let absent = libc::ENOATTR;
+        let missing = result.as_ref().is_err_and(|error| error.raw_os_error() == absent);
+        let Some(length) = crate::bucket_step::optional(result, missing)? else { return Ok(None) };
+        checked_metadata(raw, is_xattr_length_valid(length as isize))
     }
 
     #[cfg(test)]
@@ -151,20 +149,10 @@ mod platform {
     }
 
     pub(super) fn read(_file: &File, path: &Path) -> io::Result<Option<RawMetadata>> {
-        let mut stream = match fs::File::open(stream(path)) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
+        let Some(mut stream) = crate::bucket::if_present(fs::File::open(stream(path)))? else { return Ok(None) };
         let mut raw = [0; METADATA_BYTES];
         stream.read_exact(&mut raw)?;
-        if stream.read(&mut [0])? != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid object metadata length",
-            ));
-        }
-        Ok(Some(raw))
+        checked_metadata(raw, stream.read(&mut [0])? == 0)
     }
 }
 

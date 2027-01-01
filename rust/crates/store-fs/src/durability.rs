@@ -37,12 +37,10 @@ pub fn probe_full_sync(root: &Path, demanded: AppleSync) -> Result<Durability> {
     #[cfg(target_vendor = "apple")]
     {
         if demanded == AppleSync::Full {
-            if let Some(error) = unsupported_full_sync(probe.as_file()).map_err(|error| Error::io(root, error))? {
-                return Err(Error::probe_refused(
-                    "store-fs",
-                    format!("F_FULLFSYNC is unsupported at {}: {error}", root.display()),
-                ));
-            }
+            let unsupported = unsupported_full_sync(probe.as_file()).map_err(|error| Error::io(root, error))?;
+            crate::settled::probe_result(unsupported).map_err(|error| Error::probe_refused(
+                "store-fs", format!("F_FULLFSYNC is unsupported at {}: {error}", root.display()),
+            ))?;
             return Ok(Durability::FullSync { observed: "apple:F_FULLFSYNC".into() });
         }
         sync_file(probe.as_file(), AppleSync::Fsync).map_err(|error| Error::io(root, error))?;
@@ -160,15 +158,19 @@ pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync)
     }
 }
 
+fn within_root(directory: &Path, root: &Path) -> bool {
+    use std::path::Component;
+    let normal = directory.strip_prefix(root).map(|relative| {
+        relative.components().all(|part| matches!(part, Component::Normal(_)))
+    });
+    crate::settled::sync_scope(normal.ok())
+}
+
 /// Syncs the entries of `directory`, and those of the directories above it up to `root`.
 pub(crate) fn sync_entries(directory: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
-    use std::path::Component;
-
-    let within = directory.strip_prefix(root)
-        .is_ok_and(|relative| relative.components().all(|part| matches!(part, Component::Normal(_))));
-    if !within {
+    if !within_root(directory, root) {
         return Err(Error::InvalidKey(directory.display().to_string()));
     }
     #[cfg(target_vendor = "apple")]

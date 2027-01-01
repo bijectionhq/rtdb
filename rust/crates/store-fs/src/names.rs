@@ -188,15 +188,9 @@ impl RootGuard<'_> {
 
     /// Gives out what `directory` showed, or the change that was made in it, once that survives a loss of power.
     pub(crate) fn settle<T>(&mut self, directory: &Path, shown: Unsettled<T>) -> Result<T> {
-        let flush = if self.custody == Custody::Ephemeral {
-            Flush::Lease
-        } else if self.names.lock().directories.contains(directory) {
-            Flush::Known
-        } else {
-            match sync_entries(directory, self.root, self.apple_sync) {
-                Err(error) if is_missing(&error) && self.root.is_dir() => Flush::Nowhere(error),
-                ran => Flush::Ran(ran),
-            }
+        let flush = match self.custody {
+            Custody::Ephemeral => Flush::Lease,
+            Custody::Durable => self.flush_directory(directory),
         };
         match shown.settled(flush) {
             Ok((told, durable)) => {
@@ -205,6 +199,16 @@ impl RootGuard<'_> {
             }
             Err(refused) => Err(refused_error(refused)),
         }
+    }
+
+    fn flush_directory(&self, directory: &Path) -> Flush<Error> {
+        if self.names.lock().directories.contains(directory) {
+            return Flush::Known;
+        }
+        let ran = sync_entries(directory, self.root, self.apple_sync);
+        let missing = ran.as_ref().is_err_and(is_missing);
+        let root_present = missing && self.root.is_dir();
+        crate::settled::flush_result(ran, missing, root_present)
     }
 
     fn remember_durable(&self, directory: &Path, durable: bool) {
