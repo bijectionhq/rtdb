@@ -147,6 +147,20 @@ impl<T: Copy> KeyView<'_, T> {
             }
         }
     }
+
+    fn selected_range(self) -> Option<(T, std::ops::Range<usize>)> {
+        let Self::Selected(cells, columns) = self else { return None };
+        let (source, rows) = cells.contiguous(0..cells.len())?;
+        if rows.len() != cells.len() { return None; }
+        Some((*columns.get(source)?, rows))
+    }
+
+    pub(crate) fn run(self) -> Option<(T, usize)> {
+        match self {
+            Self::Direct(reader) => Some((reader, 0)),
+            Self::Selected(..) => self.selected_range().map(|(reader, rows)| (reader, rows.start)),
+        }
+    }
 }
 
 impl<'a> KeyView<'a, KeyColumn<'a>> {
@@ -160,10 +174,8 @@ impl<'a> KeyView<'a, KeyColumn<'a>> {
     pub(crate) fn integer_span(self) -> Option<(&'a [i64], Option<ArrowWindow<&'a NullBuffer>>)> {
         let (values, nulls, first) = match self {
             Self::Direct(KeyColumn::I64(values, nulls)) => (values, nulls, 0),
-            Self::Selected(cells, columns) => {
-                let (source, rows) = cells.contiguous(0..cells.len())?;
-                let KeyColumn::I64(values, nulls) = *columns.get(source)? else { return None };
-                if rows.len() != cells.len() { return None; }
+            Self::Selected(..) => {
+                let (KeyColumn::I64(values, nulls), rows) = self.selected_range()? else { return None };
                 (values.get(rows.clone())?, nulls, rows.start)
             }
             Self::Direct(_) => return None,

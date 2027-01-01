@@ -633,16 +633,16 @@ fn admit_integers_batch(
     work: &impl BatchWork,
     admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
-    match *column {
-        GroupColumn::Direct(KeyColumn::I64(values, None)) => {
+    match column.integer_span() {
+        Some((values, None)) => {
             let values = &values[..rows];
             admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)
         }
-        GroupColumn::Direct(KeyColumn::I64(values, Some(nulls))) => {
+        Some((values, Some(nulls))) => {
             let values = &values[..rows];
-            admit_rows(groups, rows, |row| nulls.is_valid(row).then(|| values[row]), memory, work, admit)
+            admit_rows(groups, rows, |row| nulls.present(row).then(|| values[row]), memory, work, admit)
         }
-        _ => admit_rows(groups, rows, |row| match column.cell(row) {
+        None => admit_rows(groups, rows, |row| match column.cell(row) {
             KeyCell::I64(value) => Some(value),
             _ => None,
         }, memory, work, admit),
@@ -657,6 +657,12 @@ fn admit_bools_batch(
     work: &impl BatchWork,
     admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
+    if let Some((KeyColumn::Bool(values), first)) = column.run() {
+        return admit_rows(groups, rows, |row| {
+            let at = first + row;
+            values.is_valid(at).then(|| values.value(at))
+        }, memory, work, admit);
+    }
     admit_rows(groups, rows, |row| match column.cell(row) {
         KeyCell::Bool(value) => Some(value),
         _ => None,
@@ -671,12 +677,13 @@ fn admit_texts_batch(
     work: &impl BatchWork,
     admit: impl FnMut(usize, usize, bool) -> Result<bool>,
 ) -> Result<()> {
-    match *column {
-        GroupColumn::Direct(KeyColumn::Utf8(texts)) => match texts.nulls() {
-            None => admit_rows(groups, rows, |row| Some(texts.value(row).as_bytes()), memory, work, admit),
-            Some(nulls) => admit_rows(
-                groups, rows, |row| nulls.is_valid(row).then(|| texts.value(row).as_bytes()), memory, work, admit,
-            ),
+    match column.run() {
+        Some((KeyColumn::Utf8(texts), first)) => match texts.nulls() {
+            None => admit_rows(groups, rows, |row| Some(texts.value(first + row).as_bytes()), memory, work, admit),
+            Some(nulls) => admit_rows(groups, rows, |row| {
+                let at = first + row;
+                nulls.is_valid(at).then(|| texts.value(at).as_bytes())
+            }, memory, work, admit),
         },
         _ => admit_rows(groups, rows, |row| match column.cell(row) {
             KeyCell::Bytes(value) => Some(value),
@@ -842,6 +849,35 @@ mod tests {
         let Column::Arrow { array, .. } = &output.columns[1] else { panic!() };
         assert_eq!(array.nulls().unwrap().validity().as_ptr(), validity);
         assert!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().eq([Some(""), None, Some("nine")]));
+    }
+
+    #[test]
+    fn contiguous_group_keys_use_the_same_physical_range_for_values_and_validity() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let integers: ArrayRef = Arc::new(Int64Array::from(vec![None, Some(99), Some(5), None, Some(8), Some(5), None]));
+        let texts: ArrayRef = Arc::new(StringArray::from(vec![Some(""), None, Some("b"), None, Some("a"), Some("b"), None]));
+        let flags: ArrayRef = Arc::new(BooleanArray::from(vec![None, None, Some(false), None, Some(true), Some(false), None]));
+        for (ty, array) in [(ScalarType::I64, integers), (ScalarType::Utf8, texts), (ScalarType::Bool, flags)] {
+            let logical = LogicalType::Scalar(ty).maybe();
+            let keys = schema(std::slice::from_ref(&logical));
+            let field = Arc::new(rtdb_columnar::to_field("k0", &logical).unwrap());
+            let sources = Arc::new(vec![Some((array.slice(1, 6), field, Some(logical), None))]);
+            let key = Column::Selected(SelectedColumn { sources, cells: rtdb_columnar::SelectedRows::Span(1..6) });
+            let page = ColumnBatch::settled(vec![key], 5, memory.reserve(4096).unwrap()).unwrap();
+            let mut table = GroupTable::try_new(&keys, &memory).unwrap().unwrap();
+            let mut ordinals = Vec::new();
+            assert!(table.try_admit_batch(&page, &[0], &work, |_, group, _| {
+                ordinals.push(group);
+                Ok(true)
+            }).unwrap());
+            assert_eq!(ordinals, [0, 1, 2, 0, 1]);
+            let output = table.into_group_keys(&keys).unwrap().unwrap();
+            for row in 0..3 {
+                assert_eq!(output.columns[0].value(row).unwrap(), page.columns[0].value(row).unwrap());
+            }
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
