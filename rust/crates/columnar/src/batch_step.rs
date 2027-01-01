@@ -740,8 +740,21 @@ pub(crate) fn move_projected(uses: usize) -> bool {
     uses == 1
 }
 
+/// Trailing owners cover exactly the columns after the shared reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> appended <= columns,
+    out matches Some(shared) ==> shared + appended == columns,
+))]
+pub(crate) fn shared_projection_prefix(columns: usize, appended: usize) -> Option<usize> {
+    columns.checked_sub(appended)
+}
+
 #[test]
 fn projection_ownership_and_compaction_boundaries() {
+    assert_eq!(shared_projection_prefix(4, 0), Some(4));
+    assert_eq!(shared_projection_prefix(4, 2), Some(2));
+    assert_eq!(shared_projection_prefix(4, 4), Some(0));
+    assert_eq!(shared_projection_prefix(4, 5), None);
     assert!(!move_projected(2));
     assert!(move_projected(1));
     assert!(compact_part(false, false, 1, 2));

@@ -8786,6 +8786,7 @@ rust/crates/columnar/src/batch.rs	mixed_copy_bytes	shell	Accumulates copy charge
 rust/crates/columnar/src/batch.rs	pack_calendar_run	shell	Admits expression dates under a temporary reservation before copying.
 rust/crates/columnar/src/batch.rs	pack_runs	shell	Collects funded float and typed runs in input order.
 rust/crates/columnar/src/batch.rs	project_one	shell	Uses move_projected to transfer the final reference or duplicate an earlier use.
+rust/crates/columnar/src/batch.rs	project_ordered	shell	Uses shared_projection_prefix to pair columns with reservation owners, then duplicates repeated requests and moves the final use.
 rust/crates/columnar/src/batch.rs	projection_uses	shell	Counts checked input positions for projection ownership.
 rust/crates/columnar/src/batch.rs	readable_fields	shell	Checks list readability recursively over struct fields.
 rust/crates/columnar/src/batch.rs	relayout_arrow_output	shell	Applies relayout_source_eligible and relayout_target before funding conversion.

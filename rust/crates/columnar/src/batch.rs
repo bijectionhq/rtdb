@@ -2869,7 +2869,7 @@ impl ColumnBatch {
     /// Only repeated positions need a second header or a copy of the logical type.
     fn project_ordered(self, positions: &[usize], mut output: Self) -> Result<Self> {
         if let Some(&last) = positions.last() { self.column_at(last)?; }
-        let shared = self.columns.len().checked_sub(self.appended.len()).ok_or_else(row_error)?;
+        let shared = batch_step::shared_projection_prefix(self.columns.len(), self.appended.len()).ok_or_else(row_error)?;
         let owners = std::iter::repeat_n(None, shared).chain(self.appended.into_iter().map(Some));
         let mut requested = positions.iter().copied().peekable();
         for (position, (column, owner)) in self.columns.into_iter().zip(owners).enumerate() {

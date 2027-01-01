@@ -44450,7 +44450,8 @@
         "rtdb_columnar::interleave::interleave_step::span_held": "rust/crates/columnar/src/interleave/interleave_step.rs",
         "rtdb_columnar::hash::vector_step::unknown_extension": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::batch_step::union_leg_matches": "rust/crates/columnar/src/batch_step.rs",
-        "rtdb_columnar::batch_step::scalar_union_leg": "rust/crates/columnar/src/batch_step.rs"
+        "rtdb_columnar::batch_step::scalar_union_leg": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::shared_projection_prefix": "rust/crates/columnar/src/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -49771,6 +49772,13 @@
           "find": "if is_null { null_leg } else { Some(source) }",
           "replace": "if is_null { Some(source) } else { null_leg }",
           "defect": "Reverses the null and scalar legs."
+        },
+        "columnar_shared_projection_prefix_mutant": {
+          "function": "rtdb_columnar::batch_step::shared_projection_prefix",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    columns.checked_sub(appended)\n",
+          "replace": "    Some(columns.saturating_sub(appended))\n",
+          "defect": "Accept more trailing reservation owners than columns."
         }
       },
       "left_out": {
