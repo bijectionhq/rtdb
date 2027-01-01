@@ -172,11 +172,11 @@ impl Analyzer {
         self.tokenize(text, TokenVisitor { token: String::new(), visit });
     }
 
-    pub fn visit_counted_tokens(self, text: &str, visit: impl FnMut(&str)) -> TokenCount {
+    pub fn visit_counted_tokens(self, text: &str, mut visit: impl FnMut(&str)) -> TokenCount {
         let mut count = TokenCount::new();
-        self.tokenize(text, CountedTokens {
-            count: &mut count,
-            visitor: TokenVisitor { token: String::new(), visit },
+        self.visit_tokens(text, |token| {
+            count.len = text_step::counted(count.len);
+            visit(token);
         });
         count
     }
@@ -201,10 +201,23 @@ impl std::fmt::Display for Analyzer {
 fn folded_words(text: &str, mut emit: impl FnMut(&str)) {
     let mut folded = String::new();
     for word in text.unicode_words() {
+        // Segmentation is unchanged. NFKC leaves ASCII intact and its only fold is lowercase.
+        if word.is_ascii() {
+            emit(lowercase_ascii(word, &mut folded));
+            continue;
+        }
         folded.clear();
         fold(word, &mut folded);
         emit(&folded);
     }
+}
+
+fn lowercase_ascii<'a>(word: &'a str, scratch: &'a mut String) -> &'a str {
+    if !word.bytes().any(|byte| byte.is_ascii_uppercase()) { return word; }
+    scratch.clear();
+    scratch.push_str(word);
+    scratch.make_ascii_lowercase();
+    scratch
 }
 
 /// NFKC, then the Unicode lowercase mapping with the full case folding of sharp s and final sigma.
@@ -222,6 +235,10 @@ fn fold(word: &str, folded: &mut String) {
 
 /// Splits a token longer than the index's longest token at character boundaries.
 fn bounded_token(token: &str, output: &mut impl TokenOutput) {
+    if token.len() <= MAX_TOKEN_BYTES {
+        output.token(token);
+        return;
+    }
     let mut length = 0;
     for character in token.chars() {
         append_letter(output, &mut length, character);
@@ -238,10 +255,9 @@ fn append_letter(output: &mut impl TokenOutput, length: &mut usize, character: c
 
 fn simple_tokens(text: &str, mut output: impl TokenOutput) {
     let words = text.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty());
-    let mut lowered = String::new();
     for word in words {
         if word.is_ascii() {
-            ascii_tokens(word, &mut lowered, &mut output);
+            ascii_tokens(word, &mut output);
             continue;
         }
 
@@ -252,26 +268,22 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
     }
 }
 
-/// Cuts an ASCII word into its lowercase tokens. `lowered` is a buffer that the words of one text share.
-fn ascii_tokens(word: &str, lowered: &mut String, output: &mut impl TokenOutput) {
+/// Lowercasing preserves ASCII lengths, so a counter needs only the cuts.
+fn ascii_tokens(word: &str, output: &mut impl TokenOutput) {
     let mut rest = word;
     while text_step::has_rest(rest.len()) {
         // Every offset in an ASCII word is a character boundary, so there is always a split.
         let (token, after) = rest.split_at_checked(text_step::ascii_token(rest.len())).unwrap_or((rest, ""));
-        lowered.clear();
-        lowered.push_str(token);
-        lowered.make_ascii_lowercase();
-        output.push_str(lowered);
-        output.end_token();
+        output.ascii_token(token);
         rest = after;
     }
 }
 
 trait TokenOutput {
-    fn push_str(&mut self, text: &str);
+    fn token(&mut self, token: &str);
+    fn ascii_token(&mut self, word: &str);
 
-    fn push(&mut self, character: char) { self.push_str(character.encode_utf8(&mut [0; 4])); }
-
+    fn push(&mut self, character: char);
     fn end_token(&mut self);
 }
 
@@ -281,7 +293,14 @@ struct TokenVisitor<F> {
 }
 
 impl<F: FnMut(&str)> TokenOutput for TokenVisitor<F> {
-    fn push_str(&mut self, text: &str) { self.token.push_str(text); }
+    fn token(&mut self, token: &str) { (self.visit)(token); }
+
+    fn ascii_token(&mut self, word: &str) {
+        (self.visit)(lowercase_ascii(word, &mut self.token));
+        self.token.clear();
+    }
+
+    fn push(&mut self, character: char) { self.token.push(character); }
 
     fn end_token(&mut self) {
         (self.visit)(&self.token);
@@ -303,23 +322,11 @@ impl TokenCount {
 }
 
 impl TokenOutput for &mut TokenCount {
-    fn push_str(&mut self, _text: &str) {}
+    fn token(&mut self, _token: &str) { self.end_token(); }
+    fn ascii_token(&mut self, _word: &str) { self.end_token(); }
+    fn push(&mut self, _character: char) {}
 
     fn end_token(&mut self) { self.len = text_step::counted(self.len); }
-}
-
-struct CountedTokens<'a, F> {
-    count: &'a mut TokenCount,
-    visitor: TokenVisitor<F>,
-}
-
-impl<F: FnMut(&str)> TokenOutput for CountedTokens<'_, F> {
-    fn push_str(&mut self, text: &str) { self.visitor.push_str(text); }
-
-    fn end_token(&mut self) {
-        self.count.len = text_step::counted(self.count.len);
-        self.visitor.end_token();
-    }
 }
 
 #[cfg(test)]
@@ -389,6 +396,49 @@ mod tests {
         assert_eq!(tokens("Invoice #42 is OVERDUE—since Ünter-Tag!"), ["invoice", "42", "is", "overdue", "since", "ünter", "tag"]);
         assert_eq!(tokens("ΟΣ ΟΣΑ İ"), ["ος", "οσα", "i\u{307}"]);
         assert!(tokens(" ,;! ").is_empty());
+    }
+
+    #[test]
+    fn unchanged_ascii_tokens_borrow_the_input_across_case_and_script_changes() {
+        let input = "FIRST lower ÉTÉ again";
+        for analyzer in [Analyzer::Simple, Analyzer::Standard] {
+            let mut found = Vec::new();
+            let count = analyzer.visit_counted_tokens(input, |token| {
+                if matches!(token, "lower" | "again") {
+                    assert_eq!(token.as_ptr(), input[input.find(token).unwrap()..].as_ptr());
+                }
+                found.push(token.to_owned());
+            });
+            assert_eq!(found, ["first", "lower", "été", "again"]);
+            assert_eq!(count.len(), found.len());
+            assert_eq!(analyzer.count_tokens(input).len(), found.len());
+        }
+    }
+
+    #[test]
+    fn ascii_folding_matches_the_pinned_unicode_mapping() {
+        let mut scratch = String::new();
+        for byte in 0..=127u8 {
+            let word = format!("A{}z", char::from(byte));
+            let mut expected = String::new();
+            fold(&word, &mut expected);
+            assert_eq!(lowercase_ascii(&word, &mut scratch), expected);
+        }
+    }
+
+    #[test]
+    fn both_analyzers_split_at_the_byte_limit_without_dropping_the_next_word() {
+        for length in [MAX_TOKEN_BYTES - 1, MAX_TOKEN_BYTES, MAX_TOKEN_BYTES + 1, 2 * MAX_TOKEN_BYTES] {
+            let word = "A".repeat(length);
+            let input = format!("{word} B");
+            let mut expected = vec!["a".repeat(length.min(MAX_TOKEN_BYTES))];
+            if length > MAX_TOKEN_BYTES { expected.push("a".repeat(length - MAX_TOKEN_BYTES)); }
+            expected.push("b".into());
+            for analyzer in [Analyzer::Simple, Analyzer::Standard] {
+                assert_eq!(analyzer.tokens(&input), expected);
+                assert_eq!(analyzer.count_tokens(&input).len(), expected.len());
+            }
+        }
     }
 
     #[test]
