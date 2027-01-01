@@ -7,13 +7,15 @@
 \* rust/crates/fold-persisted (catalog/pages/read.rs, durable_roots/fetch.rs,
 \*   persisted/page_reader.rs,
 \*   persisted/visible.rs, read.rs),
-\* rust/crates/{read (read/series.rs), sim (clock.rs, handle.rs), embedded (inline.rs, upkeep.rs)},
+\* rust/crates/{read (read/series.rs), sim (clock.rs, handle.rs), embedded (inline.rs, log.rs, upkeep.rs)},
 \* rust/crates/read-tiers (disk_cache.rs, peer_cache.rs),
 \* rust/crates/lineage (lineage/fork_fence/gate.rs),
 \* rust/crates/blob (io_region.rs, spaces.rs),
 \* rust/crates/effects (act.rs, cancel.rs, deterministic.rs, task.rs),
 \* rust/crates/local-log (client.rs),
 \* rust/crates/scratch (lib.rs),
+\* rust/crates/unit-store (nvme_cache.rs, unit_store.rs),
+\* rust/crates/{erasure (storage.rs), tx (replay.rs)},
 \* rust/crates/{fork-staging (staging.rs), store (register.rs)},
 \* rust/crates/erase-ledger (closed_units.rs),
 \* rust/crates/reclaim-ledger (collection.rs),
@@ -163,6 +165,172 @@ BoundedPolling ==
       /\ IF step.action = "repoll"
          THEN step.remaining > 0 /\ used + 1 + step.remaining = limit
          ELSE step.remaining = 0
+
+\* Executor::capture and TaskGroup::capture answer only inside a runtime and keep that runtime.
+\* Executor::start hands out a plain JoinHandle. TaskGroup::start and PageReads::start keep the task,
+\* so dropping the owner aborts it before its first poll and between polls. Work submitted from
+\* another thread still runs on the runtime that was captured.
+StartOwned(inside, grouped) ==
+  [home |-> IF inside THEN "opening" ELSE "none", live |-> inside, grouped |-> grouped, replies |-> 0]
+
+PollOwned(job, runtime, ready) ==
+  IF ~job.live \/ job.home # runtime \/ ~ready THEN job
+  ELSE [job EXCEPT !.live = FALSE, !.replies = @ + 1]
+
+DropOwner(job) == IF job.grouped THEN [job EXCEPT !.live = FALSE] ELSE job
+
+TaskGroupOwnership ==
+  \A inside, grouped \in BOOLEAN, dropAt \in 0..2 :
+    LET release(job, step) == IF dropAt = step THEN DropOwner(job) ELSE job
+        start == release(StartOwned(inside, grouped), 0)
+        waiting == release(PollOwned(start, "opening", FALSE), 1)
+        foreign == PollOwned(waiting, "caller", TRUE)
+        done == release(PollOwned(foreign, "opening", TRUE), 2)
+    IN /\ waiting.replies = 0 /\ foreign = waiting
+       /\ waiting.live = (inside /\ (~grouped \/ dropAt = 2))
+       /\ done.replies = (IF inside /\ (~grouped \/ dropAt = 2) THEN 1 ELSE 0)
+       /\ ~done.live /\ PollOwned(done, "opening", TRUE) = done
+
+\* Worker::start, or SteppedWorker::start once its thread told that the runtime was built, gives a worker.
+\* Worker::try_run_inline polls once on the caller's thread and drops a pending future. It polls
+\* nothing beside a stepped worker. Worker::run then moves the one reply sender into the job, so
+\* an answer, a panic and a stopped worker each end the caller's wait.
+InlineCall(stepped, prompt) ==
+  [polls |-> IF stepped THEN 0 ELSE 1, answer |-> IF ~stepped /\ prompt THEN "value" ELSE "none"]
+
+SubmitCall(worker) == [answer |-> IF worker = "stopped" THEN "error" ELSE "none"]
+
+EndCall(call, event) ==
+  IF call.answer # "none" THEN call
+  ELSE [call EXCEPT !.answer = IF event = "ready" THEN "value" ELSE "error"]
+
+\* A panic unwinds the one stepped thread. On the pooled runtime it ends only its own task.
+WorkerAfter(worker, stepped, event) ==
+  IF stepped /\ event = "panic" THEN "stopped" ELSE worker
+
+LogCallDispatch ==
+  \A built, stepped, prompt, sooner \in BOOLEAN, first, second \in {"ready", "panic"} :
+    LET worker == IF built THEN "running" ELSE "stopped"
+        inline == InlineCall(stepped, prompt)
+        one == SubmitCall(worker)
+        two == SubmitCall(worker)
+        \* The pool can end the second call before the first one. The stepped thread cannot.
+        beside == IF stepped \/ ~sooner THEN two ELSE EndCall(two, second)
+        ended == EndCall(one, first)
+        left == WorkerAfter(worker, stepped, first)
+        last == EndCall(beside, IF left = "stopped" THEN "shutdown" ELSE second)
+    IN /\ inline.polls <= 1
+       /\ (inline.answer = "value") <=> (prompt /\ ~stepped)
+       /\ (one.answer = "none") <=> built
+       /\ (stepped /\ built) => beside.answer = "none"
+       /\ (ended.answer = "value") <=> (built /\ first = "ready")
+       /\ (last.answer = "value") <=> (built /\ second = "ready" /\ ~(stepped /\ first = "panic"))
+       /\ ended.answer # "none" /\ last.answer # "none"
+
+\* NvmeCache::open gives the only receiver of a bounded queue to one thread. A full queue drops the
+\* fill. Dropping the cache closes the queue, and the thread ends once it has emptied it.
+OfferFill(line) ==
+  IF line.queued = 1 THEN [line EXCEPT !.dropped = @ + 1] ELSE [line EXCEPT !.queued = 1]
+
+TakeFill(line) ==
+  IF line.queued = 1 THEN [line EXCEPT !.queued = 0, !.filled = @ + 1]
+  ELSE IF line.open THEN line ELSE [line EXCEPT !.stopped = TRUE]
+
+FillWorkerStops ==
+  \A offered \in 0..2, closing \in BOOLEAN :
+    LET idle == [queued |-> 0, dropped |-> 0, filled |-> 0, open |-> TRUE, stopped |-> FALSE]
+        one == IF offered > 0 THEN OfferFill(idle) ELSE idle
+        two == IF offered > 1 THEN OfferFill(one) ELSE one
+        next == TakeFill([two EXCEPT !.open = ~closing])
+        last == TakeFill(next)
+    IN /\ last.filled = (IF offered = 0 THEN 0 ELSE 1)
+       /\ last.filled + last.dropped = offered
+       /\ last.stopped = closing /\ last.queued = 0
+
+\* Ring::populate retires the overlapping entry before the first byte changes (phase 1), writes without
+\* the index lock (phase 2) and publishes only a whole write that no forget overtook (phase 3).
+\* Local::read reads on a blocking thread, so a reader of the old entry can cross all of it.
+\* Bytes 1 and 2 are the two pages, and 0 is a torn or failed write. Entry 0 is no entry.
+SlotAt(phase, written, forgotten) ==
+  [bytes |-> IF phase < 2 THEN 1 ELSE IF phase = 3 /\ written THEN 2 ELSE 0,
+   entry |-> IF phase = 0 THEN 1 ELSE IF phase = 3 /\ written /\ ~forgotten THEN 2 ELSE 0]
+
+CacheReadsWhole ==
+  \A written, forgotten \in BOOLEAN, looked \in 0..3 :
+    \A landed \in looked..3 :
+      LET held == SlotAt(looked, written, forgotten).entry
+          slot == SlotAt(landed, written, forgotten)
+          hit == held # 0 /\ slot.bytes = held
+          \* NvmeCache::lookup removes only the entry that it read.
+          kept == IF held # 0 /\ ~hit /\ slot.entry = held THEN 0 ELSE slot.entry
+      IN /\ (held = 1) => (hit <=> landed < 2)
+         /\ (held = 2) => hit
+         /\ (forgotten => held # 2)
+         /\ kept = slot.entry
+
+\* page_cache (erasure storage.rs) detaches PageCache::ageing, which holds the cache weakly.
+\* The pass drops the cache between two ticks. The next tick ends the task without touching it.
+AgeTick(task, held) ==
+  IF task.ended THEN task
+  ELSE IF held THEN [task EXCEPT !.turns = @ + 1]
+  ELSE [task EXCEPT !.ended = TRUE]
+
+PassCacheAges ==
+  \A dropAt \in 0..2 :
+    LET start == [turns |-> 0, ended |-> FALSE]
+        one == AgeTick(start, dropAt > 0)
+        two == AgeTick(one, dropAt > 1)
+        last == AgeTick(two, FALSE)
+    IN /\ last.turns = dropAt /\ last.ended
+       /\ (dropAt = 0 => one.ended) /\ (dropAt < 2 => two.ended)
+       /\ (dropAt > 0 => ~one.ended)
+
+\* EmbeddedLog::replace_root checks its fence under the image lock, stores and reads back the new image,
+\* moves the basis of the log by a trim that its own epoch must still hold, and only then retires
+\* the other images. Image 0 is the old root, and an owner names the image that it stores.
+ReplaceStep(log, owner, step) ==
+  CASE step = 0 -> [log EXCEPT !.may = (owner = log.epoch)]
+    [] step = 1 -> IF log.may THEN [log EXCEPT !.images = @ \cup {owner}] ELSE log
+    [] step = 2 -> IF log.may /\ owner = log.epoch THEN [log EXCEPT !.basis = owner]
+                   ELSE [log EXCEPT !.may = FALSE]
+    [] OTHER -> IF log.may THEN [log EXCEPT !.images = {log.basis}] ELSE log
+
+\* The process can end after any step, and another writer can fence this one before the trim.
+RootSurvivesReplacement ==
+  \A owner \in 1..2, done \in 0..3, fenced \in BOOLEAN :
+    LET start == [epoch |-> 2, may |-> FALSE, basis |-> 0, images |-> {0}]
+        checked == ReplaceStep(start, owner, 0)
+        stored == IF done >= 1 THEN ReplaceStep(checked, owner, 1) ELSE checked
+        met == IF fenced THEN [stored EXCEPT !.epoch = 3] ELSE stored
+        moved == IF done >= 2 THEN ReplaceStep(met, owner, 2) ELSE met
+        last == IF done = 3 THEN ReplaceStep(moved, owner, 3) ELSE moved
+    IN /\ stored.basis \in stored.images /\ moved.basis \in moved.images /\ last.basis \in last.images
+       /\ (owner = 1) => (last.images = {0} /\ last.basis = 0)
+       /\ (last.basis = 2) <=> (owner = 2 /\ done >= 2 /\ ~fenced)
+       /\ (last.images = {2}) <=> (owner = 2 /\ done = 3 /\ ~fenced)
+
+\* Committed::yield_once (tx replay.rs) wakes its own task and is pending once, then it is ready.
+YieldPoll(turn) ==
+  IF turn.yielded THEN [turn EXCEPT !.ready = TRUE]
+  ELSE [turn EXCEPT !.yielded = TRUE, !.wakes = @ + 1]
+
+\* Committed::scan_frame reads, asks why a fenced read failed, and yields before it reads again.
+\* A trim or the end of 32 retries answers instead.
+FencedRead(scan, trimmed) ==
+  IF trimmed \/ scan.retries = 32 THEN [scan EXCEPT !.reads = @ + 1, !.ended = TRUE]
+  ELSE LET pending == YieldPoll([yielded |-> FALSE, ready |-> FALSE, wakes |-> scan.wakes])
+           resumed == YieldPoll(pending)
+       IN [reads |-> scan.reads + 1, ended |-> FALSE, wakes |-> resumed.wakes,
+           retries |-> IF ~pending.ready /\ resumed.ready THEN scan.retries + 1 ELSE scan.retries]
+
+FencedScanYields ==
+  \A used \in 0..32, trimmed \in BOOLEAN :
+    LET scan == [reads |-> used, retries |-> used, wakes |-> used, ended |-> FALSE]
+        next == FencedRead(scan, trimmed)
+    IN /\ next.ended <=> (trimmed \/ used = 32)
+       /\ next.reads = used + 1
+       /\ next.wakes = next.retries /\ next.retries <= 32
+       /\ next.retries = (IF next.ended THEN used ELSE used + 1)
 
 TypeOK ==
   /\ regionState \in RegionStates

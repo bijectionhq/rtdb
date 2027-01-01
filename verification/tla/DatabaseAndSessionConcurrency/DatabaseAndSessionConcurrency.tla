@@ -5,7 +5,8 @@
 \* rust/crates/database (attached.rs, attached/driver.rs, delivery/egress.rs,
 \*   lib.rs, read_progress.rs, replica.rs, serving.rs, view_cache.rs),
 \* rust/crates/adapter-feeds (feeds/feed.rs),
-\* rust/crates/client (interests.rs, interests/subscription.rs),
+\* rust/crates/client (interests.rs, interests/{rows,subscription,views}.rs),
+\* rust/crates/pool-feed (commits.rs),
 \* rust/crates/session (capture.rs, connection/attached_connection.rs,
 \*   attached_session.rs, session_write/placed_write.rs, scan_dispatch.rs,
 \*   serving/multi.rs, statement_time.rs, txn.rs),
@@ -193,6 +194,114 @@ SubscriptionWindow ==
            /\ result.answer \cup result.queued = {1, 2, 3}
            /\ result.answer \cap result.queued = {}
            /\ result.queued = (IF last < due THEN {} ELSE {3})
+
+\* MultiFollower (client interests/rows.rs) has one queued page for each of two legs, named by its version, and 0
+\* is none. MultiFollower::wait_first moves the page of the winner of select_all into its leg. The
+\* dropped wait of the other leg leaves its page with the hub, and so does a dropped call.
+WaitFirst(multi, leg) ==
+  [multi EXCEPT !.pending[leg] = multi.queued[leg], !.queued[leg] = 0]
+
+CoverLeg(multi, leg) == IF multi.pending[leg] = 0 THEN WaitFirst(multi, leg) ELSE multi
+
+\* MultiFollower::drain_through tells the earliest version of every leg at once and keeps the rest.
+DrainLegs(multi) ==
+  LET here == {leg \in 1..2 : multi.pending[leg] > 0}
+      least == CHOOSE leg \in here : \A other \in here : multi.pending[leg] <= multi.pending[other]
+      through == multi.pending[least]
+      told == {leg \in here : multi.pending[leg] = through}
+  IN [multi EXCEPT !.pending = [leg \in 1..2 |-> IF leg \in told THEN 0 ELSE multi.pending[leg]],
+                   !.after = through, !.told = @ \cup {<<leg, through>> : leg \in told}]
+
+WholeCommitsAcrossLegs ==
+  \A one, two \in 0..2, winner \in 1..2 :
+    LET pages == <<one, two>>
+        other == 3 - winner
+        start == [queued |-> pages, pending |-> <<0, 0>>, after |-> 0, told |-> {}]
+        won == WaitFirst(start, winner)
+        first == DrainLegs(CoverLeg(won, other))
+        last == IF first.pending = <<0, 0>> THEN first ELSE DrainLegs(first)
+        sent == {<<leg, pages[leg]>> : leg \in {k \in 1..2 : pages[k] > 0}}
+    IN pages[winner] > 0 =>
+         /\ won.pending[winner] = pages[winner] /\ won.queued[other] = pages[other]
+         /\ \A page \in sent : first.after <= page[2]
+         /\ first.told = {page \in sent : page[2] = first.after}
+         /\ last.told = sent /\ last.pending = <<0, 0>> /\ last.queued = <<0, 0>>
+
+\* ViewSubscription::refresh_at (client interests/views.rs) polls the expiry before the feed. ViewSubscription::next
+\* stores the floor before it reads, so a dropped read keeps it after the notice was consumed.
+\* Floor 0 is the head. Rearming at the answer leaves every later change to the feed.
+RefreshAt(view, expired, notice) ==
+  IF view.reading THEN view
+  ELSE IF expired THEN [view EXCEPT !.reading = TRUE, !.floor = view.version]
+  ELSE IF notice > 0 THEN [view EXCEPT !.reading = TRUE, !.floor = notice, !.queued = 0]
+  ELSE view
+
+AnswerView(view, head) ==
+  [view EXCEPT !.reading = FALSE, !.version = head, !.queued = IF @ > head THEN @ ELSE 0]
+
+ViewRefresh ==
+  \A change \in {0, 2, 3}, head \in 1..3, expired, dropped \in BOOLEAN :
+    LET live == [reading |-> FALSE, floor |-> 0, version |-> 1, queued |-> change]
+        woken == RefreshAt(live, expired, change)
+        asked == IF dropped THEN RefreshAt(woken, FALSE, 0) ELSE woken
+        answered == AnswerView(asked, head)
+    IN /\ asked = woken
+       /\ woken.reading <=> (expired \/ change > 0)
+       /\ (woken.reading /\ expired) => woken.floor = 1
+       \* The source answers at the floor or after it. The change is then in the answer or still owed.
+       /\ (woken.reading /\ head >= woken.floor) =>
+            (change = 0 \/ answered.version >= change \/ answered.queued = change)
+       /\ (woken.reading /\ ~expired /\ head >= woken.floor) => answered.version >= change
+
+\* HeadWatch::sample (client interests/views.rs) holds the hub's sample across the read. A watcher that waited for it
+\* takes a sample of its own due time or later. A dropped, failed or regressed read leaves the last one.
+SampleHead(hub, due, ends, head, finishes) ==
+  IF hub.at >= due THEN hub
+  ELSE IF finishes /\ head >= hub.cut THEN [at |-> ends, cut |-> head, reads |-> hub.reads + 1]
+  ELSE [hub EXCEPT !.reads = @ + 1]
+
+SharedHeadSample ==
+  \A due, other, head \in 1..3, finishes \in BOOLEAN :
+    LET start == [at |-> 0, cut |-> 2, reads |-> 0]
+        first == SampleHead(start, due, 3, head, finishes)
+        second == SampleHead(first, other, 4, 3, TRUE)
+        kept == finishes /\ head >= 2
+    IN /\ first.cut >= 2 /\ second.cut >= first.cut
+       /\ (~kept => first.at = 0 /\ first.cut = 2)
+       /\ second.reads = (IF kept THEN 1 ELSE 2)
+       /\ second.at >= other
+
+\* PoolFeed::poll_keepers (pool-feed commits.rs) asks both keepers and judges the replies in order. A gap has no selection.
+\* Only a continuous page without a selected commit moves the position, and a move stays when the
+\* wait around PoolFeed::until_due ends at the next await.
+KeeperReplies == {"gap", "selected", "passed", "more", "refused"}
+
+TakeReply(poll, keeper, reply) ==
+  CASE reply \in {"gap", "selected"} -> [poll EXCEPT !.word = "due"]
+    [] reply = "refused" -> poll
+    [] OTHER -> [moved |-> poll.moved \cup {keeper},
+                 word |-> IF poll.word \in {"due", "more"} THEN poll.word
+                          ELSE IF reply = "more" THEN "more" ELSE "quiet"]
+
+\* A due page ends the wait, more pages are asked for at once, and anything else waits for the next period.
+NextPoll(word) ==
+  CASE word = "due" -> "return" [] word = "more" -> "ask" [] word = "unanswered" -> "refuse" [] OTHER -> "sleep"
+
+PoolPollOrder ==
+  \A one, two \in KeeperReplies :
+    LET start == [word |-> "unanswered", moved |-> {}]
+        first == TakeReply(start, 1, one)
+        both == TakeReply(first, 2, two)
+        turned == TakeReply(TakeReply(start, 2, two), 1, one)
+        replies == {one, two}
+    IN /\ both = turned
+       /\ first.moved \subseteq both.moved
+       /\ \A keeper \in 1..2 :
+            (keeper \in both.moved) <=> ((IF keeper = 1 THEN one ELSE two) \in {"passed", "more"})
+       /\ (NextPoll(both.word) = "return") <=> (replies \cap {"gap", "selected"} # {})
+       /\ (NextPoll(both.word) = "refuse") <=> (replies = {"refused"})
+       /\ (NextPoll(both.word) = "ask") <=>
+            ("more" \in replies /\ replies \cap {"gap", "selected"} = {})
 
 TypeOK ==
   /\ replicaState \in ReplicaStates

@@ -1,7 +1,7 @@
 --------------------------- MODULE KeysConcurrency ---------------------------
 \* Serialized key custody, keyring lifecycle, lineage-secret leasing, and
 \* monotone destruction protocol for rust/crates/keys:
-\* key bucket & master-key unwrapping (bucket.rs, database_secret.rs, pool_lineage.rs),
+\* key bucket & master-key unwrapping (bucket.rs, media.rs, database_secret.rs, pool_lineage.rs),
 \* keyring operations serialized under async locks (keyrings.rs, keyrings/keyring.rs,
 \* family_head/recovery.rs), and bounded lease caching/expiration (keyrings/leases.rs,
 \* keyrings/lineage_secrets.rs).
@@ -54,6 +54,41 @@ SharedPoolHome ==
          /\ again.opens = (IF ok THEN 1 ELSE 2)
          /\ again.cached = identity /\ again.owner = "none"
          /\ again.answer[first] = identity /\ again.answer[second] = identity
+
+\* of_recovery (media.rs) polls the read before its timer. Silence says nothing of the settings, while
+\* a refusal that no retry ends is an answer.
+RecoveryRead(readyAt, limit, reply) ==
+  IF readyAt <= limit THEN [answer |-> reply, at |-> readyAt]
+  ELSE [answer |-> "silent", at |-> limit]
+
+\* An open without evidence goes on, and every change then reads the recovery region again.
+RecoveryOutage ==
+  \A opening, changing \in 0..2, reply \in {"fit", "refused", "transient"} :
+    LET first == RecoveryRead(opening, 1, reply)
+        again == RecoveryRead(changing, 1, reply)
+        opened == first.answer # "refused"
+        stated == first.answer = "fit"
+        changed == opened /\ (stated \/ again.answer = "fit")
+    IN /\ first.at <= 1 /\ again.at <= 1
+       /\ (opening = 2 => opened /\ ~stated)
+       /\ (opened <=> (reply # "refused" \/ opening = 2))
+       /\ (changed <=> (reply = "fit" /\ (opening <= 1 \/ changing <= 1)))
+
+\* PublicationKeyHome::standing (keyrings/lineage_secrets.rs) lets the primary decide. Only where it holds
+\* nothing is the secondary asked, polled before its timer. "absent" alone lets a caller draw a key.
+StandingKey(primary, secondary, readyAt, limit) ==
+  IF primary # "absent" THEN primary
+  ELSE IF readyAt > limit \/ secondary \in {"absent", "outage"} THEN "absent"
+  ELSE IF secondary = "live" THEN "diverged" ELSE "refused"
+
+StandingKeyDecides ==
+  \A primary \in {"absent", "live", "retired"}, readyAt \in 0..2,
+     secondary \in {"absent", "live", "fault", "outage"} :
+    LET told == StandingKey(primary, secondary, readyAt, 1)
+    IN /\ (told = "absent") <=>
+            (primary = "absent" /\ (readyAt = 2 \/ secondary \in {"absent", "outage"}))
+       /\ (primary # "absent") => (\A late \in 0..2 : StandingKey(primary, secondary, late, 1) = primary)
+       /\ (told = "diverged") <=> (primary = "absent" /\ secondary = "live" /\ readyAt <= 1)
 
 TypeOK ==
   /\ keyState \in [Keys -> KeyStates]

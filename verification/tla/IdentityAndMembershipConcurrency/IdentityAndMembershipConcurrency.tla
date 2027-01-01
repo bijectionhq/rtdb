@@ -10,7 +10,8 @@
 \* rust/crates/identity (network_caps/cell.rs, network_caps/members.rs, renewal.rs),
 \* rust/crates/trust (trust_roots.rs, trust_roots/follower.rs),
 \* rust/crates/deploy (aws_credentials/refresh.rs, providers.rs),
-\* rust/crates/auth (oidc.rs, password.rs),
+\* rust/crates/outbound (refresh.rs),
+\* rust/crates/auth (admission.rs, oidc.rs, password.rs),
 \* and rust/crates/identity-issuer (main.rs).
 EXTENDS Naturals, FiniteSets
 
@@ -31,6 +32,44 @@ vars == <<memberState, memberLeaseGen, appenderState, drainRequested, trustVersi
 
 MemberStates == {"joining", "live", "withdrawing", "ended"}
 AppenderStates == {"idle", "committing", "drained"}
+
+\* Refreshing::get_or_refresh (outbound refresh.rs) holds the slot's mutex across the fetch, so a second
+\* caller judges what the first one left. End 0 is an empty slot, and the margin is one tick.
+AskCredential(slot, begin, answered, outcome) ==
+  IF begin + 1 < slot.ends THEN [slot EXCEPT !.told = "cached"]
+  ELSE IF outcome = "fresh" THEN [ends |-> begin + 4, fetches |-> slot.fetches + 1, told |-> "fresh"]
+  ELSE [slot EXCEPT !.fetches = @ + 1,
+                    !.told = IF outcome = "unavailable" /\ answered < slot.ends THEN "backup" ELSE "none"]
+
+\* A refused or dropped fetch leaves the slot as it was, and releases the mutex.
+SharedRefresh ==
+  \A ends \in 0..3, answered \in 0..3, outcome \in {"fresh", "unavailable", "refused", "dropped"} :
+    LET start == [ends |-> ends, fetches |-> 0, told |-> "none"]
+        first == AskCredential(start, 0, answered, outcome)
+        begin == IF first.told = "cached" THEN 0 ELSE answered
+        second == AskCredential(first, begin, begin, "fresh")
+    IN /\ (first.told = "cached") <=> (ends > 1)
+       /\ (first.told = "backup") <=> (ends = 1 /\ answered = 0 /\ outcome = "unavailable")
+       /\ (outcome # "fresh" => first.ends = ends)
+       /\ (outcome = "fresh" /\ answered < 3) => (second.told = "cached" /\ second.fetches = first.fetches)
+       /\ second.told # "none" /\ second.fetches <= 2
+       /\ second.fetches = first.fetches + (IF second.told = "fresh" THEN 1 ELSE 0)
+
+\* LoginPlaces::run (auth admission.rs) has one place here. A login that got it keeps it until its answer or its drop.
+\* Without a place a login is polled once with a no-op waker, and dropped unless it was ready.
+RunLogin(occupied, readyAfter) ==
+  IF ~occupied THEN [polls |-> readyAfter + 1, answer |-> "done", placed |-> TRUE]
+  ELSE [polls |-> 1, answer |-> IF readyAfter = 0 THEN "done" ELSE "overloaded", placed |-> FALSE]
+
+LoginWithoutPlace ==
+  \A leaves, arrives, readyAfter \in 0..2 :
+    LET occupied == arrives < leaves
+        login == RunLogin(occupied, readyAfter)
+        retry == RunLogin(FALSE, readyAfter)
+    IN /\ (login.answer = "overloaded") <=> (arrives < leaves /\ readyAfter > 0)
+       /\ (login.polls > 1 => login.placed)
+       /\ (occupied => ~login.placed)
+       /\ retry.answer = "done"
 
 TypeOK ==
   /\ memberState \in [Members -> MemberStates]

@@ -63,6 +63,60 @@ HedgedReadOrder ==
               /\ read.finished >= due
               /\ read.finished = (IF read.winner = "first" THEN first ELSE second)
 
+\* client/hedge.rs, Hedges::submit and submit_copy. The same keyed order goes out twice. Only a
+\* decision that settles its key ends the race. Otherwise the other copy is awaited, and the
+\* stronger word stays: an outcome that nobody knows is never told as not applied.
+ReplyRank == [settled |-> 4, forgotten |-> 3, unknown |-> 2, unsettled |-> 1, unapplied |-> 0]
+
+\* hedge_w45_step::take_late.
+LaterReply(early, late) ==
+  IF ReplyRank[late] > ReplyRank[early] \/ early = "unapplied" THEN late ELSE early
+
+\* The original goes before the timer on a tie. Between two sent copies a tie can go either way.
+SubmitRace(first, due, permit, second, replies, tie) ==
+  IF first <= due \/ ~permit THEN [sent |-> 1, answer |-> replies.first, finished |-> first]
+  ELSE LET early == IF first < second \/ (first = second /\ tie) THEN "first" ELSE "second"
+           other == IF early = "first" THEN "second" ELSE "first"
+           soon == IF early = "first" THEN first ELSE second
+           late == IF early = "first" THEN second ELSE first
+       IN IF replies[early] = "settled" THEN [sent |-> 2, answer |-> "settled", finished |-> soon]
+          ELSE [sent |-> 2, answer |-> LaterReply(replies[early], replies[other]), finished |-> late]
+
+HedgedSubmission ==
+  \A first, due \in 0..2, permit, tie \in BOOLEAN, one, two \in DOMAIN ReplyRank :
+    \A second \in due..2 :
+      LET race == SubmitRace(first, due, permit, second, [first |-> one, second |-> two], tie)
+          known == IF race.sent = 1 THEN {one} ELSE {one, two}
+      IN /\ (race.sent = 2) <=> (permit /\ due < first)
+         /\ race.answer \in known
+         /\ \A word \in known : ReplyRank[word] <= ReplyRank[race.answer]
+         /\ (race.sent = 2 /\ "settled" \notin known) =>
+              (race.finished >= first /\ race.finished >= second)
+         /\ race.finished <= (IF first > second THEN first ELSE second)
+
+\* outbound/http_client.rs, HttpClient::send_metadata. The connection is polled beside the read and can end first,
+\* after which the read goes on alone with what was received. rtdb_net::timeout polls its timer first,
+\* so a response that is ready only at the deadline is not taken.
+ReadAlone(reply, closes) == IF reply <= closes THEN "body" ELSE "error"
+
+\* Tokio picks either of two ready branches, so a closed connection can go before a received response.
+MetadataPoll(answer, tick, reply, closes, limit, readFirst) ==
+  IF answer # "none" THEN answer
+  ELSE IF tick >= limit THEN "timeout"
+  ELSE IF closes <= tick /\ ~readFirst THEN ReadAlone(reply, closes)
+  ELSE IF reply <= tick /\ reply <= closes THEN "body"
+  ELSE IF closes <= tick THEN ReadAlone(reply, closes)
+  ELSE "none"
+
+MetadataExchange ==
+  \A reply, closes \in 0..3, limit \in 1..2, readFirst \in BOOLEAN :
+    LET zero == MetadataPoll("none", 0, reply, closes, limit, readFirst)
+        one == MetadataPoll(zero, 1, reply, closes, limit, readFirst)
+        last == MetadataPoll(one, 2, reply, closes, limit, readFirst)
+    IN /\ (last = "body") <=> (reply <= closes /\ reply < limit)
+       /\ (last = "error") <=> (closes < reply /\ closes < limit)
+       /\ last # "none"
+
 TypeOK ==
   /\ connState \in [Conns -> ConnStates]
   /\ peerExpired \in [Conns -> BOOLEAN]

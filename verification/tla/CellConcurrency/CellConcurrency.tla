@@ -4,7 +4,9 @@
 \* maintenance/executor.rs), per-database lifecycle turns, birth/fork/seat-wake/cut-view/handoff/follower
 \* coordination (lifecycle/*, seat.rs, cut_views.rs, databases.rs, handoff.rs, followers.rs,
 \* head_access/route_view.rs), region recovery shipping/buckets/enrollment (lifecycle/region_recovery/*),
-\* and peer/edge ingress framing (peer.rs, peer/idle_owner.rs, edge/ingress.rs).
+\* and peer/edge ingress framing (peer.rs, peer/idle_owner.rs, edge/ingress.rs). Also the keeper probe of
+\* rust/crates/cell-registers (probe.rs) and the custody loops of rust/crates/cell-custody
+\* (pools/ended_nodes.rs, pools/leaving.rs, pools/served_watch.rs).
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Dbs, MaxSeats, MaxEpoch
@@ -50,6 +52,51 @@ BacklogExclusion ==
        /\ task.guards = (IF admitted /\ current THEN 1 ELSE 0)
        /\ (task.guards = 1 => task.entry = "running" /\ ReserveBacklog(task, FALSE) = task)
        /\ done = start
+
+\* NodeProbe::ask (cell-registers probe.rs) holds its turn across the probe and notes it as failed before it
+\* begins. So a dropped, late or refused probe answers "no" for a whole period of two ticks.
+AskProbe(probe, now, outcome) ==
+  IF probe.seen /\ now < probe.began + 2
+  THEN [probe EXCEPT !.told = IF probe.answered THEN "yes" ELSE "no"]
+  ELSE [seen |-> TRUE, began |-> now, answered |-> outcome = "ready", count |-> probe.count + 1,
+        told |-> CASE outcome = "ready" -> "yes" [] outcome = "dropped" -> "none" [] OTHER -> "no"]
+
+SharedProbe ==
+  \A outcome \in {"ready", "failed", "dropped"}, took \in 0..1 :
+    LET start == [seen |-> FALSE, began |-> 0, answered |-> FALSE, count |-> 0, told |-> "none"]
+        first == AskProbe(start, 1, outcome)
+        waited == AskProbe(first, 1 + took, "ready")
+        later == AskProbe(waited, 3, "ready")
+    IN /\ first.count = 1 /\ waited.count = 1
+       /\ waited.told = (IF outcome = "ready" THEN "yes" ELSE "no")
+       /\ later.count = 2 /\ later.told = "yes"
+
+\* The loops of cell-custody pools: EndedNodes::run (ended_nodes.rs), Leaving::run (leaving.rs) and
+\* ServedLogWatch::run (served_watch.rs). Each polls its stop before the pause between two acts.
+\* EndedNodes::run polls it beside the act as well and drops the act. The other two end an act that began.
+\* Only Leaving::run ends by itself, once the node has left.
+CustodyStep(loop, kind, stop, ends, left) ==
+  IF loop.at = "stopped" THEN loop
+  ELSE IF stop /\ (loop.at = "pause" \/ kind = "ended") THEN [loop EXCEPT !.at = "stopped"]
+  ELSE IF loop.at = "pause" THEN [loop EXCEPT !.at = "act", !.begun = @ + 1]
+  ELSE IF ~ends THEN loop
+  ELSE [loop EXCEPT !.done = @ + 1, !.at = IF kind = "leaving" /\ left THEN "stopped" ELSE "pause"]
+
+\* The stop comes before poll stopAt, and the first act takes one poll more where slow.
+CustodyLoops ==
+  \A kind \in {"ended", "leaving", "watch"}, stopAt \in 0..3, slow, left \in BOOLEAN :
+    LET start == [at |-> "pause", begun |-> 0, done |-> 0]
+        zero == CustodyStep(start, kind, stopAt = 0, TRUE, left)
+        one == CustodyStep(zero, kind, stopAt <= 1, ~slow, left)
+        two == CustodyStep(one, kind, stopAt <= 2, TRUE, left)
+        last == CustodyStep(two, kind, TRUE, TRUE, left)
+        final == CustodyStep(last, kind, TRUE, TRUE, left)
+    IN /\ final.at = "stopped"
+       /\ (stopAt = 0) => (zero.at = "stopped" /\ final.begun = 0)
+       /\ (kind = "ended" /\ stopAt = 1) => (one.at = "stopped" /\ final.done = 0)
+       /\ (kind # "ended") => final.done = final.begun
+       /\ (kind = "leaving" /\ left /\ stopAt > 0) => (final.begun = 1 /\ final.done = 1)
+       /\ (two.at = "stopped" /\ stopAt = 3) => (kind = "leaving" /\ left)
 
 TypeOK ==
   /\ nodeState \in NodeStates
