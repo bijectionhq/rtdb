@@ -1,7 +1,8 @@
 //! Arrow execution for a page of active rows. Scalars remain broadcast operands until materialised.
 
-use arrow_array::{Array, ArrayRef, BooleanArray, Datum, Scalar, UInt32Array};
+use arrow_array::{Array, ArrayRef, BooleanArray, Datum, UInt32Array};
 use arrow_schema::{DataType, Field};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{ChargedColumn, FundedColumn, kernel};
 use rtdb_lang::{CastPlan, CastTarget, Operand, kernel::EvaluationPolicy};
 
@@ -29,6 +30,21 @@ pub(super) struct Vector {
 enum BatchValue {
     Scalar(Value),
     Array(Vector),
+}
+
+/// An Arrow kernel borrows a column or broadcasts one funded cell.
+enum KernelDatum<'a> {
+    Column(&'a dyn Array),
+    Scalar(FundedColumn),
+}
+
+impl Datum for KernelDatum<'_> {
+    fn get(&self) -> (&dyn Array, bool) {
+        match self {
+            Self::Column(array) => (*array, false),
+            Self::Scalar(column) => (column.array().as_ref(), true),
+        }
+    }
 }
 
 impl Vector {
@@ -1000,17 +1016,12 @@ impl BatchValue {
         }
     }
 
-    fn datum(&self, ctx: &EvalContext<'_>) -> Result<Box<dyn Datum + '_>> {
+    fn datum(&self, memory: &Arc<MemoryBudget>) -> Result<KernelDatum<'_>> {
         match self {
-            Self::Scalar(value) => {
-                let vector = rtdb_columnar::build_funded_column(
-                    &value.logical_type(),
-                    std::slice::from_ref(value),
-                    ctx.budget,
-                )?;
-                Ok(Box::new(Scalar::new(Arc::clone(vector.array()))))
-            }
-            Self::Array(vector) => Ok(Box::new(vector.column.array().as_ref())),
+            Self::Scalar(value) => rtdb_columnar::build_funded_column(
+                &value.logical_type(), std::slice::from_ref(value), memory,
+            ).map(KernelDatum::Scalar),
+            Self::Array(vector) => Ok(KernelDatum::Column(vector.column.array().as_ref())),
         }
     }
 
@@ -1129,9 +1140,9 @@ fn compare_datums(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<BatchValue> {
-    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
+    let (left, right) = (left.datum(ctx.budget)?, right.datum(ctx.budget)?);
     let _scratch = bitmap_scratch(len, ctx)?;
-    boolean_result(compare_arrow_relation(relation, left.as_ref(), right.as_ref())?, ctx)
+    boolean_result(compare_arrow_relation(relation, &left, &right)?, ctx)
 }
 
 type NumericKernel = fn(&dyn Datum, &dyn Datum) -> std::result::Result<ArrayRef, arrow_schema::ArrowError>;
@@ -1195,8 +1206,8 @@ fn run_numeric(
     let bytes = column_step::numeric_binary_scratch_bytes(len, float)
         .ok_or_else(column_index_error)?;
     let _scratch = ctx.budget.reserve(bytes)?;
-    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
-    let result = operation(left.as_ref(), right.as_ref()).map_err(map_numeric_arrow_error)?;
+    let (left, right) = (left.datum(ctx.budget)?, right.datum(ctx.budget)?);
+    let result = operation(&left, &right).map_err(map_numeric_arrow_error)?;
     ctx.check_cancelled()?;
     let result = rtdb_columnar::column_rows_only(result)?;
     Vector::from_arrow(result, ctx).map(BatchValue::Array)
@@ -1294,6 +1305,37 @@ fn widen_array(input: &Vector, ty: &LogicalType, ctx: &EvalContext<'_>) -> Resul
     let _scratch = ctx.budget.reserve(bytes)?;
     let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(result, ctx.budget)?, ty)
+}
+
+#[cfg(test)]
+#[test]
+fn arrow_datums_borrow_column_storage_and_broadcast_one_funded_cell_on_either_side() {
+    use arrow_array::Int64Array;
+
+    let budget = MemoryBudget::new(1 << 20);
+    let array = Int64Array::from(vec![Some(7), None, Some(2)]);
+    let start = array.values().as_ptr();
+    let vector = Vector::new(ChargedColumn::shared(Arc::new(array)), LogicalType::Scalar(ScalarType::I64).maybe()).unwrap();
+    let values = BatchValue::Array(vector);
+    let fixed = BatchValue::Scalar(Value::I64(4));
+    let column = values.datum(&budget).unwrap();
+    let (data, scalar) = column.get();
+    assert!(!scalar);
+    assert_eq!(data.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr(), start);
+    assert_eq!(budget.used_bytes(), 0);
+    let constant = fixed.datum(&budget).unwrap();
+    assert!(constant.get().1);
+    assert_eq!(constant.get().0.len(), 1);
+    assert!(budget.used_bytes() > 0);
+    for (left, right, first, last) in [(&column, &constant, 3i64, -2i64), (&constant, &column, -3, 2)] {
+        let less = compare_arrow_relation(Relation::Lt, left, right).unwrap();
+        assert_eq!(less.iter().collect::<Vec<_>>(), [Some(first < 0), None, Some(last < 0)]);
+        let difference = arrow_arith::numeric::sub(left, right).unwrap();
+        let difference = difference.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(difference.iter().collect::<Vec<_>>(), [Some(first), None, Some(last)]);
+    }
+    drop(constant);
+    assert_eq!(budget.used_bytes(), 0);
 }
 
 #[cfg(test)]
