@@ -17,7 +17,7 @@ struct Counting;
 
 fn took(bytes: usize) {
     let _ = HELD.try_with(|held| {
-        held.set(held.get() + bytes);
+        held.set(held.get().saturating_add(bytes));
         let _ = MOST.try_with(|most| most.set(most.get().max(held.get())));
     });
 }
@@ -27,20 +27,19 @@ fn gave(bytes: usize) { let _ = HELD.try_with(|held| held.set(held.get().saturat
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
+// GlobalAlloc's default realloc allocates before freeing, so the peak includes both buffers.
+// SAFETY: The counters use destructor-free, const-initialized thread locals.
+// System owns every block and receives the original layout on allocation and release.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         took(layout.size());
+        // SAFETY: The caller supplied a valid nonzero layout.
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
         gave(layout.size());
+        // SAFETY: The caller returns a live System block with its original layout.
         unsafe { System.dealloc(at, layout) }
-    }
-    // Both buffers count, since a move may need both.
-    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        took(size);
-        gave(layout.size());
-        unsafe { System.realloc(at, layout, size) }
     }
 }
 

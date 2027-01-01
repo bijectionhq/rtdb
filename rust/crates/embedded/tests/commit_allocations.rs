@@ -23,12 +23,14 @@ unsafe impl GlobalAlloc for Counter {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         COUNT.with(|c| {
             if let Some((n, b)) = c.get() {
-                c.set(Some((n + 1, b + l.size())))
+                c.set(Some((n.saturating_add(1), b.saturating_add(l.size()))))
             }
         });
+        // SAFETY: The caller supplied a valid nonzero layout.
         unsafe { System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: The caller returns a live System block with its original layout.
         unsafe { System.dealloc(p, l) }
     }
 }
