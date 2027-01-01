@@ -13,7 +13,7 @@ use arrow_array::{
     ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
     builder::{BinaryBuilder, ListBuilder},
 };
-use arrow_buffer::{NullBuffer, OffsetBuffer};
+use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field, Schema};
 
 use super::column_layout::{Bytes, Complex, Layout, Primitive, layout};
@@ -267,13 +267,15 @@ pub fn valid_from(row: &Row) -> Option<i64> { arrow_rows_step::encoded_from(row.
 /// `system_from` holds the commit time of each row, if the read asked for them.
 pub fn answered_batch(def: &TableDef, rows: &[AdapterRow], system_from: Option<&[Option<i64>]>) -> Result<RecordBatch, &'static str> {
     if !arrow_rows_step::system_times(rows.len(), system_from.map(<[_]>::len)) { return Err("a read row lacks its system time"); }
-    let mut extras: Vec<_> = rows.iter().map(|(_, origin)| ReadExtra::of(origin, None)).collect();
-    if let Some(times) = system_from {
-        for (extra, &time) in extras.iter_mut().zip(times) { extra.system_from = time; }
-    }
-    let extras = if system_from.is_some() { ReadExtras::RowsWithSystemFrom(&extras) } else { ReadExtras::Rows(&extras) };
-    let rows = rows.iter().map(|(row, _)| row);
-    built(def.columns.iter(), rows.clone(), rows.map(valid_from), Some(extras))
+    let images = rows.iter().map(|(row, _)| row);
+    build_row_batch(def.columns.iter(), images.clone(), images.map(valid_from), |fields, columns| {
+        append_origins(rows.iter().map(|(_, origin)| ReadExtra::of(origin, None)), fields, columns)?;
+        if let Some(times) = system_from {
+            fields.push(system_from_field());
+            columns.push(timestamps(times.iter().copied()));
+        }
+        Ok(())
+    })
 }
 
 /// The system columns of the rows, then the declared ones, then what a read attaches.
@@ -281,25 +283,50 @@ pub fn built<'d, 'r>(
     declared: impl Iterator<Item = &'d ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
     valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
 ) -> Result<RecordBatch, &'static str> {
+    build_row_batch(declared, rows, valid_from, |fields, columns| {
+        if let Some(extras) = extras {
+            append_extras(extras, fields, columns)?;
+        }
+        Ok(())
+    })
+}
+
+fn build_row_batch<'d, 'r>(
+    declared: impl Iterator<Item = &'d ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
+    valid_from: impl Iterator<Item = Option<i64>>,
+    append: impl FnOnce(&mut Vec<Field>, &mut Vec<ArrayRef>) -> Result<(), &'static str>,
+) -> Result<RecordBatch, &'static str> {
     let header = arrow_header();
     let width = header.len() + declared.size_hint().0 + 3;
     let mut fields = Vec::with_capacity(width);
     fields.extend(header);
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(width);
-    columns.push(Arc::new(rows.clone().map(|row| Some(row.key())).collect::<BinaryArray>()));
+    columns.push(Arc::new(row_keys(rows.clone())?));
     columns.push(unit_lists(rows.clone()));
     columns.push(timestamps(valid_from));
     columns.push(timestamps(rows.clone().map(|row| row.valid.to)));
     columns.push(timestamps(rows.clone().map(|row| row.expires)));
     append_declared(declared, rows, &mut fields, &mut columns)?;
-    if let Some(extras) = extras {
-        append_extras(extras, &mut fields, &mut columns)?;
-    }
+    append(&mut fields, &mut columns)?;
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(|_| "typed rows do not form a batch")
 }
 
+/// Append each ordered prefix and opaque suffix directly to the Arrow values buffer.
+fn row_keys<'r>(rows: impl Iterator<Item = &'r Row>) -> Result<BinaryArray, &'static str> {
+    let mut offsets = Vec::with_capacity(rows.size_hint().0.saturating_add(1));
+    let mut bytes = Vec::new();
+    offsets.push(0i32);
+    for row in rows {
+        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut bytes);
+        bytes.extend_from_slice(&row.key.suffix);
+        offsets.push(i32::try_from(bytes.len()).map_err(|_| "typed row keys exceed Arrow binary offsets")?);
+    }
+    BinaryArray::try_new(OffsetBuffer::new(offsets.into()), Buffer::from_vec(bytes), None).map_err(|_| MISMATCH)
+}
+
 fn unit_lists<'r>(rows: impl Iterator<Item = &'r Row>) -> ArrayRef {
-    let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
+    let mut units = ListBuilder::with_capacity(BinaryBuilder::with_capacity(0, 0), rows.size_hint().0)
+        .with_field(Arc::new(Field::new("item", DataType::Binary, false)));
     for row in rows {
         for unit in &row.units { units.values().append_value(unit); }
         units.append(true);
@@ -312,8 +339,10 @@ fn append_declared<'d, 'r>(
     fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>,
 ) -> Result<(), &'static str> {
     let null = Value::Null;
+    let mut values = Vec::new();
     for column in declared {
-        let values: Vec<&Value> = rows.clone().map(|row| row.columns.get(&column.name).unwrap_or(&null)).collect();
+        values.clear();
+        values.extend(rows.clone().map(|row| row.columns.get(&column.name).unwrap_or(&null)));
         fields.push(arrow_field(&column.name, &column.ty, true));
         columns.push(build(&column.ty, &values)?);
     }
@@ -322,7 +351,7 @@ fn append_declared<'d, 'r>(
 
 fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), &'static str> {
     let (ReadExtras::Rows(values) | ReadExtras::RowsWithSystemFrom(values) | ReadExtras::Ranked(values)) = extras;
-    append_origins(values, fields, columns)?;
+    append_origins(values.iter().copied(), fields, columns)?;
     match extras {
         ReadExtras::Rows(_) => {}
         ReadExtras::RowsWithSystemFrom(times) => {
@@ -337,11 +366,82 @@ fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut 
     Ok(())
 }
 
-fn append_origins(extras: &[ReadExtra], fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), &'static str> {
+fn append_origins(
+    extras: impl Iterator<Item = ReadExtra> + Clone, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>,
+) -> Result<(), &'static str> {
     fields.extend(origin_fields());
-    columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
+    columns.push(Arc::new(extras.clone().map(|extra| extra.origin).collect::<UInt64Array>()));
     columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-        extras.iter().map(|extra| extra.origin_database), 16,
+        extras.map(|extra| extra.origin_database), 16,
     ).map_err(|_| "an origin database is not sixteen bytes")?));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_array::Array;
+    use rtdb_schema::model::{ID, PrimaryKey, TableName};
+    use crate::read::{arrow_read_schema, arrow_read_schema_with_system_from};
+
+    fn definition() -> TableDef {
+        TableDef {
+            table: TableName::new("app", "answers").unwrap(),
+            columns: ["first", "last"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
+            }).into(),
+            valid_mode: false.into(), expires: false, indexes: Vec::new(), primary_key: vec![ID.into()], partition_by: None,
+        }
+    }
+
+    #[test]
+    fn borrowed_origins_match_wire_extras_and_keys_keep_the_entire_address() {
+        let def = definition();
+        let row = |prefix: &[u8], suffix: &[u8], field: &str| Row {
+            key: PrimaryKey { prefix: prefix.to_vec(), suffix: suffix.to_vec() },
+            valid: ValidTime::ALWAYS, expires: None, units: [vec![2], vec![3]].into(),
+            columns: [(field.into(), Value::Utf8(field.into()))].into(),
+        };
+        let rows = [
+            (row(b"a\0\0b", b"\0\x01", "first"), AdapterOrigin::Committed { database: Some([4; 16]), position: 11 }),
+            (row(b"p", b"x", "last"), AdapterOrigin::Staged),
+            (row(b"\0", b"z\0", "first"), AdapterOrigin::Committed { database: None, position: 18 }),
+        ];
+        let extras = [
+            ReadExtra { origin: 11, origin_database: Some([4; 16]), score: None, system_from: Some(-7) },
+            ReadExtra::default(),
+            ReadExtra { origin: 18, origin_database: None, score: None, system_from: Some(5) },
+        ];
+        let times = [Some(-7), None, Some(5)];
+        for system_from in [None, Some(times.as_slice())] {
+            let batch = answered_batch(&def, &rows, system_from).unwrap();
+            let images = rows.iter().map(|(row, _)| row);
+            let layout = if system_from.is_some() {
+                assert_eq!(batch.schema(), arrow_read_schema_with_system_from(&def));
+                ReadExtras::RowsWithSystemFrom(&extras)
+            } else {
+                assert_eq!(batch.schema(), arrow_read_schema(&def));
+                ReadExtras::Rows(&extras)
+            };
+            assert_eq!(batch, built(def.columns.iter(), images.clone(), images.map(valid_from), Some(layout)).unwrap());
+            let keys = batch.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
+            assert_eq!(keys.null_count(), 0);
+            for (at, (row, _)) in rows.iter().enumerate() {
+                assert_eq!(keys.value(at), row.key());
+            }
+            let field = |name| batch.column_by_name(name).unwrap().as_any().downcast_ref::<StringArray>().unwrap();
+            assert_eq!(field("first").iter().collect::<Vec<_>>(), [Some("first"), None, Some("first")]);
+            assert_eq!(field("last").iter().collect::<Vec<_>>(), [None, Some("last"), None]);
+        }
+        assert!(answered_batch(&def, &rows, Some(&times[..2])).is_err());
+    }
+
+    #[test]
+    fn empty_timed_page_retains_its_system_column_and_initial_key_offset() {
+        let def = definition();
+        let batch = answered_batch(&def, &[], Some(&[])).unwrap();
+        assert_eq!(batch.schema(), arrow_read_schema_with_system_from(&def));
+        assert_eq!(batch.num_rows(), 0);
+        assert_eq!(batch.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value_offsets(), &[0]);
+    }
 }
