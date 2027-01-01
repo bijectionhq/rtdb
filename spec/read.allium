@@ -328,6 +328,9 @@
 -- A read decides which files it opens before it opens the first one, and leaves out no file that holds a version it needs (RTDB.Read.FileReach.point_reads_the_row).
 -- Ordered lookahead consumes page results in request order and drops outstanding work on cancellation or early exit.
 -- A queued nomination keeps its decoded page reservation until consumption or drop.
+-- Within a decoded page a verified ascending IID column permits direct seeks over inclusive ranges and sorted probes.
+-- The reader visits each matching physical version once in page order, even for repeated probes.
+-- A pass learning route evidence must account for unselected identities too.
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
 -- Every reader reserves its page bound including any required builder charge even on a hit.
 -- Reuse of decoded persisted index sections, trie metadata and physical IID membership blocks is bound to their sealed digests and unit keyring leases, accounted under the shared cache memory budget and purged immediately on unit erasure.

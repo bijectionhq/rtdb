@@ -2323,9 +2323,9 @@ pub async fn first_refused_row(
     let columns: Vec<_> = rtdb_domain::typed_tables::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
     let mut found = None;
     let cancellation = tokio_util::sync::CancellationToken::new();
-    visit_routed_pages(routed, memory, &cancellation, (!indexed).then_some(&columns[..]), None, PrefetchConfig::default(), |page, events| {
+    visit_routed_pages(routed, memory, &cancellation, (!indexed).then_some(&columns[..]), None, PrefetchConfig::default(), |position, events| {
         if found.is_none() {
-            found = first_refused_in_page(page, events, memory, trie, table, erased, indexed, dropped_below)?;
+            found = first_refused_in_page(position.page, events, memory, trie, table, erased, indexed, dropped_below)?;
         }
         Ok(())
     }).await?;
@@ -2402,6 +2402,12 @@ pub(super) use routed_visits::{visit_routed, visit_routed_pages, visit_routed_ro
 
 mod routed_visits {
     use super::*;
+    use rtdb_storage_encoding::algebra::cut;
+
+    pub(in crate::persisted) struct RoutedPosition<'a> {
+        pub(super) page: usize,
+        ordered_iids: Option<&'a [[u8; 16]]>,
+    }
 
     pub(in crate::persisted) async fn visit_routed(
         routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
@@ -2443,8 +2449,8 @@ mod routed_visits {
             if reader_step::selection_uses_membership(selection_is_points(selected), routed.membership.is_some()) {
                 retain_selected_membership(&mut routed, memory, cancellation, selected, learning.take()).await?;
             }
-            visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
-                visit_matching_rows(page, events, selected, learning.as_deref_mut(), &mut visit)
+            visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |position, events| {
+                visit_matching_rows(position, events, selected, learning.as_deref_mut(), &mut visit)
             }).await
         })
     }
@@ -2483,15 +2489,68 @@ mod routed_visits {
         }
     }
 
+    fn ordered_span(keys: &[[u8; 16]], from: usize, lower: Iid, upper: Iid) -> std::ops::Range<usize> {
+        let start = if keys.get(from).is_some_and(|key| *key < lower.0) {
+            cut::partition_within(keys, from, keys.len(), |key| *key < lower.0)
+        } else { from };
+        let end = if keys.last().is_some_and(|key| *key > upper.0) {
+            cut::partition_within(keys, start, keys.len(), |key| *key <= upper.0)
+        } else { keys.len() };
+        start..end
+    }
+
+    /// Restrict the search to this page's actual keys. A repeated probe still visits each version once.
+    fn visit_ordered_rows(
+        keys: &[[u8; 16]], selected: super::super::read_set::EventSelection<'_>,
+        mut visit: impl FnMut(usize) -> Result<()>,
+    ) -> Result<()> {
+        use super::super::read_set::EventSelection;
+        let (Some(&first), Some(&last)) = (keys.first(), keys.last()) else { return Ok(()); };
+        match selected {
+            EventSelection::Span(lo, hi) => return ordered_span(keys, 0, lo, hi).try_for_each(visit),
+            EventSelection::Selected(probes) => {
+                let (start, end) = rtdb_format::page_ids::selected_on(probes, Some((Iid(first), Iid(last))));
+                if let Some(local) = probes.get(start..end) && local.len() <= keys.len() {
+                    let unique = local.chunk_by(|a, b| a == b).filter_map(|run| run.first());
+                    for (_, row) in rtdb_format::matching_iid_rows(keys, unique) { visit(row)?; }
+                    return Ok(());
+                }
+            }
+            EventSelection::Intervals { iids, .. } => {
+                let start = cut::partition_point(iids, |(_, hi)| hi.0 < first);
+                let end = cut::partition_within(iids, start, iids.len(), |(lo, _)| lo.0 <= last);
+                if let Some(local) = iids.get(start..end) && local.len() <= keys.len() {
+                    let mut from = 0;
+                    for &(lo, hi) in local {
+                        let rows = ordered_span(keys, from, lo, hi);
+                        from = rows.end;
+                        for row in rows { visit(row)?; }
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        // When the page is the smaller input, probe the selection from its rows.
+        for (row, &key) in keys.iter().enumerate() {
+            if selected.meets(Iid(key), Iid(key)) { visit(row)?; }
+        }
+        Ok(())
+    }
+
     fn visit_matching_rows(
-        page: usize, events: &EventBatch, selected: super::super::read_set::EventSelection<'_>,
+        position: RoutedPosition<'_>, events: &EventBatch, selected: super::super::read_set::EventSelection<'_>,
         mut learning: Option<&mut super::super::point_routes::Learning>, mut visit: impl FnMut(&EventBatch, usize) -> Result<()>,
     ) -> Result<()> {
+        let mut offer = |row| visit(events, row).map_err(|error| crate::unread_cell::on_page(error, position.page));
+        // A learning pass must see the rejected identities too, in physical order.
+        if learning.is_none() && let Some(keys) = position.ordered_iids.filter(|keys| keys.len() == events.len()) {
+            return visit_ordered_rows(keys, selected, offer);
+        }
         let iids = events.iids()?;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
             if let Some(route) = &mut learning { route.observe(iid); }
-            if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
+            if selected.meets(iid, iid) { offer(row)?; }
         }
         Ok(())
     }
@@ -2500,7 +2559,7 @@ mod routed_visits {
     pub(in crate::persisted) async fn visit_routed_pages(
         routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
         put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
-        mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
+        mut visit: impl FnMut(RoutedPosition<'_>, &EventBatch) -> Result<()>,
     ) -> Result<()> {
         let RoutedPages { mut file, pages, .. } = routed;
         if pages.is_empty() { return Ok(()); }
@@ -2510,20 +2569,22 @@ mod routed_visits {
         file.open(memory).await?;
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
         visit_opened_pages_prefetched(&file, pages.into_iter().map(|(p, (_, r))| (p, r)), memory, cancellation, projection, prefetch, |page, rows, admitted| {
-            deliver_routed_page(&file, page, rows, admitted.events(), stats.as_deref_mut(), &mut visit)
+            let position = RoutedPosition { page, ordered_iids: admitted.ordered_iids() };
+            deliver_routed_page(&file, position, rows, admitted.events(), stats.as_deref_mut(), &mut visit)
         }).await
     }
 
     async fn visit_parquet_routed_pages(
         file: &PageReader, pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>, memory: &Arc<MemoryBudget>,
         cancellation: &tokio_util::sync::CancellationToken, put_columns: Option<&[String]>,
-        mut stats: Option<&mut ZoneMapPruningStats>, mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
+        mut stats: Option<&mut ZoneMapPruningStats>, mut visit: impl FnMut(RoutedPosition<'_>, &EventBatch) -> Result<()>,
     ) -> Result<()> {
         let (mut event_file, _opening) = file.open_event_file(memory).await?;
         for (page, (_, rows)) in pages {
             if cancellation.is_cancelled() { return Err(point_cancelled()); }
             let (events, _funded, _charge) = read_parquet_routed_batch(file, &mut event_file, page, put_columns, memory)?;
-            deliver_routed_page(file, page, rows, &events, stats.as_deref_mut(), &mut visit)?;
+            let position = RoutedPosition { page, ordered_iids: None };
+            deliver_routed_page(file, position, rows, &events, stats.as_deref_mut(), &mut visit)?;
         }
         Ok(())
     }
@@ -2546,15 +2607,54 @@ mod routed_visits {
     }
 
     fn deliver_routed_page(
-        file: &PageReader, page: usize, rows: Option<usize>, events: &EventBatch,
-        stats: Option<&mut ZoneMapPruningStats>, visit: &mut impl FnMut(usize, &EventBatch) -> Result<()>,
+        file: &PageReader, position: RoutedPosition<'_>, rows: Option<usize>, events: &EventBatch,
+        stats: Option<&mut ZoneMapPruningStats>, visit: &mut impl FnMut(RoutedPosition<'_>, &EventBatch) -> Result<()>,
     ) -> Result<()> {
         file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
         if let Some(s) = stats { s.record_decoded(); }
         if !reader_step::routed_row_count_matches(rows, events.len()) {
             return Err(file.damaged("Data page differs from its published row count"));
         }
-        visit(page, events)
+        visit(position, events)
+    }
+
+    #[test]
+    fn ordered_seeks_match_the_full_walk_including_repeated_probes_and_versions() {
+        use super::super::read_set::EventSelection;
+        let iid = |n| Iid([n; 16]);
+        let keys = [0, 3, 3, 3, 7, 91, 91, 128, 234, 255].map(|n| iid(n).0);
+        let probes = [0, 1, 3, 3, 9, 91, 255].map(iid);
+        let dense = (0..=255).map(iid).collect::<Vec<_>>();
+        let intervals = [(0, 0), (2, 3), (4, 5), (7, 9), (90, 92), (128, 233), (255, 255)]
+            .map(|(a, b)| (iid(a), iid(b)));
+        for start in 0..=keys.len() {
+            for end in start..=keys.len() {
+                let page = &keys[start..end];
+                for selected in [
+                    EventSelection::Span(Iid::MIN, Iid::MAX),
+                    EventSelection::Span(iid(3), iid(91)),
+                    EventSelection::Span(iid(3), iid(3)),
+                    EventSelection::Span(iid(4), iid(6)),
+                    EventSelection::Selected(&[]),
+                    EventSelection::Selected(&probes),
+                    EventSelection::Selected(&dense),
+                    EventSelection::Intervals { iids: &intervals, keys: &[] },
+                ] {
+                    let expected: Vec<_> = page.iter().enumerate()
+                        .filter_map(|(row, &key)| selected.meets(Iid(key), Iid(key)).then_some(row)).collect();
+                    let mut found = Vec::new();
+                    visit_ordered_rows(page, selected, |row| { found.push(row); Ok(()) }).unwrap();
+                    assert_eq!(found, expected);
+                }
+            }
+        }
+        let mut seen = Vec::new();
+        let failure = visit_ordered_rows(&keys, EventSelection::Selected(&probes), |row| {
+            seen.push(row);
+            if row == 2 { Err(point_cancelled()) } else { Ok(()) }
+        }).unwrap_err();
+        assert_eq!(failure.code, point_cancelled().code);
+        assert_eq!(seen, [0, 1, 2]);
     }
 }
 
