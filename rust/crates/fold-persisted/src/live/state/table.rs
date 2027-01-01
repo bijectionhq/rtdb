@@ -434,7 +434,7 @@ impl LiveTable {
 
     /// `located_rows_of` for ascending, distinct `iids`, funded by `memory` where there is one.
     pub(super) fn locate_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iids: impl IntoIterator<Item = Iid>, memory: Option<&Arc<MemoryBudget>>) -> Result<Arc<LocatedRows>> {
-        let rows = leaf.rows_of(iids, self)?;
+        let rows = leaf.rows_of(iids, &PointIids::new(self))?;
         let reservation = memory.map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
         self.copy_located_rows(&rows, reservation)
     }
@@ -494,7 +494,7 @@ impl LiveTable {
     }
 
     fn locate_single_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iid: Iid, memory: Option<&Arc<MemoryBudget>>) -> Result<Option<Arc<LocatedRows>>> {
-        let rows = leaf.rows_of([iid], self)?;
+        let rows = leaf.rows_of([iid], &PointIids::new(self))?;
         if rows.is_empty() {
             return Ok(None);
         }
@@ -1163,6 +1163,43 @@ impl LiveTable {
 
 impl IidReader for LiveTable {
     fn iid(&self, row: u32) -> Result<Iid> { self.header(row).map(|header| header.iid) }
+}
+
+/// A lookup reads the pending rows in arrival order, then searches the stored rows.
+/// Each lookup keeps the last batch's headers and the index of its successor on the caller's stack.
+struct PointIids<'a> {
+    table: &'a LiveTable,
+    batch: std::cell::Cell<(usize, u32, &'a [EventHeader])>,
+}
+
+impl<'a> PointIids<'a> {
+    fn new(table: &'a LiveTable) -> Self {
+        Self { table, batch: std::cell::Cell::new((0, 0, &[])) }
+    }
+}
+
+impl IidReader for PointIids<'_> {
+    #[inline]
+    fn iid(&self, row: u32) -> Result<Iid> {
+        let (next, first, headers) = self.batch.get();
+        if let Some(offset) = row.checked_sub(first) {
+            if let Some(header) = headers.get(offset as usize) {
+                return Ok(header.iid);
+            }
+            if offset as usize == headers.len()
+                && let Some((start, batch)) = self.table.relation.get(next)
+                && *start == row
+                && let Some(header) = batch.headers().first()
+            {
+                self.batch.set((next + 1, *start, batch.headers()));
+                return Ok(header.iid);
+            }
+        }
+        let (index, offset) = self.table.locate_row(row)?;
+        let (start, batch) = self.table.relation.get(index).ok_or_else(|| invalid("Live table chunk is absent"))?;
+        self.batch.set((index + 1, *start, batch.headers()));
+        batch.header(offset as usize).map(|header| header.iid)
+    }
 }
 
 /// The IIDs of a table whose rows from `first` on are those of `batch`, read there without a search.

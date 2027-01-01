@@ -40,6 +40,39 @@ impl TransactionBase for TestBase {
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
 #[test]
+fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
+    let budget = MemoryBudget::new(1 << 24);
+    let mut table = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
+    let mut expected = BTreeMap::<Iid, Vec<(u32, u32)>>::new();
+    for (index, count) in [5, 1, 1, 17, 7, 11, 19, 3, 1, 9, 8, 1].into_iter().enumerate() {
+        let time = Timestamp(index as i64);
+        let events: Vec<_> = (0..count).map(|offset| {
+            let id = (table.row_count() + offset) % 23;
+            let iid = test_iid(table.table(), &EntityId::Integer(i64::from(id)));
+            expected.entry(iid).or_default().push((index as u32, offset));
+            StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None, iid,
+                system_from: time, valid_time: Interval::ALL, recency: None,
+                operation: StoredOperation::Put(StructFields::from([("_id".to_owned(), Value::I64(i64::from(id)))])),
+            }
+        }).collect();
+        let batch = IndexBatch::copy_events(&events, &StructFields::new(), &budget).unwrap();
+        table = table.append(&TableWrite::new(StructFields::new(), Some(batch)), time).unwrap();
+    }
+    for (iid, versions) in &mut expected {
+        versions.reverse();
+        let (rows, span) = table.iid_rows(*iid, None).unwrap();
+        assert_eq!(&rows.unwrap().locations()[span], versions.as_slice());
+    }
+    let absent = test_iid(table.table(), &EntityId::Integer(100));
+    assert!(table.iid_rows(absent, None).unwrap().0.is_none());
+    let leaf = table.trie().leaves()[0];
+    let requested = expected.keys().copied().chain([absent]).collect();
+    let rows = table.located_rows_of(leaf, &requested, &budget).unwrap();
+    assert_eq!(rows.locations(), expected.into_values().flatten().collect::<Vec<_>>());
+}
+
+#[test]
 fn event_batches_build_wide_document_columns_with_bounded_scratch() {
     let memory = MemoryBudget::new(128 << 20);
     let events = (0..100).map(|id| {
