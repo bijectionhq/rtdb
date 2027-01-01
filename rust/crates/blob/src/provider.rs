@@ -100,17 +100,6 @@ pub enum Storage {
 }
 
 impl Storage {
-    async fn objects(&self) -> Result<Arc<dyn ObjectStore>> {
-        match self {
-            Self::Unversioned(store) => Ok(store.clone()),
-            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-            Self::Cloud(source, _) => {
-                let objects = source.current().await?;
-                Ok(objects)
-            }
-        }
-    }
-
     fn check_precondition(&self, _tag: &Tag) -> Result<()> {
         #[cfg(feature = "s3")]
         if let Self::Cloud(versions::Source::S3 { precondition, .. }, _) = self {
@@ -212,8 +201,20 @@ impl Provider {
         F: FnOnce(Arc<dyn ObjectStore>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T>> + Send + 'static,
     {
-        let storage = self.storage.clone();
-        self.io.run_async_sized(ctx, cost, async move { work(storage.objects().await?).await }).await
+        let store: Arc<dyn ObjectStore> = match &self.storage {
+            Storage::Unversioned(store) => store.clone(),
+            #[cfg(feature = "s3")]
+            Storage::Cloud(versions::Source::S3 { objects, .. }, _) => objects.clone(),
+            #[cfg(any(feature = "gcs", feature = "azure"))]
+            Storage::Cloud(source @ versions::Source::Bearer(_), _) => {
+                let source = source.clone();
+                return self.io.run_async_sized(ctx, cost, async move {
+                    let store: Arc<dyn ObjectStore> = source.current().await?;
+                    work(store).await
+                }).await;
+            }
+        };
+        self.io.run_async_sized(ctx, cost, async move { work(store).await }).await
     }
 
     async fn inventory(&self, prefix: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<ObjectKey>> {
@@ -675,6 +676,42 @@ mod tests {
         Provider::remote(Storage::Unversioned(backend), Some(ObjectKey::new("deployment").unwrap()),
             IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) })
+    }
+
+    #[tokio::test]
+    async fn the_admitted_request_holds_only_one_backend_reference() {
+        let provider = fork_provider(Arc::new(bijection_object_store::Memory::new()));
+        let handles = provider.run(&ReadContext::foreground(), 3, |store| async move {
+            Ok(Arc::strong_count(&store))
+        }).await.unwrap();
+        assert_eq!(handles, 2);
+    }
+
+    #[cfg(any(feature = "gcs", feature = "azure"))]
+    #[tokio::test]
+    async fn a_bearer_request_refreshes_inside_each_successful_admission() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let source = versions::Source::Bearer(Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Err(Error::IoLaneFull) })
+        }));
+        let scope = rtdb_storage_encoding::position::ObjectNamespace {
+            bucket: "bucket".into(), endpoint: None, region: None,
+        };
+        let io = IoRegion::new(rtdb_effects::system::monotonic());
+        let provider = Provider::remote(Storage::Cloud(source, versions::History::Versions(scope)), None,
+            io.clone(), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "bearer",
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
+        let key = ObjectKey::new("one").unwrap();
+        for expected in 1..=2 {
+            assert!(matches!(provider.get_tagged(&key, &ReadContext::foreground()).await, Err(Error::IoLaneFull)));
+            assert_eq!(calls.load(Ordering::Relaxed), expected);
+        }
+        io.close();
+        assert!(matches!(provider.get_tagged(&key, &ReadContext::foreground()).await, Err(Error::Closed(_))));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
 
     #[tokio::test]
