@@ -185,3 +185,12 @@ impl Selected {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.named()))]
     pub(super) fn into_root(self) -> DurableRoot { self.checkpoint }
 }
+
+/// The installed root must still name the checkpoint whose bytes were read back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> same,
+    out is Some ==> out == Some(selected),
+))]
+pub(super) fn installed_step(same: bool, selected: Selected) -> Option<Selected> {
+    if same { Some(selected) } else { None }
+}

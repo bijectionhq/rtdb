@@ -174,3 +174,16 @@ pub(super) fn root_send_step<E>(reply: Result<bool, (bool, E)>) -> Result<RootSe
 pub(super) fn changed_row<R>(same: bool, proposal: R) -> Option<R> {
     if same { None } else { Some(proposal) }
 }
+
+/// A family must have exactly one interpretation before it selects a constructor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> ((left is Some) != (right is Some)),
+    right is None ==> out == left,
+    left is None ==> out == right,
+))]
+pub(super) fn unique_family<T>(left: Option<T>, right: Option<T>) -> Option<T> {
+    match (left, right) {
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (Some(_), Some(_)) | (None, None) => None,
+    }
+}

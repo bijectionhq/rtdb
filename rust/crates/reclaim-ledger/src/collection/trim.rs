@@ -38,7 +38,7 @@ impl CollectionRecords<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The registered root could not be read back intact"));
         }
         let installed = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?;
-        if installed.as_ref() != Some(root) { return Ok(Err(TrimRefusal::Unnamed)); }
-        Ok(Ok(TrimBasis(selected.into_root())))
+        let named = super::basis::installed_step(installed.as_ref() == Some(root), selected);
+        Ok(named.map(|held| TrimBasis(held.into_root())).ok_or(TrimRefusal::Unnamed))
     }
 }

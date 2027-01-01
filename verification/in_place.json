@@ -159756,7 +159756,9 @@
         "rtdb_reclaim_ledger::collection::lost_cut_step::occupied_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::recovery::ship_step::confirm_ship": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
         "rtdb_reclaim_ledger::recovery::ship_step::next_attempt": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-        "rtdb_reclaim_ledger::recovery::ship_step::write_refusal": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs"
+        "rtdb_reclaim_ledger::recovery::ship_step::write_refusal": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::collection::basis::installed_step": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+        "rtdb_reclaim_ledger::collection::key_step::unique_family": "rust/crates/reclaim-ledger/src/collection/key_step.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -164051,6 +164053,20 @@
           "find": "if ambiguous { WriteRefusal::Unknown }",
           "replace": "if ambiguous { WriteRefusal::Conflict }",
           "defect": "Report an unknown write as a conflict."
+        },
+        "reclaim_ledger_installed_step": {
+          "function": "rtdb_reclaim_ledger::collection::basis::installed_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "if same { Some(selected) } else { None }",
+          "replace": "if same { None } else { Some(selected) }",
+          "defect": "Permit trimming after the installed checkpoint moved."
+        },
+        "reclaim_ledger_unique_family": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::unique_family",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "(Some(_), Some(_)) | (None, None) => None,",
+          "replace": "(Some(value), Some(_)) => Some(value), (None, None) => None,",
+          "defect": "Accept two competing family interpretations."
         }
       },
       "areas_only": [

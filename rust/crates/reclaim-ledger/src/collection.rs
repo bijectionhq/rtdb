@@ -160,14 +160,30 @@ impl CollectionKey {
     }
 
     fn disposal_kind(&self) -> Option<CollectionKind> {
+        key_step::unique_family(self.closure_kind(), self.receipt_kind())
+    }
+
+    fn closure_kind(&self) -> Option<CollectionKind> {
         match self {
             Self::FinalRetirement { .. } => Some(CollectionKind::FinalRetirement),
             Self::ClaimsClosed { .. } => Some(CollectionKind::ClaimsClosed),
             Self::ErasesClosed { .. } => Some(CollectionKind::ErasesClosed),
+            Self::RootRegister { .. } | Self::LogRetirement { .. } | Self::LostCut { .. }
+            | Self::RetiredKeyLeases { .. } | Self::HeldAnswerFloor { .. } | Self::DisposalReady { .. }
+            | Self::DisposalSettled { .. } | Self::Retirement { .. } | Self::Claim { .. }
+            | Self::StagedPayload { .. } | Self::Tombstone { .. } => None,
+        }
+    }
+
+    fn receipt_kind(&self) -> Option<CollectionKind> {
+        match self {
             Self::HeldAnswerFloor { .. } => Some(CollectionKind::HeldAnswerFloor),
             Self::DisposalReady { .. } => Some(CollectionKind::DisposalReady),
             Self::DisposalSettled { .. } => Some(CollectionKind::DisposalSettled),
-            _ => None,
+            Self::RootRegister { .. } | Self::LogRetirement { .. } | Self::LostCut { .. }
+            | Self::RetiredKeyLeases { .. } | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. }
+            | Self::ErasesClosed { .. } | Self::Retirement { .. } | Self::Claim { .. }
+            | Self::StagedPayload { .. } | Self::Tombstone { .. } => None,
         }
     }
 
@@ -190,19 +206,26 @@ impl CollectionKey {
 
     pub fn encode(&self) -> Result<ObjectKey> {
         let directory = self.kind().of(self.database())?;
-        let name = match self {
-            Self::Claim { database, claimant, ring, object } => {
-                return ClaimName::encode(*database, *claimant, *ring, object)
-                    .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
-            }
-            Self::Retirement { identity: (at, root), .. } => format!("{at:020}-{}", hex(root)),
-            Self::StagedPayload { address, .. } => address.to_string(),
-            Self::Tombstone { version, .. } => version.simple().to_string(),
-            Self::RootRegister { .. } | Self::LogRetirement { .. } | Self::LostCut { .. } | Self::RetiredKeyLeases { .. }
-            | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. }
-            | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
-        };
-        Ok(directory.object(name)?)
+        if let Self::Claim { database, claimant, ring, object } = self {
+            return ClaimName::encode(*database, *claimant, *ring, object)
+                .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
+        }
+        match self.record_name() {
+            Some(name) => Ok(directory.object(name)?),
+            None => Ok(directory.into_key()),
+        }
+    }
+
+    fn record_name(&self) -> Option<String> {
+        match self {
+            Self::Retirement { identity: (at, root), .. } => Some(format!("{at:020}-{}", hex(root))),
+            Self::StagedPayload { address, .. } => Some(address.to_string()),
+            Self::Tombstone { version, .. } => Some(version.simple().to_string()),
+            Self::Claim { .. } | Self::RootRegister { .. } | Self::LogRetirement { .. } | Self::LostCut { .. }
+            | Self::RetiredKeyLeases { .. } | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. }
+            | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. } | Self::DisposalReady { .. }
+            | Self::DisposalSettled { .. } => None,
+        }
     }
 
     fn parse_register_unit_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
@@ -216,14 +239,30 @@ impl CollectionKey {
     }
 
     fn parse_disposal_unit_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
+        key_step::unique_family(Self::parse_closure_key(kind, database), Self::parse_receipt_key(kind, database))
+    }
+
+    fn parse_closure_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
         match kind {
             CollectionKind::FinalRetirement => Some(Self::FinalRetirement { database }),
             CollectionKind::ClaimsClosed => Some(Self::ClaimsClosed { database }),
             CollectionKind::ErasesClosed => Some(Self::ErasesClosed { database }),
+            CollectionKind::RootRegister | CollectionKind::LogRetirement | CollectionKind::LostCut
+            | CollectionKind::RetiredKeyLeases | CollectionKind::HeldAnswerFloor | CollectionKind::DisposalReady
+            | CollectionKind::DisposalSettled | CollectionKind::Retirement | CollectionKind::Claim
+            | CollectionKind::StagedPayload | CollectionKind::Tombstone => None,
+        }
+    }
+
+    fn parse_receipt_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
+        match kind {
             CollectionKind::HeldAnswerFloor => Some(Self::HeldAnswerFloor { database }),
             CollectionKind::DisposalReady => Some(Self::DisposalReady { database }),
             CollectionKind::DisposalSettled => Some(Self::DisposalSettled { database }),
-            _ => None,
+            CollectionKind::RootRegister | CollectionKind::LogRetirement | CollectionKind::LostCut
+            | CollectionKind::RetiredKeyLeases | CollectionKind::FinalRetirement | CollectionKind::ClaimsClosed
+            | CollectionKind::ErasesClosed | CollectionKind::Retirement | CollectionKind::Claim
+            | CollectionKind::StagedPayload | CollectionKind::Tombstone => None,
         }
     }
 
@@ -241,14 +280,17 @@ impl CollectionKey {
         Ok(Self::Retirement { database, identity: (at, root) })
     }
 
+    fn parse_claim(key: &ObjectKey) -> Result<Self> {
+        let ClaimName { database, claimant, ring, object } = ClaimName::parse(key)
+            .map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
+        Ok(Self::Claim { database, claimant, ring, object })
+    }
+
     fn parse_named_key(kind: CollectionKind, database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
         match kind {
             CollectionKind::Retirement => Self::parse_retirement_key(database, name, key),
             CollectionKind::StagedPayload => Ok(Self::StagedPayload { database, address: name.parse().map_err(|_| bad_key(key, "invalid staged payload address"))? }),
-            CollectionKind::Claim => {
-                let ClaimName { database, claimant, ring, object } = ClaimName::parse(key).map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
-                Ok(Self::Claim { database, claimant, ring, object })
-            }
+            CollectionKind::Claim => Self::parse_claim(key),
             CollectionKind::Tombstone => Ok(Self::Tombstone { database, version: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid tombstone version"))? }),
             _ => Err(bad_key(key, "extra path segment after the database")),
         }
@@ -287,17 +329,34 @@ pub enum RetiredObject {
 impl RetiredObject {
     /// Classifies a storage-root-relative `key` into its typed [`RetiredObject`] variant.
     pub fn from_key(key: ObjectKey) -> Result<Self> {
-        match KeyFamily::of(&key)? {
-            KeyFamily::CatalogPage => Ok(Self::CatalogPage(key)),
-            KeyFamily::Object => Ok(Self::PublishedObject(key)),
-            KeyFamily::RootOfPositions => Ok(Self::RootObject(key)),
-            KeyFamily::AdapterEvidence => Ok(Self::AdapterEvidence(key)),
-            KeyFamily::EraseLedger => Ok(Self::EraseLedger(key)),
-            KeyFamily::ErasurePatch => Ok(Self::ErasurePatch(key)),
-            other => Err(Anomaly::from_code(
+        let family = KeyFamily::of(&key)?;
+        let make = key_step::unique_family(Self::data_object(family), Self::evidence_object(family))
+            .ok_or_else(|| Anomaly::from_code(
                 crate::errors::RETIREMENT_RECORD,
-                format!("Key {} of family {:?} is not a retirable object", key.as_str(), other),
-            )),
+                format!("Key {} of family {:?} is not a retirable object", key.as_str(), family),
+            ))?;
+        Ok(make(key))
+    }
+
+    fn data_object(family: KeyFamily) -> Option<fn(ObjectKey) -> Self> {
+        match family {
+            KeyFamily::CatalogPage => Some(Self::CatalogPage),
+            KeyFamily::Object => Some(Self::PublishedObject),
+            KeyFamily::RootOfPositions => Some(Self::RootObject),
+            KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::ErasurePatch
+            | KeyFamily::AdapterEvidence | KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer
+            | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => None,
+        }
+    }
+
+    fn evidence_object(family: KeyFamily) -> Option<fn(ObjectKey) -> Self> {
+        match family {
+            KeyFamily::AdapterEvidence => Some(Self::AdapterEvidence),
+            KeyFamily::EraseLedger => Some(Self::EraseLedger),
+            KeyFamily::ErasurePatch => Some(Self::ErasurePatch),
+            KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::EraseProgress
+            | KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
+            | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => None,
         }
     }
 
@@ -532,6 +591,10 @@ impl RetirementSettlement<'_> {
             ReservationWrite::Complete(accepted) => return Ok(accepted),
             ReservationWrite::Replace(record, tag) => (record, tag),
         };
+        self.replace_reservation(record, tag).await
+    }
+
+    async fn replace_reservation(&mut self, record: Retirement, tag: Tag) -> Result<bool> {
         match self.store.replace(&self.key, &tag, record.encode()?).await? {
             ReplaceOutcome::Replaced(next) => self.tag = next,
             ReplaceOutcome::Conflict => return Ok(false),
@@ -717,10 +780,12 @@ impl Retirement {
         self.added.iter().map(|object| object.key().clone()).collect()
     }
 
+    fn validate_objects(&self) -> Result<()> {
+        self.retired.iter().chain(self.added.iter()).try_for_each(RetiredObject::validate)
+    }
+
     fn encode(&self) -> Result<Bytes> {
-        for object in self.retired.iter().chain(self.added.iter()) {
-            object.validate()?;
-        }
+        self.validate_objects()?;
         serde_json::to_vec(self).map(Bytes::from).map_err(|_| malformed_retirement())
     }
 
@@ -742,9 +807,7 @@ impl Retirement {
             retirement.seals.iter().all(|(key, _)| rtdb_unit_contract::unit_name::is_unit(key)),
             retirement,
         ).ok_or_else(malformed_retirement)?;
-        for object in retirement.retired.iter().chain(retirement.added.iter()) {
-            object.validate()?;
-        }
+        retirement.validate_objects()?;
         Ok(retirement)
     }
 }
@@ -1210,18 +1273,23 @@ impl<'a> CollectionRecords<'a> {
         let store = self.store;
         Ok(futures::stream::try_unfold(keys.into_iter(), move |mut keys| async move {
             for key in keys.by_ref() {
-                let CollectionKey::Retirement { identity, .. } = CollectionKey::parse(&key, database)? else {
-                    return Err(bad_key(&key, "unexpected key under retired prefix"));
-                };
-                let Some(bytes) = found(store.read_object(&key, ObjectRead::Fresh).await)? else { continue };
-                let record = Retirement::decode(&bytes)?;
-                if !register::same_root(record.identity(), identity) {
-                    return Err(bad_key(&key, "retirement identity disagrees with its key"));
-                }
+                let Some(record) = Self::listed_retirement(store, database, &key).await? else { continue };
                 return Ok(Some(((key, record), keys)));
             }
             Ok(None)
         }))
+    }
+
+    async fn listed_retirement(store: &UnitStore, database: Uuid, key: &ObjectKey) -> Result<Option<Retirement>> {
+        let CollectionKey::Retirement { identity, .. } = CollectionKey::parse(key, database)? else {
+            return Err(bad_key(key, "unexpected key under retired prefix"));
+        };
+        let Some(bytes) = found(store.read_object(key, ObjectRead::Fresh).await)? else { return Ok(None) };
+        let record = Retirement::decode(&bytes)?;
+        if !register::same_root(record.identity(), identity) {
+            return Err(bad_key(key, "retirement identity disagrees with its key"));
+        }
+        Ok(Some(record))
     }
 
     /// Capture puncture evidence with the candidate set in one register revision.
@@ -1992,6 +2060,14 @@ mod tests {
         assert_eq!(merged.join(&first), Some(merged.clone()), "a retried first write is absorbed");
         assert_eq!(first.join(&Retirement::new(7, [2; 32], BTreeSet::new(), BTreeSet::new())), None);
         assert_eq!(first.join(&Retirement::new(8, [1; 32], BTreeSet::new(), BTreeSet::new())), None);
+    }
+
+    #[test]
+    fn ambiguous_and_unknown_families_choose_no_constructor() {
+        assert_eq!(key_step::unique_family(Some(1), Some(2)), None);
+        assert_eq!(key_step::unique_family(None::<u8>, None), None);
+        assert_eq!(key_step::unique_family(Some(1), None), Some(1));
+        assert_eq!(key_step::unique_family(None, Some(2)), Some(2));
     }
 
     #[test]
