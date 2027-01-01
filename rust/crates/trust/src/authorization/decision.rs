@@ -173,6 +173,14 @@ pub(crate) fn directory_admitted(same_cell: bool, facts: DirectoryFacts) -> bool
     }
 }
 
+/// Both the export restriction and the ordinary database grant apply to the same request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!needs_export || copy_allowed) && granted,
+))]
+pub(super) fn database_grant(needs_export: bool, copy_allowed: bool, granted: bool) -> bool {
+    export_admitted(needs_export, copy_allowed) && granted
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CopyActor, DirectoryFacts, directory_admitted};

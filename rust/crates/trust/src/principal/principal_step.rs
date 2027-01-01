@@ -142,3 +142,19 @@ pub(super) fn has_subject(length: usize) -> bool {
 pub(super) fn local_name(length: usize, contains_nul: bool) -> bool {
     has_subject(length) && !contains_nul
 }
+
+/// A key-only bearer owns no account allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        sizes == None ==> out == 0,
+        sizes matches Some((identity, entry)) ==> out as int ==
+            if identity as int + entry as int <= usize::MAX as int {
+                identity as int + entry as int
+            } else { usize::MAX as int },
+))]
+pub fn bearer_heap_bytes(sizes: Option<(usize, usize)>) -> usize {
+    match sizes {
+        Some((identity, entry)) => configured_heap_bytes(identity, 0, entry),
+        None => 0,
+    }
+}

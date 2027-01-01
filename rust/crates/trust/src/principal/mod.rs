@@ -425,6 +425,16 @@ impl Principal {
         }
     }
 
+    fn bearer_sizes(bearer: &TokenSubject) -> Option<(usize, usize)> {
+        match bearer {
+            TokenSubject::Account(account) => Some((
+                account.identity.memory_bytes(),
+                account.entry.as_ref().map_or(0, Entry::memory_bytes),
+            )),
+            TokenSubject::KeyOnly => None,
+        }
+    }
+
     fn authority_heap_bytes(authority: &Authority) -> usize {
         match authority {
             Authority::Configured { account, policy, entry, .. } => principal_step::configured_heap_bytes(
@@ -433,14 +443,7 @@ impl Principal {
                 entry.as_ref().map_or(0, Entry::memory_bytes),
             ),
             Authority::Role { bearer, role } => {
-                let bearer_bytes = match bearer {
-                    TokenSubject::Account(account) => principal_step::configured_heap_bytes(
-                        account.identity.memory_bytes(),
-                        0,
-                        account.entry.as_ref().map_or(0, Entry::memory_bytes),
-                    ),
-                    TokenSubject::KeyOnly => 0,
-                };
+                let bearer_bytes = principal_step::bearer_heap_bytes(Self::bearer_sizes(bearer));
                 principal_step::role_heap_bytes(
                     bearer_bytes,
                     Self::coverage_memory_bytes(role.coverage()),
@@ -630,9 +633,7 @@ impl Principal {
         let needed = needed.into();
         match &self.authority {
             Authority::Configured { account, policy, cell, .. } => {
-                if let Some(cell) = cell {
-                    cell.check()?;
-                }
+                principal_w46_step::revision_gate(cell.as_deref().map(CellPolicy::check))?;
                 let grant = policy.grant_on(database);
                 let user = account.subject();
                 match grant.rights.grant(needed) {
@@ -667,9 +668,7 @@ impl Principal {
     pub fn authorize_control(&self, database: &str) -> Result<()> {
         let mark = match &self.authority {
             Authority::Configured { policy, cell, .. } => {
-                if let Some(cell) = cell {
-                    cell.check()?;
-                }
+                principal_w46_step::revision_gate(cell.as_deref().map(CellPolicy::check))?;
                 Some(policy.grant_on(database).control)
             }
             Authority::Role { .. } => None,
@@ -688,9 +687,7 @@ impl Principal {
     pub async fn revalidate(&self, now: Timestamp) -> Result<()> {
         match &self.authority {
             Authority::Configured { account, refresh, cell, .. } => {
-                if let Some(cell) = cell {
-                    cell.check()?;
-                }
+                principal_w46_step::revision_gate(cell.as_deref().map(CellPolicy::check))?;
                 if let Some(credentials) = refresh {
                     credentials.revalidate(account.subject()).await?;
                 }

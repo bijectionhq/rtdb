@@ -100,10 +100,7 @@ impl CellPolicySnapshot {
         }
         let version = rtdb_storage_encoding::counter::next_u64(self.version, invalid_transition)?;
         let next = Self { version, revocations: carried.rows().cloned().collect(), ..self.clone() };
-        if !next.valid() {
-            return Err(invalid_transition());
-        }
-        Ok(next)
+        decision::validated_successor(next.valid(), next).ok_or_else(invalid_transition)
     }
 
     pub fn valid(&self) -> bool {

@@ -179,3 +179,11 @@ pub(super) fn agreement(active: bool, recorded: Option<PolicyRevision>, digest: 
         }
     }
 }
+
+/// Publish the complete successor only after its snapshot invariants hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if valid { Some(successor) } else { None },
+))]
+pub(super) fn validated_successor<T>(valid: bool, successor: T) -> Option<T> {
+    if valid { Some(successor) } else { None }
+}

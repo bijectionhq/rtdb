@@ -213780,6 +213780,10 @@
     },
     "rust/crates/trust": {
       "required": {
+        "rtdb_trust::authorization::decision::database_grant": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::policy::decision::validated_successor": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::principal::principal_step::bearer_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_w46_step::revision_gate": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::access::bits::nothing_meets_no_bit": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::rights::set::joined": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::shared": "rust/crates/trust/src/rights/set.rs",
@@ -213888,6 +213892,34 @@
         "rtdb_trust::access::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
       },
       "controls": {
+        "trust_database_grant_step": {
+          "function": "rtdb_trust::authorization::decision::database_grant",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "export_admitted(needs_export, copy_allowed) && granted",
+          "replace": "export_admitted(needs_export, copy_allowed) || granted",
+          "defect": "Accept either permission alone."
+        },
+        "trust_validated_successor_step": {
+          "function": "rtdb_trust::policy::decision::validated_successor",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "    if valid { Some(successor) } else { None }\n}",
+          "replace": "    if valid { None } else { Some(successor) }\n}",
+          "defect": "Publish only invalid successors."
+        },
+        "trust_bearer_heap_bytes_step": {
+          "function": "rtdb_trust::principal::principal_step::bearer_heap_bytes",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "Some((identity, entry)) => configured_heap_bytes(identity, 0, entry)",
+          "replace": "Some((identity, entry)) => configured_heap_bytes(identity, 0, 0)",
+          "defect": "Omit the account entry allocation."
+        },
+        "trust_revision_gate_step": {
+          "function": "rtdb_trust::principal::principal_w46_step::revision_gate",
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "Some(result) => result,",
+          "replace": "Some(result) => Ok(()),",
+          "defect": "Ignore a failed cell revision check."
+        },
         "a_read_grant_writes": {
           "function": "rtdb_trust::access_step::admits",
           "file": "rust/crates/trust/src/access_step.rs",

@@ -235,14 +235,12 @@ pub(crate) fn authorize(
     let target = AccessTarget::Database { id, birth_key };
     let rights = role.rights_at_birth(ceilings);
     let admits_export = role.access().is_some_and(crate::access::Access::admits_copy_export);
-    if !decision::export_admitted(needed.contains(Right::Export), admits_export) {
-        return Err(invalid_grant());
-    }
-    if !decision::authorize(
+    let granted = decision::authorize(
         role.pool().as_str() == pool, role.pool_ceiling().admits(role.pool()),
         decision::exact_birth(&id, birth_key.len()),
         role.coverage().admits(target), rights.bits(), needed.bits(),
-    ) {
+    );
+    if !decision::database_grant(needed.contains(Right::Export), admits_export, granted) {
         return Err(invalid_grant());
     }
     Ok(Authorized {

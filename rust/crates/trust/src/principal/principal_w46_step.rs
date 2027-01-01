@@ -89,3 +89,16 @@ mod tests {
         assert_eq!(table_read_rights(true, true), Some(RightSet::only(Right::Read)));
     }
 }
+
+/// Only an unbound account can skip the revision check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        checked == None ==> out == Ok(()),
+        checked matches Some(result) ==> out == result,
+))]
+pub(super) fn revision_gate<E>(checked: Option<Result<(), E>>) -> Result<(), E> {
+    match checked {
+        Some(result) => result,
+        None => Ok(()),
+    }
+}

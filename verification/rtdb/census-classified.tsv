@@ -32180,7 +32180,7 @@ rust/crates/trust/src/actor.rs	lifecycle_principal	shell	hashes stable member an
 rust/crates/trust/src/actor.rs	retirement_principal	shell	Prefixes the ordered hexadecimal rendering of the proved key for retirement.
 rust/crates/trust/src/actor.rs	terminal_revocation	shell	Frames the actor identity with the terminal domain through layout::of_actor.
 rust/crates/trust/src/authorization.rs	advance	shell	Projects target, lease and token equality for same_use, checks both positions with advance and reauthorizes the stored demand.
-rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, coverage and rights to export_admitted, exact_birth and authorize before wrapping the permit.
+rust/crates/trust/src/authorization.rs	authorize	shell	Passes the pool, birth, coverage and rights verdict to database_grant with the export requirements.
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
 rust/crates/trust/src/authorization.rs	authorize_footprint	shell	Delegates ReadFootprint to authorize and carries the resulting deadline and role expiry.
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
@@ -32202,7 +32202,7 @@ rust/crates/trust/src/operator.rs	revocation_principal	shell	hashes cell and ope
 rust/crates/trust/src/policy.rs	invalid_transition	shell	Builds the grant root change refusal.
 rust/crates/trust/src/policy.rs	new	shell	Validates stream coordinates through stream_valid or constructs a pool observation outside a stream.
 rust/crates/trust/src/policy.rs	record_policy	shell	Installs the digest and version from next_revision and validates the resulting snapshot.
-rust/crates/trust/src/policy.rs	record_revocations	shell	Folds rows with PrincipalRevocations::observe, checks the delta with extends_revocations and validates the successor.
+rust/crates/trust/src/policy.rs	record_revocations	shell	Observes both row sets around extends_revocations and publishes only a validated_successor.
 rust/crates/trust/src/policy.rs	require_policy	shell	Supplies the stream status, recorded revision and requested digest to agreement and maps its verdict to the policy result.
 rust/crates/trust/src/policy.rs	revocations	shell	Replays each observed row through PrincipalRevocations::observe for this cell.
 rust/crates/trust/src/policy.rs	revocations_valid	shell	Scans adjacent principals with follows and projects the presence of revocation IDs.
@@ -32216,10 +32216,11 @@ rust/crates/trust/src/principal/mod.rs	account_member	shell	Maps an account to t
 rust/crates/trust/src/principal/mod.rs	account_role	shell	Pairs a proved account with the authenticated role and delegates to admit.
 rust/crates/trust/src/principal/mod.rs	admit	shell	Charges the checked principal allocation to the memory budget and stores the authority's receipt owner.
 rust/crates/trust/src/principal/mod.rs	authentication_required	shell	Constructs the typed no matching rule refusal.
-rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	Projects account, entry, policy, coverage and token sizes for configured_heap_bytes and role_heap_bytes.
+rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	Projects configured and role costs through bearer_heap_bytes, configured_heap_bytes and role_heap_bytes.
 rust/crates/trust/src/principal/mod.rs	authorize_control	shell	Checks the cell revision and submits the deciding control mark or its absence to allows_control.
-rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	Checks the configuration revision and renders the RightSet::grant outcome or the role target refusal.
+rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	Applies revision_gate before rendering RightSet::grant or the role target refusal.
 rust/crates/trust/src/principal/mod.rs	authorize_whole	shell	Delegates the named right to authorize_scoped and discards the scope.
+rust/crates/trust/src/principal/mod.rs	bearer_sizes	shell	Projects the optional token account identity and entry lengths for bearer_heap_bytes.
 rust/crates/trust/src/principal/mod.rs	bind_table_read	shell	Checks the cell revision and installs the rights returned by table_read_rights for the requested database on a call-local principal.
 rust/crates/trust/src/principal/mod.rs	check	shell	Invokes the supplied cell revision check.
 rust/crates/trust/src/principal/mod.rs	configured	shell	Packages the configured authority and delegates reservation to admit.
@@ -32250,7 +32251,7 @@ rust/crates/trust/src/principal/mod.rs	receipt_owner	shell	Projects the stored o
 rust/crates/trust/src/principal/mod.rs	require_erasure	shell	Passes tenant membership and held Erase to over_whole_database and renders the refusal.
 rust/crates/trust/src/principal/mod.rs	require_unrestricted_read	shell	Maps the database scope to success and a denied projection to hides_rows.
 rust/crates/trust/src/principal/mod.rs	requires_table_check	shell	Projects the configured table count or absence of a configured grant for has_table_role.
-rust/crates/trust/src/principal/mod.rs	revalidate	shell	Sequences revision, lease and provider checks, rechecking the role after an awaited credential refresh.
+rust/crates/trust/src/principal/mod.rs	revalidate	shell	Applies revision_gate before provider refresh and rechecks the role lease after refresh.
 rust/crates/trust/src/principal/mod.rs	rights_on	shell	Projects a policy grant's rights and passes configured authority or its absence to configured_rights.
 rust/crates/trust/src/principal/mod.rs	role_session	shell	Lends the session of a role authority.
 rust/crates/trust/src/principal/mod.rs	root	shell	Builds the local root identity with the fixed root incarnation.
