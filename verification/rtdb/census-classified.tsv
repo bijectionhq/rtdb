@@ -26805,6 +26805,8 @@ rust/crates/query/src/operators/batch_join.rs	write_spilled_build	shell	thin bat
 rust/crates/query/src/operators/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	tracks_build	shell	Asks extends_side about the build side, which is the left one exactly when the inputs are swapped.
 rust/crates/query/src/operators/batch_join.rs	is_whole	shell	Reads the span and the size of the probe batch; kept_rows_is_whole decides.
+rust/crates/query/src/operators/batch_join.rs	indexed	shell	Replays the aligned probe and build ranges in lockstep with zip, checking cancellation per row and charging each page position to the work budget through IndexedMatches::push.
+rust/crates/query/src/operators/batch_join.rs	retain	shell	Looks up the build page, binds each side from batch_join_step::gather_side_order to its batch, span and width, and delegates budgeted retention to retain_join_spans.
 rust/crates/query/src/operators/batches.rs	advance_limit	shell	Uses skip_pages and RowSlice::pass to consume complete input pages before reading
 rust/crates/query/src/operators/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
 rust/crates/query/src/operators/batches.rs	captured_list	shell	Slices a captured Arrow child through child_span and field_charge or delegates scalar packing
