@@ -1078,7 +1078,8 @@ impl Service {
         let continues = matches!(ticket, Ticket::Run(_) | Ticket::PartitionRun(_));
         let redeemed = self.start_redemption(&call, &ticket, decoded, continues).await?;
         let Some(first_answer) = redeemed else {
-            let response = crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)])?;
+            let schema = wire::schema_data(&Schema::empty(), self.memory())?;
+            let response = crate::service::result_stream(call, std::iter::once(Ok(schema)))?;
             return Ok(response.map(|stream| Answer::new(stream, Arc::clone(self.memory()))));
         };
         self.answer_stream(call, first_answer, continues).await

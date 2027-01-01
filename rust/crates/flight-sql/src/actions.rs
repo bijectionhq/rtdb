@@ -11,24 +11,22 @@ use rtdb_grpc::status::{cancelled, invalid, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_value::ending::WriteState;
 use rtdb_grpc::flight::arrow as wire;
-use crate::{execute::Shape, flight_step::{self, EndTxAction, SessionOptionKind}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{execute::Shape, flight_step::{self, EndTxAction, SessionOptionKind}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 #[path = "action_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod action_step;
 
-type Replies = Vec<Result<ActionResult, Status>>;
-
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {
         let work = Box::pin(self.answer(&call, &action));
-        let replies = call.cancellation.run_until_cancelled(work).await
+        let reply = call.cancellation.run_until_cancelled(work).await
             .ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();
-        action_result_stream(call, replies)
+        result_stream(call, reply.into_iter().map(Ok))
     }
 
-    async fn answer(&self, call: &Call, action: &Action) -> Result<Replies, Status> {
+    async fn answer(&self, call: &Call, action: &Action) -> Result<Option<ActionResult>, Status> {
         let body = &action.body;
         match action.r#type.as_str() {
             "BeginTransaction" => self.begin_transaction(call, body).await,
@@ -40,7 +38,7 @@ impl Service {
     }
 
     /// The actions on the session itself, which hold no handle.
-    async fn answer_session(&self, call: &Call, name: &str, body: &[u8]) -> Result<Replies, Status> {
+    async fn answer_session(&self, call: &Call, name: &str, body: &[u8]) -> Result<Option<ActionResult>, Status> {
         match name {
             "GetSessionOptions" => self.get_options(call, body).await,
             "SetSessionOptions" => self.set_options(call, body).await,
@@ -49,7 +47,7 @@ impl Service {
         }
     }
 
-    async fn begin_transaction(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
+    async fn begin_transaction(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
         self.require_writable()?;
         let _: ActionBeginTransactionRequest = unpack(body)?;
         let place = self.lease_place(&call.session.caller.principal)?;
@@ -63,10 +61,10 @@ impl Service {
         let since = native.state().told();
         let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), since, place, self.memory().reserve(512).map_err(status)?));
         self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
-        Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
+        packed(&ActionBeginTransactionResult { transaction_id: handle }, self).map(Some)
     }
 
-    async fn end_transaction(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
+    async fn end_transaction(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
         let request: ActionEndTransactionRequest = unpack(body)?;
         let end = flight_step::end_transaction_action(request.action)
             .ok_or_else(|| invalid("EndTransaction requires Commit or Rollback"))?;
@@ -74,7 +72,7 @@ impl Service {
         let result = self.finish_transaction(call, &tx, end).await;
         tx.close();
         result?;
-        Ok(Vec::new())
+        Ok(None)
     }
 
     async fn finish_transaction(&self, call: &Call, tx: &Transaction, end: EndTxAction) -> Result<(), Status> {
@@ -93,7 +91,7 @@ impl Service {
         }
     }
 
-    async fn create_prepared(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
+    async fn create_prepared(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
         let request: ActionCreatePreparedStatementRequest = unpack(body)?;
         let shape = self.statement_shape(call, &request).await?;
         let charge = self.memory().reserve(allocation(action_step::prepared_charge(request.query.capacity(), call.database.len()))?).map_err(status)?;
@@ -102,7 +100,7 @@ impl Service {
         let handle = Bytes::copy_from_slice(self.0.auth.unguessable()?.as_bytes());
         let reply = self.prepared_reply(&handle, shape.schema.as_ref(), shape.parameters)?;
         self.0.prepared.insert(handle, prepared, self.0.transport.prepared_statement_idle_timeout, self.0.transport.prepared_statement_idle_timeout, false, 16).map_err(status)?;
-        Ok(vec![Ok(reply)])
+        Ok(Some(reply))
     }
 
     async fn statement_shape(&self, call: &Call, request: &ActionCreatePreparedStatementRequest) -> Result<Shape, Status> {
@@ -128,7 +126,7 @@ impl Service {
         pack_as("type.googleapis.com/arrow.flight.protocol.sql.ActionCreatePreparedStatementResult", &result, self)
     }
 
-    fn close_prepared(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
+    fn close_prepared(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
         let request: ActionClosePreparedStatementRequest = unpack(body)?;
         let handle = &request.prepared_statement_handle;
         let owned = match self.0.prepared.lookup(handle, false) {
@@ -138,17 +136,17 @@ impl Service {
         if action_step::may_close(owned) {
             if let Lookup::Found(prepared) = self.0.prepared.take(handle) { prepared.close(); }
         }
-        Ok(Vec::new())
+        Ok(None)
     }
 
-    async fn get_options(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    async fn get_options(&self, call: &Call, body: &[u8]) -> Result<Option<ActionResult>, Status> {
         protocol::Empty::decode(body).map_err(arrow)?;
         let schema = self.schema(call).await?;
         let values = [("catalog".into(), call.database.clone()), ("schema".into(), schema)].into_iter().map(|(key, value)| (key, protocol::SessionOption { value: Some(protocol::OptionValue::String(value)) })).collect();
-        Ok(vec![Ok(raw(&protocol::SessionOptions { session_options: values }, self)?)])
+        raw(&protocol::SessionOptions { session_options: values }, self).map(Some)
     }
 
-    async fn set_options(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    async fn set_options(&self, call: &Call, body: &[u8]) -> Result<Option<ActionResult>, Status> {
         let request = protocol::SessionOptions::decode(body).map_err(arrow)?;
         let schema = if request.session_options.contains_key("schema") { self.schema(call).await? } else { String::new() };
         let mut errors = BTreeMap::new();
@@ -157,7 +155,7 @@ impl Service {
                 errors.insert(name, protocol::OptionError { value });
             }
         }
-        Ok(vec![Ok(raw(&protocol::SetOptionsResult { errors }, self)?)])
+        raw(&protocol::SetOptionsResult { errors }, self).map(Some)
     }
 
     /// The schema in which a write of the session makes its table where it names none.
@@ -184,13 +182,13 @@ impl Service {
         self.transaction(call, handle)?; found(self.0.transactions.take(handle), "transaction")
     }
 }
-async fn end_session(call: &Call, body: &[u8]) -> Result<Replies, Status> {
+async fn end_session(call: &Call, body: &[u8]) -> Result<Option<ActionResult>, Status> {
     protocol::Empty::decode(body).map_err(arrow)?;
     call.close_session().await;
     if call.minted { return Err(Status::not_found("No session to close")); }
     let result = protocol::CloseResult { status: 1 };
     let charge = call.reserve(allocation(action_step::reply_charge(result.encoded_len()))?)?;
-    Ok(vec![Ok(ActionResult { body: wire::retain(result.encode_to_vec(), charge) })])
+    Ok(Some(ActionResult { body: wire::retain(result.encode_to_vec(), charge) }))
 }
 
 /// Why the session refuses an option, by the number of the protocol. `None` where it already has the value.

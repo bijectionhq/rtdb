@@ -18,7 +18,7 @@ use rtdb_session::{host::SessionHost, node_runtime::Node};
 use bijection_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
-use tonic::{Request, Response, Status, Streaming};
+use tonic::{Request, Response, Status, Streaming, metadata::{AsciiMetadataValue, MetadataMap}};
 use rtdb_database::serving::ServingAttachment;
 use rtdb_grpc::flight::{FlightAnswer, arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled};
@@ -162,34 +162,27 @@ impl Call {
     }
 
     /// Include the origin's keeper witness on routed reads.
-    pub(crate) async fn delivery_headers(&self) -> Result<tonic::metadata::MetadataMap, Status> {
-        let mut headers = self.response(())?.metadata().clone();
+    pub(crate) async fn delivery_headers(&self) -> Result<MetadataMap, Status> {
+        let mut headers = MetadataMap::new();
+        self.write_headers(&mut headers)?;
         if self.routed_delivery {
             let attachment = self.service.0.node.catalog().database(&self.database)
                 .map_err(|_| Status::unavailable("The Flight answer has no keeper witness to route"))?;
             let witness = attachment.placed().relay_witness().await.map_err(status)?;
             let wire = rtdb_database::delivery::relay_witness_header(&witness);
-            headers.insert(rtdb_grpc::origin::DELEGATION_HEADER, wire.parse().map_err(arrow)?);
+            headers.insert(rtdb_grpc::origin::DELEGATION_HEADER, header_value(wire)?);
         }
         Ok(headers)
     }
 
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
         let mut response = Response::new(value);
-        match service_step::response_cookie_action(self.session.closed(), self.minted, self.session.caller.mac.is_some()) {
-            ResponseCookieAction::ClearCookie => {
-                response.metadata_mut().insert("set-cookie", format!("{}={}; Max-Age=0", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
-            }
-            ResponseCookieAction::SetCookieOnly => {
-                response.metadata_mut().insert("set-cookie", format!("{}={}", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
-            }
-            ResponseCookieAction::SetCookieAndBearer => {
-                response.metadata_mut().insert("set-cookie", format!("{}={}", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
-                response.metadata_mut().insert("authorization", format!("Bearer {}", self.session.id).parse().map_err(arrow)?);
-            }
-            ResponseCookieAction::None => {}
-        }
+        self.write_headers(response.metadata_mut())?;
         Ok(response)
+    }
+    fn write_headers(&self, headers: &mut MetadataMap) -> Result<(), Status> {
+        let action = service_step::response_cookie_action(self.session.closed(), self.minted, self.session.caller.mac.is_some());
+        write_session_headers(headers, action, &self.session.id)
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.session.memory() }
     pub fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>, Status> { self.memory().reserve(bytes).map_err(status) }
@@ -208,9 +201,26 @@ impl Call {
         }
     }
     pub fn error(&self, mut error: Status) -> Status {
-        if let Ok(response) = self.response(()) { for key in ["set-cookie", "authorization"] { if let Some(value) = response.metadata().get(key) { error.metadata_mut().insert(key, value.clone()); } } }
+        let _ = self.write_headers(error.metadata_mut());
         error
     }
+}
+
+fn header_value(value: String) -> Result<AsciiMetadataValue, Status> {
+    AsciiMetadataValue::try_from(Bytes::from(value)).map_err(arrow)
+}
+
+fn write_session_headers(headers: &mut MetadataMap, action: ResponseCookieAction, id: &str) -> Result<(), Status> {
+    let (suffix, bearer) = match action {
+        ResponseCookieAction::ClearCookie => ("; Max-Age=0", None),
+        ResponseCookieAction::SetCookieOnly => ("", None),
+        ResponseCookieAction::SetCookieAndBearer => ("", Some(header_value(["Bearer ", id].concat())?)),
+        ResponseCookieAction::None => return Ok(()),
+    };
+    let cookie = header_value([auth::COOKIE, "=", id, suffix].concat())?;
+    headers.insert("set-cookie", cookie);
+    if let Some(bearer) = bearer { headers.insert("authorization", bearer); }
+    Ok(())
 }
 impl Service {
     /// The Flight SQL service over `sessions`, the node's session host: its node serves the sessions, and its pool's
@@ -701,28 +711,27 @@ pub(crate) fn decode_value<M: ProstMessageExt>(bytes: Bytes) -> Result<M, Status
     M::decode(bytes).map_err(|error| arrow(arrow_schema::ArrowError::ParseError(format!("Unable to decode Any value: {error}"))))
 }
 
-pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T, Status>>) -> Result<Response<Output<T>>, Status> {
-    let headers = call.response(())?.metadata().clone();
-    let stream: Output<T> = Box::pin(async_stream::stream! { let _call = call; for value in values { yield value; } });
-    let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
+pub(crate) fn result_stream<T: Send + 'static>(
+    call: Call, values: impl Iterator<Item = Result<T, Status>> + Send + 'static,
+) -> Result<Response<Output<T>>, Status> {
+    let response = call.response(())?;
+    let stream: Output<T> = Box::pin(short_replies(call, values));
+    Ok(response.map(|()| stream))
 }
 
-/// Streams an action's replies, ending at the first refusal. An action reply carries no database answer, so it takes
-/// no answer release and passes no answer egress.
-pub(crate) fn action_result_stream(
-    call: Call, values: Vec<Result<flight::Result, Status>>,
-) -> Result<Response<Output<flight::Result>>, Status> {
-    if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
-    let headers = call.response(())?.metadata().clone();
-    let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
-        (call, values.into_iter(), false),
-        move |(call, mut values, stopped)| async move {
-            service_step::next_reply(stopped, values.next()).map(|(value, stopped)| (value, (call, values, stopped)))
-        },
-    ));
-    let mut response = Response::new(stream);
-    *response.metadata_mut() = headers;
-    Ok(response)
+/// Hold admission through the last reply and release it on exhaustion or cancellation.
+/// These replies carry no database rows and stop at the first refusal.
+fn short_replies<C, T>(call: C, values: impl Iterator<Item = Result<T, Status>>) -> impl Stream<Item = Result<T, Status>> {
+    let mut held = Some((call, values));
+    let mut stopped = false;
+    futures::stream::iter(std::iter::from_fn(move || {
+        let (_, values) = held.as_mut()?;
+        let next = if stopped { None } else { values.next() };
+        match service_step::next_reply(stopped, next) {
+            Some((value, stop)) => { stopped = stop; Some(value) }
+            None => { held = None; None }
+        }
+    }))
 }
 
 #[tonic::async_trait]
@@ -736,7 +745,7 @@ impl FlightService for Service {
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
         let call = self.admit_call(&request, 0, RouteAdmission::ORDINARY).await?;
-        result_stream(call, Vec::new())
+        result_stream(call, std::iter::empty())
     }
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
@@ -748,7 +757,7 @@ impl FlightService for Service {
         let call = self.call(&request, 0).await?;
         let actions = ["BeginSavepoint", "BeginTransaction", "CreatePreparedStatement", "ClosePreparedStatement", "CreatePreparedSubstraitPlan", "CancelQuery", "EndSavepoint", "EndTransaction"];
         result_stream(call, actions.into_iter()
-            .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
+            .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })))
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
@@ -828,13 +837,63 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, Calls, Command, MemoryBudget, ServerStatus, TicketStatementQuery, command, query_ticket, wire};
+    use super::{Any, Calls, Command, MemoryBudget, MetadataMap, ResponseCookieAction, ServerStatus, Status, TicketStatementQuery,
+        command, header_value, query_ticket, short_replies, wire, write_session_headers};
     use arrow_flight::sql::{CommandGetCatalogs, CommandPreparedStatementQuery, CommandPreparedStatementUpdate, CommandStatementIngest,
         CommandStatementQuery, CommandStatementUpdate, ProstMessageExt};
     use bytes::Bytes;
-    use futures::FutureExt;
+    use futures::{FutureExt, StreamExt};
     use prost::Message;
+    use std::{cell::Cell, sync::Arc};
     use tokio::sync::watch;
+
+    #[test]
+    fn session_headers_transfer_their_storage_and_preserve_unrelated_error_details() {
+        let value = String::from("a routed delivery witness");
+        let start = value.as_ptr();
+        let encoded = header_value(value).unwrap();
+        assert_eq!(encoded.as_bytes().as_ptr(), start);
+        for (action, cookie, bearer) in [
+            (ResponseCookieAction::None, None, None),
+            (ResponseCookieAction::ClearCookie, Some("arrow_flight_session_id=id; Max-Age=0"), None),
+            (ResponseCookieAction::SetCookieOnly, Some("arrow_flight_session_id=id"), None),
+            (ResponseCookieAction::SetCookieAndBearer, Some("arrow_flight_session_id=id"), Some("Bearer id")),
+        ] {
+            let mut headers = MetadataMap::new();
+            headers.insert("other", "kept".parse().unwrap());
+            write_session_headers(&mut headers, action, "id").unwrap();
+            assert_eq!(headers.get("other").unwrap(), "kept");
+            assert_eq!(headers.get("set-cookie").map(|v| v.to_str().unwrap()), cookie);
+            assert_eq!(headers.get("authorization").map(|v| v.to_str().unwrap()), bearer);
+        }
+        let mut headers = MetadataMap::new();
+        assert!(write_session_headers(&mut headers, ResponseCookieAction::SetCookieAndBearer, "invalid\n").is_err());
+        assert!(headers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn short_replies_hold_admission_and_pull_nothing_past_a_refusal() {
+        let held = Arc::new(());
+        let pulled = Cell::new(0);
+        let values = [Ok(1), Err(Status::cancelled("stop")), Ok(3)].into_iter().inspect(|_| pulled.set(pulled.get() + 1));
+        let mut replies = short_replies(Arc::clone(&held), values);
+        assert_eq!(pulled.get(), 0);
+        assert_eq!(replies.next().await.unwrap().unwrap(), 1);
+        assert_eq!(pulled.get(), 1);
+        assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::Cancelled);
+        assert_eq!(Arc::strong_count(&held), 2);
+        assert!(replies.next().await.is_none());
+        assert_eq!(Arc::strong_count(&held), 1);
+        assert_eq!(pulled.get(), 2);
+
+        let mut empty = short_replies(Arc::clone(&held), std::iter::empty::<Result<(), Status>>());
+        assert!(empty.next().await.is_none());
+        assert_eq!(Arc::strong_count(&held), 1);
+        let pending = short_replies(Arc::clone(&held), std::iter::once(Ok(())));
+        assert_eq!(Arc::strong_count(&held), 2);
+        drop(pending);
+        assert_eq!(Arc::strong_count(&held), 1);
+    }
 
     #[test]
     fn command_handles_borrow_each_envelope_and_keep_its_charge() {

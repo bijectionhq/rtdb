@@ -19,9 +19,6 @@ mod upload_step;
 
 use upload_step::{acknowledged, binds_nothing, command_charge, is_foreign_catalog, loses_arguments, names_charge, query_charge, replaces_kept, rows_to_admit, shared_charge, total_rows, transport_charge};
 
-/// The reply to a command: at most one count of rows.
-type Acknowledgement = Vec<Result<PutResult, Status>>;
-
 /// A size that `upload_step` answers, refused where no length holds it.
 fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
     bytes.ok_or_else(|| invalid("Flight allocation size overflow"))
@@ -139,12 +136,12 @@ impl Service {
         let work = self.run_upload(&call, hints, input, &mut committed);
         let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result);
         let result = result.map_err(|error| call.error(match committed { Some(rows) => after_committed_rows(error, rows), None => error }))?;
-        result_stream(call, result)
+        result_stream(call, result.into_iter().map(Ok))
     }
 
     async fn run_upload(
         &self, call: &Call, hints: FlightReadHints, mut input: Streaming<FlightData>, committed: &mut Option<u64>,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         let first = input.message().await?.ok_or_else(|| invalid("Flight upload has no command"))?;
         let mut first = UploadFrame::admit(first, self.memory())?;
         let bytes = first.take_command()?;
@@ -158,7 +155,7 @@ impl Service {
 
     async fn run_command(
         &self, call: &Call, upload: Upload, charge: Arc<MemoryReservation>, command_bytes: usize, command: Command, committed: &mut Option<u64>,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         match command {
             Command::CommandStatementUpdate(command) => self.upload_statement(call, upload, charge, command_bytes, command).await,
             Command::CommandPreparedStatementQuery(command) => self.upload_query_arguments(call, upload, charge, command).await,
@@ -170,7 +167,7 @@ impl Service {
 
     async fn upload_statement(
         &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize, command: CommandStatementUpdate,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         let CommandStatementUpdate { query, transaction_id } = command;
         self.require_writable()?;
         drop(upload.first.take());
@@ -182,24 +179,24 @@ impl Service {
         drop(transaction_id);
         grant.settle_to(retained).map_err(status)?;
         Box::pin(self.execute_update(&connection, &query, None)).await?;
-        Ok(update_ack(-1))
+        Ok(Some(update_ack(-1)))
     }
 
     async fn upload_query_arguments(
         &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementQuery,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         let prepared = self.prepared(call, &command.prepared_statement_handle)?;
         drop(command);
         drop(charge);
         let params = upload.query_arguments(prepared.plan.as_ref().is_some_and(PreparedSql::is_dml)).await?
             .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?;
         *prepared.params() = params;
-        Ok(Vec::new())
+        Ok(None)
     }
 
     async fn upload_prepared_update(
         &self, call: &Call, mut upload: Upload, charge: Arc<MemoryReservation>, command: CommandPreparedStatementUpdate,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         self.require_writable()?;
         let prepared = self.prepared(call, &command.prepared_statement_handle)?;
         drop(command);
@@ -207,13 +204,13 @@ impl Service {
         let arguments = upload.all_arguments().await?;
         let connection = self.scoped(call, &prepared.scope).await?;
         Box::pin(self.execute_prepared_upload(&connection, &prepared.sql, prepared.plan.as_ref(), arguments)).await?;
-        Ok(update_ack(-1))
+        Ok(Some(update_ack(-1)))
     }
 
     async fn upload_ingest(
         &self, call: &Call, mut upload: Upload, mut charge: Arc<MemoryReservation>, command_bytes: usize,
         mut command: CommandStatementIngest, committed: &mut Option<u64>,
-    ) -> Result<Acknowledgement, Status> {
+    ) -> Result<Option<PutResult>, Status> {
         self.require_writable()?;
         validate_ingest(&command, &call.database)?;
         let (schema, table) = (command.schema.take(), std::mem::take(&mut command.table));
@@ -233,7 +230,7 @@ impl Service {
             crate::execute::retold_status,
             self.ingest_batches(&mut native, &mut upload, &TableRef::new(schema, table), committed, &time),
         ).await?;
-        Ok(update_ack(acknowledged(rows)))
+        Ok(Some(update_ack(acknowledged(rows))))
     }
 
     /// Writes each batch of a bulk load and answers the rows of all. Outside a transaction every batch commits by itself.
@@ -310,7 +307,18 @@ fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_gran
 }
 
 /// -1 is a count that is not known. A SQL write does not tell the rows that it touched.
-fn update_ack(record_count: i64) -> Acknowledgement { vec![Ok(PutResult { app_metadata: DoPutUpdateResult { record_count }.encode_to_vec().into() })] }
+fn update_ack(record_count: i64) -> PutResult {
+    PutResult { app_metadata: DoPutUpdateResult { record_count }.encode_to_vec().into() }
+}
+
+#[test]
+fn an_update_acknowledges_the_count_even_when_unknown_or_zero() {
+    for record_count in [-1, 0, 1, i64::MAX] {
+        let reply = update_ack(record_count);
+        assert_eq!(DoPutUpdateResult::decode(reply.app_metadata).unwrap().record_count, record_count);
+    }
+}
+
 fn validate_ingest(command: &CommandStatementIngest, database: &str) -> Result<crate::ingest::IngestMode, Status> {
     let mode = crate::ingest::IngestMode::from_options(command.table_definition_options)?;
     if let Some(catalog) = command.catalog.as_deref().filter(|catalog| is_foreign_catalog(catalog.is_empty(), *catalog == database)) {
