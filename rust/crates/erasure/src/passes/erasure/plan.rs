@@ -28,7 +28,6 @@ use {
     rtdb_storage_encoding::id::TableRef,
     rtdb_storage_encoding::object::ObjectName,
 };
-#[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -345,6 +344,16 @@ pub(super) struct Visited {
 /// The files that [`Erased::unnamed_files`] finds, by table, each with the version that an unnamed version in it lies below.
 type UnnamedFiles = BTreeMap<TableRef, BTreeMap<ObjectName, u64>>;
 
+/// One retained head and the earliest read it protects across all its tables.
+struct RootVisibility {
+    head: DbHead,
+    first_read: Timestamp,
+}
+
+fn protected_floor(floor: Timestamp, pin: Option<Timestamp>, hold: Option<Timestamp>) -> Timestamp {
+    [pin, hold].into_iter().flatten().fold(floor, |first, held| first.min(held))
+}
+
 impl Erased<'_> {
     /// The files that can hold a version that carries a closed unit and that no ledger entry names, each with the version
     /// that such a version lies below. There are two kinds.
@@ -441,24 +450,23 @@ impl Erased<'_> {
     ///
     /// Reads start at the root's read floor or at a pin or hold below it, as the merges that leave the rows of a dropped
     /// table out assume. A root without metadata does not say what it shows, so the pass is refused and the erase stays open.
-    fn dead_below_floor(catalog: &BoundedCatalog, head: &DbHead, table: &TableRef) -> u64 {
-        let floor = catalog.fold().read_floor();
-        let first_read = [head.oldest_pin(), head.oldest_scoped_hold_floor()].into_iter().flatten().fold(floor, |first, held| first.min(held));
-        head.dead_below(table, first_read).map_or(0, |below| below.0)
+    fn dead_below_floor(root: &RootVisibility, table: &TableRef) -> u64 {
+        root.head.dead_below(table, root.first_read).map_or(0, |below| below.0)
     }
 
-    fn collect_unseen_tables(roots: &[(Arc<BoundedCatalog>, Option<DbHead>)]) -> BTreeSet<TableRef> {
+    fn collect_unseen_tables(roots: &[(Arc<BoundedCatalog>, Option<RootVisibility>)]) -> BTreeSet<TableRef> {
         let mut tables = BTreeSet::new();
-        for (catalog, head) in roots {
-            let Some(head) = head else { continue };
-            Self::add_unseen_tables(catalog, head, &mut tables);
+        for (catalog, root) in roots {
+            let Some(root) = root else { continue };
+            Self::add_unseen_tables(catalog, root, &mut tables);
         }
         tables
     }
 
-    fn add_unseen_tables(catalog: &BoundedCatalog, head: &DbHead, tables: &mut BTreeSet<TableRef>) {
+    fn add_unseen_tables(catalog: &BoundedCatalog, root: &RootVisibility, tables: &mut BTreeSet<TableRef>) {
+        let capped = !root.head.fork_caps().is_empty();
         for table in catalog.table_catalog().tables().keys() {
-            if !tables.contains(table) && plan_step::table_may_have_unseen(!head.fork_caps().is_empty(), Self::dead_below_floor(catalog, head, table)) {
+            if !tables.contains(table) && plan_step::table_may_have_unseen(capped, Self::dead_below_floor(root, table)) {
                 tables.insert(table.clone());
             }
         }
@@ -466,33 +474,39 @@ impl Erased<'_> {
 
     async fn record_unseen_root(
         catalog: &BoundedCatalog,
-        head: Option<&DbHead>,
+        root: Option<&RootVisibility>,
         table: &TableRef,
         unseen: &mut Unseen,
     ) -> Result<()> {
-        for file in catalog.erasure_tries(table).await?.files() {
-            if section_objects(&file.descriptor).next().is_none() { continue; }
-            let head = head.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
-            unseen.add(table, file, Self::file_shown(catalog, head, table, file));
+        let tries = catalog.erasure_tries(table).await?;
+        let mut files = tries.files().iter().filter(|file| section_objects(&file.descriptor).next().is_some());
+        let Some(first) = files.next() else { return Ok(()) };
+        let root = root.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+        let from = Self::dead_below_floor(root, table);
+        for file in std::iter::once(first).chain(files) {
+            unseen.add(table, file, Self::file_shown(from, &root.head, table, file));
         }
         Ok(())
     }
 
-    fn file_shown(catalog: &BoundedCatalog, head: &DbHead, table: &TableRef, file: &CatalogFile) -> Shown {
+    fn file_shown(from: u64, head: &DbHead, table: &TableRef, file: &CatalogFile) -> Shown {
         let cap = head.inherited_file_cap(table, file.capped_at);
         Shown {
-            from: Self::dead_below_floor(catalog, head, table),
+            from,
             to: cap.map_or(u64::MAX, |cap| cap.position),
             until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
         }
     }
 
-    async fn unseen_roots(plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<(Arc<BoundedCatalog>, Option<DbHead>)>> {
+    async fn unseen_roots(plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<(Arc<BoundedCatalog>, Option<RootVisibility>)>> {
         let mut roots = Vec::new();
         for member in members {
             for catalog in plan.retained_catalogs(member).await? {
-                let head = plan.storage.open_head(&catalog)?;
-                roots.push((catalog, head));
+                let root = plan.storage.open_head(&catalog)?.map(|head| {
+                    let first_read = protected_floor(catalog.fold().read_floor(), head.oldest_pin(), head.oldest_scoped_hold_floor());
+                    RootVisibility { head, first_read }
+                });
+                roots.push((catalog, root));
             }
         }
         Ok(roots)
@@ -504,8 +518,8 @@ impl Erased<'_> {
         let roots = Self::unseen_roots(plan, members).await?;
         let tables = Self::collect_unseen_tables(&roots);
         for table in &tables {
-            for (catalog, head) in &roots {
-                Self::record_unseen_root(catalog, head.as_ref(), table, &mut unseen).await?;
+            for (catalog, root) in &roots {
+                Self::record_unseen_root(catalog, root.as_ref(), table, &mut unseen).await?;
             }
         }
         Ok(unseen.settled())
@@ -1563,6 +1577,18 @@ mod tests {
     use {rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::object::ObjectName};
 
     use super::*;
+
+    #[test]
+    fn every_table_of_a_root_keeps_the_earliest_read_floor_pin_or_scoped_hold() {
+        for floor in [i64::MIN, -1, 0, 100, i64::MAX] {
+            for pin in [None, Some(i64::MIN), Some(-1), Some(1), Some(i64::MAX)] {
+                for hold in [None, Some(i64::MIN), Some(0), Some(101), Some(i64::MAX)] {
+                    let first = protected_floor(Timestamp(floor), pin.map(Timestamp), hold.map(Timestamp));
+                    assert_eq!(first.0, floor.min(pin.unwrap_or(floor)).min(hold.unwrap_or(floor)));
+                }
+            }
+        }
+    }
 
     #[test]
     fn loss_family_follows_all_predecessors_once_and_never_takes_an_outgoing_branch() {
