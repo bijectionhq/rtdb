@@ -288,3 +288,46 @@ pub(super) fn search_left(low: u64, middle: u64) -> Option<u64> {
 pub(super) fn packet_owner(owner: u128, database: u128) -> bool {
     owner == database
 }
+
+/// Only a lost comparison calls for another manifest read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (write == Some(false)),
+))]
+pub(super) fn retry_manifest(write: Option<bool>) -> bool {
+    matches!(write, Some(false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if genesis == Some(true) { Some(packet) } else { None },
+))]
+pub(super) fn birth_packet<T>(genesis: Option<bool>, packet: T) -> Option<T> {
+    if matches!(genesis, Some(true)) { Some(packet) } else { None }
+}
+
+/// Keep the old candidate on a miss and replace it on a hit.
+/// The next interval excludes the midpoint even at either integer boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires low <= middle <= high,
+    ensures
+        out.1 == if below { prior } else { Some(packet) },
+        out.0 is Some <==> if below { middle < high } else { low < middle },
+        out.0 matches Some((a, b)) ==> (low <= a <= b <= high &&
+            if below { a == middle + 1 && b == high } else { a == low && b + 1 == middle }),
+))]
+pub(super) fn narrow<T>(
+    low: u64, middle: u64, high: u64, below: bool, packet: T, prior: Option<T>,
+) -> (Option<(u64, u64)>, Option<T>) {
+    if below {
+        let bounds = match search_right(middle) {
+            Some(next) if next <= high => Some((next, high)),
+            _ => None,
+        };
+        (bounds, prior)
+    } else {
+        let bounds = match search_left(low, middle) {
+            Some(end) => Some((low, end)),
+            None => None,
+        };
+        (bounds, Some(packet))
+    }
+}

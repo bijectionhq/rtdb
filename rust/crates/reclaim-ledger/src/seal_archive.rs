@@ -69,10 +69,10 @@ impl PackRange {
 
     fn parse(name: &str) -> Option<Self> {
         let (last, first) = name.split_once('-')?;
-        let range = Self {
-            last: Lsn(u64::from_str_radix(last, 16).ok()?),
-            first: Lsn(u64::from_str_radix(first, 16).ok()?),
+        let (Ok(last), Ok(first)) = (u64::from_str_radix(last, 16), u64::from_str_radix(first, 16)) else {
+            return None;
         };
+        let range = Self { last: Lsn(last), first: Lsn(first) };
         step::valid_pack_name(step::canonical_spelling(name.as_bytes(), range.name().as_bytes()), range.first.0, range.last.0).then_some(range)
     }
 }
@@ -266,17 +266,29 @@ impl<'a> Archive<'a> {
     }
 
     async fn index(&self, pack: Entry) -> Result<()> {
+        self.edit_manifest(|manifest| match index_step::place(&manifest.packs, manifest.retired_through, pack) {
+            Place::Stands => Ok(false),
+            Place::At(at) => {
+                manifest.packs.insert(at, pack);
+                Ok(true)
+            }
+            Place::Refused => Err(malformed()),
+        }).await
+    }
+
+    async fn edit_manifest(&self, edit: impl Fn(&mut Manifest) -> Result<bool>) -> Result<()> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let (mut manifest, tag) = self.manifest().await?;
-            match index_step::place(&manifest.packs, manifest.retired_through, pack) {
-                Place::Stands => return Ok(()),
-                Place::At(at) => manifest.packs.insert(at, pack),
-                Place::Refused => return Err(malformed()),
-            }
-            if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
+            let write = self.edit_manifest_once(&edit).await?;
+            if !step::retry_manifest(write) { return Ok(()); }
         }
+    }
+
+    async fn edit_manifest_once(&self, edit: &impl Fn(&mut Manifest) -> Result<bool>) -> Result<Option<bool>> {
+        let (mut manifest, tag) = self.manifest().await?;
+        if !edit(&mut manifest)? { return Ok(None); }
+        self.replace_manifest(&manifest, tag).await.map(Some)
     }
 
     /// How far below a raised `floor` the archive may let packs go at `lower`, a keeper-witnessed lower bound on now.
@@ -335,17 +347,14 @@ impl<'a> Archive<'a> {
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
         if deleted.is_empty() { return Ok(()); }
-        let mut backoff = self.store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            let (mut manifest, tag) = self.manifest().await?;
+        self.edit_manifest(|manifest| {
             let count = self.deleted_prefix(&manifest.packs, deleted)?;
             let count = whole_prefix(&manifest.packs, manifest.retired_through, count);
-            let Some(mark) = index_step::let_go(&manifest.packs, manifest.retired_through, count) else { return Ok(()); };
+            let Some(mark) = index_step::let_go(&manifest.packs, manifest.retired_through, count) else { return Ok(false); };
             manifest.retired_through = mark;
             manifest.packs.drain(..count);
-            if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
-        }
+            Ok(true)
+        }).await
     }
 
     fn deleted_prefix(&self, packs: &[Entry], deleted: &BTreeSet<&ObjectKey>) -> Result<usize> {
@@ -360,8 +369,8 @@ impl<'a> Archive<'a> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
         let Some(packet) = self.cut_in(pack.range, &self.key(pack.range)?, pack.range.first).await? else { return Ok(None); };
-        if !packet.frames().first().map(header).transpose()?.is_some_and(|header| header.is_genesis()) { return Err(malformed()); }
-        Ok(Some(packet))
+        let genesis = packet.frames().first().map(header).transpose()?.map(|header| header.is_genesis());
+        step::birth_packet(genesis, packet).map(Some).ok_or_else(malformed)
     }
 
     /// The archived packet that holds the record at `at`.
@@ -384,14 +393,21 @@ impl<'a> Archive<'a> {
     pub async fn home(&self, version: Version, through: Lsn) -> Result<Option<(Lsn, CommittedPacket)>> {
         let mut found = None;
         for range in self.packs_through(through).await?.into_iter().rev() {
-            let end = Lsn(step::search_end(range.last.0, through.0));
-            let Some((at, packet)) = self.first_at_or_past(version, PackRange { last: end, ..range }, range).await? else { break; };
-            let made = packet.frame(at).ok_or_else(malformed)?.cut.version();
-            let (exact, look_earlier) = step::home_candidate(made.0, version.0, at.0, range.first.0);
-            if exact { found = Some((at, packet)); }
+            let (candidate, look_earlier) = self.home_in(version, through, range).await?;
+            found = candidate.or(found);
             if !look_earlier { break; }
         }
         Ok(found)
+    }
+
+    async fn home_in(&self, version: Version, through: Lsn, range: PackRange) -> Result<(Option<(Lsn, CommittedPacket)>, bool)> {
+        let last = Lsn(step::search_end(range.last.0, through.0));
+        let Some((at, packet)) = self.first_at_or_past(version, PackRange { last, ..range }, range).await? else {
+            return Ok((None, false));
+        };
+        let made = packet.frame(at).ok_or_else(malformed)?.cut.version();
+        let (exact, earlier) = step::home_candidate(made.0, version.0, at.0, range.first.0);
+        Ok((exact.then_some((at, packet)), earlier))
     }
 
     /// The first record of `within` whose version is at least `version`. Versions never fall along a log.
@@ -399,18 +415,13 @@ impl<'a> Archive<'a> {
         &self, version: Version, within: PackRange, range: PackRange,
     ) -> Result<Option<(Lsn, CommittedPacket)>> {
         let key = self.key(range)?;
-        let (mut low, mut high, mut found) = (within.first.0, within.last.0, None);
-        while low <= high {
+        let mut bounds = (within.first <= within.last).then_some((within.first.0, within.last.0));
+        let mut found = None;
+        while let Some((low, high)) = bounds {
             let middle = Lsn(step::midpoint(low, high));
             let Some(packet) = self.cut_in(range, &key, middle).await? else { return Ok(None); };
-            if packet.frame(middle).ok_or_else(malformed)?.cut.version() < version {
-                let Some(next) = step::search_right(middle.0) else { break; };
-                low = next;
-            } else {
-                found = Some((middle, packet));
-                let Some(previous) = step::search_left(low, middle.0) else { break; };
-                high = previous;
-            }
+            let below = packet.frame(middle).ok_or_else(malformed)?.cut.version() < version;
+            (bounds, found) = step::narrow(low, middle.0, high, below, (middle, packet), found);
         }
         Ok(found)
     }
@@ -426,17 +437,18 @@ impl<'a> Archive<'a> {
         let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
         for pack in manifest.packs.iter().skip(manifest.seek(after.next().ok_or_else(malformed)?)) {
-            let range = pack.range;
-            let next = after.next().ok_or_else(malformed)?;
-            let Some(left) = step::pack_budget(range.first.0, next.0, result.len(), max) else { break; };
-            let Some(packets) = self.page(range, &self.key(range)?, next, through, left).await? else { break; };
-            for packet in packets {
-                after = packet.last();
-                result.push(packet);
-                if step::page_complete(after.0, through.0) { return Ok(result); }
-            }
+            let Some(packets) = self.next_page(pack.range, after, through, result.len(), max).await? else { break; };
+            if append_page(&mut result, &mut after, through, packets) { break; }
         }
         Ok(result)
+    }
+
+    async fn next_page(
+        &self, range: PackRange, after: Lsn, through: Lsn, used: usize, max: usize,
+    ) -> Result<Option<Vec<CommittedPacket>>> {
+        let next = after.next().ok_or_else(malformed)?;
+        let Some(left) = step::pack_budget(range.first.0, next.0, used, max) else { return Ok(None); };
+        self.page(range, &self.key(range)?, next, through, left).await
     }
 
     async fn page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Option<Vec<CommittedPacket>>> {
@@ -477,6 +489,15 @@ impl<'a> Archive<'a> {
     }
 }
 
+fn append_page(result: &mut Vec<CommittedPacket>, after: &mut Lsn, through: Lsn, packets: Vec<CommittedPacket>) -> bool {
+    for packet in packets {
+        *after = packet.last();
+        result.push(packet);
+        if step::page_complete(after.0, through.0) { return true; }
+    }
+    false
+}
+
 /// The public header of an archived frame.
 fn header(frame: &Frame) -> Result<FrameHeader> { Ok(StoredFrame::decode(&frame.body)?.opening.header) }
 
@@ -515,6 +536,14 @@ mod tests {
         assert_eq!(page(Ok(vec![7])), Ok(Some(vec![7])));
         assert_eq!(page(Err((true, 1))), Ok(None));
         assert_eq!(page(Err((false, 2))), Err(2));
+    }
+
+    #[test]
+    fn search_keeps_the_earliest_hit_and_stops_at_the_endpoints() {
+        assert_eq!(step::narrow(1, 2, 4, true, 2, Some(5)), (Some((3, 4)), Some(5)));
+        assert_eq!(step::narrow(1, 2, 4, false, 2, Some(5)), (Some((1, 1)), Some(2)));
+        assert_eq!(step::narrow(0, 0, 0, false, 0, None), (None, Some(0)));
+        assert_eq!(step::narrow(1, u64::MAX, u64::MAX, true, 2, None), (None, None));
     }
 
     #[test]

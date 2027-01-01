@@ -15123,6 +15123,13 @@ rust/crates/outbound/src/http_client.rs	metadata_read	shell	Reads the bounded re
 rust/crates/outbound/src/http_client.rs	metadata_request	shell	Builds the origin request and replaces Host with the grant authority.
 rust/crates/outbound/src/http_client.rs	scheme_error	shell	Names the direction of a TLS scheme mismatch.
 rust/crates/outbound/src/refresh.rs	refresh_failed	shell	Samples the clock again for fallback and returns after_failure with the original error.
+rust/crates/reclaim-ledger/src/seal_archive.rs	append_page	shell	Appends through the first packet satisfying page_complete.
+rust/crates/reclaim-ledger/src/seal_archive.rs	edit_manifest	shell	Waits once per attempt and repeats only on retry_manifest.
+rust/crates/reclaim-ledger/src/seal_archive.rs	edit_manifest_once	shell	Applies placement or prefix removal to one manifest and writes under its observed tag.
+rust/crates/reclaim-ledger/src/seal_archive.rs	home_in	shell	Looks up one clipped pack and projects home_candidate into a hit and continuation.
+rust/crates/reclaim-ledger/src/seal_archive.rs	next_page	shell	Uses pack_budget to read only a contiguous pack within the allowance.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	decode_packet	shell	Converts slot offsets and decodes bytes only after packet_fits.
+rust/crates/reclaim-ledger/src/seal_archive/pack.rs	place	shell	Reads one index pair and requires slot_end and slot_position before constructing the slot.
 rust/crates/s3/src/registers.rs	read	shell	Fetches the owner-bound object and dispatches failures to unread and successes to read_body.
 rust/crates/reclaim-ledger/src/collection.rs	bad_key	shell	Constructs the typed key anomaly with the offending path.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	from	shell	Forwards the continued loss database to EndedIssuer::attested.
