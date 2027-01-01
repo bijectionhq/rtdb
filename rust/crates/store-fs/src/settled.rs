@@ -622,7 +622,8 @@ pub(crate) fn confirmed<T>(value: T, same_parent: bool) -> Option<T> {
 pub(crate) fn flush_result<E>(ran: Result<(), E>, missing: bool, root_present: bool) -> Flush<E> {
     match ran {
         Err(error) if missing && root_present => Flush::Nowhere(error),
-        result => Flush::Ran(result),
+        Ok(()) => Flush::Ran(Ok(())),
+        Err(error) => Flush::Ran(Err(error)),
     }
 }
 
@@ -708,7 +709,7 @@ pub(crate) enum PublicationStep<T> { Conflict, Durable(T), Ephemeral }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Conflict <==> !current,
     out is Ephemeral <==> current && staged is None,
-    current && staged matches Some(file) ==> out == PublicationStep::Durable(file),
+    current ==> (staged matches Some(file) ==> out == PublicationStep::Durable(file)),
 ))]
 pub(crate) fn publish_stage<T>(current: bool, staged: Option<T>) -> PublicationStep<T> {
     if !current { return PublicationStep::Conflict; }

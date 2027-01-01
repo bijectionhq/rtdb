@@ -61,7 +61,7 @@
         "rust/crates/domain/src/tenant.rs"
       ],
       "require": {
-        "a selector is judged by the Cell it names": "Some\\(cell\\)\\s+if\\s+cell\\s+==\\s+from\\s+=>\\s+Names::Lost,\\s+Some\\(cell\\)\\s+if\\s+cell\\s+==\\s+to\\s+=>\\s+Names::Replacement,\\s+_\\s+=>\\s+Names::Other,",
+        "a selector is judged by the Cell it names": "let\\s+names\\s+=\\s+renaming::named_cell\\(named\\s+==\\s+Some\\(from\\),\\s+named\\s+==\\s+Some\\(to\\)\\);",
         "a local account is judged as one": "Self::Local\\s+\\{\\s+realm,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(SelectorKind::Account,\\s+Some\\(realm\\)\\),",
         "a selector the decision drops has no renaming": "Renaming::Drops\\s+=>\\s+None,"
       }

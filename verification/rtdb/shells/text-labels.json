@@ -23,7 +23,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "neither the record nor the stored row of a batch spells a label": "let named = \\|label: &Vec<u8>\\| rtdb_fold_persisted::persisted::batch_label\\(base\\.snapshot\\(\\)\\.lineage_keys\\(\\), label\\);\\s*if matches!\\(ended_source, RecordEndedLabels::Author\\) \\{ ended = ended\\.iter\\(\\)\\.map\\(named\\)\\.collect\\(\\); \\}\\s*let labels = labels\\.iter\\(\\)\\.map\\(named\\)\\.chain\\(ended\\.iter\\(\\)\\.cloned\\(\\)\\)\\.collect\\(\\);"
+        "neither the record nor the stored row of a batch spells a label": "let ended = named_labels\\(keys, ended_source, ended\\);\\s*let labels = labels\\.iter\\(\\)\\.map\\(\\|label\\| rtdb_fold_persisted::persisted::batch_label\\(keys, label\\)\\)\\.chain\\(ended\\.iter\\(\\)\\.cloned\\(\\)\\)\\.collect\\(\\);[\\s\\S]*?fn named_labels\\(keys: &LineageKeys, source: RecordEndedLabels<'_>, ended: BTreeSet<Vec<u8>>\\) -> BTreeSet<Vec<u8>> \\{\\s*match source \\{\\s*RecordEndedLabels::Author => ended\\.iter\\(\\)\\.map\\(\\|label\\| rtdb_fold_persisted::persisted::batch_label\\(keys, label\\)\\)\\.collect\\(\\),\\s*RecordEndedLabels::Carried\\(_\\) => ended,\\s*\\}\\s*\\}"
       }
     }
   ]

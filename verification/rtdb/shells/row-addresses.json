@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "The Home writer consults schema admission before authoring address slots": "let address_admitted = address_enabled\\(before, address_source\\);[\\s\\S]*?meta = changes\\.stage_effects\\(base, record, cut, floor, memory, histories, address_admitted, &mut buffer, meta\\)\\?;[\\s\\S]*?fn address_enabled\\(before: &DbHead, address_source: RecordRowAddresses<'_>\\) -> bool \\{\\s*writer_step::address_authoring_enabled\\(\\s*matches!\\(address_source, RecordRowAddresses::Author\\),\\s*before\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\.any\\(\\|\\(family, id\\)\\| family == RowAddresses::NAME && id == RowAddresses::ID\\),[\\s\\S]*?self\\.address\\(base, address_admitted, buffer, effect\\)\\?;[\\s\\S]*?fn address<P: PutDocument>\\(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot, P>, effect: &Effect\\) -> Result<\\(\\)> \\{[\\s\\S]*?if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(buffer, effect\\)\\?[\\s\\S]*?if db_writer_w50_step::missing_signature\\(owes_an_address\\(effect\\), signed, keyed_rows\\.len\\(\\)\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: receipt \\}\\);"
+        "The Home writer consults schema admission before authoring address slots": "let address_admitted = address_enabled\\(before, address_source\\);[\\s\\S]*?meta = changes\\.stage_effects\\(base, record, cut, floor, memory, histories, address_admitted, &mut buffer, meta\\)\\?;[\\s\\S]*?fn address_enabled\\(before: &DbHead, address_source: RecordRowAddresses<'_>\\) -> bool \\{\\s*writer_step::address_authoring_enabled\\(\\s*matches!\\(address_source, RecordRowAddresses::Author\\),\\s*before\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\.any\\(\\|\\(family, id\\)\\| family == RowAddresses::NAME && id == RowAddresses::ID\\),[\\s\\S]*?self\\.address\\(base, address_admitted, buffer, effect\\)\\?;[\\s\\S]*?fn address<P: PutDocument>\\(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot, P>, effect: &Effect\\) -> Result<\\(\\)> \\{\\s*if !address_admitted \\{ return Ok\\(\\(\\)\\); \\}\\s*let Some\\(\\(table, header\\)\\) = addressed_event\\(buffer, effect\\)\\? else \\{ return refuse_unsigned\\(owes_an_address\\(effect\\)\\); \\};[\\s\\S]*?refuse_unsigned\\(db_writer_w50_step::missing_signature\\(owes_an_address\\(effect\\), signed, self\\.keyed_rows\\.len\\(\\)\\)\\)\\?;\\s*self\\.row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: receipt \\}\\);[\\s\\S]*?fn refuse_unsigned\\(missing: bool\\) -> Result<\\(\\)> \\{\\s*if missing \\{ Err\\(crate::errors::invalid_record\\(\\)\\) \\} else \\{ Ok\\(\\(\\)\\) \\}\\s*\\}"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "The writer publishes signed Home slots and keyed coordinates together": "(?s)if !row_slots.is_empty\\(\\) \\{\\s*sections.row_addresses = Some\\(RowAddresses::from_local_slots\\(\\s*cut.basis.database_id\\(\\), rtdb_storage_encoding::coord::Version\\(cut.basis.position\\(\\)\\), row_slots,\\s*\\)\\?\\.with_keyed_rows\\(keyed_rows\\)\\?\\);"
+        "The writer publishes signed Home slots and keyed coordinates together": "(?s)if !row_slots\\.is_empty\\(\\) \\{\\s*let \\(database, version\\) = \\(cut\\.basis\\.database_id\\(\\), cut\\.basis\\.version\\(\\)\\);\\s*sections\\.row_addresses = Some\\(RowAddresses::from_local_slots\\(database, version, row_slots\\)\\?\\.with_keyed_rows\\(keyed_rows\\)\\?\\);"
       }
     },
     {
@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "an address receipt is derived from the header actually assigned by the writer": "(?s)if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(crate::errors::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
+        "an address receipt is derived from the header actually assigned by the writer": "(?s)if !address_admitted \\{ return Ok\\(\\(\\)\\); \\}\\s*let Some\\(\\(table, header\\)\\) = addressed_event\\(buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(crate::errors::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
       },
       "forbid": {
         "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)",
@@ -181,7 +181,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "no typed row is erased whole, since such an erase signs no address": "(?s)for effect in effects \\{.*?if erases_typed_row_whole\\(effect\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?match effect \\{.*?fn erases_typed_row_whole.*?effect\\.row_change\\(\\)\\.zip\\(effect\\.written_table\\(\\)\\)\\.is_some_and\\(\\|\\(change, table\\)\\| change\\.is_unsigned\\(typed_data_table\\(table\\)\\)\\)"
+        "no typed row is erased whole, since such an erase signs no address": "(?s)for effect in effects \\{\\s*require_stageable\\(effect\\)\\?;.*?fn require_stageable\\(effect: &Effect\\) -> Result<\\(\\)> \\{\\s*if effect\\.written_table\\(\\)\\.is_some_and\\(is_receipts_table\\) \\|\\| erases_typed_row_whole\\(effect\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?fn erases_typed_row_whole.*?effect\\.row_change\\(\\)\\.zip\\(effect\\.written_table\\(\\)\\)\\.is_some_and\\(\\|\\(change, table\\)\\| change\\.is_unsigned\\(typed_data_table\\(table\\)\\)\\)"
       }
     },
     {

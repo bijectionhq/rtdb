@@ -47,7 +47,7 @@
       "require": {
         "a confined scan admits only pages meeting its range": "let\\s*PageRange\\s*\\{\\s*lower,\\s*upper\\s*\\}\\s*=\\s*PageRange\\s*\\{\\s*lower,\\s*upper\\s*\\}\\.confined\\(self\\.read\\.confined\\);\\s*if\\s*lower\\s*>\\s*upper\\s*\\{\\s*return\\s*false;\\s*\\}",
         "a confined scan clamps its task's rows to its range": "let\\s*PageRange\\s*\\{\\s*lower:\\s*range_lower,\\s*upper:\\s*range_upper\\s*\\}\\s*=\\s*task\\.range\\.confined\\(self\\.read\\.confined\\);",
-        "a task's rows start at the range's lower iid and stop above its upper": "let\\s+low\\s*=\\s*rows\\.seek\\(0,\\s*\\|header\\|\\s*header\\.iid\\s*<\\s*range_lower\\)\\?;[\\s\\S]{0,200}?if\\s+header\\.iid\\s*<=\\s*range_upper\\s*\\{\\s*heads\\.push"
+        "a task's rows start at the range's lower iid and stop above its upper": "heads\\.extend\\(Self::initial_head\\(rows, range_lower, range_upper, self\\.pages\\.page\\(index\\)\\.priority, group\\)\\?\\);[\\s\\S]*?fn initial_head\\(rows: &ActiveRows, lower: Iid, upper: Iid, priority: usize, group: usize\\) -> Result<Option<Head>> \\{\\s*let low = rows\\.seek\\(0, \\|header\\| header\\.iid < lower\\)\\?;\\s*if low >= rows\\.len\\(\\) \\{ return Ok\\(None\\); \\}\\s*let header = rows\\.header\\(low\\)\\?;\\s*Ok\\(\\(header\\.iid <= upper\\)\\.then\\(\\|\\| standing\\(header, \\(priority, low, group\\)\\)\\)\\)\\s*\\}"
       }
     }
   ]

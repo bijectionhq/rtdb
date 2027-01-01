@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "the single-log witness cannot stand for a placed history": "witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, answer\\)\\?[\\s\\S]*?None => WitnessCheck::Invalid,[\\s\\S]*?if !context_held\\(view, witness, scope, latest\\) \\|\\| !confirmed_cut\\(view, at\\)\\? \\{ return Ok\\(None\\); \\}[\\s\\S]*?fn context_held\\([\\s\\S]*?!\\(context\\.is_err\\(\\)[\\s\\S]*?\\|\\| rtdb_fold_persisted::index::require_read_owner\\(view\\.head, head\\.basis\\)\\.is_err\\(\\)\\)"
+        "the single-log witness cannot stand for a placed history": "witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, answer\\)\\?[\\s\\S]*?None => WitnessCheck::Invalid,[\\s\\S]*?if !context_held\\(view, witness, scope, latest\\) \\|\\| !confirmed_cut\\(view, at\\)\\? \\{ return Ok\\(None\\); \\}[\\s\\S]*?fn context_held\\([\\s\\S]*?witness\\.check_context\\(view\\.cut\\.basis\\.database_id\\(\\), meta\\.incarnation_at\\(latest\\), scope\\)\\.is_ok\\(\\)[\\s\\S]*?&& history_held\\(view, witness\\.cut\\(\\)\\)[\\s\\S]*?fn history_held\\(view: &View<'_>, at: Cut\\) -> bool \\{[\\s\\S]*?&& rtdb_fold_persisted::index::require_read_owner\\(view\\.head, view\\.cut\\.basis\\)\\.is_ok\\(\\)"
       }
     }
   ]

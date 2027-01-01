@@ -328,7 +328,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "let\\s+records_erasure\\s+=\\s+tx\\.effects\\.iter\\(\\)\\.any\\(Effect::records_erasure\\);\\s+let\\s+erasure_stated\\s+=\\s+record_shape::is_erasure_stated\\(\\s+receipt\\.erasure\\.map\\(\\|deadline\\|\\s+deadline\\.0\\),\\s+records_erasure,\\s+receipt\\.system_time\\.0,\\s+\\);"
+        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "if\\s+erasure_statement\\(tx\\)\\s+&&\\s+kept[\\s\\S]*?fn\\s+erasure_statement\\(tx:\\s+&ResolvedTransact\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+receipt\\s+=\\s+&tx\\.receipt;\\s+let\\s+records_erasure\\s+=\\s+tx\\.effects\\.iter\\(\\)\\.any\\(Effect::records_erasure\\);\\s+record_shape::is_erasure_stated\\(receipt\\.erasure\\.map\\(\\|deadline\\|\\s+deadline\\.0\\),\\s+records_erasure,\\s+receipt\\.system_time\\.0\\)\\s+\\}"
       }
     },
     {
@@ -376,7 +376,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a staged erase records the deadline its record's receipt stated (K11)": "Effect::FamilyErase\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ Effect::RowsOwed\\ \\{\\ \\.\\.\\ \\}\\ =>\\ meta\\ =\\ meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?,"
+        "a staged erase records the deadline its record's receipt stated (K11)": "Effect::Delete \\{ \\.\\. \\} \\| Effect::DeletePlaced \\{ \\.\\. \\} \\| Effect::Erase \\{ \\.\\. \\} \\| Effect::EraseIid \\{ \\.\\. \\}\\s*\\| Effect::FamilyErase \\{ \\.\\. \\} \\| Effect::RowsOwed \\{ \\.\\. \\} => stage_removal\\(buffer, meta, effect, erase_by\\),[\\s\\S]*?fn stage_removal<[^>]+>\\([^{]+\\{\\s*if matches!\\(effect, Effect::Delete \\{ \\.\\. \\} \\| Effect::DeletePlaced \\{ \\.\\. \\}\\) \\{\\s*stage_delete\\(buffer, effect\\)\\?;\\s*return Ok\\(meta\\);\\s*\\}\\s*stage_erase\\(buffer, effect\\)\\?;\\s*meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\s*\\}"
       }
     },
     {

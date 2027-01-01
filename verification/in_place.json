@@ -213332,6 +213332,9 @@
       }
     },
     "rust/crates/submit": {
+      "in_part": [
+        "rust/crates/submit/src/submit/columnar.rs"
+      ],
       "required": {
         "rtdb_submit::submit::columnar::columnar_step::all_null": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
         "rtdb_submit::submit::columnar::columnar_step::decimal_scale": "rust/crates/submit/src/submit/columnar/columnar_step.rs",

@@ -358,6 +358,7 @@ enum ChargePlan<'a> {
     Struct(&'a Vec<FieldType>),
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures
     out == match ty {
         ColumnType::Bool => ChargePlan::Fixed(Fixed::Bool),

@@ -381,7 +381,7 @@ pub(crate) fn split_selection(query: &Arc<Relation>) -> Result<Option<Rewrite>> 
         partial: partial_tests.condition(),
         consequences,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.mergeSelections`.
@@ -421,7 +421,7 @@ pub(crate) fn select_below_projection(query: &Arc<Relation>) -> Result<Option<Re
         is_copying,
         below,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.restrictBelowProject`: the selection stays, and a weaker one on the stored cells runs below the projection that
@@ -442,7 +442,7 @@ pub(crate) fn restrict_below_projection(query: &Arc<Relation>) -> Result<Option<
         is_copying,
         weaker,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.selectBelowInner`: a column compared with a constant, and the same constant for each column of either side that
@@ -470,7 +470,7 @@ pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Optio
         left: Arc::clone(left),
         right: Arc::clone(right),
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.selectBelowJoinLeft`, `Rule.selectBelowJoinRight`: the predicate reads one side, which the join never extends
@@ -533,7 +533,7 @@ pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
         scan: Arc::clone(scan_rel),
         tests,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.selectMembership`: a row whose id is in a short list of constants, as a disjunction of equalities.
@@ -547,7 +547,7 @@ pub(crate) fn select_membership(query: &Arc<Relation>) -> Result<Option<Rewrite>
         input: Arc::clone(input),
         member,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// `Rule.restateCondition`, `Rule.conditionIntoLeft`, `Rule.conditionIntoRight`: each conjunct that reads one side runs in
@@ -573,7 +573,7 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
         left: Arc::clone(left),
         right: Arc::clone(right),
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 fn unwrap_column_order_projection(plan: &Arc<Relation>) -> &Arc<Relation> {
@@ -688,7 +688,7 @@ pub(crate) fn condition_by_conjuncts(query: &Arc<Relation>) -> Result<Option<Rew
         is_steady,
         restated,
     });
-    realize(query, decision)
+    Rewrite::realize(query, decision)
 }
 
 /// Folds a projection that only selects distinct columns of an inner projection into that inner projection.
@@ -735,8 +735,10 @@ pub(crate) fn reorderable_join(relation: &Relation) -> bool {
     rules_step::reorderable_join_eligible(matches!(kind, JoinKind::Inner | JoinKind::Cross), volatile, total)
 }
 
-fn realize(query: &Arc<Relation>, decision: Option<Built<Arc<Relation>, Expr, (), ()>>) -> Result<Option<Rewrite>> {
-    rules_step::realize_rule(decision, |shape| materialize(shape).map(|plan| Rewrite::to(query, plan)))
+impl Rewrite {
+    fn realize(query: &Arc<Relation>, decision: Option<Built<Arc<Relation>, Expr, (), ()>>) -> Result<Option<Self>> {
+        rules_step::realize_rule(decision, |shape| materialize(shape).map(|plan| Self::to(query, plan)))
+    }
 }
 
 fn constant_outcome(predicate: &Expr) -> Option<bool> {

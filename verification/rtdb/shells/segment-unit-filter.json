@@ -82,7 +82,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "an exact physical source only matches within the common version prefix": "if self\\.versions\\.values\\(\\)\\.flat_map\\(BTreeMap::values\\)\\.flatten\\(\\)\\.all\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\) \\{\\s*return Cow::Borrowed\\(self\\);\\s*\\}\\s*let mut subjects = self\\.clone\\(\\);\\s*subjects\\.versions\\.retain\\(\\|_, rows\\| \\{\\s*rows\\.retain\\(\\|_, marks\\| \\{\\s*marks\\.retain\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\);\\s*!marks\\.is_empty\\(\\)\\s*\\}\\);\\s*!rows\\.is_empty\\(\\)\\s*\\}\\);\\s*Cow::Owned\\(subjects\\)"
+        "an exact physical source only matches within the common version prefix": "if self\\.versions\\.values\\(\\)\\.flat_map\\(BTreeMap::values\\)\\.flatten\\(\\)\\.all\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\) \\{\\s*return Cow::Borrowed\\(self\\);\\s*\\}\\s*let mut subjects = self\\.clone\\(\\);\\s*subjects\\.retain_prefix\\(through\\);\\s*Cow::Owned\\(subjects\\)\\s*\\}\\s*fn retain_prefix\\(&mut self, through: u64\\) \\{\\s*self\\.versions\\.retain\\(\\|_, rows\\| \\{\\s*rows\\.retain\\(\\|_, marks\\| \\{\\s*marks\\.retain\\(\\|mark\\| mask_step::source_prefix_covers\\(mark\\.version, through\\)\\);\\s*mask_step::retained_sources\\(marks\\.len\\(\\)\\)\\s*\\}\\);\\s*mask_step::retained_sources\\(rows\\.len\\(\\)\\)\\s*\\}\\);\\s*\\}"
       }
     },
     {

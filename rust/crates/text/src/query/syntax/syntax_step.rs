@@ -164,6 +164,7 @@ pub(super) fn is_near(length: usize, letters: usize, edits: usize, distance: usi
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Operator { And, Or, Not, Open, Close }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

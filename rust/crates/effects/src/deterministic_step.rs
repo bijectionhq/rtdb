@@ -312,7 +312,7 @@ pub(crate) fn call_bucket<D, A>(kind: SampledCallKind, refusal: Option<A>, norma
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires span < u64::MAX,
-    ensures out == draw % (span as int + 1), out <= span,
+    ensures out as int == (draw as int) % (span as int + 1), out <= span,
 ))]
 pub(crate) fn fragment_offset(draw: u64, span: u64) -> u64 {
     draw % (span + 1)

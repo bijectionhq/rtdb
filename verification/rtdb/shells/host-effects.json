@@ -25,7 +25,7 @@
         "a rendered set keeps the supplied item order": "pub fn set<T: Tla>\\(items: impl IntoIterator<Item = T>\\) -> String \\{\\s*let items: Vec<_> = items\\.into_iter\\(\\)\\.map\\(\\|item\\| item\\.tla\\(\\)\\)\\.collect\\(\\);\\s*format!\\(\"\\{\\{\\{\\}\\}\\}\", items\\.join\\(\", \"\\)\\)\\s*\\}",
         "a rendered string checks every byte before enclosing the original in quotes": "impl Tla for str \\{\\s*fn tla\\(&self\\) -> String \\{\\s*assert!\\(self\\.bytes\\(\\)\\.all\\(tla_step::label_byte\\), \"\\{self:\\?\\} needs no escape in TLA\\+\"\\);\\s*format!\\(\"\\\\\"\\{self\\}\\\\\"\"\\)\\s*\\}\\s*\\}",
         "a borrowed label delegates directly to the underlying value": "impl<T: Tla \\+ \\?Sized> Tla for &T \\{\\s*fn tla\\(&self\\) -> String \\{\\s*\\(\\*\\*self\\)\\.tla\\(\\)\\s*\\}\\s*\\}",
-        "a newly reached actor state checks the resulting population before enqueueing": "if reached\\.insert\\(to\\) \\{\\s*assert!\\(tla_step::within_limit\\(reached\\.len\\(\\), limit\\), \"[^\"]*\"\\);\\s*open\\.push_back\\(next\\);\\s*\\}",
+        "a newly reached actor state checks the resulting population before enqueueing": "if let Some\\(next\\) = tla_step::newly_reached\\(reached\\.insert\\(to\\), next\\) \\{\\s*assert!\\(tla_step::within_limit\\(reached\\.len\\(\\), limit\\), \"[^\"]*\"\\);\\s*open\\.push_back\\(next\\);\\s*\\}",
         "exclusive numbering checks capacity before enqueueing and uses the same population": "let count = numbers\\.len\\(\\);\\s*let to = \\*numbers\\.entry\\(next\\.tla\\(\\)\\)\\.or_insert_with\\(\\|\\| \\{\\s*assert!\\(tla_step::room_for_state\\(count, limit\\), \"[^\"]*\"\\);\\s*open\\.push_back\\(next\\);\\s*tla_step::next_number\\(count\\)\\s*\\}\\);"
       }
     },

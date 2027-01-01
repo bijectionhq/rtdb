@@ -40,7 +40,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, iid, versions, ends_visible, kept_counts \\} => \\{\\s*meta = meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?;\\s*meta = settle_exact\\(base, meta, cut, floor, table, id, iid, versions, ends_visible, kept_counts\\)\\?;\\s*\\}.*?fn settle_exact\\(.*?let \\(place, _\\) = rtdb_storage_encoding::row_key::split_key\\(key\\)\\.ok_or_else\\(crate::errors::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_total_count\\(table, &place, projection, 1, floor\\)\\?;"
+        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, iid, versions, ends_visible, kept_counts \\} =>\\s*settle_exact\\(base, meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?, cut, floor, table, id, iid, versions, ends_visible, kept_counts\\),.*?fn settle_exact\\(.*?let \\(place, _\\) = rtdb_storage_encoding::row_key::split_key\\(key\\)\\.ok_or_else\\(crate::errors::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*if counts_only\\(kept_counts\\) \\{ return settle_counts\\(meta, table, &place, kept_counts, floor\\); \\}.*?fn settle_counts\\(.*?meta = meta\\.keep_total_count\\(table, place, projection, 1, floor\\)\\?;"
       }
     },
     {

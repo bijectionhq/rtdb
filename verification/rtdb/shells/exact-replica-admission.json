@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/native-api/src/grpc/session_service.rs"],
       "require": {
-        "native compares the replica to the exact target before opening it": "self\\.admission\\.admit_exact_replica\\([\\s\\S]+?if !session_service_step::replica_identity\\(target\\.id, replica\\.read\\.database_id\\(\\), target\\.birth_key\\.len\\(\\)\\)\\s*\\|\\| !session_service_step::replica_scope\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\), replica\\.read\\.capability_scope\\(\\)\\)\\s*\\|\\| self\\.node\\(\\)\\.catalog\\(\\)\\.database\\(&call\\.database\\)\\.is_ok\\(\\)\\s*\\{\\s*return Err\\(status::map_status\\(placement_changed\\(\\)\\)\\);\\s*\\}\\s*Ok\\(scope\\)"
+        "native compares the replica to the exact target before opening it": "self\\.admission\\.admit_exact_replica\\([\\s\\S]+?let identity = session_service_step::replica_identity\\(target\\.id, replica\\.read\\.database_id\\(\\), target\\.birth_key\\.len\\(\\)\\);\\s*let scope_matches = session_service_step::replica_scope\\(\\s*target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\), replica\\.read\\.capability_scope\\(\\),\\s*\\);\\s*if !session_service_step::enrollment_matches\\(identity, scope_matches\\)\\s*\\|\\| self\\.node\\(\\)\\.catalog\\(\\)\\.database\\(&call\\.database\\)\\.is_ok\\(\\)\\s*\\{\\s*return Err\\(status::map_status\\(placement_changed\\(\\)\\)\\);\\s*\\}\\s*Ok\\(scope\\)"
       }
     },
     {

@@ -50,7 +50,7 @@
         "rust/crates/query-scan/src/page_metadata.rs"
       ],
       "require": {
-        "an ordering keeps a page that holds another kind": "\\(root,\\ \\*ordering\\ \\&\\&\\ holds_beside\\(flavour\\)\\)",
+        "an ordering keeps a page that holds another kind": "\\(root,\\ page_metadata_step::numeric_beside\\(\\*ordering,\\ holds_beside\\(root,\\ flavour\\)\\)\\)",
         "a page is skipped for a predicate by the verified rule": "may_match\\(self,\\ \\|test\\|\\ test\\.seen\\(columns\\),\\ \\|test,\\ column\\|\\ test\\.meets\\(column\\)\\)",
         "a placed date-time is compared beyond every zone offset": "if\\ placed\\ \\{\\ rounding\\ \\+\\ ZONE_SLACK\\ \\}\\ else\\ \\{\\ rounding\\ \\}",
         "bytes of two kinds have no stored order": "\\|leg\\|\\ is_byte_backed\\(leg\\)\\ \\&\\&\\ !same_byte_kind\\(leg,\\ \\&value\\)",
@@ -83,8 +83,8 @@
       ],
       "require": {
         "SQL atoms use the shared writer and advance only past a decoded field": "append_scalar\\(atom.scalar\\(\\), out\\);[\\s\\S]*?let key = \\*input;\\s*let \\(atom, rest\\) = if let Some\\(\\(field, rest\\)\\) = split_ordered_field\\(key\\) \\{\\s*\\(atom::read_shared\\(field, float_order\\).ok_or_else\\(malformed\\)\\?, rest\\)\\s*\\} else \\{\\s*let \\(field, rest\\) = split_wide_field\\(key\\).ok_or_else\\(malformed\\)\\?;\\s*\\(atom::read_wide\\(field\\), rest\\)\\s*\\};\\s*\\*input = rest;\\s*Ok\\(atom\\)",
-        "each scalar leg agrees with the family so far": "let mut family = None;\\s*for leg in logical\\.legs\\(\\) \\{\\s*let next = match leg \\{\\s*LogicalType::Null => continue,\\s*LogicalType::Scalar\\(scalar\\) => declared::comparison\\(&scalar\\)\\?,\\s*_ => return None,\\s*\\};\\s*if !step::agrees\\(family, next\\) \\{\\s*return None;\\s*\\}\\s*family = Some\\(next\\);\\s*\\}\\s*family\\s*\\}",
-        "timestamp keys check both the stored unit and the zone": "Value::Timestamp \\{ value, unit, timezone, \\.\\. \\} => \\{\\s*if !declared::instant\\(\\*unit, timezone\\.is_some\\(\\)\\) \\{ return None; \\}\\s*Self::InstantMicros\\(\\*value\\)",
+        "each scalar leg agrees with the family so far": "let mut family = None;\\s*for leg in logical\\.legs\\(\\) \\{\\s*let next = match leg \\{\\s*LogicalType::Null => continue,\\s*LogicalType::Scalar\\(scalar\\) => declared::comparison\\(&scalar\\)\\?,\\s*LogicalType::Nothing \\| LogicalType::List \\{ \\.\\. \\} \\| LogicalType::Struct\\(_\\) \\| LogicalType::Maybe\\(_\\)\\s*\\| LogicalType::Union\\(_\\) \\| LogicalType::RunEndEncoded \\{ \\.\\. \\} => return None,\\s*\\};\\s*family = Some\\(step::merge_family\\(family, next\\)\\?\\);\\s*\\}\\s*family\\s*\\}",
+        "timestamp keys check both the stored unit and the zone": "Value::Timestamp \\{ value, unit, timezone, \\.\\. \\} => \\{\\s*atom::instant_atom\\(\\*value, declared::instant\\(\\*unit, timezone\\.is_some\\(\\)\\)\\)\\s*\\}",
         "an unsigned value is keyed at the width SQL reads": "Value::U64\\(value\\)\\ =>\\ Self::Integer\\(\\(\\*value\\ as\\ i64\\)\\.into\\(\\)\\),"
       }
     },
