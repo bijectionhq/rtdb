@@ -15,7 +15,7 @@ use {rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}, rtdb_sto
 use tokio_util::sync::CancellationToken;
 
 fn id(number: u8) -> Value { let mut bytes = [0; 16]; bytes[15] = number; Value::Uuid(bytes) }
-fn join_tables() -> PartitionState {
+fn join_tables(id: impl Fn(u8) -> Value) -> PartitionState {
     let memory = MemoryBudget::new(1 << 27);
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, memory).unwrap();
@@ -28,7 +28,7 @@ fn join_tables() -> PartitionState {
     state
 }
 fn context() -> Arc<QueryContext> {
-    capture(join_tables(), BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()))
+    capture(join_tables(id), BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()))
 }
 fn capture(state: PartitionState, pool: BufferPool) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(pool), rtdb_query::open_source);
@@ -77,7 +77,7 @@ async fn live_probe_gets_exact_iids_without_a_page_bloom() {
 #[tokio::test]
 async fn persisted_probe_keeps_the_page_bloom_through_a_rename() {
     use rtdb_query::test_storage::{Pages, persist};
-    let state = join_tables();
+    let state = join_tables(id);
     let store = rtdb_unit_store::memory::writer();
     persist(&state, &store, Pages::Leaves, true).await;
     let context = capture(state, BufferPool::new(store, 1 << 24, rtdb_effects::system::monotonic()));
@@ -87,6 +87,22 @@ async fn persisted_probe_keeps_the_page_bloom_through_a_rename() {
     assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("w".into())));
     assert_eq!(entry(&filters[0], "iids"), None);
     assert!(matches!(entry(entry(&filters[0], "bloom_filter").unwrap(), "cardinality"), Some(Value::I64(n)) if *n > 0));
+    assert_eq!(rows(&context, sql).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn stored_integer_ids_keep_exact_candidates_without_a_page_bloom() {
+    use rtdb_query::test_storage::{Pages, persist};
+    let state = join_tables(|n| Value::I64(i64::from(n)));
+    let store = rtdb_unit_store::memory::writer();
+    persist(&state, &store, Pages::Leaves, true).await;
+    let context = capture(state, BufferPool::new(store, 1 << 24, rtdb_effects::system::monotonic()));
+    let sql = "SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id";
+    let measured = rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap();
+    let filters = filters(scan(&measured, "bar"));
+    assert_eq!(filters.len(), 1);
+    assert_eq!(entry(&filters[0], "bloom_filter"), None);
+    assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&Value::I64(2)));
     assert_eq!(rows(&context, sql).await.unwrap().len(), 2);
 }
 

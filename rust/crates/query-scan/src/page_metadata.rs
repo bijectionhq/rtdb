@@ -559,6 +559,11 @@ fn may_hold_bytes(column: ColumnStatistics<'_>, bytes: &[u8], positions: &[u32; 
     column.bloom().map_or(Ok(true), |bloom| BloomFilter::contains_serialized_positions(bloom, positions))
 }
 
+/// Only byte-backed scalar legs can contribute a Bloom to a leaf's column statistics.
+pub fn can_hold_page_bloom(data_type: &LogicalType) -> bool {
+    data_type.any_scalar_leg(is_byte_backed)
+}
+
 fn is_byte_backed(leg: &ScalarType) -> bool {
     matches!(leg, ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uuid | ScalarType::Uri | ScalarType::Binary | ScalarType::FixedSizeBinary(_))
 }

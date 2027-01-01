@@ -202,6 +202,7 @@ Without a reader the primary scan remains available, while a stale declaration o
 A stored valid interval can split or be clipped, and a later page can supply the system end.
 `SystemColumn::requires_resolution` excludes these comparisons from leaf and join Bloom pruning.
 For a join probe traced to one table, `QueryContext::page_seed` omits the Bloom when no partition of the captured table has persisted tries.
+The join also skips the Bloom when no scalar leg of the probe column can carry the byte statistics checked by the reader.
 Live rows can still use exact IID candidates, and a build over the distinct-key limit keeps the lower bound for scan evidence.
 Rounded extrema tied with a strict limit require evaluation on the original cell.
 

@@ -420,9 +420,8 @@ impl PushdownBuilder {
             let blooms = join_filters_step::probe_seed_step(blooms, || context.page_seed(scan.map(|scan| &scan.table.name)));
             let holds_uri = |data_type: &LogicalType| data_type.any_scalar_leg(|leg| matches!(leg, ScalarType::Uri));
             visit_join_keys(condition, build, probe, |expression, field| {
-                let blooms = blooms.filter(|_| join_filters_step::bloom_compatible(
-                    holds_uri(&expression.data_type()), holds_uri(&field.data_type),
-                ));
+                let blooms = blooms.filter(|_| rtdb_query_scan::can_hold_page_bloom(&field.data_type)
+                    && join_filters_step::bloom_compatible(holds_uri(&expression.data_type()), holds_uri(&field.data_type)));
                 let iids = IidCandidates::for_probe(field, iid_limit, probe_iids.as_ref());
                 let plan = join_filters_step::filter_plan(
                     blooms, iids.is_some(), rows, PENDING_POSITIONS * size_of::<u32>(), DENSE_WORDS * size_of::<u64>(),
@@ -919,6 +918,27 @@ mod tests {
         fn table_rows(&self, _: &rtdb_plan::QualifiedTable) -> Option<u64> { None }
         fn table_iids(&self, _: &rtdb_plan::QualifiedTable) -> Option<TableIids> { None }
         fn page_seed(&self, _: Option<&rtdb_plan::QualifiedTable>) -> Option<StatsSeed> { Some(seed()) }
+    }
+
+    #[test]
+    fn a_probe_without_byte_legs_skips_the_page_bloom() {
+        let memory = MemoryBudget::new(4 << 20);
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let mixed = LogicalType::from_legs([integer.clone(), text.clone()]);
+        for (ty, expected) in [(integer.clone(), false), (integer.maybe(), false), (text, true), (mixed, true)] {
+            let field = |id| Field { id: ColumnId(id), name: "value".into(), qualifier: None,
+                qualified_only: false, unnamed: false, data_type: ty.clone() };
+            let (build, probe) = (field(0), field(1));
+            let condition = Expr::binary(rtdb_plan::BinaryOp::Eq, build.expression(), probe.expression());
+            let schema = Schema::new(vec![build]).unwrap();
+            let relation = Relation::empty(Schema::new(vec![probe]).unwrap());
+            let builder = PushdownBuilder::new(Some(&condition), &schema, relation.schema(), &relation, 100_000, true,
+                &SeededProbe(Arc::clone(&memory))).unwrap();
+            assert_eq!(builder.needs_rows(), expected);
+            assert_eq!(builder.finish(&memory).unwrap().is_some(), expected);
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

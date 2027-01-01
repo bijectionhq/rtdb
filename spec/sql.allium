@@ -493,6 +493,7 @@
 -- Two URIs compare under `<` and in a sort by the same normal form that decides whether they are equal.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
+-- A probe column without a byte-backed scalar leg has no page Bloom filter. Its exact IID candidates remain available.
 -- A join filters its own probe side only when a probe row that matches nothing gives no row.
 -- A key filter on a join's output reaches the left side of any join below, and the right side of each that emits its right rows and refuses no second match.
 -- It passes a filter, a sort, a distinct, a set operation and an unnest unchanged, and a group by its group keys, but no row bound, window, row number or mark.
