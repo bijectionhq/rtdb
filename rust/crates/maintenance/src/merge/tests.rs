@@ -3049,6 +3049,73 @@ impl SnapshotSource for Held {
 }
 
 #[tokio::test]
+async fn snapshot_derivation_funds_one_output_at_a_time_and_keeps_all_its_predecessors() -> Result<()> {
+    use rtdb_catalog::{CatalogTrie, TableCatalog, TrieCatalog};
+    use rtdb_fold_persisted::index::SectionDerivation;
+    use rtdb_index::section::{Section, SectionKey};
+    use rtdb_storage_encoding::coord::Version;
+
+    struct Observe {
+        times: Arc<std::sync::Mutex<Vec<Timestamp>>>,
+        history: Vec<StoredEvent>,
+    }
+
+    impl SectionDerivation for Observe {
+        fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &RowHistories) -> Result<Section> {
+            let [event] = file else { panic!("each output has one event") };
+            assert_eq!(histories[&event.iid], self.history);
+            self.times.lock().unwrap().push(event.system_from);
+            VersionCounts.derive(key, file, histories)
+        }
+    }
+
+    let memory = MemoryBudget::new(8 << 20);
+    let (mut compactor, mut run) = task_run(Arc::clone(&memory), RecencyMode::Partition)?;
+    let table = run.job.table.clone();
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0098);
+    compactor.store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
+    let day = 86_400_000_000_i64;
+    let times: Vec<_> = (1_i64..=80).rev().map(|n| (n * day, StoredOperation::DELETE)).collect();
+    let history = versions(&times);
+    let file = stored_file(&compactor.store, &memory, database, 1, &TrieKey::l0(Version(80))?, &history).await?;
+    let catalog = TrieCatalog::default().with_live_tries(table.clone(), [CatalogTrie::published(&file)?])?;
+    let basis = PartitionValue::loaded(catalog, TableCatalog::default().with_entries_for([table.clone()])?, None,
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).snapshot();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
+    let derivation = Box::new(Observe { times: Arc::clone(&seen), history: history.clone() });
+    let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&compactor.store), 4 << 20, rtdb_effects::system::monotonic()));
+    let compactor = compactor.with_projections(Maintained { keys: vec![key], derivation, declarations: Vec::new() }, pool);
+    let projections = compactor.output_projections(&run.job, &basis).unwrap();
+    assert!(projections.retained.is_some());
+    run.outputs[0].sections = Some(compactor.empty_sections(&projections)?);
+    let mut dealt = Dealt::none();
+    for (index, mut event) in page(&history).into_iter().enumerate() {
+        if index != 0 {
+            let until = event.system_from.0 + day;
+            event.recency = Some(Timestamp(until));
+            let date = Some(CivilDate::from_epoch_day(until / day)?);
+            let first = &run.outputs[0];
+            let mut output = MergeOutput::pending(first.spill.clone(), date, &[], first.schema.clone().with_recency_layout(date));
+            output.sections = first.sections.as_ref().map(crate::key_tables::SectionRuns::sibling);
+            run.outputs.push(output);
+        }
+        dealt = dealt.with(index, event);
+    }
+    assert!(history.len() * 2 * 65_536 > memory.limit_bytes());
+    compactor.write_indexed_pages(&projections, &table, &mut run.outputs, dealt, RowHistories::new(), RowHistories::new(),
+        &[], &CancellationToken::new()).await?;
+    assert_eq!(*seen.lock().unwrap(), history.iter().map(|event| event.system_from).collect::<Vec<_>>());
+    assert!(run.outputs.iter().all(|output| output.leaves.len() == 1));
+    drop(run);
+    drop(projections);
+    drop(basis);
+    drop(compactor);
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_index_rewrite_keeps_only_its_surviving_identities_across_hot_and_cold_files() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, ColdArchiveRoot, ColdManifest, ColdRunEntry, TableCatalog, TrieCatalog, put_cold_manifest};
     use rtdb_fold_core::erasure::LineageErasures;

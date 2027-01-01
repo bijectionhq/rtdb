@@ -1312,38 +1312,57 @@ impl SegmentCompactor {
         outside: RowHistories, later: RowHistories,
         path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
-        let mut histories = BTreeMap::<_, Vec<_>>::new();
+        if let Some((basis, storage)) = projections.retained {
+            return self.index_outputs(projections, (table, basis, storage), outputs, dealt, path, cancellation).await;
+        }
+        let mut histories = RowHistories::new();
         let dealt = dealt.into_outputs();
         let mut output_events = Vec::with_capacity(dealt.len());
         let mut charges = Vec::with_capacity(dealt.len());
         for (index, events) in dealt {
             let (stored, charge) = self.write_dealt_page(outputs, index, &events, path, cancellation)?;
-            if projections.retained.is_none() {
-                add_output_history(&mut histories, &outside, &stored);
-            }
+            add_output_history(&mut histories, &outside, &stored);
             output_events.push((index, stored));
             charges.push(charge);
         }
         complete_histories(&mut histories, outside, later);
-        self.index_outputs(projections, table, outputs, output_events, &histories, cancellation).await
-    }
-
-    /// Derives the index entries of every output, and moves what they hold past the limit to the store.
-    async fn index_outputs(
-        &self, projections: &OutputProjections<'_>, table: &rtdb_storage_encoding::id::TableRef, outputs: &mut [MergeOutput],
-        output_events: Vec<(usize, Vec<rtdb_format::event::StoredEvent>)>,
-        histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
-    ) -> Result<()> {
         for (index, events) in output_events {
             crate::unless_closed(cancellation)?;
-            self.extend_sections(projections, table, outputs, (index, events), histories, cancellation).await?;
-            if outputs.first().and_then(|output| output.sections.as_ref()).is_some_and(crate::key_tables::SectionRuns::group_fits) {
-                continue;
-            }
-            let mut held: Vec<_> = outputs.iter_mut().filter_map(|output| output.sections.as_mut()).collect();
-            crate::key_tables::store_past_limit(&mut held, &self.memory, &self.store).await?;
+            Self::extend_sections(projections, outputs, index, &events, &histories)?;
+            drop(events);
+            self.spill_sections(outputs).await?;
         }
         Ok(())
+    }
+
+    /// With predecessors from a fixed root, each output is independent.
+    /// Release its events and its retained histories before spilling runs or opening the next page.
+    async fn index_outputs(
+        &self, projections: &OutputProjections<'_>,
+        (table, basis, storage): (&rtdb_storage_encoding::id::TableRef, &Snapshot, &Arc<rtdb_unit_store::cache::BufferPool>),
+        outputs: &mut [MergeOutput], dealt: Dealt<PageEvent>, path: &[u8], cancellation: &CancellationToken,
+    ) -> Result<()> {
+        for (index, events) in dealt.into_outputs() {
+            let (stored, charge) = self.write_dealt_page(outputs, index, &events, path, cancellation)?;
+            drop(events);
+            crate::unless_closed(cancellation)?;
+            let rows = rtdb_fold_persisted::persisted::output_section_rows(
+                basis, storage, &self.memory, table, stored, cancellation,
+            ).await?;
+            Self::extend_sections(projections, outputs, index, &rows.events, &rows.histories)?;
+            drop(rows);
+            drop(charge);
+            self.spill_sections(outputs).await?;
+        }
+        Ok(())
+    }
+
+    async fn spill_sections(&self, outputs: &mut [MergeOutput]) -> Result<()> {
+        if outputs.first().and_then(|output| output.sections.as_ref()).is_some_and(crate::key_tables::SectionRuns::group_fits) {
+            return Ok(());
+        }
+        let mut held: Vec<_> = outputs.iter_mut().filter_map(|output| output.sections.as_mut()).collect();
+        crate::key_tables::store_past_limit(&mut held, &self.memory, &self.store).await
     }
 
     /// Writes the rows dealt to one output as a page, and returns them as they are stored with the charge that holds them.
@@ -1355,27 +1374,18 @@ impl SegmentCompactor {
         let output = outputs.get_mut(index).ok_or_else(unplaced)?;
         let batch = output.schema.batch(events, &page_memory)?;
         let page = EventBatch::new(batch.as_record_batch().clone())?;
-        let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
+        let mut stored = Vec::with_capacity(events.len());
+        for row in 0..events.len() { stored.push(page.read_event(row)?); }
         drop(page);
         output.write_page(batch, page_memory.used_bytes(), events, path, &self.config, &self.memory, cancellation)?;
         Ok((stored, charge))
     }
 
     /// Derives the index entries of one output from its events and the histories of their rows.
-    async fn extend_sections(
-        &self, projections: &OutputProjections<'_>, table: &rtdb_storage_encoding::id::TableRef, outputs: &mut [MergeOutput],
-        (index, events): (usize, Vec<rtdb_format::event::StoredEvent>),
-        histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
+    fn extend_sections(
+        projections: &OutputProjections<'_>, outputs: &mut [MergeOutput], index: usize,
+        events: &[rtdb_format::event::StoredEvent], histories: &RowHistories,
     ) -> Result<()> {
-        let rows;
-        let (events, histories) = if let Some((basis, storage)) = projections.retained {
-            rows = rtdb_fold_persisted::persisted::output_section_rows(
-                basis, storage, &self.memory, table, events, cancellation,
-            ).await?;
-            (&rows.events, &rows.histories)
-        } else {
-            (&events, histories)
-        };
         let output = outputs.get_mut(index).and_then(|output| output.sections.as_mut())
             .ok_or_else(|| crate::invalid("An indexed merge output has no section admission"))?;
         for &key in &projections.keys {
