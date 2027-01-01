@@ -216,7 +216,7 @@ impl From<AddressBlock> for String {
 /// Matches in order; an address-constrained matching user rejects an unknown address immediately.
 /// A remote address that isn't an IP literal is treated as unknown.
 pub fn method_for(rules: &[MethodRule], user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
-    chosen(&seen_from(rules, remote_address), user)
+    chosen(seen_from(rules, remote_address), user)
 }
 
 fn address_of(remote_address: Option<&str>) -> Option<IpAddr> {
@@ -224,24 +224,34 @@ fn address_of(remote_address: Option<&str>) -> Option<IpAddr> {
 }
 
 /// One rule for every name.
-fn every(method: Method, place: login_step::Place) -> Vec<(Method, login_step::Rule<'static>)> {
-    vec![(method, login_step::Rule { user: None, place, gives: false })]
+fn every(method: Method, place: login_step::Place) -> Option<(Method, login_step::Rule<'static>)> {
+    Some((method, login_step::Rule { user: None, place, gives: false }))
 }
 
 fn gives_trust(rules: &[MethodRule]) -> bool {
     rules.iter().any(|rule| rule.method == Method::Trust)
 }
 
-fn seen_from<'a>(rules: &'a [MethodRule], remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'a>)> {
-    let caller = address_of(remote_address);
-    rules.iter().map(|rule| (rule.method, rule.seen_from(caller))).collect()
+fn seen_from<'a>(
+    rules: &'a [MethodRule], remote_address: Option<&str>,
+) -> impl Iterator<Item = (Method, login_step::Rule<'a>)> + Clone + use<'a> {
+    let caller = if rules.is_empty() { None } else { address_of(remote_address) };
+    rules.iter().map(move |rule| (rule.method, rule.seen_from(caller)))
 }
 
 /// The method of the rule that decides for `user` ([`login_step::deciding_rule`]).
-fn chosen(rules: &[(Method, login_step::Rule<'_>)], user: Option<&str>) -> Option<Method> {
-    let seen: Vec<_> = rules.iter().map(|(_, rule)| *rule).collect();
-    let at = login_step::deciding_rule(&seen, user.map(str::as_bytes))?;
-    rules.get(at).map(|(method, _)| *method)
+fn chosen<'a>(
+    rules: impl IntoIterator<Item = (Method, login_step::Rule<'a>), IntoIter: Clone>, user: Option<&str>,
+) -> Option<Method> {
+    let mut rules = rules.into_iter();
+    let name = user.map(str::as_bytes);
+    if let (1, Some(1)) = rules.size_hint() {
+        let (method, rule) = rules.next()?;
+        return login_step::deciding_rule(&[rule], name).map(|_| method);
+    }
+    let seen: Vec<_> = rules.clone().map(|(_, rule)| rule).collect();
+    let at = login_step::deciding_rule(&seen, name)?;
+    rules.nth(at).map(|(method, _)| method)
 }
 
 #[derive(Clone, Debug)]
@@ -445,19 +455,24 @@ impl Authenticator {
     }
 
     pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
-        chosen(&self.login_rules(remote_address), user)
+        chosen(self.login_rules(remote_address), user)
     }
 
     /// The login rules in their order, as they read for a caller at this address. A form without rules of its own has at most one.
-    fn login_rules(&self, remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'_>)> {
-        match &self.authentication {
+    fn login_rules<'a>(
+        &'a self, remote_address: Option<&str>,
+    ) -> impl IntoIterator<Item = (Method, login_step::Rule<'a>), IntoIter: Clone> + use<'a> {
+        let implicit: Option<(Method, login_step::Rule<'a>)> = match &self.authentication {
             Authentication::SingleRootUser { .. } => every(Method::Password, login_step::Place::Anywhere),
             Authentication::InsecureLocalRoot => {
                 let loopback = address_of(remote_address).map(|address| address.to_canonical().is_loopback());
                 every(Method::Trust, login_step::development_place(loopback))
             }
-            _ => seen_from(self.listed_rules(), remote_address),
-        }
+            Authentication::Disabled | Authentication::UserList { .. } => None,
+            #[cfg(feature = "oidc")]
+            Authentication::OpenIdConnect(_) => None,
+        };
+        implicit.into_iter().chain(seen_from(self.listed_rules(), remote_address))
     }
 
     /// The rules that the configuration lists, of which a form without rules of its own has none.
@@ -916,6 +931,50 @@ mod tests {
     fn listed(name: &str, incarnation: u8) -> BTreeMap<String, LocalAccount> {
         let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
         [(name.to_owned(), LocalAccount::new(hash, AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+    }
+
+    #[test]
+    fn one_rule_and_longer_lists_keep_the_deciding_position_and_unknown_address_refusal() {
+        let local = MethodRule {
+            method: Method::Password, user: Some("alice".into()), remote_address: Some(AddressBlock::parse("10.0.0.0/8").unwrap()),
+        };
+        let mut rules = vec![local.clone()];
+        for count in [1, 2, 17] {
+            rules.resize(count, MethodRule::any(Method::Trust));
+            let fallback = (count > 1).then_some(Method::Trust);
+            assert_eq!(method_for(&rules, Some("alice"), None), None);
+            assert_eq!(method_for(&rules, Some("alice"), Some("unknown")), None);
+            assert_eq!(method_for(&rules, Some("alice"), Some("::ffff:10.1.1.2")), Some(Method::Password));
+            assert_eq!(method_for(&rules, Some("alice"), Some("11.1.1.2")), fallback);
+            assert_eq!(method_for(&rules, Some("bob"), None), fallback);
+        }
+        rules.fill(local);
+        rules.push(MethodRule::any(Method::DeviceAuth));
+        assert_eq!(method_for(&rules, Some("bob"), None), Some(Method::DeviceAuth));
+    }
+
+    #[tokio::test]
+    async fn projected_rules_recheck_the_typed_name_proved_name_and_current_peer() {
+        let auth = Authenticator::open(AuthConfig::UserList {
+            users: BTreeMap::new(), grants: Grants::new(),
+            rules: vec![
+                MethodRule {
+                    method: Method::Password, user: Some("alice".into()), remote_address: Some(AddressBlock::parse("10.0.0.0/8").unwrap()),
+                },
+                MethodRule::any(Method::Trust),
+            ],
+        }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        let outside = Some("192.0.2.1");
+        let inside = Some("10.1.2.3");
+        let named = Entry { by: Method::Trust, asked: Some("alice".to_owned()) };
+        assert!(!auth.lets_in(&named, "bob", inside));
+        assert!(!auth.lets_in(&named, "bob", None));
+        assert!(auth.lets_in(&named, "bob", outside));
+        let login = auth.name_trusted(Some("alice"), outside).unwrap();
+        let principal = auth.admit_configured(login).unwrap();
+        assert!(auth.admits_from(&principal, outside).is_ok());
+        assert!(auth.admits_from(&principal, inside).is_err());
+        assert!(auth.admits_from(&principal, None).is_err());
     }
 
     #[test]
