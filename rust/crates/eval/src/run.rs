@@ -335,7 +335,7 @@ impl<'a> ProgramRun<'a> {
                 self.eval_run_const(*slot, inner, input, mask, ctx).map(Cow::Owned)
             }
             ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
-                self.eval_call(dispatch, args, result_type, input, mask, ctx)?.pop().map(Cow::Owned).ok_or_else(row_missing)
+                self.eval_row_call(dispatch, args, result_type, input, mask, ctx).map(Cow::Owned)
             }
         })
     }
@@ -415,7 +415,7 @@ impl<'a> ProgramRun<'a> {
                 .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_CORRELATED_COLUMN, "Correlated row is unavailable"))?,
             LoweredNode::RunConst { slot, inner, .. } => self.eval_run_const(*slot, inner, source, mask, ctx)?,
             LoweredNode::Call { dispatch, args, result_type } => {
-                self.eval_call(dispatch, args, result_type, source, mask, ctx)?.pop().ok_or_else(row_missing)?
+                self.eval_row_call(dispatch, args, result_type, source, mask, ctx)?
             }
             LoweredNode::Drawn { slot, inner } => self.drawn_value(*slot, inner, source, mask, ctx)?,
             LoweredNode::Cast { input, plan } => {
@@ -622,6 +622,50 @@ impl<'a> ProgramRun<'a> {
         Ok(selected)
     }
 
+    /// A plain call has one argument slice. A unary kernel can take a borrowed cell directly.
+    fn eval_row_call(
+        &mut self, dispatch: &ComputeDispatch, args: &[ProgramNode], result_type: &LogicalType,
+        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        let policy = dispatch.evaluation_policy();
+        if policy.order != ArgumentOrder::Eager || policy.access != OperandAccess::Values
+            || column::calls::evaluated_for_null(policy, args).is_some()
+        {
+            return self.eval_call(dispatch, args, result_type, input, mask, ctx)?.pop().ok_or_else(row_missing);
+        }
+        let catalog = self.catalog;
+        let invoke = |values: &[Value]| {
+            let kernel = match dispatch {
+                ComputeDispatch::Single(handle) => {
+                    let kernel = catalog.compute_overload(*handle)?.kernel;
+                    ctx.check_cancelled()?;
+                    kernel
+                }
+                ComputeDispatch::PerLeg(legs) => {
+                    ctx.check_cancelled()?;
+                    catalog.compute_overload(catalog.compute_leg(legs, values)?)?.kernel
+                }
+            };
+            kernel.eval_row(values, result_type, ctx)
+        };
+        match args {
+            [] => invoke(&[]),
+            [arg] => {
+                let value = self.eval_operand(arg, input, mask, ctx)?;
+                invoke(std::slice::from_ref(value.as_ref()))
+            }
+            [left, right] => invoke(&[
+                self.eval_one_value(left, input, mask, ctx)?,
+                self.eval_one_value(right, input, mask, ctx)?,
+            ]),
+            _ => {
+                let mut values = Vec::with_capacity(args.len());
+                for arg in args { values.push(self.eval_one_value(arg, input, mask, ctx)?); }
+                invoke(&values)
+            }
+        }
+    }
+
     fn eval_call(
         &mut self,
         dispatch: &ComputeDispatch,
@@ -638,8 +682,8 @@ impl<'a> ProgramRun<'a> {
         if let Some(nulls) = self.eval_call_literal_nulls(policy, args, batch, mask, ctx)? {
             return Ok(nulls);
         }
-        let eval_args = self.eval_call_arguments(policy.order, args, batch, mask, ctx)?;
-        self.eval_call_dispatch(dispatch, &eval_args, args.len(), result_type, mask.len(), ctx)
+        let mut eval_args = self.eval_call_arguments(policy.order, args, batch, mask, ctx)?;
+        self.eval_call_dispatch(dispatch, &mut eval_args, args.len(), result_type, mask.len(), ctx)
     }
 
     fn eval_call_special(
@@ -797,7 +841,7 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_call_dispatch(
-        &self, dispatch: &ComputeDispatch, eval_args: &[Vec<Value>], arity: usize,
+        &self, dispatch: &ComputeDispatch, eval_args: &mut [Vec<Value>], arity: usize,
         result_type: &LogicalType, n: usize, ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
         let mut out = Vec::with_capacity(n);
@@ -1115,10 +1159,13 @@ fn is_nonnull_cast(node: &ProgramNode) -> bool {
     matches!(node, ProgramNode::Lowered(LoweredNode::Cast { input, .. }) if !input.data_type().nullable())
 }
 
-fn fill_row_args(row_pos: usize, eval_args: &[Vec<Value>], row_args: &mut Vec<Value>, ctx: &EvalContext<'_>) -> Result<()> {
+fn fill_row_args(row_pos: usize, eval_args: &mut [Vec<Value>], row_args: &mut Vec<Value>, ctx: &EvalContext<'_>) -> Result<()> {
     if run_step::cancellation_check_due(row_pos) { ctx.check_cancelled()?; }
     row_args.clear();
-    for col in eval_args { row_args.push(value_at(col, row_pos)?); }
+    for col in eval_args {
+        let cell = col.get_mut(row_pos).ok_or_else(row_missing)?;
+        row_args.push(std::mem::replace(cell, Value::Null));
+    }
     Ok(())
 }
 
@@ -1134,10 +1181,6 @@ fn boolean_operand(value: &Value, message: &str) -> Result<Option<bool>> {
 fn spread(len: usize, positions: &[usize], values: Vec<Value>) -> Result<Vec<Value>> {
     let rows = crate::pieces::spread(len, positions, values).ok_or_else(row_missing)?;
     Ok(rows.into_iter().map(|value| value.unwrap_or(Value::Null)).collect())
-}
-
-fn value_at(column: &[Value], row: usize) -> Result<Value> {
-    column.get(row).cloned().ok_or_else(row_missing)
 }
 
 /// The two sides of a conjunction that is asked only for true, itself or through IS TRUE.

@@ -195,6 +195,38 @@ mod tests {
     }
 
     #[test]
+    fn row_calls_keep_eager_argument_order_and_selected_nulls() {
+        use rtdb_lang::ScalarId;
+        let effects = DeterministicEffects::new(Seed(23), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let mut field = int_field(0, "x");
+        field.data_type = LogicalType::Scalar(ScalarType::Utf8);
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let text = |s: &str| Expr::Literal(Value::Utf8(s.to_owned()));
+        let lower = Expr::call(ScalarId::Lower, vec![x]).unwrap();
+        let equal = Expr::call(ScalarId::Nullif, vec![lower.clone(), text("abc")]).unwrap();
+        let row = [Value::Utf8("ABC".into())];
+        assert_eq!(evaluate(&equal, &schema, &row, &params, &ctx).unwrap(), Value::Null);
+        let greatest = Expr::call(ScalarId::Greatest, vec![text("aaa"), lower, text("aba")]).unwrap();
+        assert_eq!(evaluate(&greatest, &schema, &row, &params, &ctx).unwrap(), Value::Utf8("abc".into()));
+
+        let int = |i| Expr::Literal(Value::I64(i));
+        let division = Expr::binary(BinaryOp::Divide, int(1), int(0));
+        let missing = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
+        for (first, second, code) in [
+            (division.clone(), missing.clone(), rtdb_lang::errors::DIVISION_BY_ZERO),
+            (missing, division, rtdb_plan::errors::MISSING_PARAMETER),
+        ] {
+            let call = Expr::call(ScalarId::Greatest, vec![first, second]).unwrap();
+            assert_eq!(evaluate(&call, &schema, &row, &params, &ctx).unwrap_err().code, code);
+        }
+    }
+
+    #[test]
     fn row_patterns_use_the_selected_text_and_leave_unreached_patterns_unread() {
         let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 20);
