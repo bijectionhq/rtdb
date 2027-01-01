@@ -31,6 +31,19 @@ struct Places {
 impl Places {
     fn depends(&self) -> Depends<Iid> { Depends { router: self.router, whole: self.whole, places: self.exact.iter().copied().collect() } }
 
+    fn include_root(&mut self, coverage: witnesses_step::Root<&BTreeSet<Vec<u8>>>, digest: impl Fn(&TableRef, &[u8]) -> Iid, data: &TableRef) {
+        use witnesses_step::Root;
+        match coverage {
+            Root::Exact(places) => {
+                for place in places {
+                    self.include(&digest, data, Some(place));
+                }
+            }
+            Root::Membership => {}
+            Root::Whole => self.include(&digest, data, None),
+        }
+    }
+
     fn include(&mut self, digest: impl Fn(&TableRef, &[u8]) -> Iid, table: &TableRef, place: Option<&[u8]>) {
         self.whole = witnesses_step::whole_after(self.whole, place.is_some());
         if let Some(place) = witnesses_step::exact_addition(self.whole, place) {
@@ -54,25 +67,17 @@ impl WatchedWitness {
 
     /// `digest` names a place of a table as the change feed of the database names it.
     pub fn new(interest: WitnessInterest, digest: impl Fn(&TableRef, &[u8]) -> Iid) -> Self {
-        use witnesses_step::Root;
         let selection = interest.evidence.selection();
         let data = selection.table.table_ref();
         let footprint = interest.evidence.footprint();
         let mut dependencies = BTreeMap::<TableRef, Places>::new();
         // Always index the data definition, including a selection whose membership set is empty.
         let root = dependencies.entry(data.clone()).or_default();
-        match witnesses_step::root(
+        let coverage = witnesses_step::root(
             footprint.row_scope().map(|(places, _)| places), || footprint.membership().is_some(),
             &selection.partition_in, || selection.predicate().grows(),
-        ) {
-            Root::Exact(places) => {
-                for place in places {
-                    root.include(&digest, &data, Some(place));
-                }
-            }
-            Root::Membership => {}
-            Root::Whole => root.include(&digest, &data, None),
-        }
+        );
+        root.include_root(coverage, &digest, &data);
         footprint.visit_watch_places(|section, place| {
             let table = &section.table;
             dependencies.entry(table.clone()).or_default().include(&digest, table, place);
@@ -86,6 +91,14 @@ impl WatchedWitness {
 
 /// The place that a touch of a table's definition names. Nothing reads it.
 const NO_PLACE: Iid = Iid([0; 16]);
+
+fn touch_parts(touch: &FeedTouch) -> (Touch, &TableRef, &Iid) {
+    match touch {
+        FeedTouch::Table(table) => (Touch::Definition, table, &NO_PLACE),
+        FeedTouch::Router(table, place) => (Touch::Router, table, place),
+        FeedTouch::Place(table, place) => (Touch::Place, table, place),
+    }
+}
 
 pub(super) struct Witnesses {
     roll: Roll,
@@ -130,11 +143,7 @@ impl Witnesses {
         to_judge(&self.roll, activity.is_uncertain(), ordered.0, judged.map(|lower| lower.0), woken.as_micros(), &mut found);
         let mut told = BTreeMap::<&TableRef, Told>::new();
         for touch in activity.touches() {
-            let (touch, table, place) = match touch {
-                FeedTouch::Table(table) => (Touch::Definition, table, &NO_PLACE),
-                FeedTouch::Router(table, place) => (Touch::Router, table, place),
-                FeedTouch::Place(table, place) => (Touch::Place, table, place),
-            };
+            let (touch, table, place) = touch_parts(touch);
             let Some(watchers) = self.tables.get(table) else { continue };
             disturbed(watchers, touch, place, told.entry(table).or_default(), &mut found);
         }

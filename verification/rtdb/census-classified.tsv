@@ -2079,17 +2079,19 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	sender	shell	Hosted li
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	serving	shell	reads the serving head and names its scope
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	status_state	shell	Passes the live service state and quarantine flag to database_state.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	orders the suspension and reads its fence
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	Bind the suspension receipt and extract its fence.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	cut	shell	reads a cut from its message
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	follow	shell	names the head that in_place_w40_step::followed chooses
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lift	shell	orders the resume under each head that lifting gives, a fixed number of times
-rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lifting	shell	sorts the answer to a resume by its kind
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lifting	shell	Distinguish a returned successor from an unresolved lift.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	moved	shell	puts the head that stopped in the refusal
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	refused	shell	lifts the suspension and words what in_place_w40_step::is_settled decides
-rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	restore	shell	orders the steps of one restore and also copies the order for the desk; is_at tells whether the judged head stands
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	restore	shell	Compare the stopped head and lift the suspension on disagreement.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	restored	shell	lifts the suspension after a restore that undid nothing and names the scope that serves
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	resume	shell	puts each value in the field of a resume order
-rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	step_key	shell	digests the fields of an order into the key of one step
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	step_key	shell	Hash the ordered restore fields and preserve the retry timestamp.
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	is_at	shell	Project the optional judged head into restore_matches.
+rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	lift_refusal	shell	Follow a moved head or propagate a terminal refusal.
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	attached	shell	names the one access that no Attach recorded
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	reaches_born	shell	gathers what the birth says of the caller; reach_step::reaches decides
 rust/crates/adapter-services/src/cell/lifecycle/reads.rs	require_reach	shell	Loads the hosted caller's binding and maps a negative reaches_born decision to the common forbidden refusal
@@ -2210,7 +2212,7 @@ rust/crates/adapter-services/src/data/adapter/change_feed.rs	check_interest_afte
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	clear_feed_family	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	definition	shell	reads one feed definition; open callees: read_cut_refusal (adapter-services/src/data/adapter.rs)
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	floor_delivery	shell	selects a signer with floor_sealer and sorts the admitted interest IDs
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	floor_delivery	shell	Collect admitted members and retain the first signing authority.
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	floor_raised	shell	makes one call and words its error
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	floors	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	floors_for	shell	binds an interest to its read call and forwards the feed result or refusal
@@ -2222,9 +2224,9 @@ rust/crates/adapter-services/src/data/adapter/change_feed.rs	judged	shell	binds 
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	keyed_touches	shell	makes one call and words its error; open callees: adapter_keyed_changes (database/src/serving.rs), place (adapter-services/src/data/service.rs or adapter-services/src/protocol/interests.rs), refusal_of (adapter-services/src/data/adapter.rs)
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	lapse	shell	sleeps until the deadline calculated by micros_until_lapse
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	page	shell	binds an interest to its read call and forwards the feed result or refusal
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	redefined	shell	collects table-specific failures after looking up the cursor definitions
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	redefined	shell	Deliver definition failures only to the affected interests.
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	retained_floor	shell	binds an interest to its read call and forwards the feed result or refusal
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	retained_floor_advanced	shell	samples the retained floor until the step reports progress
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	retained_floor_advanced	shell	Poll until floor_advanced observes a later floor.
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	retained_floor_for	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	same_authority	shell	binds an interest to its read call and forwards the feed result or refusal
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	seal_positioned_page	shell	opens and attaches evidence only for a positioned cut selected by seal_plan
@@ -2232,8 +2234,12 @@ rust/crates/adapter-services/src/data/adapter/change_feed.rs	stamp	shell	binds a
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	touches	shell	makes one call and words its error; open callees: adapter_changes (database/src/serving.rs), refusal_of (adapter-services/src/data/adapter.rs)
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-services/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-services/src/data/adapter.rs)
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	wake_at	shell	Projects the wall sample, keeper lower bound, premise and previous wake through translated_wake or fallback_wake
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_advances	shell	reads candidate witnesses at the calibrated cut and collects stable rechecks, invalidations and individual refusals
-rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_round	shell	samples the keeper when witness_due requests a round and stamps the cut with the resulting clock
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_advances	shell	Collect witness updates only at an observed head.
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	witness_round	shell	Query the keeper when a witness is due and stamp the cut.
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit_members	shell	Collect only the registered id for a single-interest floor read.
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	advance_at_head	shell	Read activity and apply live witness results for the selected candidates.
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	record_cause	shell	Stamp an invalidation at its causal commit or report the read failure.
+rust/crates/adapter-services/src/data/adapter/change_feed.rs	wait_floor_poll	shell	Pace directory floor reads on the monotonic clock.
 rust/crates/adapter-services/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-services/src/data/service.rs or adapter-services/src/verbs.rs)
 rust/crates/adapter-services/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2401,14 +2407,14 @@ rust/crates/adapter-services/src/idle_owner.rs	poll_write	shell	Forwards the tas
 rust/crates/adapter-services/src/idle_owner.rs	serve	shell	Serves one supplied stream and logs a connection failure selected by idle_owner_step::session_failure.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	charges the frame and checked fields before decoding the bytes accepted by mark_codec_step
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	encoder	shell	returns the Prost encoder for the selected message types
-rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
+rust/crates/adapter-services/src/ingress.rs	admit_answer	shell	Validate the selected relay witness and replace the header.
 rust/crates/adapter-services/src/ingress.rs	admit_route	shell	authorizes the resolved home and binds it to the private request origin
 rust/crates/adapter-services/src/ingress.rs	channel	shell	takes a connection of rtdb-cell to the pool and maps its refusal to a status
 rust/crates/adapter-services/src/ingress.rs	client_headers	shell	Projects each HTTP header name to client_header and requires every header to pass.
 rust/crates/adapter-services/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-services/src/ingress.rs	forward	shell	admits the route, then ingress_step decides the forward and the witness headers; open callees: admit_route, forward_routed (this file)
 rust/crates/adapter-services/src/ingress.rs	forward_changes	shell	forwards the commands and replies of one feed; feed_claim and feed_end decide its claim and its end
-rust/crates/adapter-services/src/ingress.rs	forward_routed	shell	follows the route that ingress_step::forward chose and admits a direct answer by its witness; open callees: channel, send, admit_answer and the forward_ functions (this file)
+rust/crates/adapter-services/src/ingress.rs	forward_routed	shell	Apply bounded_answer before forwarding the direct response.
 rust/crates/adapter-services/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-services/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-services/src/protocol/status.rs)
 rust/crates/adapter-services/src/ingress.rs	lost_call	shell	maps the loss verdict to a deadline or transport status carrying the handed-off effect
@@ -2417,9 +2423,11 @@ rust/crates/adapter-services/src/ingress.rs	new	shell	starts with an empty chann
 rust/crates/adapter-services/src/ingress.rs	open_channel	shell	opens the pool transport over the supplied stream and reports the ingress I/O anomaly on failure
 rust/crates/adapter-services/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-services/src/ingress.rs	refuse_private_exchange	shell	rejects family exchanges and peer directory paths before target resolution
-rust/crates/adapter-services/src/ingress.rs	route_database	shell	resolves the identity selected by ingress_step::destination or finds a serving member within the verified certificate grants
+rust/crates/adapter-services/src/ingress.rs	route_database	shell	Resolve a single selector according to the ingress destination.
 rust/crates/adapter-services/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-services/src/ingress.rs	serving_pool	shell	Searches granted pools in certificate order for a router candidate with a writer key and reports unavailability if none exists.
+rust/crates/adapter-services/src/ingress.rs	relay_answer	shell	Project delegation header multiplicity and terminal status for answer.
+rust/crates/adapter-services/src/ingress.rs	route_target	shell	Validate client headers and consume the binary database selector.
 rust/crates/adapter-services/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
 rust/crates/adapter-services/src/protocol/change_feed.rs	answers	shell	Groups scan and page outcomes as Page and interest and authority notices as Control before requires_release judges the frame.
 rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_bytes_refusal	shell	encodes the change feed budget dimension as an overloaded refusal
@@ -2528,11 +2536,11 @@ rust/crates/adapter-services/src/protocol/interests.rs	active_authorities	shell	
 rust/crates/adapter-services/src/protocol/interests.rs	add_scope	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	admission	shell	gives back what it holds
 rust/crates/adapter-services/src/protocol/interests.rs	admit	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	amend_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	amend_rows	shell	Apply the watch change to the keyed place or the selected rows.
 rust/crates/adapter-services/src/protocol/interests.rs	authorities_asked	shell	buffers calls for live authorities under lasts_a_handoff and cuts_short and returns each result or Unauthorized with its handle
 rust/crates/adapter-services/src/protocol/interests.rs	authorities_lapsed	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	check_authorities	shell	Collects the failed answers by handle and returns them when interests_w46_step::checked withholds an activity result.
-rust/crates/adapter-services/src/protocol/interests.rs	decode	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	decode	shell	Collect distinct validated row and indexed interests.
 rust/crates/adapter-services/src/protocol/interests.rs	delist_table_posting	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	drop_scope	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	end_authority	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
@@ -2550,7 +2558,7 @@ rust/crates/adapter-services/src/protocol/interests.rs	next_lapse	shell	Interest
 rust/crates/adapter-services/src/protocol/interests.rs	next_witness_wake	shell	gives back what it holds; open callees: next_wake (adapter-services/src/protocol/interests/witnesses.rs)
 rust/crates/adapter-services/src/protocol/interests.rs	of_table	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	pinned_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	proper_families	shell	Visits the smaller of the registered families and possible proper prefixes, passing each match to posting_step::hear.
+rust/crates/adapter-services/src/protocol/interests.rs	proper_families	shell	Scan known families or probe proper prefixes according to scan_families.
 rust/crates/adapter-services/src/protocol/interests.rs	range_completeness	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	read_scopes	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	reading	shell	Collects candidates from concerned and proper_families for all before and after images, then resolves each distinct id to its selection and scope.
@@ -2559,15 +2567,15 @@ rust/crates/adapter-services/src/protocol/interests.rs	record_target_index	shell
 rust/crates/adapter-services/src/protocol/interests.rs	register	shell	passes the call on with its own arguments; open callees: register_target (this file)
 rust/crates/adapter-services/src/protocol/interests.rs	register_authority	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	register_target	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	renew_authority	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	renew_authority	shell	Update lapse indexes only for the admitted renewed entry.
 rust/crates/adapter-services/src/protocol/interests.rs	scan_columns	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	scopes	shell	gives back what it holds
 rust/crates/adapter-services/src/protocol/interests.rs	selection	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	table_read	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	tables	shell	gives back what it holds
 rust/crates/adapter-services/src/protocol/interests.rs	target	shell	gives back what it holds
-rust/crates/adapter-services/src/protocol/interests.rs	unanswerable	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-services/src/protocol/interests.rs	unregister	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-services/src/protocol/interests.rs	unanswerable	shell	Collect definition and projection refusals for affected interests.
+rust/crates/adapter-services/src/protocol/interests.rs	unregister	shell	Withdraw watch state and remove an indexed posting when both inputs exist.
 rust/crates/adapter-services/src/protocol/interests.rs	unregister_authority	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	valid	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-services/src/protocol/interests.rs	with_scope	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
@@ -2585,14 +2593,16 @@ rust/crates/adapter-services/src/protocol/interests/place.rs	of_range	shell	make
 rust/crates/adapter-services/src/protocol/interests/place.rs	of_terms	shell	collects the terms that field_term keeps by the name of their field and makes their key
 rust/crates/adapter-services/src/protocol/interests/place.rs	pinned	shell	hands the listed ids and the answer of only_ids to pinned of place_step
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	amend_watch	shell	Forwards amendments and exact place digests to the applied feed watch.
-rust/crates/adapter-services/src/protocol/interests/witnesses.rs	candidates	shell	Combines the ids returned by to_judge and disturbed for the touches on this page.
+rust/crates/adapter-services/src/protocol/interests/witnesses.rs	candidates	shell	Collect and deduplicate the disturbed witness postings.
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	include	shell	Applies the whole-table and exact-place decisions to the digest set.
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	insert	shell	Registers the roll entry and forwards table dependencies to the posting index.
-rust/crates/adapter-services/src/protocol/interests/witnesses.rs	new	shell	Applies witnesses_step::root to the data table and appends the footprint's section and router postings.
+rust/crates/adapter-services/src/protocol/interests/witnesses.rs	new	shell	Register witness dependencies with the proven root decision.
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	next_wake	shell	Converts the earliest scheduled wake to the node clock.
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	observed	shell	Converts the two clocks to microseconds and hands the observation to judged.
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	recheck	shell	gives back what it holds
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	remove	shell	Withdraws an existing registration and drops tables with no remaining postings.
+rust/crates/adapter-services/src/protocol/interests/witnesses.rs	include_root	shell	Apply exact, membership or whole coverage to the root watch.
+rust/crates/adapter-services/src/protocol/interests/witnesses.rs	touch_parts	shell	Project a feed touch into the interval index coordinates.
 rust/crates/adapter-services/src/protocol/lifecycle.rs	refusal	shell	Passes lifecycle anomalies to routed_refusal at the lifecycle site
 rust/crates/adapter-services/src/protocol/lifecycle.rs	unavailable	shell	Constructs the empty unavailable wire reason
 rust/crates/adapter-services/src/protocol/native.rs	apply_term	shell	Applies the selected term_write to its field or renders term_fault.
@@ -2944,6 +2954,11 @@ rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_memory	shel
 rust/crates/adapter-services/src/protocol/database.rs	to_wire	shell	Copies the bytes that identifier_bytes gives for the database id.
 rust/crates/adapter-services/src/protocol/interests.rs	default	shell	Starts an index, or the retained interests of a table, with empty collections and a default feed watch.
 rust/crates/adapter-services/src/protocol/interests.rs	place_keys	shell	Hands the place to row_prefix_range, which decides the key range or that no key holds it.
+rust/crates/adapter-services/src/protocol/interests.rs	amend_selection	shell	Transmit the selection to the place or whole-table watch.
+rust/crates/adapter-services/src/protocol/interests.rs	check_count	shell	Convert sealed_interest_count_valid failures to field refusals.
+rust/crates/adapter-services/src/protocol/interests.rs	def_kind	shell	Project the target into the definition admission classes.
+rust/crates/adapter-services/src/protocol/interests.rs	hear_prefixes	shell	Look up each proper nonempty prefix and collect its postings.
+rust/crates/adapter-services/src/protocol/interests.rs	remove_membership	shell	Withdraw the id from its authority membership.
 rust/crates/adapter-services/src/protocol/principal.rs	submit_principal	shell	Takes the bytes of the principal's receipt owner.
 rust/crates/adapter-services/src/protocol/release.rs	cleared	shell	Splits the cleared answer and keeps its closure check beside the reply.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	at	shell	Reads the position of the verified opening.

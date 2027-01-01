@@ -42,6 +42,17 @@ impl FeedPort {
             .ok_or(Reason::ReadOvertaken(proto::Empty {}))
     }
 
+    async fn wait_floor_poll(&self) {
+        self.opened.monotonic.sleep(Duration::from_secs(1)).await;
+    }
+
+    fn admit_members(admitted: &mut Vec<InterestId>, registered: Option<InterestId>, members: &std::collections::BTreeSet<InterestId>) {
+        match registered {
+            Some(id) => admitted.push(id),
+            None => admitted.extend(members.iter().copied()),
+        }
+    }
+
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
     ) -> Option<(Vec<InterestId>, FloorsSealer)> {
@@ -49,20 +60,15 @@ impl FeedPort {
         let mut admitted = Vec::new();
         let mut delivery: Option<FloorsSealer> = None;
         for (_, call, members) in interests.active_authorities() {
-            if registered.is_some_and(|id| !members.contains(&id)) {
+            if !change_feed_step::floor_member(registered.map(|id| members.contains(&id))) {
                 continue;
             }
             let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
                 continue;
             };
-            match registered {
-                Some(id) => admitted.push(id),
-                None => admitted.extend(members.iter().copied()),
-            }
-            delivery = Some(match delivery {
-                None => admission,
-                Some(sealer) => change_feed_step::floor_sealer((sealer.signs(), sealer), (admission.signs(), admission)),
-            });
+            Self::admit_members(&mut admitted, registered, members);
+            let prior = delivery.map(|sealer| (sealer.signs(), sealer));
+            delivery = Some(change_feed_step::choose_sealer(prior, (admission.signs(), admission)));
         }
         let sealer = delivery?;
         admitted.sort_unstable();
@@ -107,10 +113,10 @@ impl FeedPort {
         for table in tables {
             let read = self.opened.attachment().adapter_feed_definition(table, request.after, request.after_event.is_some()).await
                 .map_err(|error| read_cut_refusal(self.database_id(), None, &error));
-            match read {
-                Ok(page) => if let Some(defined) = page.defined { ended.extend(interests.unanswerable(table, &defined.def)); },
-                Err(unknown @ Reason::UnknownTable(_)) => ended.extend(interests.of_table(table).map(|(id, ..)| (id, unknown.clone()))),
-                Err(reason) => return Err(reason),
+            let unknown = matches!(read, Err(Reason::UnknownTable(_)));
+            match change_feed_step::definition_result(read, unknown)? {
+                Ok(page) => ended.extend(page.defined.into_iter().flat_map(|defined| interests.unanswerable(table, &defined.def))),
+                Err(reason) => ended.extend(interests.of_table(table).map(|(id, ..)| (id, reason.clone()))),
             }
         }
         Ok(ended)
@@ -123,9 +129,9 @@ impl FeedPort {
         // One due wake requests a round for the entire deadline index.
         let due = interests.next_witness_wake().map(|wake| wake.as_micros());
         let clock = if change_feed_step::witness_due(due, wall.as_micros()) {
-            match self.opened.attachment().adapter_trusted_time().await {
-                Ok(time) => DeadlineWake::Witnessed { lower: time.timestamp(), wall },
-                Err(_) => DeadlineWake::Unwitnessed { wall },
+            match change_feed_step::trusted_lower(self.opened.attachment().adapter_trusted_time().await) {
+                Some(time) => DeadlineWake::Witnessed { lower: time.timestamp(), wall },
+                None => DeadlineWake::Unwitnessed { wall },
             }
         } else {
             DeadlineWake::Unasked { wall }
@@ -140,30 +146,44 @@ impl FeedPort {
         let mut advances = WitnessAdvances::default();
         let mut invalid = Vec::new();
         if let Some(head) = head {
-            let cut = head.cut();
-            advances.observed = Some(cut.basis.position());
-            let wall = self.opened.wall.now();
-            let (clock, now) = self.witness_round(interests, wall, cut.system_time).await;
-            let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
-            for (id, witness, scope) in interests.witness_candidates(&activity, cut.system_time, clock.judged(), wall) {
-                let report = ReadReport::default();
-                match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
-                    Ok(LiveWitness::Invalidated { at }) => {
-                        // An invalidation is stamped with the commit that caused it, not the judged head.
-                        let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
-                        match cause {
-                            Ok(cause) => advances.invalidated.push(self.invalidation(id, cause)),
-                            Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
-                        }
-                    }
-                    Ok(LiveWitness::Stable { expiry }) => {
-                        advances.stable.push((id, expiry.map(|premise| Recheck { premise, wake: clock.wake_at(premise, interests.witness_recheck(id)) })));
-                    }
-                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
-                }
-            }
+            advances.observed = Some(head.cut().basis.position());
+            self.advance_at_head(interests, head, after, &mut advances, &mut invalid).await;
         }
         (advances, invalid)
+    }
+
+    async fn advance_at_head(
+        &self, interests: &InterestIndex<ReadCall>, head: &rtdb_adapter_feeds::read_capture::AdapterWitnessHead, after: u64,
+        advances: &mut WitnessAdvances, invalid: &mut Vec<(InterestId, proto::Refusal)>,
+    ) {
+        let cut = head.cut();
+        let wall = self.opened.wall.now();
+        let (clock, now) = self.witness_round(interests, wall, cut.system_time).await;
+        let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
+        for (id, witness, scope) in interests.witness_candidates(&activity, cut.system_time, clock.judged(), wall) {
+            let report = ReadReport::default();
+            match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
+                Ok(LiveWitness::Invalidated { at }) => {
+                    // An invalidation is stamped with the commit that caused it, not the judged head.
+                    let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
+                    self.record_cause(id, cause, &report, advances, invalid);
+                }
+                Ok(LiveWitness::Stable { expiry }) => {
+                    advances.stable.push((id, expiry.map(|premise| Recheck { premise, wake: clock.wake_at(premise, interests.witness_recheck(id)) })));
+                }
+                Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
+            }
+        }
+    }
+
+    fn record_cause(
+        &self, id: InterestId, cause: rtdb_value::error::Result<rtdb_storage_encoding::coord::TimedCut>, report: &ReadReport,
+        advances: &mut WitnessAdvances, invalid: &mut Vec<(InterestId, proto::Refusal)>,
+    ) {
+        match cause {
+            Ok(cause) => advances.invalidated.push(self.invalidation(id, cause)),
+            Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), report))),
+        }
     }
 
     fn invalidation(&self, id: InterestId, cause: rtdb_storage_encoding::coord::TimedCut) -> proto::WitnessInvalidated {
@@ -390,7 +410,7 @@ impl ChangeFeedPort for FeedPort {
                 return Ok(retained);
             }
             // A collector can publish in another process without appending a row or waking the writer.
-            self.opened.monotonic.sleep(Duration::from_secs(1)).await;
+            self.wait_floor_poll().await;
         }
     }
 

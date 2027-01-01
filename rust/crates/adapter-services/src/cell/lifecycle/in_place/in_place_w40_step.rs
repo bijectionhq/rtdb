@@ -52,3 +52,35 @@ pub(super) fn followed(asked: Head, stands: Option<Head>) -> Option<Head> {
 pub(super) fn is_settled(resumed: bool, keeps: bool) -> bool {
     resumed && !keeps
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match expected { None => true, Some(h) => stopped.0 == h.0 && (h.1 is None || stopped.1 == h.1) },
+))]
+pub(crate) fn restore_matches(stopped: Head, expected: Option<Head>) -> bool {
+    match expected { None => true, Some(h) => is_judged(stopped, h) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> database && key,
+))]
+pub(crate) fn suspension_bound(database: bool, key: bool) -> bool {
+    database && key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match prefix { Some(value) => value, None => empty },
+))]
+pub(crate) fn retry_prefix<T>(prefix: Option<T>, empty: T) -> T {
+    match prefix { Some(value) => value, None => empty }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn restore_binds_the_suspension_and_optional_time() {
+    assert!(restore_matches((8, Some(12)), None));
+    assert!(restore_matches((8, Some(12)), Some((8, None))));
+    assert!(!restore_matches((8, Some(12)), Some((8, Some(13)))));
+    assert!(!suspension_bound(true, false));
+    assert!(!suspension_bound(false, true));
+    assert_eq!(retry_prefix(Some(7), 0), 7);
+}

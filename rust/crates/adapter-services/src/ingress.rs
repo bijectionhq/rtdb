@@ -157,8 +157,8 @@ impl RoutedIngress {
             let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
             let operational = response.headers_mut().remove(crate::data::service::SYSTEM_RESULT)
-                .is_some_and(|kind| kind == "operational");
-            self.admit_answer(&mut response, bounded && !operational, &channel.peer, &anchor, after_handoff)?;
+                .map(|kind| kind == "operational");
+            self.admit_answer(&mut response, ingress_step::bounded_answer(bounded, operational), &channel.peer, &anchor, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(DELEGATION_HEADER);
             }
@@ -212,11 +212,8 @@ impl RoutedIngress {
         anchor: &RelayAnchor, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The answer lacks a usable keeper witness", after_handoff);
-        let mut values = response.headers().get_all(DELEGATION_HEADER).iter();
         use ingress_step::Answer;
-        let value = match ingress_step::answer(
-            values.next(), values.next().is_some(), bounded, has_terminal_status(response.headers()),
-        ) {
+        let value = match relay_answer(response.headers(), bounded) {
             Answer::Refuse => return Err(refused()),
             Answer::Plain => return Ok(()),
             Answer::StatusOnly => {
@@ -225,7 +222,8 @@ impl RoutedIngress {
             }
             Answer::Check(value) => value,
         };
-        let witness = value.to_str().ok().and_then(rtdb_database::delivery::parse_relay_witness_header).ok_or_else(refused)?;
+        let header = value.to_str().map_err(|_| refused())?;
+        let witness = rtdb_database::delivery::parse_relay_witness_header(header).ok_or_else(refused)?;
         let witness = check_relay(peer, witness, anchor, self.effects.monotonic()).ok_or_else(refused)?;
         let value = rtdb_database::delivery::relay_witness_header(&witness).parse().map_err(|_| refused())?;
         response.headers_mut().insert(DELEGATION_HEADER, value);
@@ -276,6 +274,11 @@ fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
     }
 }
 
+fn relay_answer(headers: &http::HeaderMap, bounded: bool) -> ingress_step::Answer<&http::HeaderValue> {
+    let mut values = headers.get_all(DELEGATION_HEADER).iter();
+    ingress_step::answer(values.next(), values.next().is_some(), bounded, has_terminal_status(headers))
+}
+
 fn client_headers(headers: &http::HeaderMap) -> bool {
     headers.keys().all(|header| {
         let name = header.as_str();
@@ -283,6 +286,15 @@ fn client_headers(headers: &http::HeaderMap) -> bool {
             name == ROUTED_CLIENT_HEADER, name.starts_with("x-rtdb-"), name.ends_with("-target-bin"), name == DATABASE_TARGET_HEADER,
         )
     })
+}
+
+fn route_target<B>(request: &mut http::Request<B>) -> std::result::Result<Option<rtdb_wire::grpc::database::DatabaseTarget>, Status> {
+    let invalid = || invalid_request_status("Invalid database selector for this RPC");
+    if !client_headers(request.headers()) { return Err(invalid()); }
+    let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
+    let target = take_database_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
+    *request.headers_mut() = metadata.into_headers();
+    Ok(target)
 }
 
 /// Resolve once per RPC, before opening a channel. No routing decision comes back through client metadata.
@@ -293,13 +305,9 @@ async fn route_database<B>(
     let create = path == admin_paths::CREATE_DATABASE;
     let capabilities = path == rtdb_paths::CAPABILITIES;
     let invalid = || invalid_request_status("Invalid database selector for this RPC");
-    if !client_headers(request.headers()) { return Err(invalid()); }
-    let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
-    let target = take_database_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-    *request.headers_mut() = metadata.into_headers();
+    let target = route_target(request)?;
     let mut names = request.headers().get_all(DATABASE_HEADER).iter();
-    let name = names.next();
-    if names.next().is_some() { return Err(invalid()); }
+    let name = ingress_step::database_name(names.next(), names.next().is_some()).map_err(|()| invalid())?;
     let home = match ingress_step::destination(create, capabilities, target, name) {
         Destination::Id(target) => router.home(target.database, target.told).await,
         Destination::Name(name) => router.home_by_name(name.to_str().map_err(|_| invalid())?).await,

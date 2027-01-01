@@ -207,6 +207,20 @@ pub(crate) fn client_header(routed: bool, reserved: bool, binary_target: bool, d
     !routed && (!reserved || !binary_target || database)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> bounded && operational != Some(true),
+))]
+pub(crate) fn bounded_answer(bounded: bool, operational: Option<bool>) -> bool {
+    bounded && !matches!(operational, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if duplicate { Err::<Option<N>, ()>(()) } else { Ok::<Option<N>, ()>(first) },
+))]
+pub(crate) fn database_name<N>(first: Option<N>, duplicate: bool) -> Result<Option<N>, ()> {
+    if duplicate { Err(()) } else { Ok(first) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,4 +250,14 @@ mod tests {
         }
     }
 
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_operational_answers_bypass_the_requested_bound() {
+    assert!(bounded_answer(true, None));
+    assert!(bounded_answer(true, Some(false)));
+    assert!(!bounded_answer(true, Some(true)));
+    assert_eq!(database_name(Some(3), true), Err(()));
+    assert_eq!(database_name(Some(3), false), Ok(Some(3)));
 }

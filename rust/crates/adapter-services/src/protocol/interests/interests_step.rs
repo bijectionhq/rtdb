@@ -154,3 +154,35 @@ pub fn authority_lapsed_at(micros_until: u64) -> bool {
 pub(super) fn proper_family(bytes: usize, place: usize, prefix: bool) -> bool {
     prefix && bytes < place
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> count < bytes,
+))]
+pub(crate) fn scan_families(count: usize, bytes: usize) -> bool {
+    count < bytes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if equal { entry } else { None },
+))]
+pub(crate) fn renewed_entry<T>(entry: Option<T>, equal: bool) -> Option<T> {
+    if authority_renew_scope_valid(entry.is_some(), equal) { entry } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (selection, shape) { (Some(rows), Some(index)) => out == Some((rows, index)), _ => out is None },
+))]
+pub(crate) fn withdraw_posting<T, S>(selection: Option<T>, shape: Option<S>) -> Option<(T, S)> {
+    match (selection, shape) { (Some(rows), Some(index)) => Some((rows, index)), _ => None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scope_changes_cannot_renew_and_partial_postings_cannot_withdraw() {
+    assert_eq!(renewed_entry(Some(7), false), None);
+    assert_eq!(renewed_entry(Some(7), true), Some(7));
+    assert_eq!(withdraw_posting(Some(7), Some(8)), Some((7, 8)));
+    assert_eq!(withdraw_posting(Some(7), None::<u8>), None);
+    assert!(scan_families(3, 4));
+    assert!(!scan_families(4, 4));
+}

@@ -130,3 +130,43 @@ pub(crate) fn seal_plan<T>(evidence: bool, through: Option<T>) -> SealPlan<T> {
 pub(crate) fn needs_opening(position: u64) -> bool {
     position > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> member != Some(false),
+))]
+pub(crate) fn floor_member(member: Option<bool>) -> bool {
+    !matches!(member, Some(false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match held { None => out == next.1, Some(old) => out == if old.0 || !next.0 { old.1 } else { next.1 } },
+))]
+pub(crate) fn choose_sealer<T>(held: Option<(bool, T)>, next: (bool, T)) -> T {
+    match held { None => next.1, Some(old) => floor_sealer(old, next) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match clock { Ok(lower) => out == Some(lower), Err(_) => out is None },
+))]
+pub(crate) fn trusted_lower<T, E>(clock: Result<T, E>) -> Option<T> {
+    match clock { Ok(lower) => Some(lower), Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match read { Ok(value) => out == Ok::<Result<T, E>, E>(Ok(value)), Err(error) => out == if unknown { Ok::<Result<T, E>, E>(Err(error)) } else { Err::<Result<T, E>, E>(error) } },
+))]
+pub(crate) fn definition_result<T, E>(read: Result<T, E>, unknown: bool) -> Result<Result<T, E>, E> {
+    match read { Ok(value) => Ok(Ok(value)), Err(error) => if unknown { Ok(Err(error)) } else { Err(error) } }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn floor_signers_and_table_failures_keep_their_scope() {
+    assert!(!floor_member(Some(false)));
+    assert!(floor_member(None));
+    assert_eq!(choose_sealer(Some((false, 3)), (true, 4)), 4);
+    assert_eq!(choose_sealer(Some((true, 3)), (true, 4)), 3);
+    assert_eq!(trusted_lower::<u8, _>(Err(())), None);
+    assert_eq!(definition_result::<u8, _>(Err(9), true), Ok(Err(9)));
+    assert_eq!(definition_result::<u8, _>(Err(9), false), Err(9));
+}

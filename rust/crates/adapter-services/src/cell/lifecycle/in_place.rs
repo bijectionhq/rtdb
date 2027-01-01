@@ -59,7 +59,7 @@ enum Lifting {
 /// The answer names the scope that serves the database afterwards as the successor.
 pub(super) async fn restore(orders: &dyn Orders, order: &DecodedDatabaseRestore) -> Ordered<proto::RestoreDone> {
     let stopped = Stopped::begin(orders, order).await?;
-    if let Some(judged) = order.expected_head && !stopped.is_at(judged) {
+    if !stopped.is_at(order.expected_head) {
         stopped.lift(orders).await?;
         return Err(Refused::settled(stopped.moved()));
     }
@@ -77,7 +77,7 @@ impl<'a> Stopped<'a> {
             return Err(Refused::open(unavailable()));
         };
         let reference = receipt.scope.as_ref().and_then(|scope| scope.r#ref.as_ref()).ok_or_else(|| Refused::open(unavailable()))?;
-        if reference.database_id.as_ref() != order.database.0.as_bytes() || receipt.retry_key != retry_key {
+        if !in_place_w40_step::suspension_bound(reference.database_id.as_ref() == order.database.0.as_bytes(), receipt.retry_key == retry_key) {
             return Err(Refused::open(unavailable()));
         }
         let scope = ScopeRef { database_id: order.database, writer_epoch: reference.writer_epoch };
@@ -86,8 +86,8 @@ impl<'a> Stopped<'a> {
         Ok(Self { order, scope, retry_key, fence, head_version: receipt.fence_head_version })
     }
 
-    fn is_at(&self, judged: TerminalCut) -> bool {
-        in_place_w40_step::is_judged(head(self.fence), head(judged))
+    fn is_at(&self, judged: Option<TerminalCut>) -> bool {
+        in_place_w40_step::restore_matches(head(self.fence), judged.map(head))
     }
 
     fn moved(&self) -> Reason {
@@ -162,7 +162,11 @@ fn lifting(asked: TerminalCut, answer: Ordered<Done>) -> Ordered<Lifting> {
         Ok(_) => return Ok(Lifting::Unknown),
         Err(refused) => refused,
     };
-    match refused.reason() {
+    lift_refusal(asked, refused.reason())
+}
+
+fn lift_refusal(asked: TerminalCut, reason: &Reason) -> Ordered<Lifting> {
+    match reason {
         Reason::HeadMoved(moved) => Ok(follow(asked, moved.head.as_ref().and_then(cut))),
         Reason::Gone(_) | Reason::WriterEpochStale(_) | Reason::Suspended(_) => Ok(Lifting::Done(Lifted::Over)),
         reason => Err(Refused::open(reason.clone())),
@@ -194,8 +198,8 @@ fn step_key(order: &DecodedDatabaseRestore, step: &[u8], head: Option<TerminalCu
         field(&cut.map_or_else(Vec::new, |cut| cut.position.to_be_bytes().to_vec()));
         field(&cut.and_then(|cut| cut.time_micros).map_or_else(Vec::new, |time| time.to_be_bytes().to_vec()));
     }
-    let made_at = order.retry_key.get(..8).unwrap_or_default();
-    [made_at, &digest.finalize()[..]].concat().into()
+    let made_at = in_place_w40_step::retry_prefix(order.retry_key.get(..8), &[]);
+    [made_at, digest.finalize().as_ref()].concat().into()
 }
 
 #[cfg(test)]

@@ -129,13 +129,25 @@ impl Target {
         if let Self::Keyed(keyed) = self {
             watch.place(keyed.rows().table.table_ref(), keyed.place(), change);
         } else if let Some(selection) = self.selection() {
-            match selection.partition_selection() {
-                PartitionSelection::Listed(places) => for place in places.all() {
-                    watch.place(selection.table.table_ref(), place, change);
-                },
-                PartitionSelection::Every | PartitionSelection::Prefixes { .. } | PartitionSelection::Members => {
-                    watch.whole(selection.table.table_ref(), change);
-                }
+            Self::amend_selection(selection, watch, change);
+        }
+    }
+
+    fn def_kind(&self) -> interests_step::TargetDefKind {
+        match self {
+            Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
+            Target::LatestRows(_) => interests_step::TargetDefKind::LatestRows,
+            Target::Selection(_) | Target::Witnessed(_) => interests_step::TargetDefKind::Other,
+        }
+    }
+
+    fn amend_selection(selection: &Selection, watch: &mut FeedWatch, change: WatchChange) {
+        match selection.partition_selection() {
+            PartitionSelection::Listed(places) => for place in places.all() {
+                watch.place(selection.table.table_ref(), place, change);
+            },
+            PartitionSelection::Every | PartitionSelection::Prefixes { .. } | PartitionSelection::Members => {
+                watch.whole(selection.table.table_ref(), change);
             }
         }
     }
@@ -168,17 +180,23 @@ impl TableInterests {
         &'a self, place: &[u8], images: Option<(&held_keys::RowId, &Vec<&rtdb_schema::model::Row>)>, found: &mut Found<'a>,
     ) {
         let prefixes = &self.rows.families;
-        if prefixes.len() < place.len() {
+        if interests_step::scan_families(prefixes.len(), place.len()) {
             for (prefix, postings) in prefixes {
                 if interests_step::proper_family(prefix.len(), place.len(), place.starts_with(prefix)) {
                     posting_step::hear(postings, images, found);
                 }
             }
         } else {
-            for end in 1..place.len() {
-                if let Some(postings) = prefixes.get(&place[..end]) {
-                    posting_step::hear(postings, images, found);
-                }
+            self.hear_prefixes(place, images, found);
+        }
+    }
+
+    fn hear_prefixes<'a>(
+        &'a self, place: &[u8], images: Option<(&held_keys::RowId, &Vec<&rtdb_schema::model::Row>)>, found: &mut Found<'a>,
+    ) {
+        for end in 1..place.len() {
+            if let Some(postings) = place.get(..end).and_then(|prefix| self.rows.families.get(prefix)) {
+                posting_step::hear(postings, images, found);
             }
         }
     }
@@ -227,15 +245,8 @@ pub struct SealedInterests {
 
 impl SealedInterests {
     pub fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
-        use super::fields::{interest, require, require_at_most};
-        const MAX: usize = 64;
-        if !interests_step::sealed_interest_count_valid(interests.len(), MAX) {
-            require(!interests.is_empty(), "a paged change read names an interest")?;
-            require_at_most(
-                interests.len(), MAX, proto::refusal::LimitKind::BatchSize,
-                "a paged change read names at most 64 interests",
-            )?;
-        }
+        use super::fields::{interest, require};
+        Self::check_count(interests)?;
         let mut ids = BTreeSet::new();
         let mut rows = Vec::with_capacity(interests.len());
         let mut indexed = BTreeMap::new();
@@ -249,6 +260,19 @@ impl SealedInterests {
             }
         }
         Ok(Self { rows, indexed })
+    }
+
+    fn check_count(interests: &[proto::Interest]) -> Result<(), Status> {
+        use super::fields::{require, require_at_most};
+        const MAX: usize = 64;
+        if !interests_step::sealed_interest_count_valid(interests.len(), MAX) {
+            require(!interests.is_empty(), "a paged change read names an interest")?;
+            require_at_most(
+                interests.len(), MAX, proto::refusal::LimitKind::BatchSize,
+                "a paged change read names at most 64 interests",
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn is_indexed(&self) -> bool { interests_step::sealed_has_indexed(self.indexed.len()) }
@@ -302,11 +326,8 @@ impl<A> InterestIndex<A> {
         &mut self, handle: AuthorityHandle, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
     ) -> bool {
         let entry = self.authorities.get_mut(&handle);
-        let scopes_equal = entry.as_ref().is_some_and(|e| e.admission.scope == admission.scope);
-        if !interests_step::authority_renew_scope_valid(entry.is_some(), scopes_equal) {
-            return false;
-        }
-        let Some(entry) = entry else { return false };
+        let scopes_equal = entry.as_ref().map(|e| e.admission.scope == admission.scope) == Some(true);
+        let Some(entry) = interests_step::renewed_entry(entry, scopes_equal) else { return false };
         if let Some(at) = entry.admission.lapses_at {
             self.lapses.remove(&(at, handle));
         }
@@ -386,16 +407,20 @@ impl<A> InterestIndex<A> {
         if table.is_empty() { self.tables.remove(&selection.table); }
     }
 
+    fn remove_membership(&mut self, handle: AuthorityHandle, id: InterestId) {
+        if let Some(entry) = self.authorities.get_mut(&handle) { entry.interests.remove(&id); }
+    }
+
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
         let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
         target.amend_rows(&mut self.applied_watch, WatchChange::Withdraw);
-        if let Some(entry) = self.authorities.get_mut(&handle) { entry.interests.remove(&id); }
+        self.remove_membership(handle, id);
         self.keyed.remove(&id);
         self.latest.remove(&id);
         self.ranged.remove(&id);
         if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
-        if let (Some(selection), Some(shape)) = (target.selection(), shape) {
+        if let Some((selection, shape)) = interests_step::withdraw_posting(target.selection(), shape) {
             self.delist_table_posting(selection, &shape, handle, id);
         }
         true
@@ -582,11 +607,7 @@ impl<A> InterestIndex<A> {
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
     pub fn unanswerable(&self, table: &TableName, def: &rtdb_schema::model::TableDef) -> Vec<(InterestId, proto::Reason)> {
         self.of_table(table).filter_map(|(id, target, selection)| {
-            let kind = match target {
-                Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
-                Target::LatestRows(_) => interests_step::TargetDefKind::LatestRows,
-                Target::Selection(_) | Target::Witnessed(_) => interests_step::TargetDefKind::Other,
-            };
+            let kind = target.def_kind();
             let refused = if interests_step::unanswerable_target_rejects_def(kind, def.instant_series(), def.valid_time()) {
                 proto::Reason::InvalidRequest(Default::default())
             } else {

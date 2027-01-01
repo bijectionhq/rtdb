@@ -8783,7 +8783,19 @@
         "rtdb_adapter_services::data::adapter::authority_step::planned_write": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
         "rtdb_adapter_services::data::adapter::authority_step::work_disclosure": "rust/crates/adapter-services/src/data/adapter/authority_step.rs",
         "rtdb_adapter_services::data::adapter_step::verified_frame_part": "rust/crates/adapter-services/src/data/adapter_step.rs",
-        "rtdb_adapter_services::data::adapter_step::refusal_position": "rust/crates/adapter-services/src/data/adapter_step.rs"
+        "rtdb_adapter_services::data::adapter_step::refusal_position": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::floor_member": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::choose_sealer": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::trusted_lower": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::definition_result": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+        "rtdb_adapter_services::protocol::interests::interests_step::scan_families": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_services::protocol::interests::interests_step::renewed_entry": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_services::protocol::interests::interests_step::withdraw_posting": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::restore_matches": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::suspension_bound": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::retry_prefix": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+        "rtdb_adapter_services::protocol::verb::ingress_step::bounded_answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_services::protocol::verb::ingress_step::database_name": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -14172,6 +14184,90 @@
           "find": "    match (at, refused) { (Some(a), Some(r)) => if retired { Some(r) } else { Some(a) }, (Some(p), None) | (None, Some(p)) => Some(p), (None, None) => None }\n}",
           "replace": "    match (at, refused) { (Some(a), Some(r)) => if retired { Some(a) } else { Some(r) }, (Some(p), None) | (None, Some(p)) => Some(p), (None, None) => None }\n}",
           "defect": "Swap retired and unsealable position precedence."
+        },
+        "adapter_floor_member": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::floor_member",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    !matches!(member, Some(false))\n}",
+          "replace": "    matches!(member, Some(false))\n}",
+          "defect": "Deliver a floor only to nonmembers."
+        },
+        "adapter_choose_sealer": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::choose_sealer",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    match held { None => next.1, Some(old) => floor_sealer(old, next) }\n}",
+          "replace": "    match held { None => next.1, Some(old) => old.1 }\n}",
+          "defect": "Ignore a new signer after an unsigned authority."
+        },
+        "adapter_trusted_lower": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::trusted_lower",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    match clock { Ok(lower) => Some(lower), Err(_) => None }\n}",
+          "replace": "    match clock { Ok(_) => None, Err(_) => None }\n}",
+          "defect": "Discard a witnessed lower bound."
+        },
+        "adapter_definition_result": {
+          "function": "rtdb_adapter_services::data::adapter::change_feed::change_feed_step::definition_result",
+          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
+          "find": "    match read { Ok(value) => Ok(Ok(value)), Err(error) => if unknown { Ok(Err(error)) } else { Err(error) } }\n}",
+          "replace": "    match read { Ok(value) => Ok(Ok(value)), Err(error) => Err(error) }\n}",
+          "defect": "Fail the entire change feed on a removed table."
+        },
+        "adapter_scan_families": {
+          "function": "rtdb_adapter_services::protocol::interests::interests_step::scan_families",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "find": "    count < bytes\n}",
+          "replace": "    count > bytes\n}",
+          "defect": "Choose a scan when there are more families than possible prefix lengths."
+        },
+        "adapter_renewed_entry": {
+          "function": "rtdb_adapter_services::protocol::interests::interests_step::renewed_entry",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "find": "    if authority_renew_scope_valid(entry.is_some(), equal) { entry } else { None }\n}",
+          "replace": "    if authority_renew_scope_valid(entry.is_some(), !equal) { entry } else { None }\n}",
+          "defect": "Allow renewal to change the reader scope."
+        },
+        "adapter_withdraw_posting": {
+          "function": "rtdb_adapter_services::protocol::interests::interests_step::withdraw_posting",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
+          "find": "    match (selection, shape) { (Some(rows), Some(index)) => Some((rows, index)), _ => None }\n}",
+          "replace": "    match (selection, shape) { (Some(_), Some(_)) => None, _ => None }\n}",
+          "defect": "Leave a posting behind when an interest is withdrawn."
+        },
+        "adapter_restore_matches": {
+          "function": "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::restore_matches",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "    match expected { None => true, Some(h) => is_judged(stopped, h) }\n}",
+          "replace": "    match expected { None => true, Some(h) => stopped.0 == h.0 }\n}",
+          "defect": "Ignore a judged head time."
+        },
+        "adapter_suspension_bound": {
+          "function": "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::suspension_bound",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "    database && key\n}",
+          "replace": "    database || key\n}",
+          "defect": "Use a suspension issued under another key."
+        },
+        "adapter_retry_prefix": {
+          "function": "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::retry_prefix",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "    match prefix { Some(value) => value, None => empty }\n}",
+          "replace": "    match prefix { Some(_) => empty, None => empty }\n}",
+          "defect": "Discard the caller retry timestamp."
+        },
+        "adapter_bounded_answer": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::bounded_answer",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "    bounded && !matches!(operational, Some(true))\n}",
+          "replace": "    bounded && operational.is_some()\n}",
+          "defect": "Bypass answer validation when the result header is missing."
+        },
+        "adapter_database_name": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::database_name",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "    if duplicate { Err(()) } else { Ok(first) }\n}",
+          "replace": "    if duplicate { Ok(first) } else { Err(()) }\n}",
+          "defect": "Accept duplicate selector headers."
         }
       },
       "left_out": {
