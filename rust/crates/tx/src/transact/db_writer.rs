@@ -429,7 +429,11 @@ mod prefetched_reads {
         }
 
         fn read_failure(&self, error: Anomaly, key: ReadKey) -> Anomaly {
-            if error.code.is(&rtdb_fold_persisted::errors::READ_SET_MISS) { self.missing(key) } else { error }
+            let missed = error.code.is(&rtdb_fold_persisted::errors::READ_SET_MISS);
+            match writer_step::route_read_failure(missed, key, error) {
+                Ok(missing) => self.missing(missing),
+                Err(original) => original,
+            }
         }
 
         fn held(&self, key: ReadKey) -> Result<()> {
@@ -853,7 +857,9 @@ fn stage_unsettled(
 }
 
 fn same_oid(left: &TableCatalog, right: &TableCatalog, addressed: Option<&TableRef>) -> bool {
-    addressed.is_none_or(|table| left.entry(table).map(|entry| entry.oid) == right.entry(table).map(|entry| entry.oid))
+    writer_step::oid_stable(addressed.map(|table| {
+        (left.entry(table).map(|entry| entry.oid), right.entry(table).map(|entry| entry.oid))
+    }))
 }
 
 /// The catalog that a record is first staged over, with an entry for each table that it can register.

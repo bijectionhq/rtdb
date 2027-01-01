@@ -148,6 +148,31 @@ pub fn pins_settled_as_committed(outcome_is_then: bool, adapter_applied: bool) -
     outcome_is_then && adapter_applied
 }
 
+/// Only a prefetch miss yields a key to retry. Preserve every other failure intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        missed ==> out == Ok(key),
+        !missed ==> out == Err(error),
+))]
+pub fn route_read_failure<K, E>(missed: bool, key: K, error: E) -> Result<K, E> {
+    if missed { Ok(key) } else { Err(error) }
+}
+
+/// With no addressed table there is no OID to reconcile.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (match addressed {
+        None => true,
+        Some((left, right)) => left == right,
+    }),
+))]
+pub fn oid_stable(addressed: Option<(Option<u32>, Option<u32>)>) -> bool {
+    match addressed {
+        None | Some((None, None)) => true,
+        Some((Some(a), Some(b))) => a == b,
+        Some((Some(_), None)) | Some((None, Some(_))) => false,
+    }
+}
+
 /// Whether `stage_unsettled` can stage in one pass without estimating new table OIDs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

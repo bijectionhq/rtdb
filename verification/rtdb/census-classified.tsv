@@ -36107,6 +36107,10 @@ rust/crates/tx/src/transact/db_writer.rs	entry_erased_after	shell	Applies named_
 rust/crates/tx/src/transact/db_writer.rs	stored_entity_id	shell	Projects the entity id of a put.
 rust/crates/tx/src/transact/db_writer.rs	fault_message	shell	Names the fault that kept_event_fault selects.
 rust/crates/tx/src/transact/db_writer.rs	names_each	shell	Looks up the entry of each table.
+rust/crates/tx/src/transact/db_writer.rs	missing	shell	Records the supplied key in the borrowed prefetch miss set and returns the need_reads anomaly.
+rust/crates/tx/src/transact/db_writer.rs	read_failure	shell	Reads the persisted error code and applies writer_step::route_read_failure to record the selected miss or return the original anomaly.
+rust/crates/tx/src/transact/db_writer.rs	same_oid	shell	Looks up both catalog entries for the addressed table and delegates convergence to writer_step::oid_stable.
+rust/crates/tx/src/transact/db_writer.rs	with_cells	shell	Assembles a Version from supplied cells and event fields, delegating position decoding to record_effect::event_version and claim_step::numbered.
 rust/crates/tx/src/transact/db_writer.rs	same_oids	shell	Compares the oid of each table in two catalogs.
 rust/crates/tx/src/transact/db_writer.rs	estimated_catalog	shell	Adds an entry for each table that a record can register.
 rust/crates/tx/src/transact/db_writer.rs	require_stable	shell	Names the refusal of a restaged record with other oids.

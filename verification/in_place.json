@@ -222594,7 +222594,9 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::recorded_premises": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::count_field": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-        "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs"
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::db_writer::writer_step::oid_stable": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+        "rtdb_tx::transact::db_writer::writer_step::route_read_failure": "rust/crates/tx/src/transact/db_writer/writer_step.rs"
       },
       "controls": {
         "tx_rows_names_one_place_mutant": {
@@ -229347,6 +229349,20 @@
           "find": "    stored == expected\n}",
           "replace": "    stored >= expected\n}",
           "defect": "Accept a nested image with extra stored members."
+        },
+        "tx_writer_oid_stable": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::oid_stable",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "Some((Some(a), Some(b))) => a == b",
+          "replace": "Some((Some(a), Some(b))) => a != b",
+          "defect": "Accepts a changed OID as stable."
+        },
+        "tx_writer_route_read_failure": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::route_read_failure",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "if missed { Ok(key) } else { Err(error) }",
+          "replace": "if !missed { Ok(key) } else { Err(error) }",
+          "defect": "Retries a non-miss and propagates a prefetch miss."
         }
       }
     },
