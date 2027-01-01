@@ -50,8 +50,28 @@ pub struct RootSet {
 }
 
 impl RootSet {
+    /// Roots are ordered by owner, position and digest.
+    /// If this owner's first position reaches the cut, every later position does too.
     pub fn holds_before(&self, database: Uuid, at: u64) -> bool {
-        self.live.iter().any(|(owner, through, _)| evidence_step::ends_before(*owner == database, *through, at))
+        self.live.range((database, 0, [0; 32])..).next()
+            .is_some_and(|(owner, through, _)| evidence_step::ends_before(*owner == database, *through, at))
+    }
+}
+
+#[test]
+fn retirement_seeks_only_the_requested_owner_and_keeps_the_strict_cut() {
+    let owner = Uuid::from_u128;
+    let mut roots = RootSet::default();
+    assert!(!roots.holds_before(owner(1), u64::MAX));
+    roots.live.extend([
+        (owner(1), 0, [0; 32]), (owner(3), 9, [0; 32]), (owner(3), 5, [255; 32]),
+        (owner(3), 5, [1; 32]), (owner(4), u64::MAX, [0; 32]),
+    ]);
+    for db in (0..=5).map(owner) {
+        for at in [0, 1, 5, 6, 9, 10, u64::MAX] {
+            let held = roots.live.iter().any(|(other, through, _)| *other == db && *through < at);
+            assert_eq!(roots.holds_before(db, at), held, "database {db} at {at}");
+        }
     }
 }
 
