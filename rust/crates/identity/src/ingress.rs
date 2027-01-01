@@ -72,6 +72,11 @@ fn client_pools(cert: &X509Certificate<'_>, expected_cell: &CellName) -> Result<
         Unread::Repeated => "The client certificate repeats its cell",
         Unread::NotGranted => "The client certificate must grant pools of this cell",
     }))?;
+    granted_pools(&names)
+}
+
+/// The pools that the URIs of an accepted client certificate grant, each of them once.
+fn granted_pools(names: &[&[u8]]) -> Result<BTreeSet<PoolName>> {
     let mut pools = BTreeSet::new();
     for pool in names.iter().filter_map(|uri| names_step::client_pool(uri)) {
         if !pools.insert(PoolName::try_from(text(pool)?.to_owned())?) {

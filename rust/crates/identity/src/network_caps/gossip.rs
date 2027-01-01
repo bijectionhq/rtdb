@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{sync::Arc, time::{Duration, SystemTime}};
 
 use rtdb_crypto::KeyDigest;
 use bijection_effects::{Monotonic, WallClock};
@@ -59,19 +59,22 @@ impl GossipDialer {
         if stream.alpn_protocol() != Some(GOSSIP_ALPN) {
             return Err(refused(Refusal::Protocol));
         }
-        let (stream, ()) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
-            let chain = stream.peer_chain().ok_or_else(|| refused(Refusal::NoCertificate))?;
-            let peer = self.scope.trust.verify(chain, now, Usage::Server)?;
-            let own = &self.scope.own;
-            let connects = peer_step::may_connect(peer.scope.cell == own.scope.cell, peer.scope.same_pool(&own.scope), peer.shares_home_of(own));
-            if !peer_step::is_pool_member(connects && peer.scope.pool() == target.pool, peer.scope.is_data(), peer.role)
-                || !peer_step::is_chosen(peer.node.to_string() == target.node, Some(peer.key == target.key))
-            {
-                return Err(refused(Refusal::OtherWriter));
-            }
-            Ok(((), peer.not_after))
-        })?;
+        let (stream, ()) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| self.admit_writer(stream, now, &target))?;
         Ok(GossipChannel(stream))
+    }
+
+    /// The end of the certificate of the advertised writer. Every other peer is refused.
+    fn admit_writer(&self, stream: &NetStream, now: SystemTime, target: &GossipTarget<'_>) -> Result<((), SystemTime)> {
+        let chain = stream.peer_chain().ok_or_else(|| refused(Refusal::NoCertificate))?;
+        let peer = self.scope.trust.verify(chain, now, Usage::Server)?;
+        let own = &self.scope.own;
+        let connects = peer_step::may_connect(peer.scope.cell == own.scope.cell, peer.scope.same_pool(&own.scope), peer.shares_home_of(own));
+        if !peer_step::is_pool_member(connects && peer.scope.pool() == target.pool, peer.scope.is_data(), peer.role)
+            || !peer_step::is_chosen(peer.node.to_string() == target.node, Some(peer.key == target.key))
+        {
+            return Err(refused(Refusal::OtherWriter));
+        }
+        Ok(((), peer.not_after))
     }
 }
 

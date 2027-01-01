@@ -109732,7 +109732,8 @@
         "rtdb_identity::urn::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs",
-        "rtdb_identity::urn::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs"
+        "rtdb_identity::urn::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs",
+        "rtdb_identity::urn::urn_step::kind_place": "rust/crates/identity/src/urn/urn_step.rs"
       },
       "controls": {
         "a_longer_name_is_analytical": {
@@ -110496,6 +110497,20 @@
           "find": "_ => None,",
           "replace": "_ => Some((0, 0)),",
           "defect": "Read bounds before the epoch as the epoch itself."
+        },
+        "a_group_uri_fills_the_cluster_slot": {
+          "function": "rtdb_identity::urn::urn_step::kind_place",
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "names_step::same(kind, GROUP) { Some(2) }",
+          "replace": "names_step::same(kind, GROUP) { Some(1) }",
+          "defect": "A group URI is filed as the cluster of the process."
+        },
+        "an_unknown_process_uri_is_filed": {
+          "function": "rtdb_identity::urn::urn_step::kind_place",
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "names_step::same(kind, WRITER_KEY) { Some(5) }\n    else { None }",
+          "replace": "names_step::same(kind, WRITER_KEY) { Some(5) }\n    else { Some(0) }",
+          "defect": "A URI of an unknown kind is filed as the node of the process."
         }
       }
     },

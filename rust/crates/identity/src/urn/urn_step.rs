@@ -23,6 +23,53 @@ pub(super) enum PlacementFault {
     Unbound,
 }
 
+/// The kinds of process URI that a certificate can carry in Logkeeper's namespace.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const KINDS: usize = 6;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const NODE: &[u8; 4] = b"node";
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const CLUSTER: &[u8; 7] = b"cluster";
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const GROUP: &[u8; 5] = b"group";
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const DOMAIN: &[u8; 5] = b"scope";
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const ROLE: &[u8; 4] = b"role";
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const WRITER_KEY: &[u8; 10] = b"writer-key";
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn place_of(kind: Seq<u8>) -> Option<usize> {
+    if kind == NODE@ { Some(0) }
+    else if kind == CLUSTER@ { Some(1) }
+    else if kind == GROUP@ { Some(2) }
+    else if kind == DOMAIN@ { Some(3) }
+    else if kind == ROLE@ { Some(4) }
+    else if kind == WRITER_KEY@ { Some(5) }
+    else { None }
+}
+
+}
+
+/// The place of a kind of process URI, or none for a kind that nobody knows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == place_of(kind@),
+        out matches Some(place) ==> place < KINDS,
+))]
+pub(super) fn kind_place(kind: &[u8]) -> Option<usize> {
+    if names_step::same(kind, NODE) { Some(0) }
+    else if names_step::same(kind, CLUSTER) { Some(1) }
+    else if names_step::same(kind, GROUP) { Some(2) }
+    else if names_step::same(kind, DOMAIN) { Some(3) }
+    else if names_step::same(kind, ROLE) { Some(4) }
+    else if names_step::same(kind, WRITER_KEY) { Some(5) }
+    else { None }
+}
+
 /// A certificate states each kind of URI at most once, and never without a value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !empty && !held))]
 pub(super) fn named_once(empty: bool, held: bool) -> bool {

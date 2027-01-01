@@ -43,7 +43,8 @@
     "proof::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs",
-    "proof::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs"
+    "proof::urn_step::put_once": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::kind_place": "rust/crates/identity/src/urn/urn_step.rs"
   },
   "controls": {
     "a_role_uri_is_passed_over": {
@@ -676,6 +677,40 @@
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
           "function": "named_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_uri_fills_the_cluster_slot": {
+      "defect": "A group URI is filed as the cluster of the process.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "names_step::same(kind, GROUP) { Some(2) }",
+          "replace": "names_step::same(kind, GROUP) { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "kind_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_process_uri_is_filed": {
+      "defect": "A URI of an unknown kind is filed as the node of the process.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "names_step::same(kind, WRITER_KEY) { Some(5) }\n    else { None }",
+          "replace": "names_step::same(kind, WRITER_KEY) { Some(5) }\n    else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "kind_place",
           "category": "postcondition not satisfied"
         }
       ]

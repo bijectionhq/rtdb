@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod members_step;
 
-use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc, task::{Context, Poll}, time::{Duration, SystemTime}};
 
 use rtdb_crypto::KeyDigest;
 use bijection_effects::{Monotonic, WallClock};
@@ -129,13 +129,17 @@ impl<P: MemberProtocol> MemberDialer<P> {
         if !members_step::same_destination(target.scope.cell == bound.cell, target.scope.pool == bound.pool) {
             return Err(invalid("The destination must be in the bound data pool"));
         }
-        timeout(self.network.monotonic().as_ref(), self.within, async {
-            let stream = dial_name(self.network.as_ref(), target.address, self.within).await?;
-            stream.peer_addr().require_member_family()?;
-            let name = ServerName::try_from("rtdb-peer").map_err(|_| invalid("Invalid peer name"))?;
-            let stream = stream.secure_client(name, Arc::clone(&self.tls), self.within).await?;
-            self.peer.admit(stream, Usage::Server, Some(target))
-        }).await.ok_or_else(|| Anomaly::from_code(rtdb_net::errors::DIAL_FAILED, "Member handshake timed out"))?
+        timeout(self.network.monotonic().as_ref(), self.within, self.handshake(target))
+            .await.ok_or_else(|| Anomaly::from_code(rtdb_net::errors::DIAL_FAILED, "Member handshake timed out"))?
+    }
+
+    /// Dials a target in the bound pool, secures the connection and admits the peer.
+    async fn handshake(&self, target: NamedMember<'_>) -> Result<MemberChannel<P>> {
+        let stream = dial_name(self.network.as_ref(), target.address, self.within).await?;
+        stream.peer_addr().require_member_family()?;
+        let name = ServerName::try_from("rtdb-peer").map_err(|_| invalid("Invalid peer name"))?;
+        let stream = stream.secure_client(name, Arc::clone(&self.tls), self.within).await?;
+        self.peer.admit(stream, Usage::Server, Some(target))
     }
 }
 
@@ -264,21 +268,26 @@ impl MemberContext {
         if !members_step::negotiated(stream.alpn_protocol(), P::ALPN) {
             return Err(invalid("The member connection did not negotiate its protocol's ALPN"));
         }
-        let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
-            let chain = stream.peer_chain().ok_or_else(|| invalid("The member certificate is missing"))?;
-            let peer = self.identity.peer(chain, now, usage)?;
-            if !peer_step::is_pool_member(peer.shares_home(&self.identity.certified()), peer.scope.is_data(), peer.role) {
-                return Err(invalid("The certificate must name a member of this data pool"));
-            }
-            if let Some(target) = target {
-                if !peer_step::is_chosen(peer.node == target.node, target.key.map(|key| peer.key == key)) {
-                    return Err(invalid("The certificate does not match the selected member"));
-                }
-            }
-            let cutoff = peer.not_after;
-            Ok((peer, cutoff))
-        })?;
+        let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| self.admit_member(stream, now, usage, target))?;
         Ok(MemberChannel { stream, peer, protocol: PhantomData })
+    }
+
+    /// The peer and the end of its certificate, if it is a member of this pool and the `target` where one is chosen.
+    fn admit_member(
+        &self, stream: &NetStream, now: SystemTime, usage: Usage, target: Option<NamedMember<'_>>,
+    ) -> Result<(Certified, SystemTime)> {
+        let chain = stream.peer_chain().ok_or_else(|| invalid("The member certificate is missing"))?;
+        let peer = self.identity.peer(chain, now, usage)?;
+        if !peer_step::is_pool_member(peer.shares_home(&self.identity.certified()), peer.scope.is_data(), peer.role) {
+            return Err(invalid("The certificate must name a member of this data pool"));
+        }
+        if let Some(target) = target {
+            if !peer_step::is_chosen(peer.node == target.node, target.key.map(|key| peer.key == key)) {
+                return Err(invalid("The certificate does not match the selected member"));
+            }
+        }
+        let cutoff = peer.not_after;
+        Ok((peer, cutoff))
     }
 }
 

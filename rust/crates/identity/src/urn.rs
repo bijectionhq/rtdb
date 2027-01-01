@@ -26,15 +26,10 @@ fn put<'a>(slot: &mut Option<&'a str>, value: &'a str) -> Result<()> {
 }
 
 /// What the process URIs of a certificate name, each at most once.
+///
+/// The slots stand in the order of [`urn_step::kind_place`]: node, cluster, group, storage domain, role and writer key.
 #[derive(Default)]
-struct ProcessNames<'a> {
-    node: Option<&'a str>,
-    cluster: Option<&'a str>,
-    group: Option<&'a str>,
-    domain: Option<&'a str>,
-    role: Option<&'a str>,
-    writer_key: Option<&'a str>,
-}
+struct ProcessNames<'a>([Option<&'a str>; urn_step::KINDS]);
 
 impl<'a> ProcessNames<'a> {
     fn read(uris: &[&'a str]) -> Result<Self> {
@@ -48,15 +43,7 @@ impl<'a> ProcessNames<'a> {
     }
 
     fn slot(&mut self, kind: &str) -> Option<&mut Option<&'a str>> {
-        match kind {
-            "node" => Some(&mut self.node),
-            "cluster" => Some(&mut self.cluster),
-            "group" => Some(&mut self.group),
-            "scope" => Some(&mut self.domain),
-            "role" => Some(&mut self.role),
-            "writer-key" => Some(&mut self.writer_key),
-            _ => None,
-        }
+        self.0.get_mut(urn_step::kind_place(kind.as_bytes())?)
     }
 }
 
@@ -97,16 +84,14 @@ impl SubjectCodec for UrnSubjectCodec {
         if let Some(CertificatePlacement::StorageDomain(domain)) = subject.placement() {
             names.push(format!("{SAN_PREFIX}scope:{}", domain.as_str()));
         }
-        if let Some(role) = subject.role.uri_value() {
-            names.push(format!("{ROLE_PREFIX}{role}"));
-        }
+        names.extend(subject.role.uri_value().map(|role| format!("{ROLE_PREFIX}{role}")));
         names
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
         let uris: Vec<&str> = names.collect();
         let named = certificate_process(&uris)?;
-        let ProcessNames { node, cluster, group, domain, role, writer_key } = ProcessNames::read(&uris)?;
+        let ProcessNames([node, cluster, group, domain, role, writer_key]) = ProcessNames::read(&uris)?;
         let access = role.map(access_named).transpose()?;
         let (node, cluster, group) = urn_step::peer_names(node, cluster, group, writer_key.is_some())
             .map_err(|fault| invalid(match fault {
