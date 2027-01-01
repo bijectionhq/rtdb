@@ -244,6 +244,35 @@ struct PlaceChangeEntry {
     result: std::result::Result<TableChanges, ChangeError>,
 }
 
+type GuardSelection = std::result::Result<IndexedGuardSelection, IndexedGuardError>;
+
+/// A selection belongs to its registry basis. Both the data seeks and the judge borrow it.
+#[derive(Default)]
+struct IndexedSelections {
+    by_basis: BTreeMap<Option<Version>, BTreeMap<Predicate, GuardSelection>>,
+}
+
+impl IndexedSelections {
+    fn resolve(
+        &mut self, predicate: &Predicate, since: Option<Version>, select: impl FnOnce() -> Result<GuardSelection>,
+    ) -> Result<Option<&Predicate>> {
+        let held = self.by_basis.entry(since).or_default();
+        if !held.contains_key(predicate) {
+            let selection = select()?;
+            held.insert(predicate.clone(), selection);
+        }
+        let selection = held.get(predicate).ok_or_else(invalid_record)?;
+        Ok(selection.as_ref().ok().and_then(|selected| selected.data.as_ref()))
+    }
+
+    fn selection(
+        &self, predicate: &Predicate, since: Option<Version>, lacks: impl FnOnce(),
+    ) -> std::result::Result<&IndexedGuardSelection, IndexedGuardError> {
+        static EMPTY: BTreeMap<Predicate, GuardSelection> = BTreeMap::new();
+        read_pieces::selection(self.by_basis.get(&since).unwrap_or(&EMPTY), predicate, lacks)
+    }
+}
+
 pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     pub(super) global_through: Version,
@@ -259,7 +288,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     place_changes: BTreeMap<TableName, BTreeMap<Version, Vec<PlaceChangeEntry>>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
-    indexed_guards: BTreeMap<(Predicate, Option<Version>), std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
+    indexed_guards: IndexedSelections,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
@@ -289,6 +318,45 @@ fn still_unread<K: Ord, R, L>(key: &K, rows: &BTreeMap<K, R>, lacks: &BTreeMap<K
 #[cfg(test)]
 mod read_tests {
     use super::*;
+
+    #[test]
+    fn indexed_guards_borrow_one_selection_per_basis_and_keep_refusals_distinct_from_misses() {
+        let asked = Predicate {
+            table: TableName::new("app", "accounts").unwrap(), partition_in: BTreeSet::new(),
+            partition_prefixes: BTreeSet::new(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
+        };
+        let selected = Predicate { partition_in: [b"west".to_vec()].into(), ..asked.clone() };
+        let place = selected.partition_in.first().unwrap().as_ptr();
+        let mut selections = IndexedSelections::default();
+        let since = Some(Version(3));
+        let data = selections.resolve(&asked, since, || Ok(Ok(IndexedGuardSelection {
+            data: Some(selected), registry_changed: Some(Version(7)),
+        }))).unwrap().unwrap();
+        assert_eq!(data.partition_in.first().unwrap().as_ptr(), place);
+        let again = selections.resolve(&asked.clone(), since, || panic!()).unwrap().unwrap();
+        assert_eq!(again.partition_in.first().unwrap().as_ptr(), place);
+        let held = selections.selection(&asked, since, || panic!()).unwrap();
+        assert_eq!(held.registry_changed, Some(Version(7)));
+        assert_eq!(held.data.as_ref().unwrap().partition_in.first().unwrap().as_ptr(), place);
+
+        assert!(selections.resolve(&asked, None, || Ok(Ok(IndexedGuardSelection {
+            data: None, registry_changed: None,
+        }))).unwrap().is_none());
+        assert!(selections.selection(&asked, None, || panic!()).unwrap().data.is_none());
+        let other = Some(Version(4));
+        assert!(selections.resolve(&asked, other, || Ok(Err(IndexedGuardError::InvalidPredicate))).unwrap().is_none());
+        assert!(matches!(selections.selection(&asked, other, || panic!()), Err(IndexedGuardError::InvalidPredicate)));
+        let mut missing = false;
+        let fresh = Some(Version(5));
+        assert!(matches!(selections.selection(&asked, fresh, || missing = true),
+            Err(IndexedGuardError::History(ChangeError::Unavailable))));
+        assert!(missing);
+        assert!(selections.resolve(&asked, fresh, || Err(db_writer::need_reads())).is_err());
+        missing = false;
+        assert!(matches!(selections.selection(&asked, fresh, || missing = true),
+            Err(IndexedGuardError::History(ChangeError::Unavailable))));
+        assert!(missing);
+    }
 
     #[test]
     fn staged_changes_keep_their_prefix_and_place_hits_skip_erase_probes() {
@@ -369,7 +437,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             head, key,
             definitions, label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
-            place_changes: BTreeMap::new(), changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
+            place_changes: BTreeMap::new(), changes: BTreeMap::new(), indexed_guards: IndexedSelections::default(),
+            witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             coverage: BTreeMap::new(), row_ends: Default::default(),
             has_open_ancestor: view_step::open_ancestor_flag(view.meta().ancestors().is_empty(), request.closed_ancestors),
             lacking: Default::default(), awaited: Default::default(),
@@ -500,25 +569,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn resolve_indexed_predicate<S>(
-        &mut self,
-        request: &super::super::AdapterSubmissionOf<S>,
-        def: &Defined,
-        predicate: &Predicate,
-        since: Option<Version>,
-        assigned: Option<Timestamp>,
-    ) -> Result<Option<Predicate>> {
-        use std::collections::btree_map::Entry;
-        if assigned.is_none() || predicate.check_read(&def.def).is_err() { return Ok(None); }
-        let selection = match self.indexed_guards.entry((predicate.clone(), since)) {
-            Entry::Occupied(slot) => slot.into_mut(),
-            Entry::Vacant(slot) => slot.insert(indexed_guard_selection(
-                self.view, &self.definitions, predicate, since, request.visibility.read_scope(),
-            )?),
-        };
-        Ok(selected_predicate(selection))
-    }
-
     fn read_predicate_guard<S>(
         &mut self,
         request: &super::super::AdapterSubmissionOf<S>,
@@ -526,13 +576,15 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         guard: &adapter::Guard,
         assigned: Option<Timestamp>,
         ids: &mut BTreeSet<(TableName, Vec<u8>)>,
+        selections: &mut IndexedSelections,
     ) -> Result<()> {
         let Some((predicate, def)) = defined_guard(guard, definitions) else { return Ok(()); };
-        let resolved;
         let predicate = if let Some((indexed, since)) = guard.indexed_basis() {
-            let Some(data) = self.resolve_indexed_predicate(request, def, indexed, since, assigned)? else { return Ok(()); };
-            resolved = data;
-            &resolved
+            if assigned.is_none() || indexed.check_read(&def.def).is_err() { return Ok(()); }
+            let Some(data) = selections.resolve(indexed, since, || {
+                indexed_guard_selection(self.view, definitions, indexed, since, request.visibility.read_scope())
+            })? else { return Ok(()); };
+            data
         } else { predicate };
         self.read_guard_rows(request, guard, def, predicate, ids)?;
         self.read_guard_unchanged(request, guard, def, predicate, assigned)
@@ -641,6 +693,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         mut ids: BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
         let definitions = self.definitions.clone();
+        let mut selections = IndexedSelections::default();
         for guard in guards {
             match guard {
                 adapter::Guard::Query(dependency) => {
@@ -650,10 +703,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     self.read_witnessed_guard(request, sealed)?;
                 }
                 _ => {
-                    self.read_predicate_guard(request, &definitions, guard, assigned, &mut ids)?;
+                    self.read_predicate_guard(request, &definitions, guard, assigned, &mut ids, &mut selections)?;
                 }
             }
         }
+        self.indexed_guards = selections;
         self.read_rows(ids, assigned)
     }
 
@@ -777,13 +831,6 @@ fn read_change_window(
         staged_place_changes(view, def, predicate, since, prefix, commit)
     } else {
         Ok(Err(ChangeError::Unavailable))
-    }
-}
-
-fn selected_predicate(selection: &std::result::Result<IndexedGuardSelection, IndexedGuardError>) -> Option<Predicate> {
-    match selection {
-        Ok(selected) => selected.data.clone(),
-        Err(_selection_error) => None,
     }
 }
 
@@ -914,7 +961,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> std::result::Result<&IndexedGuardSelection, IndexedGuardError> {
-        read_pieces::selection(&self.indexed_guards, &(predicate.clone(), since), || self.lacks(Piece::Changes, &predicate.table))
+        self.indexed_guards.selection(predicate, since, || self.lacks(Piece::Changes, &predicate.table))
     }
 
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
