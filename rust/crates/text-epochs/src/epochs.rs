@@ -903,22 +903,19 @@ impl PlaceEpochs {
     fn restore_partitions(&self, successor: &mut Self, cut: SampleCut) {
         for (label, previous) in &self.images.partitions {
             // A partition that is empty after restore still publishes its zero at the successor.
-            let epoch = successor.images.partitions.remove(label).unwrap_or_else(|| {
-                Arc::new(CorpusEpochs::empty(cut))
-            });
-            let epoch = previous.with_restored_successor(epoch.as_ref().clone());
-            successor.images.partitions.insert(*label, Arc::new(epoch));
+            let epoch = successor.images.partitions.entry(*label).or_insert_with(|| Arc::new(CorpusEpochs::empty(cut)));
+            previous.restore_into(Arc::make_mut(epoch));
         }
     }
 
     fn restore_expiry(&self, successor: &mut Self) {
+        let at = successor.through();
         for (label, previous) in &self.expiry {
-            let mut timeline = successor.expiry.remove(label).map_or_else(ExpiryTimeline::empty, |timeline| timeline.as_ref().clone());
-            let at = successor.through();
+            let timeline = successor.expiry.entry(*label).or_insert_with(|| Arc::new(ExpiryTimeline::empty()));
+            let timeline = Arc::make_mut(timeline);
             let earliest = timeline.earliest(at);
             timeline.minima.clone_from(&previous.minima);
             timeline.minima.insert(at, earliest);
-            successor.expiry.insert(*label, Arc::new(timeline));
         }
     }
 
@@ -1290,22 +1287,19 @@ impl CorpusEpochs {
         Some(Self { through: cap, live: None, documents, length, terms })
     }
 
-    fn with_restored_successor(&self, mut successor: Self) -> Self {
+    fn restore_into(&self, successor: &mut Self) {
         let cut = SampleCut { at: successor.through, clock: successor.live.as_ref().and_then(|sample| sample.clock) };
         successor.documents = self.documents.append(&successor.documents);
         successor.length = self.length.append(&successor.length);
         for (term, older) in &self.terms {
-            let history = match successor.terms.get(term) {
-                Some(newer) => older.append(newer),
-                None => {
-                    let mut history = older.clone();
-                    if history.latest().is_some() { history.publish(cut, None); }
-                    history
-                }
-            };
-            successor.terms.insert(term.clone(), history);
+            if let Some(newer) = successor.terms.get_mut(term) {
+                *newer = older.append(newer);
+            } else {
+                let mut history = older.clone();
+                if history.latest().is_some() { history.publish(cut, None); }
+                successor.terms.insert(term.clone(), history);
+            }
         }
-        successor
     }
 
     fn first_after(&self, at: Version) -> Option<Version> {
@@ -1602,8 +1596,8 @@ mod tests {
         assert!(successor.apply(cut(13, 549), CorpusDelta::default(), Version(0)).is_err());
         let rewound = successor.rewind(Version(11)).unwrap();
         assert!(rewound.live.is_none());
-        let rebuilt = CorpusEpochs::from_corpus(cut(13, 800), initial)?;
-        let restored = rewound.with_restored_successor(rebuilt);
+        let mut restored = CorpusEpochs::from_corpus(cut(13, 800), initial)?;
+        rewound.restore_into(&mut restored);
         assert_eq!(restored.documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
         assert_eq!(restored.length.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
         assert_eq!(restored.terms[&term].values.at(Version(11)).unwrap().1.clock, Some(Timestamp(350)));
@@ -2040,6 +2034,44 @@ mod tests {
     }
 
     #[test]
+    fn restore_reuses_private_successor_maps_and_preserves_a_shared_seed() -> Result<()> {
+        let label = Some([3; 32]);
+        let gone = Some([4; 32]);
+        let image = |documents, deadline| PartitionDelta {
+            corpus: CorpusDelta {
+                documents, length: 2 * documents,
+                frequencies: BTreeMap::from([(vec![1; 32], documents)]),
+            },
+            expiries: BTreeMap::from([(deadline, 1)]),
+        };
+        let prior = PlaceEpochs::from_partitions(cut(1, 100), Some("team"), BTreeMap::from([
+            (label, image(5000, 300)), (gone, image(6000, 400)),
+        ]))?;
+        let seed = || PlaceEpochs::from_partitions(cut(2, 200), Some("team"), BTreeMap::from([(label, image(7000, 500))]));
+        let private = seed()?;
+        let epoch = Arc::as_ptr(&private.images.partitions[&label]);
+        let timeline = Arc::as_ptr(&private.expiry[&label]);
+        let term = private.images.partitions[&label].terms.keys().next().unwrap().as_ptr();
+        let restored = prior.with_restored_successor(private);
+        assert_eq!(Arc::as_ptr(&restored.images.partitions[&label]), epoch);
+        assert_eq!(Arc::as_ptr(&restored.expiry[&label]), timeline);
+        assert_eq!(restored.images.partitions[&label].terms.keys().next().unwrap().as_ptr(), term);
+        assert_eq!(restored.expiry[&label].earliest(Version(1)), Some(300));
+        assert_eq!(restored.expiry[&label].earliest(Version(2)), Some(500));
+        assert_eq!(restored.expiry[&gone].earliest(Version(2)), None);
+        assert_eq!(restored.images.partitions[&gone].documents.latest(), 0);
+        assert_eq!(restored.images.partitions[&gone].terms[[1u8; 32].as_slice()].latest(), None);
+        restored.validate(Version(2))?;
+        let shared = seed()?;
+        let copy = prior.with_restored_successor(shared.clone());
+        assert_eq!(bincode::serialize(&copy).unwrap(), bincode::serialize(&restored).unwrap());
+        assert_eq!(shared.expiry[&label].earliest(Version(1)), None);
+        assert_eq!(shared.images.partitions[&label].documents.at(Version(1)), None);
+        assert!(!shared.images.partitions.contains_key(&gone));
+        Ok(())
+    }
+
+    #[test]
     fn text_statistics_restore_keeps_surviving_images_through_the_first_new_write() {
         let term = [1; 32];
         let first = CorpusEpochs::from_corpus(Version(10), CorpusDelta {
@@ -2052,10 +2084,10 @@ mod tests {
         assert_eq!(rewound.first_after(Version(11)), None);
         assert_eq!(rewound.statistics(Version(13), &[term]), within.statistics(Version(11), &[term]));
 
-        let rebuilt = CorpusEpochs::from_corpus(Version(14), CorpusDelta {
+        let mut resumed = CorpusEpochs::from_corpus(Version(14), CorpusDelta {
             documents: 660, length: 6600, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
         }).unwrap();
-        let resumed = rewound.with_restored_successor(rebuilt);
+        rewound.restore_into(&mut resumed);
         assert_eq!(resumed.statistics(Version(13), &[term]).unwrap().0, Version(10));
         assert_eq!(resumed.statistics(Version(14), &[term]).unwrap().0, Version(14));
     }
