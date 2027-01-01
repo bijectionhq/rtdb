@@ -66,17 +66,20 @@ impl Sources {
         self.0.contains_key(&version)
     }
 
-    pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
+    fn records_of(&self, iid: [u8; 16]) -> impl Iterator<Item = (VersionId, &Source)> + '_ {
         let first = VersionId { iid, system_from: i64::MIN, version: 0, ordinal: 0 };
         let last = VersionId { iid, system_from: i64::MAX, version: u64::MAX, ordinal: u64::MAX };
-        self.0.range(first..=last).map(|(version, _)| *version)
+        self.0.range(first..=last).map(|(version, source)| (*version, source.as_ref()))
+    }
+
+    pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
+        self.records_of(iid).map(|(version, _)| version)
     }
 
     pub(super) fn replace_rows(
         &self, rows: &BTreeSet<rtdb_storage_encoding::id::Iid>, mut observed: SourceDeltas,
     ) -> Result<SourceDeltas> {
-        for version in rows.iter().flat_map(|iid| self.versions_of(iid.0)) {
-            let source = self.0.get(&version).ok_or_else(invalid)?;
+        for (version, source) in rows.iter().flat_map(|iid| self.records_of(iid.0)) {
             let Some(previous) = source.current() else { continue; };
             let (label, delta) = observed.entry(version).or_insert_with(|| (source.label, PartitionDelta::default()));
             if *label != source.label { return Err(invalid()); }
@@ -312,6 +315,32 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_replacement_visits_every_version_of_only_the_selected_rows() -> Result<()> {
+        use rtdb_storage_encoding::id::Iid;
+        let iid = [1; 16];
+        let first = VersionId { iid, system_from: i64::MIN, version: 0, ordinal: 0 };
+        let last = VersionId { iid, system_from: i64::MAX, version: u64::MAX, ordinal: u64::MAX };
+        let before = VersionId { iid: [0; 16], ..last };
+        let after = VersionId { iid: [2; 16], ..first };
+        let label = Some([9; 32]);
+        let delta = |sign| PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 5 * sign, frequencies: BTreeMap::from([(vec![7; 32], sign)]) },
+            expiries: BTreeMap::from([(250, sign)]),
+        };
+        let mut sources = Sources::default();
+        let seed = [before, first, last, after].map(|version| (version, (label, delta(1))));
+        sources.apply(Version(10), &BTreeMap::from(seed))?;
+        let rows = BTreeSet::from([Iid(iid), Iid([3; 16])]);
+        assert_eq!(sources.versions_of(iid).collect::<Vec<_>>(), [first, last]);
+        let observed = BTreeMap::from([(first, (label, delta(1)))]);
+        assert_eq!(sources.replace_rows(&rows, observed)?, BTreeMap::from([(last, (label, delta(-1)))]));
+        let wrong = BTreeMap::from([(last, (None, delta(1)))]);
+        assert!(sources.replace_rows(&rows, wrong).is_err());
+        assert_eq!(sources.totals()[&label].corpus.documents, 4);
+        Ok(())
+    }
 
     #[test]
     fn borrowed_source_deltas_retain_zeros_until_the_whole_label_is_folded() {
