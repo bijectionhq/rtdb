@@ -163,29 +163,44 @@ struct Selection<'a> {
 }
 
 impl Selection<'_> {
-    fn hold(&self, row: &TypedRow, remaining: &mut usize) -> Result<Record, Refusal> {
+    fn hold(
+        &self, row: &TypedRow, remaining: &mut usize, address: &mut Vec<u8>, bytes: &mut Vec<u8>,
+    ) -> Result<RowKey, Refusal> {
         if !step::is_asked(row.key.prefix.as_slice() == self.place, self.ids.map(|ids| ids.contains(&row.key.suffix))) {
             return Err(Refusal::InvalidHistory);
         }
-        let address = codec().serialize(&(self.table, &row.key.prefix, &row.key.suffix, row.valid.from))
-            .map_err(|_| Refusal::TooLarge)?;
-        let key = Sha256::digest(address).into();
-        let bytes = codec().serialize(&(self.table, row)).map_err(|_| Refusal::TooLarge)?;
+        let image = (self.table, row);
+        let size = encoded_size(&image)?;
         charge(remaining, 64)?;
-        charge(remaining, bytes.len())?;
-        Ok(Record { key, bytes })
+        charge(remaining, size)?;
+
+        address.clear();
+        codec().serialize_into(&mut *address, &(self.table, &row.key.prefix, &row.key.suffix, row.valid.from))
+            .map_err(|_| Refusal::TooLarge)?;
+        // The bounded sizing pass above already walked the row. Reuse an equal pair's buffer only
+        // at its exact capacity so a smaller retained record never pins an oversized allocation.
+        bytes.clear();
+        if bytes.capacity() != size { *bytes = Vec::with_capacity(size); }
+        image.serialize(&mut bincode::Serializer::new(&mut *bytes, codec())).map_err(|_| Refusal::TooLarge)?;
+        if bytes.len() != size { return Err(Refusal::TooLarge); }
+        Ok(Sha256::digest(address.as_slice()).into())
     }
 
     async fn selected(
         &self, db: &impl Capture, position: u64, remaining: &mut usize,
-        mut accept: impl FnMut(Record) -> Result<(), Refusal> + Send,
+        mut accept: impl FnMut(RowKey, &mut Vec<u8>) -> Result<(), Refusal> + Send,
     ) -> Result<(), Refusal> {
         let mut after = None;
+        let mut address = Vec::new();
+        let mut bytes = Vec::new();
         loop {
             let population = Population { table: self.table, place: self.place, ids: self.ids, after: after.as_ref() };
             let (page, resume) = db.rows(position, population).await?;
             if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
-            for row in page { accept(self.hold(&row, remaining)?)?; }
+            for row in page {
+                let key = self.hold(&row, remaining, &mut address, &mut bytes)?;
+                accept(key, &mut bytes)?;
+            }
             if resume.is_none() { return Ok(()); }
             after = resume;
         }
@@ -553,7 +568,7 @@ pub async fn baseline_tracking(
         let table = name(relation)?;
         let selection = Selection { table: &table, place: &relation.place, ids: None };
         let mut rows = BTreeMap::new();
-        selection.selected(db, position, &mut remaining, |row| unique(&mut rows, row.key, row.bytes)).await?;
+        selection.selected(db, position, &mut remaining, |key, bytes| unique(&mut rows, key, std::mem::take(bytes))).await?;
         records.extend(rows.into_iter().map(|(key, bytes)| Record { key, bytes }));
     }
     for record in &records { observe(&mut dependencies, record)?; }
@@ -573,13 +588,14 @@ enum Image {
     Seen,
 }
 
-fn difference(rows: &mut BTreeMap<RowKey, Image>, edits: &mut Vec<Edit>, after: Record) -> Result<(), Refusal> {
-    let before = match rows.insert(after.key, Image::Seen) {
+fn difference(rows: &mut BTreeMap<RowKey, Image>, edits: &mut Vec<Edit>, key: RowKey, after: &mut Vec<u8>) -> Result<(), Refusal> {
+    let before = match rows.insert(key, Image::Seen) {
         Some(Image::Seen) => return Err(Refusal::InvalidHistory),
-        Some(Image::Before(bytes)) if bytes == after.bytes => return Ok(()),
-        Some(Image::Before(bytes)) => Some(Record { key: after.key, bytes }),
+        Some(Image::Before(bytes)) if bytes.as_slice() == after.as_slice() => return Ok(()),
+        Some(Image::Before(bytes)) => Some(Record { key, bytes }),
         None => None,
     };
+    let after = Record { key, bytes: std::mem::take(after) };
     edits.push(Edit::Put { before, after });
     Ok(())
 }
@@ -589,9 +605,11 @@ impl Selection<'_> {
         &self, db: &impl Capture, position: u64, remaining: &mut usize, edits: &mut Vec<Edit>,
     ) -> Result<(), Refusal> {
         let mut rows = BTreeMap::new();
-        self.selected(db, position - 1, remaining, |row| unique(&mut rows, row.key, Image::Before(row.bytes))).await?;
+        self.selected(db, position - 1, remaining, |key, bytes| {
+            unique(&mut rows, key, Image::Before(std::mem::take(bytes)))
+        }).await?;
         let start = edits.len();
-        self.selected(db, position, remaining, |row| difference(&mut rows, edits, row)).await?;
+        self.selected(db, position, remaining, |key, bytes| difference(&mut rows, edits, key, bytes)).await?;
 
         // A relation emits puts by address followed by removals by address, regardless of page order.
         edits.split_at_mut(start).1.sort_unstable_by_key(|edit| match edit {
@@ -931,11 +949,13 @@ mod tests {
         let same = row(1, 0, None);
         let size = 64 + codec().serialize(&(&table, &same)).unwrap().len();
         let mut budget = size;
-        let record = selection.hold(&same, &mut budget).unwrap();
-        let mut images = BTreeMap::from([(record.key, Image::Before(record.bytes.clone()))]);
+        let mut bytes = Vec::new();
+        let key = selection.hold(&same, &mut budget, &mut Vec::new(), &mut bytes).unwrap();
+        let mut images = BTreeMap::from([(key, Image::Before(bytes.clone()))]);
         let mut equal = Vec::new();
-        difference(&mut images, &mut equal, record).unwrap();
+        difference(&mut images, &mut equal, key, &mut bytes).unwrap();
         assert!(equal.is_empty());
+        assert_eq!(bytes.len() + 64, size);
         assert!(matches!(images.first_key_value(), Some((_, Image::Seen))));
         let run = |before, after, mut remaining| {
             let db = Pages { rows: [(0, before), (1, after)].into(), ..Pages::default() };
@@ -954,6 +974,38 @@ mod tests {
         let mut other = same;
         other.key.prefix = vec![6];
         assert_eq!(run(one, vec![other], size * 2), Err(Refusal::InvalidHistory));
+    }
+
+    #[test]
+    fn row_encoding_funds_the_exact_image_before_allocation_and_reuses_equal_widths() {
+        let table = TableName::new("app", "orders").unwrap();
+        let selection = Selection { table: &table, place: &[5], ids: None };
+        let mut address = Vec::new();
+        let mut bytes = Vec::new();
+        let mut large = row(9, i64::MIN, Some(0));
+        large.key.suffix = vec![7; 1024];
+        large.units.insert(vec![42; 1024]);
+        let mut denied = encoded_size(&(&table, &large)).unwrap() + 63;
+        assert_eq!(selection.hold(&large, &mut denied, &mut address, &mut bytes), Err(Refusal::TooLarge));
+        assert_eq!((address.capacity(), bytes.capacity()), (0, 0));
+        let mut previous = None;
+        for value in [large, row(1, -8, None), row(2, i64::MAX, None), row(2, -8, Some(42))] {
+            let expected = codec().serialize(&(&table, &value)).unwrap();
+            let encoded = codec().serialize(&(&table, &value.key.prefix, &value.key.suffix, value.valid.from)).unwrap();
+            let mut budget = 64 + expected.len();
+            let key = selection.hold(&value, &mut budget, &mut address, &mut bytes).unwrap();
+            assert_eq!(budget, 0);
+            assert_eq!(address, encoded);
+            let expected_key: RowKey = Sha256::digest(&encoded).into();
+            assert_eq!(key, expected_key);
+            assert_eq!(bytes, expected);
+            assert_eq!(bytes.capacity(), expected.len());
+            if let Some((addr, payload, len)) = previous {
+                assert_eq!(address.as_ptr(), addr);
+                if len == bytes.len() { assert_eq!(bytes.as_ptr(), payload); }
+            }
+            previous = Some((address.as_ptr(), bytes.as_ptr(), bytes.len()));
+        }
     }
 
     #[test]
