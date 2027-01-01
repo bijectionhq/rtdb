@@ -559,13 +559,12 @@ impl Projection {
         crate::vector_check::undirected(vector.iter().copied(), usize::from(*dimensions))
     }
 
-    /// The signed entries a commit at position `at` and system time `time` writes for one row: the retraction of every
-    /// entry of the version it supersedes or deletes (`before`), then the entries of the version it puts (`after`). A
-    /// put with no predecessor retracts nothing; a delete asserts nothing.
+    /// Append the entries a commit at position `at` and system time `time` writes for one row.
+    /// Retractions of the version it supersedes or deletes (`before`) precede assertions of the version it puts (`after`).
     pub fn delta(
         &self, (at, time): (u64, i64), before: Option<&dyn RowImage>, after: Option<&dyn RowImage>, routing: &dyn VectorRouting,
-    ) -> Vec<SignedEntry> {
-        let mut signed = Vec::new();
+        signed: &mut Vec<SignedEntry>,
+    ) {
         for (sign, row) in [(Sign::Minus, before), (Sign::Plus, after)] {
             let Some(row) = row else { continue };
             let version = row.version();
@@ -573,7 +572,6 @@ impl Projection {
                 key, version, at, time, sign, payload, summary,
             }));
         }
-        signed
     }
 
     /// Checks the column declarations and the domains encoded by a projection.
@@ -978,14 +976,43 @@ mod tests {
         };
         let before = version(1, [("rank", Owned::Int(4))]);
         let after = version(2, [("rank", Owned::Int(9))]);
-        let delta = ordered.delta((7, 70), Some(&before), Some(&after), &FlatRouting);
+        let mut delta = Vec::new();
+        ordered.delta((7, 70), Some(&before), Some(&after), &FlatRouting, &mut delta);
         assert_eq!(delta.iter().map(|entry| (entry.sign, entry.version, entry.at)).collect::<Vec<_>>(), [
             (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 }, 7),
             (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, version: 0, ordinal: 0 }, 7),
         ]);
         let net = delta.iter().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
         assert_eq!(rtdb_storage_encoding::exact_sum::coefficient::narrow(net.sums[0]), Some(5));
-        assert!(ordered.delta((8, 80), Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
+        delta.clear();
+        ordered.delta((8, 80), Some(&after), None, &FlatRouting, &mut delta);
+        assert_eq!(delta.len(), 1);
+        assert_eq!(delta[0].sign, Sign::Minus);
+    }
+
+    #[test]
+    fn successive_deltas_append_to_the_same_section_in_commit_order() {
+        let text = projection(Kind::Text { column: "body".into(), analyzer: Analyzer::Simple });
+        let a = version(1, [("body", Owned::Text("one two one"))]);
+        let b = version(2, [("body", Owned::Text("three"))]);
+        let mut entries = Vec::with_capacity(10);
+        let base = entries.as_ptr();
+        text.delta((7, 70), None, Some(&a), &FlatRouting, &mut entries);
+        text.delta((8, 80), Some(&a), Some(&b), &FlatRouting, &mut entries);
+        text.delta((9, 90), None, None, &FlatRouting, &mut entries);
+        text.delta((10, 100), Some(&b), None, &FlatRouting, &mut entries);
+        assert_eq!(entries.as_ptr(), base);
+        assert_eq!(entries.len(), 10);
+        for (start, end, row, sign, at) in [
+            (0, 3, &a, Sign::Plus, 7), (3, 6, &a, Sign::Minus, 8),
+            (6, 8, &b, Sign::Plus, 8), (8, 10, &b, Sign::Minus, 10),
+        ] {
+            let expected = text.derive(row, &FlatRouting).entries;
+            assert_eq!(expected.len(), end - start);
+            for (actual, (key, payload, summary)) in entries[start..end].iter().zip(expected) {
+                assert_eq!(actual, &SignedEntry { key, payload, summary, version: row.version(), sign, at, time: (at * 10) as i64 });
+            }
+        }
     }
 
     #[test]

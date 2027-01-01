@@ -295,7 +295,8 @@ mod tests {
                 ("f".into(), OrderedField::Float64(-0.0)),
             ]),
         };
-        let derived = projection.delta((2, 10), None, Some(&&row), &FlatRouting);
+        let mut derived = Vec::new();
+        projection.delta((2, 10), None, Some(&&row), &FlatRouting, &mut derived);
         let decoded = decode_projection_entry(&projection, &derived[0]).expect("decodes atemporal entry");
         assert_eq!(decoded.place, b"home");
         assert_eq!(decoded.id, b"id-1");

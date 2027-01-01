@@ -194,10 +194,10 @@ fn write_changes<I: ProjectableImage>(
     if carries_valid_slices(projection) {
         return write_slices(projection, stamp, image, &projected, routing, changes, entries);
     }
-    entries.extend(changes.iter().flat_map(|change| {
+    for change in changes {
         let (before, after) = derive_w35_step::delta_sides(change.asserts, &projected as &dyn RowImage);
-        projection.delta(stamp, before, after, routing)
-    }));
+        projection.delta(stamp, before, after, routing, entries);
+    }
 }
 
 /// The signed entries of the changes to one version whose index keeps the valid time in its keys. `projected` is `image`
