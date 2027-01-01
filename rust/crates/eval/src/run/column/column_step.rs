@@ -297,3 +297,10 @@ pub(crate) fn boolean_admitted(boolean: bool, null: bool) -> bool {
 pub(crate) fn plain_metadata(same: bool, empty: bool) -> bool {
     same && empty
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!bit_not && !polymorphic),
+))]
+pub(crate) fn unary_supported(bit_not: bool, polymorphic: bool) -> bool {
+    unary_column_kernel_eligible(!bit_not, polymorphic)
+}

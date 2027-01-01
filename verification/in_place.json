@@ -65124,7 +65124,8 @@
         "rtdb_eval::walk_step::walk_stack": "rust/crates/eval/src/walk_step.rs",
         "rtdb_eval::run::column::column_step::boolean_admitted": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::numeric_pair": "rust/crates/eval/src/run/column/column_step.rs",
-        "rtdb_eval::run::column::column_step::plain_metadata": "rust/crates/eval/src/run/column/column_step.rs"
+        "rtdb_eval::run::column::column_step::plain_metadata": "rust/crates/eval/src/run/column/column_step.rs",
+        "rtdb_eval::run::column::column_step::unary_supported": "rust/crates/eval/src/run/column/column_step.rs"
       },
       "controls": {
         "either_bit_is_lowered_to_one_of_them": {
@@ -66047,6 +66048,13 @@
           "find": "    same && empty\n}",
           "replace": "    same || empty\n}",
           "defect": "Reject incorrect plain metadata"
+        },
+        "eval_unary_supported": {
+          "function": "rtdb_eval::run::column::column_step::unary_supported",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "    unary_column_kernel_eligible(!bit_not, polymorphic)\n}",
+          "replace": "    unary_column_kernel_eligible(bit_not, polymorphic)\n}",
+          "defect": "Reject incorrect unary supported"
         }
       }
     },
