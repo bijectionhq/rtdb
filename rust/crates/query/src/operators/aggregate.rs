@@ -185,11 +185,16 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 self.validate_inputs()?;
                 if try_accumulate_global_parallel(&batch, &mut targets, &self.execution, self.morsel_config)? { continue; }
             }
-            for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
-                column.aggregate(rows, mapping, 1, aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
-            }
+            self.accumulate_page(&mut columns, rows, mapping, 1)?;
         }
         Ok((columns, reservation))
+    }
+
+    fn accumulate_page(&self, columns: &mut [AggregateColumn], rows: Rows<'_>, mapping: GroupMapping<'_>, groups: usize) -> Result<()> {
+        for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
+            column.aggregate(rows, mapping, groups, aggregate, filter.as_ref(), types, &self.schema, &self.execution)?;
+        }
+        Ok(())
     }
 
     fn accumulators(&self) -> Result<(Vec<AggregateColumn>, Arc<rtdb_budget::memory::MemoryReservation>)> {
@@ -332,9 +337,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             }
             let mapping = GroupMapping::Grouped(&mapping);
             let rows = Rows::columns(&batch, arguments, shape, context)?;
-            for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
-                column.aggregate(rows, mapping, index.len(), aggregate, filter.as_ref(), types, &self.schema, context).await?;
-            }
+            self.accumulate_page(&mut columns, rows, mapping, index.len())?;
         }
         drop(batches);
         let partitions = Self::finish_spill(spill, context).await?;
@@ -695,7 +698,10 @@ impl AggregateColumn {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,filter: Option<&rtdb_eval::Program>,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
+    fn aggregate(
+        &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, group_count: usize, aggregate: &AggregateExpr,
+        filter: Option<&rtdb_eval::Program>, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork,
+    ) -> Result<()> {
         let scope = execution.scope()?;
         let (mut mask, argument) = self.select_rows(input, mapping, aggregate, filter, types, schema, execution, &scope)?;
         match &mut self.accumulation {
