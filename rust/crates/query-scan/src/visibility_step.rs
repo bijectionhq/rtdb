@@ -5,6 +5,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use rtdb_schema_vocab::SystemColumn;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -42,6 +43,17 @@ pub(crate) fn read_expiry(at: Option<i64>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (column == None || column == Some(SystemColumn::Id) || column == Some(SystemColumn::WrittenBasis)),
+))]
+pub(crate) fn stored_in_put(column: Option<SystemColumn>) -> bool {
+    match column {
+        None | Some(SystemColumn::Id | SystemColumn::WrittenBasis) => true,
+        Some(SystemColumn::Iid | SystemColumn::ValidFrom | SystemColumn::ValidTo |
+            SystemColumn::SystemFrom | SystemColumn::SystemTo | SystemColumn::RangeEventPosition) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (column@ == required@),
 ))]
 pub(crate) fn same_column(column: &str, required: &str) -> bool {
@@ -74,6 +86,15 @@ pub(crate) fn expiry_value(micros: Option<i64>) -> Option<Option<i64>> {
 ))]
 pub(crate) fn all_winners(at: Option<i64>, generation: Option<u64>, restricted: bool) -> bool {
     at.is_none() && matches!(generation, Some(0)) && !restricted
+}
+
+#[cfg(test)]
+#[test]
+fn put_projection_keeps_payload_id_and_written_basis() {
+    assert!(stored_in_put(None));
+    for &column in SystemColumn::ALL {
+        assert_eq!(stored_in_put(Some(column)), matches!(column, SystemColumn::Id | SystemColumn::WrittenBasis));
+    }
 }
 
 #[cfg(test)]

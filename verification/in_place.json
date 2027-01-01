@@ -151869,7 +151869,8 @@
         "rtdb_query_scan::projection::projection_step::reuse_iids": "rust/crates/query-scan/src/projection_step.rs",
         "rtdb_query_scan::partition_step::shared_system_time": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::projection::projection_step::whole_iids": "rust/crates/query-scan/src/projection_step.rs",
-        "rtdb_query_scan::partition_step::within_put_bound": "rust/crates/query-scan/src/partition_step.rs"
+        "rtdb_query_scan::partition_step::within_put_bound": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::visibility::visibility_step::stored_in_put": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
         "point_skips_next_iid": {
@@ -153207,6 +153208,12 @@
           "find": "    iid <= upper\n",
           "replace": "    iid < upper\n",
           "defect": "Exclude the inclusive upper IID"
+        },
+        "query_scan_visibility_stored_in_put": {
+          "function": "rtdb_query_scan::visibility::visibility_step::stored_in_put",
+          "file": "rust/crates/query-scan/src/visibility_step.rs",
+          "find": "None | Some(SystemColumn::Id | SystemColumn::WrittenBasis) => true,",
+          "replace": "None | Some(SystemColumn::WrittenBasis) => true, Some(SystemColumn::Id) => false,"
         }
       }
     },

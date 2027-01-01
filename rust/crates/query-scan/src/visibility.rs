@@ -113,10 +113,12 @@ impl RowVisibility {
     /// Event headers and resolved times do not live in the put struct.
     pub(crate) fn put_column_names<'a>(&'a self, scan: &'a Scan, masks: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
         let projected = scan.columns.iter().map(|field| field.name.as_str()).filter(|name| {
-            !name.starts_with('_') || !matches!(SystemColumn::from_name(name), Some(SystemColumn::Iid | SystemColumn::ValidFrom |
-                SystemColumn::ValidTo | SystemColumn::SystemFrom | SystemColumn::SystemTo | SystemColumn::RangeEventPosition))
+            let system = if name.starts_with('_') { SystemColumn::from_name(name) } else { None };
+            visibility_step::stored_in_put(system)
         });
-        let required = self.required_columns().filter(move |name| !masks.contains(name)).chain(masks.iter().copied());
+        let required = self.required_columns()
+            .filter(move |name| visibility_step::append_column(masks.contains(name)))
+            .chain(masks.iter().copied());
         projected.chain(required.filter(move |name| {
             visibility_step::append_column(scan.columns.iter().any(|field| visibility_step::same_column(&field.name, name)))
         }))

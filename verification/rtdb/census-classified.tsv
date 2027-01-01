@@ -28185,6 +28185,7 @@ rust/crates/query-scan/src/visibility.rs	index_holds_shown_rows	shell	asks the c
 rust/crates/query-scan/src/visibility.rs	is_hidden	shell	forwards the statement scope table filter
 rust/crates/query-scan/src/visibility.rs	last_instant	shell	passes the upper system endpoint to preceding_or_first
 rust/crates/query-scan/src/visibility.rs	project_operation	shell	adapts the read scope and label metadata to scan visibility decisions
+rust/crates/query-scan/src/visibility.rs	put_column_names	shell	Resolves projected system names for visibility_step::stored_in_put and chains expiry and mask iterators through append_column and same_column
 rust/crates/query-scan/src/visibility.rs	put_columns	shell	appends missing label and expiry columns to the requested projection
 rust/crates/query-scan/src/visibility.rs	required_columns	shell	appends missing label and expiry columns to the requested projection
 rust/crates/query-scan/src/visibility.rs	shown_rows	shell	asks the captured snapshot for generations and lifetime bounds at the statement instant
