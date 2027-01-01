@@ -59846,7 +59846,10 @@
         "rtdb_embedded::turn_step::borrow_query": "rust/crates/embedded/src/turn_step.rs",
         "rtdb_embedded::turn_step::group_count": "rust/crates/embedded/src/turn_step.rs",
         "rtdb_embedded::turn_step::in_window": "rust/crates/embedded/src/turn_step.rs",
-        "rtdb_embedded::turn_step::usable_bound": "rust/crates/embedded/src/turn_step.rs"
+        "rtdb_embedded::turn_step::usable_bound": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::query_at": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::query_slice": "rust/crates/embedded/src/turn_step.rs",
+        "rtdb_embedded::turn_step::resumed_before": "rust/crates/embedded/src/turn_step.rs"
       },
       "controls": {
         "volatile_rejects_exact_fit": {
@@ -60072,6 +60075,27 @@
           "find": "Some((size, bound)) if size <= limit => Some(bound)",
           "replace": "Some((size, bound)) if size < limit => Some(bound)",
           "defect": "Discard the bound at exact fit."
+        },
+        "embedded_query_at": {
+          "function": "rtdb_embedded::turn_step::query_at",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "if index == number => query,",
+          "replace": "if index != number => query,",
+          "defect": "Use a replacement belonging to a different ask."
+        },
+        "embedded_query_slice": {
+          "function": "rtdb_embedded::turn_step::query_slice",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "1 => QuerySlice::Singleton,",
+          "replace": "1 => QuerySlice::Scattered,",
+          "defect": "Deny a contiguous slice for a single ask."
+        },
+        "embedded_resumed_before": {
+          "function": "rtdb_embedded::turn_step::resumed_before",
+          "file": "rust/crates/embedded/src/turn_step.rs",
+          "find": "    index < number",
+          "replace": "    index <= number",
+          "defect": "Skip the replacement at the requested index."
         }
       }
     },

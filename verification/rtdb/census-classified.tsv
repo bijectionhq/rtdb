@@ -1830,9 +1830,11 @@ rust/crates/embedded/src/scrub/offline.rs	profile_marker	shell	Classifies profil
 rust/crates/embedded/src/scrub/offline.rs	publication_marker	shell	Parses publication names for marker classification.
 rust/crates/embedded/src/scrub/offline.rs	site_entries	shell	Checks each directory entry against site_member.
 rust/crates/embedded/src/scrub/offline.rs	store	shell	Dispatches the identified directory to log or site inspection.
+rust/crates/embedded/src/session.rs	contiguous	shell	Borrows the empty or singleton query slice according to turn_step::query_slice.
 rust/crates/embedded/src/session.rs	feed_part	shell	Separates a page fragment from terminal feed results.
 rust/crates/embedded/src/session.rs	lookup_plan	shell	Converts requested verification and recording to a read_plan.
 rust/crates/embedded/src/session.rs	lookup_queries	shell	Borrows one plain query or resolves continuations.
+rust/crates/embedded/src/session.rs	queries	shell	Iterates asks and borrows the partition candidate using turn_step::resumed_before and turn_step::query_at.
 rust/crates/embedded/src/session.rs	sweep_report	shell	Maps sweep outcomes and clock holds to the drive report.
 rust/crates/embedded/src/session/interests.rs	accept	shell	Applies a classified contribution to the shared page or returns its notice.
 rust/crates/embedded/src/session/interests.rs	include	shell	Merges a page or reports the reason the cursor ended.

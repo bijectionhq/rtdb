@@ -50,6 +50,43 @@ pub(crate) fn borrow_query(continuation: bool, section: bool) -> bool {
     !continuation && !section
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (index < number)))]
+pub(crate) fn resumed_before(index: usize, number: usize) -> bool {
+    index < number
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match candidate {
+        Some((index, query)) => if index == number { out == query } else { out == original },
+        None => out == original,
+    },
+))]
+pub(crate) fn query_at<T>(number: usize, original: T, candidate: Option<(usize, T)>) -> T {
+    match candidate {
+        Some((index, query)) if index == number => query,
+        Some(_) | None => original,
+    }
+}
+
+pub(crate) enum QuerySlice {
+    Empty,
+    Singleton,
+    Scattered,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Empty) <==> (count == 0),
+    (out is Singleton) <==> (count == 1),
+    (out is Scattered) <==> (count > 1),
+))]
+pub(crate) fn query_slice(count: usize) -> QuerySlice {
+    match count {
+        0 => QuerySlice::Empty,
+        1 => QuerySlice::Singleton,
+        _ => QuerySlice::Scattered,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is None) <==> (starts && prior == usize::MAX),
     out matches Some(count) ==> count == prior + (if starts { 1int } else { 0int }),

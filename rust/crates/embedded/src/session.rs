@@ -20,6 +20,7 @@ use rtdb_submit::submit::Submit;
 use rtdb_query::sections::read::AnswerWitness;
 use crate::engine::{Engine, Page, ReadOptions, ReadQueries, basis_ahead};
 use crate::local::SubmitError as LocalSubmitError;
+use crate::turn_step::{QuerySlice, query_at, query_slice, resumed_before};
 use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
@@ -53,19 +54,17 @@ struct LookupQueries<'a> {
 impl ReadQueries for LookupQueries<'_> {
     fn queries(&self) -> impl ExactSizeIterator<Item = &Query> + Clone + Send + Sync {
         self.asks.iter().enumerate().map(move |(number, ask)| {
-            let at = self.resumed.partition_point(|(index, _)| *index < number);
-            match self.resumed.get(at) {
-                Some((index, query)) if *index == number => query,
-                _ => &ask.query,
-            }
+            let at = self.resumed.partition_point(|(index, _)| resumed_before(*index, number));
+            let candidate = self.resumed.get(at).map(|(index, query)| (*index, query));
+            query_at(number, &ask.query, candidate)
         })
     }
 
     fn contiguous(&self) -> Option<&[Query]> {
-        match self.asks {
-            [] => Some(&[]),
-            [_] => self.queries().next().map(std::slice::from_ref),
-            _ => None,
+        match query_slice(self.asks.len()) {
+            QuerySlice::Empty => Some(&[]),
+            QuerySlice::Singleton => self.queries().next().map(std::slice::from_ref),
+            QuerySlice::Scattered => None,
         }
     }
 }
