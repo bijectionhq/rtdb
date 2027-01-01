@@ -413,16 +413,14 @@ impl Snapshot {
 
     /// The same snapshot, whose reads ask `reader` once for what a missing key's explanation may have missed past
     /// `ledgers`.
-    pub fn with_erasure_reader(
-        mut self,
+    pub(crate) fn set_erasure_reader(
+        &mut self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
-    ) -> Self {
-        self.visible = Arc::new(VisibleState {
-            remask: Some(RemaskHandle { reader, ledgers }),
-            ..(*self.visible).clone()
-        });
-        self
+    ) {
+        let visible = Arc::make_mut(&mut self.visible);
+        visible.remask = Some(RemaskHandle { reader, ledgers });
+        visible.memos = SnapshotMemos::default();
     }
 
     /// This snapshot's lineage erasures re-read once past its ancestors' moved marks; `None` where none moved or no

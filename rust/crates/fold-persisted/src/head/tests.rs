@@ -74,6 +74,28 @@ fn empty_with(store: &Arc<UnitStore>, cache: Arc<PageCache>) -> HeadState {
 }
 
 #[test]
+fn attaching_an_erasure_reader_reuses_owned_rows_and_detaches_shared_ones() {
+    use rtdb_erase_ledger::erase_ledger::ErasureReader;
+    use rtdb_fold_core::erasure::LedgerMark;
+
+    let store = rtdb_unit_store::memory::writer();
+    let reader = || Arc::new(ErasureReader::new(Arc::clone(&store), "test".into(), uuid::Uuid::nil(), None));
+    let head = empty(&store).with_lineage_erasures(masks_of(&[]));
+    let rows = Arc::as_ptr(&head.rows);
+    let first = reader();
+    let original = Arc::downgrade(&first);
+    let head = head.with_erasure_reader(first, LedgerMark::empty());
+    assert_eq!(Arc::as_ptr(&head.rows), rows);
+
+    let copy = head.clone().with_erasure_reader(reader(), LedgerMark::empty());
+    assert!(!Arc::ptr_eq(&head.rows, &copy.rows));
+    assert!(Arc::ptr_eq(head.snapshot().lineage_erasures(), copy.snapshot().lineage_erasures()));
+    assert!(original.upgrade().is_some());
+    drop(head);
+    assert!(original.upgrade().is_none());
+}
+
+#[test]
 fn an_aligned_head_with_no_owner_roots_holds_the_full_history() {
     let store = rtdb_unit_store::memory::writer();
     assert!(empty(&store).holds_full_history());

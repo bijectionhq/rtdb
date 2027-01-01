@@ -428,11 +428,14 @@ impl HeadState {
 
     /// This head, whose reads ask `reader` once for what a missing key's explanation may have missed past `ledgers`.
     pub fn with_erasure_reader(
-        &self,
+        mut self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
     ) -> Self {
-        self.clone().with_snapshot(self.snapshot().clone().with_erasure_reader(reader, ledgers))
+        // The freshly masked head owns its index rows. Attaching the reader
+        // changes neither the catalog nor the history projecting those masks.
+        Arc::make_mut(&mut self.rows).snapshot.set_erasure_reader(reader, ledgers);
+        self
     }
 
     /// This head reading its files through `successors` for the reading database.

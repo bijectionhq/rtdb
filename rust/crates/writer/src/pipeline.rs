@@ -592,7 +592,7 @@ impl WriterCore {
     ) -> Result<Option<StoredBirthCensus>> {
         if self.require_prefix()?.transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(birth) = self.counted_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
+        let Some(birth) = self.applied_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
         let stored = self.persist_census_snapshot(epoch, at, &birth.census).await?;
         let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
         Ok(Some(StoredBirthCensus { section, stored, gone: birth.gone }))
@@ -644,7 +644,7 @@ impl WriterCore {
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
-        self.read_head(self.durable_transactions()?.head())
+        self.erasure().masked(self.durable_transactions()?.head())
     }
 
     /// The metadata of the applied head under the keeper witness that the next record carries. A replay folds that witness
@@ -654,17 +654,6 @@ impl WriterCore {
         // The folded and the pending bound are both widened once already.
         let pending = self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower());
         Ok(match pending { Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta })
-    }
-
-    /// The applied head with every stored row that a count has to hold. Held copies that no closing record keeps are among them,
-    /// because the record that removes them takes them out of the count.
-    fn counted_head(&self) -> Result<HeadState> { self.erasure().masked(self.durable_transactions()?.head()) }
-
-    /// The head under the erasures as last read.
-    fn read_head(&self, head: &HeadState) -> Result<HeadState> {
-        let masked = self.erasure().masked(head)?;
-        let masks = Arc::clone(masked.snapshot().lineage_erasures());
-        Ok(masked.with_lineage_erasures(masks))
     }
 
     /// Reads the chain's erase ledgers where no reading stands yet, as after a root was installed without a seat.

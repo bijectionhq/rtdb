@@ -16483,7 +16483,7 @@ rust/crates/fold-persisted/src/head.rs	with_census	shell	makes the same change o
 rust/crates/fold-persisted/src/head.rs	with_checkpoint_image	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_cold_archive	shell	makes the same change on a copy: `with_cold_archive`, `with_meta` with its own arguments
 rust/crates/fold-persisted/src/head.rs	with_declared_placements	shell	makes the same change on a copy: `with_snapshot`, `snapshot`, `with_declared_placements` with its own arguments
-rust/crates/fold-persisted/src/head.rs	with_erasure_reader	shell	makes the same change on a copy: `with_snapshot`, `snapshot`, `with_erasure_reader` with its own arguments
+rust/crates/fold-persisted/src/head.rs	with_erasure_reader	shell	attaches the reader to the snapshot after detaching shared index rows
 rust/crates/fold-persisted/src/head.rs	with_folded_lineage_mask	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_instant_series	shell	makes the same change on a copy: `with_instant_series`, `with_meta` with its own arguments
 rust/crates/fold-persisted/src/head.rs	with_limits	shell	makes the same change on a copy: `with_meta`, `with_limits` with its own arguments
@@ -18733,6 +18733,7 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	row_iids	shell	gives back wh
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_allocation_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	schema_sources_bound	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	segments	shell	gives back what `iter_segments` answers for its own arguments and fields
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	set_erasure_reader	shell	attaches the reader and its captured ledger mark to a private view and resets that view's memos
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	shown_rows	shell	Forwards the captured drop history, table and instant to ShownRows::at.
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_coalesced_writes	shell	thin snapshot wrapper delegating pure overlay, mask, and staging decisions to snapshot_step/read_caps
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	stage_single_write	shell	Checks same_tx_basis before staging the segments and hands the metadata to record_staged_write_meta.
@@ -41967,7 +41968,7 @@ rust/crates/writer/src/pipeline.rs	admit	shell	thin writer-pipeline wrapper dele
 rust/crates/writer/src/pipeline.rs	admit_and_reclaim_start	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	after_grant	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	anomaly	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
-rust/crates/writer/src/pipeline.rs	applied_head	shell	passes the call on with its own arguments; open callees: durable_transactions (this file)
+rust/crates/writer/src/pipeline.rs	applied_head	shell	asks for the recovered durable transactions and applies the current ledger reading through masked
 rust/crates/writer/src/pipeline.rs	assign_follower	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	authority	shell	passes the call on with its own arguments; open callees: authorized_writer (this file)
 rust/crates/writer/src/pipeline.rs	authorized_writer	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
@@ -41981,7 +41982,6 @@ rust/crates/writer/src/pipeline.rs	claim_birth_census	shell	thin writer-pipeline
 rust/crates/writer/src/pipeline.rs	claim_census_tail	shell	Claims the census objects and withdraws the claim where the lease lost its margin.
 rust/crates/writer/src/pipeline.rs	claim_committed_census	shell	passes the call on with its own arguments; open callees: commit_log_tail (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/pipeline.rs	clear_exact_mirror	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
-rust/crates/writer/src/pipeline.rs	counted_head	shell	passes the call on with its own arguments; open callees: durable_transactions (this file)
 rust/crates/writer/src/pipeline.rs	create_keys	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	database_id	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	durable_transactions	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
@@ -42021,7 +42021,6 @@ rust/crates/writer/src/pipeline.rs	publish_exact_mirror	shell	thin writer-pipeli
 rust/crates/writer/src/pipeline.rs	put_floor	shell	Uses restorable_floor_advances before a revision-checked raise and reports revision contention as a request to reread.
 rust/crates/writer/src/pipeline.rs	raised_restorable_floor	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	read_erases_once	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
-rust/crates/writer/src/pipeline.rs	read_head	shell	Propagates a failed ledger reading from masked and passes the captured snapshot’s lineage erasures to with_lineage_erasures.
 rust/crates/writer/src/pipeline.rs	recorded_census_at	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	refresh_masks	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	replay_catalogs	shell	Copies the configured stores, caches and limits for a replay.
