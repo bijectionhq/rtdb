@@ -461,3 +461,18 @@ fn only_projected_apply_over_a_join_reverses_the_two_access_edges() {
     assert_eq!([0, 1].map(|i| access_index_step(i, 2, false)), [0, 1]);
     assert_eq!(access_index_step(0, 1, true), 0);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if reverse { (second, first) } else { (first, second) },
+))]
+pub(crate) fn explain_key_order<T>(reverse: bool, first: T, second: T) -> (T, T) {
+    if reverse { (second, first) } else { (first, second) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (value < 0),
+    out.1 as int == if value < 0 { -(value as int) } else { value as int },
+))]
+pub(crate) fn signed_parts(value: i64) -> (bool, u64) {
+    if value < 0 { (true, (-(value as i128)) as u64) } else { (false, value as u64) }
+}

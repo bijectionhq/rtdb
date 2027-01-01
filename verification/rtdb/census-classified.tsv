@@ -23817,6 +23817,7 @@ rust/crates/plan/src/explain.rs	cast_options	shell	thin explain work-region/buff
 rust/crates/plan/src/explain.rs	check	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	check_pieces	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	claimed_access	shell	Projects the prepared join and unary projection shape into access_step to locate a reversed Apply.
+rust/crates/plan/src/explain.rs	clock_literal_text	shell	Delegate timestamp and interval conversion to temporal text routines.
 rust/crates/plan/src/explain.rs	collect_child_columns	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	column	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	copy_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23824,8 +23825,11 @@ rust/crates/plan/src/explain.rs	copy_text	shell	thin explain work-region/buffer-
 rust/crates/plan/src/explain.rs	depth_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_access	shell	Walks claimed inputs in execution order using access_index_step and renders the prepared condition without join evidence for Apply.
 rust/crates/plan/src/explain.rs	describe_aggregate	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	describe_children	shell	Walk child paths using the verified access index.
+rust/crates/plan/src/explain.rs	describe_dependent	shell	Render apply and mark arguments or the set operator name.
 rust/crates/plan/src/explain.rs	describe_effect	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_filter	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	describe_grouping	shell	Forward aggregate and window descriptors.
 rust/crates/plan/src/explain.rs	describe_join	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_join_evidence	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_list	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23837,6 +23841,7 @@ rust/crates/plan/src/explain.rs	describe_ordinality	shell	thin explain work-regi
 rust/crates/plan/src/explain.rs	describe_output_columns	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_project	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_rename	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	describe_restriction	shell	Dispatch filters, sorted limits and temporal endpoints to renderers.
 rust/crates/plan/src/explain.rs	describe_scan	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_sort_limit	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_unnest	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23850,10 +23855,14 @@ rust/crates/plan/src/explain.rs	form	shell	thin explain work-region/buffer-growt
 rust/crates/plan/src/explain.rs	form_access_or_predicate	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_call_args	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_cast	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	form_collection	shell	Dispatch collection expressions to their shape renderers.
 rust/crates/plan/src/explain.rs	form_compound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	form_conditional	shell	Render bounds or delegate CASE formatting.
 rust/crates/plan/src/explain.rs	form_in	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_like	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_list	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	form_operation	shell	Forward parameters and operator operands to token writers.
+rust/crates/plan/src/explain.rs	form_predicate	shell	Forward membership and LIKE arguments.
 rust/crates/plan/src/explain.rs	form_row_copy	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_searched_case	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	form_simple_case	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23865,8 +23874,10 @@ rust/crates/plan/src/explain.rs	insert	shell	thin explain work-region/buffer-gro
 rust/crates/plan/src/explain.rs	insert_scan_backfilled	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	interval_cast_options	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	interval_literal_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	interval_tag	shell	Supply the interval, duration or range tag.
 rust/crates/plan/src/explain.rs	invalid	shell	Forwards the supplied error code and wording to Anomaly::from_code.
 rust/crates/plan/src/explain.rs	join_conditions	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	join_term	shell	Format the oriented pair or a general predicate.
 rust/crates/plan/src/explain.rs	joined	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	json_escape_bytes	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	json_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23878,11 +23889,13 @@ rust/crates/plan/src/explain.rs	map	shell	thin explain work-region/buffer-growth
 rust/crates/plan/src/explain.rs	map_node_bytes	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	new	shell	Uses the physical nodes themselves as the access choices for a standalone description and constructs funded work buffers.
 rust/crates/plan/src/explain.rs	orders	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	output_name	shell	Copy the operator name or an inherited field symbol.
 rust/crates/plan/src/explain.rs	percentile_fraction_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	pieces	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	pop	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	precision_option	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	publish	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	publish_target	shell	Translate the verified publication decision into a reservation target or anomaly.
 rust/crates/plan/src/explain.rs	push	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	push_aggregate_argument	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	push_output	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23890,15 +23903,20 @@ rust/crates/plan/src/explain.rs	recharged	shell	thin explain work-region/buffer-
 rust/crates/plan/src/explain.rs	region_error	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	rename_changes_columns	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	render_collection_frame	shell	Emit the opening delimiter and push the matching collection cursor.
+rust/crates/plan/src/explain.rs	render_cursor	shell	Resume the iterator stored in the continuation.
 rust/crates/plan/src/explain.rs	render_decimal_leaf	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_fields_frame	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_float	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	render_float_or_tag	shell	Forward floating values to the typed float renderer.
 rust/crates/plan/src/explain.rs	render_leaf	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	render_list_item	shell	Read the selected typed or owned list element for the sink.
 rust/crates/plan/src/explain.rs	render_list_view_frame	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_literal_frame	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_one_frame	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_pairs_frame	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_scalar	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	render_scalar_tag	shell	Dispatch decimal and URI payloads to their respective writers.
 rust/crates/plan/src/explain.rs	render_signed_leaf	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_tagged_leaf	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	render_temporal_leaf	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -23918,9 +23936,12 @@ rust/crates/plan/src/explain.rs	with_access	shell	Builds the report and its sche
 rust/crates/plan/src/explain.rs	with_work	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	work_patch_endpoint	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	write_compound_piece	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	write_escape	shell	Append the contracted escape or its hexadecimal control code.
 rust/crates/plan/src/explain.rs	write_joined_piece	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	write_numeric_piece	shell	Delegate numeric rendering by representation.
 rust/crates/plan/src/explain.rs	write_one_piece	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	write_pieces	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	write_signed_piece	shell	Emit the contracted sign then write the magnitude.
 rust/crates/plan/src/expr.rs	any_of	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	arithmetic_of	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	arithmetic_pair_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step

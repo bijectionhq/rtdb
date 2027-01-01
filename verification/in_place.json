@@ -127926,6 +127926,13 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::explain::binary_op_name": "rust/crates/plan/src/explain.rs",
+        "rtdb_plan::explain::binary_op_name_rest": "rust/crates/plan/src/explain.rs",
+        "rtdb_plan::explain::binary_op_name_tail": "rust/crates/plan/src/explain.rs",
+        "rtdb_plan::explain::json_escape_bytes": "rust/crates/plan/src/explain.rs",
+        "rtdb_plan::explain::unary_op_name": "rust/crates/plan/src/explain.rs",
+        "rtdb_plan::explain_step::explain_key_order": "rust/crates/plan/src/explain_step.rs",
+        "rtdb_plan::explain_step::signed_parts": "rust/crates/plan/src/explain_step.rs",
         "rtdb_plan::relation::apply_kind_tag": "rust/crates/plan/src/relation.rs",
         "rtdb_plan::relation::apply_scalar_kind_tag": "rust/crates/plan/src/relation.rs",
         "rtdb_plan::relation_step::aggregate_operands": "rust/crates/plan/src/relation_step.rs",
@@ -128486,6 +128493,55 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_binary_op_name_mutant": {
+          "function": "rtdb_plan::explain::binary_op_name",
+          "file": "rust/crates/plan/src/explain.rs",
+          "find": "BinaryOp::Add => \"+\",",
+          "replace": "BinaryOp::Add => \"-\",",
+          "defect": "Print Add as Subtract."
+        },
+        "plan_binary_op_name_rest_mutant": {
+          "function": "rtdb_plan::explain::binary_op_name_rest",
+          "file": "rust/crates/plan/src/explain.rs",
+          "find": "BinaryOp::Lt => \"<\",",
+          "replace": "BinaryOp::Lt => \"<=\",",
+          "defect": "Print Lt as LtEq."
+        },
+        "plan_binary_op_name_tail_mutant": {
+          "function": "rtdb_plan::explain::binary_op_name_tail",
+          "file": "rust/crates/plan/src/explain.rs",
+          "find": "BinaryOp::Or => \"or\",",
+          "replace": "BinaryOp::Or => \"concat\",",
+          "defect": "Print Or as Concat."
+        },
+        "plan_explain_key_order_mutant": {
+          "function": "rtdb_plan::explain_step::explain_key_order",
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "    if reverse { (second, first) } else { (first, second) }\n}",
+          "replace": "    (first, second)\n}",
+          "defect": "Keep a right-hand key first in the explanation."
+        },
+        "plan_json_escape_bytes_mutant": {
+          "function": "rtdb_plan::explain::json_escape_bytes",
+          "file": "rust/crates/plan/src/explain.rs",
+          "find": "JsonEscape::Newline => Some([b'\\\\', 110]),",
+          "replace": "JsonEscape::Newline => Some([b'\\\\', 114]),",
+          "defect": "Escape a newline as carriage return."
+        },
+        "plan_signed_parts_mutant": {
+          "function": "rtdb_plan::explain_step::signed_parts",
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "(true, (-(value as i128)) as u64)",
+          "replace": "(false, (-(value as i128)) as u64)",
+          "defect": "Suppress the negative sign."
+        },
+        "plan_unary_op_name_mutant": {
+          "function": "rtdb_plan::explain::unary_op_name",
+          "file": "rust/crates/plan/src/explain.rs",
+          "find": "UnaryOp::Negate => \"-\",",
+          "replace": "UnaryOp::Negate => \"not\",",
+          "defect": "Print Negate as Not."
+        },
         "plan_aggregate_operands_mutant": {
           "function": "rtdb_plan::relation_step::aggregate_operands",
           "file": "rust/crates/plan/src/relation_step.rs",
