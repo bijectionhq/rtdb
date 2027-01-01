@@ -489,7 +489,8 @@ impl Accounts {
         let owner = account_owner(place)?;
         let id = bound::BoundId::try_from(suffix).ok()?;
         let grant = self.parents.get(&id)?.granted(owner);
-        self.changed.insert((id, owner)).then_some((id, owner, grant))
+        let first = self.changed.insert((id, owner));
+        step::first_block_change(first, id, owner, grant)
     }
 }
 

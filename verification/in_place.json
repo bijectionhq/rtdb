@@ -221445,6 +221445,7 @@
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::source_position": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::validated_span": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+        "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::first_block_change": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::needs_index": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::next_slot": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::posting_width": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
@@ -222787,6 +222788,13 @@
           "find": "    if same_mask { Some(span) } else { None }\n",
           "replace": "    Some(span)\n",
           "defect": "Narrow change reads after the mask changed."
+        },
+        "tx_lowering_first_block_change": {
+          "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::first_block_change",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
+          "find": "    if first { Some((id, owner, grant)) } else { None }\n",
+          "replace": "    Some((id, owner, grant))\n",
+          "defect": "Return the grant again for a duplicate block change."
         },
         "tx_admit_parent_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent",

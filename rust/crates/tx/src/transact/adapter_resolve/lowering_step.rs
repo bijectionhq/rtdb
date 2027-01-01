@@ -98,6 +98,13 @@ pub(super) fn admit_parent(addressed: bool, balanced: bool, duplicate: bool) -> 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first { Some((id, owner, grant)) } else { None }),
+))]
+pub(super) fn first_block_change<T>(first: bool, id: T, owner: u64, grant: u64) -> Option<(T, u64, u64)> {
+    if first { Some((id, owner, grant)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (bare && zero),
 ))]
 pub(super) fn removable_block(bare: bool, zero: bool) -> bool {
@@ -131,6 +138,13 @@ mod tests {
         assert!(!needs_index(true, true));
         assert_eq!(posting_width(true), 4);
         assert_eq!(posting_width(false), 3);
+    }
+
+    #[test]
+    fn only_the_first_block_change_receives_the_grant() {
+        assert_eq!(first_block_change(true, 1, 2, 0), Some((1, 2, 0)));
+        assert_eq!(first_block_change(true, 1, 2, 3), Some((1, 2, 3)));
+        assert_eq!(first_block_change(false, 1, 2, 3), None);
     }
 
     #[test]
