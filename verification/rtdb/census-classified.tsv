@@ -36230,6 +36230,25 @@ rust/crates/tx/src/transact/state.rs	selected_cut	shell	Routes a verified cut se
 rust/crates/tx/src/transact/state.rs	unchanged_basis_live	shell	Consults the range and retirement rules for one unchanged basis.
 rust/crates/tx/src/transact/state.rs	unchanged_claim	shell	Borrows unchanged tokens from request guards.
 rust/crates/tx/src/transact/state.rs	verify_plain_regions	shell	Visits each region and propagates the first failed claim.
+rust/crates/tx/src/transact/state.rs	adapter_rebind_inputs	shell	Collects eligible tables, staged changes and ledger evidence.
+rust/crates/tx/src/transact/state.rs	adapter_rebind_request	shell	Collects request bounds and tables for an eligible adapter.
+rust/crates/tx/src/transact/state.rs	adapter_rebound_order	shell	Resolves the granted order and constructs the replacement cut.
+rust/crates/tx/src/transact/state.rs	adapter_row_slots	shell	Builds writer receipt slots in receipt order.
+rust/crates/tx/src/transact/state.rs	append_adapter_census	shell	Routes changes to footprint rebinding and passes counted rows to counted_interval.
+rust/crates/tx/src/transact/state.rs	author_submission	shell	Projects author commitments and the submitted request into replay evidence.
+rust/crates/tx/src/transact/state.rs	bound_group_row	shell	Binds a staged row at a checked offset to its transaction key.
+rust/crates/tx/src/transact/state.rs	changed_intervals	shell	Passes changed intervals to eligible_value.
+rust/crates/tx/src/transact/state.rs	check_appendable	shell	Uses the append proof when applicable and otherwise checks the record against the head.
+rust/crates/tx/src/transact/state.rs	continuing_family	shell	Extracts the issuer and position for a continuing family erase.
+rust/crates/tx/src/transact/state.rs	extend_staged_group	shell	Combines successive changes through GroupChange.
+rust/crates/tx/src/transact/state.rs	into_rebindable_plain	shell	Measures a single plain batch and computes its read footprint.
+rust/crates/tx/src/transact/state.rs	observed_grant	shell	Projects the observed time grant variant.
+rust/crates/tx/src/transact/state.rs	plain_effect_kind	shell	Distinguishes puts from deletes for basis encoding.
+rust/crates/tx/src/transact/state.rs	reserve_plain_rows	shell	Reserves retained bytes before measuring rows.
+rust/crates/tx/src/transact/state.rs	stage_author	shell	Stages the authored record and applies retry_decision before returning the append.
+rust/crates/tx/src/transact/state.rs	staged_change_key	shell	Borrows the affected table and materializes its change key.
+rust/crates/tx/src/transact/state.rs	staged_group_change	shell	Checks one frame against the predecessor and selects its successor head.
+rust/crates/tx/src/transact/state.rs	take_index_reads	shell	Takes prefetched reads only at the current cut.
 rust/crates/tx-derive/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry	shell	Hands the metadata and snapshot of the head to cached_registry_parts.
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry_parts	shell	Reads the memo slot of the head under its lock; derive_step::registry_memo_current decides whether it still answers.

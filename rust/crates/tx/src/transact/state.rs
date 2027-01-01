@@ -582,18 +582,23 @@ fn adapter_index_delta_valid(
     })
 }
 
+fn staged_change_key(write: &rtdb_submit::submit::Write) -> Option<(&rtdb_schema::model::TableName, Vec<u8>)> {
+    use rtdb_submit::submit::Write;
+    match write {
+        Write::Put { table, row } => Some((table, row.key())),
+        Write::Delete { table, key, .. } => Some((table, key.clone())),
+        Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::EndExpiries { .. }
+        | Write::FoldExpired { .. } | Write::Erase { .. } | Write::SetGlobal { .. } => None,
+    }
+}
+
 fn build_adapter_staged_changes(
     frame_writes: &[rtdb_submit::submit::Write], old_pos: u64,
 ) -> Option<BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>> {
     use rtdb_typed_index::seek::Index as TypedIndex;
-    use rtdb_submit::submit::Write as TypedWrite;
     let mut staged_changes = BTreeMap::new();
     for write in frame_writes {
-        let (table, key) = match write {
-            TypedWrite::Put { table, row } => (table, row.key()),
-            TypedWrite::Delete { table, key, .. } => (table, key.clone()),
-            _ => return None,
-        };
+        let (table, key) = staged_change_key(write)?;
         let (place, id) = rtdb_storage_encoding::row_key::split_key(&key)?;
         let posting = rtdb_typed_index::seek::changes_key(&place, old_pos, id);
         let offset = posting.len().checked_sub(id.len() + 8)?;
@@ -723,7 +728,6 @@ fn build_adapter_table_metas(
     staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
 ) -> Result<Option<(Vec<AdapterTableMeta>, usize, Arc<MemoryBudget>)>> {
     let receipts = receipts_table();
-    if !adapter_ledger_valid(write, &receipts) { return Ok(None); }
     let old_tx_id = write.tx_key().tx_id;
     let mut metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
     let (mut total_rows, mut budget_source) = (0usize, None);
@@ -814,11 +818,18 @@ mod rebinding {
         pub fn into_rebindable(
             self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
         ) -> Result<Option<RebindableAppend>> {
-            if request.adapter.is_some() { return self.into_rebindable_adapter(request, head, reads); }
+            match &request.adapter {
+                Some(_) => self.into_rebindable_adapter(request, head, reads),
+                None => self.into_rebindable_plain(request, head),
+            }
+        }
+
+        fn into_rebindable_plain(self, request: &GuardedWrite, head: &HeadState) -> Result<Option<RebindableAppend>> {
             let Some((table, definition, batch, canonical_len)) = self.plain_rebind_batch(request, head) else { return Ok(None) };
             let TransactionRecord::Tx(tx) = self.record();
-            let Some(payload) = batch.arrow_reservation().budget().try_reserve(plain_rebind_payload_bytes(tx, canonical_len)?) else { return Ok(None) };
-            let Some(rows) = measure_plain_rebind_rows(table, definition, head, batch)? else { return Ok(None) };
+            let Some((payload, rows)) = Self::reserve_plain_rows(tx, canonical_len, table, definition, head, batch)? else {
+                return Ok(None);
+            };
             let table = table.clone();
             let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), self.write())?;
             let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
@@ -829,13 +840,42 @@ mod rebinding {
             }))
         }
 
+        fn reserve_plain_rows(
+            tx: &ResolvedTransact, canonical_len: usize, table: &TableRef, definition: Option<&BranchTable>,
+            head: &HeadState, batch: &rtdb_fold_persisted::live::IndexBatch,
+        ) -> Result<Option<(Arc<rtdb_budget::memory::MemoryReservation>, Vec<MeasuredCensusRow>)>> {
+            let bytes = plain_rebind_payload_bytes(tx, canonical_len)?;
+            let Some(payload) = batch.arrow_reservation().budget().try_reserve(bytes) else { return Ok(None) };
+            Ok(measure_plain_rebind_rows(table, definition, head, batch)?.map(|rows| (payload, rows)))
+        }
+
+        fn adapter_rebind_inputs(
+            &self, head: &HeadState, reads: &ReadSet, referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
+            old_pos: u64, old_time: Timestamp, frame_writes: &[rtdb_submit::submit::Write],
+        ) -> Option<(AdapterTableSets, BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>)> {
+            let sets = collect_adapter_table_sets(referenced_tables, head, reads, old_time)?;
+            if !adapter_index_delta_valid(self.write(), &sets, old_pos, old_time) { return None; }
+            let changes = build_adapter_staged_changes(frame_writes, old_pos)?;
+            if !adapter_ledger_valid(self.write(), &receipts_table()) { return None; }
+            Some((sets, changes))
+        }
+
+        fn adapter_rebind_request(
+            &self, request: &GuardedWrite, head: &HeadState,
+        ) -> Option<(Option<Timestamp>, BTreeSet<rtdb_schema::model::TableName>, Vec<u64>)> {
+            let adapter = request.adapter.as_ref()?;
+            if !check_adapter_rebind_envelope(self, request, head, adapter) { return None; }
+            let before = adapter_submit_before_bound(&adapter.submit)?;
+            let (tables, bases) = collect_adapter_referenced_tables(&adapter.submit)?;
+            Some((before, tables, bases))
+        }
+
         fn prepare_adapter_rebind_plan(
             &self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
         ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
-            let Some(adapter) = &request.adapter else { return Ok(None) };
-            if !check_adapter_rebind_envelope(self, request, head, adapter) { return Ok(None); }
-            let Some(before_bound) = adapter_submit_before_bound(&adapter.submit) else { return Ok(None) };
-            let Some((referenced_tables, unchanged_bases)) = collect_adapter_referenced_tables(&adapter.submit) else { return Ok(None) };
+            let Some((before_bound, referenced_tables, unchanged_bases)) = self.adapter_rebind_request(request, head) else {
+                return Ok(None);
+            };
             let TransactionRecord::Tx(tx) = self.record();
             let Some(frame_bytes) = tx.adapter_frame.as_deref() else { return Ok(None) };
             let Some((split_frame, frame_writes)) = decode_rebindable_adapter_frame(frame_bytes, &referenced_tables)? else { return Ok(None) };
@@ -850,9 +890,9 @@ mod rebinding {
             frame_writes: &[rtdb_submit::submit::Write], frame_len: usize,
         ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
             let (old_pos, old_time) = (tx.receipt.basis.position(), tx.receipt.system_time);
-            let Some(sets) = collect_adapter_table_sets(referenced_tables, head, reads, old_time) else { return Ok(None) };
-            if !adapter_index_delta_valid(self.write(), &sets, old_pos, old_time) { return Ok(None); }
-            let Some(mut staged_changes) = build_adapter_staged_changes(frame_writes, old_pos) else { return Ok(None) };
+            let Some((sets, mut staged_changes)) = self.adapter_rebind_inputs(head, reads, referenced_tables, old_pos, old_time, frame_writes) else {
+                return Ok(None);
+            };
             let mut effect_changes = staged_changes.clone();
             let lineage_keys = head.snapshot().lineage_keys().clone();
             let Some((tables, total_rows, budget)) = build_adapter_table_metas(self.write(), head, &sets, &lineage_keys, &mut staged_changes)? else { return Ok(None) };
@@ -873,8 +913,8 @@ mod rebinding {
         ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
             let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, effect_changes) else { return Ok(None) };
             if !rebind_step::changes_consumed(staged_changes.is_empty(), effect_changes.is_empty()) { return Ok(None); }
-            let Some(keyed_row_addresses) = capture_adapter_row_addresses(&self.sections, total_rows) else { return Ok(None) };
-            let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
+            let Some((keyed_row_addresses, canonical_len)) = capture_adapter_row_addresses(&self.sections, total_rows)
+                .zip(tx.requested_bytes()) else { return Ok(None) };
             let bytes = plain_rebind_payload_bytes(tx, canonical_len)?.saturating_add(frame_len.saturating_mul(2));
             let state = AdapterRebindable {
                 split_frame, tables, index_effect_indices, changes_effect_offsets,
@@ -990,6 +1030,13 @@ mod rebinding {
         }
     }
 
+    fn plain_effect_kind(effect: Option<&Effect>) -> Option<bool> {
+        let effect = effect?;
+        if let Effect::Put { .. } = effect { return Some(true); }
+        if let Effect::Delete { .. } = effect { return Some(false); }
+        None
+    }
+
     fn rebind_plain_judged(
         judged: Judged<TransactionRecord, Arc<StagedWrite>>, table: &TableRef, cut: Cut, now: Timestamp,
         census_moment: Timestamp, updated_valids: Option<&[Interval]>,
@@ -999,11 +1046,7 @@ mod rebinding {
             let TransactionRecord::Tx(tx) = &mut record;
             if tx.rebind_order(cut, now, census_moment, updated_valids).is_none() { return Ok(None); }
             let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
-            let is_put = match tx.effects.first() {
-                Some(Effect::Put { .. }) => true,
-                Some(Effect::Delete { .. }) => false,
-                _ => return Ok(None),
-            };
+            let Some(is_put) = plain_effect_kind(tx.effects.first()) else { return Ok(None) };
             let basis_bytes = cut.basis.to_bytes();
             let key = db_writer::tx_key(cut)?;
             let write = Arc::unwrap_or_clone(write).rebind_order(
@@ -1075,12 +1118,7 @@ mod rebinding {
         (data, index, changes)
     }
 
-    fn rebuild_adapter_row_addresses(
-        keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
-        tables: &[AdapterTableMeta], write: &StagedWrite, cut: Cut,
-        sections: &mut super::super::MetadataSections, tx: &mut ResolvedTransact,
-    ) -> Result<Option<rtdb_fold_persisted::sections::RowAddresses>> {
-        let Some(keyed_rows) = keyed_row_addresses else { return Ok(None) };
+    fn adapter_row_slots(tables: &[AdapterTableMeta], write: &StagedWrite) -> Vec<rtdb_fold_persisted::sections::RowSlot> {
         let mut row_slots = Vec::new();
         for table_meta in tables {
             if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
@@ -1093,6 +1131,16 @@ mod rebinding {
             }
         }
         row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+        row_slots
+    }
+
+    fn rebuild_adapter_row_addresses(
+        keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
+        tables: &[AdapterTableMeta], write: &StagedWrite, cut: Cut,
+        sections: &mut super::super::MetadataSections, tx: &mut ResolvedTransact,
+    ) -> Result<Option<rtdb_fold_persisted::sections::RowAddresses>> {
+        let Some(keyed_rows) = keyed_row_addresses else { return Ok(None) };
+        let row_slots = adapter_row_slots(tables, write);
         let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
             cut.basis.database_id(), cut.basis.version(), row_slots,
         )?.with_keyed_rows(keyed_rows)?;
@@ -1138,6 +1186,20 @@ mod rebinding {
         Some(())
     }
 
+    fn append_adapter_census(
+        table: AdapterTableMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys, position: [u8; 8], from_commit: Interval,
+        ops: &mut Vec<ReboundCensusOp>, footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
+    ) -> Option<()> {
+        let included = rtdb_fold_persisted::census::includes(&table.table);
+        let index = match table.rebind {
+            AdapterTableRebind::Data => false,
+            AdapterTableRebind::Index => true,
+            AdapterTableRebind::Changes { .. } => return rebind_adapter_changes_rows(table, lineage_keys, position, from_commit, included, ops, footprint),
+        };
+        let Some(from) = state_w47_step::counted_interval(included, index, from_commit) else { return Some(()) };
+        append_adapter_counted_census(table.table_id, table.rows, from, ops)
+    }
+
     fn build_adapter_rebound_census(
         tables: Vec<AdapterTableMeta>, lineage_keys: &rtdb_keys::lineage::LineageKeys,
         cut: Cut, from_commit: Interval, footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
@@ -1145,15 +1207,7 @@ mod rebinding {
         let new_pos_bytes = cut.basis.position().to_be_bytes();
         let mut census_ops = Vec::new();
         for table_meta in tables {
-            let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
-            match table_meta.rebind {
-                AdapterTableRebind::Data | AdapterTableRebind::Index if !include_census => {}
-                AdapterTableRebind::Data => append_adapter_counted_census(table_meta.table_id, table_meta.rows, None, &mut census_ops)?,
-                AdapterTableRebind::Index => append_adapter_counted_census(table_meta.table_id, table_meta.rows, Some(from_commit), &mut census_ops)?,
-                AdapterTableRebind::Changes { .. } => {
-                    rebind_adapter_changes_rows(table_meta, lineage_keys, new_pos_bytes, from_commit, include_census, &mut census_ops, footprint)?;
-                }
-            }
+            append_adapter_census(table_meta, lineage_keys, new_pos_bytes, from_commit, &mut census_ops, footprint)?;
         }
         Some(census_ops)
     }
@@ -1192,8 +1246,12 @@ mod rebinding {
             })
         }
 
+        fn observed_grant(grant: &GrantedTime) -> bool {
+            matches!(grant.request, crate::system_time::TimeReq::Observed(_))
+        }
+
         fn resolve_plain_rebind_cut(frame: &Frame, now: Timestamp, predecessor: Cut) -> Result<Option<(Cut, Timestamp)>> {
-            let Some(grant) = frame.time.filter(|grant| matches!(grant.request, crate::system_time::TimeReq::Observed(_))) else { return Ok(None) };
+            let Some(grant) = frame.time.filter(Self::observed_grant) else { return Ok(None) };
             let assigned = match GrantedTime::at_head(predecessor, now, Some(grant)) {
                 Err(Ungranted::Uncovered) => return Ok(None),
                 assigned => assigned?,
@@ -1213,6 +1271,11 @@ mod rebinding {
             Ok(cut_ok && verify_plain_rebind_guards(tx, request, reads, snapshot_cut, predecessor, cut, meta, claims)?.is_some())
         }
 
+        fn changed_intervals<'a>(valids: &'a [Interval], rows: &[MeasuredCensusRow]) -> Option<&'a [Interval]> {
+            let changed = valids.iter().zip(rows).any(|(resolved, row)| *resolved != row.valid_time);
+            rebind_step::eligible_value(changed, valids)
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn finish_plain_rebind(
             prepared: PreparedAppend, mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
@@ -1221,9 +1284,9 @@ mod rebinding {
             meta: &DbHead, tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
         ) -> Result<Option<MovedAppend>> {
             let Some(resolved_valids) = resolve_plain_rebind_valids(request, rows.len(), cut.system_time) else { return Ok(None) };
-            let any_changed = resolved_valids.iter().zip(&rows).any(|(resolved, row)| *resolved != row.valid_time);
+            let updated = Self::changed_intervals(&resolved_valids, &rows);
             let PreparedAppend { judged, sections, looked_up, .. } = prepared;
-            let Some(judged) = rebind_plain_judged(judged, &table, cut, now, census_moment, any_changed.then_some(resolved_valids.as_slice()), tx_basis, memory)? else { return Ok(None) };
+            let Some(judged) = rebind_plain_judged(judged, &table, cut, now, census_moment, updated, tx_basis, memory)? else { return Ok(None) };
             let Some(census_ops) = build_plain_rebound_census(table_id, rows, resolved_valids) else { return Ok(None) };
             footprint.rebind_position(cut.basis.position());
             ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses: None, census_ops }.finish_meta(meta).map(Some)
@@ -1376,6 +1439,16 @@ mod rebinding {
             Ok(Some(ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses, census_ops }))
         }
 
+        fn adapter_rebound_order(
+            frame: &Frame, predecessor: Cut, now: Timestamp, snapshot: Cut, before: Option<Timestamp>,
+        ) -> Result<Option<(crate::model::FrameOrder, Cut, Timestamp)>> {
+            let (Some(time), Some(census)) = (frame.time, frame.census_moment) else { return Ok(None) };
+            let Some(order) = time.rebound(predecessor, frame.position, now, snapshot.system_time, before)
+                .map_err(crate::system_time::time_refusal)? else { return Ok(None) };
+            let cut = Cut { basis: Basis::new(predecessor.basis.database_id(), order.position.0), system_time: order.time };
+            Ok(Some((order, cut, census)))
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn rebind_adapter_body(
             prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
@@ -1386,15 +1459,10 @@ mod rebinding {
         ) -> Result<Option<ReboundAppend>> {
             let AdapterRebindable { split_frame, tables, index_effect_indices, changes_effect_offsets, sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys } = adapter_state;
             let TransactionRecord::Tx(tx) = prepared.record();
-            let check_meta = match meta_for_checks { Some(meta) => meta, None => &prepared.meta };
+            let check_meta = state_w47_step::check_metadata(meta_for_checks, prepared.meta.as_ref());
             if !Self::check_adapter_rebind_pre(tx, request, &original_request, request_matched, &frame, now, predecessor, check_meta) { return Ok(None); }
-            let (Some(time), Some(census_moment)) = (frame.time, frame.census_moment) else { return Ok(None) };
-            let Some(order) = time.rebound(
-                predecessor, frame.position, now, snapshot_cut.system_time, before_bound,
-            ).map_err(crate::system_time::time_refusal)? else { return Ok(None) };
-            let cut = Cut {
-                basis: Basis::new(predecessor.basis.database_id(), order.position.0),
-                system_time: order.time,
+            let Some((order, cut, census_moment)) = Self::adapter_rebound_order(&frame, predecessor, now, snapshot_cut, before_bound)? else {
+                return Ok(None);
             };
             if !Self::check_adapter_rebind_post(tx, cut, frame.witnessed_upper, &unchanged_bases, reads, check_meta, predecessor, snapshot_cut)? { return Ok(None); }
             let encoded_frame = split_frame.encode_rebound(order);
@@ -2229,20 +2297,50 @@ mod decisions {
             self.adopt_with_proof(tx, write, meta, cut, None)
         }
 
+        fn check_appendable<'a>(
+            &self, tx: &'a ResolvedTransact, position: u64, appendable: Option<&Appendable>,
+        ) -> Result<Checked<'a>> {
+            match appendable.and_then(|proof| Checked::from_appendable(self.head(), position, tx, proof, &self.reports)) {
+                Some(checked) => Ok(checked),
+                None => Checked::after(self.head(), position, tx, &self.reports),
+            }
+        }
+
         fn adopt_with_proof(
             &mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut,
             appendable: Option<&Appendable>,
         ) -> Result<Receipt> {
             let position = cut.basis.position();
-            let checked = match appendable.and_then(|proof| Checked::from_appendable(self.head(), position, tx, proof, &self.reports)) {
-                Some(checked) => checked,
-                None => Checked::after(self.head(), position, tx, &self.reports)?,
-            };
+            let checked = self.check_appendable(tx, position, appendable)?;
             if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
                 return Err(invalid_record());
             }
             self.install(GroupChange::first(self.change(checked, write, meta)?), None)?;
             Ok(tx.receipt.clone())
+        }
+
+        fn extend_staged_group<'a>(
+            previous: Option<GroupChange<Records, &'a StagedWrite, Arc<DbHead>, (rtdb_storage_encoding::coord::Version, CatalogEvent), OwedNotice>>, change: StateChange<'a>,
+        ) -> Result<GroupChange<Records, &'a StagedWrite, Arc<DbHead>, (rtdb_storage_encoding::coord::Version, CatalogEvent), OwedNotice>> {
+            match previous {
+                Some(earlier) => earlier.then(change, Records::then).ok_or_else(invalid_record),
+                None => Ok(GroupChange::first(change)),
+            }
+        }
+
+        fn staged_group_change<'a>(
+            &self, before: &HeadState, tx: &ResolvedTransact, meta: &Arc<DbHead>, rows: &[&'a StagedWrite], at: usize, count: usize,
+        ) -> Result<(Option<HeadState>, StateChange<'a>)> {
+            let cut = tx.receipt.timed_cut();
+            let checked = Checked::after(before, cut.basis.position(), tx, &self.reports)?;
+            let next = if state_step::has_successor(at, count) { Some(checked.left(before, meta)?) } else { None };
+            let write = Self::bound_group_row(rows, at, cut)?;
+            Ok((next, self.change(checked, write, Arc::clone(meta))?))
+        }
+
+        fn bound_group_row<'a>(rows: &[&'a StagedWrite], at: usize, cut: Cut) -> Result<&'a StagedWrite> {
+            let write = *rows.get(at).ok_or_else(invalid_record)?;
+            state_step::bound_write(db_writer::tx_key(cut)? == write.tx_key(), write).ok_or_else(invalid_record)
         }
 
         /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step. Only `rows` reaches
@@ -2258,18 +2356,10 @@ mod decisions {
             let mut group: Option<GroupChange<_, _, _, _, _>> = None;
 
             for (at, &(tx, meta)) in frames.iter().enumerate() {
-                let cut = tx.receipt.timed_cut();
-                let position = cut.basis.position();
                 let before = state_step::group_predecessor(left.as_ref(), self.head());
-                let checked = Checked::after(before, position, tx, &self.reports)?;
-                left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, meta)?) } else { None };
-                let write = *rows.get(at).ok_or_else(invalid_record)?;
-                let write = state_step::bound_write(db_writer::tx_key(cut)? == write.tx_key(), write).ok_or_else(invalid_record)?;
-                let change = self.change(checked, write, Arc::clone(meta))?;
-                group = Some(match group {
-                    Some(earlier) => earlier.then(change, Records::then).ok_or_else(invalid_record)?,
-                    None => GroupChange::first(change),
-                });
+                let (next, change) = self.staged_group_change(before, tx, meta, rows, at, frames.len())?;
+                left = next;
+                group = Some(Self::extend_staged_group(group, change)?);
                 receipts.push(tx.receipt.clone());
             }
 
@@ -2278,16 +2368,23 @@ mod decisions {
             Ok(receipts)
         }
 
+        fn take_index_reads(&mut self) -> ReadSet {
+            let cut = self.head().cut();
+            match self.index_reads.take() {
+                Some(reads) if reads.cut() == cut => reads,
+                Some(_) | None => ReadSet::empty(cut),
+            }
+        }
+
         fn install_record(&mut self, checked: Checked<'_>) -> Result<Arc<StagedWrite>> {
             let tx = checked.tx();
-            let head_at = self.head().cut();
-            let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
+            let reads = self.take_index_reads();
             let (judged, (meta, sections)) = Judged::stage(tx, |tx| {
                 let Staged { write, meta, sections, .. } = stage_record(self.head(), tx, Route::Replay, &self.memory, &reads)?;
                 Ok::<_, Anomaly>((tx, write, (meta, sections)))
             })?;
             let (_, write) = judged.into_parts();
-            if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
+            if tx.appended.as_ref().is_some_and(|appended| state_w47_step::sections_disagree(appended.routed, *appended == sections)) {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
             }
             self.install(GroupChange::first(self.change(checked, &write, meta)?), None)?;
@@ -2446,21 +2543,16 @@ fn attach_family_erasure_units(
 }
 
 fn kept_totals_from_effects(after: &DbHead, effects: &[Effect]) -> BTreeSet<rtdb_index::kept_total::KeptTotalIdentity> {
-    effects.iter().flat_map(|effect| {
-        let (table, counts) = match effect {
-            Effect::EraseVersions { table, kept_counts, .. } => (Some(table), Some(kept_counts)),
-            _ => (None, None),
-        };
-        table.into_iter().zip(counts).flat_map(|(table, counts)| {
-            let generation = after.table(table)
-                .map(|definition| definition.generation)
-                .filter(|&generation| generation > 0)
-                .or_else(|| after.defined_at(table).map(|basis| basis.position()))
-                .unwrap_or(0);
-            counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
-                database: after.head().basis.database_id(), table: table.clone(),
-                index: count.index.clone(), generation, projection: count.projection,
-            })
+    effects.iter().filter_map(|effect| {
+        let Effect::EraseVersions { table, kept_counts, .. } = effect else { return None };
+        Some((table, kept_counts))
+    }).flat_map(|(table, counts)| {
+        let generation = state_w47_step::kept_generation(
+            after.table(table).map(|definition| definition.generation), after.defined_at(table).map(|basis| basis.position()),
+        );
+        counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
+            database: after.head().basis.database_id(), table: table.clone(),
+            index: count.index.clone(), generation, projection: count.projection,
         })
     }).collect()
 }
@@ -2479,15 +2571,17 @@ fn attach_notice_metadata(
         .with_places(erased_places(effects, keys)))
 }
 
+fn continuing_family(effect: &Effect) -> Option<([u8; 16], u64)> {
+    let Effect::FamilyErase { issuer, position, more, .. } = effect else { return None };
+    more.then_some((*issuer, *position))
+}
+
 fn finish_owed_notice(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], at: rtdb_storage_encoding::coord::Version,
     t_e: Timestamp, owed: Option<ErasedRows>, keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<Option<OwedNotice>> {
     // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
-    let part_of = effects.iter().find_map(|effect| match effect {
-        Effect::FamilyErase { issuer, position, more: true, .. } => Some((*issuer, *position)),
-        _ => None,
-    });
+    let part_of = effects.iter().find_map(continuing_family);
     let owed = attach_family_erasure_units(owed, effects, at, t_e, part_of);
     let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
     let Some(rows) = owed else { return Ok(None) };
@@ -2608,38 +2702,49 @@ pub(crate) fn prepare_for_request<S: std::borrow::Borrow<rtdb_submit::submit::Su
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
             let route = Route::Author { publication_intent: typed.and_then(|typed| typed.publication_intent), author };
-            let judged = Judged::stage(tx, |mut tx| {
-                let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
-                tx.ended_labels = ended_labels;
-                attach_appended_sections(&mut tx, &sections);
-                Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
-            });
-            let misses = reads.misses();
-            if let Some(missing) = state_step::retry_decision(misses.len(), false, misses) {
-                return Ok(Resolved::NeedReads(missing));
-            }
-            let (judged, (meta, sections)) = judged.map_err(|cause| unrecordable(head, cause))?;
-            let TransactionRecord::Tx(recorded) = judged.record();
-            let author = request.and_then(|req| {
-                let adapter = req.adapter.as_ref()?;
-                let commitments = recorded.opened.author_commitments()?;
-                let submit = adapter.submit.borrow();
-                let fingerprint = rtdb_tx_derive::adapter::fingerprint_from_commitments(adapter, submit, commitments);
-                Some(super::adapter_resolve::AuthorSubmission {
-                    key: &req.key,
-                    principal: adapter.principal,
-                    expected_incarnation: adapter.expected_incarnation,
-                    counter_actor: adapter.counter_actor,
-                    publication_manifest: adapter.publication_manifest,
-                    fingerprint,
-                    has_premises: commitments.premises.is_some(),
-                    submit,
-                })
-            });
-            let appendable = Appendable::after_with_author(head, recorded, author.as_ref())?;
-            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
+            stage_author(head, memory, &reads, tx, route, looked_up, request)
         }
     }
+}
+
+fn author_submission<'a, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    req: &'a GuardedWriteOf<S>, recorded: &ResolvedTransact,
+) -> Option<super::adapter_resolve::AuthorSubmission<'a>> {
+    let adapter = req.adapter.as_ref()?;
+    let commitments = recorded.opened.author_commitments()?;
+    let submit = adapter.submit.borrow();
+    let fingerprint = rtdb_tx_derive::adapter::fingerprint_from_commitments(adapter, submit, commitments);
+    Some(super::adapter_resolve::AuthorSubmission {
+        key: &req.key,
+        principal: adapter.principal,
+        expected_incarnation: adapter.expected_incarnation,
+        counter_actor: adapter.counter_actor,
+        publication_manifest: adapter.publication_manifest,
+        fingerprint,
+        has_premises: commitments.premises.is_some(),
+        submit,
+    })
+}
+
+fn stage_author<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    head: &HeadState, memory: &Arc<MemoryBudget>, reads: &Reads<'_>, tx: ResolvedTransact,
+    route: Route, looked_up: super::receipts::LookedUp, request: Option<&GuardedWriteOf<S>>,
+) -> Result<Resolved> {
+    let judged = Judged::stage(tx, |mut tx| {
+        let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, reads)?;
+        tx.ended_labels = ended_labels;
+        attach_appended_sections(&mut tx, &sections);
+        Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
+    });
+    let misses = reads.misses();
+    if let Some(missing) = state_step::retry_decision(misses.len(), false, misses) {
+        return Ok(Resolved::NeedReads(missing));
+    }
+    let (judged, (meta, sections)) = judged.map_err(|cause| unrecordable(head, cause))?;
+    let TransactionRecord::Tx(recorded) = judged.record();
+    let author = request.and_then(|req| author_submission(req, recorded));
+    let appendable = Appendable::after_with_author(head, recorded, author.as_ref())?;
+    Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
 }
 
 fn decision_misses<T>(reads: &Reads<'_>, result: &Result<T>) -> Option<BTreeSet<ReadKey>> {
@@ -2676,13 +2781,12 @@ pub(super) fn stage_record(
     base: &HeadState, tx: &ResolvedTransact, route: Route, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
-    let floor = || base.catalog().fold().read_floor();
     let (stored, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
         Route::Author { publication_intent, author } => {
             author.stages(&tx.effects)?;
             (
                 StoredReceipt::new(tx, publication_intent), None, RecordTextWrites::Author,
-                RecordRowAddresses::Author, RecordEndedLabels::Author, floor(),
+                RecordRowAddresses::Author, RecordEndedLabels::Author, base.catalog().fold().read_floor(),
             )
         }
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
@@ -2691,7 +2795,10 @@ pub(super) fn stage_record(
             StoredReceipt::of(tx)?, tx.text_erase(), RecordTextWrites::Carried(tx.text_writes()),
             RecordRowAddresses::Replay(appended.and_then(|sections| sections.row_addresses.as_ref())),
             RecordEndedLabels::Carried(&tx.ended_labels),
-            appended.and_then(super::MetadataSections::floor).unwrap_or_else(floor),
+            match appended.and_then(super::MetadataSections::floor) {
+                Some(floor) => floor,
+                None => base.catalog().fold().read_floor(),
+            },
         ),
     };
     let row = stored.row(tx.receipt_units())?;

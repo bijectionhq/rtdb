@@ -211654,6 +211654,10 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::state::state_w47_step::check_metadata": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::counted_interval": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::kept_generation": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::sections_disagree": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::state::rebind_step::adapter_envelope": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::state::rebind_step::adapter_identity": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::state::rebind_step::claim_readable": "rust/crates/tx/src/transact/state/rebind_step.rs",
@@ -212550,6 +212554,34 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_check_metadata_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::check_metadata",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    match supplied { Some(meta) => meta, None => prepared }\n",
+          "replace": "    prepared\n",
+          "defect": "Ignore the metadata supplied for checks."
+        },
+        "tx_counted_interval_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::counted_interval",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    if !included { return None; }\n    if index { Some(Some(commit)) } else { Some(None) }\n",
+          "replace": "    if !included { return None; }\n    if index { Some(None) } else { Some(Some(commit)) }\n",
+          "defect": "Use commit time for the data rows instead of index rows."
+        },
+        "tx_kept_generation_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::kept_generation",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    match generation {\n        Some(g) if g > 0 => g,\n        Some(_) | None => match defined { Some(position) => position, None => 0 },\n    }\n",
+          "replace": "    match generation {\n        Some(g) => g,\n        None => match defined { Some(position) => position, None => 0 },\n    }\n",
+          "defect": "Treat zero generation as authoritative despite a recorded definition."
+        },
+        "tx_sections_disagree_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::sections_disagree",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    !routed && !identical\n",
+          "replace": "    !identical\n",
+          "defect": "Reject routed records whose local sections differ."
+        },
         "tx_adapter_envelope_mutant": {
           "function": "rtdb_tx::transact::state::rebind_step::adapter_envelope",
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",

@@ -123,3 +123,66 @@ mod index_tests {
         assert!(!epoch_available(true, true));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!routed && !identical),
+))]
+pub(crate) fn sections_disagree(routed: bool, identical: bool) -> bool {
+    !routed && !identical
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match generation {
+        Some(g) if g > 0 => g,
+        _ => match defined { Some(position) => position, None => 0 },
+    }),
+))]
+pub(crate) fn kept_generation(generation: Option<u64>, defined: Option<u64>) -> u64 {
+    match generation {
+        Some(g) if g > 0 => g,
+        Some(_) | None => match defined { Some(position) => position, None => 0 },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match supplied { Some(meta) => meta, None => prepared }),
+))]
+pub(crate) fn check_metadata<T>(supplied: Option<T>, prepared: T) -> T {
+    match supplied { Some(meta) => meta, None => prepared }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if !included { None } else if index { Some(Some(commit)) } else { Some(None) }),
+))]
+pub(crate) fn counted_interval<T>(included: bool, index: bool, commit: T) -> Option<Option<T>> {
+    if !included { return None; }
+    if index { Some(Some(commit)) } else { Some(None) }
+}
+
+#[cfg(test)]
+mod staging_tests {
+    use super::*;
+
+    #[test]
+    fn generation_uses_definition_position_only_when_generation_is_missing_or_zero() {
+        assert_eq!(kept_generation(Some(3), Some(9)), 3);
+        assert_eq!(kept_generation(Some(0), Some(9)), 9);
+        assert_eq!(kept_generation(None, Some(9)), 9);
+        assert_eq!(kept_generation(None, None), 0);
+    }
+
+    #[test]
+    fn counted_data_keeps_its_interval_but_indexes_begin_at_commit() {
+        assert_eq!(counted_interval(false, true, 7), None);
+        assert_eq!(counted_interval(true, false, 7), Some(None));
+        assert_eq!(counted_interval(true, true, 7), Some(Some(7)));
+    }
+
+    #[test]
+    fn routed_sections_may_differ_and_supplied_metadata_takes_precedence() {
+        assert!(!sections_disagree(true, false));
+        assert!(sections_disagree(false, false));
+        assert_eq!(check_metadata(Some(4), 2), 4);
+        assert_eq!(check_metadata(None, 2), 2);
+    }
+}
