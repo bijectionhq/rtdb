@@ -952,20 +952,10 @@ impl PlaceEpochs {
 /// A history of one integer axis. A term's None entry ends the previous
 /// published interval when that term becomes rare.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(from = "AxisLayout<T>", rename(serialize = "AxisLayout"))]
+#[serde(rename = "AxisLayout")]
 #[serde(bound(serialize = "T: AxisValue + Serialize", deserialize = "T: AxisValue + Deserialize<'de>"))]
 struct AxisHistory<T: AxisValue> {
     values: Samples<T>,
-}
-
-/// The checkpoint remains an ordered map of fully resolved sample values.
-#[derive(Serialize, Deserialize)]
-struct AxisLayout<T: Clone> {
-    values: OrdMap<Version, Sampled<T>>,
-}
-
-impl<T: AxisValue> From<AxisLayout<T>> for AxisHistory<T> {
-    fn from(layout: AxisLayout<T>) -> Self { Self { values: layout.values.into_iter().collect() } }
 }
 
 /// A pre-clock checkpoint has no authoritative sample time for its old values.
@@ -1374,6 +1364,11 @@ mod tests {
     use super::*;
     use rtdb_storage_encoding::coord::Cut;
 
+    #[derive(Serialize, Deserialize)]
+    struct AxisLayout<T: Clone> {
+        values: OrdMap<Version, Sampled<T>>,
+    }
+
     fn cut(at: u64, clock: i64) -> TimedCut {
         TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) }
     }
@@ -1629,6 +1624,23 @@ mod tests {
         assert_eq!(documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(100)));
         assert_eq!(documents.at(Version(10)), Some((Version(10), 4998)));
         Ok(())
+    }
+
+    #[test]
+    fn streamed_sample_decode_matches_ordered_map_overwrites_and_rejects_truncation() {
+        let entries = [u64::MAX, 1, 0, 7, 1, 8, 7].into_iter().enumerate()
+            .map(|(index, at)| (Version(at), Sampled { clock: Some(Timestamp(index as i64)), value: index as i128 }))
+            .collect::<Vec<_>>();
+        let bytes = bincode::serialize(&entries).unwrap();
+        let layout: AxisLayout<i128> = bincode::deserialize(&bytes).unwrap();
+        let axis: AxisHistory<i128> = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(axis.at(Version(1)), Some((Version(1), 4)));
+        assert_eq!(axis.at(Version(7)), Some((Version(7), 6)));
+        assert_eq!(bincode::serialize(&axis).unwrap(), bincode::serialize(&layout).unwrap());
+        for end in 0..bytes.len() {
+            assert!(bincode::deserialize::<AxisHistory<i128>>(&bytes[..end]).is_err());
+        }
+        assert!(bincode::deserialize::<AxisHistory<i128>>(&u64::MAX.to_le_bytes()).is_err());
     }
 
     #[test]

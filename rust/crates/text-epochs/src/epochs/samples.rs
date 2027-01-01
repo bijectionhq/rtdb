@@ -4,7 +4,7 @@ use std::{ops::RangeInclusive, sync::Arc};
 
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
-use serde::{Serialize, ser::SerializeMap};
+use serde::{Deserialize, Serialize, ser::SerializeMap};
 
 use super::{FREQUENT_TERM_THRESHOLD, Sampled, invalid};
 use crate::epochs_step::{self, NodeOverlap};
@@ -230,6 +230,28 @@ impl<T: AxisValue + Serialize> Serialize for Samples<T> {
         });
         result?;
         map.end()
+    }
+}
+
+impl<'de, T: AxisValue + Deserialize<'de>> Deserialize<'de> for Samples<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Self, D::Error> {
+        input.deserialize_map(Self(None))
+    }
+}
+
+impl<'de, T: AxisValue + Deserialize<'de>> serde::de::Visitor<'de> for Samples<T> {
+    type Value = Self;
+
+    fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("sample values and clocks keyed by publication version")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(mut self, mut entries: A) -> std::result::Result<Self, A::Error> {
+        // Grow only for decoded entries. Equal versions replace the previous value in map order.
+        while let Some((at, sample)) = entries.next_entry()? {
+            self.insert(at, sample);
+        }
+        Ok(self)
     }
 }
 
