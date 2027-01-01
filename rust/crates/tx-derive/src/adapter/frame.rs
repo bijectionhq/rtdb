@@ -499,9 +499,7 @@ fn try_encode_write_entry(write: &Write, out: &mut Vec<u8>) -> bool {
                     });
                 });
             });
-            if !ok {
-                out.truncate(saved);
-            }
+            out.truncate(frame_step::direct_write_end(saved, out.len(), ok));
             ok
         }
         Write::SetGlobal { key, value_digest } => {
@@ -514,7 +512,8 @@ fn try_encode_write_entry(write: &Write, out: &mut Vec<u8>) -> bool {
             });
             true
         }
-        _ => false,
+        Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::Delete { .. }
+        | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::Erase { .. } => false,
     }
 }
 

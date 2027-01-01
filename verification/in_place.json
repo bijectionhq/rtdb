@@ -217439,7 +217439,11 @@
         "rtdb_tx_derive::transact_step::recorded_size": "rust/crates/tx-derive/src/transact_step.rs",
         "rtdb_tx_derive::transact_step::records_rows_only": "rust/crates/tx-derive/src/transact_step.rs",
         "rtdb_tx_derive::transact_step::resolution_count": "rust/crates/tx-derive/src/transact_step.rs",
-        "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
+        "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs",
+        "rtdb_tx_derive::adapter::frame::frame_step::direct_write_end": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+        "rtdb_tx_derive::typed::derive_step::occupancy_position": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::put_image_label": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::visible_ledger_entry": "rust/crates/tx-derive/src/typed/derive_step.rs"
       },
       "controls": {
         "an_unreadable_put_names_a_key": {
@@ -219476,6 +219480,34 @@
           "find": "+ big_endian::bytes(w.2 as u64), n) == w,",
           "replace": "+ big_endian::bytes(w.2 as u64), n) == (w.0, w.2, w.1),",
           "defect": "Swap the last two fields of the row read back."
+        },
+        "tx_derive_direct_write_end_mutant": {
+          "function": "rtdb_tx_derive::adapter::frame::frame_step::direct_write_end",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+          "find": "if complete { end } else { start }",
+          "replace": "if complete { end } else { end }",
+          "defect": "Keep partial write bytes before the prost fallback."
+        },
+        "tx_derive_occupancy_position_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::occupancy_position",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "Some(position) => Some(position),",
+          "replace": "Some(position) => transaction,",
+          "defect": "Discard a written basis in favor of the header transaction."
+        },
+        "tx_derive_put_image_label_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::put_image_label",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "if put { Some(epoch_eligible) } else { None }",
+          "replace": "if put { Some(true) } else { None }",
+          "defect": "Publish statistics for an ineligible put."
+        },
+        "tx_derive_visible_ledger_entry_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::visible_ledger_entry",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "if shadowed { None } else { Some(entry) }\n}",
+          "replace": "if shadowed { Some(entry) } else { None }\n}",
+          "defect": "Emit shadowed ledger definitions instead of missing names."
         }
       },
       "areas_only": [

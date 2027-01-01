@@ -241,8 +241,58 @@ pub fn registry_memo_current(same_database: bool, held_gen: u64, registry_gen: u
     same_database && held_gen == registry_gen && same_rows
 }
 
+/// The user map supplies every shadowed name exactly once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if shadowed { None } else { Some(entry) }),
+))]
+pub fn visible_ledger_entry<T>(shadowed: bool, entry: T) -> Option<T> {
+    if shadowed { None } else { Some(entry) }
+}
+
+/// Only puts yield an image, and only eligible puts contribute a statistics label.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> put,
+    put ==> out == Some(epoch_eligible),
+))]
+pub fn put_image_label(put: bool, epoch_eligible: bool) -> Option<bool> {
+    if put { Some(epoch_eligible) } else { None }
+}
+
+/// In the absence of an explicit posting position, prefer the row's written basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    written is Some ==> out == written,
+    written is None ==> out == transaction,
+))]
+pub fn occupancy_position(written: Option<u64>, transaction: Option<u64>) -> Option<u64> {
+    match written {
+        Some(position) => Some(position),
+        None => transaction,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ledger_entries_fill_only_missing_names() {
+        assert_eq!(super::visible_ledger_entry(true, 7), None);
+        assert_eq!(super::visible_ledger_entry(false, 7), Some(7));
+    }
+
+    #[test]
+    fn only_eligible_puts_add_labels() {
+        assert_eq!(super::put_image_label(false, true), None);
+        assert_eq!(super::put_image_label(false, false), None);
+        assert_eq!(super::put_image_label(true, false), Some(false));
+        assert_eq!(super::put_image_label(true, true), Some(true));
+    }
+
+    #[test]
+    fn written_basis_precedes_transaction_even_at_zero() {
+        assert_eq!(super::occupancy_position(Some(0), Some(8)), Some(0));
+        assert_eq!(super::occupancy_position(None, Some(8)), Some(8));
+        assert_eq!(super::occupancy_position(None, None), None);
+    }
+
     use super::registry_memo_current;
 
     #[test]

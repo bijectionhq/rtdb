@@ -201,23 +201,21 @@ impl DefinitionsMap {
     }
 
     pub fn contains_key(&self, name: &TableName) -> bool {
-        self.user.contains_key(name) || ledger_definitions_base().contains_key(name)
+        self.get(name).is_some()
     }
 
     pub fn user(&self) -> &Arc<BTreeMap<TableName, Defined>> { &self.user }
 
     pub fn iter(&self) -> impl Iterator<Item = (&TableName, &Defined)> {
         self.user.iter().chain(
-            ledger_definitions_base().iter().filter(|(name, _)| !self.user.contains_key(*name)),
+            ledger_definitions_base().iter().filter_map(|(name, defined)| {
+                derive_step::visible_ledger_entry(self.user.contains_key(name), (name, defined))
+            }),
         )
     }
 
     pub fn to_btreemap(&self) -> BTreeMap<TableName, Defined> {
-        let mut map = ledger_definitions_base().clone();
-        for (name, defined) in self.user.iter() {
-            map.insert(name.clone(), defined.clone());
-        }
-        map
+        self.iter().map(|(name, defined)| (name.clone(), defined.clone())).collect()
     }
 }
 
@@ -928,12 +926,14 @@ fn derive_compact_put_image(
     labels: &mut BTreeMap<VersionId, TextLabel>,
 ) -> Result<Option<Image>> {
     use rtdb_fold_persisted::live::CompactCellRef;
-    if header.op != EventOp::Put { return Ok(None); }
+    let Some(add_label) = derive_step::put_image_label(header.op == EventOp::Put, epoch_eligible) else {
+        return Ok(None);
+    };
     let key = batch.compact_binary_id(row).ok_or_else(|| {
         Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
     })?;
     let image = Image { row: cells::compact_batch_row(defined, batch, row, key)?, version: header.version().into() };
-    if epoch_eligible {
+    if add_label {
         let label = visibility
             .and_then(|vis| match batch.compact_cell(row, &vis.column) {
                 Some(CompactCellRef::Binary(b)) => Some(b),
@@ -949,9 +949,11 @@ fn derive_put_image(
     defined: &Defined, event: &EventRef<'_>, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
     snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
 ) -> Result<Option<Image>> {
-    if event.header().op != EventOp::Put { return Ok(None); }
+    let Some(add_label) = derive_step::put_image_label(event.header().op == EventOp::Put, epoch_eligible) else {
+        return Ok(None);
+    };
     let image = columnar_image(defined, event)?;
-    if epoch_eligible {
+    if add_label {
         let label = visibility.and_then(|vis| cells::event_scope_label(event, &vis.column))
             .map(|label| snapshot.lineage_keys().text_statistics_label(label));
         labels.insert(image.version, label);
@@ -1681,13 +1683,14 @@ fn compact_occupancy(
         Some(CompactCellRef::Null) | None => Vec::new(),
         _ => return Err(invalid()),
     };
-    let at = at
-        .or_else(|| match batch.compact_cell(row, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) {
+    let at = at.or_else(|| {
+        let written = match batch.compact_cell(row, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) {
             Some(CompactCellRef::Binary(b)) => rtdb_storage_encoding::coord::Cut::from_bytes(b).ok().map(|basis| basis.position()),
             _ => None,
-        })
-        .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
-        .ok_or_else(invalid)?;
+        };
+        let transaction = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
+        derive_step::occupancy_position(written, transaction)
+    }).ok_or_else(invalid)?;
     Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
 }
 

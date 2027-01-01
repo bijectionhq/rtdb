@@ -830,12 +830,7 @@ impl RecordedRequest {
             if let Some(primary) = &primary {
                 encode_bytes_field(11, primary, sub_buf);
             }
-            let kept_tag = match answered {
-                Answered::Applied => Some(13u32),
-                Answered::Full => Some(15u32),
-                Answered::Refused => None,
-            };
-            if let Some(tag) = kept_tag {
+            if let Some(tag) = answered.arm_field() {
                 if let Some(arm_bytes) = arm_bytes {
                     encode_bytes_field(tag, arm_bytes, sub_buf);
                 } else {

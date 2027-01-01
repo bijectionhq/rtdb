@@ -32023,6 +32023,7 @@ rust/crates/tx-derive/src/typed/cells.rs	visible_versions	shell	passes the call 
 rust/crates/tx-derive/src/typed/cells.rs	visible_versions_as	shell	folds the versions over the verified timeline; cells_step::ends_versions decides where it stops
 rust/crates/tx-derive/src/typed/cells.rs	written_basis	shell	decodes the basis cell, and none where it holds no basis
 rust/crates/tx-derive/src/typed/cells.rs	written_position	shell	gives the position of the basis that written_basis reads
+rust/crates/tx-derive/src/typed/cells.rs	compact_batch_row	shell	Translates CompactCellRef variants to schema values and typed errors, routing list columns through columnar and row validation through read_row.
 rust/crates/tx-derive/src/typed/cells/columnar.rs	cell	shell	projects the field, array and row from the stored event
 rust/crates/tx-derive/src/typed/cells/columnar.rs	decimal	shell	reads the signed coefficient and checks the declared scale
 rust/crates/tx-derive/src/typed/cells/columnar.rs	event_binary	shell	reads the binary value of an event cell
@@ -35146,6 +35147,11 @@ rust/crates/tx-derive/src/typed/derive.rs	least_read	shell	reads_every_version o
 rust/crates/tx-derive/src/typed/derive.rs	registry_definitions_shared	shell	Hands the header and shared decoding of each stored event to registry_from_events_shared and refuses a definition that is no put.
 rust/crates/tx-derive/src/typed/derive.rs	registry_from_events_shared	shell	Keeps the newest event of each row by derive_step::event_replaces_newest and decodes those that are puts.
 rust/crates/tx-derive/src/typed/derive.rs	store_cached_registry	shell	Lays the registry definitions over the built-in ledger tables and keeps them in the memo slot under the identity of the registry rows, where the snapshot has one.
+rust/crates/tx-derive/src/typed/derive.rs	compact_occupancy	shell	Decodes compact key and unit metadata, using occupancy_position when no explicit position was supplied, then emits occupancy::posting.
+rust/crates/tx-derive/src/typed/derive.rs	contains_key	shell	Projects presence from DefinitionsMap::get with the same user-first lookup.
+rust/crates/tx-derive/src/typed/derive.rs	derive_compact_put_image	shell	Uses put_image_label to select image and label work, decodes compact_batch_row and inserts the projected statistics label.
+rust/crates/tx-derive/src/typed/derive.rs	iter	shell	Chains user entries with ledger pairs selected by visible_ledger_entry.
+rust/crates/tx-derive/src/typed/derive.rs	to_btreemap	shell	Clones the entries of the merged DefinitionsMap iterator into an owned map.
 rust/crates/typed-plan/src/sections/access.rs	plan_rank	shell	Hands the inputs to rank_choice and its answer to told
 rust/crates/typed-plan/src/sections/access.rs	plan_scan	shell	Hands the inputs to scan_choice and its answer to told
 rust/crates/typed-plan/src/sections/access.rs	sanitize_for_scope	shell	Keeps the reasons and the basis that is_shown and shown allow for the answer of is_public_clear
@@ -38531,6 +38537,7 @@ rust/crates/tx-derive/src/adapter/fingerprint.rs	ordered_fingerprint_and_commitm
 rust/crates/tx-derive/src/adapter/fingerprint.rs	recorded_fingerprint	shell	reconstructs the submission from its retained parts and binds the recorded premises
 rust/crates/tx-derive/src/adapter/fingerprint.rs	submission_fingerprint	shell	passes the submission and publication fields to the publication binder
 rust/crates/tx-derive/src/adapter/fingerprint.rs	submit_fingerprint	shell	passes the fingerprint and its arguments to bind_submit_premises
+rust/crates/tx-derive/src/adapter/fingerprint.rs	fingerprint_from_commitments	shell	Composes committed, bind_publication and bind_submit_premises over the supplied commitments and adapter fields.
 rust/crates/tx-derive/src/adapter/frame.rs	applied_of	shell	Decodes the three lists, counts puts and projects add ordinals and big-endian erasure IDs for rises and applied_lists.
 rust/crates/tx-derive/src/adapter/frame.rs	capacity_refusal_of	shell	takes only a denial by a bound
 rust/crates/tx-derive/src/adapter/frame.rs	check_metadata_digest	shell	compares the two digests
@@ -38554,6 +38561,9 @@ rust/crates/tx-derive/src/adapter/frame.rs	time_refusal_of	shell	maps each refus
 rust/crates/tx-derive/src/adapter/frame.rs	validated_publication	shell	may_publish of the verified frame_step decides; gives each field its value
 rust/crates/tx-derive/src/adapter/frame.rs	wire_outcome	shell	gives each list of an applied batch its wire form
 rust/crates/tx-derive/src/adapter/frame.rs	wire_refusal	shell	maps each refusal that a frame records; any other is refused
+rust/crates/tx-derive/src/adapter/frame.rs	encode_via_prost	shell	Projects frame fields into prost using wire_outcome and OrderFields, then serializes the message.
+rust/crates/tx-derive/src/adapter/frame.rs	encode_writes_direct	shell	Reserves a buffer and streams present fields in prost tag order, delegating each write to try_encode_write_entry or typed::write.
+rust/crates/tx-derive/src/adapter/frame.rs	try_encode_write_entry	shell	Streams Put and SetGlobal protobuf fields, using direct_write_end to roll back incomplete scalar writes before prost fallback.
 rust/crates/tx-derive/src/family.rs	array	shell	record_field::fixed decides over the length; words the refusal
 rust/crates/tx-derive/src/family.rs	bounds	shell	family_step::bounds decides; names the missing bound
 rust/crates/tx-derive/src/family.rs	cut	shell	puts each value in its field
@@ -38842,6 +38852,7 @@ rust/crates/tx-derive/src/model.rs	adapter	shell	one call of adapter_admitted wi
 rust/crates/tx-derive/src/model.rs	adapter_admitted	shell	one call of typed_request without a publication
 rust/crates/tx-derive/src/model.rs	admit_key	shell	ledger::admit_key decides
 rust/crates/tx-derive/src/model.rs	typed_request	shell	lowers literal unions and puts an empty submission together
+rust/crates/tx-derive/src/model.rs	adapter_borrowed	shell	Uses Guard::predicate and literal_union to borrow the submit or clone it for resolve_literal_unions, then constructs the guarded write.
 rust/crates/tx/src/transact/decide.rs	evaluate_guard	shell	clears the read of each guard; claim_unchanged, version_stands and the count decide
 rust/crates/tx-contract/src/ledger.rs	expired_publication	shell	maps publication retention and judge decisions to ledger answers
 rust/crates/tx-contract/src/ledger.rs	require_retained_staging_release	shell	maps publication retention and judge decisions to ledger answers
@@ -38861,6 +38872,7 @@ rust/crates/tx-derive/src/family/request/recorded.rs	scalar_bytes	shell	Names th
 rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_filter	shell	Writes one comparison with the number that compare_code gives, and restores the output where the filter or its value is not streamed.
 rust/crates/tx-derive/src/family/request/recorded.rs	try_encode_put_mutation	shell	writes each field of a put in tag order; encode_scalar_value decides over each value, and one that it refuses takes back every byte written
 rust/crates/tx-derive/src/family/request/recorded.rs	write_submessage	shell	Writes the body first, then moves it behind the key and length that prost encodes for the measured size.
+rust/crates/tx-derive/src/family/request/recorded.rs	encode_adapter_direct	shell	Borrows the adapter and streams its fields using Answered::kept, arm_field, precomputed_fields and kept_actor for retained content.
 rust/crates/tx/src/adapter.rs	from_batch	shell	Hands every part of the prepared batch to SubmitFrame::ordered, which builds the frame.
 rust/crates/embedded/src/engine.rs	current	shell	Wraps the sole local key material with SealingTokenKey::newest.
 rust/crates/embedded/src/engine.rs	cut	shell	Returns the transaction state cut unchanged.

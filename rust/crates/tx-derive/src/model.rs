@@ -421,11 +421,8 @@ impl<'a, Work, Replay> GuardedWrite<Work, Replay, std::borrow::Cow<'a, rtdb_subm
     pub fn adapter_borrowed(
         principal: [u8; 32], submit: &'a rtdb_submit::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Self {
-        use rtdb_submit::submit::Guard as AdapterGuard;
-        let needs_resolution = submit.guards.iter().any(|guard| match guard {
-            AdapterGuard::Unchanged { predicate, .. } | AdapterGuard::Absent { predicate } => predicate.literal_union().is_some(),
-            AdapterGuard::Witnessed { .. } | AdapterGuard::Query(_) | AdapterGuard::Global { .. } => false,
-        });
+        let needs_resolution = submit.guards.iter().filter_map(|guard| guard.predicate())
+            .any(|predicate| predicate.literal_union().is_some());
         let submit = if needs_resolution {
             let mut owned = submit.clone();
             owned.resolve_literal_unions();
