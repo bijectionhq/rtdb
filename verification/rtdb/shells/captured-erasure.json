@@ -183,7 +183,7 @@
       ],
       "require": {
         "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(\\)\\)",
-        "SQL projection appends missing masked attachment columns": "fn put_column_names<'a>\\(&'a self, scan: &'a Scan, masks: &'a \\[&'a str\\]\\)[\\s\\S]*?let required = self\\.required_columns\\(\\)\\.filter\\(move \\|name\\| !masks\\.contains\\(name\\)\\)\\.chain\\(masks\\.iter\\(\\)\\.copied\\(\\)\\);\\s*projected\\.chain\\(required\\.filter\\(move \\|name\\| \\{\\s*visibility_step::append_column\\(scan\\.columns\\.iter\\(\\)\\.any\\(\\|field\\| visibility_step::same_column\\(&field\\.name, name\\)\\)\\)\\s*\\}\\)\\)"
+        "SQL projection appends missing masked attachment columns": "fn put_column_names<'a>\\(&'a self, scan: &'a Scan, masks: &'a \\[&'a str\\]\\)[\\s\\S]*?let required = self\\.required_columns\\(\\)\\s*\\.filter\\(move \\|name\\| visibility_step::append_column\\(masks\\.contains\\(name\\)\\)\\)\\s*\\.chain\\(masks\\.iter\\(\\)\\.copied\\(\\)\\);\\s*projected\\.chain\\(required\\.filter\\(move \\|name\\| \\{\\s*visibility_step::append_column\\(scan\\.columns\\.iter\\(\\)\\.any\\(\\|field\\| visibility_step::same_column\\(&field\\.name, name\\)\\)\\)\\s*\\}\\)\\)"
       }
     },
     {
