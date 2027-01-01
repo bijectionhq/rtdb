@@ -28261,9 +28261,13 @@ rust/crates/query-scan/src/partition.rs	visible_put_span	shell	Reads snapshot ma
 rust/crates/query-scan/src/partition/put_runs.rs	advance	shell	Move the cursor by checked increment for distinct_puts or seek the next IID through after_iid_index.
 rust/crates/query-scan/src/partition/put_runs.rs	count_rows	shell	Transfer a group reservation to a zero-column ColumnBatch with the resolved count.
 rust/crates/query-scan/src/partition/put_runs.rs	distinct	shell	Supply stored IID and active row counts to distinct_puts.
+rust/crates/query-scan/src/partition/put_runs.rs	advance_first	shell	Advance the least IID cursor and replace it in the heap or pop the finished run.
+rust/crates/query-scan/src/partition/put_runs.rs	earlier	shell	Choose between competing admitted rows with the storage rank precedence.
 rust/crates/query-scan/src/partition/put_runs.rs	emit_put	shell	Resolve cached_handle and the stored version interval before appending the funded row.
 rust/crates/query-scan/src/partition/put_runs.rs	first	shell	Borrow the header at the bounded put_cursor index.
+rust/crates/query-scan/src/partition/put_runs.rs	put_merge	shell	Reserve cursor storage via put_reservation and collect all admitted runs before the first advance.
 rust/crates/query-scan/src/partition/put_runs.rs	put_run	shell	Open an unmasked visible span, seek within_put_bound and attach shared_system_time metadata.
+rust/crates/query-scan/src/partition/put_runs.rs	resolve_put_merge	shell	Group equal IID heap fronts with cancellation checks and route count_only scans to a charged empty projection.
 rust/crates/query-scan/src/partition/put_runs.rs	resolve_put_pair	shell	Consume merged heads with cancellation checks and route count_only scans to a charged empty projection.
 rust/crates/query-scan/src/partition/put_runs.rs	resolve_put_run	shell	Reserve via put_reservation and dispatch direct_puts or cancellable row emission under scan_limit.
 rust/crates/query-scan/src/partition/put_runs.rs	take_first	shell	Use put_order for live heads and storage rank precedence for ties, advancing both cursors on a shared IID.

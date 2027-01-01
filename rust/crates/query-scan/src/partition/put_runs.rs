@@ -1,6 +1,9 @@
 //! A read can settle the first put per IID if every version passes its cut and no older version can contribute.
-//! Keep page order in the output even when resolving two overlapping runs in IID order.
+//! Keep page order in the output even when resolving overlapping runs in IID order.
 
+use std::{cmp::Reverse, collections::{BinaryHeap, binary_heap::PeekMut}, sync::Arc};
+
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_storage_encoding::time::row_rank::precedes;
 
 use super::{
@@ -58,6 +61,38 @@ impl PutRun<'_> {
         };
         let at = winner.advance()?;
         Ok(Some((winner, at)))
+    }
+}
+
+/// One cursor per admitted page. The heap moves just an IID and a cursor index, keeping
+/// the headers, projection handles and time bounds in place. Only ties need a full rank.
+pub(super) struct PutMerge<'a> {
+    runs: Vec<PutRun<'a>>,
+    order: BinaryHeap<Reverse<(u128, usize)>>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl PutMerge<'_> {
+    fn advance_first(&mut self) -> Result<(usize, usize)> {
+        let mut first = self.order.peek_mut().ok_or_else(row_past_page)?;
+        let Reverse((_, index)) = *first;
+        let run = self.runs.get_mut(index).ok_or_else(row_past_page)?;
+        let at = run.advance()?;
+        if let Some(next) = run.first() {
+            *first = Reverse((u128::from_be_bytes(next.iid.0), index));
+        } else {
+            PeekMut::pop(first);
+        }
+        Ok((index, at))
+    }
+
+    fn earlier(&self, best: (usize, usize), next: (usize, usize)) -> Result<(usize, usize)> {
+        let rank = |(index, at): (usize, usize)| -> Result<_> {
+            let run = self.runs.get(index).ok_or_else(row_past_page)?;
+            let header = run.rows.headers().get(at).ok_or_else(row_past_page)?;
+            Ok(header.rank((run.priority, at, run.place)))
+        };
+        Ok(if precedes(rank(next)?, rank(best)?) { next } else { best })
     }
 }
 
@@ -127,6 +162,49 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             visited += 1;
         }
         if count_only { return count_rows(task, visited); }
+        Ok(ResolvedScanTask::Groups(task))
+    }
+
+    /// Open every competing page before consuming a row. A cap, a mask, a history window or
+    /// insufficient scratch leaves all the original heads available to the temporal resolver.
+    pub(super) fn put_merge<'a>(
+        &self, active: &[&'a ActiveRows], caps: &[PageHide], heads: &[Head], upper: Iid,
+    ) -> Result<Option<PutMerge<'a>>> {
+        let width = size_of::<PutRun<'_>>() + size_of::<Reverse<(u128, usize)>>();
+        let Some((count, bytes)) = partition_step::put_reservation(0, heads.len(), width) else { return Ok(None); };
+        let Some(reservation) = self.read.evaluator.memory().try_reserve(bytes) else { return Ok(None); };
+        let mut runs = Vec::with_capacity(count);
+        let mut order = BinaryHeap::with_capacity(count);
+        for head in heads {
+            let Some(run) = self.put_run(active, caps, head, upper)? else { return Ok(None); };
+            order.push(Reverse((head.rank.0, runs.len())));
+            runs.push(run);
+        }
+        Ok(Some(PutMerge { runs, order, _reservation: reservation }))
+    }
+
+    pub(super) fn resolve_put_merge(&self, mut merge: PutMerge<'_>, mut task: ResolvedGroups) -> Result<ResolvedScanTask> {
+        let count_only = partition_step::count_only(self.filter.is_some(), self.read.scan.columns.len());
+        let (mut visited, mut count) = (0, 0);
+        while let Some(&Reverse((iid, _))) = merge.order.peek() {
+            let mut winner = None;
+            while merge.order.peek().is_some_and(|&Reverse((next, _))| next == iid) {
+                self.read.evaluator.check_cancelled_at(visited)?;
+                visited += 1;
+                let candidate = merge.advance_first()?;
+                if !count_only {
+                    winner = Some(match winner {
+                        Some(best) => merge.earlier(best, candidate)?,
+                        None => candidate,
+                    });
+                }
+            }
+            if let Some((index, at)) = winner {
+                self.emit_put(merge.runs.get_mut(index).ok_or_else(row_past_page)?, at, &mut task)?;
+            }
+            count += 1;
+        }
+        if count_only { return count_rows(task, count); }
         Ok(ResolvedScanTask::Groups(task))
     }
 

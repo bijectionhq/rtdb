@@ -1543,6 +1543,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         return self.resolve_put_pair(left, right, task);
                     }
                 }
+                [_, _, _, ..] if as_of.is_some() => {
+                    if let Some(merge) = self.put_merge(active, caps, heads, range_upper)? {
+                        return self.resolve_put_merge(merge, task);
+                    }
+                }
                 _ => {}
             }
         }
@@ -2359,6 +2364,72 @@ mod pruning_tests {
             );
         }
         fields
+    }
+
+    #[test]
+    fn overlapping_put_pages_resolve_one_visible_winner_in_source_order() {
+        use rtdb_fold_persisted::live::TableWrite;
+        use rtdb_format::trie::TrieConfig;
+
+        let memory = MemoryBudget::new(1 << 22);
+        let mut scan = scan_with_groups(&memory, &[]);
+        let bounds = |system| TemporalBounds {
+            valid_time: Interval::from_micros(5, 6).unwrap(),
+            system_time: Interval::from_micros(system, system + 1).unwrap(),
+        };
+        let page = |time, keys: &[u8]| {
+            let events = keys.iter().map(|&id| put_event(make_iid(0, id), time, (0, 10), b"a", i64::from(id), &[]))
+                .collect::<Vec<_>>();
+            let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), &memory).unwrap();
+            let table = LiveTable::new(TableRef::new("public", "groups"), TrieConfig::default())
+                .append(&TableWrite::new(schema_fields(false), Some(batch)), Timestamp(time)).unwrap();
+            let rows = table.located_rows(table.trie().leaves()[0]).unwrap();
+            ActiveRows::Live { table: Arc::new(table), rows }
+        };
+        let pages = [page(1, &[0, 1, 2, 4]), page(2, &[1, 3, 5]), page(3, &[2, 3, 6]), page(3, &[1, 2, 5])];
+        let active = pages.iter().collect::<Vec<_>>();
+        let (lo, hi) = (make_iid(0, 1), make_iid(0, 5));
+        let original = active.iter().enumerate().map(|(index, rows)| {
+            PartitionScan::<TestEval>::initial_head(rows, lo, hi, index, index).unwrap().unwrap()
+        }).collect::<Vec<_>>();
+        let mut caps = [PageHide::default(); 4];
+        let resolve = |scan: &PartitionScan<TestEval>, caps: &[PageHide]| {
+            let mut resolver = scan.history_resolver().unwrap();
+            let mut point = point_resolver(scan.read.bounds, false, None).unwrap();
+            let task = ResolvedGroups {
+                groups: vec![Vec::new(); pages.len()], batches: Vec::new(), _reservation: memory.reserve(4096).unwrap(),
+                group_reservations: vec![memory.reserve(256).unwrap()],
+            };
+            scan.resolve_heads_loop(&active, caps, lo, hi, &mut original.clone(), &mut resolver, &mut point, task).unwrap()
+        };
+        let winners = |result| {
+            let ResolvedScanTask::Groups(task) = result else { panic!("expected rows") };
+            task.groups.iter().map(|group| group.iter().map(|row| {
+                let (batch, at) = row.source;
+                let header = task.batches[batch as usize].header(at as usize).unwrap();
+                (header.iid.0[15], header.system_from.0)
+            }).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(3);
+        let baseline = memory.used_bytes();
+        assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_some());
+        // IID 2 has two equally recent puts. The earlier page wins.
+        assert_eq!(winners(resolve(&scan, &caps)), [vec![(4, 1)], vec![], vec![(2, 3), (3, 3)], vec![(1, 3), (5, 3)]]);
+        caps[3].cap = Some(ForkCap { at: 4, position: 4, system_time: Timestamp(4), valid_time: Some(Timestamp(2)) });
+        assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_none());
+        assert_eq!(winners(resolve(&scan, &caps)), [vec![(4, 1)], vec![(1, 2), (5, 2)], vec![(2, 3), (3, 3)], vec![]]);
+        caps[3] = PageHide::default();
+        Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(2);
+        assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_none());
+        assert_eq!(winners(resolve(&scan, &caps)), [vec![(2, 1), (4, 1)], vec![(1, 2), (3, 2), (5, 2)], vec![], vec![]]);
+        Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(3);
+        Arc::get_mut(&mut scan.read).unwrap().scan.columns.clear();
+        let ResolvedScanTask::Projected(block) = resolve(&scan, &caps) else { panic!("expected a count") };
+        assert_eq!(block.len, 5);
+        drop(block);
+        assert_eq!(memory.used_bytes(), baseline);
+        let _full = memory.reserve((1 << 22) - baseline).unwrap();
+        assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_none());
     }
 
     fn scan_with_groups(memory: &Arc<MemoryBudget>, groups: &[&[u32]]) -> PartitionScan<TestEval> {
