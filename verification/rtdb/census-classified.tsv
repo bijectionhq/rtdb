@@ -25326,6 +25326,7 @@ rust/crates/plan/src/access.rs	point_clause	shell	Projects equality, list or ID 
 rust/crates/plan/src/access.rs	point_id	shell	Unwraps one UUID cast and passes the operand to literal or bound parameter lookup.
 rust/crates/plan/src/access.rs	point_operand	shell	Borrow a UUID cast operand or the original point expression.
 rust/crates/plan/src/access.rs	selected_ids	shell	Walks single-column disjunctions, decodes the point_read operands and expands each key through equal_ids only after every disjunct supplied its IDs.
+rust/crates/plan/src/access.rs	single_identity	shell	Project the entity byte key and nullable column's scalar leg into single_key.
 rust/crates/plan/src/access.rs	union	shell	Unites the sets returned by union_inputs and rechecks the deduplicated sizes through bounded.
 rust/crates/plan/src/access.rs	value_array	shell	Projects NULL to ParameterArray::Null and a list to its length and view, which array_points admits, and refuses every other value
 rust/crates/plan/src/access.rs	value_id	shell	Converts a value to its entity ID, or under a UUID cast parses text or copies UUID bytes, and drops a failed conversion as no identity
@@ -25696,6 +25697,7 @@ rust/crates/plan/src/expr.rs	binary_cmp_type	shell	thin planner expression shell
 rust/crates/plan/src/expr.rs	binary_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	bind_clock_timezone	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	bitwise_scalar_id	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	boolean_terms	shell	Drive lazy expression traversal with boolean_step, resuming saved right subtrees in stack order.
 rust/crates/plan/src/expr.rs	boolean_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	build	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	call	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -25769,6 +25771,7 @@ rust/crates/plan/src/expr.rs	parameter_count	shell	thin planner expression shell
 rust/crates/plan/src/expr.rs	parse_clock_precision_unit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	pop_child	shell	Takes the slot or spill entry selected by visit_pop_action.
 rust/crates/plan/src/expr.rs	predicate_type	shell	Renders the nullability outcome from the predicate typing steps.
+rust/crates/plan/src/expr.rs	push_child	shell	Write the inline slot or spill entry selected by visit_push_action.
 rust/crates/plan/src/expr.rs	push_pair	shell	Calls the visitor in stack_pair order.
 rust/crates/plan/src/expr.rs	referenced_columns	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	relation	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -25822,10 +25825,12 @@ rust/crates/plan/src/optimize.rs	decorrelate	shell	returns the decorrelated join
 rust/crates/plan/src/optimize.rs	dependent_plans_as_joins	shell	orders dependent rewrites around applied marks
 rust/crates/plan/src/optimize.rs	direct_equijoin	shell	checks conjunctions and opposing join key placement
 rust/crates/plan/src/optimize.rs	direct_join_columns	shell	Passes the binary operator, column IDs and borrowed key types to direct_pair.
+rust/crates/plan/src/optimize.rs	equality_choices	shell	Project positive lists and equalities into membership_choice and fold operand counts with literal_total.
 rust/crates/plan/src/optimize.rs	estimate_cardinality	shell	Delegate reducing operators to their selectivity estimators.
 rust/crates/plan/src/optimize.rs	estimate_comparison	shell	Reads a distinct estimate only for the equality selected by selectivity and forwards the divisor to share.
 rust/crates/plan/src/optimize.rs	estimate_groups	shell	bounds group count using distinct sketches and input rows
 rust/crates/plan/src/optimize.rs	estimate_join	shell	Looks up the sketches for the keys from order_pair and passes their join_cardinality to joined_rows when literal counts are unavailable.
+rust/crates/plan/src/optimize.rs	estimate_membership	shell	Fold OR terms with membership_total, query the column sketch for nonzero choices and cap joined_rows at the input.
 rust/crates/plan/src/optimize.rs	estimate_operator	shell	dispatches aggregate, filter, limit and join estimates
 rust/crates/plan/src/optimize.rs	estimate_scan	shell	combines scan predicates and applies empty point-set evidence
 rust/crates/plan/src/optimize.rs	estimated_rows	shell	dispatches leaf and pass-through cardinality estimates

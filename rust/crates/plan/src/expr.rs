@@ -1005,9 +1005,10 @@ pub(crate) fn boolean_terms(expr: &Expr, split: BinaryOp) -> impl Iterator<Item 
     std::iter::from_fn(move || {
         let mut term = next.take()?;
         while let Expr::Binary { op, left, right } = term {
-            if *op != split { break; }
-            pending.push_child(right);
-            term = left;
+            let Some((first, later)) = expr_step::boolean_step(*op == split, left.as_ref(), right.as_ref())
+                else { break };
+            pending.push_child(later);
+            term = first;
         }
         next = pending.pop_child();
         Some(term)

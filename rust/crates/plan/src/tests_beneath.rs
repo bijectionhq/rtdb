@@ -61,6 +61,26 @@ pub(crate) enum IdDomain { Integer, String, Keyword, Uuid }
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ByteKey { String, Keyword, Uuid, Binary }
 
+/// Integers have no byte key. A byte key needs no expansion only on its own scalar leg.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match key {
+        None => true,
+        Some(ByteKey::String) => leg == Some(&ScalarType::Utf8),
+        Some(ByteKey::Keyword) => leg == Some(&ScalarType::Keyword),
+        Some(ByteKey::Uuid) => leg == Some(&ScalarType::Uuid),
+        Some(ByteKey::Binary) => leg == Some(&ScalarType::Binary),
+    },
+))]
+pub(crate) fn single_key(key: Option<ByteKey>, leg: Option<&ScalarType>) -> bool {
+    match key {
+        None => true,
+        Some(ByteKey::String) => matches!(leg, Some(ScalarType::Utf8)),
+        Some(ByteKey::Keyword) => matches!(leg, Some(ScalarType::Keyword)),
+        Some(ByteKey::Uuid) => matches!(leg, Some(ScalarType::Uuid)),
+        Some(ByteKey::Binary) => matches!(leg, Some(ScalarType::Binary)),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(ByteKey::String) <==> (*leg) is Utf8,
     out == Some(ByteKey::Keyword) <==> (*leg) is Keyword,

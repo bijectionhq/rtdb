@@ -418,8 +418,8 @@ fn estimate_membership(
     let Some((id, mut choices)) = tests.next().and_then(equality_choices) else { return Ok(rows) };
     for test in tests {
         let Some((next, count)) = equality_choices(test) else { return Ok(rows) };
-        if id != next { return Ok(rows); }
-        choices = choices.saturating_add(count);
+        let Some(total) = step::membership_total(id.0, next.0, choices, count) else { return Ok(rows) };
+        choices = total;
     }
     if choices == 0 { return Ok(Some(0)); }
     let divisor = step::equality_divisor(distinct(id)?);
@@ -428,15 +428,15 @@ fn estimate_membership(
 }
 
 fn equality_choices(test: &Expr) -> Option<(ColumnId, u64)> {
-    let count = |value: &Expr| match value {
-        Expr::Literal(Value::Null | Value::Undefined) => Some(0u64),
-        Expr::Parameter { .. } | Expr::Literal(_) => Some(1),
+    let count = |value: &Expr| step::membership_choice(match value {
+        Expr::Literal(Value::Null | Value::Undefined) => Some(true),
+        Expr::Parameter { .. } | Expr::Literal(_) => Some(false),
         _ => None,
-    };
+    });
     match test {
         Expr::In { expr, values, negated: false } => {
             let id = expr.direct_column_id()?;
-            let choices = values.iter().try_fold(0u64, |sum, value| Some(sum.saturating_add(count(value)?)))?;
+            let choices = values.iter().try_fold(0u64, |sum, value| Some(step::literal_total(sum, count(value)?)))?;
             Some((id, choices))
         }
         Expr::Binary { op: BinaryOp::Eq, left, right } => {

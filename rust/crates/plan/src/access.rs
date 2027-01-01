@@ -310,15 +310,17 @@ pub fn value_id(value: &Value, cast_uuid: bool) -> Option<EntityId> {
 
 /// Whether the key already has the only possible representation in this column.
 fn single_identity(id: &EntityId, data_type: &rtdb_storage_encoding::logical::LogicalType) -> bool {
-    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    use crate::tests_beneath::{ByteKey, single_key};
+    use rtdb_storage_encoding::logical::LogicalType;
+    let key = match id {
+        EntityId::Integer(_) => None,
+        EntityId::String(_) => Some(ByteKey::String),
+        EntityId::Keyword(_) => Some(ByteKey::Keyword),
+        EntityId::Binary(_) => Some(ByteKey::Binary),
+        EntityId::Uuid(_) => Some(ByteKey::Uuid),
+    };
     let ty = match data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-    matches!((id, ty),
-        (EntityId::Integer(_), _) |
-        (EntityId::String(_), LogicalType::Scalar(ScalarType::Utf8)) |
-        (EntityId::Keyword(_), LogicalType::Scalar(ScalarType::Keyword)) |
-        (EntityId::Binary(_), LogicalType::Scalar(ScalarType::Binary)) |
-        (EntityId::Uuid(_), LogicalType::Scalar(ScalarType::Uuid))
-    )
+    single_key(key, if let LogicalType::Scalar(leg) = ty { Some(leg) } else { None })
 }
 
 /// Byte-backed values compare by their bytes, while each type of id names its own row.
@@ -402,11 +404,30 @@ mod tests {
     };
 
     #[test]
+    fn boolean_terms_keep_written_order_and_stop_at_other_operators() {
+        use crate::BinaryOp::{And, Or};
+        let num = |n| Expr::Literal(Value::I64(n));
+        let left = Expr::binary(Or, num(1), Expr::binary(And, num(2), num(3)));
+        let tree = Expr::binary(Or, left, num(4));
+        let mut terms = boolean_terms(&tree, Or);
+        assert!(matches!(terms.next(), Some(Expr::Literal(Value::I64(1)))));
+        assert!(matches!(terms.next(), Some(Expr::Binary { op: And, .. })));
+        assert!(matches!(terms.next(), Some(Expr::Literal(Value::I64(4)))));
+        assert!(terms.next().is_none());
+    }
+
+    #[test]
     fn byte_equal_ids_keep_the_original_and_only_add_representable_keys() {
         let uuid = LogicalType::Scalar(ScalarType::Uuid);
         let text = LogicalType::Scalar(ScalarType::Utf8);
         let narrow = EntityId::Binary(vec![1; 15]);
         let exact = EntityId::Binary(vec![2; 16]);
+        assert!(single_identity(&exact, &LogicalType::Scalar(ScalarType::Binary)));
+        assert!(!single_identity(&exact, &LogicalType::Null));
+        assert!(single_identity(&EntityId::Uuid([2; 16]), &uuid));
+        let keyword = EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name("key"));
+        assert!(!single_identity(&keyword, &text));
+        assert!(single_identity(&keyword, &LogicalType::Scalar(ScalarType::Keyword)));
         let invalid = EntityId::Binary(vec![255]);
         assert_eq!(equal_ids(narrow.clone(), &uuid), [narrow]);
         assert!(!single_identity(&exact, &uuid));

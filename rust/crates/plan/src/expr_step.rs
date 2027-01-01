@@ -33,6 +33,14 @@ pub(crate) fn visits_column(correlated: bool, include_correlated: bool) -> bool 
     !correlated || include_correlated
 }
 
+/// Only split a matching operator, visiting the left operand before the saved right operand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same { Some((left, right)) } else { None },
+))]
+pub(crate) fn boolean_step<T>(same: bool, left: T, right: T) -> Option<(T, T)> {
+    if same { Some((left, right)) } else { None }
+}
+
 /// Push decision for the inline-plus-spill pre-order expression traversal stack.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

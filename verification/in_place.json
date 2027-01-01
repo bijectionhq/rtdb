@@ -132059,6 +132059,7 @@
         "rtdb_plan::expr::comparison_relation": "rust/crates/plan/src/expr.rs",
         "rtdb_plan::expr_step::arithmetic_failure": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::arithmetic_progress": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::boolean_step": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::clock_precision": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::clock_zone_unit": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::compute_type": "rust/crates/plan/src/expr_step.rs",
@@ -132342,6 +132343,8 @@
         "rtdb_plan::optimize::optimize_step::literal_keys": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::literal_pairs": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::literal_total": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::membership_choice": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::membership_total": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::occurrences": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::opposing_keys": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::order_pair": "rust/crates/plan/src/optimize_step.rs",
@@ -132564,6 +132567,7 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::single_key": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
@@ -134438,6 +134442,34 @@
           "find": "OrderStep::Sort(_, Some(rows)) => *rows > 0,",
           "replace": "OrderStep::Sort(_, Some(rows)) => *rows > 1,",
           "defect": "A one-row page loses its bounded scan request."
+        },
+        "plan_boolean_right_first": {
+          "function": "rtdb_plan::expr_step::boolean_step",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if same { Some((left, right)) } else { None }\n}",
+          "replace": "if same { Some((right, left)) } else { None }\n}",
+          "defect": "Visit the right subtree before the left."
+        },
+        "plan_keyword_skips_text_expansion": {
+          "function": "rtdb_plan::tests_beneath::single_key",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "Some(ByteKey::Keyword) => matches!(leg, Some(ScalarType::Keyword)),",
+          "replace": "Some(ByteKey::Keyword) => matches!(leg, Some(ScalarType::Utf8)),",
+          "defect": "Skip expansion of a keyword on a text column."
+        },
+        "plan_membership_choice": {
+          "function": "rtdb_plan::optimize::optimize_step::membership_choice",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "Some(null) => Some(if null { 0 } else { 1 }),",
+          "replace": "Some(null) => Some(if null { 1 } else { 0 }),",
+          "defect": "Count a literal null as a match."
+        },
+        "plan_membership_total": {
+          "function": "rtdb_plan::optimize::optimize_step::membership_total",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if id != next { return None; }",
+          "replace": "if id == next { return None; }",
+          "defect": "Combine choices from different columns."
         },
         "plan_candidate_slot_step": {
           "function": "rtdb_plan::tests_beneath::candidate_slot_step",

@@ -231,6 +231,28 @@ pub(crate) fn equality_divisor(distinct: Option<u64>) -> u64 {
     }
 }
 
+/// A computed operand invalidates the estimate. Only a known null contributes zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match known_null { None => None, Some(true) => Some(0u64), Some(false) => Some(1u64) },
+))]
+pub(crate) fn membership_choice(known_null: Option<bool>) -> Option<u64> {
+    match known_null {
+        None => None,
+        Some(null) => Some(if null { 0 } else { 1 }),
+    }
+}
+
+/// One distinct-count sketch can cover only alternatives on the same column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if id != next { None } else if total + count <= u64::MAX {
+        Some((total + count) as u64)
+    } else { Some(u64::MAX) },
+))]
+pub(crate) fn membership_total(id: u32, next: u32, total: u64, count: u64) -> Option<u64> {
+    if id != next { return None; }
+    Some(literal_total(total, count))
+}
+
 /// The leaf after removing at most one nullable wrapper.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum KeyType<'a> { Null, Scalar(&'a ScalarType), Other }
@@ -551,4 +573,14 @@ pub(super) fn input_plan<T>(leaves: usize, stats: Option<T>) -> InputPlan<T> {
         None if reorder_without_stats(leaves) => InputPlan::Unranked,
         None => InputPlan::Skip,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn membership_counts_saturate_only_within_one_column() {
+    assert_eq!(membership_total(1, 1, u64::MAX, 1), Some(u64::MAX));
+    assert_eq!(membership_total(1, 2, u64::MAX, 1), None);
+    assert_eq!(membership_choice(None), None);
+    assert_eq!(membership_choice(Some(true)), Some(0));
+    assert_eq!(membership_choice(Some(false)), Some(1));
 }
