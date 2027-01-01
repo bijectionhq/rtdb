@@ -1,5 +1,8 @@
 //! Shared gRPC request metadata and the typed RTDB error carried in status metadata.
 
+use std::fmt::Write as _;
+
+use bytes::Bytes;
 use rtdb_value::error::public;
 use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
@@ -39,12 +42,15 @@ pub fn refuse_unknown_rtdb_headers<'a>(
 /// Formats `timeout` as a gRPC HTTP/2 `grpc-timeout` value (up to 8 decimal digits plus unit).
 pub fn encode_timeout(timeout: std::time::Duration) -> String {
     let (count, unit) = timeout_step::timeout_parts(timeout.as_secs(), timeout.subsec_nanos());
-    format!("{count}{}", timeout_step::unit_letter(unit))
+    // A full allocation can become Bytes without allocating a separate capacity record.
+    let mut encoded = String::with_capacity(count.checked_ilog10().unwrap_or(0) as usize + 2);
+    let _ = write!(encoded, "{count}{}", timeout_step::unit_letter(unit));
+    encoded
 }
 
 /// Attaches `grpc-timeout` metadata formatted from `timeout` to `request`.
 pub fn set_timeout<T>(request: &mut tonic::Request<T>, timeout: std::time::Duration) {
-    if let Ok(value) = tonic::metadata::AsciiMetadataValue::try_from(encode_timeout(timeout)) {
+    if let Ok(value) = tonic::metadata::AsciiMetadataValue::try_from(Bytes::from(encode_timeout(timeout))) {
         request.metadata_mut().insert(TIMEOUT_HEADER, value);
     }
 }
@@ -290,6 +296,20 @@ mod tests {
             .as_ref()
             .unwrap();
         assert_eq!((delay.seconds, delay.nanos), (0, 42_000_000));
+    }
+
+    #[test]
+    fn timeout_headers_use_the_whole_allocation_for_every_digit_count() {
+        let mut request = tonic::Request::new(());
+        for nanos in [0, 9, 10, 999, 1000, 99_999, 100_000, 9_999_999, 99_999_999, 100_000_000, u64::MAX] {
+            let timeout = Duration::from_nanos(nanos);
+            let encoded = encode_timeout(timeout);
+            assert_eq!(encoded.capacity(), encoded.len());
+            set_timeout(&mut request, timeout);
+            let headers = request.metadata().get_all(TIMEOUT_HEADER);
+            assert_eq!(headers.iter().count(), 1);
+            assert_eq!(headers.iter().next().unwrap().as_encoded_bytes(), encoded.as_bytes());
+        }
     }
 
     #[test]
