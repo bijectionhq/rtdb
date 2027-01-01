@@ -206,7 +206,7 @@ fn require_resolved(source: &IndexBatch, position: usize, row: &ResolvedPointRow
     let header = source.header(position)?;
     let (same_version, put) = (header.version() == row.version, header.op == EventOp::Put);
     let same_origin = if gather_step::reads_origin(same_version, put, row.origin.is_some()) {
-        Some(source.view().origin(position)? == row.origin)
+        Some(source.origin(position)? == row.origin)
     } else {
         None
     };

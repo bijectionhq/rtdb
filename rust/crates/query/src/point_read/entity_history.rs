@@ -144,11 +144,10 @@ impl Gathered {
 
     /// Holds a live version. False where its row stands for two entities.
     fn take_live(&mut self, header: EventHeader, source: RowSource) -> Result<bool> {
-        let batch = source.batch.view();
-        let key = batch.entity_key(source.row)?;
+        let key = source.batch.entity_key(source.row)?;
         self.charge(1, key.map_or(0, <[u8]>::len))?;
         if !same_identity(&mut self.identities, header.iid, key.map(<[u8]>::to_vec)) { return Ok(false); }
-        let origin = batch.origin(source.row)?;
+        let origin = source.batch.origin(source.row)?;
         let event = LocatedHistoryEvent { header, origin, witness: None, location: PointRowLocation::Live(source) };
         rtdb_storage_encoding::rows::push_under(&mut self.histories, header.iid, event);
         Ok(true)
@@ -235,7 +234,7 @@ fn resolve_single_versions(
         let header = rows.headers()[index];
         if !request.snapshot.admits_event_position(&header) { continue; }
         let source = segment.row_at(rows.locations()[index])?;
-        let origin = source.batch.view().origin(source.row)?;
+        let origin = source.batch.origin(source.row)?;
         if let std::ops::ControlFlow::Break(Some(visibility)) = resolver.resolve(header)? {
             visible.push(ResolvedPointRow {
                 version: header.version(), origin, location: PointRowLocation::Live(source), visibility,

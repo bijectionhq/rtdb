@@ -17,7 +17,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, EventSchema, owned_event_batch, owned_event_batch_ref, owned_event_batch_sharing};
 use rtdb_unit_store::decoded_page::{CachedEventPage, CachedHeaders};
-use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp}};
+use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp, EventOrigin}};
 use {rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -912,6 +912,22 @@ impl IndexBatch {
     pub fn header(&self, row: usize) -> Result<EventHeader> {
         self.headers().get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
     }
+
+    /// Compact puts carry neither entity keys nor origins. Check the row without expanding their documents.
+    pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.entity_key(row),
+            BatchStorage::Compact(_) => self.header(row).map(|_| None),
+        }
+    }
+
+    pub fn origin(&self, row: usize) -> Result<Option<EventOrigin>> {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.origin(row),
+            BatchStorage::Compact(_) => self.header(row).map(|_| None),
+        }
+    }
+
     pub fn retained_bytes(&self) -> u64 {
         self.retained_bytes
     }
@@ -1393,6 +1409,23 @@ mod tests {
             assert!(compact.resident_view().is_none());
         }
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn point_identity_does_not_expand_a_compact_put() {
+        let budget = MemoryBudget::new(1 << 20);
+        let events = [event(1, 8192)];
+        let fields = StructFields::new();
+        let arrow = IndexBatch::copy_events(&events, &fields, &budget).unwrap();
+        let compact = IndexBatch::copy_events_with_hint(&events, &fields, Some(&arrow), &budget).unwrap();
+        assert!(compact.is_compact());
+        for batch in [&compact, &arrow] {
+            assert_eq!(batch.entity_key(0).unwrap(), None);
+            assert_eq!(batch.origin(0).unwrap(), None);
+            assert!(batch.entity_key(1).is_err());
+            assert!(batch.origin(1).is_err());
+        }
+        assert!(compact.resident_view().is_none());
     }
 
     #[test]
