@@ -137,7 +137,7 @@ impl<'a> Scan<'a, '_> {
 
     async fn run(&self, fetch: Fetch<'_>, budget: &mut ReadBudget) -> Result<PageAnswer> {
         let bounds = self.charged_bounds(budget)?;
-        if bounds.is_empty() { return Ok(self.empty_page(&bounds)); }
+        if bounds.is_empty() { return self.empty_page(&bounds); }
         let mut decoder = self.decoder(fetch);
         let mut out = Output {
             page: RowPage::new(self.limit), erasure: AnswerErasure::default(), progress: Progress::default(),
@@ -479,13 +479,13 @@ impl<'a> Scan<'a, '_> {
         Ok(self.slice_action(row, out))
     }
 
-    fn empty_page(&self, bounds: &[OrderedRun<'_>]) -> PageAnswer {
+    fn empty_page(&self, bounds: &[OrderedRun<'_>]) -> Result<PageAnswer> {
         let columnar = self.read.batch.columns.then(|| read::ColumnarRows {
             batch: empty_columnar_batch(&self.read.defined.def), resume: None,
         });
         let answer = Answer::Rows { rows: Vec::new(), resume: None };
-        let typed = self.typed_page(answer, bounds, None, RowEvidence::default());
-        (typed, columnar, self.work(SelectionBasis::CompleteZero, 0, 0))
+        let typed = self.typed_page(answer, bounds, None, RowEvidence::default())?;
+        Ok((typed, columnar, self.work(SelectionBasis::CompleteZero, 0, 0)))
     }
 
     fn finish_page(&self, bounds: &[OrderedRun<'_>], out: Output) -> Result<PageAnswer> {
@@ -503,7 +503,7 @@ impl<'a> Scan<'a, '_> {
         } else {
             Answer::Rows { rows, resume: None }
         };
-        let typed = self.typed_page(answer, bounds, end, erasure.into());
+        let typed = self.typed_page(answer, bounds, end, erasure.into())?;
         Ok((typed, columnar, self.work(SelectionBasis::DeclarativePreference, progress.examined, returned)))
     }
 
@@ -530,18 +530,18 @@ impl<'a> Scan<'a, '_> {
 
     fn typed_page(
         &self, answer: Answer<AdapterRow>, bounds: &[OrderedRun<'_>], end: Option<(&[u8], &[u8])>, erasure: RowEvidence,
-    ) -> TypedAnswer {
+    ) -> Result<TypedAnswer> {
         let footprint = ReadFootprint {
             derived: Some(ordered_footprint(self.plan, self.planned.section_key.clone(), bounds, end)),
             ..(&self.read.query.predicate).into()
         };
-        TypedAnswer {
-            def: Arc::new(self.read.defined.def.clone()),
+        Ok(TypedAnswer {
+            def: self.source.registry.answer_schema(&self.read.defined.def.table)?,
             visibility_column: self.visibility.map(|v| v.column.clone()),
             uncovered_fields: self.read.defined.uncovered_fields.clone(),
             answer, section_footprint: Some(footprint), series_digest: None, row_erasure: Some(erasure),
             count_contributors: None, row_system_from: None,
-        }
+        })
     }
 
     fn work(&self, basis: SelectionBasis, examined: u64, returned: u64) -> Option<QueryWork> {

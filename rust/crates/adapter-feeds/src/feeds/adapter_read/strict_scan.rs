@@ -23,11 +23,8 @@ fn strict_shape(query: &Query) -> Result<(&CellRange, &Projection, u32)> {
 }
 
 /// The definition of the scanned table at the cut, if the query fits it.
-async fn scan_definition(
-    head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut, budget: &mut ReadBudget,
-) -> Result<Defined> {
-    let defined = registry_definitions(head, storage, cut, budget).await?
-        .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
+fn scan_definition<'a>(registry: &'a TypedDefinitions, query: &Query) -> Result<&'a Defined> {
+    let defined = registry.definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
     query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     Ok(defined)
 }
@@ -123,12 +120,13 @@ pub async fn read_strict_scan_at(
     let context = strict_context(head, scope, query);
     let (remaining, predecessor) = scan_start(query, cut, context, cells)?;
     let start = remaining.start;
-    let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
+    let registry = registry_at(head, storage, cut, &mut budget).await?;
+    let defined = scan_definition(&registry, query)?;
     let visibility = scope_column_at_cut(head, &table, cut.basis);
     require_unrestricted(scope)?;
     let limit = effective_limit(limit);
     let (end, resume, examined, delivered) = strict_window(
-        head, storage, query, project, &defined, visibility, remaining, limit, &mut budget,
+        head, storage, query, project, defined, visibility, remaining, limit, &mut budget,
     ).await?;
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| scan_work(examined, delivered.len(), plan_page_step::told_nanos(
@@ -136,7 +134,7 @@ pub async fn read_strict_scan_at(
     ))).into_iter().collect();
     let answer = strict_answer(cut, context, resume, delivered);
     let answers = vec![TypedAnswer {
-        def: Arc::new(defined.def), visibility_column: visibility.map(|column| column.column.clone()),
+        def: registry.answer_schema(&query.predicate.table)?, visibility_column: visibility.map(|column| column.column.clone()),
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
     }];
     Ok(AdapterRows {
