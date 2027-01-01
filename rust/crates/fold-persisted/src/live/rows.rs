@@ -155,7 +155,7 @@ fn same_operation_layout<'a>(funded: &FundedBatch, mut parts: impl Iterator<Item
     schema.index_of("op").is_ok_and(|index| {
         let op = schema.field(index);
         parts.all(|part| {
-            let schema = part.arrow().schema_ref();
+            let schema = part.schema_ref();
             schema.index_of("op").is_ok_and(|index| schema.field(index) == op)
         })
     })
@@ -298,8 +298,8 @@ impl IndexBatch {
         headers: Vec<EventHeader>,
         budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        if !Arc::ptr_eq(funded.schema(), original.arrow().schema_ref())
-            && funded.schema() != original.arrow().schema_ref()
+        if !Arc::ptr_eq(funded.schema(), original.schema_ref())
+            && funded.schema() != original.schema_ref()
         {
             return Self::from_written_headers(funded, headers, budget);
         }
@@ -751,7 +751,7 @@ impl IndexBatch {
             return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, shared_time, budget);
         }
         let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
-            events, None, copy, retry_horizons, template.map(|t| t.arrow().schema_ref()), budget,
+            events, None, copy, retry_horizons, template.map(Self::schema_ref), budget,
         )?;
         Self::from_written_headers(funded, headers, budget)
     }
@@ -770,7 +770,7 @@ impl IndexBatch {
             events, fields, copy, retry_horizons, hint.and_then(|batch| batch.schema.as_ref()), shared_time, budget,
         )?;
         let mut batch = match hint {
-            Some(hint) if Arc::ptr_eq(funded.schema(), hint.arrow().schema_ref()) => return Self::from_rebound(hint, funded, headers, budget),
+            Some(hint) if Arc::ptr_eq(funded.schema(), hint.schema_ref()) => return Self::from_rebound(hint, funded, headers, budget),
             Some(hint) if Arc::ptr_eq(fields, &hint.put_types) => Self::from_written_headers_with_hint(funded, headers, hint, budget)?,
             _ => Self::from_written_headers_with_known_types(funded, headers, Some((**fields).clone()), budget)?,
         };
@@ -865,6 +865,14 @@ impl IndexBatch {
         Arc::get_mut(&mut lease)?.settle_to(column.retained_bound()).ok()?;
         let entry = self.text.get_or_init(|| Box::new((index, column, lease)));
         rows_step::cached_column(entry.0, index).then_some(&entry.1)
+    }
+
+    /// Borrows an existing Arrow view without expanding a compact batch.
+    pub fn resident_view(&self) -> Option<&EventBatch> {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => Some(&arrow.1),
+            BatchStorage::Compact(compact) => compact.resident_view(),
+        }
     }
 
     pub fn view(&self) -> &EventBatch {
@@ -1068,7 +1076,7 @@ impl IndexBatch {
         if let Some(joined) = Self::try_concat_compact(first, parts.clone(), budget)? {
             return Ok(joined);
         }
-        let schema = first.arrow().schema_ref();
+        let schema = first.schema_ref();
         let inputs = parts.clone().map(IndexBatch::funded).collect::<Vec<_>>();
         let funded = rtdb_columnar::kernel::concat_batches(schema, &inputs, budget)?;
         Self::from_funded_rows_of(funded, parts, budget)
@@ -1317,4 +1325,40 @@ fn row_column_types(documents: &[StructFields<LogicalType>]) -> Option<StructFie
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
+
+    fn event(at: u8, bytes: usize) -> StoredEvent {
+        StoredEvent {
+            position: Some(EventPosition { transaction: TxId(i64::from(at)), ordinal: 0 }),
+            origin: None, entity_key: None, commit_position: 0, iid: Iid([at; 16]), system_from: Timestamp(i64::from(at)),
+            valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(i64::from(at))), ("payload".into(), Value::Utf8("x".repeat(bytes))),
+            ])),
+        }
+    }
+
+    #[test]
+    fn reading_and_rebinding_a_schema_never_expands_a_compact_document() {
+        let budget = MemoryBudget::new(1 << 20);
+        let events = [event(1, 8192)];
+        let fields = StructFields::new();
+        let template = IndexBatch::copy_events(&events, &fields, &budget).unwrap();
+        let compact = IndexBatch::copy_events_with_hint(&events, &fields, Some(&template), &budget).unwrap();
+        assert!(compact.is_compact());
+        assert!(Arc::ptr_eq(compact.schema_ref(), template.schema_ref()));
+        assert!(same_operation_layout(template.funded(), std::iter::once(compact.as_ref())));
+        let rebound = IndexBatch::from_rebound(&compact, template.funded().clone(), compact.headers().to_vec(), &budget).unwrap();
+        assert_eq!(rebound.resident_view().unwrap().arrow(), template.arrow());
+        assert!(compact.resident_view().is_none());
+        assert_eq!(compact.arrow(), template.arrow());
+        assert!(std::ptr::eq(compact.resident_view().unwrap(), compact.view()));
+        drop((compact, rebound, template));
+        assert_eq!(budget.used_bytes(), 0);
+    }
 }

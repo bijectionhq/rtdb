@@ -539,6 +539,10 @@ impl CompactPuts {
 
     pub(super) fn schema(&self) -> &Arc<EventSchema> { &self.schema }
 
+    pub(super) fn resident_view(&self) -> Option<&EventBatch> {
+        self.materialized.get().map(|batch| &batch.1)
+    }
+
     pub(super) fn approx_array_memory_size(&self, rows: usize) -> usize {
         rows_step::compact_charge(self.bytes.as_slice().len(), rows, 128)
     }
