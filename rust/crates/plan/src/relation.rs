@@ -636,8 +636,8 @@ impl Relation {
     }
 
     fn reads_apart(left: &Self, right: &Self) -> Result<()> {
-        match right.schema.fields().iter().find(|field| left.schema.get(field.id).is_some()) {
-            Some(field) => Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Column {} is on both sides", field.id.0))),
+        match left.schema.first_shared_id(&right.schema) {
+            Some(id) => Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Column {} is on both sides", id.0))),
             None => Ok(()),
         }
     }
@@ -782,6 +782,12 @@ impl Relation {
     fn validate_join(&self, left: &Self, right: &Self, kind: JoinKind, condition: &Option<Expr>) -> Result<()> {
         if !relation_step::cross_join_condition_valid(kind == JoinKind::Cross, condition.is_some()) {
             return Self::invalid_relation("Cross join cannot declare a condition");
+        }
+        if matches!(kind, JoinKind::Inner | JoinKind::Cross) {
+            let fields = left.schema.fields().iter().chain(right.schema.fields());
+            if self.schema.fields().iter().eq(fields) { return Ok(()); }
+            left.schema.check_disjoint(&right.schema)?;
+            return Self::invalid_relation("Join schema does not describe its output");
         }
         let expected = kind.result_schema(left.schema(), right.schema())?;
         if relation_step::join_requires_disjoint_columns(matches!(kind, JoinKind::Semi | JoinKind::Anti)) { Self::reads_apart(left, right)?; }
@@ -991,6 +997,28 @@ fn modifier_message(error: ModifierError) -> &'static str {
 fn patch_field(mut field: Field, document: ColumnId) -> Field {
     if relation_step::patch_nullable(field.id.0, document.0) { field.data_type = field.data_type.maybe(); }
     field
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn joining_disjoint_inputs_checks_output_order_and_rejects_repeated_ids_first() {
+    let mut binder = crate::Binder::default();
+    let mut input = || {
+        let field = binder.field("k", None, LogicalType::Scalar(ScalarType::I64)).unwrap();
+        Arc::new(Relation::empty(Schema::new(vec![field]).unwrap()))
+    };
+    let left = input();
+    let right = input();
+    let reversed = right.schema().concat(left.schema()).unwrap();
+    for kind in [JoinKind::Inner, JoinKind::Cross] {
+        let node = RelationNode::Join { left: left.clone(), right: right.clone(), kind, condition: None };
+        assert_eq!(Relation::new(reversed.clone(), node).unwrap_err().code, crate::errors::INVALID_RELATION);
+        assert!(Relation::join(left.clone(), right.clone(), kind, None).is_ok());
+    }
+    for kind in [JoinKind::Inner, JoinKind::Cross, JoinKind::Semi, JoinKind::Anti] {
+        let node = RelationNode::Join { left: left.clone(), right: left.clone(), kind, condition: None };
+        assert_eq!(Relation::new(reversed.clone(), node).unwrap_err().code, crate::errors::DUPLICATE_COLUMN_ID);
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

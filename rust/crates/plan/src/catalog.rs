@@ -599,7 +599,35 @@ impl Schema {
             LookupVerdict::Ambiguous => Err(Unresolved::Ambiguous),
         }
     }
-    pub fn concat(&self, other: &Self) -> Result<Self> { Self::new(self.0.iter().chain(other.0.iter()).cloned().collect()) }
+
+    /// The first field of `other` that repeats an identifier in this schema.
+    pub(crate) fn first_shared_id(&self, other: &Self) -> Option<ColumnId> {
+        if self.is_empty() || other.is_empty() { return None; }
+        let mut incoming = other.fields().iter().map(|field| field.id);
+        if catalog_step::schema_uses_linear_dup_check(self.len().min(other.len())) {
+            return incoming.find(|id| self.get(*id).is_some());
+        }
+        if self.fields().is_sorted_by_key(|field| field.id) {
+            let range = self.fields().first()?.id..=self.fields().last()?.id;
+            return incoming.find(|id| range.contains(id) && self.fields().binary_search_by_key(id, |field| field.id).is_ok());
+        }
+        let ids = self.ids();
+        incoming.find(|id| ids.contains(id))
+    }
+
+    /// Each input has already validated its types and its own identifiers.
+    pub fn check_disjoint(&self, other: &Self) -> Result<()> {
+        if let Some(id) = self.first_shared_id(other) { return Err(repeated_column_id(id)); }
+        Ok(())
+    }
+
+    pub fn concat(&self, other: &Self) -> Result<Self> {
+        if self.is_empty() { return Ok(other.clone()); }
+        if other.is_empty() { return Ok(self.clone()); }
+        self.check_disjoint(other)?;
+        Ok(Self(self.0.iter().chain(other.0.iter()).cloned().collect()))
+    }
+
     pub fn nullable(&self) -> Result<Self> {
         Self::new(self.0.iter().cloned().map(|mut field| { field.data_type = field.data_type.maybe(); field }).collect())
     }
@@ -906,9 +934,38 @@ fn system_clock(base: catalog_step::SystemType) -> LogicalType {
 }
 
 fn validate_schema_field(field: &Field, duplicate: bool) -> Result<()> {
-    if duplicate { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
+    if duplicate { return Err(repeated_column_id(field.id)); }
     field.data_type.validate()?;
     Ok(())
+}
+
+fn repeated_column_id(id: ColumnId) -> Anomaly {
+    Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", id.0))
+}
+
+#[test]
+fn joining_validated_schemas_preserves_field_order_and_the_first_repeated_id() {
+    let mut binder = Binder::default();
+    let fields = (0..96).map(|id| binder.field(format!("f{id}"), None, LogicalType::Scalar(ScalarType::Utf8)).unwrap()).collect::<Vec<_>>();
+    for count in [1, 16, 17, 32] {
+        for reverse in [false, true] {
+            let mut first = fields[..count].to_vec();
+            if reverse { first.reverse(); }
+            let left = Schema::new(first).unwrap();
+            let right = Schema::new(fields[count..2 * count].to_vec()).unwrap();
+            assert!(std::ptr::eq(left.concat(&Schema::default()).unwrap().fields(), left.fields()));
+            assert!(std::ptr::eq(Schema::default().concat(&right).unwrap().fields(), right.fields()));
+            for (a, b) in [(&left, &right), (&right, &left)] {
+                assert!(a.concat(b).unwrap().fields().iter().eq(a.fields().iter().chain(b.fields())));
+            }
+            let mut repeated = right.fields().to_vec();
+            repeated.extend(left.fields().iter().rev().cloned());
+            let repeated = Schema::new(repeated).unwrap();
+            let last = left.fields().last().unwrap().id;
+            assert_eq!(left.first_shared_id(&repeated), Some(last));
+            assert_eq!(left.concat(&repeated).unwrap_err(), repeated_column_id(last));
+        }
+    }
 }
 
 fn two_part_tables(catalog: &dyn Catalog, default_database: &str, prefix: &String, table: &str) -> Result<Vec<QualifiedTable>> {
