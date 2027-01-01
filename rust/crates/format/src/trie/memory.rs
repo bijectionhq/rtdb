@@ -1,4 +1,3 @@
-use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use {rtdb_storage_encoding::id::{Iid, IidReader}, rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
@@ -117,16 +116,22 @@ impl MemoryHashTrie {
     pub fn root(&self) -> &Arc<TrieNode> { &self.root }
     pub fn config(&self) -> TrieConfig { self.config }
 
-    /// Visits borrowed leaves in bucket order, so in that of their IIDs (`the_leaves_ascend`), and stops at the first visitor error.
-    /// The visitor also receives empty leaf nodes.
-    pub fn try_visit_leaves<'a, E>(
-        &'a self, mut visit: impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
+    /// Leaves in bucket order, so in that of their IIDs (`the_leaves_ascend`), including empty leaves.
+    pub fn iter_leaves(&self) -> impl Iterator<Item = &Leaf> {
         let mut nodes = vec![&self.root];
-        while let Some(node) = next_leaf(&mut nodes) {
-            if let TrieNode::Leaf(leaf) = node.as_ref() { visit(leaf)?; }
-        }
-        Ok(())
+        std::iter::from_fn(move || {
+            while let Some(node) = next_leaf(&mut nodes) {
+                if let TrieNode::Leaf(leaf) = node.as_ref() { return Some(leaf); }
+            }
+            None
+        })
+    }
+
+    /// Visits borrowed leaves in bucket order, stopping at the first visitor error.
+    pub fn try_visit_leaves<'a, E>(
+        &'a self, visit: impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        self.iter_leaves().try_for_each(visit)
     }
 
     /// Every node once: the leaves in bucket order, each child before its branch, and the root last.
@@ -141,14 +146,7 @@ impl MemoryHashTrie {
         })
     }
 
-    pub fn leaves(&self) -> Vec<&Leaf> {
-        let mut leaves = Vec::new();
-        let Ok(()) = self.try_visit_leaves::<Infallible>(|leaf| {
-            leaves.push(leaf);
-            Ok(())
-        });
-        leaves
-    }
+    pub fn leaves(&self) -> Vec<&Leaf> { self.iter_leaves().collect() }
 
     pub fn add<R: IidReader + ?Sized>(&self, reader: &R, row: u32) -> Result<Self> { self.add_all(reader, &[row]) }
 

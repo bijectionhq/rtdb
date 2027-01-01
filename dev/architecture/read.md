@@ -344,6 +344,8 @@ Each older fragment ends at the next newer version's start.
 Otherwise the read resolves each version as usual.
 When the admitted page covers the entire leaf and the scan needs neither a predicate nor any columns, its output length is the number of contributing versions or the distinct IID count.
 On a clipped page with unique IIDs it is the length of the clipped range.
+With a requested prefix and a single live trie, a point-in-time scan without filters can stop locating later buckets once the admitted IID counts cover the prefix.
+It still resolves the requested rows normally and the caller enforces the limit.
 If exactly two pages have rows at a point in both times and both independently pass these checks, a merge walks their first puts in IID order.
 On a shared IID the ordinary row rank chooses the winner, then both pages advance past every version of that IID.
 Each winner retains the interval and source group of its own page, and the scan can count winners without building row handles.

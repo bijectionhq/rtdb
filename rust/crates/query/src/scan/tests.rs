@@ -986,6 +986,26 @@ async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: 
 }
 
 #[tokio::test]
+async fn a_live_prefix_stops_after_enough_disjoint_winners() {
+    let (state, table, _) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    scan.valid_time = TemporalFilter::Default;
+    scan.system_time = TemporalFilter::Default;
+    let mut cursor = ScanCursor::open(scan.clone(), execution.clone(), None).await.unwrap();
+    cursor.parts.request_prefix(std::num::NonZeroUsize::new(2).unwrap());
+    let first = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(first.columns[0].value(0).unwrap(), Value::I64(1));
+    assert_eq!(cursor.front_partition().unwrap().pages().len(), 2);
+    let second = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(second.columns[0].value(0).unwrap(), Value::I64(2));
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    let mut whole = ScanCursor::open(scan, execution, None).await.unwrap();
+    assert!(whole.next_batch().await.unwrap().is_some());
+    assert_eq!(whole.front_partition().unwrap().pages().len(), 3);
+}
+
+#[tokio::test]
 async fn live_page_descriptors_admit_growth_and_release_on_partition_close() {
     let (state, table, _) = live_table();
     let snapshot = state.value().snapshot();

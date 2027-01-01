@@ -591,12 +591,41 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
         }
     }
+    /// A later bucket cannot affect the rows of an earlier one in a single live trie.
+    /// Any competing source or additional selection leaves the full visit in place.
+    fn live_prefix(&self, table: &rtdb_storage_encoding::id::TableRef) -> Option<usize> {
+        let rows = self.prefix?;
+        let read = &self.read;
+        if self.filter.is_some() || self.iid_scope().is_some() || read.confined.is_some() || read.pushdowns.is_some()
+            || !read.scan.access.is_plain() || !read.scan.predicates.is_empty()
+            || !read.bounds.valid_time.is_point() || !read.bounds.system_time.is_point()
+            || !self.visibility.admits_every_winner()
+            || read.snapshot.trie_catalog().has_current_tries(table) || read.snapshot.cold_archive(table).is_some()
+            || read.snapshot.iter_segments(table).nth(1).is_some()
+        { return None; }
+        Some(rows.get())
+    }
+
     fn collect_live_pages(&self, table: &rtdb_storage_encoding::id::TableRef, pages: &mut PageDescriptors) -> Result<usize> {
+        let mut remaining = self.live_prefix(table);
         let mut live_segment_count = 0;
         for segment in self.read.snapshot.iter_segments(table) {
             let priority = live_segment_count;
             live_segment_count += 1;
-            segment.trie().try_visit_leaves(|leaf| self.visit_live_leaf(segment, leaf, priority, pages))?;
+            for leaf in segment.trie().iter_leaves() {
+                let before = pages.entries.len();
+                self.visit_live_leaf(segment, leaf, priority, pages)?;
+                let Some(needed) = &mut remaining else { continue; };
+                let Some(page) = pages.entries.get(before) else { continue; };
+                let PageSource::Live { rows, .. } = &page.source else { continue; };
+                if let Some(puts) = rows.puts()
+                    && page.summary.selected_alone(self.pruning(), page.content_matches)
+                    && self.visible_put_span(puts.newest, puts.through, puts.overlap, false)?.is_some()
+                {
+                    *needed = needed.saturating_sub(puts.iid_count);
+                    if *needed == 0 { break; }
+                }
+            }
         }
         Ok(live_segment_count)
     }
@@ -900,6 +929,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     fn select_candidates(
         &self, tries: &[&CatalogTrie], live_pages: &[Page],
     ) -> Result<(Vec<usize>, Option<Arc<MemoryReservation>>)> {
+        if tries.is_empty() { return Ok((Vec::new(), None)); }
         let (combined, summary_reservation) = self.build_candidate_summaries(tries, live_pages)?;
         let (selected, selected_reservation) = self.select_trie_indices(&combined, tries.len())?;
         drop(combined);
