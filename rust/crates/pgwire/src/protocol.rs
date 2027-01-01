@@ -113,38 +113,51 @@ impl Prepared {
 struct RegisteredStatement { prepared: Arc<Prepared>, _reservation: Arc<MemoryReservation> }
 struct QueryPortal {
     cursor: ResultCursor,
-    batch: Option<FundedBatch>,
+    page: PortalPage,
     layout: Option<ResultLayout>,
-    row: usize,
     sent: u64,
-    /// The cursor has answered its last batch, which may have been the first, pulled before the portal ran.
-    exhausted: bool,
+}
+
+enum PortalPage {
+    Pending,
+    Rows { batch: FundedBatch, row: usize },
+    Exhausted,
+}
+
+impl PortalPage {
+    fn received(next: Option<FundedBatch>, layout: &mut Option<ResultLayout>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        match next {
+            Some(batch) if batch.is_empty() => Ok(Self::Pending),
+            Some(batch) => {
+                ResultLayout::refresh(layout, batch.schema(), memory)?;
+                Ok(Self::Rows { batch, row: 0 })
+            }
+            None => {
+                *layout = None;
+                Ok(Self::Exhausted)
+            }
+        }
+    }
+
+    /// A suspended portal only needs a page when it has rows left to deliver.
+    fn delivered(&mut self, count: usize) {
+        if let Self::Rows { batch, row } = self {
+            *row += count;
+            if *row == batch.num_rows() {
+                *self = Self::Pending;
+            }
+        }
+    }
 }
 
 impl QueryPortal {
     fn new(cursor: ResultCursor) -> Self {
-        Self { cursor, batch: None, layout: None, row: 0, sent: 0, exhausted: false }
+        Self { cursor, page: PortalPage::Pending, layout: None, sent: 0 }
     }
 
     async fn advance(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.exhausted {
-            self.batch = None;
-            self.layout = None;
-            return Ok(());
-        }
-        loop {
-            self.batch = self.cursor.next_batch().await?;
-            self.row = 0;
-            if self.batch.as_ref().is_none_or(|batch| batch.num_rows() != 0) {
-                break;
-            }
-        }
-        if let Some(batch) = self.batch.take() {
-            ResultLayout::refresh(&mut self.layout, batch.as_record_batch().schema_ref(), memory)?;
-            self.batch = Some(batch);
-        } else {
-            self.layout = None;
-            self.exhausted = true;
+        while matches!(self.page, PortalPage::Pending) {
+            self.page = PortalPage::received(self.cursor.next_batch().await?, &mut self.layout, memory)?;
         }
         Ok(())
     }
@@ -1026,7 +1039,13 @@ impl ProtocolSession {
                 let memory = self.host.node().query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
-                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &self.session, &token, writer)).await
+                let first = match query.page {
+                    PortalPage::Rows { batch, .. } => Some(batch),
+                    PortalPage::Exhausted => None,
+                    PortalPage::Pending => return Err(protocol("COPY TO portal has not been primed").into()),
+                };
+                drop(query.layout);
+                Box::pin(crate::copy::write_arrow(query.cursor, first, &memory, &self.session, &token, writer)).await
                     .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::Dml(statement), _) => {
@@ -1167,20 +1186,21 @@ impl ProtocolSession {
         let environment = self.environment()?; let mut emitted = 0;
         let memory = self.host.node().query_memory();
         while limit == 0 || emitted < limit {
-            if query.batch.as_ref().is_none_or(|batch| query.row == batch.num_rows()) {
+            if matches!(query.page, PortalPage::Pending) {
                 if let Err(lost) = query.advance(self.host.memory()).await {
                     return Err(judged_loss(lost, &query.cursor.statement_read()).await.into());
                 }
             }
-            let Some(batch) = &query.batch else { break; };
+            let PortalPage::Rows { batch, row } = &query.page else { break; };
+            let row = *row;
             let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;
-            let rows = (batch.num_rows() - query.row).min(128);
+            let rows = (batch.num_rows() - row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             query.cursor.check_delivery().await?;
             let consumption: Step<()> = async {
                 self.session.check_read_access(token).await?;
                 crate::wire::while_sending(token, async {
-                    let result = write_result_rows(batch, columns, layout, &environment, &memory, query.row..query.row + rows, writer).await;
+                    let result = write_result_rows(batch, columns, layout, &environment, &memory, row..row + rows, writer).await;
                     if !matches!(result, Err(Failure::Delivery(_))) {
                         writer.flush().await?;
                     }
@@ -1188,7 +1208,7 @@ impl ProtocolSession {
                 }).await
             }.await;
             if let Err(failure) = consumption { query.cursor.record_consumer_error(); return Err(failure); }
-            query.row += rows;
+            query.page.delivered(rows);
             query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
             emitted += rows;
         }
@@ -1525,6 +1545,46 @@ mod tests {
     use rtdb_columnar::ArrowCell;
     use super::row_codec::write_cell;
     use super::*;
+
+    #[test]
+    fn a_suspended_portal_keeps_only_unfinished_pages_and_reuses_the_layout() {
+        use arrow_array::{ArrayRef, Int64Array, RecordBatch};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let make_page = |values: Vec<i64>| {
+            let column: ArrayRef = Arc::new(Int64Array::from(values));
+            let batch = RecordBatch::try_from_iter([("n", column)]).unwrap();
+            let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
+            let held = Arc::downgrade(batch.as_record_batch().column(0));
+            (batch, held)
+        };
+        let mut layout = None;
+        let (batch, held) = make_page(vec![1, 2, 3]);
+        let mut page = PortalPage::received(Some(batch), &mut layout, &memory).unwrap();
+        let charge = Arc::downgrade(&layout.as_ref().unwrap()._reservation);
+        page.delivered(2);
+        assert!(matches!(page, PortalPage::Rows { row: 2, .. }));
+        assert!(held.upgrade().is_some());
+        page.delivered(1);
+        assert!(matches!(page, PortalPage::Pending));
+        assert!(held.upgrade().is_none());
+        assert_eq!(memory.used_bytes(), charge.upgrade().unwrap().bytes());
+
+        let (empty, held) = make_page(Vec::new());
+        page = PortalPage::received(Some(empty), &mut layout, &memory).unwrap();
+        assert!(matches!(page, PortalPage::Pending));
+        assert!(held.upgrade().is_none());
+        let (next, held) = make_page(vec![4]);
+        page = PortalPage::received(Some(next), &mut layout, &memory).unwrap();
+        assert!(matches!(page, PortalPage::Rows { row: 0, .. }));
+        assert!(charge.upgrade().is_some());
+        page.delivered(1);
+        assert!(held.upgrade().is_none());
+        page = PortalPage::received(None, &mut layout, &memory).unwrap();
+        assert!(matches!(page, PortalPage::Exhausted));
+        assert!(layout.is_none());
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn result_rows_offer_each_complete_frame_once_and_no_prefix_of_a_refused_row() {
