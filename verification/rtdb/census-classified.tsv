@@ -13904,11 +13904,14 @@ rust/crates/flight-sql/src/upload.rs	validate_ingest	shell	is_foreign_catalog de
 rust/crates/writer/src/flush_cut/mod.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
 rust/crates/writer/src/flush_cut/mod.rs	cancelled	shell	puts one fixed error code and its text together
 rust/crates/writer/src/flush_cut/mod.rs	check_cancelled	shell	refuses where the token is cancelled
+rust/crates/writer/src/flush_cut/mod.rs	describe	shell	Stores the metadata and the unit set of a file and puts their names in its publication.
 rust/crates/writer/src/flush_cut/mod.rs	due	shell	leaves the answer to `cut_step::is_due`; the other operand is a planted fault
 rust/crates/writer/src/flush_cut/mod.rs	file	shell	writes one file with its sections and plans its record from `Written`
-rust/crates/writer/src/flush_cut/mod.rs	flush_cut	shell	prepares the files that `coverage::decide` names, as many at a time as `cut_step::is_full` admits, and takes their records in order
+rust/crates/writer/src/flush_cut/mod.rs	files	shell	Prepares one file for each table in order, as many at a time as is_full admits.
+rust/crates/writer/src/flush_cut/mod.rs	flush_cut	shell	Reads the owed group of the frozen cut and hands its tables to the file writer.
 rust/crates/writer/src/flush_cut/mod.rs	frozen_tables	shell	inserts the exact Keyed pairs from cut_step::source in name order and maps Reserved to INVALID_FLUSH
 rust/crates/writer/src/flush_cut/mod.rs	io_error	shell	puts one fixed error code and its text together
+rust/crates/writer/src/flush_cut/mod.rs	leaf_cuts	shell	Reserves leaf_budget before weighing the rows and leaves the cuts to cut_pages.
 rust/crates/writer/src/flush_cut/mod.rs	metadata_serialization_bound	shell	one call of `cut_step::both_bytes`
 rust/crates/writer/src/flush_cut/mod.rs	note_unread	shell	notes the id of each row that it is given
 rust/crates/writer/src/flush_cut/mod.rs	observe_receipt_horizons	shell	one call of `receipt::observe`
@@ -13917,8 +13920,11 @@ rust/crates/writer/src/flush_cut/mod.rs	owed_group	shell	reads the extents, refu
 rust/crates/writer/src/flush_cut/mod.rs	positions	shell	puts both ends of the range in their fields
 rust/crates/writer/src/flush_cut/mod.rs	publication	shell	passes the call on with its own arguments
 rust/crates/writer/src/flush_cut/mod.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
+rust/crates/writer/src/flush_cut/mod.rs	require_unflushed	shell	Refuses where precedes holds for an extent.
 rust/crates/writer/src/flush_cut/mod.rs	row_times	shell	puts each range in the field that names it
+rust/crates/writer/src/flush_cut/mod.rs	serial_fault	shell	Samples a planted fault, only while a file is in preparation.
 rust/crates/writer/src/flush_cut/mod.rs	settle_first	shell	waits for one file and takes its record
+rust/crates/writer/src/flush_cut/mod.rs	settle_rest	shell	Waits for the files in preparation in order and takes their records.
 rust/crates/writer/src/flush_cut/mod.rs	tell_unread	shell	tells an operator of the rows that it is given
 rust/crates/writer/src/flush_cut/mod.rs	write_branch	shell	looks up the children of a branch and joins their summaries
 rust/crates/writer/src/flush_cut/mod.rs	write_file_page	shell	opens the writer at the first page and writes one page
@@ -27076,8 +27082,10 @@ rust/crates/reclaim/src/removal.rs	root_holds	shell	Looks up register, fork, bir
 rust/crates/reclaim/src/removal.rs	superseded_damaged	shell	projects a damaged root at the first readable publication bound for ranking
 rust/crates/reclaim/src/removal.rs	superseded_roots	shell	joins kernel deletion keys to their listed coordinates
 rust/crates/reclaim/src/removal.rs	unneeded	shell	passes the post-probe register, claim and lineage holds to Unneeded::decide
+rust/crates/writer/src/record_payload/mod.rs	compress_block	shell	One LZ4 call whose failure means that the payload stays uncompressed.
 rust/crates/writer/src/record_payload/mod.rs	compressed	shell	compressible, wire_length and saves_space decide; LZ4 writes the block
 rust/crates/writer/src/record_payload/mod.rs	count_record	shell	is_spent and assigned_after decide which keyring counts the record
+rust/crates/writer/src/record_payload/mod.rs	counted_publication	shell	Counts one record and copies the active keyring under one lock.
 rust/crates/writer/src/record_payload/mod.rs	decode	shell	framing decides how the body is read
 rust/crates/writer/src/record_payload/mod.rs	decompressed	shell	body_length, salted_length and is_whole decide; LZ4 reads the block
 rust/crates/writer/src/record_payload/mod.rs	digest	shell	passes the salt and the plain text to hiding_digest
@@ -27097,7 +27105,8 @@ rust/crates/writer/src/record_payload/mod.rs	restore_digest	shell	passes the sal
 rust/crates/writer/src/record_payload/mod.rs	restore_open_salt	shell	passes the salt to restore_open_salt
 rust/crates/writer/src/record_payload/mod.rs	restored_opening	shell	refuses fields that are not valid and passes the derived salt
 rust/crates/writer/src/record_payload/mod.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
-rust/crates/writer/src/record_payload/mod.rs	seal	shell	seals_again decides whether a refused seal is tried once more; the payload seals under its layout; open callees: assign (keys/src/keyrings.rs)
+rust/crates/writer/src/record_payload/mod.rs	seal	shell	Seals under the active keyring, and once more where seal_once replaced an expired one.
+rust/crates/writer/src/record_payload/mod.rs	seal_once	shell	Assigns the record a key and seals it. seals_again decides whether an ended lease replaces the keyring.
 rust/crates/writer/src/record_payload/mod.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
 rust/crates/writer/src/record_payload/mod.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
 rust/crates/writer/src/record_payload/mod.rs	with_salt	shell	puts the plain text behind the salt
@@ -37675,27 +37684,34 @@ rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence 
 rust/crates/writer/src/exact_mirror.rs	ledgers_unchanged	shell	delegates the freshness check to the captured masking evidence
 rust/crates/writer/src/exact_mirror.rs	probe	shell	checks the captured database and cut under the guard and projects the retained head after releasing it
 rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader projection once with the captured masks
+rust/crates/writer/src/exact_mirror.rs	serves	shell	Passes the identity and the order of the mirrored head to check_database and check_basis.
 rust/crates/writer/src/home_log.rs	admits	shell	Forwards the append admission request to the cell fence.
 rust/crates/writer/src/home_log.rs	admits_answer	shell	Rechecks the fence and records withheld_end and after_refusal under the seat lock.
 rust/crates/writer/src/home_log.rs	adopt_generation	shell	Copies the backend generation into the locked sealing state and returns it.
+rust/crates/writer/src/home_log.rs	begin_send	shell	Counts one send under the seat lock once admits_send permits it, and hands out the guard that uncounts it.
 rust/crates/writer/src/home_log.rs	clear_key_refused	shell	Clears the key refusal under the seat lock.
 rust/crates/writer/src/home_log.rs	close	shell	Latches seat closure under the lock without cancelling outstanding sends.
 rust/crates/writer/src/home_log.rs	database	shell	Projects the home codec identity or reads the database held by the backend writer.
 rust/crates/writer/src/home_log.rs	drop	shell	Updates the send count and applies closed_after_send under the seat lock before waking waiters.
+rust/crates/writer/src/home_log.rs	fence_unsettled	shell	Translates a fence refusal to the unsettled kind that names whether it can be asked again.
 rust/crates/writer/src/home_log.rs	fresh_end	shell	Joins state and tip reads and maps terminal log states to Gone.
+rust/crates/writer/src/home_log.rs	keep_claim	shell	Inserts the claim at the place that before_claim gives it.
 rust/crates/writer/src/home_log.rs	landed	shell	Awaits the append reply and reports a dropped sender as an unknown landing.
+rust/crates/writer/src/home_log.rs	landed_claim	shell	Translates each settlement to landed, excluded or its typed refusal.
 rust/crates/writer/src/home_log.rs	leads	shell	Reports whether led produced a lease witness.
 rust/crates/writer/src/home_log.rs	led	shell	Samples the seat and backend lease and issues LedNow only when leased permits it.
 rust/crates/writer/src/home_log.rs	led_now	shell	Uses the lease or rechecks the seat with require_current and maps ends_writer refusals to no_writer.
 rust/crates/writer/src/home_log.rs	new	shell	Constructs the home log without a seat or initializes its seat from the backend generation with an empty send ledger.
-rust/crates/writer/src/home_log.rs	observe	shell	Dispatches the append reply using refuses_key, advances_last and before_claim to update the seat.
+rust/crates/writer/src/home_log.rs	note_committed	shell	Clears the key refusal and keeps the append as the last one where advances_last says so.
+rust/crates/writer/src/home_log.rs	note_refused	shell	Latches the key refusal that refuses_key recognizes and passes the refusal on.
+rust/crates/writer/src/home_log.rs	observe	shell	Hands each append outcome to the method that records it.
 rust/crates/writer/src/home_log.rs	owns	shell	Passes seat closure and database identity to owns_append.
 rust/crates/writer/src/home_log.rs	park	shell	Forwards the sealed end and digest to the backend writer.
 rust/crates/writer/src/home_log.rs	quiet	shell	Registers notification before asking sends_finished under the seat lock.
 rust/crates/writer/src/home_log.rs	require_current	shell	Samples the segment around the log state read and passes both observations and seat closure to current_segment.
 rust/crates/writer/src/home_log.rs	rolled	shell	Passes the backend and adopted segments to rolled.
 rust/crates/writer/src/home_log.rs	send	shell	Registers the send under the seat lock and dispatches the append and observation through a oneshot.
-rust/crates/writer/src/home_log.rs	settle	shell	Waits for outstanding sends and checks the seat and cell fence before passing outstanding claims to settle_claims.
+rust/crates/writer/src/home_log.rs	settle	shell	Waits for outstanding sends, leaves the admission to owes_settlement and the fence, then settles the claims.
 rust/crates/writer/src/home_log.rs	settle_claims	shell	Asks the writer about claims in order, removes each decided claim and returns settled_end after the last verdict.
 rust/crates/writer/src/home_log.rs	state	shell	Reads backend state and maps a missing database to Gone.
 rust/crates/writer/src/home_log.rs	time_window	shell	Forwards the time oracle request to the log.
@@ -37704,6 +37720,7 @@ rust/crates/writer/src/home_log.rs	unsettled	shell	Renders the settlement_failur
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	admit_write	shell	Asks the cell fence and translates the typed refusal.
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
+rust/crates/writer/src/opener.rs	ancestors	shell	Collects the database of each birth up the ancestry.
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place
 rust/crates/writer/src/opener.rs	archive_source	shell	names the store, domain and confined units of a fork family
 rust/crates/writer/src/opener.rs	arm_birth_erasures	shell	lists the ledger of each issuer and arms its job where arms_erase says so
@@ -38327,6 +38344,7 @@ rust/crates/writer/src/pipeline/fresh.rs	confirm_leased	shell	offers the lent he
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_head	shell	captures the confirmed prefix and requires a current erasure reading before returning its mark
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_prefix	shell	requires the current prefix and refuses when ReadThrough::held_by rejects its database or applied head
 rust/crates/writer/src/pipeline/fresh.rs	database_id	shell	projects the identity of the database
+rust/crates/writer/src/pipeline/fresh.rs	owns_log	shell	Translates the lease answer to ownership, where a lost log is an answer and not a failure.
 rust/crates/writer/src/pipeline/fresh.rs	read_index_at	shell	rechecks append authority and the confirmed prefix before resolving the position through the stream
 rust/crates/writer/src/pipeline/fresh.rs	reader_confirmation	shell	passes ready and retained heads separately to confirm_reader with the round and database
 rust/crates/writer/src/pipeline/fresh.rs	settle_confirmed_read	shell	chooses the writer or the reader side by the phase of the seat
@@ -38370,7 +38388,9 @@ rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quie
 rust/crates/writer/src/pipeline/log_pressure.rs	note_log_pressure	shell	keeps the first head and size at which an append was refused, and says whether that is news
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
 rust/crates/writer/src/pipeline/log_pressure.rs	repeated	shell	projects the stored and current segment, floor, root and step equality for retry_run to select the previous run
+rust/crates/writer/src/pipeline/outgrown_text.rs	outgrown_tables	shell	Reads the tables that outgrown names from the head of the prefix.
 rust/crates/writer/src/pipeline/outgrown_text.rs	report_outgrown_text	shell	Reports the tables selected by outgrown once per writer using the insertion result of the incident set.
+rust/crates/writer/src/pipeline/outgrown_text.rs	tell_outgrown	shell	Tells an operator of one table whose text counts outgrew a record.
 rust/crates/writer/src/pipeline/park.rs	archive_through	shell	Archives the prefix and reports the first proof gap to the incident sink.
 rust/crates/writer/src/pipeline/park.rs	committed_tenure	shell	Checks holds_tenure before reading the packet and validates its last frame with of_tenure and packet_at_end.
 rust/crates/writer/src/pipeline/park.rs	park_cold	shell	parks without a certifier
@@ -39337,6 +39357,7 @@ rust/crates/writer/src/record_protection.rs	open_payload	shell	Reports a plainte
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	puncture	shell	Reads a restore opening only for a named digest, classifies its failure with opening_failure_step and releases the key only on may_puncture.
+rust/crates/writer/src/record_protection.rs	restore_evidence	shell	Opens the payload of a claimed restore marker and translates the answer to its evidence.
 rust/crates/writer/src/record_protection.rs	seal	shell	Binds marker_fits and sealed_header to the same payload and leaf, returning the checked pair
 rust/crates/writer/src/record_protection.rs	seal_payload	shell	Submits the staged genesis filter or seals one fresh payload at the appender address
 rust/crates/writer/src/recovery.rs	answered_erases	shell	Decodes the image erases and maps the unmasked issuer and position from answered to the recovery refusal.

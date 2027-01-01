@@ -274,19 +274,14 @@ impl LogSeat {
 
     /// Sends `batch` behind every batch that was sent before it.
     pub(crate) fn send(self: &Arc<Self>, generation: Generation, batch: AppendBatch) -> std::result::Result<InFlight, StorageRefusal> {
-        {
-            let mut held = self.held();
-            if held.closed { return Err(StorageRefusal::Fenced); }
-            held.sending += 1;
-        }
-        let mut sending = Sending { seat: Arc::clone(self), observed: false };
+        let mut sending = self.begin_send()?;
         #[cfg(test)]
         let gated = self.gate.as_ref().and_then(|gate| gate.hold());
         let (tell, told) = oneshot::channel();
         let mut work = async move {
             let outcome = sending.seat.writer.append_on(generation, batch).await;
             #[cfg(test)]
-            if let Some(released) = gated { let _ = released.await; }
+            if let Some(released) = gated { drop(released.await); }
             let landing = sending.seat.observe(outcome);
             sending.observed = true;
             drop(sending);
@@ -298,28 +293,43 @@ impl LogSeat {
         Ok(InFlight(told))
     }
 
+    /// Counts a send, where the seat still takes one.
+    fn begin_send(self: &Arc<Self>) -> std::result::Result<Sending, StorageRefusal> {
+        let mut held = self.held();
+        step::admits_send(held.closed)?;
+        held.sending += 1;
+        Ok(Sending { seat: Arc::clone(self), observed: false })
+    }
+
     fn observe(&self, outcome: AppendOutcome) -> Landing {
         match outcome {
-            AppendOutcome::Committed(verified) => {
-                let mut held = self.held();
-                held.key_refused = false;
-                if step::advances_last(held.last.as_ref().map(|last| last.at().0), verified.at().0) {
-                    held.last = Some(verified.clone());
-                }
-                Landing::Committed(verified)
-            }
-            AppendOutcome::Refused(why) => {
-                if step::refuses_key(why) { self.held().key_refused = true; }
-                Landing::Refused(why)
-            }
+            AppendOutcome::Committed(verified) => self.note_committed(verified),
+            AppendOutcome::Refused(why) => self.note_refused(why),
             AppendOutcome::NeedsRoll(_) => Landing::Rolled,
-            AppendOutcome::Unknown(claim) => {
-                let mut held = self.held();
-                let place = held.unsettled.partition_point(|earlier| step::before_claim(earlier.at().0, claim.at().0));
-                held.unsettled.insert(place, claim);
-                Landing::Unknown
-            }
+            AppendOutcome::Unknown(claim) => self.keep_claim(claim),
         }
+    }
+
+    fn note_committed(&self, verified: VerifiedAppend) -> Landing {
+        let mut held = self.held();
+        held.key_refused = false;
+        if step::advances_last(held.last.as_ref().map(|last| last.at().0), verified.at().0) {
+            held.last = Some(verified.clone());
+        }
+        Landing::Committed(verified)
+    }
+
+    fn note_refused(&self, why: StorageRefusal) -> Landing {
+        if step::refuses_key(why) { self.held().key_refused = true; }
+        Landing::Refused(why)
+    }
+
+    /// Keeps the claims in the order of their places in the log.
+    fn keep_claim(&self, claim: Claim) -> Landing {
+        let mut held = self.held();
+        let place = held.unsettled.partition_point(|earlier| step::before_claim(earlier.at().0, claim.at().0));
+        held.unsettled.insert(place, claim);
+        Landing::Unknown
     }
 
     /// Resolves once every send has answered.
@@ -337,15 +347,9 @@ impl LogSeat {
     /// verdict that decides it, so an interrupted or refused settlement asks again.
     pub(crate) async fn settle(&self) -> std::result::Result<Option<Lsn>, Unsettled> {
         self.quiet().await;
-        if self.closed() { return Err(Unsettled::Never(StorageRefusal::Fenced.anomaly())); }
-        if !self.unsettled() { return Ok(None); }
-        if let Err(why) = self.fence.admits().await {
-            let error = cell_fence::refused(why);
-            return Err(match why {
-                WriteRefusal::Fenced => Unsettled::Never(error),
-                WriteRefusal::Unwitnessed => Unsettled::Pending(error),
-            });
-        }
+        let owes = step::owes_settlement(self.closed(), self.unsettled()).map_err(|why| Unsettled::Never(why.anomaly()))?;
+        if !owes { return Ok(None); }
+        self.fence.admits().await.map_err(fence_unsettled)?;
         self.settle_claims().await
     }
 
@@ -356,12 +360,7 @@ impl LogSeat {
                 let withheld = self.held().withheld.take();
                 return Ok(step::settled_end(landed.map(|lsn| lsn.0), withheld.map(|lsn| lsn.0)).map(Lsn));
             };
-            match self.writer.settle(&claim).await.map_err(unsettled)? {
-                Settlement::Admitted => landed = Some(claim.through()),
-                Settlement::Excluded => {}
-                Settlement::Undecided => return Err(Unsettled::Pending(StorageRefusal::Transient.anomaly())),
-                Settlement::DeclaredLoss { .. } => return Err(Unsettled::Never(StorageRefusal::Gone.anomaly())),
-            }
+            if landed_claim(self.writer.settle(&claim).await.map_err(unsettled)?)? { landed = Some(claim.through()); }
             self.held().unsettled.remove(0);
         }
     }
@@ -391,6 +390,25 @@ impl LogSeat {
     }
 }
 
+/// Whether a decided claim landed. A claim without a verdict stays with the seat.
+fn landed_claim(settlement: Settlement) -> std::result::Result<bool, Unsettled> {
+    match settlement {
+        Settlement::Admitted => Ok(true),
+        Settlement::Excluded => Ok(false),
+        Settlement::Undecided => Err(Unsettled::Pending(StorageRefusal::Transient.anomaly())),
+        Settlement::DeclaredLoss { .. } => Err(Unsettled::Never(StorageRefusal::Gone.anomaly())),
+    }
+}
+
+/// A cell that is fenced never settles here. One without a witness can ask again.
+fn fence_unsettled(why: WriteRefusal) -> Unsettled {
+    let error = cell_fence::refused(why);
+    match why {
+        WriteRefusal::Fenced => Unsettled::Never(error),
+        WriteRefusal::Unwitnessed => Unsettled::Pending(error),
+    }
+}
+
 fn unsettled(error: MutationError) -> Unsettled {
     match step::settlement_failure(error) {
         step::Failure::Pending => Unsettled::Pending(StorageRefusal::Transient.anomaly()),
@@ -414,6 +432,16 @@ mod tests {
         assert!(step::leased(false, true));
         assert!(!step::leased(false, false));
         assert!(!step::leased(true, true));
+    }
+
+    #[test]
+    fn a_closed_seat_neither_sends_nor_settles() {
+        assert_eq!(step::admits_send(true), Err(StorageRefusal::Fenced));
+        assert_eq!(step::admits_send(false), Ok(()));
+        for owed in [false, true] {
+            assert_eq!(step::owes_settlement(true, owed), Err(StorageRefusal::Fenced));
+            assert_eq!(step::owes_settlement(false, owed), Ok(owed));
+        }
     }
 
     #[test]

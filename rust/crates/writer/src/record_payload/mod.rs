@@ -85,8 +85,7 @@ impl RecordPayload {
         let (length, block) = rest.split_at_mut(4);
         salt.copy_from_slice(self.salt());
         length.copy_from_slice(&(body.len() as u32).to_le_bytes());
-        // A payload that does not compress is stored as it is.
-        let size = lz4_flex::block::compress_into(body, block).ok()?;
+        let size = compress_block(body, block)?;
         if !record_payload_step::saves_space(size, EXTRA_CHUNK_BUDGET, body.len()) { return None; }
         wire.truncate(record_payload_step::wire_length(size)?);
         Some(wire)
@@ -145,6 +144,9 @@ impl RecordPayload {
     }
 }
 
+/// The compressed size. A payload that does not compress is stored as it is.
+fn compress_block(body: &[u8], block: &mut [u8]) -> Option<usize> { lz4_flex::block::compress_into(body, block).ok() }
+
 fn expired_lease() -> Anomaly {
     Anomaly::from_code(errors::RECORD_KEY_LEASE, "The log record key lease expired")
 }
@@ -195,22 +197,29 @@ impl RecordKeys {
 
     pub async fn seal(&self, address: FrameAddress, payload: &RecordPayload) -> Result<Bytes> {
         let name = record_object(self.database, address)?;
-        for attempt in 0..2 {
-            let publication = {
-                let mut active = self.publication.lock();
-                self.count_record(&mut active);
-                active.keys.clone()
-            };
-            let assigned = publication.assign(&name).await?;
-            match payload.seal(&assigned, assigned.seal, &name) {
-                Ok(bytes) => return Ok(bytes),
-                Err(error) if record_payload_step::seals_again(attempt, error.code == errors::RECORD_KEY_LEASE) => {
-                    self.replace_expired(&publication);
-                }
-                Err(error) => return Err(error),
+        if let Some(bytes) = self.seal_once(0, &name, payload).await? { return Ok(bytes); }
+        self.seal_once(1, &name, payload).await?.ok_or_else(expired_lease)
+    }
+
+    /// Seals under the active keyring. `None` where its lease ended and another keyring took its place.
+    async fn seal_once(&self, attempt: usize, name: &ObjectKey, payload: &RecordPayload) -> Result<Option<Bytes>> {
+        let publication = self.counted_publication();
+        let assigned = publication.assign(name).await?;
+        match payload.seal(&assigned, assigned.seal, name) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if record_payload_step::seals_again(attempt, error.code == errors::RECORD_KEY_LEASE) => {
+                self.replace_expired(&publication);
+                Ok(None)
             }
+            Err(error) => Err(error),
         }
-        Err(expired_lease())
+    }
+
+    /// The keyring that seals the next record, which is counted under it.
+    fn counted_publication(&self) -> std::sync::Arc<rtdb_keys::keyrings::PublicationKeys> {
+        let mut active = self.publication.lock();
+        self.count_record(&mut active);
+        active.keys.clone()
     }
 
     fn fresh_publication(&self) -> std::sync::Arc<rtdb_keys::keyrings::PublicationKeys> {

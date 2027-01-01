@@ -109,28 +109,15 @@ pub async fn flush_cut(
     let tables = batch_rows
         .iter()
         .map(|rows| (&batch_table, rows))
-        .chain(grouped);
+        .chain(grouped)
+        .collect();
     let flush = Flush { database, frozen, through, memory, seed };
-    // Keep at most two files in preparation. Ordered collection preserves the batch-time
-    // prefix and catalog order even when a later object store finishes first.
-    let mut producers = BTreeSet::new();
-    let mut pending = FuturesOrdered::new();
-    let mut publications = Vec::new();
-    for (table, live) in tables {
-        let place = Place::of(table, catalog, stores, &mut producers)?;
-        // Reserve the next file before polling the first, even on the serial fault path.
-        if !pending.is_empty() && rtdb_buggify::buggify!("writer.flush.serial_table_upload", 250_000) {
-            settle_first(&mut pending, &mut publications).await?;
-        }
-        pending.push_back(flush.file(table, live, place));
-        if cut_step::is_full(pending.len(), PREPARED_AT_ONCE) {
-            settle_first(&mut pending, &mut publications).await?;
-        }
-    }
-    while let Some(record) = pending.next().await {
-        publications.push(record?);
-    }
-    Ok(publications)
+    flush.files(tables, catalog, stores).await
+}
+
+/// Whether a planted fault has the files in preparation finish before the next one begins.
+fn serial_fault(pending: usize) -> bool {
+    pending > 0 && rtdb_buggify::buggify!("writer.flush.serial_table_upload", 250_000)
 }
 
 /// Waits for the first file in preparation, where there is one, and takes its record.
@@ -139,6 +126,12 @@ async fn settle_first<T, F: Future<Output = Result<T>>>(pending: &mut FuturesOrd
         publications.push(record?);
     }
     Ok(())
+}
+
+/// Waits for every file that is still in preparation, and takes their records in order.
+async fn settle_rest<T, F: Future<Output = Result<T>>>(mut pending: FuturesOrdered<F>, mut publications: Vec<T>) -> Result<Vec<T>> {
+    while let Some(record) = pending.next().await { publications.push(record?); }
+    Ok(publications)
 }
 
 /// Refuses a frozen transaction that `through` is not the log position of.
@@ -165,6 +158,14 @@ fn frozen_tables(frozen: &FrozenLive) -> Result<Vec<(&TableRef, &LiveTable)>> {
     Ok(tables.into_iter().collect())
 }
 
+/// Refuses a cut that comes before what the files of one of its tables already hold.
+fn require_unflushed<'e>(mut extents: impl Iterator<Item = &'e Extent>, through: Version) -> Result<()> {
+    if extents.any(|extent| cut_step::precedes(extent.oldest.is_some(), extent.flushed, through.0)) {
+        return Err(invalid("The frozen cut precedes a table's flushed position"));
+    }
+    Ok(())
+}
+
 /// The files that the cut owes, and the position that the files of the batch times reach.
 fn owed_group(
     database: DatabaseId, frozen: &FrozenLive, through: Version, catalog: &BoundedCatalog,
@@ -177,11 +178,7 @@ fn owed_group(
     let times = extent(batch_table, frozen.batches().keys().next().copied());
     let frozen_from = Some(frozen.oldest().unwrap_or_default().0);
     let extents = tables.iter().map(|&(table, _)| extent(table, frozen_from)).collect::<Vec<_>>();
-    if extents.iter().chain([&times]).any(|extent| cut_step::precedes(extent.oldest.is_some(), extent.flushed, through.0)) {
-        return Err(invalid(
-            "The frozen cut precedes a table's flushed position",
-        ));
-    }
+    require_unflushed(extents.iter().chain([&times]), through)?;
     let owed = frozen.batches().keys().copied().find(|&at| unfiled(at, times.flushed));
     Ok((decide(database, extent(batch_table, owed), &extents, through.0).group, times.flushed))
 }
@@ -222,6 +219,24 @@ struct Flush<'a> {
 }
 
 impl Flush<'_> {
+    /// Keeps at most two files in preparation. Ordered collection preserves the batch-time prefix and catalog order even when a
+    /// later object store finishes first.
+    async fn files(
+        &self, tables: Vec<(&TableRef, &LiveTable)>, catalog: &BoundedCatalog, stores: &dyn PublicationStores,
+    ) -> Result<Vec<(PublishRecord, InStore)>> {
+        let mut producers = BTreeSet::new();
+        let mut pending = FuturesOrdered::new();
+        let mut publications = Vec::new();
+        for (table, live) in tables {
+            let place = Place::of(table, catalog, stores, &mut producers)?;
+            // Reserve the next file before polling the first, even on the serial fault path.
+            if serial_fault(pending.len()) { settle_first(&mut pending, &mut publications).await?; }
+            pending.push_back(self.file(table, live, place));
+            if cut_step::is_full(pending.len(), PREPARED_AT_ONCE) { settle_first(&mut pending, &mut publications).await?; }
+        }
+        settle_rest(pending, publications).await
+    }
+
     /// Writes the file of one table with its index sections, and plans the record that publishes it.
     async fn file(&self, table: &TableRef, live: &LiveTable, place: Place) -> Result<(PublishRecord, InStore)> {
         let Self { database, through, .. } = *self;
@@ -298,17 +313,8 @@ pub async fn write_l0(
         written += page.num_rows() as u64;
         Ok(())
     };
-    let covered = write_nodes(
-        live.trie(),
-        &pages,
-        memory,
-        &mut write,
-        &mut metadata,
-        &mut retained,
-        &cancellation,
-    )
-    .await?;
-    let covered = covered.ok_or_else(|| invalid("A nonempty live table produced no summary"))?;
+    let covered = write_nodes(live.trie(), &pages, memory, &mut write, &mut metadata, &mut retained, &cancellation).await?
+        .ok_or_else(|| invalid("A nonempty live table produced no summary"))?;
     let file = writer
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
         .finish()?
@@ -318,37 +324,57 @@ pub async fn write_l0(
     let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
     tell_unread(live.table(), reserved.data, &unread)?;
 
-    let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
-    metadata.require_placed(trie.part())?;
-    let iids = metadata.iid_prefixes();
-    let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-    let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
-    let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
+    let pages = StoredPages { trie, data, directory, metadata, units, covered, earliest_retry_horizon };
+    Ok((pages.describe(store, memory, reserved, objects).await?, written))
+}
 
-    summary.record_format(rtdb_format_keys::DataFormat::ArrowIpc);
-    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(row_times(&covered), rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
-    let evidence = units.finish()?;
-    let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;
-    Ok((publication::File {
-        data: Some(data),
-        metadata: Some(metadata),
-        unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),
-        unit_set,
-        trie_key: Some(trie.to_string()),
-        summary: Some(
-            publication::Summary {
-                metadata: Some(summary),
-                may_hold_erase: Some(covered.may_hold_erase()),
-                positions: positions(&covered),
-                earliest_retry_horizon: earliest_retry_horizon.map(|time| time.0),
-                ..Default::default()
-            }
-            .with_iid_prefixes(iids),
-        ),
-        run_index: Some(run_index.into()),
-        unit_filter: Some(evidence.filter),
-        ..Default::default()
-    }, written))
+/// The stored pages of one file, and what was gathered of their rows.
+struct StoredPages {
+    trie: TrieKey,
+    data: publication::PhysicalObject,
+    directory: PageDirectory,
+    metadata: MetadataBuilder,
+    units: SegmentUnits,
+    covered: Summary,
+    earliest_retry_horizon: Option<rtdb_value::timestamp::Timestamp>,
+}
+
+impl StoredPages {
+    /// Stores the metadata and the unit set beside the pages, and names all three.
+    async fn describe(
+        self, store: &Arc<UnitStore>, memory: &Arc<MemoryBudget>, reserved: FileNames, objects: &mut InStore,
+    ) -> Result<publication::File> {
+        let Self { trie, data, directory, metadata, units, covered, earliest_retry_horizon } = self;
+        let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
+        metadata.require_placed(trie.part())?;
+        let iids = metadata.iid_prefixes();
+        let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+        let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
+        let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
+
+        summary.record_format(rtdb_format_keys::DataFormat::ArrowIpc);
+        summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(row_times(&covered), rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
+        let evidence = units.finish()?;
+        let unit_set = objects.put_unit_set(store, reserved.unit_set, &evidence.set).await?;
+        let summary = publication::Summary {
+            metadata: Some(summary),
+            may_hold_erase: Some(covered.may_hold_erase()),
+            positions: positions(&covered),
+            earliest_retry_horizon: earliest_retry_horizon.map(|time| time.0),
+            ..Default::default()
+        };
+        Ok(publication::File {
+            data: Some(data),
+            metadata: Some(metadata),
+            unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),
+            unit_set,
+            trie_key: Some(trie.to_string()),
+            summary: Some(summary.with_iid_prefixes(iids)),
+            run_index: Some(run_index.into()),
+            unit_filter: Some(evidence.filter),
+            ..Default::default()
+        })
+    }
 }
 
 /// Notes the id of each damaged row of the page at `at`.
@@ -430,6 +456,15 @@ fn write_branch(metadata: &mut MetadataBuilder, children: [Option<usize>; 4], wr
     Ok((metadata.write_iid_branch(offsets)?, covered))
 }
 
+/// Where the pages of `leaf` are cut. Its rows are weighed under a reservation of their own.
+fn leaf_cuts(leaf: &Leaf, rows: &[u32], pages: &BlockPages<'_>, memory: &Arc<MemoryBudget>) -> Result<Vec<Cut>> {
+    let Some(budget) = cut_step::leaf_budget(rows.len()) else { return Ok(vec![Cut::Page(0, 0)]) };
+    let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
+    let _scratch = memory.reserve(budget)?;
+    let (ids, bytes) = pages.weighed(rows)?;
+    cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))
+}
+
 /// Writes the rows of `leaf` as one page, or where they are too large for one, as several with the tree above them.
 async fn write_leaf(
     leaf: &Leaf,
@@ -440,25 +475,15 @@ async fn write_leaf(
     retained: &mut Vec<Arc<MemoryReservation>>,
 ) -> Result<WrittenNode> {
     let rows = leaf.sorted_rows(pages.live_table())?;
-    let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
-    let cuts = match cut_step::leaf_budget(rows.len()) {
-        None => vec![Cut::Page(0, 0)],
-        Some(budget) => {
-            let _scratch = memory.reserve(budget)?;
-            let (ids, bytes) = pages.weighed(&rows)?;
-            cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
-        }
-    };
+    let cuts = leaf_cuts(leaf, &rows, pages, memory)?;
     let mut written = Vec::with_capacity(cuts.len());
     for cut in cuts {
         let entry = match cut {
             Cut::Branch(children) => write_branch(metadata, children, &written)?,
             Cut::Page(from, to) => {
-                let rows = rows.get(from..to).ok_or_else(|| invalid("A page is cut outside its leaf"))?;
-                let batch = pages.copy(rows)?;
+                let batch = pages.copy(rows.get(from..to).ok_or_else(|| invalid("A page is cut outside its leaf"))?)?;
                 write(batch.as_record_batch())?;
-                let (index, charge, summary) =
-                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
+                let (index, charge, summary) = metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
                 retained.push(charge);
                 tokio::task::yield_now().await;
                 (index, summary)

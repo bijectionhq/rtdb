@@ -232312,7 +232312,9 @@
         "rtdb_writer::pipeline::fork::fork_step::published_here": "rust/crates/writer/src/pipeline/fork/fork_step.rs",
         "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::of": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
+        "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "rtdb_writer::home_log::home_log_step::admits_send": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::owes_settlement": "rust/crates/writer/src/home_log_step.rs"
       },
       "controls": {
         "show_unregistered_head": {
@@ -240587,6 +240589,20 @@
           "find": "        Some(at) => at < listed && listed - at == 1,\n",
           "replace": "        Some(at) => at < listed && listed - at >= 1,\n",
           "defect": "Look behind the list from a holder that is not its last."
+        },
+        "writer_closed_seat_sends": {
+          "function": "rtdb_writer::home_log::home_log_step::admits_send",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "    if closed { Err(StorageRefusal::Fenced) } else { Ok(()) }",
+          "replace": "    if !closed { Err(StorageRefusal::Fenced) } else { Ok(()) }",
+          "defect": "Send on a closed seat."
+        },
+        "writer_closed_seat_settles": {
+          "function": "rtdb_writer::home_log::home_log_step::owes_settlement",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "    if closed { Err(StorageRefusal::Fenced) } else { Ok(unsettled) }",
+          "replace": "    if closed && unsettled { Err(StorageRefusal::Fenced) } else { Ok(unsettled) }",
+          "defect": "Report a closed seat as settled when it owes no verdict."
         }
       },
       "left_out": {

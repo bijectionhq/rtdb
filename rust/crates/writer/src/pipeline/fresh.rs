@@ -127,12 +127,17 @@ impl SeatLifecycle<'_> {
         self.database.erasure_work().refresh_ledgers_now().await
     }
 
+    /// Whether this process has the log of its database now. A log that another process took answers so, and is no failure.
+    async fn owns_log(&self) -> Result<bool> {
+        match self.database.db_log.led_now().await {
+            Ok(led) => Ok(led.is_of(self.database_id())),
+            Err(refused) if refused.code == rtdb_log::errors::no_writer().code => Ok(false),
+            Err(refused) => Err(refused),
+        }
+    }
+
     async fn confirm_as_writer(&mut self, end: Lsn) -> Result<ReadThrough> {
-        let owns = match self.database.db_log.led_now().await {
-            Ok(led) => led.is_of(self.database_id()),
-            Err(refused) if refused.code == rtdb_log::errors::no_writer().code => false,
-            Err(refused) => return Err(refused),
-        };
+        let owns = self.owns_log().await?;
         let applied = self.database.require_prefix()?.head.0;
         match confirm_step::confirm(Some(owns), Some(applied), end.0, self.database_id()) {
             Confirm::Answer(read) => Ok(read),

@@ -85,6 +85,18 @@ impl LogRecordProtection {
         Ok(Some((payload, body, restored_opening)))
     }
 
+    /// What the payload of a record that claims to be a restore marker shows.
+    async fn restore_evidence(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<Evidence<Anomaly>> {
+        let commit = opening.commitment()?;
+        Ok(match self.open_payload(at, opening, &commit, sealed, OpeningPurpose::Read).await {
+            Ok(None) => Evidence::Gone,
+            Ok(Some((_, OpenedBody::Sections(sections), _)))
+                if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,
+            Ok(Some(_)) => Evidence::Other,
+            Err(error) => record_protection_step::opening_failure_step(error.has_detail(public::PLAIN_COMMITMENT), error),
+        })
+    }
+
     async fn seal_payload(&self, address: FrameAddress, plain: &[u8]) -> Result<(RecordPayload, Bytes)> {
         let payload = self.keys.payload(plain)?;
         let sealed = self.keys.seal(address, &payload).await?;
@@ -138,14 +150,7 @@ impl RecordProtection for LogRecordProtection {
         let at = released.at();
         let address = opening.header.coordinates()?.address(at)?;
         let evidence = if opening.header.restore_digest()?.is_some() {
-            let commit = opening.commitment()?;
-            match self.open_payload(at, opening, &commit, sealed, OpeningPurpose::Read).await {
-                Ok(None) => Evidence::Gone,
-                Ok(Some((_, OpenedBody::Sections(sections), _)))
-                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,
-                Ok(Some(_)) => Evidence::Other,
-                Err(error) => record_protection_step::opening_failure_step(error.has_detail(public::PLAIN_COMMITMENT), error),
-            }
+            self.restore_evidence(at, opening, sealed).await?
         } else {
             Evidence::NoDigest
         };

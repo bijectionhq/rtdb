@@ -313,17 +313,21 @@ impl DatabaseOpener {
         &self.store
     }
 
+    /// The databases above `member`, from its parent on.
+    async fn ancestors(&self, member: Uuid) -> Result<Vec<Uuid>> {
+        let mut ancestors = Vec::new();
+        let mut ancestry = rtdb_unit_store::lineage::Ancestry::of(&self.store, member);
+        while let Some(inherited) = ancestry.parent().await? { ancestors.push(inherited.birth.database); }
+        Ok(ancestors)
+    }
+
     /// Reads the skew allowance in force and any larger allowance a member's lineage used.
     pub async fn member_read_skew(&self, member: Uuid) -> Result<Option<Duration>> {
         use rtdb_erase_ledger::retirement;
         use rtdb_unit_store::lineage;
 
         let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
-        let mut ancestors = Vec::new();
-        let mut ancestry = lineage::Ancestry::of(&self.store, member);
-        while let Some(inherited) = ancestry.parent().await? {
-            ancestors.push(inherited.birth.database);
-        }
+        let ancestors = self.ancestors(member).await?;
         for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, lineage::Descent::unfolded(ancestors)).await? {
             if let Some(frontier) = retirement::admission_frontier(&self.store, self.domain.as_str(), issuer).await? {
                 let ceiling = frontier.windows.skew_ceil;

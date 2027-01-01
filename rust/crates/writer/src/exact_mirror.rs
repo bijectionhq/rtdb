@@ -49,6 +49,12 @@ impl VerifiedExactState {
         };
         Some(Self { database_id, committed_lsn, head: Arc::new(MirrorHead { applied, masks, projected: OnceLock::new() }) })
     }
+
+    /// Whether the mirrored head is of the database of `basis` and covers it.
+    fn serves(&self, basis: Basis) -> bool {
+        step::check_database(u128::from_be_bytes(basis.database_id()), u128::from_be_bytes(self.database_id)).is_ok()
+            && step::check_basis(basis.order(self.head.applied.cut().basis)).is_ok()
+    }
 }
 
 impl MirrorHead {
@@ -92,11 +98,7 @@ impl ExactQuorumMirror {
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let state = step::installed_head(guard.as_ref()).ok()?;
-        if step::check_database(u128::from_be_bytes(basis.database_id()), u128::from_be_bytes(state.database_id)).is_err()
-            || step::check_basis(basis.order(state.head.applied.cut().basis)).is_err()
-        {
-            return None;
-        }
+        if !state.serves(basis) { return None; }
         let committed_lsn = state.committed_lsn;
         let head = Arc::clone(&state.head);
         drop(guard);

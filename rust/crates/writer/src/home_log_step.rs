@@ -15,6 +15,22 @@ pub(super) fn owes_verdict(claims: usize, withheld: bool) -> bool { claims != 0 
 ))]
 pub(super) fn in_doubt(sending: usize, owes: bool) -> bool { sending > 0 || owes }
 
+/// A closed seat takes no more sends.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if closed { Err::<(), _>(StorageRefusal::Fenced) } else { Ok(()) },
+))]
+pub(super) fn admits_send(closed: bool) -> Result<(), StorageRefusal> {
+    if closed { Err(StorageRefusal::Fenced) } else { Ok(()) }
+}
+
+/// Whether claims wait for a verdict. A closed seat settles nothing, even where it owes nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if closed { Err::<bool, _>(StorageRefusal::Fenced) } else { Ok(unsettled) },
+))]
+pub(super) fn owes_settlement(closed: bool, unsettled: bool) -> Result<bool, StorageRefusal> {
+    if closed { Err(StorageRefusal::Fenced) } else { Ok(unsettled) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!(!closed && observed)),
 ))]

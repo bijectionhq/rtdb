@@ -208,7 +208,7 @@ impl LifecyclePipeline for BasePipeline {
                     Witness::Bound(origin, floor) => origin.with_witnessed_floor(floor),
                     Witness::Inherited(origin) => origin,
                 };
-                self.0.shared_birth(child, &origin, window.unwrap_or(origin.point.window), terms).await
+                self.0.shared_birth(child, &origin, runtime_step::retained_window(window, origin.point.window), terms).await
             }
             ForkImageRequest::Ordinary { child, from, window, terms } => {
                 self.0.fork_image(child, from, window, terms).await
