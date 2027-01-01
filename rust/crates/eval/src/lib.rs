@@ -129,6 +129,45 @@ mod tests {
     }
 
     #[test]
+    fn subscripts_borrow_broadcast_lists_and_broadcast_indices_at_both_origins() {
+        use rtdb_plan::SubscriptBase;
+
+        let effects = DeterministicEffects::new(Seed(37), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let mut field = int_field(0, "position");
+        field.data_type = field.data_type.maybe();
+        let index = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let rows = vec![Value::I64(-1), Value::I64(0), Value::I64(1), Value::I64(2), Value::Null, Value::I64(3)];
+        let batch = batch_with_i64(rows.clone(), &budget);
+        let first = Value::Utf8("payload".repeat(512));
+        let last = Value::Utf8("last".into());
+        let items = Expr::Literal(Value::list(vec![first.clone(), last.clone()]));
+        for (base, offset) in [(SubscriptBase::Zero, 0), (SubscriptBase::One, 1)] {
+            let select = Expr::subscript(items.clone(), index.clone(), base).unwrap();
+            let program = Program::bind_builtin(&select, &schema).unwrap();
+            let result = ProgramRun::with_builtins(&program, &params).eval_values(&batch, &ctx).unwrap();
+            assert_eq!(result.len(), rows.len());
+            for (position, value) in rows.iter().zip(result) {
+                let expected = match position {
+                    Value::I64(i) if *i == offset => &first,
+                    Value::I64(i) if *i == offset + 1 => &last,
+                    _ => &Value::Null,
+                };
+                assert_eq!(&value, expected);
+            }
+
+            let lists = Expr::List(vec![index.clone(), Expr::Literal(Value::I64(9))]);
+            let select = Expr::subscript(lists, Expr::Literal(Value::I64(offset)), base).unwrap();
+            let program = Program::bind_builtin(&select, &schema).unwrap();
+            assert_eq!(ProgramRun::with_builtins(&program, &params).eval_values(&batch, &ctx).unwrap(), rows);
+        }
+    }
+
+    #[test]
     fn list_output_keeps_the_declared_field_and_the_shared_element_layout() {
         let effects = DeterministicEffects::new(Seed(34), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 20);

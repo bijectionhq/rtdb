@@ -61,7 +61,7 @@ impl ProgramRun<'_> {
             element = element.join(&value.logical);
             vectors.push(value);
         }
-        list_column(vectors, &element, mask.len(), ctx)
+        list_column(vectors, element, mask.len(), ctx)
     }
 
     pub(super) fn eval_vector_field(
@@ -137,16 +137,16 @@ fn list_scratch(rows: usize, cells: usize) -> Result<usize> {
 }
 
 /// The lists that take one element of each vector in every row.
-fn list_column(vectors: Vec<Vector>, element: &LogicalType, rows: usize, ctx: &EvalContext<'_>) -> Result<BatchValue> {
+fn list_column(vectors: Vec<Vector>, element: LogicalType, rows: usize, ctx: &EvalContext<'_>) -> Result<BatchValue> {
     let items = vectors.len();
     let cells = rtdb_budget::allocation::checked_mul(rows, items)?;
     let _scratch = ctx.budget.reserve(list_scratch(rows, cells)?)?;
     if !nested_step::offsets_fit(cells) {
         return Err(column_index_error());
     }
-    let list_type = LogicalType::List { kind: ListKind::List, element: Box::new(element.clone()) };
-    let field = rtdb_columnar::to_field("value", &list_type)?;
-    let DataType::List(child) = field.data_type() else {
+    let logical = LogicalType::list(element);
+    let field = rtdb_columnar::to_field("value", &logical)?;
+    let (DataType::List(child), LogicalType::List { element, .. }) = (field.data_type(), &logical) else {
         return Err(outside_type("A list has no list field"));
     };
     let values = if nested_step::is_empty_list(items) {
@@ -154,16 +154,11 @@ fn list_column(vectors: Vec<Vector>, element: &LogicalType, rows: usize, ctx: &E
     } else {
         list_values(vectors, element, cells, ctx)?
     };
-    finish_list(rows, items, Arc::clone(child), values, list_type, ctx)
-}
-
-fn finish_list(
-    rows: usize, items: usize, child: Arc<Field>, values: ArrayRef, list_type: LogicalType, ctx: &EvalContext<'_>,
-) -> Result<BatchValue> {
     let offsets = (0..=rows).map(|row| nested_step::list_offset(row, items)).collect::<Vec<_>>();
     let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
-    let array = ListArray::try_new(child, offsets, values, None).map_err(rtdb_columnar::arrow_error)?;
-    Vector::new(ChargedColumn::built(Arc::new(array), ctx.budget)?, list_type).map(BatchValue::Array)
+    let array = ListArray::try_new(Arc::clone(child), offsets, values, None).map_err(rtdb_columnar::arrow_error)?;
+    let column = ChargedColumn::built(Arc::new(array), ctx.budget)?;
+    Ok(BatchValue::Array(Vector { column, field: Arc::new(field), logical }))
 }
 
 /// The elements of all lists, row by row. There is at least one vector.
@@ -232,7 +227,7 @@ impl ProgramRun<'_> {
             return subscript_list(&list, element, &index, offset, mask.len(), ctx);
         }
         evaluate_rows(ty, mask.len(), ctx, |row| {
-            subscript_value(&input.read(row)?, &index.read(row)?, offset)
+            subscript_value(input.read_ref(row)?.as_ref(), index.read_ref(row)?.as_ref(), offset)
         })
     }
 }
@@ -264,7 +259,7 @@ fn subscript_place(list: &ListVector<'_>, index: &BatchValue, offset: i128, row:
         return Ok(None);
     }
     let range = list.elements(row);
-    let place = subscript_index(&index.read(row)?, offset, range.len())?;
+    let place = subscript_index(index.read_ref(row)?.as_ref(), offset, range.len())?;
     Ok(place.map(|index| nested_step::list_place(range.start, index)))
 }
 
