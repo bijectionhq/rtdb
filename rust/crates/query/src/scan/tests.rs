@@ -161,6 +161,37 @@ async fn live_put_counts_recheck_the_cut_and_respect_restricted_ids() {
 }
 
 #[tokio::test]
+async fn count_star_through_an_empty_table_alias_preserves_each_scan_cut() {
+    use rtdb_plan::{AggregateExpr, AggregateFunction, Relation, RelationNode, Schema};
+    let (state, table, _) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+    let field = Field { id: ColumnId(8), name: "count".into(),
+        data_type: LogicalType::Scalar(ScalarType::I64), ..scan.columns[0].clone() };
+    scan.columns.clear();
+    scan.valid_time = TemporalFilter::Default;
+    for (time, expected) in [(100, 3), (99, 0)] {
+        scan.system_time = TemporalFilter::At(Box::new(Expr::Literal(Value::instant(time, TimeUnit::Microsecond, "UTC"))));
+        let input = Arc::new(Relation::scan(scan.clone()).unwrap());
+        let input = Arc::new(Relation::new(Schema::new(vec![]).unwrap(), RelationNode::Rename {
+            input, prefix: "d".into(), expressions: vec![],
+        }).unwrap());
+        let relation = Arc::new(Relation::new(Schema::new(vec![field.clone()]).unwrap(), RelationNode::Aggregate {
+            input, groups: vec![], aggregates: vec![AggregateExpr {
+                field: field.clone(), function: AggregateFunction::CountStar, argument: None, distinct: false,
+                filter: None, order_by: vec![],
+            }],
+        }).unwrap());
+        let runtime = crate::operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
+        let mut batches = crate::open_columns::build_columns(runtime, execution.clone()).await.unwrap().unwrap();
+        let output = batches.next_batch().await.unwrap().unwrap();
+        assert_eq!(output.len, 1);
+        assert_eq!(output.columns[0].value(0).unwrap(), Value::I64(expected));
+        assert!(batches.next_batch().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn a_proven_empty_point_scope_has_no_rows() {
     let (state, table, _) = live_table();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));

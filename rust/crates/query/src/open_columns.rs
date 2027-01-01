@@ -152,7 +152,7 @@ async fn build_batches_at(
         }
         Op::Scan { scan, source: TableSource::Stored, .. } => open_stored(scan, runtime, execution, pushdowns, count_rows).await,
         Op::Filter { row_number_limit, .. } => open_filter(row_number_limit, runtime, execution, pushdowns).await,
-        Op::Project { .. } | Op::Rename { .. } | Op::Extend { .. } => open_projection(runtime, execution, pushdowns).await,
+        Op::Project { .. } | Op::Rename { .. } | Op::Extend { .. } => open_projection(runtime, execution, pushdowns, count_rows).await,
         Op::Limit { offset, fetch, .. } => open_limit(offset.as_ref(), fetch.as_ref(), runtime, execution).await,
         _ => build_complex_batches(runtime, execution, pushdowns, count_rows, row_number_limit).await,
     }
@@ -262,10 +262,17 @@ fn projects_distance(mut relation: &Relation) -> bool {
     }
 }
 
-async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>) -> Opened {
+async fn open_projection(
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, count_rows: bool,
+) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
     let OperatorTemplate::Project(projection) = template.as_ref() else { return Err(template_mismatch()); };
-    let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
+    // SQL binding can put an empty rename between COUNT(*) and the scan. A
+    // positional projection with no fields consumes only the number of rows.
+    let count = count_rows && matches!(projection, ProjectionTemplate::Positions(columns) if columns.is_empty());
+    let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+    let Some(batches) = open_batch_cursor_with_state(runtime.child(0)?, execution.child(0), filters, false, count, None).await?
+        else { return Ok(None); };
     let batches: BoxBatchCursor = match projection {
         ProjectionTemplate::Positions(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
             .preserving_remaining(!positions.is_empty() || matches!(runtime.physical().operator(), Op::Extend { .. }))),
@@ -483,8 +490,11 @@ fn distinct_rows(input: BatchInput, runtime: &EmittedRelation, execution: Execut
 
 /// Only an ungrouped count over a direct input can discard all batch boundaries and values.
 fn needs_count_alone(child: &EmittedRelation, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> bool {
-    let supports_count = matches!(child.physical().operator(),
-        Op::Join { kind: JoinKind::Inner, .. } | Op::Scan { source: TableSource::Stored, .. });
+    let supports_count = match child.physical().operator() {
+        Op::Join { kind: JoinKind::Inner, .. } | Op::Scan { source: TableSource::Stored, .. } => true,
+        Op::Project { expressions, .. } | Op::Rename { expressions, .. } => expressions.is_empty(),
+        _ => false,
+    };
     let all_count = aggregates.iter().all(|aggregate| step::counts_rows(
         aggregate.function == rtdb_plan::AggregateFunction::CountStar, aggregate.argument.is_some(), aggregate.filter.is_some(),
         aggregate.distinct, aggregate.order_by.len()));
