@@ -1049,13 +1049,19 @@ async fn discard_lists_owners_once_for_all_probes_and_other_rings_once_after_clo
     tag.renew(200).await.unwrap();
     let records = CollectionRecords::new(&store);
     records.claim(CHILD, Claimant::Rewrite(DATABASE), Some(ring(5)), object(8)).await.unwrap();
+    records.claim(CHILD, Claimant::Rewrite(DATABASE), Some(ring(9)), object(9)).await.unwrap();
     let directory = Raw::at(CollectionKind::Claim.of(CHILD).unwrap().key());
     let before = counts.lists_of(&directory);
     let claims = tag.claimed().unwrap();
     assert_eq!(claims.len(), 16);
     let reserved = cell.reclamation().reserve_swap_discard(CHILD, &super::DiscardClaims::of(&claims)).await.unwrap();
     assert_eq!(counts.lists_of(&directory) - before, 2);
-    assert_eq!(reserved.others, std::collections::BTreeSet::from([ring(5)]));
+    assert_eq!(reserved.0.len(), 8);
+    for i in 0..8 {
+        assert_eq!(reserved.claims_on(ring(i)), Some(super::RingClaims::read(i == 5, reserved.0.answered())));
+    }
+    assert_eq!(reserved.claims_on(ring(9)), None);
+    assert_eq!(reserved.claims_on(ring(10)), None);
     let listed = records.claims(CHILD).await.unwrap();
     for i in 0..8 {
         assert!(store.name_is_closed(&object(i)).await.unwrap());

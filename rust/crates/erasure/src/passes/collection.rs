@@ -141,10 +141,13 @@ enum Puncture {
 }
 
 /// What the claims of an issuer say of the keyrings of its discarded uploads, once the names of those were closed.
-pub(super) struct DiscardedRings { others: BTreeSet<KeyringId>, answered: Observed }
+pub(super) struct DiscardedRings(Listing<BTreeMap<KeyringId, bool>>);
 
 impl DiscardedRings {
-    pub(super) fn claims_on(&self, ring: KeyringId) -> RingClaims { RingClaims::read(self.others.contains(&ring), self.answered) }
+    /// Only a ring of the discard has an answer, even when the issuer has no other claims.
+    pub(super) fn claims_on(&self, ring: KeyringId) -> Option<RingClaims> {
+        self.0.get(&ring).map(|&others| RingClaims::read(others, self.0.answered()))
+    }
 }
 
 /// All lease renewals of the exact uploads in one discard.
@@ -3329,11 +3332,14 @@ impl Reclamation<'_> {
 
     async fn discarded_rings_after(&self, issuer: Uuid, claims: &DiscardClaims<'_>) -> Result<DiscardedRings> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let listed = records.fold_claim_names(issuer, BTreeSet::new(), |others, owner| {
-            if let Some(ring) = owner.ring && !claims.owns(&owner) { others.insert(ring); }
+        let asked: BTreeMap<_, _> = claims.by_ring.chunk_by(|a, b| a.ring == b.ring)
+            .filter_map(|group| group.first()?.ring).map(|ring| (ring, false)).collect();
+        let listed = records.fold_claim_names(issuer, asked, |others, owner| {
+            if let Some(ring) = owner.ring && let Some(found) = others.get_mut(&ring) {
+                *found = *found || !claims.owns(&owner);
+            }
         }).await?;
-        let answered = listed.answered();
-        Ok(DiscardedRings { others: listed.into_value(), answered })
+        Ok(DiscardedRings(listed))
     }
 
     /// A failed swap owns only the exact attempt's unshared uploads.

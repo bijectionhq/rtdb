@@ -698,7 +698,7 @@ impl<'a> EraseSwap<'a> {
         &self, ring: KeyringId, reserved: Option<&DiscardedRings>, claims: &DiscardClaims<'_>,
     ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
         let others = reserved.ok_or_else(|| super::corrupt("A discard retires a keyring without a reservation"))?
-            .claims_on(ring);
+            .claims_on(ring).ok_or_else(|| super::corrupt("The discard did not reserve this keyring"))?;
         retire_discarded(self.storage.units(), ring, claims, others).await?;
         self.require_ring_settled(ring, false).await?;
         Ok(upload_discard_run::Told::Retired(claims.objects_on(ring).cloned().collect()))
