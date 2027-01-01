@@ -17,7 +17,7 @@ use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, hi
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
-use rtdb_index::generation::{router_models_table, router_section_identity};
+use rtdb_index::generation::{router_models_table_ref, router_section_identity};
 use rtdb_domain::typed_tables::untyped_may_write;
 use rtdb_storage_encoding::key_id::KeyId;
 use rtdb_unit_contract::key::ObjectKey;
@@ -563,9 +563,7 @@ impl Erased<'_> {
     ) -> Result<bool> {
         let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
         let followed = catalog.erasure_tries(table).await?;
-        Ok(tries.files().iter().chain(followed.files()).map(|file| &file.descriptor).any(|file| {
-            file.sections.iter().any(|held| retired_router_section(held, routers))
-        }))
+        Ok(tries.files().iter().chain(followed.files()).any(|file| routes_retired(&file.descriptor, routers)))
     }
 
     async fn retired_in_catalog(catalog: &BoundedCatalog, routers: &BTreeSet<[u8; 32]>, tables: &mut BTreeSet<TableRef>) -> Result<()> {
@@ -751,7 +749,19 @@ fn continued_line(birth: plan_w34_step::BornOn, owner: Uuid, candidate: Uuid) ->
 }
 
 pub(super) fn retired_router_sections(subjects: &ErasedSubjects) -> BTreeSet<[u8; 32]> {
-    subjects.reach(&router_models_table()).into_iter().flat_map(|models| models.into_keys().map(router_section_identity)).collect()
+    let table = router_models_table_ref();
+    let whole = subjects.of(table);
+    let exact_only = subjects.versions_of(table).into_iter().flat_map(BTreeMap::keys)
+        .filter(|iid| !whole.is_some_and(|rows| rows.contains_key(*iid)));
+    let mut identities = BTreeSet::new();
+    for iid in whole.into_iter().flat_map(BTreeMap::keys).chain(exact_only) {
+        identities.insert(router_section_identity(*iid));
+    }
+    identities
+}
+
+pub(super) fn routes_retired(file: &publication::File, routers: &BTreeSet<[u8; 32]>) -> bool {
+    !routers.is_empty() && file.sections.iter().any(|held| retired_router_section(held, routers))
 }
 
 pub(super) fn retired_router_section(held: &publication::IndexSection, identities: &BTreeSet<[u8; 32]>) -> bool {
@@ -1537,6 +1547,7 @@ fn reach_file(descriptor: &publication::File, reached: &mut BTreeSet<ObjectKey>)
 #[cfg(test)]
 mod tests {
     use rtdb_format::trie::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
+    use rtdb_index::generation::router_models_table;
     use {rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::object::ObjectName};
 
     use super::*;
@@ -1841,6 +1852,33 @@ mod tests {
         let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
         assert!(!may_hold_attachment_versions(&table, &file, &units).unwrap());
         assert!(!may_hold_attachment_versions(&TableRef::new("app", "rows"), &file, &units).unwrap());
+    }
+
+    #[test]
+    fn retired_router_sections_cover_the_union_once_and_ignore_other_tables() {
+        let [whole, both, exact, other] = [1, 2, 3, 4].map(|n| Iid([n; 16]));
+        let subjects = ErasedSubjects {
+            t_e: Timestamp(10), version: 5,
+            tables: BTreeMap::from([
+                (router_models_table(), BTreeMap::from([(whole, 0), (both, 1)])),
+                (TableRef::new("app", "models"), BTreeMap::from([(other, 2)])),
+            ]),
+            versions: BTreeMap::from([(router_models_table(), BTreeMap::from([
+                (both, BTreeSet::from([EraseMark { time: Timestamp(4), version: 2, ordinal: 1 }])),
+                (exact, BTreeSet::new()),
+            ]))]),
+        };
+        let routed = retired_router_sections(&subjects);
+        assert_eq!(routed, BTreeSet::from([whole, both, exact].map(router_section_identity)));
+        let section = |iid| publication::IndexSection { identity: Some(router_section_identity(iid).to_vec()), ..Default::default() };
+        let mut file = publication::File {
+            sections: vec![publication::IndexSection { identity: Some(vec![1; 31]), ..Default::default() }, section(other)],
+            ..Default::default()
+        };
+        assert!(!routes_retired(&file, &routed));
+        file.sections.push(section(exact));
+        assert!(routes_retired(&file, &routed));
+        assert!(!routes_retired(&file, &BTreeSet::new()));
     }
 
     #[test]

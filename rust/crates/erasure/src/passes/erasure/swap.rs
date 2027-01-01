@@ -977,7 +977,7 @@ impl<'a> EraseSwap<'a> {
         let (pages, routers, descriptor) = (&walk.pages, &walk.routers, &file.descriptor);
         let index = pages.at(catalog, source);
         let subjects = source.subjects(erased.subjects);
-        let routed = Self::routes_retired(descriptor, routers);
+        let routed = super::plan::routes_retired(descriptor, routers);
         let descriptor = Self::carried_descriptor(descriptor, &walk.carried, &view, &metadata);
         let descriptor = &descriptor;
         let with_held = Self::extend_subjects(walk, table, slug, descriptor, &trie, source, file, &subjects).await?;
@@ -1005,10 +1005,6 @@ impl<'a> EraseSwap<'a> {
 
     fn overlay_pages(view: &ObjectKey) -> Result<BTreeMap<u32, PatchPage>> {
         Ok(PageView::parse(view)?.map(|view| view.pages().clone()).unwrap_or_default())
-    }
-
-    fn routes_retired(descriptor: &publication::File, routers: &BTreeSet<[u8; 32]>) -> bool {
-        descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, routers))
     }
 
     fn carried_descriptor(

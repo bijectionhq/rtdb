@@ -88,6 +88,8 @@ pub(super) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
     closed_units: &'a [[u8; 32]],
     dependencies: super::plan::ReceiptDependencies,
+    /// Router retirement follows the erase's model subjects across every file of the pass.
+    routers: BTreeSet<[u8; 32]>,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     /// Each object read clean, by source view and role: by an earlier pass, or by this one.
@@ -294,8 +296,7 @@ impl<'a> ContentAudit<'a> {
     pub(super) async fn index_sections(
         &mut self, store: &UnitStore, table: &TableRef, file: &publication::File, source: SourceCut, erased: &ErasedSubjects,
     ) -> Result<Read> {
-        let routers = super::plan::retired_router_sections(self.subjects);
-        if file.sections.iter().any(|held| super::plan::retired_router_section(held, &routers)) {
+        if super::plan::routes_retired(file, &self.routers) {
             return Ok(Read::Holds);
         }
         if !crate::footprint::names_table(table, erased) { return Ok(Read::Clean) }
@@ -547,7 +548,9 @@ impl<'a> ErasureAudit<'a> {
         clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
     ) -> ContentAudit<'content> {
         ContentAudit {
-            subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
+            subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects),
+            routers: super::plan::retired_router_sections(subjects),
+            buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
             clean, pending: BTreeSet::new(), held: BTreeSet::new(), unread: BTreeMap::new(), record,
             budget: Budget::of(self.storage.options().erase_audit_pages), searched: None,
         }
@@ -736,6 +739,7 @@ impl<'a> ErasureAudit<'a> {
         &self, descriptor: &publication::File, routers: &BTreeSet<[u8; 32]>, scope: &PunctureScope,
         content: &mut ContentAudit<'_>, leftover: &mut BTreeSet<ObjectKey>,
     ) -> Result<()> {
+        if routers.is_empty() { return Ok(()); }
         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, routers)) {
             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
