@@ -453,6 +453,46 @@ fn an_aligned_record_round_trips_its_effects_receipt_and_admission() {
 }
 
 #[test]
+fn opening_a_batch_moves_the_request_and_row_buffers_and_checks_the_same_fields() {
+    let effect = Effect::Delete {
+        table: TableRef::new("app", "records"), id: EntityId::Binary(vec![9; 4096]),
+        valid: Interval::ALL, units: Default::default(),
+    };
+    let tx = record(vec![effect], Metadata::default());
+    let message = record_for_entry(&tx).unwrap();
+    let request = message.recorded_request.as_ref().unwrap().as_ptr();
+    let Some(proto::effect::Kind::Delete(delete)) = &message.effects[0].kind else { unreachable!() };
+    let Some(proto::entity_id::Kind::Binary(key)) = &delete.id.as_ref().unwrap().kind else { unreachable!() };
+    let key = key.as_ptr();
+    let TransactionRecord::Tx(opened) = TransactionRecord::from_batch_record(message).unwrap();
+    assert_eq!(opened.effects(), tx.effects());
+    assert_eq!(opened.receipt(), tx.receipt());
+    assert_eq!(opened.recorded_request().unwrap().as_bytes().as_ptr(), request);
+    let Effect::Delete { id: EntityId::Binary(id), .. } = &opened.effects()[0] else { unreachable!() };
+    assert_eq!(id.as_ptr(), key);
+
+    let damaged: [fn(&mut proto::TransactionRecord); 9] = [
+        |r| r.fingerprint = None,
+        |r| r.fingerprint = Some(vec![8; 31]),
+        |r| r.receipt = None,
+        |r| r.receipt = Some(Default::default()),
+        |r| r.recorded_request = None,
+        |r| r.ended_labels_count = Some(1),
+        |r| r.effects[0].kind = None,
+        |r| r.authority = Some(Default::default()),
+        |r| r.row_addresses = Some(Default::default()),
+    ];
+    for damage in damaged {
+        let mut message = record_for_entry(&tx).unwrap();
+        damage(&mut message);
+        let expected = TransactionRecord::decode(&message.encode_to_vec()).unwrap_err();
+        let actual = TransactionRecord::from_batch_record(message).unwrap_err();
+        assert_eq!(actual.code, expected.code);
+        assert_eq!(actual.message, expected.message);
+    }
+}
+
+#[test]
 fn a_record_carried_whole_keeps_its_definitions() {
     let mut metadata = Metadata::default();
     metadata.define(TableRef::new("public", "docs"), BranchTable { erasable: true, ..BranchTable::default() });

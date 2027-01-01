@@ -666,8 +666,8 @@ impl EntryBatch {
         Ok(())
     }
 
-    fn open_application_batch(entry: &Entry, batch: &TxBatch) -> Result<ResolvedTransact> {
-        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.record.encode_to_vec())?;
+    fn open_application_batch(entry: &Entry, batch: TxBatch) -> Result<ResolvedTransact> {
+        let TransactionRecord::Tx(mut tx) = TransactionRecord::from_batch_record(batch.record)?;
         if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
         }
@@ -697,7 +697,7 @@ impl EntryBatch {
                 admit_trust()?;
                 Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)))
             }
-            entry_step::BatchRoute::Application => Ok(Some(Self::Application(Self::open_application_batch(entry, &batch)?))),
+            entry_step::BatchRoute::Application => Ok(Some(Self::Application(Self::open_application_batch(entry, batch)?))),
         }
     }
 

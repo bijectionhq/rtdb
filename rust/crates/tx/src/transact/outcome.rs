@@ -46,6 +46,15 @@ impl TransactionRecord {
         Self::from_record_parts(fingerprint, payload, message)
     }
 
+    /// TxBatch has already checked the complete canonical protobuf encoding, including field order.
+    /// Only the receipt needs its wire image for the common origin and answer parser.
+    pub(super) fn from_batch_record(mut message: proto::TransactionRecord) -> Result<Self> {
+        let fingerprint = message.fingerprint.take();
+        let payload = message.receipt.take().map(|receipt| receipt.encode_to_vec());
+        check_record_tail(&message)?;
+        Self::from_record_parts(fingerprint.as_deref(), payload.as_deref(), message)
+    }
+
     fn from_record_parts(
         fingerprint: Option<&[u8]>, payload: Option<&[u8]>, message: proto::TransactionRecord,
     ) -> Result<Self> {
@@ -57,15 +66,18 @@ impl TransactionRecord {
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         let receipt_units = receipt_units_of(message.receipt_units_count, message.receipt_units)?;
         let ended_labels = ended_labels_of(message.ended_labels_count, message.ended_labels)?;
+        let fingerprint = required(fingerprint, "a record's fingerprint")?.try_into()
+            .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?;
+        let mut effects = Vec::with_capacity(message.effects.len());
+        for effect in message.effects { effects.push(effect_of(effect)?); }
         let tx = ResolvedTransact {
-            fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
-                .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
+            fingerprint,
             receipt,
             metadata,
             dated_units,
             receipt_units,
             ended_labels,
-            effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
+            effects,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
