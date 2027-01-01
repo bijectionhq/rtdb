@@ -48,25 +48,11 @@ fn parse_zone(timezone: &str) -> Result<ZoneId> {
 /// Converts a temporal or text [`Value`] into a microsecond [`Timestamp`] in `timezone`.
 pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
     match value {
-        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-            query_clock_instant(value, timezone)?.as_micros()
+        Value::Timestamp { value, unit, timezone: Some(_), .. } => unit.timestamp_micros(*value),
+        Value::Timestamp { value, unit, timezone: None, .. } => {
+            query_clock_instant(&Value::timestamp(*value, *unit, None)?, timezone)?.as_micros()
         }
-        Value::Timestamp {
-            value,
-            unit,
-            timezone: Some(_), ..
-        } => unit.timestamp_micros(*value),
-        Value::Timestamp {
-            value,
-            unit,
-            timezone: None, ..
-        } => {
-            let instant = query_clock_instant(
-                &Value::timestamp(*value, *unit, None)?,
-                timezone,
-            )?;
-            instant.as_micros()
-        }
+        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => query_clock_instant(value, timezone)?.as_micros(),
         Value::Utf8(text) => parse_timestamp(text, timezone),
         _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Expected a date, timestamp, or temporal string")),
     }
@@ -84,15 +70,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
             unit,
             timezone: source_zone, ..
         } => {
-            let hz = unit.units_per_second();
-            let seconds = value.div_euclid(hz);
-            let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
-            if source_zone.is_some() {
-                Instant::new(seconds, nanos)
-            } else {
-                let local = CivilDateTime::from_epoch_second(seconds, nanos)?;
-                parse_zone(timezone)?.resolve_local(local, None)
-            }
+            clock_ticks(*value, *unit, source_zone.is_some(), timezone)
         }
         Value::Utf8(text) => parse_query_clock(text, timezone),
         _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Expected a date, timestamp, or temporal string")),
@@ -117,7 +95,7 @@ pub fn cast_bound_timestamp(
     zoned: bool,
     timezone: &str,
 ) -> Result<Option<i64>> {
-    if !cell.field.metadata().is_empty() || cell.array.is_null(cell.row) {
+    if !plain_present(cell) {
         return Ok(None);
     }
     let DataType::Timestamp(source_unit, zone) = cell.field.data_type() else {
@@ -227,6 +205,10 @@ pub fn cast_bound_float_list(
 ) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
     let Some(target_scalar) = float_list_target_scalar(target) else { return Ok(None); };
     let Some(values) = bound_float_list_values(cell)? else { return Ok(None); };
+    convert_bound_list(values, target_scalar, allocation, backing)
+}
+
+fn convert_bound_list(values: ArrayRef, target_scalar: ScalarType, allocation: &AllocationScope, backing: Option<&Arc<MemoryReservation>>) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
     let is_f32 = target_scalar == ScalarType::F32;
     let width = value_ops_step::float_target_byte_width(is_f32);
     let data_type = if is_f32 { DataType::Float32 } else { DataType::Float64 };
@@ -262,11 +244,13 @@ fn bound_float_list_values(cell: ArrowCell<'_>) -> Result<Option<ArrayRef>> {
     if !matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) || cell.is_null()? {
         return Ok(None);
     }
-    let Some((field, values, range)) = cell.sequence_range() else { return Ok(None); };
+    Ok(float_sequence(cell))
+}
+
+fn float_sequence(cell: ArrowCell<'_>) -> Option<ArrayRef> {
+    let (field, values, range) = cell.sequence_range()?;
     let values = values.slice(range.start, range.len());
-    let Some(source) = source_float_scalar(field, values.as_ref()) else { return Ok(None); };
-    if source.is_empty() { return Ok(None); }
-    Ok(Some(values))
+    source_float_scalar(field, values.as_ref()).filter(|source| !source.is_empty()).map(|_| values)
 }
 
 fn build_float_list_array(
@@ -316,16 +300,22 @@ fn absent_child(child: &dyn Array, row: usize) -> bool {
 }
 
 fn arrow_float_scalar_type(ty: &DataType) -> Option<ScalarType> {
-    Some(match ty {
-        DataType::Int8 => ScalarType::I8,
-        DataType::Int16 => ScalarType::I16,
-        DataType::Int32 => ScalarType::I32,
-        DataType::Int64 => ScalarType::I64,
-        DataType::Float16 => ScalarType::F16,
-        DataType::Float32 => ScalarType::F32,
-        DataType::Float64 => ScalarType::F64,
-        _ => return None,
-    })
+    match ty {
+        DataType::Float16 => Some(ScalarType::F16),
+        DataType::Float32 => Some(ScalarType::F32),
+        DataType::Float64 => Some(ScalarType::F64),
+        _ => signed_arrow_type(ty),
+    }
+}
+
+fn signed_arrow_type(ty: &DataType) -> Option<ScalarType> {
+    match ty {
+        DataType::Int8 => Some(ScalarType::I8),
+        DataType::Int16 => Some(ScalarType::I16),
+        DataType::Int32 => Some(ScalarType::I32),
+        DataType::Int64 => Some(ScalarType::I64),
+        _ => None,
+    }
 }
 
 fn scan_float_union_scalars(union: &UnionArray) -> Option<Vec<ScalarType>> {
@@ -404,6 +394,10 @@ fn convert_float<T: ArrowPrimitiveType>(
     if let Some(converted) = convert_primitive_int_to_float::<T>(values, &through, &whole) {
         return Ok(converted);
     }
+    convert_fractional::<T>(values, through)
+}
+
+fn convert_fractional<T: ArrowPrimitiveType>(values: &dyn Array, through: impl Fn(f64) -> T::Native) -> Result<PrimitiveArray<T>> {
     match values.data_type() {
         DataType::Float16 => Ok(convert_each_primitive::<Float16Type, T>(values, |n| through(n.to_f64()))),
         DataType::Float32 => Ok(convert_each_primitive::<Float32Type, T>(values, |n| through(f64::from(n)))),
@@ -442,14 +436,14 @@ pub fn sql_eq_in_timezone(
     timezone: &str,
     _allocation: &AllocationScope,
 ) -> Result<Option<bool>> {
-    if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
+    if crate::kernel_step::strict_pair_null(matches!(left, Value::Null | Value::Undefined), matches!(right, Value::Null | Value::Undefined)) {
         return Ok(None);
     }
     sql_eq_values(left, right, parse_zone(timezone)?)
 }
 
 pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_storage_encoding::zone::ZoneId) -> Result<Option<bool>> {
-    if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
+    if crate::kernel_step::strict_pair_null(matches!(left, Value::Null | Value::Undefined), matches!(right, Value::Null | Value::Undefined)) {
         return Ok(None);
     }
     // A list and a fixed-size list hold their elements alike. A set has no element order, so it never equals a list.
@@ -525,17 +519,7 @@ pub(crate) fn float_list_text(view: ListView<'_>, range: Range<usize>) -> Option
         if index != 0 {
             output.push(' ');
         }
-        match view.typed_float(row)? {
-            FloatComponent::Null => output.push_str("nil"),
-            FloatComponent::F32(value) => {
-                is_float = true;
-                output.push_str(&rtdb_scalar::float_text::java_f32_text(value));
-            }
-            FloatComponent::F64(value) => {
-                is_float = true;
-                output.push_str(&rtdb_scalar::float_text::java_f64_text(value));
-            }
-        }
+        is_float |= append_float_component(&mut output, view.typed_float(row)?);
     }
     output.push(']');
     is_float.then_some(output)
@@ -550,4 +534,28 @@ pub fn is_true(value: &Value) -> Result<bool> {
         _ => return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
     };
     Ok(rtdb_scalar::truth::tested(truth, rtdb_scalar::truth::Definite::IsTrue))
+}
+
+fn clock_ticks(value: i64, unit: TimeUnit, zoned: bool, timezone: &str) -> Result<Instant> {
+    let (seconds, nanos) = crate::date_shift::series_point(value, unit);
+    let nanos = u32::try_from(nanos).map_err(|_| overflow())?;
+    if zoned {
+        Instant::new(seconds, nanos)
+    } else {
+        let local = CivilDateTime::from_epoch_second(seconds, nanos)?;
+        parse_zone(timezone)?.resolve_local(local, None)
+    }
+}
+
+fn plain_present(cell: ArrowCell<'_>) -> bool {
+    cell.field.metadata().is_empty() && !cell.array.is_null(cell.row)
+}
+
+fn append_float_component(output: &mut String, component: FloatComponent) -> bool {
+    match component {
+        FloatComponent::Null => { output.push_str("nil"); return false; }
+        FloatComponent::F32(value) => output.push_str(&rtdb_scalar::float_text::java_f32_text(value)),
+        FloatComponent::F64(value) => output.push_str(&rtdb_scalar::float_text::java_f64_text(value)),
+    }
+    true
 }

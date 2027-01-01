@@ -39,13 +39,15 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
                 let cell = kernel_step::constant_cell(value, value.is_null(), matches!(value, Value::Undefined));
                 step::constant_result(cell.map(constant)).map(Self::Constant)
             }
-            Operand::Column { array, field, .. } => match kernel_step::column_read(
-                array.data_type() == &DataType::Null, field.metadata().is_empty(),
-            ) {
-                ColumnRead::Null => Some(Self::Constant(None)),
-                ColumnRead::Downcast => array.as_any().downcast_ref().map(Self::Array),
-                ColumnRead::Logical => None,
-            },
+            Operand::Column { array, field, .. } => Self::column(array, field.metadata().is_empty()),
+        }
+    }
+
+    fn column(array: &'a dyn Array, plain: bool) -> Option<Self> {
+        match kernel_step::column_read(array.data_type() == &DataType::Null, plain) {
+            ColumnRead::Null => Some(Self::Constant(None)),
+            ColumnRead::Downcast => array.as_any().downcast_ref().map(Self::Array),
+            ColumnRead::Logical => None,
         }
     }
 
@@ -159,6 +161,10 @@ impl<'a> NumericInput<'a> {
             Ok(found) => return Some(Self::Integer(found)),
             Err(operand) => operand,
         };
+        Self::floating(input)
+    }
+
+    fn floating(input: Operand<'a>) -> Option<Self> {
         let f32_input = primitive::<Float32Type>(input, |v| match v {
             Value::F32(v) => Some(*v),
             _ => None,

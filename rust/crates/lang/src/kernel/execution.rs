@@ -33,10 +33,14 @@ impl Kernel {
             Call::Batch(batch) => batch(args, len, result_type, ctx)?,
             Call::Text(text) => text.eval_column(args, len, result_type, ctx)?,
         };
-        let nulls = (*result_type == LogicalType::Null).then(|| output.array().logical_null_count());
-        if let Some(rows) = crate::kernel_step::null_array_len(output.len(), nulls) {
-            return Ok(ChargedColumn::shared(Arc::new(NullArray::new(rows))));
-        }
-        Ok(output)
+        normalize_column(output, result_type)
     }
+}
+
+fn normalize_column(output: ChargedColumn, result_type: &LogicalType) -> Result<ChargedColumn> {
+    let nulls = (*result_type == LogicalType::Null).then(|| output.array().logical_null_count());
+    if let Some(rows) = crate::kernel_step::null_array_len(output.len(), nulls) {
+        return Ok(ChargedColumn::shared(Arc::new(NullArray::new(rows))));
+    }
+    Ok(output)
 }

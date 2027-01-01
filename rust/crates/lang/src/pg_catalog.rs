@@ -53,21 +53,15 @@ pub trait PgCatalogLookup: Send + Sync {
         table: &str,
         allocation: &AllocationScope,
     ) -> Result<Option<i32>> {
-        let mut explicit = None;
-        let mut public = None;
-        let mut system = None;
+        let mut candidates = (None, None, None);
         self.relations(allocation, &mut |oid, relation| {
             if relation.table == table {
-                if step::explicit_hit(schema.map(|name| name == relation.schema)) {
-                    explicit = Some(oid);
-                } else if step::implicit_hit(schema.is_some(), relation.schema == "pg_catalog") {
-                    system = Some(oid);
-                } else if step::implicit_hit(schema.is_some(), relation.schema == "public") {
-                    public = Some(oid);
-                }
+                candidates = step::record_relation(candidates, oid, schema.map(|name| name == relation.schema),
+                    relation.schema == "pg_catalog", relation.schema == "public");
             }
             Ok(())
         })?;
+        let (explicit, system, public) = candidates;
         Ok(step::prefer(explicit, step::prefer(system, public)))
     }
 
@@ -107,13 +101,7 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
         if let Some((schema, table)) = name.split_once('.') {
             return catalog.relation_oid(Some(schema), table, self.scope);
         }
-        for schema in search_path {
-            let found = catalog.relation_oid(Some(schema), name, self.scope)?;
-            if step::path_hit(found) {
-                return Ok(found);
-            }
-        }
-        catalog.relation_oid(None, name, self.scope)
+        search_relation(catalog, self.scope, name, search_path)
     }
 
     fn resolve_regproc(&self, name: &str, _search_path: &[String]) -> Result<Option<i32>> {
@@ -156,4 +144,15 @@ mod tests {
         assert_eq!(table_oid(None, &table), 653_411_726);
         assert_eq!(name_oid("rtdb"), 1_529_305_405);
     }
+}
+
+#[cfg(feature = "eval")]
+fn search_relation(catalog: &dyn PgCatalogLookup, scope: &AllocationScope, name: &str, search_path: &[String]) -> Result<Option<i32>> {
+    for schema in search_path {
+        let found = catalog.relation_oid(Some(schema), name, scope)?;
+        if step::path_hit(found) {
+            return Ok(found);
+        }
+    }
+    catalog.relation_oid(None, name, scope)
 }

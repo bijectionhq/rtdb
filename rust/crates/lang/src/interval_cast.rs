@@ -34,33 +34,22 @@ pub(crate) fn cast(
         normalized_text(text, qualifier, context)?
     } else if let Some(value) = integer(value) {
         integer_interval(value, qualifier.start).ok_or_else(overflow)?
-    } else if let Value::Duration { value, unit } = value {
-        let micros = matches!(target, IntervalResultUnit::MonthDayMicro);
-        let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
-        normalize(
-            IntervalParts {
-                months: 0,
-                days: 0,
-                nanos,
-            },
-            qualifier,
-        )?
-    } else if let Some((months, days, nanos)) = interval_parts(value) {
-        normalize(
-            IntervalParts {
-                months,
-                days,
-                nanos,
-            },
-            qualifier,
-        )?
     } else {
-        return Err(Anomaly::from_code(
-            errors::INVALID_CAST,
-            "Cannot cast this value to an interval",
-        ));
+        normalize(temporal_parts(value, target)?, qualifier)?
     };
     Ok(interval_value(parts, target))
+}
+
+fn temporal_parts(value: &Value, target: IntervalResultUnit) -> Result<IntervalParts> {
+    if let Value::Duration { value, unit } = value {
+        let micros = matches!(target, IntervalResultUnit::MonthDayMicro);
+        let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
+        return Ok(IntervalParts { months: 0, days: 0, nanos });
+    }
+    let (months, days, nanos) = interval_parts(value).ok_or_else(|| {
+        Anomaly::from_code(errors::INVALID_CAST, "Cannot cast this value to an interval")
+    })?;
+    Ok(IntervalParts { months, days, nanos })
 }
 
 fn normalized_text(text: &str, qualifier: &IntervalQualifier, context: &EvalContext<'_>) -> Result<IntervalParts> {
@@ -131,25 +120,31 @@ fn seconds_text(text: &str) -> Result<IntervalParts> {
 /// result, and a negative one becomes the negative of what its size becomes.
 fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
     use Normalization as N;
-    let (tick, carry) = match normalization(qualifier.start, qualifier.end, parts.months) {
-        N::Years => {
-            let years = cut_tick(i64::from(parts.months), 12, Cut::TowardZero).ok_or_else(overflow)?;
-            let months = i32::try_from(years).map_err(|_| overflow())?;
-            return Ok(IntervalParts { months, days: 0, nanos: 0 });
-        }
-        N::Months => return Ok(IntervalParts { months: parts.months, days: 0, nanos: 0 }),
-        N::Invalid => return Err(invalid(qualifier)),
-        N::HasMonths => return Err(Anomaly::from_code(
-            errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
-            "Cannot normalize month-day-micro/nano interval with non-zero month component",
-        )),
-        N::Clock { tick, carry } => (tick, carry),
-        N::Fractional { carry } => {
-            let digits = qualifier.fractional_precision.ok_or_else(overflow)?;
-            let (_, tick) = crate::cast_step::fraction_unit(crate::fractional_precision(digits, true)?);
-            (tick, carry)
-        }
+    match normalization(qualifier.start, qualifier.end, parts.months) {
+        policy @ (N::Years | N::Months) => month_parts(parts.months, policy),
+        refusal @ (N::Invalid | N::HasMonths) => Err(normalization_error(refusal, qualifier)),
+        N::Clock { tick, carry } => clock_parts(parts, tick, carry),
+        N::Fractional { carry } => fractional_parts(parts, qualifier, carry),
+    }
+}
+
+fn month_parts(months: i32, policy: Normalization) -> Result<IntervalParts> {
+    let months = if matches!(policy, Normalization::Years) {
+        let years = cut_tick(i64::from(months), 12, Cut::TowardZero).ok_or_else(overflow)?;
+        i32::try_from(years).map_err(|_| overflow())?
+    } else {
+        months
     };
+    Ok(IntervalParts { months, days: 0, nanos: 0 })
+}
+
+fn fractional_parts(parts: IntervalParts, qualifier: &IntervalQualifier, carry: bool) -> Result<IntervalParts> {
+    let digits = qualifier.fractional_precision.ok_or_else(overflow)?;
+    let (_, tick) = crate::cast_step::fraction_unit(crate::fractional_precision(digits, true)?);
+    clock_parts(parts, tick, carry)
+}
+
+fn clock_parts(parts: IntervalParts, tick: i64, carry: bool) -> Result<IntervalParts> {
     let (days, nanos) = if carry {
         carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?
     } else {
@@ -219,4 +214,15 @@ fn each_compound_reads_its_own_whole_fields_and_fraction_under_one_sign() {
     assert_eq!(compound(Year, Some(Day)), None);
     assert_eq!(compound(Hour, Some(Day)), None);
     assert_eq!(compound(Second, None), None);
+}
+
+fn normalization_error(refusal: Normalization, qualifier: &IntervalQualifier) -> Anomaly {
+    if matches!(refusal, Normalization::HasMonths) {
+        Anomaly::from_code(
+            errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
+            "Cannot normalize month-day-micro/nano interval with non-zero month component",
+        )
+    } else {
+        invalid(qualifier)
+    }
 }

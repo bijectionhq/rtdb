@@ -36,17 +36,8 @@ impl LikeProgram {
         let mut chars = pattern.chars();
         while let Some(ch) = chars.next() {
             let (first, empty) = run_flags(runs.len(), places.len());
-            let place = match token(ch, escape, first, empty) {
-                Token::Escape => Place::of(chars.next()?, case_insensitive),
-                Token::FinishRun => {
-                    runs.push(Run::of(std::mem::take(&mut places)));
-                    continue;
-                }
-                Token::RepeatedPercent => continue,
-                Token::Any => Place::Any,
-                Token::Literal => Place::of(ch, case_insensitive),
-            };
-            places.push(place);
+            let action = token(ch, escape, first, empty);
+            append_token(action, ch, &mut chars, case_insensitive, &mut runs, &mut places)?;
         }
         let (first, after) = finish_runs(runs, Run::of(places));
         Some(Self { first, after, retained: retained_size(pattern.len()) })
@@ -245,4 +236,15 @@ mod tests {
         drop(scope);
         assert_eq!(memory.used_bytes(), 0);
     }
+}
+
+fn append_token(action: Token, ch: char, chars: &mut std::str::Chars<'_>, case_insensitive: bool, runs: &mut Vec<Run>, places: &mut Vec<Place>) -> Option<()> {
+    match action {
+        Token::FinishRun => runs.push(Run::of(std::mem::take(places))),
+        Token::RepeatedPercent => {}
+        Token::Escape => places.push(Place::of(chars.next()?, case_insensitive)),
+        Token::Any => places.push(Place::Any),
+        Token::Literal => places.push(Place::of(ch, case_insensitive)),
+    }
+    Some(())
 }

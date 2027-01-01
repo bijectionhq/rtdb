@@ -61,29 +61,11 @@ fn refused(fault: DecimalFault) -> Anomaly {
 
 /// `+ - * / %` over exact numbers, as the decimal `gives`. A result with more digits than its precision is an overflow.
 pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
-    let exact = |value: &Value| match value {
-        Value::Decimal(value) => limbs(&value.unscaled).map(|limbs| Exact { limbs, scale: value.scale }).map(Some),
-        _ => rtdb_storage_encoding::numeric::integer(value).map(|value| {
-            limbs(&value.to_be_bytes()).map(|limbs| Exact { limbs, scale: 0 })
-        }).transpose(),
-    };
     let (ScalarType::Decimal { precision, scale, bit_width }, Some(left), Some(right)) = (gives, exact(left)?, exact(right)?) else {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Decimal arithmetic takes exact numbers"));
     };
     let shape = DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width };
-    let result = match op {
-        Arithmetic::Add => decimal_row::total_of(left, right, false, shape),
-        Arithmetic::Subtract => decimal_row::total_of(left, right, true, shape),
-        Arithmetic::Multiply => decimal_row::product_of(left, right, shape),
-        Arithmetic::Divide => {
-            let (quotient, rest) = divided(decimal_row::quotient_parts(left, right, shape.scale));
-            decimal_row::quotient_of(left, right, shape, &quotient, &rest)
-        }
-        Arithmetic::Remainder => {
-            let (quotient, rest) = divided(decimal_row::remainder_parts(left, right));
-            decimal_row::remainder_of(left, right, shape, &quotient, &rest)
-        }
-    };
+    let result = decimal_operation(op, left, right, shape);
     decimal_of(result.map_err(refused)?, shape).map(Value::Decimal)
 }
 
@@ -128,4 +110,32 @@ fn limbs(bytes: &[u8]) -> Result<[u64; 4]> { decimal_bytes::limbs_of(bytes).ok_o
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
     rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale)
+}
+
+fn exact(value: &Value) -> Result<Option<Exact>> {
+    match value {
+        Value::Decimal(value) => limbs(&value.unscaled).map(|limbs| Exact { limbs, scale: value.scale }).map(Some),
+        _ => rtdb_storage_encoding::numeric::integer(value).map(|value| {
+            limbs(&value.to_be_bytes()).map(|limbs| Exact { limbs, scale: 0 })
+        }).transpose(),
+    }
+}
+
+fn decimal_operation(op: Arithmetic, left: Exact, right: Exact, shape: DecimalShape) -> std::result::Result<[u64; 4], DecimalFault> {
+    match op {
+        Arithmetic::Add => decimal_row::total_of(left, right, false, shape),
+        Arithmetic::Subtract => decimal_row::total_of(left, right, true, shape),
+        Arithmetic::Multiply => decimal_row::product_of(left, right, shape),
+        Arithmetic::Divide | Arithmetic::Remainder => decimal_division(op, left, right, shape),
+    }
+}
+
+fn decimal_division(op: Arithmetic, left: Exact, right: Exact, shape: DecimalShape) -> std::result::Result<[u64; 4], DecimalFault> {
+    if matches!(op, Arithmetic::Divide) {
+        let (quotient, rest) = divided(decimal_row::quotient_parts(left, right, shape.scale));
+        decimal_row::quotient_of(left, right, shape, &quotient, &rest)
+    } else {
+        let (quotient, rest) = divided(decimal_row::remainder_parts(left, right));
+        decimal_row::remainder_of(left, right, shape, &quotient, &rest)
+    }
 }

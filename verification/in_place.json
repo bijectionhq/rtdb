@@ -117809,7 +117809,8 @@
         "rtdb_lang::scalar_id::array_bound": "rust/crates/lang/src/scalar_id.rs",
         "rtdb_lang::scalar_id::select_before_null": "rust/crates/lang/src/scalar_id.rs",
         "rtdb_lang::catalog_step::unrestricted_pattern": "rust/crates/lang/src/catalog_step.rs",
-        "rtdb_lang::call_id::window_result": "rust/crates/lang/src/call_id.rs"
+        "rtdb_lang::call_id::window_result": "rust/crates/lang/src/call_id.rs",
+        "rtdb_lang::pg_catalog::pg_catalog_step::record_relation": "rust/crates/lang/src/pg_catalog_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121725,6 +121726,13 @@
           "find": "WindowSignature::NullaryFraction => fraction,",
           "replace": "WindowSignature::NullaryFraction => integer,",
           "defect": "Use integral result for fractional window."
+        },
+        "lang_record_relation_mutant": {
+          "function": "rtdb_lang::pg_catalog::pg_catalog_step::record_relation",
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "(explicit, Some(oid), public)",
+          "replace": "(explicit, catalog, Some(oid))",
+          "defect": "Record a system hit in the public schema slot."
         }
       }
     },

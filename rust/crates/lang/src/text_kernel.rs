@@ -22,11 +22,15 @@ impl TextFn {
         let [arg] = args else { return Err(mismatch()); };
         match kernel_step::constant_cell(arg, arg.is_null(), matches!(arg, Value::Undefined)) {
             None => Ok(Value::Null),
-            Some(Value::Utf8(text)) => match self {
-                Self::Text(convert) => Ok(Value::Utf8(convert(text))),
-                Self::Count(count) => crate::functions::count(count(text)).map(Value::I32),
-            },
+            Some(Value::Utf8(text)) => self.apply_text(text),
             Some(_) => Err(mismatch()),
+        }
+    }
+
+    fn apply_text(self, text: &str) -> Result<Value> {
+        match self {
+            Self::Text(convert) => Ok(Value::Utf8(convert(text))),
+            Self::Count(count) => crate::functions::count(count(text)).map(Value::I32),
         }
     }
 
@@ -35,27 +39,31 @@ impl TextFn {
             return crate::lift::lift_elementwise_column(|args, _| self.eval_row(args), args, len, ty, ctx);
         };
         match self {
-            Self::Text(convert) => filled_column(len, ctx, |credit| {
-                let mut output = FundedStringBuilder::new(credit);
-                for row in 0..len {
-                    check_row(row, ctx)?;
-                    match input.get(row, StringArray::value) {
-                        Some(text) => {
-                            // Unicode case mapping can expand one scalar into as many as three.
-                            let scratch = kernel_step::text_scratch(text.len()).ok_or_else(|| Anomaly::from_code(
-                                rtdb_budget::errors::ALLOCATION_SIZE, "Expression allocation exceeds addressable memory",
-                            ))?;
-                            let _scratch = ctx.budget.reserve(scratch)?;
-                            output.append_value(convert(text))?;
-                        }
-                        None => output.append_null()?,
-                    }
-                }
-                output.finish()
-            }),
+            Self::Text(convert) => text_column(input, convert, len, ctx),
             Self::Count(count) => primitive_column::<Int32Type>(len, ctx, |row| {
                 input.get(row, StringArray::value).map(|text| crate::functions::count(count(text))).transpose()
             }),
         }
     }
+}
+
+fn text_column<'a>(input: crate::arrow_kernel::ArrowInput<'a, StringArray, &'a str>, convert: fn(&str) -> String, len: usize, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedStringBuilder::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            match input.get(row, StringArray::value) {
+                Some(text) => {
+                    // Unicode case mapping can expand one scalar into as many as three.
+                    let scratch = kernel_step::text_scratch(text.len()).ok_or_else(|| Anomaly::from_code(
+                        rtdb_budget::errors::ALLOCATION_SIZE, "Expression allocation exceeds addressable memory",
+                    ))?;
+                    let _scratch = ctx.budget.reserve(scratch)?;
+                    output.append_value(convert(text))?;
+                }
+                None => output.append_null()?,
+            }
+        }
+        output.finish()
+    })
 }

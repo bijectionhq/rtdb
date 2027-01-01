@@ -29,13 +29,7 @@ pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -
 
     allocation.reserve(crate::regex_work::binary_like_bytes(input.len(), pattern.len()))?;
     let hex = hex_bytes(pattern);
-    let mut pattern = String::with_capacity(hex.len());
-    let mut digits = hex.chars().peekable();
-    while let Some(first) = digits.next() {
-        let (place, paired) = hex_place(first, digits.peek().copied());
-        pattern.push(place);
-        if paired { let _ = digits.next(); }
-    }
+    let pattern = hex_pattern(&hex);
     let mut patterns = crate::like::LikePatterns::new(None, false, allocation);
     let program = patterns.compiled(&pattern)?
         .ok_or_else(|| Anomaly::from_code(INVALID_PATTERN, "Invalid LIKE pattern"))?;
@@ -105,19 +99,7 @@ fn compile_error(pattern: &str, flags: RegexFlags, error: ::regex::Error) -> Ano
     if matches!(error, ::regex::Error::CompiledTooBig(_)) {
         return pattern_limit("Compiled regular expression exceeds size limit");
     }
-    // RegexBuilder exposes syntax diagnostics as strings. Inspect the typed syntax error
-    // to select RTDB's refusal code without coupling it to the diagnostic wording.
-    let parsed = ParserBuilder::new()
-        .ignore_whitespace(flags.ignore_whitespace)
-        .nest_limit(QUERY_NEST_LIMIT)
-        .build()
-        .parse(pattern);
-    let fault = match parsed.as_ref().err().map(|error| error.kind()) {
-        Some(ErrorKind::UnsupportedBackreference) => SyntaxFault::Backreference,
-        Some(ErrorKind::UnsupportedLookAround) => SyntaxFault::LookAround,
-        Some(ErrorKind::NestLimitExceeded(_)) => SyntaxFault::NestLimit,
-        _ => SyntaxFault::Other,
-    };
+    let fault = syntax_fault(pattern, flags);
     let code = syntax_code(fault, UNSUPPORTED_CONSTRUCT, PATTERN_LIMIT, INVALID_PATTERN);
     Anomaly::from_code(code, error.to_string())
 }
@@ -167,30 +149,18 @@ impl<'a> CompiledReplacement<'a> {
         // A single search is linear, but repeated searches can rescan the remaining suffix.
         // Bound cumulative search length by a linear function of the input length.
         let mut remaining_work = search_budget(text.len());
-        while let Some(start) = resume {
-            remaining_work = charge_search(remaining_work, text.len(), start)
-                .ok_or_else(|| pattern_limit("REGEXP_REPLACE exceeds its search work limit"))?;
-            let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
-                break;
-            };
+        while let Some(found) = next_capture(regex, &mut captures, text, resume, &mut remaining_work)? {
             let (next, emit) = after_match(text, &found, last);
             resume = next;
             if !emit { continue; }
 
-            // Template errors are observable only when the pattern matches.
-            let parts = match &parts {
-                Some(parts) => parts,
-                None => parts.insert(replacement_parts(self.replacement, regex, &scratch)?),
-            };
-            append(
-                &mut output,
-                &text[unmatched_start(last)..found.start()],
-                allocation,
-            )?;
+            let parts = lazy_parts(&mut parts, self.replacement, regex, &scratch)?;
+            let prefix = unmatched(text, unmatched_start(last), found.start())?;
+            append(&mut output, prefix, allocation)?;
             append_parts(&mut output, text, parts, &captures, allocation)?;
             last = Some(found.end());
         }
-        append(&mut output, &text[unmatched_start(last)..], allocation)?;
+        append(&mut output, unmatched(text, unmatched_start(last), text.len())?, allocation)?;
         Ok(output)
     }
 }
@@ -251,23 +221,8 @@ fn reference_part<'a>(token: Reference, rest: &'a str, regex: &Regex) -> Result<
         Reference::Undefined(next) => Err(invalid_replacement(format!(
             "Replacement references undefined capture group {next}"
         ))),
-        Reference::Escape => {
-            let ch = rest.chars().next().ok_or_else(|| invalid_replacement(
-                "Replacement template ends with a trailing backslash",
-            ))?;
-            let (literal, tail) = rest.split_at(ch.len_utf8());
-            Ok((ReplacementPart::Literal(literal), tail))
-        }
-        Reference::Name(end) => {
-            let (before_close, from_close) = rest.split_at(end);
-            let name = before_close.split_at(1).1;
-            let group = regex.capture_names()
-                .position(|candidate| candidate == Some(name))
-                .ok_or_else(|| invalid_replacement(format!(
-                    "Replacement references undefined capture group {name:?}"
-                )))?;
-            Ok((ReplacementPart::Group(group), from_close.split_at(1).1))
-        }
+        Reference::Escape => escape_part(rest),
+        Reference::Name(end) => named_part(rest, end, regex),
         Reference::Missing => Err(invalid_replacement("Expected a capture reference after '$' in replacement template")),
     }
 }
@@ -431,4 +386,71 @@ mod tests {
         assert_eq!(error.code, PATTERN_LIMIT);
         assert_eq!(replacement.replace("aba", &scope).unwrap(), "xbx");
     }
+}
+
+fn hex_pattern(hex: &str) -> String {
+    let mut pattern = String::with_capacity(hex.len());
+    let mut digits = hex.chars().peekable();
+    while let Some(first) = digits.next() {
+        let (place, paired) = hex_place(first, digits.peek().copied());
+        pattern.push(place);
+        if paired { let _ = digits.next(); }
+    }
+    pattern
+}
+
+fn syntax_fault(pattern: &str, flags: RegexFlags) -> SyntaxFault {
+    // RegexBuilder exposes syntax diagnostics as strings. Inspect the typed syntax error
+    // to select RTDB's refusal code without coupling it to the diagnostic wording.
+    let parsed = ParserBuilder::new()
+        .ignore_whitespace(flags.ignore_whitespace)
+        .nest_limit(QUERY_NEST_LIMIT)
+        .build()
+        .parse(pattern);
+    match parsed.as_ref().err().map(|error| error.kind()) {
+        Some(ErrorKind::UnsupportedBackreference) => SyntaxFault::Backreference,
+        Some(ErrorKind::UnsupportedLookAround) => SyntaxFault::LookAround,
+        Some(ErrorKind::NestLimitExceeded(_)) => SyntaxFault::NestLimit,
+        _ => SyntaxFault::Other,
+    }
+}
+
+fn escape_part(rest: &str) -> Result<(ReplacementPart<'_>, &str)> {
+    let ch = rest.chars().next().ok_or_else(|| invalid_replacement(
+        "Replacement template ends with a trailing backslash",
+    ))?;
+    let (literal, tail) = rest.split_at(ch.len_utf8());
+    Ok((ReplacementPart::Literal(literal), tail))
+}
+
+fn named_part<'a>(rest: &'a str, end: usize, regex: &Regex) -> Result<(ReplacementPart<'a>, &'a str)> {
+    let (before_close, from_close) = rest.split_at(end);
+    let name = before_close.split_at(1).1;
+    let group = regex.capture_names()
+        .position(|candidate| candidate == Some(name))
+        .ok_or_else(|| invalid_replacement(format!(
+            "Replacement references undefined capture group {name:?}"
+        )))?;
+    Ok((ReplacementPart::Group(group), from_close.split_at(1).1))
+}
+
+fn unmatched(text: &str, start: usize, end: usize) -> Result<&str> {
+    text.get(start..end).ok_or_else(|| invalid_replacement("Invalid match boundary"))
+}
+
+// Template errors are observable only when the pattern matches.
+fn lazy_parts<'a, 'b>(parts: &'b mut Option<FundedVec<ReplacementPart<'a>>>, template: &'a str, regex: &Regex, scratch: &AllocationScope) -> Result<&'b [ReplacementPart<'a>]> {
+    match parts {
+        Some(ready) => Ok(ready),
+        None => Ok(parts.insert(replacement_parts(template, regex, scratch)?)),
+    }
+}
+
+fn next_capture<'a>(
+    regex: &Regex, captures: &mut CaptureLocations, text: &'a str, resume: Option<usize>, remaining: &mut usize,
+) -> Result<Option<::regex::Match<'a>>> {
+    let Some(start) = resume else { return Ok(None); };
+    *remaining = charge_search(*remaining, text.len(), start)
+        .ok_or_else(|| pattern_limit("REGEXP_REPLACE exceeds its search work limit"))?;
+    Ok(regex.captures_read_at(captures, text, start))
 }
