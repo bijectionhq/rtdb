@@ -8,6 +8,8 @@
 mod flat_order_step;
 
 use std::cmp::Ordering;
+use super::SortWork;
+use rtdb_value::error::Result;
 
 use arrow_array::types::{Float32Type, Float64Type, Int32Type};
 use arrow_array::{Array, FixedSizeBinaryArray};
@@ -73,8 +75,13 @@ impl SortKey {
         if self.is_word() {
             self.words(left.word(left_row), right.word(right_row))
         } else {
-            self.directed(left.bytes(left_row), right.bytes(right_row), |left, right| lex_native::compare(left, right))
+            self.compare_bytes(left.bytes(left_row), right.bytes(right_row))
         }
+    }
+
+    #[inline]
+    fn compare_bytes(self, left: Option<&[u8]>, right: Option<&[u8]>) -> Ordering {
+        self.directed(left, right, |left, right| lex_native::compare(left, right))
     }
 
     #[inline]
@@ -163,6 +170,126 @@ fn key_word(cell: KeyCell<'_>) -> Option<u64> {
 #[inline]
 fn first_word(bytes: &[u8]) -> u64 {
     u64::from_be_bytes(flat_order_step::prefix(bytes))
+}
+
+/// One slot per row. Byte keys borrow their complete value from the input, including
+/// the suffix of keys that share the same first word.
+enum FlatCells<'a> {
+    Words(Vec<Option<u64>>),
+    Bytes(Vec<Option<&'a [u8]>>),
+}
+
+pub(super) struct FlatKey<'a> {
+    key: SortKey,
+    cells: FlatCells<'a>,
+}
+
+impl<'a> FlatKey<'a> {
+    pub(super) fn new(key: SortKey, rows: usize) -> Self {
+        let cells = if key.is_word() {
+            FlatCells::Words(Vec::with_capacity(rows))
+        } else {
+            FlatCells::Bytes(Vec::with_capacity(rows))
+        };
+        Self { key, cells }
+    }
+
+    pub(super) fn append(&mut self, column: SortColumn<'a>, rows: usize, work: &dyn SortWork) -> Result<()> {
+        match &mut self.cells {
+            FlatCells::Words(words) => for row in 0..rows {
+                work.check_cancelled_at(row)?;
+                words.push(column.word(row));
+            },
+            FlatCells::Bytes(bytes) => for row in 0..rows {
+                work.check_cancelled_at(row)?;
+                bytes.push(column.bytes(row));
+            },
+        }
+        Ok(())
+    }
+
+    pub(super) fn order(keys: &[Self], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
+        // Amortize the bucket setup on large blocks. Wide tuples benefit from
+        // comparing only the leading keys until a tie is reached.
+        if len >= 2048 && keys.len() <= 2 && keys.iter().all(|key| key.key.is_word()) {
+            return radix_order(keys, len, work);
+        }
+        let mut comparisons = 0usize;
+        super::stable_sort(len, |left, right| {
+            work.check_cancelled_at(comparisons)?;
+            comparisons += 1;
+            Ok(keys.iter().map(|key| key.compare(left, right)).find(|cmp| !cmp.is_eq()).unwrap_or(Ordering::Equal))
+        })
+    }
+
+    #[inline]
+    #[allow(clippy::indexing_slicing, reason = "Each key has one cell per block ordinal and stable_sort supplies only those ordinals.")]
+    fn compare(&self, left: usize, right: usize) -> Ordering {
+        match &self.cells {
+            FlatCells::Words(words) => self.key.words(words[left], words[right]),
+            FlatCells::Bytes(bytes) => self.key.compare_bytes(bytes[left], bytes[right]),
+        }
+    }
+}
+
+pub(super) fn flat_key_bytes(rows: usize, width: usize) -> usize {
+    let slot = size_of::<Option<u64>>().max(size_of::<Option<&[u8]>>());
+    width.saturating_mul(size_of::<FlatKey<'_>>().saturating_add(rows.saturating_mul(slot)))
+}
+
+/// Stable least-significant-byte passes over the same ordering words as Top-K.
+/// Process secondary keys first. Each scatter preserves the preceding order
+/// within a bucket, so equal tuples retain their original input order.
+#[allow(clippy::indexing_slicing, reason = "The order is a permutation of the key rows. Each byte bucket plus the null bucket owns its counted span.")]
+fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
+    let mut order: Vec<_> = (0..len).collect();
+    let mut scratch = vec![0; len];
+    for key in keys.iter().rev() {
+        let FlatCells::Words(words) = &key.cells else { return Err(super::super::broken("A radix sort key has no ordering words")) };
+        let mask = if key.key.descending { u64::MAX } else { 0 };
+        let mut varying = 0u64;
+        let mut first = None;
+        let mut has_null = false;
+        for chunk in words.chunks(1024) {
+            work.check_cancelled()?;
+            for &word in chunk {
+                match word {
+                    Some(word) => varying |= *first.get_or_insert(word) ^ word,
+                    None => has_null = true,
+                }
+            }
+        }
+        if first.is_none() { continue; }
+        for shift in (0..64).step_by(8) {
+            // A single pass suffices to separate nulls from identical present words.
+            if (varying >> shift) & 255 == 0 && !(has_null && shift == 56) { continue; }
+            let bucket = |word: Option<u64>| match word {
+                Some(word) => (((word ^ mask) >> shift) & 255) as usize + usize::from(key.key.nulls_first),
+                None => if key.key.nulls_first { 0 } else { 256 },
+            };
+            let mut offsets = [0usize; 257];
+            for chunk in words.chunks(1024) {
+                work.check_cancelled()?;
+                for &word in chunk { offsets[bucket(word)] += 1; }
+            }
+            let mut start = 0;
+            for offset in &mut offsets {
+                let count = *offset;
+                *offset = start;
+                start += count;
+            }
+            for chunk in order.chunks(1024) {
+                work.check_cancelled()?;
+                for &row in chunk {
+                    let dest = &mut offsets[bucket(words[row])];
+                    scratch[*dest] = row;
+                    *dest += 1;
+                }
+            }
+            std::mem::swap(&mut order, &mut scratch);
+        }
+    }
+    Ok(order)
 }
 
 #[cfg(test)]

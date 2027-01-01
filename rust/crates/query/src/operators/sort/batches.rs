@@ -20,6 +20,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
 use super::super::morsel::MorselConfig;
 use super::super::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
+use super::flat_order::{FlatKey, SortColumn, SortKey, SortKind, flat_key_bytes};
 use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep, SemanticRows};
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
@@ -175,8 +176,8 @@ impl BatchSort {
     ) -> Result<()> {
         let heap = top_k.take().ok_or_else(|| super::super::broken("The Top-K heap is gone"))?;
         if let Some(surviving) = heap.into_fallback_batch(&self.plan)? {
-            let row_bytes = sort_input_bytes(&surviving, &self.key_columns, self.plan.work.as_ref())?;
-            block.append(surviving, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)?;
+            let size = block.including(&surviving, &self.key_columns, key_types, &self.plan)?;
+            block.append(surviving, size, &self.key_columns, self.shape, key_types, &self.plan)?;
         }
         Ok(())
     }
@@ -185,14 +186,14 @@ impl BatchSort {
         &mut self,
         block: &mut Block,
         runs: &mut Runs,
-        row_bytes: usize,
-        batch_len: usize,
+        batch: &ColumnBatch,
         retained_rows: Option<usize>,
         key_types: &KeyTypes,
-    ) -> Result<()> {
+    ) -> Result<BlockSize> {
         let context = self.plan.work.as_ref();
-        let next_rows = block.positions.len().saturating_add(batch_len);
-        let projected = block.working_set().saturating_add(row_bytes).saturating_add(ordering_bytes(next_rows));
+        let size = block.including(batch, &self.key_columns, key_types, &self.plan)?;
+        let next_rows = block.positions.len().saturating_add(batch.len);
+        let projected = size.projected(next_rows, self.key_columns.len(), block.scratch.bytes());
         let spill = batches_step::should_spill_block(
             self.in_memory,
             !block.positions.is_empty(),
@@ -206,10 +207,11 @@ impl BatchSort {
         if spill {
             key_types.validate()?;
             let full = std::mem::replace(block, Block::new(context.memory())?);
-            let ordered = full.order(&self.plan, &self.key_columns, self.shape)?;
+            let ordered = full.order(&self.plan, &self.key_columns, self.shape, key_types)?;
             runs.push(Self::spill(&self.plan, &self.projection, ordered).await?)?;
+            return block.including(batch, &self.key_columns, key_types, &self.plan);
         }
-        Ok(())
+        Ok(size)
     }
 
     fn maybe_order_retained(
@@ -229,7 +231,7 @@ impl BatchSort {
         }
         key_types.validate()?;
         let full = std::mem::replace(block, Block::new(self.plan.work.memory())?);
-        Ok(Some(full.order(&self.plan, &self.key_columns, self.shape)?))
+        Ok(Some(full.order(&self.plan, &self.key_columns, self.shape, key_types)?))
     }
 
     async fn append_sort_batch(
@@ -243,9 +245,8 @@ impl BatchSort {
     ) -> Result<()> {
         *semantic = batches_step::track_semantic_batch(self.semantic_page_rows, *semantic, batch.len, BLOCK_ROWS)
             .ok_or_else(sort_size_error)?;
-        let row_bytes = sort_input_bytes(&batch, &self.key_columns, self.plan.work.as_ref())?;
-        self.spill_block_if_needed(block, runs, row_bytes, batch.len, retained_rows, key_types).await?;
-        block.append(batch, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)
+        let size = self.spill_block_if_needed(block, runs, &batch, retained_rows, key_types).await?;
+        block.append(batch, size, &self.key_columns, self.shape, key_types, &self.plan)
     }
 
     fn reappend_pruned_candidates(
@@ -255,10 +256,9 @@ impl BatchSort {
         limit: usize,
         key_types: &mut KeyTypes,
     ) -> Result<()> {
-        let context = self.plan.work.as_ref();
         while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
-            let row_bytes = sort_input_bytes(&rows, &self.key_columns, context)?;
-            block.append(rows, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)?;
+            let size = block.including(&rows, &self.key_columns, key_types, &self.plan)?;
+            block.append(rows, size, &self.key_columns, self.shape, key_types, &self.plan)?;
         }
         Ok(())
     }
@@ -267,14 +267,14 @@ impl BatchSort {
         if !block.positions.is_empty() || !runs.files.is_empty() {
             key_types.validate()?;
         }
-        let tail_bytes = block.working_set().saturating_add(ordering_bytes(block.positions.len()));
+        let tail_bytes = block.size.projected(block.positions.len(), self.key_columns.len(), block.scratch.bytes());
         let spill_tail = batches_step::should_spill_tail(
             self.in_memory,
             !block.positions.is_empty(),
             tail_bytes,
             self.plan.work.options().memory_bytes,
         );
-        let tail = block.order(&self.plan, &self.key_columns, self.shape)?;
+        let tail = block.order(&self.plan, &self.key_columns, self.shape, key_types)?;
         if runs.files.is_empty() && !spill_tail {
             return Ok(Sorted::Memory(tail));
         }
@@ -540,14 +540,29 @@ fn sort_input_bytes(batch: &ColumnBatch, keys: &[usize], work: &dyn SortWork) ->
     })
 }
 
-fn ordering_bytes(rows: usize) -> usize {
-    rows.saturating_mul(4 * size_of::<usize>() + size_of::<Option<Key>>())
+/// Payload and key storage for the whole block. A page that cannot bind makes
+/// every row use structural keys, including rows already held by the block.
+#[derive(Clone, Copy)]
+enum BlockSize {
+    Flat(usize),
+    Structural(usize),
+}
+
+impl BlockSize {
+    fn projected(self, rows: usize, width: usize, scratch: usize) -> usize {
+        let ordering = rows.saturating_mul(4 * size_of::<usize>());
+        let bytes = match self {
+            Self::Flat(payload) => payload.saturating_add(flat_key_bytes(rows, width)),
+            Self::Structural(bytes) => bytes.saturating_add(rows.saturating_mul(size_of::<Option<Key>>())),
+        };
+        bytes.saturating_add(ordering).saturating_add(scratch)
+    }
 }
 
 struct Block {
     batches: Vec<Option<Source>>,
     positions: Vec<(usize, usize)>,
-    row_bytes: usize,
+    size: BlockSize,
     scratch: Arc<MemoryReservation>,
 }
 
@@ -561,19 +576,42 @@ impl Block {
         Ok(Self {
             batches: vec![],
             positions: vec![],
-            row_bytes: 0,
+            size: BlockSize::Flat(0),
             scratch: memory.reserve(256)?,
         })
     }
 
-    fn working_set(&self) -> usize {
-        self.row_bytes.saturating_add(self.scratch.bytes())
+    fn including(&self, batch: &ColumnBatch, columns: &[usize], types: &KeyTypes, plan: &SortPlan) -> Result<BlockSize> {
+        let work = plan.work.as_ref();
+        let held = match self.size {
+            BlockSize::Structural(bytes) => bytes,
+            BlockSize::Flat(payload) => {
+                if !columns.is_empty() && columns.len() == types.values.len() && columns.len() == plan.order.len()
+                    && columns.iter().zip(&types.values).all(|(&index, ty)| {
+                        let Some(kind) = SortKind::of(ty) else { return false };
+                        batch.columns.get(index).is_some_and(|column| {
+                            SortColumn::bind(column, batch.len, kind).is_some()
+                                && covered_arrow_key(column, batch.len, ty, work.memory())
+                        })
+                    })
+                {
+                    return Ok(BlockSize::Flat(payload.saturating_add(batch.working_set_bytes(work.memory())?)));
+                }
+                // Charge the earlier pages once on transition, before the spill decision.
+                let mut total = 0usize;
+                for source in self.batches.iter().flatten() {
+                    total = total.saturating_add(sort_input_bytes(&source.batch, columns, work)?);
+                }
+                total
+            }
+        };
+        Ok(BlockSize::Structural(held.saturating_add(sort_input_bytes(batch, columns, work)?)))
     }
 
     fn append(
         &mut self,
         batch: ColumnBatch,
-        row_bytes: usize,
+        size: BlockSize,
         columns: &[usize],
         shape: BatchShape,
         types: &mut KeyTypes,
@@ -587,11 +625,14 @@ impl Block {
         .ok_or_else(sort_size_error)?;
         let scratch = super::super::sole(&mut self.scratch)?;
         scratch.extend(base)?;
-        observe_scalar_keys(&batch, columns, shape, types, plan)?;
+        match size {
+            BlockSize::Flat(_) => plan.work.check_cancelled()?,
+            BlockSize::Structural(_) => observe_scalar_keys(&batch, columns, shape, types, plan)?,
+        }
         self.positions.reserve_exact(batch.len);
         let source = self.batches.len();
         self.positions.extend((0..batch.len).map(|row| (source, row)));
-        self.row_bytes = self.row_bytes.saturating_add(row_bytes);
+        self.size = size;
         self.batches.push(Some(Source { remaining: batch.len, batch }));
         Ok(())
     }
@@ -626,7 +667,29 @@ impl Block {
         super::super::sole(scratch)?.settle_to(bytes)
     }
 
-    fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape) -> Result<MemoryRun> {
+    fn flat_order(&self, plan: &SortPlan, columns: &[usize], types: &KeyTypes) -> Result<Vec<usize>> {
+        let len = self.positions.len();
+        if len < 2 { return Ok((0..len).collect()); }
+        let work = plan.work.as_ref();
+        work.check_cancelled()?;
+        ZoneId::parse(work.timezone())?;
+        let _storage = work.memory().reserve(flat_key_bytes(len, columns.len()))?;
+        let mut keys = Vec::with_capacity(columns.len());
+        for ((&index, ty), expr) in columns.iter().zip(&types.values).zip(&plan.order) {
+            let kind = SortKind::of(ty).ok_or_else(absent_row)?;
+            let mut key = FlatKey::new(SortKey { kind, descending: expr.descending, nulls_first: expr.nulls_first }, len);
+            for source in &self.batches {
+                let batch = &source.as_ref().ok_or_else(absent_row)?.batch;
+                let column = super::super::column_at(batch, index)?;
+                let reader = SortColumn::bind(column, batch.len, kind).ok_or_else(absent_row)?;
+                key.append(reader, batch.len, work)?;
+            }
+            keys.push(key);
+        }
+        FlatKey::order(&keys, len, work)
+    }
+
+    fn structural_order(&self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape) -> Result<Vec<usize>> {
         let context = plan.work.as_ref();
         let len = self.positions.len();
         let row_at = |index: usize| -> Result<(&ColumnBatch, usize)> {
@@ -634,8 +697,6 @@ impl Block {
             let source = self.batches.get(source).and_then(Option::as_ref).ok_or_else(absent_row)?;
             Ok((&source.batch, row))
         };
-        let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
-        let _temporary = context.memory().reserve(sort_scratch_bytes(len)?)?;
         let mut keys = BlockKeys::new(len, context.memory())?;
         let mut comparisons = 0usize;
         let compare = |left_index, right_index| {
@@ -646,7 +707,17 @@ impl Block {
                 comparison_key(batch, row, plan, key_columns, shape)
             })
         };
-        let mut order = stable_sort(len, compare)?;
+        stable_sort(len, compare)
+    }
+
+    fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape, types: &KeyTypes) -> Result<MemoryRun> {
+        let len = self.positions.len();
+        let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
+        let _temporary = plan.work.memory().reserve(sort_scratch_bytes(len)?)?;
+        let mut order = match self.size {
+            BlockSize::Flat(_) => self.flat_order(plan, key_columns, types)?,
+            BlockSize::Structural(_) => self.structural_order(plan, key_columns, shape)?,
+        };
         order.truncate(limit);
 
         let Self { mut batches, positions, mut scratch, .. } = self;
@@ -1345,11 +1416,11 @@ fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
             memory,
         )
         .unwrap();
-        let bytes = batch.working_set_bytes(memory).unwrap();
-        block.append(batch, bytes, &[0], BatchShape::Native, &mut key_types, &plan).unwrap();
+        let size = block.including(&batch, &[0], &key_types, &plan).unwrap();
+        block.append(batch, size, &[0], BatchShape::Native, &mut key_types, &plan).unwrap();
     }
     let before_prune = memory.used_bytes();
-    let mut run = block.order(&plan, &[0], BatchShape::Native).unwrap();
+    let mut run = block.order(&plan, &[0], BatchShape::Native, &key_types).unwrap();
     assert!(before_prune - memory.used_bytes() >= 1 << 18);
     let before_gather = memory.used_bytes();
     let first = run.next(&plan, &[0, 1], 1).unwrap().unwrap();
@@ -1490,6 +1561,138 @@ mod bound_tests {
     fn page(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
         let rows: Vec<Vec<Value>> = values.iter().copied().map(|v| vec![Value::I64(v)]).collect();
         ColumnBatch::from_rows(&rows, memory).unwrap()
+    }
+
+    #[tokio::test]
+    async fn flat_sort_stays_in_its_share_and_preserves_nulls_and_ties_across_pages() {
+        let fields: Vec<_> = (0..2).map(|i| rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(i), name: format!("k{i}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64).maybe(),
+        }).collect();
+        let schema = Schema::new(fields.clone()).unwrap();
+        let rows: Vec<_> = (0..8192i64).map(|i| {
+            let first = (i % 7 != 0).then_some((i % 3) - 1);
+            let second = (i % 11 != 0).then_some(match i % 5 {
+                0 => i64::MIN,
+                1 => i64::MAX,
+                _ => (i % 127) * 65537,
+            });
+            (first, second)
+        }).collect();
+        for descending in [false, true] {
+            for nulls_first in [false, true] {
+                let memory = MemoryBudget::new(1 << 20);
+                let mut expected: Vec<_> = (0..rows.len()).collect();
+                let direction = Direction::new(descending, nulls_first);
+                let compare = |a: Option<i64>, b: Option<i64>| {
+                    let key = |n: Option<i64>| n.map_or(OrderKey::Null, |v| OrderKey::Int(i128::from(v)));
+                    direction.compare_key(&key(a), &key(b))
+                };
+                expected.sort_by(|&a, &b| compare(rows[a].0, rows[b].0).then_with(|| compare(rows[a].1, rows[b].1)));
+                let pages = Pages {
+                    pages: rows.chunks(512).map(|chunk| {
+                        let cells: Vec<_> = chunk.iter().map(|&(a, b)| {
+                            vec![a.map_or(Value::Null, Value::I64), b.map_or(Value::Null, Value::I64)]
+                        }).collect();
+                        (ColumnBatch::from_rows(&cells, &memory).unwrap(), None)
+                    }).collect(),
+                    remaining: None,
+                    polls: Arc::new(AtomicUsize::new(0)),
+                };
+                let order = fields.iter().map(|field| SortExpr { expr: field.expression(), descending, nulls_first }).collect();
+                let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order,
+                    Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, u64::MAX).unwrap();
+                let input = sort.input.take().unwrap();
+                let Sorted::Memory(block) = sort.sort(input).await.unwrap() else { panic!("unexpected spill") };
+                assert_eq!(block.order.as_slice(), expected);
+                drop(block);
+                assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_mixed_page_reprices_all_keys_and_keeps_exact_numeric_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        let field = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let plan = SortPlan {
+            order: vec![SortExpr { expr: field.expression(), descending: false, nulls_first: false }],
+            schema: Arc::new(Schema::new(vec![field]).unwrap()),
+            limit: u64::MAX,
+            work: Arc::new(TestWork(Arc::clone(&memory), "UTC")),
+        };
+        let mut types = KeyTypes::declared(&plan).unwrap();
+        let mut block = Block::new(&memory).unwrap();
+        let first = page(&[9_007_199_254_740_993, 1], &memory);
+        let next = ColumnBatch::from_rows(&[vec![Value::F64(9_007_199_254_740_992.0)], vec![Value::I64(1)]], &memory).unwrap();
+        let full = [&first, &next].into_iter().map(|batch| sort_input_bytes(batch, &[0], plan.work.as_ref()).unwrap()).sum::<usize>();
+        let size = block.including(&first, &[0], &types, &plan).unwrap();
+        assert!(matches!(size, BlockSize::Flat(_)));
+        block.append(first, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
+        let size = block.including(&next, &[0], &types, &plan).unwrap();
+        assert!(matches!(size, BlockSize::Structural(bytes) if bytes == full));
+        block.append(next, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
+        let run = block.order(&plan, &[0], BatchShape::Native, &types).unwrap();
+        assert_eq!(run.order.as_slice(), [1, 3, 2, 0]);
+    }
+
+    #[tokio::test]
+    #[ignore = "local release measurement of full block ordering"]
+    async fn profile_full_block_order() {
+        const ROWS: usize = 65_536;
+        for (name, ty) in [("integer", ScalarType::I64), ("text", ScalarType::Utf8), ("ties", ScalarType::I64)] {
+            let value = |i: usize| ((i as u64).wrapping_mul(0x9e3779b97f4a7c15) >> 32) as i64;
+            let fields: Vec<_> = [ty, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| rtdb_plan::Field {
+                id: rtdb_plan::ColumnId(i as u32), name: format!("k{i}"), qualifier: None, qualified_only: false,
+                unnamed: false, data_type: LogicalType::Scalar(ty),
+            }).collect();
+            let schema = Schema::new(fields.clone()).unwrap();
+            let width = if name == "ties" { 2 } else { 1 };
+            let order: Vec<_> = fields[..width].iter().enumerate().map(|(i, field)| SortExpr {
+                expr: field.expression(), descending: i == 1, nulls_first: false,
+            }).collect();
+            let mut expected: Vec<_> = (0..ROWS).collect();
+            expected.sort_by_key(|&i| if name == "ties" { (value(i) % 8, -(value(i) % 127)) } else { (value(i), 0) });
+            let source = MemoryBudget::new(1 << 28);
+            let pages: Vec<_> = (0..ROWS).step_by(2048).map(|start| {
+                let rows: Vec<_> = (start..start + 2048).map(|i| {
+                    let v = value(i);
+                    let first = match name {
+                        "text" => Value::Utf8(format!("customer-{v:010}")),
+                        "ties" => Value::I64(v % 8),
+                        _ => Value::I64(v),
+                    };
+                    vec![first, Value::I64(v % 127)]
+                }).collect();
+                ColumnBatch::from_rows(&rows, &source).unwrap()
+            }).collect();
+            let mut samples = Vec::new();
+            for run in 0..8 {
+                let memory = MemoryBudget::new(1 << 28);
+                let input = Pages {
+                    pages: pages.iter().map(|page| (page.try_clone(&memory).unwrap(), None)).collect(),
+                    remaining: None,
+                    polls: Arc::new(AtomicUsize::new(0)),
+                };
+                let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), schema.clone(), order.clone(),
+                    Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, u64::MAX).unwrap().in_memory();
+                let input = sort.input.take().unwrap();
+                let start = std::time::Instant::now();
+                let Sorted::Memory(block) = sort.sort(input).await.unwrap() else { panic!("unexpected spill") };
+                let elapsed = start.elapsed();
+                assert_eq!(block.order.as_slice(), expected);
+                if run != 0 { samples.push(elapsed); }
+                drop(block);
+                assert_eq!(memory.used_bytes(), 0);
+                if run == 7 {
+                    samples.sort_unstable();
+                    println!("{name}: median={:?} peak={} samples={samples:?}", samples[3], memory.peak_bytes());
+                }
+            }
+        }
     }
 
     #[test]

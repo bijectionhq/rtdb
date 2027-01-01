@@ -342,6 +342,9 @@
 ---- Equality and order
 
 -- One equality and one order of values serve every SQL comparison: filters, IN, BETWEEN, join keys and residuals, sorts, MIN, MAX, window order and page exclusion.
+-- A sort may compare flat scalar columns directly when every page of the block admits the same order.
+-- Its memory share counts the retained pages and comparison storage, including any earlier keys that need decoding when a later page changes the layout.
+-- The result keeps input order among equal tuples across page and spill boundaries.
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only `IS NOT DISTINCT FROM`, a group, a set operation or a window partition puts two NULLs together, at any depth inside a list or struct.
 -- Every value is therefore in one group with itself, and `IS DISTINCT FROM` is never unknown.

@@ -1043,7 +1043,7 @@ async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_o
             a.cmp(&b)
         });
 
-        for (offset, fetch) in [(0u64, 10u64), (5, 15), (25, 25), (315, 20), (400, 10)] {
+        for (offset, fetch) in [(0u64, 10u64), (5, 15), (25, 25), (315, 20), (400, 10), (0, u64::MAX)] {
             let limit = offset + fetch;
             let start = (offset as usize).min(total_rows);
             let end = (limit as usize).min(total_rows);
