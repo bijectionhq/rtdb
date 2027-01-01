@@ -22,18 +22,64 @@
   "controls": {
     "range_chain_reversed": {
       "defect": "Puts the last range before the first in a chain of three ordered ranges.",
-      "mutate": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "find": "ensures follows(first, last),", "replace": "ensures follows(last, first),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "function": "a_later_range_follows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "find": "ensures follows(first, last),",
+          "replace": "ensures follows(last, first),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "function": "a_later_range_follows",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "function": "walks_in_order",
+          "category": "assertion failed"
+        }
+      ]
     },
     "range_keys_always_ascend": {
       "defect": "Orders the keys of disjoint ranges in ascending order even on a reverse walk.",
-      "mutate": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "find": "ensures leads(first.reverse, a, b),", "replace": "ensures leads(false, a, b),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "function": "ranges_that_follow_share_no_key", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "find": "ensures leads(first.reverse, a, b),",
+          "replace": "ensures leads(false, a, b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "function": "ranges_that_follow_share_no_key",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "function": "walks_in_order",
+          "category": "assertion failed"
+        }
+      ]
     },
     "empty_key_strictly_precedes_itself": {
       "defect": "Requires the empty key to precede every key strictly, including itself.",
-      "mutate": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "find": "ensures !before(key, Seq::<u8>::empty()),", "replace": "ensures before(Seq::<u8>::empty(), key),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/read/walk_ranges.rs", "function": "no_key_leads_the_empty_one", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "find": "ensures !before(key, Seq::<u8>::empty()),",
+          "replace": "ensures before(Seq::<u8>::empty(), key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/walk_ranges.rs",
+          "function": "no_key_leads_the_empty_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_later_slices_of_the_last_row_are_lost": {
       "defect": "A page that ended between two valid slices of a row goes on after the row, and its later slices are never shown.",

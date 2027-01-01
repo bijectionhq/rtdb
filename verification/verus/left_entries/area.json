@@ -30,8 +30,30 @@
   "controls": {
     "left_keys_break_order": {
       "defect": "Claim the composite entry key breaks comparison even though the row number obeys it.",
-      "mutate": [{"file": "verification/verus/left_entries/laws.rs", "find": "ensures obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),", "replace": "ensures !obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),"}],
-      "expect": [{"file": "verification/verus/left_entries/laws.rs", "function": "left_entries_are_ordered", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "find": "ensures obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),",
+          "replace": "ensures !obeys_cmp::<LeftKey>(), obeys_cmp::<u64>(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "left_entries_are_ordered",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "no_row_counts_as_never_erased_over_a_left_entry",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/left_entries/laws.rs",
+          "function": "the_list_and_the_question_agree",
+          "category": "precondition not satisfied"
+        }
+      ]
     },
     "fresh_table_invents_an_erase_time": {
       "defect": "A table starts with a nonzero erase time before any entry was recorded.",

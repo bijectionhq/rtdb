@@ -27,43 +27,154 @@
   "controls": {
     "an_open_end_gets_a_cut": {
       "defect": "A comparison that does not limit an end still cuts there.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "    if matches!(cut, RangeCut::Nowhere) { return None; }\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "edge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "    if matches!(cut, RangeCut::Nowhere) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_cut_before_a_value_passes_it": {
       "defect": "A cut before a value lies after its keys.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "RangeCut::Before => Some(at),", "replace": "RangeCut::Before => Some(successor(&at)),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "edge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "RangeCut::Before => Some(at),",
+          "replace": "RangeCut::Before => Some(successor(&at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_window_forgets_the_upper_cut": {
       "defect": "A comparison does not limit the upper end of the window.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "narrow(range, edge(lower_cut(relation), value), edge(upper_cut(relation), value))", "replace": "narrow(range, edge(lower_cut(relation), value), None)"}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "narrowed", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "narrow(range, edge(lower_cut(relation), value), edge(upper_cut(relation), value))",
+          "replace": "narrow(range, edge(lower_cut(relation), value), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "narrowed",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_joined_key_loses_its_prefix": {
       "defect": "A key is placed without the equality prefix.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "    key.extend_from_slice(prefix);\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "joined", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "    key.extend_from_slice(prefix);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_joined_key_loses_its_rest": {
       "defect": "A key ends at the equality prefix.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "    key.extend_from_slice(rest);\n", "replace": ""}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "joined", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "    key.extend_from_slice(rest);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_prefix_window_starts_at_its_end": {
       "defect": "The lower edge behind a prefix is taken from the upper edge.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "joined(prefix, &range.0)", "replace": "joined(prefix, &range.1)"}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "under", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "joined(prefix, &range.0)",
+          "replace": "joined(prefix, &range.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "under",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_prefix_window_ends_at_its_start": {
       "defect": "The upper edge behind a prefix is taken from the lower edge.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "joined(prefix, &range.1)", "replace": "joined(prefix, &range.0)"}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "under", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "joined(prefix, &range.1)",
+          "replace": "joined(prefix, &range.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "under",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "under",
+          "category": "precondition not satisfied"
+        }
+      ]
     },
     "successor_excludes_the_same_value": {
       "defect": "Excludes keys at the bound itself from the interval below its encoded successor.",
-      "mutate": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "find": "lex::before(code(held) + tail, successor_spec(code(value))) == (held == value || key_before(held, value)),", "replace": "lex::before(code(held) + tail, successor_spec(code(value))) == key_before(held, value),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/index_seek/window.rs", "function": "beside", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "find": "lex::before(code(held) + tail, successor_spec(code(value))) == (held == value || key_before(held, value)),",
+          "replace": "lex::before(code(held) + tail, successor_spec(code(value))) == key_before(held, value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "narrowed",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query/src/sections/index_seek/window.rs",
+          "function": "of",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_window_forgets_the_lower_cut": {
       "defect": "A window drops the lower cut of a comparison, so it reads rows below the bound.",
@@ -152,8 +263,20 @@
     },
     "common_prefix_erases_order": {
       "defect": "Prepending the same bytes makes both keys tie.",
-      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(prefix + a, prefix + b) == before(a, b),", "replace": "ensures before(prefix + a, prefix + b) == before(a, b), prefix + a == prefix + b,"}],
-      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "ensures before(prefix + a, prefix + b) == before(a, b),",
+          "replace": "ensures before(prefix + a, prefix + b) == before(a, b), prefix + a == prefix + b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/lex.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

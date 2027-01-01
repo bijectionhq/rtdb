@@ -33,17 +33,37 @@
   "controls": {
     "a_walk_of_revocations_is_empty": {
       "defect": "Claim that the walk of the revocations lists no row.",
-      "mutate": [{"file": "rust/crates/domain/src/principal_revocation.rs", "find": "    ensures listed(held, walk),", "replace": "    ensures listed(held, walk), walk.len() == 0,"}],
-      "expect": [{"file": "rust/crates/domain/src/principal_revocation.rs", "function": "a_walk_lists_every_row", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    ensures listed(held, walk),",
+          "replace": "    ensures listed(held, walk), walk.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "a_walk_lists_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "default_rows_may_already_revoke_a_principal": {
       "defect": "The initial snapshot admits well-formed rows from before the first observation.",
-      "mutate": [{
-        "file": "rust/crates/domain/src/principal_revocation.rs",
-        "find": "out.stands(), forall|p: Digest| !(#[trigger] out.holds(p)),",
-        "replace": "out.stands(),"
-      }],
-      "expect": [{"file":"rust/crates/domain/src/principal_revocation.rs","function":"empty","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "out.stands(), forall|p: Digest| !(#[trigger] out.holds(p)),",
+          "replace": "out.stands(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fold_a_principalrevocations_names_no_cell": {
       "defect": "Returns an empty cell name for every snapshot.",
@@ -102,7 +122,7 @@
         {
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "return Err(DeltaRefusal::Conflicting);",
-          "replace": "return Ok(new_rows);"
+          "replace": "return Ok(Vec::new());"
         }
       ],
       "expect": [
@@ -310,6 +330,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "function": "new",

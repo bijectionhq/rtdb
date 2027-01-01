@@ -36,13 +36,37 @@
   "controls": {
     "one_tag_accounts_for_every_mark": {
       "defect": "Reduce the marks of the whole list to the selected tag's mark.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag),", "replace": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag), raised_by(unions(), 0u64, marks(tags)) == mark(tag[0]),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "a_listed_tag_is_marked", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag),",
+          "replace": "ensures marked(raised_by(unions(), 0u64, marks(tags)), tag), raised_by(unions(), 0u64, marks(tags)) == mark(tag[0]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "a_listed_tag_is_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "no_page_is_passed_over": {
       "defect": "Open every page, also one that keeps none of the rows.",
-      "mutate": [{"file": "verification/verus/zone_compiled/laws.rs", "find": "assert(out is MayMatch || keeps_none(case@, places));", "replace": "assert(out is MayMatch);"}],
-      "expect": [{"file": "verification/verus/zone_compiled/laws.rs", "function": "a_page_passed_over_has_no_kept_row", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/zone_compiled/laws.rs",
+          "find": "assert(out is MayMatch || keeps_none(case@, places));",
+          "replace": "assert(out is MayMatch);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/zone_compiled/laws.rs",
+          "function": "a_page_passed_over_has_no_kept_row",
+          "category": "assertion failed"
+        }
+      ]
     },
     "an_erasure_scan_skips_the_page_of_its_unit": {
       "defect": "Expect the scan to skip the page that holds a row of its unit.",
@@ -539,18 +563,54 @@
     },
     "a_page_lacks_its_own_mark": {
       "defect": "A page claims not to be marked for a tag that it holds.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures !marked(asked, tag),", "replace": "ensures !marked(held, tag),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "no_common_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures !marked(asked, tag),",
+          "replace": "ensures !marked(held, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "no_common_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_page_lacks_its_own_slot": {
       "defect": "A page claims to have no slot for a tag that it holds.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures !has_slot(stems.list(), asked, tag),", "replace": "ensures !has_slot(stems.list(), held, tag),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "no_common_slot", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "ensures !has_slot(stems.list(), asked, tag),",
+          "replace": "ensures !has_slot(stems.list(), held, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "no_common_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_tag_has_thirty_one_bytes": {
       "defect": "The tags of a page claim to take one byte less each.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures end_to_end(views(tags)).len() == 32 * tags.len(),", "replace": "ensures end_to_end(views(tags)).len() == 31 * tags.len(),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "tags_have_one_width", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "find": "joined_length(views(tags), 32);",
+          "replace": "joined_length(views(tags), 32);\n    assert(end_to_end(views(tags)).len() == 31 * tags.len());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/compiled.rs",
+          "function": "tags_have_one_width",
+          "category": "assertion failed"
+        }
+      ]
     },
     "one_side_has_the_join": {
       "defect": "Claims that the marks which were added already have all of the join.",

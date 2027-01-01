@@ -70,58 +70,190 @@
   "controls": {
     "a_repeated_unit_is_charged_again": {
       "defect": "Charge a unit that was charged before.",
-      "mutate": [{"file": "rust/crates/schema/src/model/charge.rs", "find": "+ if repeated(units, n) { 0nat } else { units[n]@.len() },", "replace": "+ units[n]@.len(),"}],
-      "expect": [{"file": "rust/crates/schema/src/model/charge.rs", "function": "distinct_step", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "    reveal(distinct_len);\n}",
+          "replace": "    reveal(distinct_len);\n    assert(distinct_len(units, n + 1) == distinct_len(units, n) + units[n]@.len());\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "function": "distinct_step",
+          "category": "assertion failed"
+        }
+      ]
     },
     "key_widening_accepts_nonkeys": {
       "defect": "Treat a narrow integer that widens to I64 as an identical key type.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "requires schema_step::key_type(one), schema_step::key_type(other),", "replace": "requires schema_step::key_type(other),"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "key_types_stay_apart", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "requires schema_step::key_type(one), schema_step::key_type(other),",
+          "replace": "requires schema_step::key_type(other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "key_types_stay_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "repeat_forgets_prior": {
       "defect": "Forget the existing field when repeating a column declaration.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "field_of(false, temporal, Some(true))", "replace": "field_of(false, temporal, None)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "a_repeated_column_is_kept", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "field_of(false, temporal, Some(true))",
+          "replace": "field_of(false, temporal, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "a_repeated_column_is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "buffers_double_first": {
       "defect": "Charge the first field list twice and omit the second.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "pages_step::total(one) + pages_step::total(other)", "replace": "pages_step::total(one) + pages_step::total(one)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "buffers_add_up", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "pages_step::total(one) + pages_step::total(other)",
+          "replace": "pages_step::total(one) + pages_step::total(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "buffers_add_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pin_floor_moves_to_head": {
       "defect": "Raise the restore floor to the previous head as the head advances.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "restorable(time, from, later, feed)", "replace": "restorable(time, through, later, feed)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "a_later_head_refuses_no_pin", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "restorable(time, from, later, feed)",
+          "replace": "restorable(time, through, later, feed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "a_later_head_refuses_no_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "witness_equality_retries": {
       "defect": "Retry a rejected pin under the identical witness.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "backup_step::says_no_more(judged, judged)", "replace": "!backup_step::says_no_more(judged, judged)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "a_pin_is_judged_once_under_each_witness", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "backup_step::says_no_more(judged, judged)",
+          "replace": "!backup_step::says_no_more(judged, judged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "a_pin_is_judged_once_under_each_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "last_position_ignores_cut": {
       "defect": "Ignore the cut when bounding the last position.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "cut <= backup_step::later(ordered, cut)", "replace": "cut <= backup_step::later(ordered, ordered)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "the_last_position_covers_both", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "cut <= backup_step::later(ordered, cut)",
+          "replace": "cut <= backup_step::later(ordered, ordered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "the_last_position_covers_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "identity_reuses_held": {
       "defect": "Return the held identity instead of its successor.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "earlier < service_step::following(held)->Some_0", "replace": "earlier < held"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "a_given_identity_is_new", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "earlier < service_step::following(held)->Some_0",
+          "replace": "earlier < held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "a_given_identity_is_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_charge_drops_one": {
       "defect": "Omit the final part when charging the row in reverse order.",
-      "mutate": [{"file": "verification/verus/w22_c04_steps/laws.rs", "find": "wire_charge::capped((sum + other) as int) + one", "replace": "wire_charge::capped((sum + other) as int)"}],
-      "expect": [{"file": "verification/verus/w22_c04_steps/laws.rs", "function": "a_charge_ignores_the_order_of_its_parts", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "find": "wire_charge::capped((sum + other) as int) + one",
+          "replace": "wire_charge::capped((sum + other) as int) as int"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c04_steps/laws.rs",
+          "function": "a_charge_ignores_the_order_of_its_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fold-redeclaration": {
       "defect": "Carry the prior columns across a key change.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "find": "    if same_key { Some(prior) } else { None }\n}", "replace": "    if !same_key { Some(prior) } else { None }\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "function": "redeclaration", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "find": "    if same_key { Some(prior) } else { None }\n}",
+          "replace": "    if !same_key { Some(prior) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "function": "redeclaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fold-key-leg": {
       "defect": "Accept a non-scalar key leg with no scalar verdict.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "find": "    null || matches!(scalar, Some(true))\n}", "replace": "    null || !matches!(scalar, Some(false))\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "function": "key_leg", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "find": "    null || matches!(scalar, Some(true))\n}",
+          "replace": "    null || !matches!(scalar, Some(false))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+          "function": "key_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c04_schema_is_key_type": {
       "defect": "Refuses a table whose key is a UUID.",
@@ -754,13 +886,47 @@
     },
     "the_next_count_adds_nothing": {
       "defect": "The next count claims to add nothing to the total.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "find": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + counts[at],", "replace": "ensures total(counts.take(at + 1)) == total(counts.take(at)),"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "function": "one_count_more", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + counts[at],",
+          "replace": "ensures total(counts.take(at + 1)) == total(counts.take(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "one_count_more",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "total_buffers",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "total_buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_whole_is_more_than_itself": {
       "defect": "All of the counts claim to total less than themselves.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "find": "ensures total(counts.take(at)) <= total(counts),", "replace": "ensures total(counts.take(at)) < total(counts),"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "function": "a_part_is_no_more", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "ensures total(counts.take(at)) <= total(counts),",
+          "replace": "ensures total(counts.take(at)) < total(counts),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "function": "a_part_is_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

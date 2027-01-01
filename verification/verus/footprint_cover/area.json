@@ -38,113 +38,382 @@
   "controls": {
     "equal_keys_sort_before_each_other": {
       "defect": "The byte comparison accepts equality as strict order.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "matches!(lex_native::compare(left, right), Ordering::Less)", "replace": "matches!(lex_native::compare(left, right), Ordering::Less | Ordering::Equal)"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "below", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "matches!(lex_native::compare(left, right), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(left, right), Ordering::Less | Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lower_endpoint_is_excluded": {
       "defect": "A registry range excludes its first key.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!below(key, range.0.as_slice()) && below(key, range.1.as_slice())", "replace": "below(range.0.as_slice(), key) && below(key, range.1.as_slice())"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "in_member_range", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!below(key, range.0.as_slice()) && below(key, range.1.as_slice())",
+          "replace": "below(range.0.as_slice(), key) && below(key, range.1.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "in_member_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "registry_end_is_unbounded": {
       "defect": "An empty registry end acts as an unbounded index end.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!below(key, range.0.as_slice()) && below(key, range.1.as_slice())", "replace": "!below(key, range.0.as_slice()) && (range.1.is_empty() || below(key, range.1.as_slice()))"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "in_member_range", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!below(key, range.0.as_slice()) && below(key, range.1.as_slice())",
+          "replace": "!below(key, range.0.as_slice()) && (range.1.is_empty() || below(key, range.1.as_slice()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "in_member_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "inner_start_is_ignored": {
       "defect": "An inner range can begin before its enclosing range.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!below(inner.0.as_slice(), outer.0.as_slice()) && (outer.1.len() == 0", "replace": "(outer.1.len() == 0"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "encloses", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!below(inner.0.as_slice(), outer.0.as_slice()) && (outer.1.len() == 0",
+          "replace": "(outer.1.len() == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "encloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "finite_end_order_is_reversed": {
       "defect": "An inner range can extend beyond a finite outer end.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!below(outer.1.as_slice(), inner.1.as_slice())", "replace": "!below(inner.1.as_slice(), outer.1.as_slice())"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "encloses", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!below(outer.1.as_slice(), inner.1.as_slice())",
+          "replace": "!below(inner.1.as_slice(), outer.1.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "encloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_first_shared_range": {
       "defect": "The search skips its first candidate when the window is nonempty.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "    (first, end)\n}", "replace": "    (if first < end { first + 1 } else { first }, end)\n}"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "sharing", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "    (first, end)\n}",
+          "replace": "    (if first < end { first + 1 } else { first }, end)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "sharing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "outside_entry_changes_sum": {
       "defect": "An entry outside all ranges changes the sum.",
-      "mutate": [{"file": "rust/crates/index-witness/src/count.rs", "find": "if !contains(ranges, key) { return Some(total); }", "replace": "if !contains(ranges, key) { return total.checked_add(by as i128); }"}],
-      "expect": [{"file": "rust/crates/index-witness/src/count.rs", "function": "count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "if !contains(ranges, key) { return Some(total); }",
+          "replace": "if !contains(ranges, key) { return total.checked_add(by as i128); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "outside_entry_clears_sum": {
       "defect": "An entry outside all ranges clears the accumulated total.",
-      "mutate": [{"file": "rust/crates/index-witness/src/count.rs", "find": "if !contains(ranges, key) { return Some(total); }", "replace": "if !contains(ranges, key) { return Some(0); }"}],
-      "expect": [{"file": "rust/crates/index-witness/src/count.rs", "function": "count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "if !contains(ranges, key) { return Some(total); }",
+          "replace": "if !contains(ranges, key) { return Some(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "new_entry_is_subtracted": {
       "defect": "A new entry counts as a withdrawal.",
-      "mutate": [{"file": "rust/crates/index-witness/src/count.rs", "find": "if new { total.checked_add(by as i128) }", "replace": "if new { total.checked_sub(by as i128) }"}],
-      "expect": [{"file": "rust/crates/index-witness/src/count.rs", "function": "count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "if new { total.checked_add(by as i128) }",
+          "replace": "if new { total.checked_sub(by as i128) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "overflow_retains_old_total": {
       "defect": "An overflowing addition silently retains the previous total.",
-      "mutate": [{"file": "rust/crates/index-witness/src/count.rs", "find": "if new { total.checked_add(by as i128) }", "replace": "if new { Some(total.checked_add(by as i128).unwrap_or(total)) }"}],
-      "expect": [{"file": "rust/crates/index-witness/src/count.rs", "function": "count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "if new { total.checked_add(by as i128) }",
+          "replace": "if new { Some(total.checked_add(by as i128).unwrap_or(total)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "underflow_retains_old_total": {
       "defect": "An underflowing withdrawal silently retains the previous total.",
-      "mutate": [{"file": "rust/crates/index-witness/src/count.rs", "find": "else { total.checked_sub(by as i128) }", "replace": "else { Some(total.checked_sub(by as i128).unwrap_or(total)) }"}],
-      "expect": [{"file": "rust/crates/index-witness/src/count.rs", "function": "count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "else { total.checked_sub(by as i128) }",
+          "replace": "else { Some(total.checked_sub(by as i128).unwrap_or(total)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_range_ahead_is_open": {
       "defect": "Take a range for an open one because it is ahead of another.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures ahead(left, right),", "replace": "ensures ahead(left, right), open(left),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "ahead_of_all", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures ahead(left, right),",
+          "replace": "ensures ahead(left, right), open(left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "ahead_of_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_list_back_to_front_ascends": {
       "defect": "Claim that a list back to front is in ascending order.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "==> ahead(#[trigger] all[j], #[trigger] all[i]),", "replace": "==> ahead(#[trigger] all[j], #[trigger] all[i]), separated(all),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "behind", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "==> ahead(#[trigger] all[j], #[trigger] all[i]),",
+          "replace": "==> ahead(#[trigger] all[j], #[trigger] all[i]), separated(all),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "two_keys_in_order_differ": {
       "defect": "Promise that three keys in order are not all equal.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "!lex::before(b, a) && !lex::before(c, b) ==> !lex::before(c, a),", "replace": "!lex::before(b, a) && !lex::before(c, b) ==> lex::before(a, c),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "three", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "!lex::before(b, a) && !lex::before(c, b) ==> !lex::before(c, a),",
+          "replace": "!lex::before(b, a) && !lex::before(c, b) ==> lex::before(a, c),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "three",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_pushed_range_covers_no_key": {
       "defect": "Push a range without the keys that lie in it.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures covers(ranges.push(range), key) == (covers(ranges, key) || lies_in(range, key)),", "replace": "ensures covers(ranges.push(range), key) == covers(ranges, key),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "covers_pushed", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "    if lies_in(range, key) { assert(all[ranges.len() as int] == range); }",
+          "replace": "    if lies_in(range, key) { assert(all[ranges.len() as int] == range); }\n    assert(covers(ranges.push(range), key) == covers(ranges, key));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "covers_pushed",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_popped_range_covered_no_key": {
       "defect": "Pop a range as if no key lay in it alone.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures covers(ranges, key) == (covers(ranges.drop_last(), key) || lies_in(ranges.last(), key)),", "replace": "ensures covers(ranges, key) == covers(ranges.drop_last(), key),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "covers_popped", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures covers(ranges, key) == (covers(ranges.drop_last(), key) || lies_in(ranges.last(), key)),",
+          "replace": "ensures covers(ranges, key) == covers(ranges.drop_last(), key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "covers_popped",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_merged_range_is_the_overlap": {
       "defect": "Keep only the keys that lie in both merged ranges.",
-      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "ensures lies_in(both, key) == (lies_in(left, key) || lies_in(right, key)),", "replace": "ensures lies_in(both, key) == (lies_in(left, key) && lies_in(right, key)),"}],
-      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "meets", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "ensures lies_in(both, key) == (lies_in(left, key) || lies_in(right, key)),",
+          "replace": "ensures lies_in(both, key) == (lies_in(left, key) && lies_in(right, key)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "meets",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "merged",
+          "category": "assertion failed"
+        }
+      ]
     },
     "merged_read_misses_key": {
       "defect": "Lose a key held by an input range during merging.",
-      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&footprint, key);\n    assert(found);", "replace": "let found = contains(&footprint, key);\n    assert(!found);"}],
-      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_key_that_was_read_is_found", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "find": "let found = contains(&footprint, key);\n    assert(found);",
+          "replace": "let found = contains(&footprint, key);\n    assert(!found);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "function": "a_key_that_was_read_is_found",
+          "category": "assertion failed"
+        }
+      ]
     },
     "merge_invents_coverage": {
       "defect": "Report a key outside every input range as covered.",
-      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&footprint, key);\n    assert(!found);", "replace": "let found = contains(&footprint, key);\n    assert(found);"}],
-      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_key_that_was_not_read_is_not_found", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "find": "let found = contains(&footprint, key);\n    assert(!found);",
+          "replace": "let found = contains(&footprint, key);\n    assert(found);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "function": "a_key_that_was_not_read_is_not_found",
+          "category": "assertion failed"
+        }
+      ]
     },
     "pairing_loses_coverage": {
       "defect": "Drop an already covered key when pairing ranges.",
-      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&smaller, key);\n    assert(found);", "replace": "let found = contains(&smaller, key);\n    assert(!found);"}],
-      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_smaller_footprint_finds_no_less", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "find": "let found = contains(&smaller, key);\n    assert(found);",
+          "replace": "let found = contains(&smaller, key);\n    assert(!found);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "function": "a_smaller_footprint_finds_no_less",
+          "category": "assertion failed"
+        }
+      ]
     },
     "skip_first_registration": {
       "defect": "Exclude the first registered range even when it holds the key.",
-      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "assert(first <= at@ < end);", "replace": "assert(first < at@ < end);"}],
-      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_held_key_of_a_place_is_registered", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "find": "assert(first <= at@ < end);",
+          "replace": "assert(first < at@ < end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "function": "a_held_key_of_a_place_is_registered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "both_pages_must_cover_key": {
       "defect": "Require each page to cover keys that occur only on the other page.",
-      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "assert(covers(first@, key@) || covers(rest@, key@));", "replace": "assert(covers(first@, key@) && covers(rest@, key@));"}],
-      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_paused_answer_and_its_continuation_miss_no_key", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "find": "assert(covers(first@, key@) || covers(rest@, key@));",
+          "replace": "assert(covers(first@, key@) && covers(rest@, key@));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_cover/laws.rs",
+          "function": "a_paused_answer_and_its_continuation_miss_no_key",
+          "category": "assertion failed"
+        }
+      ]
     },
     "an_unordered_list_is_searched": {
       "defect": "A stored list of several ranges is searched although it is not in order.",

@@ -45,78 +45,268 @@
   "controls": {
     "same_kind_always_ties": {
       "defect": "Tie all values of the same kind even when their payloads are ordered.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "rank_of(a) == rank_of(b) && !placed(a) ==> value_order(a, b) == Ordering::Equal", "replace": "rank_of(a) == rank_of(b) ==> value_order(a, b) == Ordering::Equal"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "kinds_come_first", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "rank_of(a) == rank_of(b) && !placed(a) ==> value_order(a, b) == Ordering::Equal",
+          "replace": "rank_of(a) == rank_of(b) ==> value_order(a, b) == Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "kinds_come_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "swap_preserves_value_order": {
       "defect": "Keep the comparison direction when exchanging two values.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures value_order(a, b) == reversed(value_order(b, a)),", "replace": "ensures value_order(a, b) == value_order(b, a),"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "two_values", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "ensures value_order(a, b) == reversed(value_order(b, a)),",
+          "replace": "ensures value_order(a, b) == value_order(b, a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "two_values",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "values_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "one_value_tie_suffices": {
       "defect": "Tie the endpoints of a sorted triple when only one adjacent pair ties.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "value_order(a, b) == Ordering::Equal && value_order(b, c) == Ordering::Equal", "replace": "value_order(a, b) == Ordering::Equal || value_order(b, c) == Ordering::Equal"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "three_values", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "value_order(a, b) == Ordering::Equal && value_order(b, c) == Ordering::Equal",
+          "replace": "value_order(a, b) == Ordering::Equal || value_order(b, c) == Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "three_values",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "values_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "boolean_true_first": {
       "defect": "Place true before false in the ascending value order.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures lawful(in_order().ord),", "replace": "ensures lawful(in_order().ord), value_order(Value::Bool(true), Value::Bool(false)) == Ordering::Less,"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "values_are_ordered", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "ensures lawful(in_order().ord),",
+          "replace": "ensures lawful(in_order().ord), value_order(Value::Bool(true), Value::Bool(false)) == Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "values_are_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "short_key_always_first": {
       "defect": "Give key width priority over the first unequal component.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures key_order(a, b) == reversed(key_order(b, a)),", "replace": "ensures key_order(a, b) == reversed(key_order(b, a)), a.parts().len() < b.parts().len() ==> key_order(a, b) == Ordering::Less,"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "two_keys", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "ensures key_order(a, b) == reversed(key_order(b, a)),",
+          "replace": "ensures key_order(a, b) == reversed(key_order(b, a)), a.parts().len() < b.parts().len() ==> key_order(a, b) == Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "two_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "descending_keys_never_tie": {
       "defect": "Demand strict descent even when all three keys tie.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "        key_order(a, c) != Ordering::Less,", "replace": "        key_order(a, c) == Ordering::Greater,"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "three_keys", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "        key_order(a, c) != Ordering::Less,",
+          "replace": "        key_order(a, c) == Ordering::Greater,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "three_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "key_comparison_breaks_reflexivity": {
       "defect": "Require each key to compare strictly below itself.",
-      "mutate": [{"file": "verification/verus/join_key/laws.rs", "find": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(),", "replace": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(), forall|x: OrderedKey| #[trigger] key_order(x, x) == Ordering::Less,"}],
-      "expect": [{"file": "verification/verus/join_key/laws.rs", "function": "keys_are_ordered", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(),",
+          "replace": "ensures obeys_cmp::<OrderedKey>(), obeys_cmp::<&OrderedKey>(), forall|x: OrderedKey| #[trigger] key_order(x, x) == Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "keys_are_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_parts_have_one_length": {
       "defect": "Two lists of parts are compared only when they have one length.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures parts_order(a, b) == between(in_order(), a, b),", "replace": "ensures parts_order(a, b) == between(in_order(), a, b), a.len() == b.len(),"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "parts_order_is", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "ensures parts_order(a, b) == between(in_order(), a, b),",
+          "replace": "ensures parts_order(a, b) == between(in_order(), a, b), a.len() == b.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "parts_order_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "held_values_are_all_equal": {
       "defect": "Any two lists of values that a key can hold are equal.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len),", "replace": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len), a == b,"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "held_values_compare_alike", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len),",
+          "replace": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len), a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "held_values_compare_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "compared_keys_have_the_same_parts": {
       "defect": "Two keys that are compared have the same parts.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()),", "replace": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()), a.parts() == b.parts(),"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "key_order_under_is", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()),",
+          "replace": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()), a.parts() == b.parts(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "key_order_under_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reject_valid_key": {
       "defect": "The constructor rejects a key after every component passed admission.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Self(values))", "replace": "None"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "ordered", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "Some(Self(values))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lose_decimal_scale": {
       "defect": "A decimal component loses its scale when copied into an interest key.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Value::Decimal { scale: *scale, unscaled: *unscaled })", "replace": "Some(Value::Decimal { scale: 0, unscaled: *unscaled })"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "Some(Value::Decimal { scale: *scale, unscaled: *unscaled })",
+          "replace": "Some(Value::Decimal { scale: 0, unscaled: *unscaled })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "id_becomes_binary": {
       "defect": "A copied row identifier becomes an ordinary byte string.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Value::Id(copy))", "replace": "Some(Value::Binary(copy))"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "Some(Value::Id(copy))",
+          "replace": "Some(Value::Binary(copy))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_null_component": {
       "defect": "A null component is refused even though it has an order.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Value::Null => Some(Value::Null),", "replace": "Value::Null => None,"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "component", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "Value::Null => Some(Value::Null),",
+          "replace": "Value::Null => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "discard_directional_result": {
       "defect": "The directional comparison reports a tie after comparing the key components.",
-      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        out", "replace": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        Ordering::Equal"}],
-      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "compare_under", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "find": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        out",
+          "replace": "            held_values_compare_alike(raw, left@, right@, shorter(left@.len() as int, right@.len() as int));\n        }\n        Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
+          "function": "compare_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_loses_its_components": {
       "defect": "The index receives an empty vector even when the stored vector has components.",

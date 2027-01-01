@@ -23,13 +23,37 @@
   "controls": {
     "ignore_shared_key_prefix": {
       "defect": "Use only the suffix as the decoded key even when it shares a prefix.",
-      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures spells(bytes, read.push(one), left),", "replace": "ensures spells(bytes, read.push(one), left), one.key == one.suffix,"}],
-      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "ensures spells(bytes, read.push(one), left),",
+          "replace": "ensures spells(bytes, read.push(one), left), one.key == one.suffix,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "require_strict_key_increase": {
       "defect": "Reject equal consecutive keys in a nondecreasing run.",
-      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures rising(read.push(one)),", "replace": "ensures rising(read.push(one)), read.len() > 0 ==> lex::before(last_key(read), one.key),"}],
-      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more_rises", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "ensures rising(read.push(one)),",
+          "replace": "ensures rising(read.push(one)), read.len() > 0 ==> lex::before(last_key(read), one.key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "one_more_rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_kept_entry_is_dropped": {
       "defect": "The first entry of a range is read and not given back.",
@@ -225,13 +249,47 @@
     },
     "a_part_read_leaves_everything": {
       "defect": "The end after a part claims to be the end before it.",
-      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures is_end(whole, after),", "replace": "ensures is_end(whole, after), after == middle,"}],
-      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "a_part_leaves_an_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "ensures is_end(whole, after),",
+          "replace": "ensures is_end(whole, after), after == middle,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "a_part_leaves_an_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_key_outside_the_range_is_chosen": {
       "defect": "A key that lies outside of the asked range claims to be chosen.",
-      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "== (if lies(one.key, lo, hi) { chosen(read, lo, hi).push(one.key) } else { chosen(read, lo, hi) }),", "replace": "== chosen(read, lo, hi).push(one.key),"}],
-      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more_chosen", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "== (if lies(one.key, lo, hi) { chosen(read, lo, hi).push(one.key) } else { chosen(read, lo, hi) }),",
+          "replace": "== chosen(read, lo, hi).push(one.key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "one_more_chosen",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "function": "read_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

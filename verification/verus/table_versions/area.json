@@ -45,18 +45,54 @@
   "controls": {
     "singleton_mask_reported_empty": {
       "defect": "Report a mask advancing one table as empty.",
-      "mutate": [{"file": "verification/verus/table_versions/laws.rs", "find": "    mask.is_empty()\n", "replace": "    !mask.is_empty()\n"}],
-      "expect": [{"file": "verification/verus/table_versions/laws.rs", "function": "a_table_is_something", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "    mask.is_empty()\n",
+          "replace": "    !mask.is_empty()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "a_table_is_something",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "mask_omits_second_table": {
       "defect": "Drop the second table from a two-table version mask.",
-      "mutate": [{"file": "verification/verus/table_versions/laws.rs", "find": "    out.add(second);\n    out", "replace": "    out"}],
-      "expect": [{"file": "verification/verus/table_versions/laws.rs", "function": "both_tables_are_advanced", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "    out.add(second);\n    out",
+          "replace": "    out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "both_tables_are_advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "genesis_has_a_time": {
       "defect": "Read a time for genesis.",
-      "mutate": [{"file": "verification/verus/table_versions/laws.rs", "find": "if position == 0 { 0i64 } else { time }", "replace": "if position == 0 { time } else { time }"}],
-      "expect": [{"file": "verification/verus/table_versions/laws.rs", "function": "cut_time_round_trip", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "if position == 0 { 0i64 } else { time }",
+          "replace": "if position == 0 { time } else { time }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "cut_time_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     },
     "every_cut_is_written_as_genesis": {
       "defect": "The time of every cut is written as that of the empty database.",
@@ -470,7 +506,7 @@
         {
           "file": "rust/crates/domain/src/table_versions/mask.rs",
           "find": "{ Self { catalog, erasure, tables } }",
-          "replace": "{ let _ = catalog; Self { catalog: false, erasure, domains } }"
+          "replace": "{ let _ = catalog; Self { catalog: false, erasure, tables } }"
         }
       ],
       "expect": [
@@ -580,6 +616,11 @@
           "file": "verification/verus/table_versions/laws.rs",
           "function": "a_table_is_something",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "both_tables_are_advanced",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -593,6 +634,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "function": "add",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/domain/src/table_versions/mask.rs",
           "function": "add",

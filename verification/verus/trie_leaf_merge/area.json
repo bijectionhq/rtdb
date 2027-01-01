@@ -53,78 +53,278 @@
   "controls": {
     "resume_a_finished_iid_run": {
       "defect": "A later row must match the requested IID after the search has passed its run.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "ensures iid_at(stored[later]) != iid,", "replace": "ensures iid_at(stored[later]) == iid,"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "another_iid_ends_the_run", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "find": "ensures iid_at(stored[later]) != iid,",
+          "replace": "ensures iid_at(stored[later]) == iid,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "function": "another_iid_ends_the_run",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/trie/leaf_find_step.rs",
+          "function": "rows_of_iid",
+          "category": "assertion failed"
+        }
+      ]
     },
     "truncate_the_projected_iid": {
       "defect": "The reader projection loses the last byte of a 16-byte IID.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16,", "replace": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 15,"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "total_iid_reads", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16,",
+          "replace": "forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 15,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "total_iid_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "erase_reader_failures": {
       "defect": "The projected reader is required to succeed even for rows whose reads fail.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "==> out == read_of(read_iid)(row),", "replace": "==> out == read_of(read_iid)(row) && out is Ok,"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "total_read_projects", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "==> out == read_of(read_iid)(row),",
+          "replace": "==> out == read_of(read_iid)(row) && out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "total_read_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "discard_the_rank_tiebreaker": {
       "defect": "Every row with the same IID gets the rank of row zero.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "|row| super::laws::row_rank(iid_at(row), row)", "replace": "|row| super::laws::row_rank(iid_at(row), 0u32)"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "iid_rank_exposes_the_row_key", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "|row| super::laws::row_rank(iid_at(row), row)",
+          "replace": "|row| super::laws::row_rank(iid_at(row), 0u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "iid_rank_exposes_the_row_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_errors_in_the_right_run": {
       "defect": "Only rows from the left run can account for a reader error.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "ensures declined_row(left, right, reader, error),", "replace": "ensures declined_row(left, Seq::empty(), reader, error),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "record_iid_error", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures declined_row(left, right, reader, error),",
+          "replace": "ensures declined_row(left, Seq::empty(), reader, error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "record_iid_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_the_first_error_witness": {
       "defect": "The widened error must come from a row after the first allowed row.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "ensures declined_row(allowed, Seq::empty(), reader, error),", "replace": "ensures allowed.len() > 0 && declined_row(allowed.drop_first(), Seq::empty(), reader, error),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "widen_iid_error", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures declined_row(allowed, Seq::empty(), reader, error),",
+          "replace": "ensures allowed.len() > 0 && declined_row(allowed.drop_first(), Seq::empty(), reader, error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "widen_iid_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "prepend_the_remaining_suffix": {
       "defect": "The unconsumed suffix precedes the emitted rows.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "ensures ordered(prefix + suffix, rank),", "replace": "ensures ordered(suffix + prefix, rank),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "append_sorted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "ensures ordered(prefix + suffix, rank),",
+          "replace": "ensures ordered(suffix + prefix, rank),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "append_sorted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "count_the_selected_head_twice": {
       "defect": "A row emitted from the left run remains in the unconsumed input.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "total_bag(prefix.push(chosen[0]), chosen.drop_first(), other)\n            == total_bag(prefix, chosen, other),", "replace": "total_bag(prefix.push(chosen[0]), chosen, other)\n            == total_bag(prefix, chosen, other),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "transfer_head", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "total_bag(prefix.push(chosen[0]), chosen.drop_first(), other)\n            == total_bag(prefix, chosen, other),",
+          "replace": "total_bag(prefix.push(chosen[0]), chosen, other)\n            == total_bag(prefix, chosen, other),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "merge_sorted_rows",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "transfer_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "emit_the_other_head": {
       "defect": "The other head may be emitted ahead of the selected minimum.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "find": "before(prefix.push(chosen[0]), other, rank),", "replace": "before(prefix.push(other[0]), chosen, rank),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_merge_step.rs", "function": "push_minimum", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "find": "before(prefix.push(chosen[0]), other, rank),",
+          "replace": "before(prefix.push(other[0]), chosen, rank),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+          "function": "push_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "collapse_repeated_ordinals": {
       "defect": "Projecting keys to row indices permits only one occurrence of each row.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "find": "ensures row_projection(keys).to_multiset().count(wanted.1) == keys.to_multiset().count(wanted),", "replace": "ensures row_projection(keys).to_multiset().count(wanted.1) <= 1,"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "function": "stable_projection_count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "ensures row_projection(keys).to_multiset().count(wanted.1) == keys.to_multiset().count(wanted),",
+          "replace": "ensures row_projection(keys).to_multiset().count(wanted.1) <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "stable_projection_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "forbid_sorting_distinct_ordinals": {
       "defect": "Equal bags of keyed rows must project to identical sequences even after reordering.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "find": "ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(),", "replace": "ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(), row_projection(before) == row_projection(after),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "function": "matching_bags_preserve_ordinal_multiplicity", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(),",
+          "replace": "ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(), row_projection(before) == row_projection(after),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "matching_bags_preserve_ordinal_multiplicity",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "omit_pending_rows_from_the_source": {
       "defect": "The merged rows account for the stored source alone.",
-      "mutate": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "find": "result->Ok_0@.to_multiset() == (left_source + right_source).to_multiset(),", "replace": "result->Ok_0@.to_multiset() == left_source.to_multiset(),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/leaf_sort_step.rs", "function": "merge_uses_original_rows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "result->Ok_0@.to_multiset() == (left_source + right_source).to_multiset(),",
+          "replace": "result->Ok_0@.to_multiset() == left_source.to_multiset(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "merge_overflow_rows",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "merge_pending_rows",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "merge_uses_original_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "exclude_zero_iids": {
       "defect": "The unsigned representation cannot encode an all-zero IID.",
-      "mutate": [{"file": "rust/crates/format/src/trie/laws.rs", "find": "ensures 0 <= unsigned_bytes(bytes) < pow256(bytes.len()),", "replace": "ensures 0 < unsigned_bytes(bytes) < pow256(bytes.len()),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/laws.rs", "function": "unsigned_bytes_fits", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "ensures 0 <= unsigned_bytes(bytes) < pow256(bytes.len()),",
+          "replace": "ensures 0 < unsigned_bytes(bytes) < pow256(bytes.len()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "function": "unsigned_bytes_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "treat_equal_bytes_as_less": {
       "defect": "Equal byte strings count as a strict increase in unsigned order.",
-      "mutate": [{"file": "rust/crates/format/src/trie/laws.rs", "find": "(unsigned_bytes(left) < unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),", "replace": "(unsigned_bytes(left) <= unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/laws.rs", "function": "unsigned_bytes_preserves_order", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "(unsigned_bytes(left) < unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),",
+          "replace": "(unsigned_bytes(left) <= unsigned_bytes(right)) == (byte_order(left, right) == core::cmp::Ordering::Less),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "function": "unsigned_bytes_preserves_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "require_unique_rows_in_sorted_runs": {
       "defect": "Ordered runs with equal multiplicities must be free of duplicates.",
-      "mutate": [{"file": "rust/crates/format/src/trie/laws.rs", "find": "ensures actual == expected,", "replace": "ensures actual == expected, actual.no_duplicates(),"}],
-      "expect": [{"file": "rust/crates/format/src/trie/laws.rs", "function": "multiplicities_determine_the_ordered_row_sequence", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "find": "ensures actual == expected,",
+          "replace": "ensures actual == expected, actual.no_duplicates(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/laws.rs",
+          "function": "multiplicities_determine_the_ordered_row_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_leaf_that_is_read_is_empty": {
       "defect": "The rows of a leaf and its log are merged into none.",
@@ -199,20 +399,15 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
-          "find": "if let Ordering::Less = order {",
-          "replace": "if let Ordering::Greater = order {"
+          "find": "        if let Ordering::Less = order {\n            merged.push(left[li]);",
+          "replace": "        if let Ordering::Less = order {\n            merged.push(right[ri]);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
           "function": "merge_sorted_rows",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
-          "function": "merge_sorted_rows",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

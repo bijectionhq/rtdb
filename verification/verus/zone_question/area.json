@@ -63,8 +63,20 @@
     },
     "format_question_default": {
       "defect": "Filter erased rows by epoch before any restriction is requested.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "            erasure_epoch: None,", "replace": "            erasure_epoch: Some(0),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/question.rs", "function": "default", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "            erasure_epoch: None,",
+          "replace": "            erasure_epoch: Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_empty_range_is_a_range": {
       "defect": "A range that ends where it starts is taken.",
@@ -140,7 +152,7 @@
         {
           "file": "rust/crates/format/src/zone_map/question.rs",
           "find": "Self::Place => matches!(other, Self::Place),",
-          "replace": "Self::Place => !matches!(other, Self::Any),"
+          "replace": "Self::Place => true,"
         }
       ],
       "expect": [
@@ -208,7 +220,7 @@
         {
           "file": "rust/crates/format/src/zone_map/question.rs",
           "find": "Some((ScopeDomain::Place, places)) => Some((ScopeDomain::Place, same",
-          "replace": "Some((_, places)) => Some((ScopeDomain::Place, same"
+          "replace": "Some((domain, places)) => Some((*domain, same"
         }
       ],
       "expect": [
@@ -362,18 +374,79 @@
     },
     "a_new_label_is_not_listed": {
       "defect": "The label that was just added claims not to be listed.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "== (lists(list, label) || label == next@),\n{", "replace": "== lists(list, label),\n{"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/question.rs", "function": "one_more_label", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "== (lists(list, label) || label == next@),\n{",
+          "replace": "== lists(list, label),\n{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "either",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "one_label_further",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "one_more_label",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "same_labels",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "the_next_label_is_not_listed": {
       "defect": "The label that was just read claims not to be listed.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "== (lists(list.take(at), label) || label == list[at]@),", "replace": "== lists(list.take(at), label),"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/question.rs", "function": "one_label_further", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "== (lists(list.take(at), label) || label == list[at]@),",
+          "replace": "== lists(list.take(at), label),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "either",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "one_label_further",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "same_labels",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "a_new_digest_is_not_held": {
       "defect": "The digest that was just added claims not to be held.",
-      "mutate": [{"file": "rust/crates/format/src/zone_map/question.rs", "find": "== (holds(list, unit) || unit == next@),\n{", "replace": "== holds(list, unit),\n{"}],
-      "expect": [{"file": "rust/crates/format/src/zone_map/question.rs", "function": "one_more_digest", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "find": "== (holds(list, unit) || unit == next@),\n{",
+          "replace": "== holds(list, unit),\n{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "one_more_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -89,63 +89,207 @@
   "controls": {
     "session_detailed_cancellation": {
       "defect": "Retell a cancellation with a specific public detail as a statement timeout.",
-      "mutate": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))", "replace": "matches!(reason.kind, Kind::Interrupted(InterruptedKind::Cancelled))"}],
-      "expect": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "function": "is_statement_cancellation", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))",
+          "replace": "matches!(reason.kind, Kind::Interrupted(InterruptedKind::Cancelled))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "function": "is_statement_cancellation",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "session_expired_instead_of_cancelled": {
       "defect": "Treat the expiry of a separate deadline as a statement cancellation.",
-      "mutate": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))", "replace": "reason.is(&Kind::Interrupted(InterruptedKind::DeadlineExceeded))"}],
-      "expect": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "function": "is_statement_cancellation", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))",
+          "replace": "reason.is(&Kind::Interrupted(InterruptedKind::DeadlineExceeded))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "function": "is_statement_cancellation",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_written_entry_reads_as_unshown": {
       "defect": "Hide an entry that the ledger shows.",
-      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),", "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),"}],
-      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),",
+          "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "function": "ledger_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_retired_ledger_reads_as_unshown": {
       "defect": "Tell a settled erase as one that the ledger does not show.",
-      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "if error.code.is(retired) { Ok(LedgerSays::Retired) }", "replace": "if error.code.is(retired) { Ok(LedgerSays::Unshown) }"}],
-      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "if error.code.is(retired) { Ok(LedgerSays::Retired) }",
+          "replace": "if error.code.is(retired) { Ok(LedgerSays::Unshown) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "function": "ledger_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cell_unshown_retired": {
       "defect": "Treats a missing ledger entry as proof of settlement.",
-      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "Ok(None) => Ok(LedgerSays::Unshown)", "replace": "Ok(None) => Ok(LedgerSays::Retired)"}],
-      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "Ok(None) => Ok(LedgerSays::Unshown)",
+          "replace": "Ok(None) => Ok(LedgerSays::Retired)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "function": "ledger_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cell_ledger_accepts_any_error": {
       "defect": "Treat every failed ledger read as retirement by comparing its code with itself.",
-      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "error.code.is(retired)", "replace": "error.code.is(&error.code)"}],
-      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "error.code.is(retired)",
+          "replace": "error.code.is(&error.code)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "function": "ledger_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cell_ledger_failure_hidden": {
       "defect": "Hides a failed ledger read as a missing entry.",
-      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "else { Err(error) }", "replace": "else { Ok(LedgerSays::Unshown) }"}],
-      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "else { Err(error) }",
+          "replace": "else { Ok(LedgerSays::Unshown) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "function": "ledger_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cell_peer_identity_permission": {
       "defect": "Reports a missing peer certificate as a permission denial.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "find": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),\n", "replace": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),\n"}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "function": "unauthenticated", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
+          "find": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),\n",
+          "replace": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
+          "function": "unauthenticated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_missing_certificate_has_another_code": {
       "defect": "A peer without a certificate is refused under another code name.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "find": "            \"rtdb.cell/peer-identity\",", "replace": "            \"rtdb.cell/peer\","}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "function": "unauthenticated", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
+          "find": "            \"rtdb.cell/peer-identity\",",
+          "replace": "            \"rtdb.cell/peer\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
+          "function": "unauthenticated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_equal_detail_is_zero": {
       "defect": "Claim that only the detail zero is equal to itself.",
-      "mutate": [{"file": "rust/crates/value/src/error/public.rs", "find": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b,", "replace": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b && a == 0,"}],
-      "expect": [{"file": "rust/crates/value/src/error/public.rs", "function": "of_wire_injective", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b,",
+          "replace": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b && a == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "function": "of_wire_injective",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "one_code_differs_from_itself": {
       "defect": "Tell two codes apart that have the same kind.",
-      "mutate": [{"file": "verification/verus/error_codes/laws.rs", "find": "|| !one_kind(declared.kind, other.kind),", "replace": "|| one_kind(declared.kind, other.kind),"}],
-      "expect": [{"file": "verification/verus/error_codes/laws.rs", "function": "a_code_answers_for_itself_alone", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "find": "|| !one_kind(declared.kind, other.kind),",
+          "replace": "|| one_kind(declared.kind, other.kind),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "function": "a_code_answers_for_itself_alone",
+          "category": "assertion failed"
+        }
+      ]
     },
     "any_listed_code_is_the_asked_one": {
       "defect": "Take a code that the list names for the one at the asked place.",
-      "mutate": [{"file": "verification/verus/error_codes/laws.rs", "find": "assert(is_it ==> among);", "replace": "assert(among ==> is_it);"}],
-      "expect": [{"file": "verification/verus/error_codes/laws.rs", "function": "a_code_is_among_those_that_name_it", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "find": "assert(is_it ==> among);",
+          "replace": "assert(among ==> is_it);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "function": "a_code_is_among_those_that_name_it",
+          "category": "assertion failed"
+        }
+      ]
     },
     "coercion_codes_swapped": {
       "defect": "An unsigned value above the signed limit reports arithmetic overflow.",
@@ -1112,6 +1256,11 @@
         {
           "file": "rust/crates/value/src/error/after_apply.rs",
           "function": "behind",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "function": "behind",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1126,6 +1275,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "function": "behind",
+          "category": "constructed value may fail to meet its declared type invariant"
+        },
         {
           "file": "rust/crates/value/src/error/after_apply.rs",
           "function": "behind",

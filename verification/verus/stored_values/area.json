@@ -55,8 +55,20 @@
     },
     "a_walk_of_names_is_empty": {
       "defect": "Claim that the walk of a stored map lists no name.",
-      "mutate": [{"file": "rust/crates/tx-derive/src/family/stored_values.rs", "find": "    ensures walks(all, of@),", "replace": "    ensures walks(all, of@), all.len() == 0,"}],
-      "expect": [{"file": "rust/crates/tx-derive/src/family/stored_values.rs", "function": "names_walk", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/stored_values.rs",
+          "find": "    ensures walks(all, of@),",
+          "replace": "    ensures walks(all, of@), all.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/stored_values.rs",
+          "function": "names_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_time_is_stored_as_a_number": {
       "defect": "A time is stored as an integer.",
@@ -395,6 +407,11 @@
           "file": "verification/verus/stored_values/laws.rs",
           "function": "a_read_value_is_written_again",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "function": "a_read_value_is_written_again",
+          "category": "precondition not satisfied"
         }
       ]
     },

@@ -107,108 +107,365 @@
     },
     "a_new_set_has_met_every_key": {
       "defect": "Say that a set without keys has met every key.",
-      "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "forall|key: K| !#[trigger] out.has(key)", "replace": "forall|key: K| #[trigger] out.has(key)"}],
-      "expect": [{"file": "rust/crates/schema/src/seen.rs", "function": "new", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "forall|key: K| !#[trigger] out.has(key)",
+          "replace": "forall|key: K| #[trigger] out.has(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "table_lookup_loses_value": {
       "defect": "Store zero in place of the table value.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_table_is_found_and_no_other", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);",
+          "replace": "let mut map: BTreeMap<TableName, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "bound_lookup_loses_value": {
       "defect": "Store a unit charge regardless of the amount under the bound.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 1);"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_bound_is_found_and_no_other", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);",
+          "replace": "let mut map: BTreeMap<BoundKey, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_bound_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "instant_lookup_loses_value": {
       "defect": "Discard the change recorded at the bound instant.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_instant_is_found_and_no_other", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);",
+          "replace": "let mut map: BTreeMap<At, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_instant_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "time_lookup_loses_value": {
       "defect": "Replace the timestamp entry with the maximum value.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);", "replace": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, u64::MAX);"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "one_time_is_found_and_no_other", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, value);",
+          "replace": "let mut map: BTreeMap<Timestamp, u64> = BTreeMap::new();\n    let _replaced = map.insert(held, u64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_time_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cap_ignores_right": {
       "defect": "Ignore the right cap even when it expires first.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "tighter_limit(left, right)", "replace": "tighter_limit(left, None)"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "the_earlier_of_two_caps_holds", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "tighter_limit(left, right)",
+          "replace": "tighter_limit(left, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "the_earlier_of_two_caps_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "member_uses_refresh_deadline": {
       "defect": "Evaluate every lookup at the refresh deadline, making fresh views unknown.",
-      "mutate": [{"file": "verification/verus/named_keys/laws.rs", "find": "let out = lookup_by_node(Some(view), &node, now);", "replace": "let out = lookup_by_node(Some(view), &node, refresh_by);"}],
-      "expect": [{"file": "verification/verus/named_keys/laws.rs", "function": "a_member_is_found_by_its_node", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "find": "let out = lookup_by_node(Some(view), &node, now);",
+          "replace": "let out = lookup_by_node(Some(view), &node, refresh_by);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "a_member_is_found_by_its_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "any_two_times_are_one": {
       "defect": "Claim that two timestamps that are compared are equal.",
-      "mutate": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "find": "        a.cmp_spec(&b) == time_order(a, b),", "replace": "        a.cmp_spec(&b) == time_order(a, b), a == b,"}],
-      "expect": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "function": "time_cmp_is_order", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "        a.cmp_spec(&b) == time_order(a, b),",
+          "replace": "        a.cmp_spec(&b) == time_order(a, b), a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "function": "time_cmp_is_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "any_two_table_names_are_one": {
       "defect": "Claim that two table names that are compared are one name.",
-      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "        x.cmp_spec(&y) == name_order(x, y),", "replace": "        x.cmp_spec(&y) == name_order(x, y), one_name(x, y),"}],
-      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "table_name_specs", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "        x.cmp_spec(&y) == name_order(x, y),",
+          "replace": "        x.cmp_spec(&y) == name_order(x, y), one_name(x, y),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "table_name_specs",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "schema_determines_table": {
       "defect": "All tables within a schema compare equal.",
-      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "    two_texts(a.name@, b.name@);", "replace": "    two_texts(a.name@, b.name@);\n    assert(a.schema@ == b.schema@ ==> name_order(a, b) == Ordering::Equal);"}],
-      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "two_names", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "    two_texts(a.name@, b.name@);",
+          "replace": "    two_texts(a.name@, b.name@);\n    assert(a.schema@ == b.schema@ ==> name_order(a, b) == Ordering::Equal);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "two_names",
+          "category": "assertion failed"
+        }
+      ]
     },
     "table_skips_schema": {
       "defect": "Matching table names identify one table across schemas.",
-      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "        two_names(a, b);", "replace": "        two_names(a, b);\n        assert(a.name@ == b.name@ ==> one_name(a, b));"}],
-      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "names_are_ordered", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "        two_names(a, b);",
+          "replace": "        two_names(a, b);\n        assert(a.name@ == b.name@ ==> one_name(a, b));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "function": "names_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "bound_skips_scope": {
       "defect": "All scopes of one index identify the same bound.",
-      "mutate": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "find": "        two_bounds(a, b);", "replace": "        two_bounds(a, b);\n        assert(one_name(a.table, b.table) && a.index@ == b.index@ ==> one_bound(a, b));"}],
-      "expect": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "function": "bounds_are_ordered", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "    two_byte_strings(a.scope@, b.scope@);\n}",
+          "replace": "    two_byte_strings(a.scope@, b.scope@);\n    assert(one_name(a.table, b.table) && a.index@ == b.index@ ==> one_bound(a, b));\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "function": "two_bounds",
+          "category": "assertion failed"
+        }
+      ]
     },
     "bound_skips_index": {
       "defect": "Two indexes in the same table and scope compare equal.",
-      "mutate": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "find": "    two_byte_strings(a.scope@, b.scope@);", "replace": "    two_byte_strings(a.scope@, b.scope@);\n    assert(one_name(a.table, b.table) && a.scope@ == b.scope@ ==> bound_order(a, b) == Ordering::Equal);"}],
-      "expect": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "function": "two_bounds", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "    two_byte_strings(a.scope@, b.scope@);",
+          "replace": "    two_byte_strings(a.scope@, b.scope@);\n    assert(one_name(a.table, b.table) && a.scope@ == b.scope@ ==> bound_order(a, b) == Ordering::Equal);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "function": "two_bounds",
+          "category": "assertion failed"
+        }
+      ]
     },
     "timeline_rounds_to_pairs": {
       "defect": "Consecutive timeline instants in the same pair tie.",
-      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/at_order.rs", "find": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}", "replace": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) / 2 == number(y) / 2 ==> x == y); }"}],
-      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/at_order.rs", "function": "instants_are_ordered", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "find": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}",
+          "replace": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) / 2 == number(y) / 2 ==> x == y); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "function": "instants_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "negative_timestamps_tie": {
       "defect": "Every timestamp before zero compares equal.",
-      "mutate": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "find": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}", "replace": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) < 0 && number(y) < 0 ==> x == y); }"}],
-      "expect": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "function": "times_are_ordered", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "find": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}",
+          "replace": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) < 0 && number(y) < 0 ==> x == y); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/timestamp_order.rs",
+          "function": "times_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_met_key_is_forgotten": {
       "defect": "A walk forgets every key as soon as it has met one.",
-      "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }", "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"}],
-      "expect": [{"file": "rust/crates/schema/src/seen.rs", "function": "enter", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }",
+          "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reverse_comparison_preserves_less": {
       "defect": "Claim that reversing a strict comparison preserves its direction.",
-      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater) by {\n", "replace": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Less) by {\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "a_lawful_order_compares_three", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Greater) by {\n",
+          "replace": "    assert forall|x: T, y: T| (#[trigger] x.cmp_spec(&y) is Less) == (y.cmp_spec(&x) is Less) by {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "a_lawful_order_compares_three",
+          "category": "assertion failed"
+        }
+      ]
     },
     "force_equal_endpoints": {
       "defect": "Assume every nondecreasing triple starts and ends with equal keys.",
-      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) == c.eq_spec(&a));\n", "replace": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) && c.eq_spec(&a));\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "not_after", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) == c.eq_spec(&a));\n",
+          "replace": "    assert(a.eq_spec(&b) == b.eq_spec(&a) && b.eq_spec(&c) == c.eq_spec(&b) && a.eq_spec(&c) && c.eq_spec(&a));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "not_after",
+          "category": "assertion failed"
+        }
+      ]
     },
     "gap_between_runs": {
       "defect": "Require a gap between consecutive runs on a page.",
-      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(runs[b].0 == runs[b - 1].1);\n", "replace": "    assert(runs[b].0 > runs[b - 1].1);\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "runs_follow", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "    assert(runs[b].0 == runs[b - 1].1);\n",
+          "replace": "    hide(one_row);\n    assert(runs[b].0 > runs[b - 1].1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "runs_follow",
+          "category": "assertion failed"
+        }
+      ]
     },
     "later_run_repeats_first": {
       "defect": "Identify a later row with the first key of an earlier run.",
-      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "    assert(!same(first, rows[j]));\n", "replace": "    assert(same(first, rows[j]));\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "a_row_has_one_run", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "    comparison::<K>();\n    reveal(in_order);\n    assert(one_row(rows, runs[a]) && one_row(rows, runs[b]) && one_row(rows, runs[a + 1]));\n    let (first, next) = (rows[runs[a].0 as int], rows[runs[a + 1].0 as int]);\n    assert(runs[a + 1].0 == runs[a + 1 - 1].1);\n    assert(!same(first, next));\n    assert(!(first.cmp_spec(&next) is Greater));\n    if a + 1 < b { runs_follow(rows, runs, a + 1, b); }\n    assert(runs[a + 1].0 <= j);\n    assert(!(next.cmp_spec(&rows[j]) is Greater));\n    a_lawful_order_compares_three(first, next, rows[j]);\n    assert(three(first, next, rows[j]));\n    assert(!same(first, rows[j]));\n    if same(rows[i], rows[j]) { assert(same(first, rows[i])); }",
+          "replace": "    hide(one_row);\n    comparison::<K>();\n    assert(one_row(rows, runs[a]) && one_row(rows, runs[b]) && one_row(rows, runs[a + 1]));\n    let (first, next) = (rows[runs[a].0 as int], rows[runs[a + 1].0 as int]);\n    assert(runs[a + 1].0 == runs[a + 1 - 1].1);\n    assert(!same(first, next));\n    assert(!(first.cmp_spec(&next) is Greater)) by { reveal(in_order); };\n    if a + 1 < b { runs_follow(rows, runs, a + 1, b); }\n    assert(runs[a + 1].0 <= j);\n    assert(!(next.cmp_spec(&rows[j]) is Greater)) by { reveal(in_order); };\n    a_lawful_order_compares_three(first, next, rows[j]);\n    assert(three(first, next, rows[j]));\n    assert(same(first, rows[j]));\n    if same(rows[i], rows[j]) { assert(same(first, rows[i])) by { reveal(one_row); }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "a_row_has_one_run",
+          "category": "assertion failed"
+        }
+      ]
     },
     "use_exclusive_run_end": {
       "defect": "Use the excluded end of the second run as a member of that run.",
-      "mutate": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "find": "        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].0 as int);\n", "replace": "        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].1 as int);\n"}],
-      "expect": [{"file": "rust/crates/query/src/judge/sweep_page.rs", "function": "distinct_runs", "category": "precondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "find": "    assert forall|a: int, b: int| 0 <= a < b < found.len()\n        implies !same(rows[(#[trigger] found[a]).0 as int], rows[(#[trigger] found[b]).0 as int]) by {\n        assert(one_row(rows, found[a]) && one_row(rows, found[b]));\n        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].0 as int);\n    }",
+          "replace": "    hide(one_row);\n    assert forall|a: int, b: int| 0 <= a < b < found.len()\n        implies !same(rows[(#[trigger] found[a]).0 as int], rows[(#[trigger] found[b]).0 as int]) by {\n        assert(one_row(rows, found[a]) && one_row(rows, found[b]));\n        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].1 as int);\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "distinct_runs",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "distinct_runs",
+          "category": "precondition not satisfied"
+        }
+      ]
     },
     "a_met_key_is_told_as_new": {
       "defect": "A key that was met is told as new, and a new one as met.",
@@ -237,7 +494,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/query/src/judge/sweep_page.rs", "function": "names_one_row", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "names_one_row",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_sweep_silently_skips_the_page": {
@@ -250,7 +511,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/query/src/judge/sweep_page.rs", "function": "runs", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/query/src/judge/sweep_page.rs",
+          "function": "runs",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "typed_name_admission": {

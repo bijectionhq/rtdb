@@ -38,18 +38,59 @@
   "controls": {
     "written_order_reverses_same_pair": {
       "defect": "Reverse the written order without exchanging operands.",
-      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures written(a, b) == reversed(written(b, a)),", "replace": "ensures written(a, b) == reversed(written(a, b)),"}],
-      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "the_written_order_is_mirrored", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "ensures written(a, b) == reversed(written(b, a)),",
+          "replace": "ensures written(a, b) == reversed(written(a, b)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "standing_carries_over",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "the_written_order_is_mirrored",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "minimum_is_also_maximum": {
       "defect": "The transitive winner must also win in the opposite direction.",
-      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures stands(a, c, minimum),", "replace": "ensures stands(a, c, minimum), stands(a, c, !minimum),"}],
-      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "standing_carries_over", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "ensures stands(a, c, minimum),",
+          "replace": "ensures stands(a, c, minimum), stands(a, c, !minimum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "standing_carries_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "tied_ends_need_equal_lengths": {
       "defect": "Two equal sets of rows must have the same multiplicities in total.",
-      "mutate": [{"file": "verification/verus/written_order/laws.rs", "find": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal,", "replace": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal, a.len() == b.len(),"}],
-      "expect": [{"file": "verification/verus/written_order/laws.rs", "function": "two_ends_tie", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal,",
+          "replace": "ensures placed(x), placed(y), written(x, y) == Ordering::Equal, a.len() == b.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "two_ends_tie",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_decimal_has_no_places": {
       "defect": "All decimals that tie are one form.",
