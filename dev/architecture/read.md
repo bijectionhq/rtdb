@@ -335,6 +335,10 @@ Each read checks the position cut, table and unit masks, generation, statement a
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
 Otherwise the read resolves each version as usual.
 When the admitted page covers the entire leaf and the scan needs neither a predicate nor any columns, its output length is the distinct IID count.
+On a clipped page with unique IIDs it is the length of the clipped range.
+If exactly two pages have rows in the task and both independently pass these checks, a merge walks their first puts in IID order.
+On a shared IID the ordinary row rank chooses the winner, then both pages advance past every version of that IID.
+Each winner retains the interval and source group of its own page, and the scan can count winners without building row handles.
 For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.
 When every file row wins and the operation offsets form one consecutive run on one put child, the projection can borrow that slice under the batch's memory charge.
 Workers retain the parent filter so a filtered scan always returns groups for predicate evaluation before projection.

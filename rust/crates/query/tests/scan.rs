@@ -1010,6 +1010,44 @@ async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() 
 }
 
 #[tokio::test]
+async fn overlapping_stored_and_live_puts_preserve_ties_boundaries_and_first_versions() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let memory = MemoryBudget::new(1 << 27);
+    let store = rtdb_unit_store::memory::writer();
+    for (id, time, keys) in [(0, 100, &[1, 2, 4, 5][..]), (1, 100, &[1, 3]), (2, 200, &[1, 4])] {
+        let mut write = tx(&state, &memory, id, time);
+        let valid = if id == 0 { Interval::from_micros(0, 100) } else { Interval::from_micros(20, 80) }.unwrap();
+        for &key in keys {
+            write.put(table(), document(key, Value::I64(id * 10 + key)), valid).unwrap();
+        }
+        state.apply(&write.stage().unwrap()).unwrap();
+        if id == 0 { persist(&state, &store).await; }
+    }
+    let context = query_context(state.value().snapshot(), store, false);
+    for (valid, system, expected) in [
+        (50, 200, vec![21, 2, 13, 24, 5]),
+        (50, 100, vec![11, 2, 13, 4, 5]),
+        (80, 200, vec![1, 2, 4, 5]),
+    ] {
+        let source = scan(&context, &["_id", "v", "_valid_from", "_valid_to", "_system_from"], at(valid), at(system), None);
+        let mut rows = collect(source, Arc::clone(&context)).await.unwrap();
+        rows.sort_by_key(|row| match row[0] { Value::I64(id) => id, _ => panic!("expected integer id") });
+        assert_eq!(rows.len(), expected.len());
+        for (row, value) in rows.iter().zip(&expected) {
+            let (lo, hi) = match *value {
+                1 | 4 if valid == 80 => (80, 100),
+                1..=5 => (0, 100),
+                _ => (20, 80),
+            };
+            let from = if *value < 20 { 100 } else { 200 };
+            assert_eq!(row, &vec![Value::I64(value % 10), Value::I64(*value), timestamp(lo), timestamp(hi), timestamp(from)]);
+        }
+        let count = scan(&context, &[], at(valid), at(system), None);
+        assert_eq!(collect(count, Arc::clone(&context)).await.unwrap().len(), expected.len());
+    }
+}
+
+#[tokio::test]
 async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_of_its_basis() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 27);

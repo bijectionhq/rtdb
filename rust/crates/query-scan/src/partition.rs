@@ -37,6 +37,8 @@ use crate::{invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders,
     file_iid_range, gather, gather_with_funded_columns, history_column,
     observation::visit_arrow_buffers, projection::no_batch, summarize_headers};
 
+mod put_runs;
+
 const SCAN_BATCH_PAGES: usize = 4;
 
 pub trait PartitionNarrowing: Clone + Send + Sync {
@@ -1469,40 +1471,30 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<ResolvedScanTask> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
+        if scope.is_none() && join_iids.is_none() && as_of.is_some() {
+            match heads.as_slice() {
+                [head] => {
+                    if let Some(run) = self.put_run(active, caps, head, range_upper)? {
+                        return self.resolve_put_run(run, task);
+                    }
+                }
+                [left, right] => {
+                    if let Some(left) = self.put_run(active, caps, left, range_upper)?
+                        && let Some(right) = self.put_run(active, caps, right, range_upper)?
+                    {
+                        return self.resolve_put_pair(left, right, task);
+                    }
+                }
+                _ => {}
+            }
+        }
         let ResolvedGroups { groups, group_reservations, batches, .. } = &mut task;
         if scope.is_none()
             && let ([rows], [cap], [head], [group], Some(point)) =
                 (active, caps, heads.as_slice(), groups.as_mut_slice(), as_of.as_mut())
         {
             let start = head.rank.4;
-            if join_iids.is_none() && cap.cap.is_none()
-                && let Some(puts) = rows.puts()
-                && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
-            {
-                let full = start == 0 && rows.headers().last().is_some_and(|last| last.iid <= range_upper);
-                if full && self.filter.is_none() {
-                    if self.read.scan.columns.is_empty() {
-                        // This group's initial reservation can fund the zero-column batch directly.
-                        let charge = group_reservations.pop().ok_or_else(row_past_page)?;
-                        return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), puts.iid_count, charge)));
-                    }
-                    if self.read.scan.nullness.is_empty() && !self.observation.observes_projection() {
-                        let columns = &self.read.scan.columns;
-                        let memory = self.read.evaluator.memory();
-                        let output = match rows {
-                            ActiveRows::Live { rows, table } => crate::projection::gather_live_puts(
-                                table, rows, puts.iid_count, columns, memory, |at| self.read.evaluator.check_cancelled_at(at),
-                            )?,
-                            ActiveRows::File(batch) => crate::projection::gather_file_puts(batch, puts.iid_count, columns, memory)?,
-                            ActiveRows::Absent => None,
-                        };
-                        if let Some(output) = output { return Ok(ResolvedScanTask::Projected(output)); }
-                    }
-                }
-                *batches = self.resolve_put_span(rows, start, range_upper, puts, fragment, group, group_reservations)?;
-            } else {
-                *batches = self.resolve_point_page(rows, cap, start, range_upper, point, join_iids, group, group_reservations)?;
-            }
+            *batches = self.resolve_point_page(rows, cap, start, range_upper, point, join_iids, group, group_reservations)?;
             return Ok(ResolvedScanTask::Groups(task));
         }
         let mut handles = vec![Vec::new(); active.len()];
@@ -1589,51 +1581,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ControlFlow::Break(fragment) => fragment,
             ControlFlow::Continue(()) => None,
         })
-    }
-
-    /// The first put of each IID wins. Only its source and possibly its system start vary.
-    #[allow(clippy::too_many_arguments)]
-    fn resolve_put_span(
-        &self, rows: &ActiveRows, start: usize, upper: Iid,
-        puts: PagePuts<'_>, fragment: TemporalBounds,
-        group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
-    ) -> Result<Vec<Arc<IndexBatch>>> {
-        let headers = rows.headers();
-        let upper = u128::from_be_bytes(upper.0);
-        let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
-        let end = if headers.last().is_some_and(|last| !within(last)) {
-            rows.seek(start, |header| within(&header))?
-        } else { headers.len() };
-        let distinct = puts.iid_count == headers.len();
-        let full = start == 0 && end == headers.len();
-        if distinct || full {
-            let rows = if full { puts.iid_count } else { end };
-            let (count, bytes) = partition_step::put_reservation(start, rows, std::mem::size_of::<ResolvedRow<(u32, u32)>>())
-                .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
-            reservations.push(self.read.evaluator.memory().reserve(bytes)?);
-            group.reserve_exact(count);
-        }
-        let (mut batches, mut handles) = (Vec::new(), Vec::new());
-        let one_time = partition_step::shared_system_time(puts.oldest.system_from.0, puts.newest.system_from.0);
-        let mut at = start;
-        while at < end {
-            self.read.evaluator.check_cancelled_at(group.len())?;
-            let (slot, row) = rows.location(at)?;
-            let source = match partition_step::cached_handle(handles.get(slot as usize).copied()) {
-                Some(handle) => (handle, row),
-                None => self.resolve_batch_source(rows, at, &mut handles, &mut batches)?.2,
-            };
-            let system_time = if one_time { fragment.system_time } else {
-                let from = headers.get(at).ok_or_else(row_past_page)?.system_from;
-                rtdb_value::time::Interval::new(from, fragment.system_time.upper())?
-            };
-            self.push_resolved_row(source, fragment.valid_time, system_time, group, reservations)?;
-            if distinct { at += 1; } else {
-                let id = u128::from_be_bytes(headers.get(at).ok_or_else(row_past_page)?.iid.0);
-                at = rows.after_iid_index(at, id)?.unwrap_or(end);
-            }
-        }
-        Ok(batches)
     }
 
     #[allow(clippy::too_many_arguments)]
