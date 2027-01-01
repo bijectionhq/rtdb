@@ -80,3 +80,17 @@ pub(super) fn accept_page(expected: u128, origin: u128, shape: bool) -> bool {
 pub(super) fn allows_cut(version: u64, floor: u64) -> bool {
     version >= floor
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> pending + visited < capacity,
+))]
+pub(crate) fn can_discover(pending: usize, visited: usize, capacity: usize) -> bool {
+    visited < capacity && pending < capacity - visited
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if last == visit { None } else { Some(visit) },
+))]
+pub(crate) fn visit_stamp(last: usize, visit: usize) -> Option<usize> {
+    if last == visit { None } else { Some(visit) }
+}

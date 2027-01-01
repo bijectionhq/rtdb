@@ -224956,7 +224956,21 @@
         "rtdb_unit_store::lineage::body::stored::origin_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
         "rtdb_unit_store::lineage::body::stored::refusal": "rust/crates/unit-store/src/lineage/body/stored.rs",
         "rtdb_unit_store::lineage::body::stored::refusal_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
-        "rtdb_unit_store::lineage::unread::unread_step::write_result": "rust/crates/unit-store/src/lineage/unread_step.rs"
+        "rtdb_unit_store::lineage::unread::unread_step::write_result": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::plaintext_cache::plaintext_cache_step::advice_length": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+        "rtdb_unit_store::plaintext_cache::plaintext_cache_step::available": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_discover": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::nvme_cache_step::fill_queue": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::hash_candidate": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::plaintext_cache::plaintext_cache_step::map_swap": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+        "rtdb_unit_store::retirement::pay_run::report": "rust/crates/unit-store/src/retirement/pay_run.rs",
+        "rtdb_unit_store::nvme_cache_step::same_object": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::retirement::send_run::send_answer": "rust/crates/unit-store/src/retirement/send_run.rs",
+        "rtdb_unit_store::plaintext_cache::plaintext_cache_step::serve_spill": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+        "rtdb_unit_store::retirement::pay_run::settlement": "rust/crates/unit-store/src/retirement/pay_run.rs",
+        "rtdb_unit_store::plaintext_cache::plaintext_cache_step::vacant": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+        "rtdb_unit_store::lineage::fork_retention::fork_retention_step::visit_stamp": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+        "rtdb_unit_store::retirement::pay_run::observation": "rust/crates/unit-store/src/retirement/pay_run.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -228042,6 +228056,104 @@
           "find": "    if stored { Some(()) } else { None }",
           "replace": "    if stored { None } else { Some(()) }",
           "defect": "Treat a lost disposal swap as durable."
+        },
+        "unit_store_advice_length": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::advice_length",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "    let bytes = whole_pages(length, size);",
+          "replace": "    let bytes = length;",
+          "defect": "Advise the trailing partial page."
+        },
+        "unit_store_available": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::available",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "        Ok(value) => Some(value),",
+          "replace": "        Ok(value) => None,",
+          "defect": "Discard a successful allocation or lock."
+        },
+        "unit_store_can_discover": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::can_discover",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    visited < capacity && pending < capacity - visited",
+          "replace": "    visited < capacity && pending <= capacity - visited",
+          "defect": "Queue a new child beyond the closure bound."
+        },
+        "unit_store_fill_queue": {
+          "function": "rtdb_unit_store::nvme_cache_step::fill_queue",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "fill_target(queued, current, duplicate, ghost_hit)",
+          "replace": "fill_target(queued, current, duplicate, !ghost_hit)",
+          "defect": "Admit cold fills directly to the main queue."
+        },
+        "unit_store_hash_candidate": {
+          "function": "rtdb_unit_store::nvme_cache_step::hash_candidate",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    actual == expected\n}",
+          "replace": "    actual != expected\n}",
+          "defect": "Skip the digest for full-length reads."
+        },
+        "unit_store_map_swap": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::map_swap",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "    linux && enabled && holds_hugepage(length)",
+          "replace": "    linux && holds_hugepage(length)",
+          "defect": "Request a huge mapping despite a disabled policy."
+        },
+        "unit_store_report": {
+          "function": "rtdb_unit_store::retirement::pay_run::report",
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "Refusal::Unrecorded => Report::Storage(StorageFault::Unrecorded)",
+          "replace": "Refusal::Unrecorded => Report::Storage(StorageFault::Changed)",
+          "defect": "Report an absent retirement register as a competing edit."
+        },
+        "unit_store_same_object": {
+          "function": "rtdb_unit_store::nvme_cache_step::same_object",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    scope_matches && key_matches",
+          "replace": "    scope_matches || key_matches",
+          "defect": "Invalidate another scope or key."
+        },
+        "unit_store_send_answer": {
+          "function": "rtdb_unit_store::retirement::send_run::send_answer",
+          "file": "rust/crates/unit-store/src/retirement/send_run.rs",
+          "find": "        Err(error) => Told::Failed(error),",
+          "replace": "        Err(error) => Told::Done,",
+          "defect": "Let an admission failure advance a send."
+        },
+        "unit_store_serve_spill": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::serve_spill",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "    if admitted { Some(bytes) }",
+          "replace": "    if !admitted { Some(bytes) }",
+          "defect": "Return spilled plaintext after its lease was revoked."
+        },
+        "unit_store_settlement": {
+          "function": "rtdb_unit_store::retirement::pay_run::settlement",
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "    if conflict { Told::Changed }",
+          "replace": "    if !conflict { Told::Changed }",
+          "defect": "Report a contested settlement as done."
+        },
+        "unit_store_vacant": {
+          "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::vacant",
+          "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
+          "find": "    !resident && !spilled",
+          "replace": "    !resident || !spilled",
+          "defect": "Install a spill over another tier."
+        },
+        "unit_store_visit_stamp": {
+          "function": "rtdb_unit_store::lineage::fork_retention::fork_retention_step::visit_stamp",
+          "file": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
+          "find": "    if last == visit { None }",
+          "replace": "    if last == visit { Some(visit) }",
+          "defect": "Accept duplicate children on one parent visit."
+        },
+        "unit_store_observation": {
+          "function": "rtdb_unit_store::retirement::pay_run::observation",
+          "file": "rust/crates/unit-store/src/retirement/pay_run.rs",
+          "find": "    if missing { Told::Missing }",
+          "replace": "    if !missing { Told::Missing }",
+          "defect": "Confirm absence for an object found by a fresh read."
         }
       },
       "left_out": {

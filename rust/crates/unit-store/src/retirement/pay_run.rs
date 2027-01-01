@@ -235,3 +235,48 @@ impl<'a, T, E> Plan<Ask<'a, T>, Told<E>, End<E>> for PayRun<'a, T> {
         }
     }
 }
+
+pub enum StorageFault { Unrecorded, NoCopy, Changed }
+pub enum Outstanding { NotClosed, Remains, Stray }
+
+/// Which failures have a storage diagnosis, which leave an obligation, and which pass through unchanged.
+pub enum Report<E> {
+    Storage(StorageFault),
+    Held(Outstanding),
+    Failed(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures refusal is Unrecorded ==> out == Report::Storage(StorageFault::Unrecorded),
+        refusal is NoCopy ==> out == Report::Storage(StorageFault::NoCopy),
+        refusal is Changed ==> out == Report::Storage(StorageFault::Changed),
+        refusal is NotClosed ==> out == Report::Held(Outstanding::NotClosed),
+        refusal is Remains ==> out == Report::Held(Outstanding::Remains),
+        refusal is Stray ==> out == Report::Held(Outstanding::Stray),
+        refusal matches Refusal::Failed(e) ==> out == Report::Failed(e),
+))]
+pub(crate) fn report<E>(refusal: Refusal<E>) -> Report<E> {
+    match refusal {
+        Refusal::Unrecorded => Report::Storage(StorageFault::Unrecorded),
+        Refusal::NoCopy => Report::Storage(StorageFault::NoCopy),
+        Refusal::Changed => Report::Storage(StorageFault::Changed),
+        Refusal::NotClosed => Report::Held(Outstanding::NotClosed),
+        Refusal::Remains => Report::Held(Outstanding::Remains),
+        Refusal::Stray => Report::Held(Outstanding::Stray),
+        Refusal::Failed(error) => Report::Failed(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if conflict { Told::Changed } else { Told::Done },
+))]
+pub(crate) fn settlement<E>(conflict: bool) -> Told<E> {
+    if conflict { Told::Changed } else { Told::Done }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if missing { Told::Missing } else { Told::Present },
+))]
+pub(crate) fn observation<E>(missing: bool) -> Told<E> {
+    if missing { Told::Missing } else { Told::Present }
+}

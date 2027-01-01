@@ -13,8 +13,8 @@ use rtdb_blob::sha256;
 use sha2::{Digest, Sha256};
 
 use crate::nvme_cache_step::{
-    Destination, accepts_fill, can_slice, extent_end, fill_target, hit, placement, pressure,
-    promote, publish, queue_budgets, released_span, second_chance, slice_range, trim_ghost, valid_read,
+    Destination, accepts_fill, can_slice, extent_end, fill_queue, hash_candidate, hit, placement, pressure,
+    promote, publish, queue_budgets, released_span, same_object, second_chance, slice_range, trim_ghost, valid_read,
 };
 
 // Keep tiny header reads from growing the RAM index in proportion to device size.
@@ -39,6 +39,11 @@ pub struct Block {
 }
 
 impl Block {
+    fn accepts(&self, bytes: &Bytes) -> bool {
+        let digest = hash_candidate(bytes.len(), self.length).then(|| sha256(bytes) == self.digest);
+        valid_read(bytes.len(), self.length, digest)
+    }
+
     pub fn offset(&self) -> u64 { self.offset }
     pub fn length(&self) -> usize { self.length }
     pub fn digest(&self) -> &[u8; 32] { &self.digest }
@@ -280,13 +285,21 @@ impl Index {
 
     fn reserve(&mut self, len: u64, capacity: u64, target: Destination) -> Option<u64> {
         let (small, main) = queue_budgets(capacity);
-        if let Destination::Main = target {
-            self.make_room(len, main)?;
-            loop {
-                if let Some(offset) = self.free.reserve(len) { return Some(offset); }
-                self.evict_main()?;
-            }
+        match target {
+            Destination::Main => self.reserve_main(len, main),
+            Destination::Small => self.reserve_small(len, small, main),
         }
+    }
+
+    fn reserve_main(&mut self, len: u64, main: u64) -> Option<u64> {
+        self.make_room(len, main)?;
+        loop {
+            if let Some(offset) = self.free.reserve(len) { return Some(offset); }
+            self.evict_main()?;
+        }
+    }
+
+    fn reserve_small(&mut self, len: u64, small: u64, main: u64) -> Option<u64> {
         loop {
             if !self.small.full(len, small, SMALL_ENTRIES)
                 && let Some(offset) = self.free.reserve(len)
@@ -294,16 +307,21 @@ impl Index {
                 return Some(offset);
             }
             // Fragmentation can cost a cold admission, never an unrelated Main page.
-            let entry = self.small.take(None)?;
-            if promote(entry.frequency.swap(0, Relaxed)) {
-                self.make_room(entry.block.length as u64, main)?;
-                self.main.push(entry);
-            } else {
-                self.release(&entry.block);
-                self.ghost.push(entry.identity, ());
-                if trim_ghost(self.ghost.items.len(), MAIN_ENTRIES) { self.ghost.pop(); }
-            }
+            self.displace_small(main)?;
         }
+    }
+
+    fn displace_small(&mut self, main: u64) -> Option<()> {
+        let entry = self.small.take(None)?;
+        if promote(entry.frequency.swap(0, Relaxed)) {
+            self.make_room(entry.block.length as u64, main)?;
+            self.main.push(entry);
+        } else {
+            self.release(&entry.block);
+            self.ghost.push(entry.identity, ());
+            if trim_ghost(self.ghost.items.len(), MAIN_ENTRIES) { self.ghost.pop(); }
+        }
+        Some(())
     }
 }
 
@@ -328,9 +346,9 @@ impl Ring {
         let digest = sha256(&ciphertext);
         let identity = address.identity();
         let mut index = self.index.lock();
-        let duplicate = index.get(&address).is_some_and(|old| old.block.digest == digest);
+        let same_digest = index.get(&address).map(|old| old.block.digest == digest);
         let ghost_hit = index.ghost.items.contains_key(&identity);
-        let Some(target) = fill_target(generation, index.generation, duplicate, ghost_hit) else { return; };
+        let Some(target) = fill_queue(generation, index.generation, same_digest, ghost_hit) else { return; };
         index.remove(&address);
         let Some(offset) = index.reserve(length as u64, self.capacity, target) else {
             self.counters.dropped.fetch_add(1, Relaxed);
@@ -339,6 +357,10 @@ impl Ring {
         let block = Block { address, digest, offset, length };
         drop(index);
         let failed = self.port.write(&block, &ciphertext).is_err();
+        self.finish_fill(block, identity, target, generation, failed);
+    }
+
+    fn finish_fill(&self, block: Block, identity: [u8; 32], target: Destination, generation: u64, failed: bool) {
         let mut index = self.index.lock();
         if failed { self.counters.errors.fetch_add(1, Relaxed); }
         if !publish(failed, generation, index.generation) {
@@ -399,13 +421,9 @@ impl NvmeCache {
         let entry = self.ring.index.lock().candidate(&address)?;
         let block = &entry.block;
         match self.ring.port.read(block).await {
-            Ok(bytes) if valid_read(
-                bytes.len(), block.length, (bytes.len() == block.length).then(|| sha256(&bytes) == block.digest),
-            ) => {
-                return entry.serve(bytes, address.range);
-            }
+            Ok(bytes) if block.accepts(&bytes) => return entry.serve(bytes, address.range),
             Ok(_) => { self.counters().mismatches.fetch_add(1, Relaxed); }
-            Err(_) => { self.counters().errors.fetch_add(1, Relaxed); }
+            Err(_read_error) => { self.counters().errors.fetch_add(1, Relaxed); }
         }
         self.ring.index.lock().remove_if_current(&entry);
         None
@@ -457,9 +475,9 @@ impl Scoped {
         index.generation = index.generation.wrapping_add(1);
         let first = self.address(object, None);
         let keys: Vec<_> = index.small.fifo.items.range(first.clone()..)
-            .take_while(|(key, _)| key.scope == self.scope && &key.object == object)
+            .take_while(|(key, _)| same_object(key.scope == self.scope, &key.object == object))
             .chain(index.main.fifo.items.range(first..)
-                .take_while(|(key, _)| key.scope == self.scope && &key.object == object))
+                .take_while(|(key, _)| same_object(key.scope == self.scope, &key.object == object)))
             .map(|(key, _)| key.clone()).collect();
         for key in keys { index.remove(&key); }
     }

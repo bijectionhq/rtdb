@@ -97,12 +97,7 @@ enum PlaintextAllocation {
 /// Anonymous mappings start on a page boundary. Leave any partial last page out.
 #[cfg(target_os = "linux")]
 fn advise_hugepage(mapping: &MmapMut) {
-    if !step::holds_hugepage(mapping.len()) {
-        return;
-    }
-    let Some(page) = query_page_size() else { return };
-    let len = step::whole_pages(mapping.len(), page);
-    if len != 0 {
+    if let Some(len) = step::advice_length(mapping.len(), query_page_size()) {
         let _ = mapping.advise_range(memmap2::Advice::HugePage, 0, len);
     }
 }
@@ -147,15 +142,15 @@ impl PlaintextAllocation {
     }
 
     fn locked(extent: usize, lock: &Arc<dyn PageLock>, hugepages: bool) -> Option<Self> {
-        let mapping = MmapMut::map_anon(extent).ok()?;
+        let mapping = step::available(MmapMut::map_anon(extent))?;
         if hugepages { advise_hugepage(&mapping); }
-        lock.lock(&mapping).ok()?;
+        step::available(lock.lock(&mapping))?;
         Some(Self::Locked { mapping, lock: Arc::clone(lock) })
     }
 
     fn encrypted_swap(length: usize, hugepages: bool) -> Option<Self> {
-        if cfg!(target_os = "linux") && hugepages && step::holds_hugepage(length) {
-            let mapping = MmapMut::map_anon(length).ok()?;
+        if step::map_swap(cfg!(target_os = "linux"), hugepages, length) {
+            let mapping = step::available(MmapMut::map_anon(length))?;
             advise_hugepage(&mapping);
             return Some(Self::MappedEncryptedSwap(mapping));
         }
@@ -296,6 +291,21 @@ struct State {
 }
 
 impl State {
+    fn resident_hit(&mut self, key: &ObjectKey, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>)
+        -> std::ops::ControlFlow<Option<Hit>>
+    {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Some(entry) = self.entries.touch(key) else { return Continue(()) };
+        Break(match entry.evidence.held(expected, lineage) {
+            Held::Ended => {
+                self.remove_resident(key);
+                None
+            }
+            Held::Withheld => None,
+            Held::Serves => Some(Hit::Resident(entry.plaintext.clone())),
+        })
+    }
+
     fn remove_resident(&mut self, key: &ObjectKey) {
         if let Some(entry) = self.entries.remove(key) { self.resident = step::released(self.resident, entry.plaintext.len()); }
     }
@@ -401,16 +411,7 @@ impl PlaintextCache {
     /// The entry of `key` that the reader may have. One whose lease ended goes.
     fn find(&self, key: &ObjectKey, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> Option<Hit> {
         let mut state = self.state.lock();
-        if let Some(entry) = state.entries.touch(key) {
-            return match entry.evidence.held(expected, lineage) {
-                Held::Ended => {
-                    state.remove_resident(key);
-                    None
-                }
-                Held::Withheld => None,
-                Held::Serves => Some(Hit::Resident(entry.plaintext.clone())),
-            };
-        }
+        if let std::ops::ControlFlow::Break(hit) = state.resident_hit(key, expected, lineage) { return hit; }
         let spilled = Arc::clone(state.spilled.touch(key)?);
         match spilled.evidence.held(expected, lineage) {
             Held::Ended => {
@@ -429,7 +430,7 @@ impl PlaintextCache {
         &self, key: &ObjectKey, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>, spilled: Arc<Spilled>,
         revocation: &Arc<()>,
     ) -> Option<Bytes> {
-        let length = usize::try_from(spilled.file.len()).ok()?;
+        let length = step::available(usize::try_from(spilled.file.len()))?;
         let mut plaintext = Plaintext::allocate(length, &self.memory, self.lock.as_ref(), self.hugepages)?;
         if spilled.file.open().and_then(|mut reader| reader.read_exact(plaintext.bytes_mut())).is_err() {
             self.retire_unread(key, &spilled);
@@ -441,7 +442,7 @@ impl PlaintextCache {
         let unrevoked = step::still_spilled(
             Arc::ptr_eq(&state.revocation, revocation), state.spilled.get(key).map(|entry| Arc::ptr_eq(entry, &spilled)),
         );
-        spilled.evidence.admits(expected, lineage, unrevoked).then_some(plaintext)
+        step::serve_spill(spilled.evidence.admits(expected, lineage, unrevoked), plaintext)
     }
 
     /// Drops the spilled entry whose file could not be read, unless another took its place.
@@ -473,21 +474,29 @@ impl PlaintextCache {
         if rtdb_buggify::buggify!("cache.plaintext.skip_insert", 120_000) {
             return;
         }
-        let Some(room) = step::room_beside(self.capacity, plaintext.len()) else { return };
-        let Some(evicted) = self.replace(insertion, key, room) else { return };
-        for (coldest, entry) in evicted {
+        let Some((room, plaintext)) = self.copy_for_insert(insertion, key, plaintext) else { return };
+        let Some(evidence) = self.track_lease(key, tag, sealed_digest, lease) else { return };
+        self.keep(insertion, key, room, evidence, plaintext);
+    }
+
+    fn copy_for_insert(&self, insertion: &CacheInsertion, key: &ObjectKey, plaintext: &[u8]) -> Option<(usize, Bytes)> {
+        let room = step::room_beside(self.capacity, plaintext.len())?;
+        for (coldest, entry) in self.replace(insertion, key, room)? {
             self.spill_entry(insertion, coldest, entry);
         }
-        let Some(mut copy) = Plaintext::allocate(plaintext.len(), &self.memory, self.lock.as_ref(), self.hugepages) else { return; };
+        let mut copy = Plaintext::allocate(plaintext.len(), &self.memory, self.lock.as_ref(), self.hugepages)?;
         copy.bytes_mut().copy_from_slice(plaintext);
-        let plaintext = Bytes::from_owner(copy);
+        Some((room, Bytes::from_owner(copy)))
+    }
+
+    fn track_lease(self: &Arc<Self>, key: &ObjectKey, tag: EntryTag, sealed_digest: [u8; 32], lease: RangeLease) -> Option<Evidence> {
         let (cache, object) = (Arc::downgrade(self), key.clone());
         let evict: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             if let Some(cache) = cache.upgrade() { cache.drop_ended(&object); }
         });
         // Registered before the entry is visible, and outside the lock its eviction takes.
-        if !lease.on_expiry(&evict) { return; }
-        self.keep(insertion, key, room, Evidence { tag, sealed_digest, lease, evict }, plaintext);
+        if !lease.on_expiry(&evict) { return None; }
+        Some(Evidence { tag, sealed_digest, lease, evict })
     }
 
     /// Drops the earlier entry of `key`, resident or spilled, and takes out the coldest ones past `room`, which may still
@@ -548,18 +557,22 @@ impl PlaintextCache {
     pub fn resident_bytes(&self) -> usize { self.state.lock().resident }
 
     fn spill_entry(&self, insertion: &CacheInsertion, key: ObjectKey, entry: Entry) {
-        let Some(spill) = &self.spill else { return };
-        let Some(length) = ScratchRegion::sealed_size_for(entry.plaintext.len() as u64) else { return };
-        if !self.clear_spill(spill, length) { return; }
-        let Ok(file) = spill.seal_bytes(&entry.plaintext) else { return; };
+        let Some(file) = self.seal_spill(&entry.plaintext) else { return };
         let spilled = Arc::new(Spilled { evidence: entry.evidence, file });
         let mut state = self.state.lock();
         // The lease may have ended while the entry was in neither tier, where its eviction found nothing.
         let brought = Brought {
             live: spilled.evidence.lease.live(), unrevoked: Arc::ptr_eq(&state.revocation, &insertion.0),
-            vacant: state.entries.get(&key).is_none() && state.spilled.get(&key).is_none(),
+            vacant: step::vacant(state.entries.get(&key).is_some(), state.spilled.get(&key).is_some()),
         };
         if keeps(brought) { state.spilled.insert(key, spilled); }
+    }
+
+    fn seal_spill(&self, plaintext: &Bytes) -> Option<ScratchFile> {
+        let spill = self.spill.as_ref()?;
+        let length = ScratchRegion::sealed_size_for(plaintext.len() as u64)?;
+        if !self.clear_spill(spill, length) { return None; }
+        step::available(spill.seal_bytes(plaintext))
     }
 
     /// Drops the coldest spilled entries until `length` more bytes fit. Whether they do.

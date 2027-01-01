@@ -156,3 +156,13 @@ impl<T, E> Plan<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match result { Ok(answer) => answer, Err(e) => Told::Failed(e) },
+))]
+pub(crate) fn send_answer<T, E>(result: Result<Told<T, E>, E>) -> Told<T, E> {
+    match result {
+        Ok(answer) => answer,
+        Err(error) => Told::Failed(error),
+    }
+}

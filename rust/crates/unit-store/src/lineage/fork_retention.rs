@@ -115,13 +115,17 @@ async fn update(store: &UnitStore, parent: Uuid, edit: Edit) -> Result<()> {
     loop {
         backoff.wait().await;
         charge(&mut remaining).await;
-        let (mut tail, tag) = match store.get_tagged(entry.key()).await? {
-            Some((bytes, tag)) => (Page::open(parent, &bytes)?, Some(tag)),
-            None => (Page { floor: 0, ordinal: 0, previous: [0; 32], children: Vec::new() }, None),
-        };
-        if !tail.apply_edit(store, parent, edit, &mut remaining).await? { return Ok(()); }
-        if tail.install_head(store, parent, &entry, tag).await? { return Ok(()); }
+        if try_update(store, parent, &entry, edit, &mut remaining).await? { return Ok(()); }
     }
+}
+
+async fn try_update(store: &UnitStore, parent: Uuid, entry: &Passthrough, edit: Edit, remaining: &mut usize) -> Result<bool> {
+    let (mut tail, tag) = match store.get_tagged(entry.key()).await? {
+        Some((bytes, tag)) => (Page::open(parent, &bytes)?, Some(tag)),
+        None => (Page { floor: 0, ordinal: 0, previous: [0; 32], children: Vec::new() }, None),
+    };
+    if !tail.apply_edit(store, parent, edit, remaining).await? { return Ok(true); }
+    tail.install_head(store, parent, entry, tag).await
 }
 
 impl Page {
@@ -134,24 +138,32 @@ impl Page {
     }
 
     async fn apply_edit(&mut self, store: &UnitStore, parent: Uuid, edit: Edit, remaining: &mut usize) -> Result<bool> {
-        match edit {
-            Edit::Fence(floor) => {
-                let Some(floor) = fork_retention_w41_step::raised(self.floor, floor) else { return Ok(false); };
-                self.floor = floor;
+        let child = match edit {
+            Edit::Fence(floor) => return Ok(self.raise_floor(floor)),
+            Edit::Birth { child, version } => {
+                self.fence_birth(store, child, version).await?;
+                child
             }
-            Edit::Birth { child, .. } | Edit::Retain(child) => {
-                if let Edit::Birth { version, .. } = edit {
-                    self.require_cut(version)?;
-                    // No new branch can appear above the fence with an unfenced child.
-                    if let Some(floor) = fork_retention_w41_step::handed_on(self.floor) {
-                        Box::pin(fence(store, child, floor)).await?;
-                    }
-                }
-                if self.contains_child(store, parent, child, remaining).await? { return Ok(false); }
-                self.append_child(store, parent, child).await?;
-            }
-        }
+            Edit::Retain(child) => child,
+        };
+        if self.contains_child(store, parent, child, remaining).await? { return Ok(false); }
+        self.append_child(store, parent, child).await?;
         Ok(true)
+    }
+
+    fn raise_floor(&mut self, floor: u64) -> bool {
+        let Some(floor) = fork_retention_w41_step::raised(self.floor, floor) else { return false };
+        self.floor = floor;
+        true
+    }
+
+    async fn fence_birth(&self, store: &UnitStore, child: Uuid, version: u64) -> Result<()> {
+        self.require_cut(version)?;
+        // No new branch can appear above the fence with an unfenced child.
+        if let Some(floor) = fork_retention_w41_step::handed_on(self.floor) {
+            Box::pin(fence(store, child, floor)).await?;
+        }
+        Ok(())
     }
 
     async fn contains_child(&self, store: &UnitStore, parent: Uuid, child: Uuid, remaining: &mut usize) -> Result<bool> {
@@ -226,20 +238,19 @@ async fn bounded_scope(store: &UnitStore, root: Uuid, capacity: usize) -> Result
 impl Search {
     /// Stamps each child of `page` with this `visit` of its parent. A child that already has the stamp is named twice.
     fn note_children(&mut self, page: &Page, visit: usize) -> Result<()> {
-        let Self { capacity, pending, observed, .. } = self;
-        let capacity = *capacity;
         for &child in page.children.iter().rev() {
-            let stamp = if let Some((_, stamp)) = observed.get_mut(&child) {
-                stamp
-            } else if let Some(stamp) = pending.get_mut(&child) {
-                stamp
-            } else {
-                if pending.len() + visit == capacity { return Err(reach_limit()); }
-                pending.insert(child, visit);
-                continue;
-            };
-            if *stamp == visit { return Err(malformed()); }
-            *stamp = visit;
+            self.note_child(child, visit)?;
+        }
+        Ok(())
+    }
+
+    fn note_child(&mut self, child: Uuid, visit: usize) -> Result<()> {
+        let stamp = self.observed.get_mut(&child).map(|(_, stamp)| stamp).or_else(|| self.pending.get_mut(&child));
+        if let Some(stamp) = stamp {
+            *stamp = fork_retention_step::visit_stamp(*stamp, visit).ok_or_else(malformed)?;
+        } else {
+            if !fork_retention_step::can_discover(self.pending.len(), visit, self.capacity) { return Err(reach_limit()); }
+            self.pending.insert(child, visit);
         }
         Ok(())
     }

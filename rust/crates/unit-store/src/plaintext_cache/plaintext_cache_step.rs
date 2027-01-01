@@ -177,3 +177,46 @@ pub(super) fn still_spilled(unrevoked: bool, same: Option<bool>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (linux && enabled && length >= 2097152),
+))]
+pub(crate) fn map_swap(linux: bool, enabled: bool, length: usize) -> bool {
+    linux && enabled && holds_hugepage(length)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> (length >= 2097152 && (page matches Some(p) && 0 < p <= length)),
+        out matches Some(n) ==> (page matches Some(p) && 0 < p <= length && 0 < n && n <= length < n + p && n as int % p as int == 0),
+))]
+pub(crate) fn advice_length(length: usize, page: Option<usize>) -> Option<usize> {
+    let size = match page { Some(size) => size, None => return None };
+    if size == 0 || size > length || !holds_hugepage(length) { return None; }
+    let bytes = whole_pages(length, size);
+    Some(bytes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match attempt { Ok(value) => Some(value), Err(_) => None },
+))]
+pub(crate) fn available<T, E>(attempt: Result<T, E>) -> Option<T> {
+    match attempt {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!resident && !spilled),
+))]
+pub(crate) fn vacant(resident: bool, spilled: bool) -> bool {
+    !resident && !spilled
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if admitted { Some(bytes) } else { None },
+))]
+pub(crate) fn serve_spill<T>(admitted: bool, bytes: T) -> Option<T> {
+    if admitted { Some(bytes) } else { None }
+}

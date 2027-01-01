@@ -125,15 +125,29 @@ impl ObjectRetirement {
 
     /// Why the payment for `key` did not settle `register`.
     fn unpaid(key: &ObjectKey, register: &ObjectKey, refusal: pay_run::Refusal<Anomaly>) -> Anomaly {
-        use pay_run::Refusal;
-        match refusal {
-            Refusal::Unrecorded => Error::MissingObject(register.to_string()).into(),
-            Refusal::NotClosed => Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")),
-            Refusal::NoCopy => Error::InvalidKey(key.to_string()).into(),
-            Refusal::Remains => remains(key),
-            Refusal::Changed => Error::ConflictingObject(key.to_string()).into(),
-            Refusal::Failed(error) => error,
-            Refusal::Stray => Anomaly::from_code(OBJECT_HELD, format!("The retirement of {key} lost its place; repeat it")),
+        use pay_run::Report;
+        match pay_run::report(refusal) {
+            Report::Storage(fault) => Self::storage_fault(key, register, fault).into(),
+            Report::Held(reason) => Self::outstanding(key, reason),
+            Report::Failed(error) => error,
+        }
+    }
+
+    fn storage_fault(key: &ObjectKey, register: &ObjectKey, fault: pay_run::StorageFault) -> Error {
+        use pay_run::StorageFault;
+        match fault {
+            StorageFault::Unrecorded => Error::MissingObject(register.to_string()),
+            StorageFault::NoCopy => Error::InvalidKey(key.to_string()),
+            StorageFault::Changed => Error::ConflictingObject(key.to_string()),
+        }
+    }
+
+    fn outstanding(key: &ObjectKey, reason: pay_run::Outstanding) -> Anomaly {
+        use pay_run::Outstanding;
+        match reason {
+            Outstanding::NotClosed => Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")),
+            Outstanding::Remains => remains(key),
+            Outstanding::Stray => Anomaly::from_code(OBJECT_HELD, format!("The retirement of {key} lost its place; repeat it")),
         }
     }
 
@@ -151,16 +165,17 @@ impl ObjectRetirement {
             }
             Ask::Look | Ask::Prove => {
                 store.forget(key).await?;
-                return Ok(if is_absent(store.head_fresh(key).await)? { Told::Missing } else { Told::Present });
+                return Ok(pay_run::observation(is_absent(store.head_fresh(key).await)?));
             }
-            Ask::Settle(tag) => {
-                let settled = Admission::Settled.encode(register)?;
-                if store.admission_mount().replace(register, tag, settled).await? == ReplaceOutcome::Conflict {
-                    return Ok(Told::Changed);
-                }
-            }
+            Ask::Settle(tag) => return Self::settle_payment(store, register, tag).await,
         }
         Ok(Told::Done)
+    }
+
+    async fn settle_payment(store: &UnitStore, register: &ObjectKey, tag: &Tag) -> Result<pay_run::Told<Anomaly>> {
+        let settled = Admission::Settled.encode(register)?;
+        let outcome = store.admission_mount().replace(register, tag, settled).await?;
+        Ok(pay_run::settlement(outcome == ReplaceOutcome::Conflict))
     }
 
     /// Check the mount even when a purge will enumerate no entries.
@@ -327,7 +342,7 @@ impl RetirementProbe {
     }
 
     async fn close_name(self, store: &UnitStore, evidence: close_run::Evidence) -> StorageResult<bool> {
-        use close_run::{Compare, Refusal, Told};
+        use close_run::{Compare, Told};
         let (mount, register) = (store.admission_mount(), &self.register);
         let (state, tag) = self.observed;
         let port = |Compare { tag, bytes }| async move {
@@ -338,11 +353,16 @@ impl RetirementProbe {
             })
         };
         let Ok(end) = drive(close_run::begin(evidence, state, tag), port).await;
-        end.map_err(|refusal| match refusal {
-            Refusal::Foreign => Error::InvalidKey(self.object.to_string()),
+        end.map_err(|refusal| Self::close_error(&self.object, register, refusal))
+    }
+
+    fn close_error(object: &ObjectKey, register: &ObjectKey, refusal: close_run::Refusal<Error>) -> Error {
+        use close_run::Refusal;
+        match refusal {
+            Refusal::Foreign => Error::InvalidKey(object.to_string()),
             Refusal::Unencoded => Error::ConflictingObject(register.to_string()),
             Refusal::Failed(error) => error,
-        })
+        }
     }
 }
 
@@ -430,19 +450,22 @@ impl UnitStore {
             let told = match ask {
                 Ask::Announce => self.change_admission(object, Change::Send).await.map(|()| Told::Done),
                 Ask::Admit => require_open_name_owner(self, object).await.map(|()| Told::Done),
-                Ask::Send => Ok(match send.take() {
-                    Some(send) => match send.await {
-                        Ok(receipt) => Told::Stored(receipt),
-                        Err(error) => Told::NotStored { unknown: error.is_unknown_write(), error },
-                    },
-                    None => Told::NotStored { error: lost_send(object), unknown: true },
-                }),
+                Ask::Send => Ok(Self::send_once(object, send.take()).await),
                 Ask::CountOff => self.change_admission(object, Change::Answer).await.map(|()| Told::Done),
             };
-            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), send))
+            Ok::<_, Infallible>((send_run::send_answer(told), send))
         };
         let Ok((end, _)) = drive(lent(send_run::begin(), Some(send)), port).await;
         end.map_err(|refusal| unsent(object, refusal))
+    }
+
+    async fn send_once<T>(object: &ObjectKey, send: Option<impl Future<Output = StorageResult<T>>>) -> send_run::Told<T, Error> {
+        use send_run::Told;
+        let Some(send) = send else { return Told::NotStored { error: lost_send(object), unknown: true } };
+        match send.await {
+            Ok(receipt) => Told::Stored(receipt),
+            Err(error) => Told::NotStored { unknown: error.is_unknown_write(), error },
+        }
     }
 
     /// Every admission, including the first, installs a positive revision.
@@ -476,14 +499,18 @@ impl UnitStore {
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
-            let sample = Admission::read(self, &key).await?;
-            let (tag, bytes) = Admission::admitted(sample, change).map_err(|barred| match barred {
-                Barred::Closed => closed_name(object),
-                Barred::Conflict => Error::ConflictingObject(object.to_string()),
-            })?;
-            let write = retirement_w50_step::write(tag, stored(bytes));
-            if self.install_admission(&key, write).await? { return Ok(()); }
+            if self.try_admission(object, &key, change).await? { return Ok(()); }
         }
+    }
+
+    async fn try_admission(&self, object: &ObjectKey, key: &ObjectKey, change: Change<'_>) -> StorageResult<bool> {
+        let sample = Admission::read(self, key).await?;
+        let (tag, bytes) = Admission::admitted(sample, change).map_err(|barred| match barred {
+            Barred::Closed => closed_name(object),
+            Barred::Conflict => Error::ConflictingObject(object.to_string()),
+        })?;
+        let write = retirement_w50_step::write(tag, stored(bytes));
+        self.install_admission(key, write).await
     }
 
     async fn install_admission(&self, key: &ObjectKey, write: retirement_w50_step::Write<Tag, Bytes>) -> StorageResult<bool> {

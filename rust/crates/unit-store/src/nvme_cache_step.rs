@@ -158,3 +158,27 @@ pub(crate) fn slice_range(whole: bool, requested: Option<(u64, u64)>) -> Option<
 pub(crate) fn extent_end(start: usize, len: usize) -> Option<usize> {
     start.checked_add(len)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (scope_matches && key_matches),
+))]
+pub(crate) fn same_object(scope_matches: bool, key_matches: bool) -> bool {
+    scope_matches && key_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> actual == expected,
+))]
+pub(crate) fn hash_candidate(actual: usize, expected: usize) -> bool {
+    actual == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> queued != current || same_digest == Some(true),
+        (out == Some(Destination::Small)) <==> queued == current && same_digest != Some(true) && !ghost_hit,
+        (out == Some(Destination::Main)) <==> queued == current && same_digest != Some(true) && ghost_hit,
+))]
+pub(crate) fn fill_queue(queued: u64, current: u64, same_digest: Option<bool>, ghost_hit: bool) -> Option<Destination> {
+    let duplicate = match same_digest { Some(equal) => equal, None => false };
+    fill_target(queued, current, duplicate, ghost_hit)
+}

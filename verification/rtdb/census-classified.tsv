@@ -37048,15 +37048,19 @@ rust/crates/unit-store/src/lineage/fork_retention.rs	charge	shell	yields and rep
 rust/crates/unit-store/src/lineage/fork_retention.rs	contains_child	shell	Follows the retention search decision and charges each authenticated predecessor read.
 rust/crates/unit-store/src/lineage/fork_retention.rs	encode	shell	frames the stored page and copies child identities
 rust/crates/unit-store/src/lineage/fork_retention.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/unit-store/src/lineage/fork_retention.rs	fence_birth	shell	Requires the cut and fences the child at the inherited floor before publication.
 rust/crates/unit-store/src/lineage/fork_retention.rs	head	shell	builds the parent head register key
 rust/crates/unit-store/src/lineage/fork_retention.rs	install_head	shell	Creates an absent retention head or replaces the sampled tag with the encoded page.
+rust/crates/unit-store/src/lineage/fork_retention.rs	note_child	shell	Checks a duplicate stamp with visit_stamp or pending capacity with can_discover.
 rust/crates/unit-store/src/lineage/fork_retention.rs	note_children	shell	stamps each child of a page and refuses one that is named twice or passes the capacity
 rust/crates/unit-store/src/lineage/fork_retention.rs	open	shell	decodes a page and checks its owner and shape before constructing identities
 rust/crates/unit-store/src/lineage/fork_retention.rs	predecessor	shell	loads the preceding ordinal and checks its digest, floor and fullness
+rust/crates/unit-store/src/lineage/fork_retention.rs	raise_floor	shell	Applies the floor selected by raised.
 rust/crates/unit-store/src/lineage/fork_retention.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
 rust/crates/unit-store/src/lineage/fork_retention.rs	require_cut	shell	checks the stored admission floor and reports a retired cut
 rust/crates/unit-store/src/lineage/fork_retention.rs	scope	shell	calls bounded discovery with the closure capacity
 rust/crates/unit-store/src/lineage/fork_retention.rs	settled	shell	reads each head again and refuses a walk that one of them changed
+rust/crates/unit-store/src/lineage/fork_retention.rs	try_update	shell	Reads the tagged tail and installs only an applied edit.
 rust/crates/unit-store/src/lineage/fork_retention.rs	update	shell	Retries the head edit after a lost compare-and-swap and accounts for each head read.
 rust/crates/unit-store/src/lineage/fork_retention.rs	visit_pages	shell	reads the pages of one family back to its first
 rust/crates/unit-store/src/lineage/lost_mark.rs	incident_key	shell	Builds the register key from the database UUID.
@@ -37118,13 +37122,16 @@ rust/crates/unit-store/src/memory.rs	units_and_retirement	shell	opens a new memo
 rust/crates/unit-store/src/memory.rs	units_of	shell	opens the leaf under the given keyrings
 rust/crates/unit-store/src/memory.rs	writer	shell	opens a publisher on a fresh memory leaf or borrows the writer already held by MemoryUnits
 rust/crates/unit-store/src/memory.rs	writer_for	shell	gives new units and the database to publisher_for
+rust/crates/unit-store/src/nvme_cache.rs	accepts	shell	Computes the digest only for a complete read and passes the result to valid_read.
 rust/crates/unit-store/src/nvme_cache.rs	candidate	shell	looks up the exact address first and asks can_slice before borrowing a whole object
 rust/crates/unit-store/src/nvme_cache.rs	checksum_mismatches	shell	loads the relaxed mismatch counter
 rust/crates/unit-store/src/nvme_cache.rs	default	shell	initializes the FIFO ticket and its two empty maps
+rust/crates/unit-store/src/nvme_cache.rs	displace_small	shell	Transfers the oldest entry to main or ghost as promote and trim_ghost direct.
 rust/crates/unit-store/src/nvme_cache.rs	dropped	shell	loads the relaxed queue drop counter
 rust/crates/unit-store/src/nvme_cache.rs	errors	shell	loads the relaxed media error counter
 rust/crates/unit-store/src/nvme_cache.rs	evict_main	shell	applies atomic second_chance and requeues the resident or releases its extent
 rust/crates/unit-store/src/nvme_cache.rs	extent	shell	converts the disk offset and maps extent_end overflow to invalid input
+rust/crates/unit-store/src/nvme_cache.rs	finish_fill	shell	Counts device errors and applies publish under the index lock.
 rust/crates/unit-store/src/nvme_cache.rs	forget	shell	invalidates queued fills and removes the contiguous keys of the scoped object under the index lock
 rust/crates/unit-store/src/nvme_cache.rs	get	shell	looks in the small and main queues or forwards a scoped lookup and counts hits and misses
 rust/crates/unit-store/src/nvme_cache.rs	hits	shell	loads the relaxed hit counter
@@ -37144,6 +37151,8 @@ rust/crates/unit-store/src/nvme_cache.rs	release	shell	returns the block extent 
 rust/crates/unit-store/src/nvme_cache.rs	remove	shell	unlinks paired FIFO or free extent indexes and releases storage for removed residents
 rust/crates/unit-store/src/nvme_cache.rs	remove_if_current	shell	removes a failed read only while the same resident pointer remains indexed
 rust/crates/unit-store/src/nvme_cache.rs	reserve	shell	uses placement for best fit and drives pressure, promote, second_chance and trim_ghost under queue_budgets
+rust/crates/unit-store/src/nvme_cache.rs	reserve_main	shell	Drives main eviction until the free index admits a span.
+rust/crates/unit-store/src/nvme_cache.rs	reserve_small	shell	Drives small displacement while queue pressure or fragmentation prevents reservation.
 rust/crates/unit-store/src/nvme_cache.rs	ring	shell	initializes the free extent and wraps the port, locked index and counters in a shared ring
 rust/crates/unit-store/src/nvme_cache.rs	serve	shell	updates frequency through hit and copies the slice selected by slice_range
 rust/crates/unit-store/src/nvme_cache.rs	simulated	shell	binds the shared ring to a serialized deterministic writer
@@ -37171,6 +37180,7 @@ rust/crates/unit-store/src/plaintext_cache.rs	allocate	shell	charges the budget 
 rust/crates/unit-store/src/plaintext_cache.rs	as_ref	shell	the bytes of either allocation
 rust/crates/unit-store/src/plaintext_cache.rs	bytes_mut	shell	the bytes of either allocation
 rust/crates/unit-store/src/plaintext_cache.rs	clear_spill	shell	plaintext_cache_step::spills and spill_crowded decide
+rust/crates/unit-store/src/plaintext_cache.rs	copy_for_insert	shell	Makes the required room, spills evictions and copies into charged memory.
 rust/crates/unit-store/src/plaintext_cache.rs	default	shell	an empty index
 rust/crates/unit-store/src/plaintext_cache.rs	drop	shell	clears the bytes before their lock goes
 rust/crates/unit-store/src/plaintext_cache.rs	drop_ended	shell	plaintext_cache_step::retires decides for either tier
@@ -37194,9 +37204,12 @@ rust/crates/unit-store/src/plaintext_cache.rs	read_spilled	shell	reads the file;
 rust/crates/unit-store/src/plaintext_cache.rs	remove	shell	takes an entry out of both maps
 rust/crates/unit-store/src/plaintext_cache.rs	remove_resident	shell	plaintext_cache_step::released counts
 rust/crates/unit-store/src/plaintext_cache.rs	replace	shell	takes the earlier entry and the coldest ones out, unless an eviction came since
+rust/crates/unit-store/src/plaintext_cache.rs	resident_hit	shell	Dispatches Held on resident entries and continues to disk only on absence.
 rust/crates/unit-store/src/plaintext_cache.rs	retire_unread	shell	plaintext_cache_step::still_spilled decides
+rust/crates/unit-store/src/plaintext_cache.rs	seal_spill	shell	Reserves sealed space before writing the spill.
 rust/crates/unit-store/src/plaintext_cache.rs	spill_entry	shell	seals the entry in a file; cache_step::keeps decides
 rust/crates/unit-store/src/plaintext_cache.rs	touch	shell	plaintext_cache_step::next_age gives the age
+rust/crates/unit-store/src/plaintext_cache.rs	track_lease	shell	Registers eviction before publication and carries the callback with the lease.
 rust/crates/unit-store/src/plaintext_cache.rs	unlock	shell	one munlock call
 rust/crates/unit-store/src/plaintext_cache.rs	usable_lock	shell	tries to lock one page, and runs unlocked only over a swap that is declared encrypted
 rust/crates/unit-store/src/publication.rs	claimant	shell	names the claimant of each origin
@@ -37238,6 +37251,12 @@ rust/crates/unit-store/src/publication/lease.rs	ending	shell	puts another end in
 rust/crates/unit-store/src/publication/lease.rs	later	shell	gives each upload its claim with the later end; Lease::renew decides
 rust/crates/unit-store/src/publication/lease.rs	publish	shell	writes the owed claims, a bounded number at once
 rust/crates/unit-store/src/publication/lease.rs	renew	shell	takes what a later end owes and publishes it
+rust/crates/unit-store/src/retirement.rs	close_error	shell	Maps closure refusals to the object or register error.
+rust/crates/unit-store/src/retirement.rs	outstanding	shell	Formats the remaining obligation from pay_run::report.
+rust/crates/unit-store/src/retirement.rs	send_once	shell	Awaits the unique provider future and carries unknown write status into Told.
+rust/crates/unit-store/src/retirement.rs	settle_payment	shell	Reports the tag replacement through pay_run::settlement.
+rust/crates/unit-store/src/retirement.rs	storage_fault	shell	Formats the storage diagnosis from pay_run::report.
+rust/crates/unit-store/src/retirement.rs	try_admission	shell	Installs one edit from Admission::admitted against its sampled tag.
 rust/crates/unit-store/src/sent_copies.rs	add	shell	inserts one mark under the lock, after verified recovery_point_step::is_full
 rust/crates/unit-store/src/sent_copies.rs	contain	shell	looks one mark up under the lock
 rust/crates/unit-store/src/sent_copies.rs	name	shell	hashes the kind and digest of verified recovery_point_step with the key
