@@ -77,6 +77,10 @@ mod snapshot_step;
 #[cfg(all(test, feature = "persisted"))]
 #[path = "../tests/support/mod.rs"]
 mod test_support;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+#[path = "../tests/support/storage.rs"]
+pub mod test_storage;
 #[cfg(all(test, feature = "persisted"))]
 mod column_table_tests;
 #[cfg(all(test, feature = "persisted"))]
