@@ -153014,8 +153014,8 @@
         "query_scan_file_projection": {
           "function": "rtdb_query_scan::projection::projection_step::file_projection",
           "file": "rust/crates/query-scan/src/projection_step.rs",
-          "find": "winners != 0 && winners == rows && consecutive",
-          "replace": "winners == rows && consecutive",
+          "find": "consecutive && count != 0 && file_put_end(first, count, rows).is_some()",
+          "replace": "consecutive && file_put_end(first, count, rows).is_some()",
           "defect": "Open an empty page at row zero"
         },
         "query_scan_file_put_end": {
@@ -154405,8 +154405,8 @@
         "query_scan_direct_puts": {
           "function": "rtdb_query_scan::partition_step::direct_puts",
           "file": "rust/crates/query-scan/src/partition_step.rs",
-          "find": "full && count == winners && !nullness\n",
-          "replace": "full && count == winners\n",
+          "find": "if nullness || start >= end || end > winners || winners > rows { return None; }\n",
+          "replace": "if start >= end || end > winners || winners > rows { return None; }\n",
           "defect": "Ignore requested nullness when projecting puts directly"
         },
         "query_scan_distinct_puts": {
