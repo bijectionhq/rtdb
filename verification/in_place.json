@@ -183462,7 +183462,17 @@
         "rtdb_sql_syntax::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs",
         "rtdb_sql_syntax::parser_step::first_rule": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::keyword_pair": "rust/crates/sql-syntax/src/parser_step.rs",
-        "rtdb_sql_syntax::parser_step::number_suffix": "rust/crates/sql-syntax/src/parser_step.rs"
+        "rtdb_sql_syntax::parser_step::number_suffix": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::assert_exists": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::list_continues": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::mutation_alias": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::option_value": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::parameter": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::primary_key": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::script_gap": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::session_authorization": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::session_characteristics": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::zone_head": "rust/crates/sql-syntax/src/parser_step.rs"
       },
       "controls": {
         "quoted_ident_leaves_delimiter": {
@@ -184240,6 +184250,76 @@
           "find": "else if dot && !identifier { Some(true) } else { None }\n}",
           "replace": "else if dot { Some(true) } else { None }\n}",
           "defect": "Consumes a qualification dot before an identifier."
+        },
+        "sql_assert_exists_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::assert_exists",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    (exists && !open) || (negated && next_exists && !next_open)\n}",
+          "replace": "    exists || (negated && next_exists)\n}",
+          "defect": "Intercepts parenthesized EXISTS expressions."
+        },
+        "sql_list_continues_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::list_continues",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    (empty && !closed) || (!empty && comma)\n}",
+          "replace": "    !closed || comma\n}",
+          "defect": "Continues a nonempty list without a comma."
+        },
+        "sql_mutation_alias_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::mutation_alias",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    explicit || (!selection && !returning && candidate)\n}",
+          "replace": "    explicit || candidate\n}",
+          "defect": "Treats WHERE or RETURNING as an implicit mutation alias."
+        },
+        "sql_option_value_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::option_value",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !comma && !close\n}",
+          "replace": "    !comma\n}",
+          "defect": "Reads a value past the closing option delimiter."
+        },
+        "sql_parameter_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::parameter",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "Some(n) => Some(Some(n)),",
+          "replace": "Some(n) => Some(None),",
+          "defect": "Forgets the explicit parameter index."
+        },
+        "sql_primary_key_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::primary_key",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if already { Err(()) } else { Ok(true) }\n}",
+          "replace": "Ok(true)\n}",
+          "defect": "Admits a duplicate primary key."
+        },
+        "sql_script_gap_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::script_gap",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if semi { Some(first) } else { None }\n}",
+          "replace": "if semi { Some(true) } else { None }\n}",
+          "defect": "Reports a repeated separator as a leading separator."
+        },
+        "sql_session_authorization_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::session_authorization",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    session && authorization && !separator\n}",
+          "replace": "    session && authorization\n}",
+          "defect": "Consumes an assignment as SESSION AUTHORIZATION."
+        },
+        "sql_session_characteristics_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::session_characteristics",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "matches!(scope, SetScopeKind::Session) && characteristics\n}",
+          "replace": "characteristics\n}",
+          "defect": "Accepts CHARACTERISTICS without SESSION."
+        },
+        "sql_zone_head_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::zone_head",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "else if timezone && !separator { Some(false) } else { None }\n}",
+          "replace": "else if timezone { Some(false) } else { None }\n}",
+          "defect": "Steals TIMEZONE assignments from generic settings."
         }
       }
     },

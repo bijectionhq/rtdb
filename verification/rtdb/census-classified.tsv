@@ -43841,3 +43841,15 @@ rust/crates/sql-syntax/src/parser.rs	starts_identifier	shell	projects word and q
 rust/crates/sql-syntax/src/parser.rs	take_pair	shell	consumes the keyword selected by keyword_pair
 rust/crates/sql-syntax/src/parser.rs	take_three	shell	consumes the keyword selected by first_rule
 rust/crates/sql-syntax/src/parser.rs	try_parse_numeric_with_options	shell	consumes the optional precision or scale after the numeric head
+rust/crates/sql-syntax/src/parser.rs	comma_list	shell	reads each element and delimiter in the order selected by list_continues
+rust/crates/sql-syntax/src/parser.rs	mutation_alias	shell	reads the identifier admitted by mutation_alias
+rust/crates/sql-syntax/src/parser.rs	parse_clock_value	shell	reads DEFAULT or the clock expression
+rust/crates/sql-syntax/src/parser.rs	parse_if_exists	shell	consumes the optional IF EXISTS clause
+rust/crates/sql-syntax/src/parser.rs	parse_limit_value	shell	reports unsupported LIMIT ALL at the value token
+rust/crates/sql-syntax/src/parser.rs	parse_table_key	shell	consumes the delimited table key after duplicate admission
+rust/crates/sql-syntax/src/parser.rs	parse_xtql_parameters	shell	reads the parameter sequence and requires its closing delimiter
+rust/crates/sql-syntax/src/parser.rs	parse_zone_or_setting	shell	reads TIME ZONE before a generic non-local setting
+rust/crates/sql-syntax/src/parser.rs	script_gap_error	shell	formats the leading or repeated separator diagnostic selected by script_gap
+rust/crates/sql-syntax/src/parser.rs	take_parameter	shell	consumes a positional or anonymous parameter selected by parameter
+rust/crates/sql-syntax/src/parser.rs	try_parse_close_or_unlisten	shell	consumes ALL or the wildcard for session cleanup
+rust/crates/sql-syntax/src/parser.rs	try_temporal_point	shell	reads the ALL or AS OF form selected by keyword_pair

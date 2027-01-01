@@ -197,25 +197,25 @@ impl<'b> Parser<'b> {
 
     pub fn parse_script(&mut self) -> Result<Vec<SpannedStatement>, ParseError> {
         let mut statements = Vec::new();
-        if self.is_eof() { return Ok(statements); }
-        if self.is_punct(Punct::Semi) {
-            let span = self.current().span;
-            return Err(self.detail_error(span, "Expected an SQL statement before the semicolon"));
-        }
-        loop {
-            statements.push(self.parse_spanned_statement()?);
-            let saw_semi = self.eat_punct(Punct::Semi);
-            let at_eof = self.is_eof();
-            if !step::script_statement_separated(saw_semi, at_eof) {
-                return Err(self.unexpected(Expected::Lexeme(";")));
+        while !self.is_eof() {
+            if let Some(first) = step::script_gap(self.is_punct(Punct::Semi), statements.is_empty()) {
+                return Err(self.script_gap_error(first));
             }
-            if at_eof { break; }
-            if self.is_punct(Punct::Semi) {
-                let span = self.current().span;
-                return Err(self.detail_error(span, "Expected an SQL statement between semicolons"));
+            statements.push(self.parse_spanned_statement()?);
+            if !step::script_statement_separated(self.eat_punct(Punct::Semi), self.is_eof()) {
+                return Err(self.unexpected(Expected::Lexeme(";")));
             }
         }
         Ok(statements)
+    }
+
+    fn script_gap_error(&mut self, first: bool) -> ParseError {
+        let why = if first {
+            "Expected an SQL statement before the semicolon"
+        } else {
+            "Expected an SQL statement between semicolons"
+        };
+        self.detail_error(self.current().span, why)
     }
 
     fn parse_spanned_statement(&mut self) -> Result<SpannedStatement, ParseError> {
@@ -254,11 +254,9 @@ impl<'b> Parser<'b> {
         if self.is_control_head() {
             return self.parse_control().map(Statement::Control);
         }
-        if let Some(dml) = self.try_parse_dml_statement()? {
-            return Ok(dml);
-        }
-        if let Some(ddl) = self.try_parse_ddl_or_admin_statement()? {
-            return Ok(ddl);
+        if let Some(stmt) = self.try_parse_dml_statement().transpose()
+            .or_else(|| self.try_parse_ddl_or_admin_statement().transpose()) {
+            return stmt;
         }
         self.parse_query_in(QueryPosition::Statement).map(|q| Statement::Query(Box::new(q)))
     }
@@ -337,9 +335,16 @@ impl<'b> Parser<'b> {
                 name, statement: Box::new(statement), span: start.merge(self.prev_span()),
             }));
         }
-        if self.eat_kw("EXECUTE") {
-            return Ok(Some(self.parse_control_execute(start)?));
+        type Read<P> = fn(&mut P, Span) -> Result<ControlStatement, ParseError>;
+        if let Some(read) = self.take_pair::<Read<Self>>(
+            ("EXECUTE", Self::parse_control_execute), ("DISCARD", Self::parse_control_discard),
+        ) {
+            return read(self, start).map(Some);
         }
+        self.try_parse_close_or_unlisten(start)
+    }
+
+    fn try_parse_close_or_unlisten(&mut self, start: Span) -> Result<Option<ControlStatement>, ParseError> {
         if self.eat_kw("CLOSE") {
             self.expect_kw("ALL")?;
             return Ok(Some(ControlStatement::CloseAll { span: start.merge(self.prev_span()) }));
@@ -347,9 +352,6 @@ impl<'b> Parser<'b> {
         if self.eat_kw("UNLISTEN") {
             self.expect_punct(Punct::Asterisk)?;
             return Ok(Some(ControlStatement::UnlistenAll { span: start.merge(self.prev_span()) }));
-        }
-        if self.eat_kw("DISCARD") {
-            return Ok(Some(self.parse_control_discard(start)?));
         }
         Ok(None)
     }
@@ -378,13 +380,10 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_control_tx(&mut self, start: Span) -> Result<Option<ControlStatement>, ParseError> {
-        if self.eat_kw("BEGIN") {
-            if self.is_kw("TRANSACTION") { self.advance(); }
-            return Ok(Some(ControlStatement::Begin { modes: self.parse_transaction_modes(true)?, span: start.merge(self.prev_span()) }));
-        }
-        if self.eat_kw("START") {
-            self.expect_kw("TRANSACTION")?;
-            return Ok(Some(ControlStatement::Begin { modes: self.parse_transaction_modes(true)?, span: start.merge(self.prev_span()) }));
+        if let Some(required) = self.take_pair(("BEGIN", false), ("START", true)) {
+            if required { self.expect_kw("TRANSACTION")?; } else { self.eat_kw("TRANSACTION"); }
+            let modes = self.parse_transaction_modes(true)?;
+            return Ok(Some(ControlStatement::Begin { modes, span: start.merge(self.prev_span()) }));
         }
         if self.eat_kw("COMMIT") { return Ok(Some(self.parse_control_commit(start))); }
         if self.eat_kw("ROLLBACK") { return Ok(Some(ControlStatement::Rollback { span: start.merge(self.prev_span()) })); }
@@ -432,10 +431,8 @@ impl<'b> Parser<'b> {
     fn parse_reset_target(&mut self) -> Result<ResetTarget, ParseError> {
         if self.eat_kw("ALL") {
             Ok(ResetTarget::All)
-        } else if let Some(ident) = self.eat_time_zone_ident() {
+        } else if let Some(ident) = self.eat_time_zone_ident().or_else(|| self.eat_session_authorization()) {
             Ok(ResetTarget::Setting(ident))
-        } else if let Some(name) = self.eat_session_authorization() {
-            Ok(ResetTarget::Setting(name))
         } else if self.is_kw("SESSION") {
             Err(self.detail_error(self.current().span, "RESET SESSION takes AUTHORIZATION"))
         } else {
@@ -459,12 +456,11 @@ impl<'b> Parser<'b> {
         if let Some(name) = self.eat_session_authorization() {
             return self.parse_set_identity(start, name);
         }
-        let scope = if self.eat_kw("LOCAL") { step::SetScopeKind::Local }
-            else if self.eat_kw("SESSION") { step::SetScopeKind::Session }
-            else { step::SetScopeKind::Plain };
-        if matches!(scope, step::SetScopeKind::Session) && self.eat_kw("CHARACTERISTICS") {
-            return self.parse_set_session_characteristics(start);
-        }
+        let scope = self.take_pair(("LOCAL", step::SetScopeKind::Local), ("SESSION", step::SetScopeKind::Session));
+        let scope = match scope {
+            Some(scope) => scope,
+            None => step::SetScopeKind::Plain,
+        };
         self.parse_set_scoped_body(start, scope)
     }
 
@@ -491,49 +487,58 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_set_scoped_body(&mut self, start: Span, scope: step::SetScopeKind) -> Result<ControlStatement, ParseError> {
+        if step::session_characteristics(scope, self.is_kw("CHARACTERISTICS")) {
+            self.advance();
+            return self.parse_set_session_characteristics(start);
+        }
         if step::set_role_admitted(scope, self.is_kw("ROLE"), self.is_set_separator_at(1)) {
             let name = self.parse_ident()?;
             return self.parse_set_identity(start, name);
         }
         if let Some(stmt) = self.try_parse_set_clock_or_await(start, scope)? { return Ok(stmt); }
-        if let Some(stmt) = self.try_parse_set_time_zone(start, matches!(scope, step::SetScopeKind::Local))? {
-            return Ok(stmt);
-        }
-        if matches!(scope, step::SetScopeKind::Local) {
+        self.parse_zone_or_setting(start, scope == step::SetScopeKind::Local)
+    }
+
+    fn parse_zone_or_setting(&mut self, start: Span, local: bool) -> Result<ControlStatement, ParseError> {
+        if let Some(stmt) = self.try_parse_set_time_zone(start, local)? { return Ok(stmt); }
+        if local {
             return Err(self.detail_error(self.current().span, "SET LOCAL requires TIME ZONE"));
         }
         self.parse_set_generic(start)
     }
 
     fn try_parse_set_clock_or_await(&mut self, start: Span, scope: step::SetScopeKind) -> Result<Option<ControlStatement>, ParseError> {
-        if !self.is_kw("CLOCK_TIME") && !self.is_kw("AWAIT_TOKEN") { return Ok(None); }
+        let Some(clock) = step::keyword_pair((self.is_kw("CLOCK_TIME"), true), (self.is_kw("AWAIT_TOKEN"), false)) else {
+            return Ok(None);
+        };
         if !step::set_unscoped_control_allowed(scope) {
             return Err(self.detail_error(self.current().span, "This session control does not take SESSION or LOCAL"));
         }
-        if self.eat_kw("CLOCK_TIME") {
-            self.expect_set_separator()?;
-            let value = if self.eat_kw("DEFAULT") { ClockTimeSetting::Default }
-                else { ClockTimeSetting::Expr(self.parse_control_expr()?) };
-            return Ok(Some(ControlStatement::SetClockTime { value, span: start.merge(self.prev_span()) }));
-        }
         self.advance();
         self.expect_set_separator()?;
+        if clock {
+            return self.parse_clock_value(start).map(Some);
+        }
         let value = self.parse_control_expr()?;
         Ok(Some(ControlStatement::SetAwaitToken { value, span: start.merge(self.prev_span()) }))
     }
 
+    fn parse_clock_value(&mut self, start: Span) -> Result<ControlStatement, ParseError> {
+        let value = if self.eat_kw("DEFAULT") { ClockTimeSetting::Default }
+            else { ClockTimeSetting::Expr(self.parse_control_expr()?) };
+        Ok(ControlStatement::SetClockTime { value, span: start.merge(self.prev_span()) })
+    }
+
     fn try_parse_set_time_zone(&mut self, start: Span, local: bool) -> Result<Option<ControlStatement>, ParseError> {
-        if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
-            self.advance();
-            self.advance();
-        } else if self.is_kw("TIMEZONE") && !self.is_set_separator_at(1) {
-            self.advance();
-        } else {
-            return Ok(None);
-        }
-        let value = if self.eat_kw("DEFAULT") { TimeZoneSetting::Default }
-            else if self.eat_kw("LOCAL") { TimeZoneSetting::Local }
-            else { TimeZoneSetting::Expr(self.parse_control_expr()?) };
+        let Some(two) = step::zone_head(
+            self.is_kw("TIME"), self.is_kw_at(1, "ZONE"), self.is_kw("TIMEZONE"), self.is_set_separator_at(1),
+        ) else { return Ok(None); };
+        self.advance();
+        if two { self.advance(); }
+        let value = match self.take_pair(("DEFAULT", TimeZoneSetting::Default), ("LOCAL", TimeZoneSetting::Local)) {
+            Some(value) => value,
+            None => TimeZoneSetting::Expr(self.parse_control_expr()?),
+        };
         Ok(Some(ControlStatement::SetTimeZone { local, value, span: start.merge(self.prev_span()) }))
     }
 
@@ -560,7 +565,7 @@ impl<'b> Parser<'b> {
     /// Eats `SESSION AUTHORIZATION`, whose name as a setting is `session_authorization`.
     fn eat_session_authorization(&mut self) -> Option<Ident> {
         let next = matches!(&self.peek(1).kind, TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("AUTHORIZATION"));
-        if !self.is_kw("SESSION") || !next || self.is_set_separator_at(2) {
+        if !step::session_authorization(self.is_kw("SESSION"), next, self.is_set_separator_at(2)) {
             return None;
         }
         let a = self.advance().span;
@@ -622,13 +627,8 @@ impl<'b> Parser<'b> {
             self.expect_kw("READ")?;
             Ok(IsolationLevel::RepeatableRead)
         } else if self.eat_kw("READ") {
-            if self.eat_kw("COMMITTED") {
-                Ok(IsolationLevel::ReadCommitted)
-            } else if self.eat_kw("UNCOMMITTED") {
-                Ok(IsolationLevel::ReadUncommitted)
-            } else {
-                Err(self.unexpected(Expected::Keyword("COMMITTED or UNCOMMITTED")))
-            }
+            self.take_pair(("COMMITTED", IsolationLevel::ReadCommitted), ("UNCOMMITTED", IsolationLevel::ReadUncommitted))
+                .ok_or_else(|| self.unexpected(Expected::Keyword("COMMITTED or UNCOMMITTED")))
         } else {
             Err(self.unexpected(Expected::Rule("isolation level")))
         }
@@ -642,18 +642,22 @@ impl<'b> Parser<'b> {
         Ok(TransactionOption { name, value: self.parse_control_option_value()? })
     }
 
+    fn comma_list<T>(&mut self, closed: bool, mut read: impl FnMut(&mut Self) -> Result<T, ParseError>) -> Result<Vec<T>, ParseError> {
+        let mut items = Vec::new();
+        let mut comma = false;
+        while step::list_continues(items.is_empty(), closed, comma) {
+            items.push(read(self)?);
+            comma = self.eat_punct(Punct::Comma);
+        }
+        Ok(items)
+    }
+
     fn parse_transaction_modes(&mut self, allow_empty: bool) -> Result<Vec<TransactionMode>, ParseError> {
         let at_end = self.is_eof() || self.is_punct(Punct::Semi);
         if !step::transaction_modes_nonempty_admitted(at_end, allow_empty) {
             return Err(self.detail_error(self.current().span, "SET TRANSACTION requires transaction characteristics"));
         }
-        if at_end { return Ok(Vec::new()); }
-        let mut modes = Vec::new();
-        loop {
-            modes.push(self.parse_one_transaction_mode(allow_empty)?);
-            if !self.eat_punct(Punct::Comma) { break; }
-        }
-        Ok(modes)
+        self.comma_list(at_end, |p| p.parse_one_transaction_mode(allow_empty))
     }
 
     fn parse_one_transaction_mode(&mut self, allow_empty: bool) -> Result<TransactionMode, ParseError> {
@@ -710,18 +714,16 @@ impl<'b> Parser<'b> {
 
     fn parse_explain_options(&mut self) -> Result<(bool, Vec<(Ident, Option<Expr>)>), ParseError> {
         let mut analyze = false;
-        let mut options = Vec::new();
-        loop {
-            let key = self.parse_any_ident()?;
-            let val = if !self.is_punct(Punct::Comma) && !self.is_punct(Punct::RParen) {
-                Some(self.parse_expr_bp(0)?)
+        let options = self.comma_list(false, |p| {
+            let key = p.parse_any_ident()?;
+            let val = if step::option_value(p.is_punct(Punct::Comma), p.is_punct(Punct::RParen)) {
+                Some(p.parse_expr_bp(0)?)
             } else {
                 None
             };
-            if key.normalized() == "analyze" { analyze = true; }
-            options.push((key, val));
-            if !self.eat_punct(Punct::Comma) { break; }
-        }
+            analyze |= key.normalized() == "analyze";
+            Ok((key, val))
+        })?;
         self.expect_punct(Punct::RParen)?;
         Ok((analyze, options))
     }
@@ -773,7 +775,7 @@ impl<'b> Parser<'b> {
         while !self.is_punct(Punct::RParen) {
             if self.eat_punct(Punct::Comma) { continue; }
             self.expect_kw("FORMAT")?;
-            if self.is_punct(Punct::Equal) { self.advance(); }
+            self.eat_punct(Punct::Equal);
             formats.push(self.parse_string_value()?);
             if self.is_punct(Punct::RParen) { break; }
             self.expect_punct(Punct::Comma)?;
@@ -782,37 +784,42 @@ impl<'b> Parser<'b> {
         Ok(formats)
     }
 
+    fn take_parameter(&mut self) -> Option<Option<usize>> {
+        let index = match self.current().kind {
+            TokenKind::PositionalParam(n) => Some(n),
+            _ => None,
+        };
+        let parameter = step::parameter(index, self.is_punct(Punct::Question))?;
+        self.advance();
+        Some(parameter)
+    }
+
     fn parse_embedded_xtql(&mut self) -> Result<EmbeddedXtql, ParseError> {
         let start = self.expect_kw("XTQL")?;
         let explicit = self.eat_punct(Punct::LParen);
         let literal_span = self.current().span;
         let text = self.parse_string_value()?;
-        let args = if explicit {
-            let mut params = Vec::new();
-            while self.eat_punct(Punct::Comma) {
-                let p_span = self.current().span;
-                if let TokenKind::PositionalParam(idx) = self.current().kind {
-                    self.advance();
-                    params.push((Some(idx), p_span));
-                } else if self.eat_punct(Punct::Question) {
-                    params.push((None, p_span));
-                } else {
-                    return Err(self.detail_error(p_span, "XTQL arguments must be SQL parameters"));
-                }
-            }
-            if !self.eat_punct(Punct::RParen) {
-                return Err(self.detail_error(start, "Expected closing parenthesis after XTQL parameters"));
-            }
-            Some(params)
-        } else {
-            None
-        };
+        let args = if explicit { Some(self.parse_xtql_parameters(start)?) } else { None };
         Ok(EmbeddedXtql {
             text,
             literal_span,
             args,
             span: start.merge(self.prev_span()),
         })
+    }
+
+    fn parse_xtql_parameters(&mut self, start: Span) -> Result<Vec<(Option<usize>, Span)>, ParseError> {
+        let mut params = Vec::new();
+        while self.eat_punct(Punct::Comma) {
+            let span = self.current().span;
+            let index = self.take_parameter()
+                .ok_or_else(|| self.detail_error(span, "XTQL arguments must be SQL parameters"))?;
+            params.push((index, span));
+        }
+        if !self.eat_punct(Punct::RParen) {
+            return Err(self.detail_error(start, "Expected closing parenthesis after XTQL parameters"));
+        }
+        Ok(params)
     }
 
     // -----------------------------------------------------------------------
@@ -858,10 +865,9 @@ impl<'b> Parser<'b> {
     fn parse_one_setting(&mut self) -> Result<Setting, ParseError> {
         let s_start = self.current().span;
         if self.eat_kw("DEFAULT") {
-            let axis = if self.eat_kw("VALID_TIME") { TemporalAxis::ValidTime }
-                else if self.eat_kw("SYSTEM_TIME") { TemporalAxis::SystemTime }
-                else { return Err(self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME"))); };
-            if self.is_kw("TO") { self.advance(); }
+            let axis = self.take_pair(("VALID_TIME", TemporalAxis::ValidTime), ("SYSTEM_TIME", TemporalAxis::SystemTime))
+                .ok_or_else(|| self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME")))?;
+            self.eat_kw("TO");
             let spec = self.parse_setting_temporal_spec()?;
             return Ok(Setting::DefaultTemporal { axis, spec, span: s_start.merge(self.prev_span()) });
         }
@@ -871,12 +877,20 @@ impl<'b> Parser<'b> {
         Ok(Setting::KeyValue { key, value, span: s_start.merge(self.prev_span()) })
     }
 
+    fn try_temporal_point(&mut self) -> Result<Option<TemporalSpec>, ParseError> {
+        match self.take_pair(("ALL", false), ("AS", true)) {
+            Some(false) => Ok(Some(TemporalSpec::All)),
+            Some(true) => {
+                self.expect_kw("OF")?;
+                Ok(Some(TemporalSpec::AsOf(self.parse_expr_bp(0)?)))
+            }
+            None => Ok(None),
+        }
+    }
+
     fn parse_setting_temporal_spec(&mut self) -> Result<TemporalSpec, ParseError> {
-        if self.eat_kw("ALL") {
-            Ok(TemporalSpec::All)
-        } else if self.eat_kw("AS") {
-            self.expect_kw("OF")?;
-            Ok(TemporalSpec::AsOf(self.parse_expr_bp(0)?))
+        if let Some(spec) = self.try_temporal_point()? {
+            Ok(spec)
         } else if self.eat_kw("FROM") {
             let from = self.parse_expr_bp(0)?;
             self.expect_kw("TO")?;
@@ -896,11 +910,7 @@ impl<'b> Parser<'b> {
         let (mut limit, mut offset, mut fetch) = (None, None, None);
         loop {
             if self.eat_kw("LIMIT") {
-                if self.is_kw("ALL") {
-                    let span = self.current().span;
-                    return Err(self.detail_error(span, "LIMIT requires an unsigned integer or parameter"));
-                }
-                limit = Some(self.parse_expr_bp(0)?);
+                limit = Some(self.parse_limit_value()?);
             } else if self.eat_kw("OFFSET") {
                 offset = Some(self.parse_expr_bp(0)?);
                 self.eat_row_or_rows();
@@ -913,12 +923,19 @@ impl<'b> Parser<'b> {
         Ok((limit, offset, fetch))
     }
 
+    fn parse_limit_value(&mut self) -> Result<Expr, ParseError> {
+        if self.is_kw("ALL") {
+            return Err(self.detail_error(self.current().span, "LIMIT requires an unsigned integer or parameter"));
+        }
+        self.parse_expr_bp(0)
+    }
+
     fn eat_row_or_rows(&mut self) {
         if self.is_kw("ROW") || self.is_kw("ROWS") { self.advance(); }
     }
 
     fn parse_fetch_clause(&mut self, f_start: Span) -> Result<Fetch, ParseError> {
-        if self.is_kw("FIRST") || self.is_kw("NEXT") { self.advance(); }
+        self.take_pair(("FIRST", ()), ("NEXT", ()));
         let count = if !self.is_kw("ROW") && !self.is_kw("ROWS") { Some(self.parse_expr_bp(0)?) } else { None };
         self.eat_row_or_rows();
         if self.eat_kw("WITH") {
@@ -1013,18 +1030,21 @@ impl<'b> Parser<'b> {
         Ok(assignments)
     }
 
+    fn mutation_alias(&mut self) -> Result<Option<Ident>, ParseError> {
+        let explicit = self.eat_kw("AS");
+        if step::mutation_alias(explicit, self.is_kw("WHERE"), self.is_kw("RETURNING"), self.can_start_table_alias()) {
+            self.parse_ident().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     fn parse_delete(&mut self) -> Result<Delete, ParseError> {
         let start = self.expect_kw("DELETE")?;
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
         let temporal = self.parse_mutation_temporal_clauses()?;
-        let alias = if self.eat_kw("AS") {
-            Some(self.parse_ident()?)
-        } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
-            Some(self.parse_ident()?)
-        } else {
-            None
-        };
+        let alias = self.mutation_alias()?;
         let selection = if self.eat_kw("WHERE") {
             Some(self.parse_expr_bp(0)?)
         } else {
@@ -1046,13 +1066,7 @@ impl<'b> Parser<'b> {
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
         let temporal = self.parse_mutation_temporal_clauses()?;
-        let alias = if self.eat_kw("AS") {
-            Some(self.parse_ident()?)
-        } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
-            Some(self.parse_ident()?)
-        } else {
-            None
-        };
+        let alias = self.mutation_alias()?;
         let selection = if self.eat_kw("WHERE") {
             Some(self.parse_expr_bp(0)?)
         } else {
@@ -1088,9 +1102,10 @@ impl<'b> Parser<'b> {
 
     fn parse_assert(&mut self) -> Result<Assert, ParseError> {
         let start = self.expect_kw("ASSERT")?;
-        let expr = if (self.is_kw("EXISTS") && self.peek(1).kind != TokenKind::Punct(Punct::LParen))
-            || (self.is_kw("NOT") && self.is_kw_at(1, "EXISTS") && self.peek(2).kind != TokenKind::Punct(Punct::LParen))
-        {
+        let expr = if step::assert_exists(
+            self.is_kw("EXISTS"), self.peek(1).kind == TokenKind::Punct(Punct::LParen),
+            self.is_kw("NOT"), self.is_kw_at(1, "EXISTS"), self.peek(2).kind == TokenKind::Punct(Punct::LParen),
+        ) {
             let e_start = self.current().span;
             let negated = self.eat_kw("NOT");
             self.expect_kw("EXISTS")?;
@@ -1155,11 +1170,9 @@ impl<'b> Parser<'b> {
         let mut primary_key = Vec::new();
         loop {
             if self.eat_kw("PRIMARY") {
-                if !primary_key.is_empty() { return Err(self.detail_error(self.current().span, "Duplicate PRIMARY KEY")); }
-                self.expect_kw("KEY")?;
-                self.expect_punct(Punct::LParen)?;
-                primary_key = self.parse_ident_list()?;
-                self.expect_punct(Punct::RParen)?;
+                step::primary_key(!primary_key.is_empty())
+                    .map_err(|()| self.detail_error(self.current().span, "Duplicate PRIMARY KEY"))?;
+                primary_key = self.parse_table_key()?;
             } else {
                 columns.push(self.parse_column_def()?);
             }
@@ -1167,6 +1180,14 @@ impl<'b> Parser<'b> {
         }
         self.expect_punct(Punct::RParen)?;
         Ok((columns, primary_key))
+    }
+
+    fn parse_table_key(&mut self) -> Result<Vec<Ident>, ParseError> {
+        self.expect_kw("KEY")?;
+        self.expect_punct(Punct::LParen)?;
+        let key = self.parse_ident_list()?;
+        self.expect_punct(Punct::RParen)?;
+        Ok(key)
     }
 
     fn parse_column_def(&mut self) -> Result<ColumnDef, ParseError> {
@@ -1187,8 +1208,8 @@ impl<'b> Parser<'b> {
         loop {
             if self.eat_kw("PRIMARY") {
                 self.expect_kw("KEY")?;
-                if primary_key { return Err(self.detail_error(self.current().span, "Duplicate PRIMARY KEY")); }
-                primary_key = true;
+                primary_key = step::primary_key(primary_key)
+                    .map_err(|()| self.detail_error(self.current().span, "Duplicate PRIMARY KEY"))?;
             } else if self.eat_kw("NOT") {
                 self.expect_kw("NULL")?;
                 nullable = Some(false);
@@ -1259,12 +1280,7 @@ impl<'b> Parser<'b> {
             None
         };
         self.expect_kw("INDEX")?;
-        let if_exists = if self.eat_kw("IF") {
-            self.expect_kw("EXISTS")?;
-            true
-        } else {
-            false
-        };
+        let if_exists = self.parse_if_exists()?;
         let name = self.parse_ident()?;
         let table = if self.eat_kw("ON") {
             Some(self.parse_object_name()?)
@@ -1280,6 +1296,12 @@ impl<'b> Parser<'b> {
         })))
     }
 
+    fn parse_if_exists(&mut self) -> Result<bool, ParseError> {
+        let present = self.eat_kw("IF");
+        if present { self.expect_kw("EXISTS")?; }
+        Ok(present)
+    }
+
     fn eat_if_not_exists(&mut self) -> Result<bool, ParseError> {
         if self.eat_kw("IF") {
             self.expect_kw("NOT")?;
@@ -1293,26 +1315,16 @@ impl<'b> Parser<'b> {
     /// Parses `WITH (key = literal, ...)` rejecting duplicate option keys (Pass I D3).
     fn parse_literal_options(&mut self) -> Result<Vec<(Ident, Literal)>, ParseError> {
         self.expect_punct(Punct::LParen)?;
-        let mut options = Vec::new();
         let mut seen = BTreeSet::new();
-        if !self.is_punct(Punct::RParen) {
-            loop {
-                let key = self.parse_any_ident()?;
-                let normalized = key.normalized();
-                if !seen.insert(normalized.clone()) {
-                    return Err(self.detail_error(
-                        key.span,
-                        format!("Duplicate index option key '{normalized}'"),
-                    ));
-                }
-                self.expect_punct(Punct::Equal)?;
-                let literal = self.parse_literal()?;
-                options.push((key, literal));
-                if !self.eat_punct(Punct::Comma) {
-                    break;
-                }
+        let options = self.comma_list(self.is_punct(Punct::RParen), |p| {
+            let key = p.parse_any_ident()?;
+            let normalized = key.normalized();
+            if !seen.insert(normalized.clone()) {
+                return Err(p.detail_error(key.span, format!("Duplicate index option key '{normalized}'")));
             }
-        }
+            p.expect_punct(Punct::Equal)?;
+            Ok((key, p.parse_literal()?))
+        })?;
         self.expect_punct(Punct::RParen)?;
         Ok(options)
     }
@@ -1859,18 +1871,12 @@ impl<'b> Parser<'b> {
 
     fn try_parse_atom_prefix(&mut self, start: Span) -> Result<Option<Expr>, ParseError> {
         if let Some(bin) = self.try_parse_binary_string(start) { return Ok(Some(bin)); }
-        if let TokenKind::PositionalParam(idx) = self.current().kind {
-            self.advance();
-            return Ok(Some(Expr { kind: ExprKind::Parameter { index: Some(idx) }, span: start }));
+        if let Some(index) = self.take_parameter() {
+            return Ok(Some(Expr { kind: ExprKind::Parameter { index }, span: start }));
         }
-        if self.eat_punct(Punct::Question) {
-            return Ok(Some(Expr { kind: ExprKind::Parameter { index: None }, span: start }));
-        }
-        if let Some(niladic) = self.try_parse_niladic() {
-            return Ok(Some(Expr { kind: ExprKind::Niladic(niladic), span: start.merge(self.prev_span()) }));
-        }
-        if let Some(lit) = self.try_parse_literal()? {
-            return Ok(Some(Expr { kind: ExprKind::Literal(lit), span: start.merge(self.prev_span()) }));
+        if let Some(value) = self.try_parse_niladic().map(ExprKind::Niladic).map(Ok)
+            .or_else(|| self.try_parse_literal().transpose().map(|lit| lit.map(ExprKind::Literal))) {
+            return Ok(Some(Expr { kind: value?, span: start.merge(self.prev_span()) }));
         }
         Ok(None)
     }
@@ -1911,25 +1917,18 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_record(&mut self, start: Span, close: Punct) -> Result<Expr, ParseError> {
-        let mut fields = Vec::new();
-        if !self.is_punct(close) {
-            loop {
-                let key = match &self.current().kind {
-                    TokenKind::SingleQuotedString(value) => {
-                        let value = value.clone();
-                        let span = self.advance().span;
-                        Ident { value, quoted: true, span }
-                    }
-                    _ => self.parse_any_ident()?,
-                };
-                self.expect_punct(Punct::Colon)?;
-                let value = self.parse_expr_bp(0)?;
-                fields.push((key, value));
-                if !self.eat_punct(Punct::Comma) {
-                    break;
+        let fields = self.comma_list(self.is_punct(close), |p| {
+            let key = match &p.current().kind {
+                TokenKind::SingleQuotedString(value) => {
+                    let value = value.clone();
+                    let span = p.advance().span;
+                    Ident { value, quoted: true, span }
                 }
-            }
-        }
+                _ => p.parse_any_ident()?,
+            };
+            p.expect_punct(Punct::Colon)?;
+            Ok((key, p.parse_expr_bp(0)?))
+        })?;
         let end = self.expect_punct(close)?;
         Ok(Expr { kind: ExprKind::Record(fields), span: start.merge(end) })
     }
@@ -2243,38 +2242,18 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_order_by_list(&mut self) -> Result<Vec<OrderByExpr>, ParseError> {
-        let mut items = Vec::new();
-        loop {
-            let start = self.current().span;
-            let expr = self.parse_expr_bp(0)?;
-            let descending = if self.eat_kw("ASC") {
-                Some(false)
-            } else if self.eat_kw("DESC") {
-                Some(true)
+        self.comma_list(false, |p| {
+            let start = p.current().span;
+            let expr = p.parse_expr_bp(0)?;
+            let descending = p.take_pair(("ASC", false), ("DESC", true));
+            let nulls_first = if p.eat_kw("NULLS") {
+                Some(p.take_pair(("FIRST", true), ("LAST", false))
+                    .ok_or_else(|| p.unexpected(Expected::Keyword("LAST")))?)
             } else {
                 None
             };
-            let nulls_first = if self.eat_kw("NULLS") {
-                if self.eat_kw("FIRST") {
-                    Some(true)
-                } else {
-                    self.expect_kw("LAST")?;
-                    Some(false)
-                }
-            } else {
-                None
-            };
-            items.push(OrderByExpr {
-                expr,
-                descending,
-                nulls_first,
-                span: start.merge(self.prev_span()),
-            });
-            if !self.eat_punct(Punct::Comma) {
-                break;
-            }
-        }
-        Ok(items)
+            Ok(OrderByExpr { expr, descending, nulls_first, span: start.merge(p.prev_span()) })
+        })
     }
 
     fn parse_expr_list_until(&mut self, closing: Punct) -> Result<Vec<Expr>, ParseError> {

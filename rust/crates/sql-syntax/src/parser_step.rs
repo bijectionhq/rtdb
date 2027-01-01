@@ -593,3 +593,77 @@ pub(crate) fn number_suffix(digits: bool, long: bool, dot: bool, identifier: boo
     if !digits { None } else if long { Some(false) }
     else if dot && !identifier { Some(true) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if semi { Some(first) } else { None }),
+))]
+pub(crate) fn script_gap(semi: bool, first: bool) -> Option<bool> {
+    if semi { Some(first) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (scope is Session && characteristics),
+))]
+pub(crate) fn session_characteristics(scope: SetScopeKind, characteristics: bool) -> bool {
+    matches!(scope, SetScopeKind::Session) && characteristics
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if time && zone { Some(true) } else if timezone && !separator { Some(false) } else { None }),
+))]
+pub(crate) fn zone_head(time: bool, zone: bool, timezone: bool, separator: bool) -> Option<bool> {
+    if time && zone { Some(true) }
+    else if timezone && !separator { Some(false) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (session && authorization && !separator),
+))]
+pub(crate) fn session_authorization(session: bool, authorization: bool, separator: bool) -> bool {
+    session && authorization && !separator
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((empty && !closed) || (!empty && comma)),
+))]
+pub(crate) fn list_continues(empty: bool, closed: bool, comma: bool) -> bool {
+    (empty && !closed) || (!empty && comma)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!comma && !close),
+))]
+pub(crate) fn option_value(comma: bool, close: bool) -> bool {
+    !comma && !close
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if index is Some { Some(index) } else if question { Some(None) } else { None }),
+))]
+pub(crate) fn parameter(index: Option<usize>, question: bool) -> Option<Option<usize>> {
+    match index {
+        Some(n) => Some(Some(n)),
+        None => if question { Some(None) } else { None },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (explicit || (!selection && !returning && candidate)),
+))]
+pub(crate) fn mutation_alias(explicit: bool, selection: bool, returning: bool, candidate: bool) -> bool {
+    explicit || (!selection && !returning && candidate)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((exists && !open) || (negated && next_exists && !next_open)),
+))]
+pub(crate) fn assert_exists(exists: bool, open: bool, negated: bool, next_exists: bool, next_open: bool) -> bool {
+    (exists && !open) || (negated && next_exists && !next_open)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if already { Err(()) } else { Ok(true) }),
+))]
+pub(crate) fn primary_key(already: bool) -> Result<bool, ()> {
+    if already { Err(()) } else { Ok(true) }
+}
