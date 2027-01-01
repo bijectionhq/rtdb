@@ -130,14 +130,14 @@ async fn write_out(
 }
 
 struct Inventory {
-    offsets: Vec<SpillPosition>,
+    offsets: FundedVec<SpillPosition>,
     estimate: usize,
     hashes: Hashes,
 }
 
 struct Manifest {
     partitions: [Inventory; PARTITIONS],
-    reservation: Arc<MemoryReservation>,
+    _reservation: Arc<MemoryReservation>,
 }
 
 pub(crate) struct HashWriter {
@@ -165,9 +165,12 @@ impl HashWriter {
         let reservation = memory.reserve(size_of::<Manifest>())?;
         let writer = spill.create(memory).await?;
         let buffer_limit = step::held_limit(hash_memory(memory));
-        let pages = std::array::from_fn(|_| FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()));
-        let partitions = std::array::from_fn(|_| Inventory { offsets: Vec::new(), estimate: 0, hashes: Hashes::none() });
-        Ok(Self { writer, layout, split, manifest: Manifest { partitions, reservation },
+        let credit = Credit::with_chunk(memory, 0);
+        let pages = std::array::from_fn(|_| FundedVec::new_in(credit.allocator()));
+        let partitions = std::array::from_fn(|_| Inventory {
+            offsets: FundedVec::new_in(credit.allocator()), estimate: 0, hashes: Hashes::none(),
+        });
+        Ok(Self { writer, layout, split, manifest: Manifest { partitions, _reservation: reservation },
             pages, fills: [Fill::empty(); PARTITIONS], buffer_limit })
     }
 
@@ -282,8 +285,7 @@ impl HashWriter {
         self.fills[index] = Fill::empty();
         let at = self.writer.position()?;
         let estimate = self.layout.cost(&batch, memory)?;
-        let reservation = super::sole(&mut self.manifest.reservation)?;
-        reservation.extend(2 * size_of::<SpillPosition>())?;
+        try_reserve(&mut self.manifest.partitions[index].offsets, 1)?;
         if rtdb_buggify::buggify!("query_operators::delay_partition_write") {
             rtdb_effects::yield_now().await;
         }
@@ -476,7 +478,10 @@ mod tests {
         }
         let file = writer.finish(&work).await.unwrap();
         let index = file.manifest.partitions.iter().position(|inventory| !inventory.offsets.is_empty()).unwrap();
-        assert_eq!(file.manifest.partitions[index].offsets.len(), 2);
+        let offsets = &file.manifest.partitions[index].offsets;
+        assert_eq!(offsets.len(), 2);
+        assert_eq!(offsets.allocator().credit().reserved_bytes(), offsets.capacity() * size_of::<SpillPosition>());
+        assert_eq!(file.manifest._reservation.bytes(), size_of::<Manifest>());
         let mut replay = file.partition(index).open(&spill, &work);
         assert_eq!(replay.next_batch().await.unwrap().unwrap().len, FRAME_ROWS);
         assert_eq!(replay.next_batch().await.unwrap().unwrap().len, 64);

@@ -4,6 +4,7 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
+use rtdb_budget::credit::{Credit, FundedVec, try_reserve};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_budget::paid::PaidVec;
 use rtdb_ipc::RecordSpans;
@@ -149,11 +150,11 @@ impl SpillSchema {
 
     async fn write_indexed_part(
         &self, selected: ColumnBatch, writer: &mut SpillWriter, context: &dyn JoinWork,
-        offsets: &mut Vec<SpillPosition>, reservation: &mut Arc<MemoryReservation>,
+        offsets: &mut FundedVec<SpillPosition>,
     ) -> Result<()> {
         let at = writer.position()?;
+        try_reserve(offsets, 1)?;
         self.write_part(selected, writer, context).await?;
-        super::sole(reservation)?.extend(4 * size_of::<SpillPosition>())?;
         offsets.push(at);
         Ok(())
     }
@@ -333,10 +334,11 @@ impl SpilledBlocks {
         let count = partition_count(self.blocks, minimum)?;
         let split = Split::of(count, 0)
             .ok_or_else(|| invalid(super::errors::JOIN_PARTITIONS, "Join partitions must be a power of two"))?;
-        let base = step::charge_bytes(count, size_of::<Vec<SpillPosition>>(), 512).ok_or_else(size_error)?;
-        let mut reservation = memory.reserve(base)?;
+        let base = step::charge_bytes(count, size_of::<FundedVec<SpillPosition>>(), 512).ok_or_else(size_error)?;
+        let reservation = memory.reserve(base)?;
+        let credit = Credit::with_chunk(memory, 0);
         let mut offsets = Vec::with_capacity(count);
-        offsets.resize_with(count, Vec::new);
+        offsets.resize_with(count, || FundedVec::new_in(credit.allocator()));
         let width = self.schema.logical.len();
         let _columns = memory.reserve(width.checked_mul(size_of::<usize>()).ok_or_else(size_error)?)?;
         let positions: Vec<_> = (0..width).collect();
@@ -353,7 +355,7 @@ impl SpilledBlocks {
                     drop(scratch);
                     context.check_cancelled()?;
                     let part = offsets.get_mut(index).ok_or_else(|| super::broken("A spill page has no destination part"))?;
-                    self.schema.write_indexed_part(batch, &mut writer, context, part, &mut reservation).await?;
+                    self.schema.write_indexed_part(batch, &mut writer, context, part).await?;
                     continue;
                 }
                 Deal::Rows(parts) => parts,
@@ -362,7 +364,7 @@ impl SpilledBlocks {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
-                self.schema.write_indexed_part(selected, &mut writer, context, offsets, &mut reservation).await?;
+                self.schema.write_indexed_part(selected, &mut writer, context, offsets).await?;
             }
         }
         Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total).await?).await?, offsets, split, schema: self.schema, _reservation: reservation })
@@ -377,7 +379,7 @@ fn deal_scratch(count: usize, rows: usize) -> Result<usize> {
 
 pub struct Partitions {
     reader: SpillReader,
-    offsets: Vec<Vec<SpillPosition>>,
+    offsets: Vec<FundedVec<SpillPosition>>,
     split: Split,
     schema: SpillSchema,
     _reservation: Arc<MemoryReservation>,
@@ -393,7 +395,7 @@ impl Partitions {
     }
 
     pub fn frames(&self, partition: usize) -> Result<usize> {
-        self.offsets.get(partition).map(Vec::len)
+        self.offsets.get(partition).map(|frames| frames.len())
             .ok_or_else(|| invalid(super::errors::JOIN_SPILL, "Join spill partition is absent"))
     }
 
@@ -451,7 +453,22 @@ mod tests {
             assert_eq!(page.columns[0].value(len - 1).unwrap(), Value::I64(last));
         }
         assert!(blocks.schema.read(&mut reader, None).await.unwrap().is_none());
-        drop((reader, blocks));
+        drop(reader);
+        let mut parts = blocks.shuffle_keys(4, context.as_ref(), &[0], BatchShape::Native, KeyHash::join("UTC"), None).await.unwrap();
+        let capacity: usize = parts.offsets.iter().map(|frames| frames.capacity()).sum();
+        assert_eq!(parts.offsets[0].allocator().credit().reserved_bytes(), capacity * size_of::<SpillPosition>());
+        let mut counts = BTreeMap::new();
+        for part in 0..parts.count() {
+            for frame in 0..parts.frames(part).unwrap() {
+                let page = parts.read(part, frame).await.unwrap();
+                for row in 0..page.len {
+                    let Value::I64(key) = page.columns[0].value(row).unwrap() else { panic!("Expected an integer") };
+                    *counts.entry(key).or_insert(0usize) += 1;
+                }
+            }
+        }
+        assert_eq!(counts, BTreeMap::from([(1, FRAME_ROWS), (2, 1), (3, 1), (4, FRAME_ROWS + 1), (5, 1)]));
+        drop(parts);
         crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(memory.used_bytes(), baseline);
     }

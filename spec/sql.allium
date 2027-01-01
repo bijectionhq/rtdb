@@ -357,6 +357,7 @@
 -- It keeps unresolved comparison failures in probe order until a true comparison settles the corresponding row or the candidates end.
 -- A correlated semi or anti join may use the result bitmap directly to select its outer rows in order.
 -- A spill split can send a whole nonempty page to one part when every hash names that part.
+-- Hash and join spill indexes fund capacity before writing a frame and record its position only after the write succeeds.
 -- A join writes a full Arrow frame directly after any pending partial frame, charging queue capacity only for the records it buffers.
 -- A grouping or window partition can bind the original buffers of a selected key, counting absent sources as NULL.
 -- It verifies every source and selected row before numbering the first group of the batch.
