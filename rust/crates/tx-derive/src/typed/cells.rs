@@ -29,7 +29,7 @@ use {rtdb_value::{
 }};
 
 use rtdb_schema::model::{
-    ColumnDef, ColumnType, Defined, EXPIRES, F32, F64, FieldType, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,
+    ColumnDef, ColumnType, Defined, EXPIRES, F32, F64, FieldType, KEY_PREFIX, PrimaryKey, Row, TableDef, TableName, UNITS, ValidTime, Value,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,15 +99,50 @@ fn decimal_cell(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 }
 
 fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
-    let mismatch = || type_mismatch(ty);
-    Ok(match (ty, cell) {
-        (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => Value::Vector(values.iter()
-            .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),
-        (ColumnType::Point, Stored::Struct(fields)) => point_value(ty, fields)?,
-        (ColumnType::List(item), Stored::List(values)) => Value::List(values.iter().map(|value| self::value(item, value.as_ref())).collect::<Result<_>>()?),
-        (ColumnType::Struct(fields), Stored::Struct(cells)) => struct_value(fields, cells)?,
-        _ => return Err(mismatch()),
-    })
+    match (ty, cell) {
+        (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => {
+            let view = values.view();
+            if view.is_float() { return float_vector(ty, view, 0..view.len()); }
+            decode_each(values.iter().map(|value| {
+                float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(|| type_mismatch(ty))
+            })).map(Value::Vector)
+        }
+        (ColumnType::Point, Stored::Struct(fields)) => point_value(ty, fields),
+        (ColumnType::List(item), Stored::List(values)) => decode_each(values.iter().map(|cell| list_item(item, cell))).map(Value::List),
+        (ColumnType::Struct(fields), Stored::Struct(cells)) => struct_value(fields, cells),
+        _ => Err(type_mismatch(ty)),
+    }
+}
+
+fn float_vector(
+    ty: &ColumnType, values: rtdb_storage_encoding::list_value::ListView<'_>, range: std::ops::Range<usize>,
+) -> Result<Value> {
+    decode_each(range.map(|index| {
+        values.float_component(index).map(|value| F32(value as f32)).ok_or_else(|| type_mismatch(ty))
+    })).map(Value::Vector)
+}
+
+/// Keep the length through fallible decoding. A virtual list may fail at the first element.
+fn decode_each<T>(mut items: impl ExactSizeIterator<Item = Result<T>>) -> Result<Vec<T>> {
+    let len = items.len();
+    let Some(first) = items.next() else { return Ok(Vec::new()); };
+    let first = first?;
+    let mut decoded = Vec::with_capacity(len);
+    decoded.push(first);
+    for item in items { decoded.push(item?); }
+    Ok(decoded)
+}
+
+/// A packed scalar list lends its payload through an owned cell. Transfer that allocation to the row.
+fn list_item(ty: &ColumnType, cell: std::borrow::Cow<'_, Stored>) -> Result<Value> {
+    use std::borrow::Cow;
+    match (ty, cell) {
+        (ColumnType::Utf8, Cow::Owned(Stored::Utf8(s))) => Ok(Value::Utf8(s)),
+        (ColumnType::Binary, Cow::Owned(Stored::Binary(bytes))) => Ok(Value::Binary(bytes)),
+        (ColumnType::Id, Cow::Owned(Stored::Binary(bytes))) => Ok(Value::Id(bytes)),
+        (ColumnType::Geometry, Cow::Owned(Stored::Binary(bytes))) => Ok(Value::Geometry(bytes)),
+        (_, cell) => value(ty, cell.as_ref()),
+    }
 }
 
 fn point_value(ty: &ColumnType, fields: &StructFields<Stored>) -> Result<Value> {
@@ -117,14 +152,21 @@ fn point_value(ty: &ColumnType, fields: &StructFields<Stored>) -> Result<Value> 
 
 /// The declared fields that the stored struct holds. One that it does not hold is left out.
 fn struct_value(fields: &[FieldType], cells: &StructFields<Stored>) -> Result<Value> {
-    fields.iter().filter_map(|field| {
-        cells.get(&field.name).map(|cell| Ok((field.name.clone(), value(&field.ty, cell)?)))
-    }).collect::<Result<BTreeMap<_, _>>>().map(Value::Struct)
+    let mut decoded = BTreeMap::new();
+    for field in fields {
+        if let Some(cell) = cells.get(&field.name) {
+            decoded.insert(field.name.clone(), value(&field.ty, cell)?);
+        }
+    }
+    Ok(Value::Struct(decoded))
 }
 
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
-    let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()).saturating_add(2));
+    // Reserve the writer's _id and written basis alongside the non-null cells.
+    let columns = row.columns.values().filter(|value| !value.is_null()).count();
+    let width = cells_step::cell_room(columns).saturating_sub(usize::from(row.expires.is_none()));
+    let mut cells = StructFields::with_capacity(width.saturating_add(2));
     cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.key.prefix.clone()));
     cells.insert(UNITS.to_owned(), Stored::List(ListValue::from_binary_slices(row.units.iter().map(Vec::as_slice))));
     if let Some(expires) = row.expires {
@@ -173,14 +215,21 @@ pub fn written_basis(cells: &StructFields<Stored>) -> Option<Basis> {
 }
 
 pub fn attached_units(cells: &StructFields<Stored>, table: &TableName) -> Result<BTreeSet<Vec<u8>>> {
-    Ok(match cells.get(UNITS) {
-        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
-            Stored::Binary(unit) => Ok(unit.clone()),
-            _ => Err(invalid(format!("A row of {table} holds a unit that is not binary"))),
-        }).collect::<Result<BTreeSet<_>>>()?,
-        None => BTreeSet::new(),
-        Some(_) => return Err(invalid(format!("A row of {table} holds units that are not a list"))),
-    })
+    match cells.get(UNITS) {
+        Some(Stored::List(units)) => {
+            let view = units.view();
+            unit_set((0..view.len()).map(|index| view.binary(index)
+                .ok_or_else(|| invalid(format!("A row of {table} holds a unit that is not binary")))))
+        }
+        None => Ok(BTreeSet::new()),
+        Some(_) => Err(invalid(format!("A row of {table} holds units that are not a list"))),
+    }
+}
+
+fn unit_set<'a>(units: impl Iterator<Item = Result<&'a [u8]>>) -> Result<BTreeSet<Vec<u8>>> {
+    let mut out = BTreeSet::new();
+    for unit in units { out.insert(unit?.to_vec()); }
+    Ok(out)
 }
 
 /// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
@@ -195,18 +244,18 @@ pub fn projected_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>,
     columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
 ) -> Result<Row> {
-    let place = match cells.get(KEY_PREFIX) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
-    placed_row(defined, key, valid, place, cells, columns, admit_default)
+    placed_row(defined, key, valid, None, cells, columns, admit_default)
 }
 
 fn placed_row(
-    defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>, cells: &StructFields<Stored>,
+    defined: &Defined, key: &[u8], valid: Interval, untold: Option<&BTreeSet<String>>, cells: &StructFields<Stored>,
     columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
 ) -> Result<Row> {
-    read_row(defined, key, valid, place,
+    let place = || match cells.get(KEY_PREFIX) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
+    read_row(defined, primary_key(defined, key, place, untold)?, valid,
         || attached_units(cells, &defined.def.table),
         || expiry(cells),
-        written_position(cells), columns, admit_default,
+        || written_position(cells), columns, admit_default,
         |name, ty| cells.get(name).map_or(Ok(Value::Null), |cell| value(ty, cell)),
     )
 }
@@ -225,20 +274,30 @@ pub fn untold_columns(defined: &Defined, mut aside: BTreeSet<String>) -> BTreeSe
 pub fn erased_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>, untold: &BTreeSet<String>,
 ) -> Result<Row> {
-    let place = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| place);
-    if !cells_step::takes_key_place(untold.contains(KEY_PREFIX), place.is_some()) { return row(defined, key, valid, cells); }
-    placed_row(defined, key, valid, place.as_deref(), cells, None, |_| Ok(()))
+    placed_row(defined, key, valid, Some(untold), cells, None, |_| Ok(()))
+}
+
+fn primary_key<'a>(
+    defined: &Defined, key: &[u8], place: impl FnOnce() -> Option<&'a [u8]>, untold: Option<&BTreeSet<String>>,
+) -> Result<PrimaryKey> {
+    let table = &defined.def.table;
+    let parts = rtdb_storage_encoding::row_key::split_key(key);
+    let erased = cells_step::takes_key_place(untold.is_some_and(|names| names.contains(KEY_PREFIX)), parts.is_some());
+    let (prefix, id) = parts.ok_or_else(|| invalid(format!("A row of {table} has no place in its key")))?;
+    if !erased && !cells_step::names_place(place(), &prefix) {
+        return Err(invalid(format!("A row of {table} has no place, or another than its key's")));
+    }
+    Ok(PrimaryKey { prefix, suffix: id.to_vec() })
 }
 
 pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
     read_row(
         defined,
-        key,
+        primary_key(defined, key, || event_binary(event, KEY_PREFIX), None)?,
         event.header().valid_time,
-        event_binary(event, KEY_PREFIX),
-        || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
+        || unit_set(event_units(event, &defined.def.table)?),
         || columnar::event_expiry(event),
-        event_written_position(event), None, |_| Ok(()),
+        || event_written_position(event), None, |_| Ok(()),
         |name, ty| columnar::event_column_value(event, name, ty),
     )
 }
@@ -250,16 +309,18 @@ pub fn compact_batch_row(
     row: usize,
     key: &[u8],
 ) -> Result<Row> {
+    let valid = batch.header(row)?.valid_time;
     let not_a_list = || invalid(format!("A row of {} holds units that are not a list", defined.def.table));
     read_row(
         defined,
-        key,
-        batch.header(row)?.valid_time,
-        compact_binary(batch, row, KEY_PREFIX),
-        || Ok(compact_units(batch, row, not_a_list)?
-            .map_or_else(BTreeSet::new, |units| units.iter().map(<[u8]>::to_vec).collect())),
+        primary_key(defined, key, || compact_binary(batch, row, KEY_PREFIX), None)?,
+        valid,
+        || match compact_units(batch, row, not_a_list)? {
+            Some(units) => unit_set(units.iter().map(Ok)),
+            None => Ok(BTreeSet::new()),
+        },
         || compact_expiry(batch, row),
-        compact_written_position(batch, row),
+        || compact_written_position(batch, row),
         None,
         |_| Ok(()),
         |name, ty| compact_value(batch, row, name, ty),
@@ -302,11 +363,17 @@ fn compact_value(batch: &IndexBatch, row: usize, name: &str, ty: &ColumnType) ->
     match batch.compact_cell(row, name) {
         None | Some(CompactCellRef::Null) => Ok(Value::Null),
         Some(CompactCellRef::Binary(bytes) | CompactCellRef::FixedSizeBinary(bytes)) => bytes_value(ty, bytes),
-        // A compact batch holds no typed list of a declared column, so the event page reads it.
-        Some(CompactCellRef::BinaryList(_) | CompactCellRef::BinarySet(_)) => {
-            columnar::event_column_value(&batch.view().borrow_event(row)?, name, ty)
-        }
+        Some(CompactCellRef::BinaryList(list)) => binary_list(ty, list.iter()),
+        Some(CompactCellRef::BinarySet(_)) => Err(type_mismatch(ty)),
         Some(cell) => compact_scalar(ty, cell),
+    }
+}
+
+fn binary_list<'a>(ty: &ColumnType, list: impl ExactSizeIterator<Item = &'a [u8]>) -> Result<Value> {
+    match ty {
+        ColumnType::List(item) => decode_each(list.map(|bytes| bytes_value(item, bytes))).map(Value::List),
+        ColumnType::Vector { .. } if list.len() == 0 => Ok(Value::Vector(Vec::new())),
+        _ => Err(type_mismatch(ty)),
     }
 }
 
@@ -324,25 +391,22 @@ fn compact_scalar(ty: &ColumnType, cell: CompactCellRef<'_>) -> Result<Value> {
 
 #[allow(clippy::too_many_arguments)]
 fn read_row(
-    defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>,
+    defined: &Defined, key: PrimaryKey, valid: Interval,
     units: impl FnOnce() -> Result<BTreeSet<Vec<u8>>>,
     expires: impl FnOnce() -> Result<Option<i64>>,
-    written: Option<u64>, selected: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
+    written: impl FnOnce() -> Option<u64>, selected: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
     value: impl Fn(&str, &ColumnType) -> Result<Value>,
 ) -> Result<Row> {
     let def = &defined.def;
-    let (keyed, id) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
-    if !cells_step::names_place(place, &keyed) {
-        return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table)));
-    }
     let units = units()?;
     let expires = expires()?;
     let valid = match cells_step::shown_bounds(def.valid_time(), valid.lower().0, valid.upper().0) {
         Some((from, end)) => ValidTime::stored(from, end),
         None => ValidTime::ALWAYS,
     };
+    let written = if defined.added.is_empty() { None } else { written() };
     let columns = read_columns(defined, written, selected, admit_default, value)?;
-    Ok(Row { key: rtdb_schema::model::PrimaryKey { prefix: keyed, suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
+    Ok(Row { key, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
 }
 
 /// The declared columns that `selected` names, all where it is none. A default costs its demand before it is copied.
@@ -492,7 +556,7 @@ mod tests {
     #[test]
     fn an_erased_row_is_read_without_its_place_cell_and_says_what_it_cannot_tell() {
         let row_of = Row {
-            key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
+            key: PrimaryKey { prefix: b"p\0q".to_vec(), suffix: b"k\0".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
             expires: None, columns: BTreeMap::new(),
         };
         let defined = Defined { added: BTreeMap::from([("owner".to_owned(), 7)]), ..Defined::fresh(def()) };
@@ -502,9 +566,75 @@ mod tests {
         assert!(row(&defined, &row_of.key(), valid, &cells).is_err());
         let untold = untold_columns(&defined, BTreeSet::from([KEY_PREFIX.to_owned()]));
         assert_eq!(untold, BTreeSet::from([KEY_PREFIX.to_owned()]));
-        assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().key.prefix, b"p");
+        assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().key, row_of.key);
+        assert_eq!(primary_key(&defined, &row_of.key(), || panic!(), Some(&untold)).unwrap(), row_of.key);
+        assert_eq!(erased_row(&defined, b"p\0\x02", valid, &cells, &untold).unwrap_err().code, crate::errors::STORED_ROW);
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
         assert!(untold.contains("owner") && untold.contains(rtdb_schema::model::WRITTEN_BASIS) && !untold.contains("at"));
+    }
+
+    #[test]
+    fn sparse_rows_leave_room_for_the_writer_without_storing_nulls() {
+        for expires in [None, Some(99)] {
+            let row = Row {
+                key: PrimaryKey { prefix: Vec::new(), suffix: vec![1] },
+                units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires,
+                columns: BTreeMap::from([("owner".into(), Value::Null), ("at".into(), Value::Timestamp(17))]),
+            };
+            let mut stored = cells(&row).unwrap();
+            assert!(!stored.contains_key("owner"));
+            assert_eq!(stored.contains_key(EXPIRES), expires.is_some());
+            let room = stored.capacity();
+            stored.insert("_id".into(), Stored::Binary(row.key()));
+            stored.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([0; 16], 1).to_bytes().to_vec()));
+            assert_eq!(stored.len(), 5 + usize::from(expires.is_some()));
+            assert_eq!(stored.capacity(), room);
+        }
+    }
+
+    #[test]
+    fn packed_list_payloads_move_into_their_typed_cells() {
+        use std::borrow::Cow;
+        let text = String::from("a packed value");
+        let allocation = text.as_ptr();
+        let Value::Utf8(decoded) = list_item(&ColumnType::Utf8, Cow::Owned(Stored::Utf8(text))).unwrap() else { panic!() };
+        assert_eq!(decoded.as_ptr(), allocation);
+        let bytes = vec![3, 0, 5];
+        let allocation = bytes.as_ptr();
+        let Value::Id(decoded) = list_item(&ColumnType::Id, Cow::Owned(Stored::Binary(bytes))).unwrap() else { panic!() };
+        assert_eq!(decoded.as_ptr(), allocation);
+        assert_eq!(list_item(&ColumnType::Id, Cow::Owned(Stored::Null)).unwrap(), Value::Null);
+        assert!(list_item(&ColumnType::Id, Cow::Owned(Stored::Utf8(String::new()))).is_err());
+    }
+
+    #[test]
+    fn compact_list_cells_match_stored_lists_and_units_remain_a_set() {
+        let slices = [b"a\0".as_slice(), b"", b"a\0", b"b"];
+        let list = Stored::List(ListValue::from_binary_slices(slices.into_iter()));
+        for item in [ColumnType::Id, ColumnType::Binary, ColumnType::Geometry] {
+            let ty = ColumnType::List(Box::new(item));
+            assert_eq!(binary_list(&ty, slices.into_iter()).unwrap(), value(&ty, &list).unwrap());
+        }
+        let ty = ColumnType::List(Box::new(ColumnType::Utf8));
+        assert_eq!(binary_list(&ty, slices.into_iter()).unwrap_err().code, value(&ty, &list).unwrap_err().code);
+        assert_eq!(binary_list(&ty, std::iter::empty()).unwrap(), Value::List(Vec::new()));
+        let table = def().table;
+        let mut stored = StructFields::from([(UNITS.to_owned(), list)]);
+        assert_eq!(attached_units(&stored, &table).unwrap(), BTreeSet::from([b"a\0".to_vec(), vec![], b"b".to_vec()]));
+        stored.insert(UNITS.to_owned(), Stored::list(vec![Stored::Binary(vec![1]), Stored::Null]));
+        assert_eq!(attached_units(&stored, &table).unwrap_err().code, crate::errors::STORED_ROW);
+    }
+
+    #[test]
+    fn float_spans_keep_their_offsets_and_reject_null_components() {
+        let list = ListValue::from_f32(arrow_array::Float32Array::from(vec![None, Some(-0.5), Some(2.0)]));
+        let ty = ColumnType::Vector { dims: 2 };
+        assert_eq!(float_vector(&ty, list.view(), 1..3).unwrap(), Value::Vector(vec![F32(-0.5), F32(2.0)]));
+        assert_eq!(value(&ty, &Stored::List(list)).unwrap_err().code, crate::errors::STORED_ROW);
+        let mixed = Stored::list(vec![Stored::F64(4.0), Stored::F32(-0.25)]);
+        assert_eq!(value(&ty, &mixed).unwrap(), Value::Vector(vec![F32(4.0), F32(-0.25)]));
+        let invalid = Stored::list(vec![Stored::F64(4.0), Stored::I64(1)]);
+        assert_eq!(value(&ty, &invalid).unwrap_err().code, crate::errors::STORED_ROW);
     }
 
     #[test]

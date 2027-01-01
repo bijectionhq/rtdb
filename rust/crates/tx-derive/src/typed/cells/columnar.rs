@@ -17,6 +17,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::logical::ListKind};
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE};
 
 use super::common::{decimal_value, invalid, type_mismatch};
+use super::{decode_each, float_vector};
 
 fn cell<'a>(event: &EventRef<'a>, name: &str) -> Option<ArrowCell<'a>> {
     let (field, array, row) = event.put_column(name)?;
@@ -84,7 +85,8 @@ fn float64(cell: ArrowCell<'_>) -> Option<f64> {
 
 fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
     let cell = cell.physical()?;
-    let Some(cell) = step::non_null(cell.is_null()?, cell) else { return Ok(Value::Null); };
+    let null = cell.field.data_type() == &DataType::Null || cell.array.is_null(cell.row);
+    let Some(cell) = step::non_null(null, cell) else { return Ok(Value::Null); };
     let mismatch = || type_mismatch(ty);
     match ty {
         ColumnType::Bool => {
@@ -94,8 +96,7 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
         ColumnType::Decimal { .. } => decimal(ty, cell),
         ColumnType::Vector { .. } => vector(ty, cell),
         ColumnType::Point => point(ty, cell),
-        ColumnType::List(item) => Ok(Value::List(cell.list().ok_or_else(mismatch)?
-            .map(|child| value(item, child)).collect::<Result<_>>()?)),
+        ColumnType::List(item) => decode_each(cell.list().ok_or_else(mismatch)?.map(|child| value(item, child))).map(Value::List),
         ColumnType::Struct(fields) => structure(ty, fields, cell),
         ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
         | ColumnType::Id | ColumnType::Geometry | ColumnType::Timestamp => scalar(ty, cell),
@@ -104,10 +105,13 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
 
 fn structure(ty: &ColumnType, fields: &[FieldType], cell: ArrowCell<'_>) -> Result<Value> {
     let children = cell.structure().ok_or_else(|| type_mismatch(ty))?;
-    Ok(Value::Struct(children.filter_map(|child| {
-        let field = fields.iter().find(|field| super::cells_step::same(field.name.as_bytes(), child.field.name().as_bytes()))?;
-        Some(value(&field.ty, child).map(|value| (field.name.clone(), value)))
-    }).collect::<Result<_>>()?))
+    let mut decoded = std::collections::BTreeMap::new();
+    for child in children {
+        if let Some(field) = fields.iter().find(|field| super::cells_step::same(field.name.as_bytes(), child.field.name().as_bytes())) {
+            decoded.insert(field.name.clone(), value(&field.ty, child)?);
+        }
+    }
+    Ok(Value::Struct(decoded))
 }
 
 fn decimal(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
@@ -132,18 +136,30 @@ fn scalar(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
 }
 
 fn vector(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
+    if let Some((view, range)) = cell.float_list_span() { return float_vector(ty, view, range); }
     let kind = cell.sequence_kind();
     if !step::vector_layout(matches!(kind, Some(ListKind::List)), matches!(kind, Some(ListKind::FixedSizeList(_)))) {
         return Err(type_mismatch(ty));
     }
     let mismatch = || type_mismatch(ty);
-    Ok(Value::Vector(cell.sequence().ok_or_else(mismatch)?.map(|element| {
+    decode_each(cell.sequence().ok_or_else(mismatch)?.map(|element| {
         float64(element).map(|value| F32(value as f32)).ok_or_else(mismatch)
-    }).collect::<Result<_>>()?))
+    })).map(Value::Vector)
 }
 
 fn point(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
-    let coordinate = |name| cell.structure().and_then(|mut fields| fields.find(|field| field.field.name() == name))
-        .and_then(float64).map(F64).ok_or_else(|| type_mismatch(ty));
-    Ok(Value::Point { lon: coordinate(LONGITUDE)?, lat: coordinate(LATITUDE)? })
+    let mismatch = || type_mismatch(ty);
+    let (mut lon, mut lat) = (None, None);
+    for child in cell.structure().ok_or_else(mismatch)? {
+        match child.field.name().as_str() {
+            LONGITUDE if lon.is_none() => lon = Some(child),
+            LATITUDE if lat.is_none() => lat = Some(child),
+            _ => {}
+        }
+        if lon.is_some() && lat.is_some() { break; }
+    }
+    Ok(Value::Point {
+        lon: F64(lon.and_then(float64).ok_or_else(mismatch)?),
+        lat: F64(lat.and_then(float64).ok_or_else(mismatch)?),
+    })
 }
