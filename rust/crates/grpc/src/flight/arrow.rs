@@ -143,17 +143,19 @@ impl AnswerEncoder {
     fn exact_flat<'a>(&self, batch: &'a FundedBatch) -> Option<&'a RecordBatch> {
         let record = batch.as_record_batch();
         let schema = self.declared.schema();
-        arrow_step::matching_record(record.schema_ref() == schema, record).filter(|page| {
-            schema.fields().iter().zip(page.columns()).all(|(field, column)| {
-                arrow_step::flat_field(
-                    matches!(field.data_type(), DataType::Dictionary(..) | DataType::RunEndEncoded(..)),
-                    field.data_type().is_nested(),
-                    field.is_nullable(),
-                    column.null_count(),
-                )
-            })
-        })
+        arrow_step::matching_record(record.schema_ref() == schema, record).filter(|page| flat_columns(page))
     }
+}
+
+fn flat_columns(page: &RecordBatch) -> bool {
+    page.schema_ref().fields().iter().zip(page.columns()).all(|(field, column)| {
+        arrow_step::flat_field(
+            matches!(field.data_type(), DataType::Dictionary(..) | DataType::RunEndEncoded(..)),
+            field.data_type().is_nested(),
+            field.is_nullable(),
+            column.null_count(),
+        )
+    })
 }
 
 /// Maps the format decoder's Arrow frame results to the Flight protobuf envelope.
