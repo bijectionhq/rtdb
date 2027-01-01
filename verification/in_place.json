@@ -127734,6 +127734,20 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::decorrelate_step::correlated_mark": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::eligible_test": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::fresh_key": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::independent_columns": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::inner_lift": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::lateral_condition": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::lateral_group": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::lateral_need": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::mark_comparison": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::mark_inputs": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::preserved_order": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::uncorrelated_columns": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::ungrouped_output": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::union_order": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::captured_key": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::collection_shape": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::liftable_projection": "rust/crates/plan/src/decorrelate_step.rs",
@@ -128272,6 +128286,104 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_correlated_mark_mutant": {
+          "function": "rtdb_plan::decorrelate_step::correlated_mark",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    bound && movable() && steady()",
+          "replace": "    bound && movable()",
+          "defect": "Lift a mark despite a volatile comparison."
+        },
+        "plan_eligible_test_mutant": {
+          "function": "rtdb_plan::decorrelate_step::eligible_test",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if eligible { test() } else { None }",
+          "replace": "    if eligible { None } else { None }",
+          "defect": "Suppress the selected mark test on an eligible mark."
+        },
+        "plan_fresh_key_mutant": {
+          "function": "rtdb_plan::decorrelate_step::fresh_key",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    infallible && !seen\n}",
+          "replace": "    !seen\n}",
+          "defect": "Introduce a null check that can fail."
+        },
+        "plan_independent_columns_mutant": {
+          "function": "rtdb_plan::decorrelate_step::independent_columns",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if disjoint { Some(lifted) } else { None }",
+          "replace": "    if !disjoint { Some(lifted) } else { None }",
+          "defect": "Join a lifted base with colliding column identities."
+        },
+        "plan_inner_lift_mutant": {
+          "function": "rtdb_plan::decorrelate_step::inner_lift",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "        JoinKind::Inner | JoinKind::Cross => true,",
+          "replace": "        JoinKind::Inner | JoinKind::Cross => false,",
+          "defect": "Reject an inner join from the inner lifting rule."
+        },
+        "plan_lateral_condition_mutant": {
+          "function": "rtdb_plan::decorrelate_step::lateral_condition",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    inner || !empty\n}",
+          "replace": "    inner || empty\n}",
+          "defect": "Permit a conditionless non-inner lateral join."
+        },
+        "plan_lateral_group_mutant": {
+          "function": "rtdb_plan::decorrelate_step::lateral_group",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    grouped && !correlated_fraction && comparable\n}",
+          "replace": "    grouped && comparable\n}",
+          "defect": "Lift an aggregate with a correlated fraction."
+        },
+        "plan_lateral_need_mutant": {
+          "function": "rtdb_plan::decorrelate_step::lateral_need",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if semi || anti { existence } else { rows }",
+          "replace": "    if semi { existence } else { rows }",
+          "defect": "Retain row multiplicity for an anti apply."
+        },
+        "plan_mark_comparison_mutant": {
+          "function": "rtdb_plan::decorrelate_step::mark_comparison",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if literal_true { None } else { Some(comparison) }",
+          "replace": "    if !literal_true { None } else { Some(comparison) }",
+          "defect": "Drop a nontrivial mark comparison."
+        },
+        "plan_mark_inputs_mutant": {
+          "function": "rtdb_plan::decorrelate_step::mark_inputs",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if boolean { Some((base, condition, comparison)) }",
+          "replace": "    if !boolean { Some((base, condition, comparison)) }",
+          "defect": "Build a mark with an ill-typed predicate."
+        },
+        "plan_preserved_order_mutant": {
+          "function": "rtdb_plan::decorrelate_step::preserved_order",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if left { (base, other) } else { (other, base) }",
+          "replace": "    if !left { (base, other) } else { (other, base) }",
+          "defect": "Swap the preserved and null-extended join inputs."
+        },
+        "plan_uncorrelated_columns_mutant": {
+          "function": "rtdb_plan::decorrelate_step::uncorrelated_columns",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    scalar || disjoint\n}",
+          "replace": "    scalar && disjoint\n}",
+          "defect": "Reject scalar applies that reuse column identities."
+        },
+        "plan_ungrouped_output_mutant": {
+          "function": "rtdb_plan::decorrelate_step::ungrouped_output",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "Some(field) if scalar && count == 1 => Some(Some(field)),",
+          "replace": "Some(field) if scalar && count > 0 => Some(Some(field)),",
+          "defect": "Assign multiple output expressions to one scalar field."
+        },
+        "plan_union_order_mutant": {
+          "function": "rtdb_plan::decorrelate_step::union_order",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if numeric { one } else { mixed }",
+          "replace": "    if numeric { mixed } else { one }",
+          "defect": "Treat a union with non-numeric legs as one order."
+        },
         "plan_captured_key_mutant": {
           "function": "rtdb_plan::decorrelate_step::captured_key",
           "file": "rust/crates/plan/src/decorrelate_step.rs",

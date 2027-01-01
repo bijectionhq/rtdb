@@ -455,3 +455,142 @@ fn list_capture_needs_an_exact_type_and_other_slots_need_scalars() {
     assert!(!unnest_argument(1, 2, false, true, false, true));
     assert!(!unnest_argument(1, 2, true, false, false, true));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if disjoint { Some(lifted) } else { None },
+))]
+pub(crate) fn independent_columns<T>(lifted: T, disjoint: bool) -> Option<T> {
+    if disjoint { Some(lifted) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if literal_true { None } else { Some(comparison) },
+))]
+pub(crate) fn mark_comparison<T>(literal_true: bool, comparison: T) -> Option<T> {
+    if literal_true { None } else { Some(comparison) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if boolean { Some((base, condition, comparison)) } else { None },
+))]
+pub(crate) fn mark_inputs<B, E>(boolean: bool, base: B, condition: Option<E>, comparison: E) -> Option<(B, Option<E>, E)> {
+    if boolean { Some((base, condition, comparison)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        bound ==> call_requires(movable, ()),
+        bound && call_ensures(movable, (), true) ==> call_requires(steady, ()),
+    ensures
+        !bound ==> !out,
+        out ==> call_ensures(movable, (), true) && call_ensures(steady, (), true),
+        bound && !out ==> call_ensures(movable, (), false)
+            || (call_ensures(movable, (), true) && call_ensures(steady, (), false)),
+))]
+pub(crate) fn correlated_mark<M: FnOnce() -> bool, S: FnOnce() -> bool>(bound: bool, movable: M, steady: S) -> bool {
+    bound && movable() && steady()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (grouped && !correlated_fraction && comparable),
+))]
+pub(crate) fn lateral_group(grouped: bool, correlated_fraction: bool, comparable: bool) -> bool {
+    grouped && !correlated_fraction && comparable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if left { (base, other) } else { (other, base) },
+))]
+pub(crate) fn preserved_order<T>(left: bool, base: T, other: T) -> (T, T) {
+    if left { (base, other) } else { (other, base) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires eligible ==> call_requires(test, ()),
+    ensures
+        !eligible ==> out is None,
+        eligible ==> call_ensures(test, (), out),
+))]
+pub(crate) fn eligible_test<T, F: FnOnce() -> Option<T>>(eligible: bool, test: F) -> Option<T> {
+    if eligible { test() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (scalar || disjoint),
+))]
+pub(crate) fn uncorrelated_columns(scalar: bool, disjoint: bool) -> bool {
+    scalar || disjoint
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if semi || anti { existence } else { rows },
+))]
+pub(crate) fn lateral_need<T>(semi: bool, anti: bool, existence: T, rows: T) -> T {
+    if semi || anti { existence } else { rows }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (inner || !empty),
+))]
+pub(crate) fn lateral_condition(inner: bool, empty: bool) -> bool {
+    inner || !empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (infallible && !seen),
+))]
+pub(crate) fn fresh_key(infallible: bool, seen: bool) -> bool {
+    infallible && !seen
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (scalar && output is Some && count == 1 || relational && output is None),
+    out matches Some(target) ==> target == output,
+))]
+pub(crate) fn ungrouped_output<T>(scalar: bool, relational: bool, output: Option<T>, count: usize) -> Option<Option<T>> {
+    match output {
+        Some(field) if scalar && count == 1 => Some(Some(field)),
+        None if relational => Some(None),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if numeric { one } else { mixed },
+))]
+pub(crate) fn union_order<T>(numeric: bool, one: T, mixed: T) -> T {
+    if numeric { one } else { mixed }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (kind is Inner || kind is Cross),
+))]
+pub(crate) fn inner_lift(kind: JoinKind) -> bool {
+    match kind {
+        JoinKind::Inner | JoinKind::Cross => true,
+        JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single | JoinKind::Semi | JoinKind::Anti => false,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_aggregation_requires_one_result_and_a_target() {
+    assert_eq!(ungrouped_output(true, false, Some(4), 1), Some(Some(4)));
+    assert_eq!(ungrouped_output(true, false, Some(4), 2), None);
+    assert_eq!(ungrouped_output(true, false, None::<u8>, 1), None);
+    assert_eq!(ungrouped_output(false, true, None::<u8>, 2), Some(None));
+    assert_eq!(ungrouped_output(false, true, Some(4), 1), None);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mark_selection_retains_the_comparison_unless_it_is_true() {
+    assert_eq!(mark_comparison(true, 5), None);
+    assert_eq!(mark_comparison(false, 5), Some(5));
+    assert_eq!(mark_inputs(true, 4, Some(5), 6), Some((4, Some(5), 6)));
+    assert_eq!(mark_inputs(false, 4, Some(5), 6), None);
+    assert!(!correlated_mark(false, || true, || true));
+    assert!(!correlated_mark(true, || false, || true));
+    assert!(!correlated_mark(true, || true, || false));
+    assert!(correlated_mark(true, || true, || true));
+}

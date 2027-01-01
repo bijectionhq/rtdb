@@ -24158,6 +24158,7 @@ rust/crates/plan/src/rules/columns.rs	reuse_child_required	shell	Counts schema m
 rust/crates/plan/src/rules/columns.rs	schema_over	shell	Uses the child schema, join schema or the fields appended by the operator to build its result
 rust/crates/plan/src/rules/columns.rs	whole_row_operator	shell	Identifies the operators consuming every column and leaves terminal nodes unvisited
 rust/crates/plan/src/rules/columns.rs	without_unused_columns	shell	Checks the rewritten root schema through columns_step before returning the rewrite
+rust/crates/plan/src/rules/decorrelate.rs	aggregate_captures	shell	Visits expressions and fractions for references to the correlation.
 rust/crates/plan/src/rules/decorrelate.rs	aggregate_never_fails	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	answered_by	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	append_lifted_computed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24169,6 +24170,7 @@ rust/crates/plan/src/rules/decorrelate.rs	ascending	shell	thin decorrelation rew
 rust/crates/plan/src/rules/decorrelate.rs	attach_countable_marker	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	belongs_to	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	binds	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	boolean_condition	shell	Checks the optional predicate with the Boolean or null type classifier.
 rust/crates/plan/src/rules/decorrelate.rs	build_grouped_lateral_plan	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	build_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	build_keyed_collection_plan	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24178,14 +24180,18 @@ rust/crates/plan/src/rules/decorrelate.rs	build_singleton_outer_plan	shell	thin 
 rust/crates/plan/src/rules/decorrelate.rs	build_ungrouped_correlated_plan	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	captures	shell	Looks up a parameter capture with its exact declared type.
 rust/crates/plan/src/rules/decorrelate.rs	carried_fields	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	checked_mark_inputs	shell	Pushes right filters and supplies the remaining Boolean types to mark_inputs.
 rust/crates/plan/src/rules/decorrelate.rs	closed_group_refs	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	collection_list_type	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	collection_output	shell	Pairs the admitted collection type with the projected output field.
 rust/crates/plan/src/rules/decorrelate.rs	collection_target_field	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	column_table	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	comparable_fields	shell	Sends each carried field type to equality validation for lateral grouping.
 rust/crates/plan/src/rules/decorrelate.rs	computed_entry_allowed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	copies_column	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	count_filter_expr	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	crossed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	drops_bound	shell	Passes offset and positive fetch evidence to row_need::drops_limit.
 rust/crates/plan/src/rules/decorrelate.rs	each_expression	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	empty_group_safe	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	exclude_null_keys	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24201,6 +24207,7 @@ rust/crates/plan/src/rules/decorrelate.rs	filtered_left_unnest	shell	thin decorr
 rust/crates/plan/src/rules/decorrelate.rs	filtered_left_unnest_source	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	filtered_unnest	shell	Dispatches the outer filter to filtered_left_unnest and substitutes the inner filter after unnesting.
 rust/crates/plan/src/rules/decorrelate.rs	finish	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	fitting_rules	shell	Iterates only rules admitted by apply_shapes::fits in declared priority order.
 rust/crates/plan/src/rules/decorrelate.rs	group_key_bindings	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	grouped_lateral	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	guard_outer_computed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24214,8 +24221,11 @@ rust/crates/plan/src/rules/decorrelate.rs	inline	shell	thin decorrelation rewrit
 rust/crates/plan/src/rules/decorrelate.rs	inline_extended_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	inline_mark_conditions	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	inline_projected_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	inline_tests	shell	Inlines an optional condition before appending its ordered tests.
 rust/crates/plan/src/rules/decorrelate.rs	is_boolean_or_null	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	is_unnest_int_or_null	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	join_selected_apply	shell	Passes the polarity to the matching existence or membership join.
+rust/crates/plan/src/rules/decorrelate.rs	join_uncorrelated	shell	Builds the scalar, mark, existence or relational join after uncorrelated_columns.
 rust/crates/plan/src/rules/decorrelate.rs	joined_field	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	keyed_collection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	kinds	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24229,20 +24239,29 @@ rust/crates/plan/src/rules/decorrelate.rs	lift	shell	thin decorrelation rewrite 
 rust/crates/plan/src/rules/decorrelate.rs	lift_aggregate	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_at	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_compound	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	lift_correlated	shell	Routes filters and computed projections to the corresponding lifting rule.
+rust/crates/plan/src/rules/decorrelate.rs	lift_disjoint	shell	Checks the lifted base against the outer schema through independent_columns.
+rust/crates/plan/src/rules/decorrelate.rs	lift_expansion	shell	Projects the unnest or grouped aggregate operands for lifting.
 rust/crates/plan/src/rules/decorrelate.rs	lift_filter	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_inner_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	lift_join_by_kind	shell	Routes an inner_lift decision to the corresponding join rewrite.
 rust/crates/plan/src/rules/decorrelate.rs	lift_mark	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	lift_over	shell	Delegates the row and failure guard to apply_shapes::lifts_over after lifting.
 rust/crates/plan/src/rules/decorrelate.rs	lift_passthrough_node	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_preserved_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_preserved_side	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_projection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lift_unnest	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lifted_output_expr	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	literal_key_capture	shell	Reads the sole signed input key and the matching parameter filter.
 rust/crates/plan/src/rules/decorrelate.rs	literal_key_source	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	literal_parent	shell	Peels a reference or a projection checked by plain_copy.
 rust/crates/plan/src/rules/decorrelate.rs	literal_scalar	shell	Projects the literal type into plain_unnest_scalar.
 rust/crates/plan/src/rules/decorrelate.rs	literal_unnest_input	shell	Feeds literal cell checks into literal_unnest for both values and pages.
 rust/crates/plan/src/rules/decorrelate.rs	mark_apply_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	mark_as_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	mark_infallible	shell	Collects argument and predicate safety facts for lifting a mark.
+rust/crates/plan/src/rules/decorrelate.rs	mark_liftable	shell	Projects argument presence and lazy movement and volatility checks into correlated_mark.
 rust/crates/plan/src/rules/decorrelate.rs	mark_refs_correlation	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	mark_schema_compatible	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	mark_test	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24250,13 +24269,17 @@ rust/crates/plan/src/rules/decorrelate.rs	mark_uncorrelated_and_steady	shell	thi
 rust/crates/plan/src/rules/decorrelate.rs	match_column_table_leaf	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	match_i64_eq_parameter	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	match_keyed_collection_agg	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	materialize_computed	shell	Extends the lifted base with any computed columns before key filtering.
 rust/crates/plan/src/rules/decorrelate.rs	meets_more_rows	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	mixed_unnest_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	movable	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	numbers_rows	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	numeric_or_null	shell	Projects numeric and null legs for union_order.
 rust/crates/plan/src/rules/decorrelate.rs	of	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	outer_column_table	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	outer_param_test_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	outer_presence	shell	Guards the translated filter on the synthetic row using the missing ordinal test.
+rust/crates/plan/src/rules/decorrelate.rs	outer_table_rows	shell	Stages the list and builds the nullable element and ordinal fields using unnest_field.
 rust/crates/plan/src/rules/decorrelate.rs	peel_column_table_layers	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	peel_filter_chain	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	peel_inner	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24272,6 +24295,7 @@ rust/crates/plan/src/rules/decorrelate.rs	plain_unnest_list	shell	thin decorrela
 rust/crates/plan/src/rules/decorrelate.rs	plain_unnest_list_type_ok	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	plain_unnest_scalar	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	positive	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	project_ungrouped	shell	Adapts each substituted expression to the field chosen by ungrouped_target.
 rust/crates/plan/src/rules/decorrelate.rs	project_ungrouped_correlated	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	project_ungrouped_once	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	push_right_filters	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24279,6 +24303,7 @@ rust/crates/plan/src/rules/decorrelate.rs	reads_computed_row_copy	shell	thin dec
 rust/crates/plan/src/rules/decorrelate.rs	references	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	refresh_types	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	regroup_filter	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	remember_key	shell	Adds keys admitted by fresh_key in encounter order.
 rust/crates/plan/src/rules/decorrelate.rs	respects_groups	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	restore	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	right_side_equi_key	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24289,12 +24314,18 @@ rust/crates/plan/src/rules/decorrelate.rs	select_applied_mark	shell	thin decorre
 rust/crates/plan/src/rules/decorrelate.rs	select_beneath_apply	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	select_mark	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	selected	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	selected_apply_mark	shell	Reads the apply output and preserves the conjuncts accompanying its selected test.
+rust/crates/plan/src/rules/decorrelate.rs	selected_mark_join	shell	Renders the join chosen by mark_joins and mark_comparison.
+rust/crates/plan/src/rules/decorrelate.rs	selected_test	shell	Keeps the written conjunct order with the position and polarity from mark_test.
 rust/crates/plan/src/rules/decorrelate.rs	selects_applied_mark	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	settle	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	settle_over	shell	Settles only the lifted plans admitted by lift_over.
 rust/crates/plan/src/rules/decorrelate.rs	settled_group_column	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	singleton_condition_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	singleton_match	shell	Conjoins a nontrivial original join test with the captured key equality.
 rust/crates/plan/src/rules/decorrelate.rs	singleton_outer_join	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	singleton_outer_sides	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	singleton_probe	shell	Supplies only singleton preserved inputs passing singleton_condition_valid.
 rust/crates/plan/src/rules/decorrelate.rs	small_literal_cell_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	small_literal_rows	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	small_literal_schema_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24302,6 +24333,7 @@ rust/crates/plan/src/rules/decorrelate.rs	small_literal_values_count	shell	thin 
 rust/crates/plan/src/rules/decorrelate.rs	split_inner_join_condition	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	staged_unnest_expr	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	substitute	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	substitute_column	shell	Copies a computed expression for a direct reference to its field.
 rust/crates/plan/src/rules/decorrelate.rs	substitute_total_unnest_predicates	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	supported_unnest_leg	shell	Projects list and scalar membership for mixed_list_legs.
 rust/crates/plan/src/rules/decorrelate.rs	tests_mark	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
@@ -24316,6 +24348,7 @@ rust/crates/plan/src/rules/decorrelate.rs	uncorrelated_scalar	shell	thin decorre
 rust/crates/plan/src/rules/decorrelate.rs	ungrouped_agg_eligible	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	ungrouped_aggregate	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	ungrouped_lifted_rows	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/decorrelate.rs	ungrouped_target	shell	Supplies apply mode and output cardinality to ungrouped_output.
 rust/crates/plan/src/rules/decorrelate.rs	ungrouped_uncorrelated_plan	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	unnest	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	unnest_arguments_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
