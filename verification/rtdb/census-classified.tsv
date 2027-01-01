@@ -16657,6 +16657,7 @@ rust/crates/format/src/alp.rs	run_extent	shell	folds the integers of a run in ei
 rust/crates/format/src/alp.rs	scan	shell	rows_from and page_part decide; visits each page that a range meets
 rust/crates/format/src/alp.rs	scan_decimal	shell	walks the runs and the exceptions of one decimal page
 rust/crates/format/src/alp.rs	selected	shell	appends each run of a range
+rust/crates/format/src/alp.rs	misread	shell	gives the refusal of a stream its text and the damage code of a series block
 rust/crates/format/src/artefact.rs	artefact_id	shell	Constructs ArtefactId from the generated ordinal and encoding accessors.
 rust/crates/format/src/artefact.rs	artefact_owner	shell	Decodes the scope and maps it to the typed owner. pack_members_len_valid bounds parsing, ArtefactPack::new validates members and accepts_pack checks membership and canonical spelling.
 rust/crates/format/src/artefact.rs	names	shell	Passes the ordinals and encoding equality to artefact_record_names.
@@ -16778,9 +16779,7 @@ rust/crates/format/src/batch.rs	prepare_page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	prepare_put_page_info	shell	batch_step decides
 rust/crates/format/src/batch.rs	push_bitmap	shell	slab_step::byte_rows and with_bit decide; asks for each row once and pushes each byte
 rust/crates/format/src/batch.rs	push_fixed	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
-rust/crates/format/src/batch.rs	push_i32s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	push_i64s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
-rust/crates/format/src/batch.rs	push_i8s	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	push_iids	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	push_u32s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	put_batch	shell	batch_step decides
@@ -16859,6 +16858,24 @@ rust/crates/format/src/batch.rs	with_event_positions	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_evidence_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_same_schema	shell	batch_step decides
+rust/crates/format/src/batch.rs	field_matches_logical_type	shell	compares a field with the one put_column_field writes for the type; the arms before it name the common Arrow layouts of to_field without building a field
+rust/crates/format/src/batch.rs	from_slab_op	shell	builds the fixed header columns over their spans in schema order, with the fields of a page that keeps no earlier schema
+rust/crates/format/src/batch.rs	funded_event_batch_with_recency_and_shared	shell	LegCounts, funded_slab_layout, include_redacted_leg and keeps_schema decide; packs the slab, settles its charge and appends the optional columns in schema order
+rust/crates/format/src/batch.rs	into_batch	shell	keeps the earlier schema, or compares the written fields with those of the template before it makes a schema
+rust/crates/format/src/batch.rs	materialize_all	shell	builds the array of each packed column in the order in which they were pushed
+rust/crates/format/src/batch.rs	owned_event_batch_sharing_with_headers	shell	event_charges_bound sizes the page; takes an earlier schema of equal put fields, and charges a schema of its own where the page came back under another
+rust/crates/format/src/batch.rs	owned_event_batch_with_template	shell	drops the headers that owned_event_batch_with_template_and_headers returns
+rust/crates/format/src/batch.rs	owned_event_batch_with_template_and_headers	shell	event_charges reserves the page and its schema; passes the template on with no shared schema
+rust/crates/format/src/batch.rs	pack_headers_from_ops	shell	writes the header columns in slab order; push_leg_tags and push_leg_offsets write the operation union and SlabLayout names the optional columns
+rust/crates/format/src/batch.rs	place_events_counts	shell	is_identified and LegCounts::place decide; collects the headers and the puts in page order
+rust/crates/format/src/batch.rs	push	shell	appends a column in order, and moves all of them to the heap where the inline places are full
+rust/crates/format/src/batch.rs	push_field	shell	adds the field of a column unless the page keeps an earlier schema, which keeps_schema found to have it
+rust/crates/format/src/batch.rs	push_leg_offsets	shell	LegCounts::place decides each offset; aligns, appends it and returns slab_span
+rust/crates/format/src/batch.rs	push_leg_tags	shell	LegCounts::place decides each tag; appends it and returns slab_span
+rust/crates/format/src/batch.rs	slab_column	shell	puts an array over the slab and the shared owners of the slab together
+rust/crates/format/src/batch.rs	static_empty_null_array	shell	keeps one shared empty null array
+rust/crates/format/src/batch.rs	template_op_parts	shell	reads the operation union of an earlier schema and the document fields of its put leg, or nothing
+rust/crates/format/src/batch.rs	template_schema_matches	shell	batch_step::keeps_schema decides; lists the columns that the page writes and counts the leading ones of the template with the same names
 rust/crates/format/src/batch/columns.rs	add_copy_bound	shell	maps the common spill_column_cell_bound refusal to the event allocation error
 rust/crates/format/src/batch/columns.rs	align_source	shell	reserves scratch for the selected cells before copying them into relayout_source
 rust/crates/format/src/batch/columns.rs	align_sources	shell	retains source order with one optional replacement per source
@@ -17090,7 +17107,9 @@ rust/crates/format/src/bloom.rs	to_bytes	shell	allocates a buffer and delegates 
 rust/crates/format/src/bloom.rs	value_hashes	shell	applies the two seeded hash implementations
 rust/crates/format/src/bloom.rs	value_positions	shell	adapts the value or cell hash pair to the probe API
 rust/crates/format/src/bloom.rs	write_bytes	shell	serializes the bitmap into the supplied writer
+rust/crates/format/src/bloom.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
 rust/crates/format/src/catalog/entry.rs	sort_relation_names	shell	uses the standard stable sort with iterator comparison over the two UTF-16 names under format-tags
+rust/crates/format/src/catalog/entry.rs	new	shell	puts the oid, its slug and the table together
 rust/crates/format/src/columns.rs	column_from_type	shell	encodes the type beside the sketch it was given
 rust/crates/format/src/columns.rs	date_from_proto	shell	columns_step::date_of reads the unit; an unknown one is refused
 rust/crates/format/src/columns.rs	decimal_from_proto	shell	takes the recorded fields of a decimal, each of which must stand
@@ -17130,6 +17149,7 @@ rust/crates/format-keys/src/derived_key.rs	serialize	shell	writes the text or nu
 rust/crates/format/src/dod.rs	encode	shell	gives each nonempty chunk of at most ROWS to write_page and serializes the entries and code bytes in stream order
 rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.
 rust/crates/format/src/dod.rs	scan	shell	opens the envelope and directory, passes the consumed offset and previous maximum to stands, appends the checked row slice and delegates the final boundary to covers_extent
+rust/crates/format/src/dod.rs	misread	shell	gives the refusal of a stream its text and the damage code of a series block
 rust/crates/format/src/entity_history.rs	append	shell	reserves and writes each range chosen by range_end
 rust/crates/format/src/entity_history.rs	batch_block	shell	returns the sole record block after single_batch
 rust/crates/format/src/entity_history.rs	binary	shell	borrows or copies a typed history cell or column
@@ -17160,10 +17180,13 @@ rust/crates/format/src/entity_history.rs	verify	shell	checks the declared length
 rust/crates/format/src/entity_history.rs	write	shell	updates digest and byte count for accepted sink writes
 rust/crates/format/src/entity_history.rs	write_range	shell	writes the rows-only IPC batch and publishes its tiled directory entry
 rust/crates/format/src/entity_history.rs	wrong_layout	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/format/src/entity_history.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
+rust/crates/format/src/entity_history.rs	decode	shell	HistoryRoot::read decides; gives its refusal the damage code
 rust/crates/format/src/errors.rs	because	shell	Renders the error for says.
 rust/crates/format/src/errors.rs	of	shell	Wraps the code that public::CORRUPT_OBJECT.named assigns to the supplied name.
 rust/crates/format/src/errors.rs	stored	shell	blames_caller decides; moves the context to the damage
 rust/crates/format/src/errors.rs	unread	shell	failed_read decides once the error carries no anomaly of its own
+rust/crates/format/src/errors.rs	says	shell	puts the damage code and its text together
 rust/crates/format/src/event.rs	absent	shell	maps LogicalType and Value variants across event_step::absent_cell
 rust/crates/format/src/event.rs	change_event_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_order_prefix	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
@@ -17242,6 +17265,7 @@ rust/crates/format/src/event_file.rs	schema	shell	passes the question to the rea
 rust/crates/format/src/event_file.rs	sniff_reader_format	shell	lacks_bytes and filled_after gather the prefix; detect_format decides
 rust/crates/format/src/event_file.rs	unknown_format	shell	names the refusal of an unknown format
 rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
+rust/crates/format/src/float_xor.rs	misread	shell	gives the refusal of a stream its text and the damage code
 rust/crates/format/src/fsst.rs	append	shell	Looks up the lengths selected by longest, passing the first dictionary hit and its Symbol::take tail to emit for coding and cursor advancement.
 rust/crates/format/src/fsst.rs	compare	shell	passes all decoded pieces to stream::advance and stream::finished while visit checks the remaining tokens
 rust/crates/format/src/fsst.rs	compress	shell	Allocates a buffer and passes the input to append.
@@ -17315,6 +17339,7 @@ rust/crates/format/src/ipc/file.rs	retain_from	shell	Drains the prefix chosen by
 rust/crates/format/src/ipc/file.rs	schema	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	seek	shell	Seeks a buffered cursor or applies relative_seek to the sparse file length or cursor, retaining the old position on refusal.
 rust/crates/format/src/ipc/file.rs	verify	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	page_count	shell	passes the page count of the decoder on
 rust/crates/format/src/ipc/pages.rs	arrow_pages	shell	reads the footer and lets page_cut::cut_file divide the file at its blocks
 rust/crates/format/src/ipc/pages.rs	buffers	shell	ColumnShape::buffers counts what a column owns itself, and pages_step::summed adds its children
 rust/crates/format/src/ipc/pages.rs	buffers_below	shell	names the children of each nested type, and pages_step::summed adds them
@@ -17545,6 +17570,8 @@ rust/crates/format/src/metadata.rs	write_recency_branch	shell	metadata_step deci
 rust/crates/format/src/metadata.rs	write_run_index	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_slot_overlay	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	corrupt	shell	names the place of a refusal that its caller has made
+rust/crates/format/src/metadata.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
 rust/crates/format/src/metadata/iid_path.rs	path_range	shell	Wraps the bounds from path_bounds in Iid and maps failure to path_too_long.
 rust/crates/format/src/metadata/iid_path.rs	path_too_long	shell	Constructs the typed trie path length refusal.
 rust/crates/format-keys/src/ordered_index_key.rs	decode_atom	shell	Routes the leading field from the shared or wide value reader to read_shared or read_wide and advances to the returned suffix only on success.
@@ -17600,6 +17627,8 @@ rust/crates/format/src/page_directory.rs	serialization_bound	shell	maps a checke
 rust/crates/format/src/page_directory.rs	verify	shell	checks page membership and compares the frame digest
 rust/crates/format/src/page_directory.rs	with_zone_maps	shell	attaches maps after the coverage check
 rust/crates/format/src/page_directory.rs	zone_map	shell	borrows optional zone metadata from the index
+rust/crates/format/src/page_directory.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
+rust/crates/format/src/page_directory.rs	misread	shell	gives the refusal of a directory its text and the damage code
 rust/crates/format/src/page_limit.rs	add	shell	maps failure of footprint::combined to the layout anomaly
 rust/crates/format/src/page_limit.rs	between	shell	fetches both offsets and maps an inverted span from footprint::offsets to the layout anomaly
 rust/crates/format/src/page_limit.rs	cast	shell	downcasts the Arrow array or returns the layout anomaly
@@ -17812,6 +17841,8 @@ rust/crates/format/src/run_index.rs	unread	shell	names one error
 rust/crates/format/src/run_index.rs	validate_length	shell	refuses by prefix::fits
 rust/crates/format/src/run_index.rs	verify	shell	refuses a file of another length than its publication; a block is judged by run_index_step::whole_block and iid_block::in_order, and its digest is compared
 rust/crates/format/src/run_index.rs	verify_prefix	shell	refuses by run_index_step::prefix_matches
+rust/crates/format/src/run_index.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
+rust/crates/format/src/run_index.rs	misread	shell	gives the refusal of a header its text and the damage code
 rust/crates/format/src/segment_bitmap.rs	encode_into	shell	appends chunk gaps, headers and literal bytes
 rust/crates/format/src/segment_bitmap.rs	extend	shell	inserts each supplied identifier
 rust/crates/format/src/segment_bitmap.rs	from_iter	shell	builds a bitmap by extending an empty set
@@ -17820,10 +17851,14 @@ rust/crates/format/src/segment_bitmap.rs	iter	shell	expands chunk words and maps
 rust/crates/format/src/segment_bitmap.rs	len	shell	sums literal populations and verified fill sizes
 rust/crates/format/src/segment_bitmap.rs	next	shell	reads the lowest bit and commits the cleared word
 rust/crates/format/src/segment_bitmap.rs	union_with	shell	replaces the set only for a nonempty operand
+rust/crates/format/src/segment_bitmap.rs	corrupt	shell	puts one fixed damage code and its text together; its caller has already refused
+rust/crates/format/src/segment_bitmap.rs	decode_from	shell	wire::read_set decides; gives its refusal the damage code
+rust/crates/format/src/segment_bitmap.rs	malformed	shell	gives the refusal of a set its text
 rust/crates/format/src/series_pack.rs	invalid	shell	Formats the failure as an INVALID_EVENT_DATA anomaly.
 rust/crates/format/src/series_pack.rs	open	shell	Checks the SHA prefix of read_envelope output and translates native_count overflow.
 rust/crates/format/src/series_pack.rs	seal	shell	appends the CHECK-byte prefix from the SHA library to a framed stream
 rust/crates/format/src/series_pack.rs	unpacked	shell	renders the three code_frame refusal variants as damage anomalies
+rust/crates/format/src/series_pack.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
 rust/crates/format-keys/src/spatial_index_spec.rs	decode	shell	maps frame errors and UTF-8 conversion errors to the catalog anomaly and owns the name
 rust/crates/format-keys/src/spatial_index_spec.rs	encode	shell	reports failure of the counted frame writer as an invalid encoding name
 rust/crates/format-keys/src/spatial_index_spec.rs	validate_partition_columns	shell	Passes the slice width to partition_width and each name's byte count, system or period lookup and set insertion result to partition_column.
@@ -17939,6 +17974,7 @@ rust/crates/format/src/timeline_segments.rs	tail	shell	reads the last replaced s
 rust/crates/format/src/timeline_segments.rs	word	shell	reads one word of the columns or refuses
 rust/crates/format/src/timeline_segments.rs	write_columns	shell	writes the three columns; segments_step::stored_end decides the word of an end
 rust/crates/format/src/timeline_segments.rs	zone_map	shell	reads the first start, the last end and the count
+rust/crates/format/src/timeline_segments.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/format/src/timeseries.rs	broken	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	column	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	compact_through	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
@@ -17984,6 +18020,11 @@ rust/crates/format/src/timeseries.rs	unread	shell	thin time-series block and ret
 rust/crates/format/src/timeseries.rs	validate_row_count	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	values	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/trie/bloom.rs	with_capacity	shell	Allocates a packed bitmap at the length selected by bits_for.
+rust/crates/format/src/trie/bloom.rs	bits	shell	rtdb_format_keys::trie::stated_bits decides
+rust/crates/format/src/trie/bloom.rs	from_bytes	shell	rtdb_format_keys::trie::read_filter decides; gives its refusal the damage code
+rust/crates/format/src/trie/bloom.rs	insert	shell	rtdb_format_keys::trie::mark_iid decides
+rust/crates/format/src/trie/bloom.rs	may_contain	shell	rtdb_format_keys::trie::admits_iid decides
+rust/crates/format/src/trie/bloom.rs	to_bytes	shell	rtdb_format_keys::trie::write_filter decides
 rust/crates/format/src/trie/memory.rs	add	shell	adds one row
 rust/crates/format/src/trie/memory.rs	add_all	shell	adds the rows
 rust/crates/format/src/trie/memory.rs	add_range	shell	range_end decides
@@ -18010,6 +18051,7 @@ rust/crates/format/src/trie/metadata.rs	select_point_pages	shell	keeps the pages
 rust/crates/format/src/trie/metadata.rs	summarize	shell	joins the bounds of each header
 rust/crates/format/src/trie/metadata.rs	summarize_derived	shell	join_summary of summary_step joins each input
 rust/crates/format/src/trie/metadata.rs	try_summarize	shell	joins the bounds of each header until one fails
+rust/crates/format/src/trie/metadata.rs	may_show	shell	reach_step::may_show decides; hands it the ends of the valid and system bounds
 rust/crates/format/src/trie/published.rs	from	shell	Both From implementations project publication fields into prost, forwarding versioned objects to version::write and placing terminal allocation bytes and ETag in the terminal message.
 rust/crates/format/src/trie/published.rs	physical_version	shell	Lends optional prost fields to version::read and clones the admitted identity and its namespace attributes.
 rust/crates/format/src/trie/published.rs	record_format	shell	Maps each DataFormat variant to the identically named prost encoding.
@@ -18053,6 +18095,9 @@ rust/crates/format/src/zone_map.rs	unrestricted	shell	thin zone-map wrapper dele
 rust/crates/format/src/zone_map.rs	value_as_label_bytes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	with_labels	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	with_places	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
+rust/crates/format/src/zone_map.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
+rust/crates/format/src/zone_map.rs	decode	shell	read_lattice decides; gives its refusal the damage code
+rust/crates/format/src/zone_map.rs	decode_all	shell	read_summaries decides; gives its refusal the damage code
 rust/crates/frame-evidence/src/audit.rs	anchored	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	audit_dir_commitment	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	audit_page_leaf	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment

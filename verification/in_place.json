@@ -82782,6 +82782,10 @@
         "rtdb_format::event_columns::place": "rust/crates/format/src/event_columns.rs",
         "rtdb_format::event_columns::places": "rust/crates/format/src/event_columns.rs",
         "rtdb_format::event_columns::required": "rust/crates/format/src/event_columns.rs",
+        "rtdb_format::batch::legs::LegCounts::held": "rust/crates/format/src/batch/legs.rs",
+        "rtdb_format::batch::legs::LegCounts::new": "rust/crates/format/src/batch/legs.rs",
+        "rtdb_format::batch::legs::LegCounts::place": "rust/crates/format/src/batch/legs.rs",
+        "rtdb_format::batch::batch_step::keeps_schema": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::legs::Legs::columns": "rust/crates/format/src/batch/legs.rs",
         "rtdb_format::batch::legs::Legs::new": "rust/crates/format/src/batch/legs.rs",
         "rtdb_format::batch::legs::Legs::place": "rust/crates/format/src/batch/legs.rs",
@@ -84641,7 +84645,7 @@
           "defect": "Use the start column for both ends of the validity interval."
         },
         "format_erase_uses_delete_tag": {
-          "function": "rtdb_format::batch::legs::Legs::place",
+          "function": "rtdb_format::batch::legs::LegCounts::place",
           "file": "rust/crates/format/src/batch/legs.rs",
           "find": "Leg::Erase => (1i8, self.erases),",
           "replace": "Leg::Erase => (0i8, self.erases),",
@@ -91608,18 +91612,81 @@
           "replace": "else { return Err(LayoutFault::Missing(column)); };\n    if !admits(heads[at], widths) { return Ok(at); }",
           "defect": "Reads a required column of another type than its own."
         },
+        "a_deleted_row_shares_its_offset": {
+          "function": "rtdb_format::batch::legs::LegCounts::place",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "            Leg::Delete => self.deletes = at + 1,",
+          "replace": "            Leg::Delete => self.deletes = at,",
+          "defect": "A delete does not advance its leg, so the next one has its offset."
+        },
+        "a_put_is_placed_without_a_layout": {
+          "function": "rtdb_format::batch::legs::LegCounts::place",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "if !self.has_put { return Err(Unplaced::NoPutLayout); }",
+          "replace": "if !self.has_put { return Err(Unplaced::Full); }",
+          "defect": "Tells a put without a layout as one of a full leg."
+        },
+        "a_page_counts_an_erase_before_the_first": {
+          "function": "rtdb_format::batch::legs::LegCounts::new",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "deletes: 0, erases: 0, puts: 0, redacted: 0,",
+          "replace": "deletes: 0, erases: 1, puts: 0, redacted: 0,",
+          "defect": "Starts a page with an erase that it does not hold."
+        },
+        "the_held_erases_are_the_deletes": {
+          "function": "rtdb_format::batch::legs::LegCounts::held",
+          "file": "rust/crates/format/src/batch/legs.rs",
+          "find": "            Leg::Erase => self.erases,\n",
+          "replace": "            Leg::Erase => self.deletes,\n",
+          "defect": "Gives the erase leg as many rows as the page has deletes."
+        },
+        "a_page_keeps_the_schema_of_other_operations": {
+          "function": "rtdb_format::batch::batch_step::keeps_schema",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    plain && positions && same == written && same == held\n}",
+          "defect": "Keeps a schema whose operation union the page did not take."
+        },
+        "a_page_keeps_the_metadata_of_another": {
+          "function": "rtdb_format::batch::batch_step::keeps_schema",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && positions && same == written && same == held\n}",
+          "defect": "Keeps a schema with metadata that the page does not have."
+        },
+        "a_page_keeps_the_nullability_of_other_positions": {
+          "function": "rtdb_format::batch::batch_step::keeps_schema",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && same == written && same == held\n}",
+          "defect": "Keeps a position column that is nullable where the one of the page is not."
+        },
+        "a_page_keeps_a_schema_without_its_last_column": {
+          "function": "rtdb_format::batch::batch_step::keeps_schema",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && positions && same == held\n}",
+          "defect": "Keeps a schema that lacks the last columns of the page."
+        },
+        "a_page_keeps_a_schema_with_a_further_column": {
+          "function": "rtdb_format::batch::batch_step::keeps_schema",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && positions && same == written\n}",
+          "defect": "Keeps a schema with a column that the page does not write."
+        },
         "the_redacted_are_told_as_erases": {
           "function": "rtdb_format::batch::legs::Legs::columns",
           "file": "rust/crates/format/src/batch/legs.rs",
-          "find": "(self.tags, self.offsets, self.deletes, self.erases, self.redacted)",
-          "replace": "(self.tags, self.offsets, self.deletes, self.redacted, self.erases)",
+          "find": "self.counts.deletes, self.counts.erases, self.counts.redacted)",
+          "replace": "self.counts.deletes, self.counts.redacted, self.counts.erases)",
           "defect": "Swaps the lengths of the erase leg and the redacted leg."
         },
         "a_page_starts_without_its_put_leg": {
           "function": "rtdb_format::batch::legs::Legs::new",
           "file": "rust/crates/format/src/batch/legs.rs",
-          "find": "            has_put, tags: Vec::with_capacity(rows)",
-          "replace": "            has_put: !has_put, tags: Vec::with_capacity(rows)",
+          "find": "counts: LegCounts::new(has_put)",
+          "replace": "counts: LegCounts::new(!has_put)",
           "defect": "Starts a page with puts as one that has none."
         },
         "a_page_without_puts_has_a_fourth_leg": {

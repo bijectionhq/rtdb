@@ -105,6 +105,7 @@
     "proof::fmt_batch_step::slab_span": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::slab_row_bytes": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::selected_put_leg": "rust/crates/format/src/batch/batch_step.rs",
+    "proof::fmt_batch_step::keeps_schema": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::needs_commit_column": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::funded_positions": "rust/crates/format/src/batch/batch_step.rs",
     "proof::fmt_batch_step::row_in_bounds": "rust/crates/format/src/batch/batch_step.rs",
@@ -722,6 +723,91 @@
         {
           "file": "rust/crates/format/src/batch/batch_step.rs",
           "function": "selected_put_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_schema_of_other_operations": {
+      "defect": "Keeps a schema whose operation union the page did not take.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    plain && positions && same == written && same == held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "function": "keeps_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_metadata_of_another": {
+      "defect": "Keeps a schema with metadata that the page does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && positions && same == written && same == held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "function": "keeps_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_nullability_of_other_positions": {
+      "defect": "Keeps a position column that is nullable where the one of the page is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && same == written && same == held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "function": "keeps_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_a_schema_without_its_last_column": {
+      "defect": "Keeps a schema that lacks the last columns of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && positions && same == held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "function": "keeps_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_a_schema_with_a_further_column": {
+      "defect": "Keeps a schema with a column that the page does not write.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    operations && plain && positions && same == written && same == held\n}",
+          "replace": "    operations && plain && positions && same == written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "function": "keeps_schema",
           "category": "postcondition not satisfied"
         }
       ]

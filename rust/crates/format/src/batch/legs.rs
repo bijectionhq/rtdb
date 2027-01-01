@@ -69,20 +69,25 @@ pub fn leg(tag: i8, has_put: bool) -> Option<Leg> {
     }
 }
 
-/// The tag and offset columns of a page's operation union.
-pub struct Legs {
+/// How many events of a page each leg holds so far.
+pub struct LegCounts {
     has_put: bool,
-    tags: Vec<i8>,
-    offsets: Vec<i32>,
     deletes: i32,
     erases: i32,
     puts: i32,
     redacted: i32,
 }
 
+/// The tag and offset columns of a page's operation union.
+pub struct Legs {
+    counts: LegCounts,
+    tags: Vec<i8>,
+    offsets: Vec<i32>,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
-impl Legs {
+impl LegCounts {
     pub closed spec fn has_put(self) -> bool { self.has_put }
 
     pub closed spec fn length(self, leg: Leg) -> int {
@@ -93,6 +98,12 @@ impl Legs {
             Leg::Redacted => self.redacted as int,
         }
     }
+}
+
+impl Legs {
+    pub closed spec fn has_put(self) -> bool { self.counts.has_put() }
+
+    pub closed spec fn length(self, leg: Leg) -> int { self.counts.length(leg) }
 
     pub closed spec fn tags(self) -> Seq<i8> { self.tags@ }
 
@@ -109,27 +120,30 @@ impl Legs {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Legs {
+impl LegCounts {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.has_put() == has_put, out.holds(Seq::empty()),
+        ensures out.has_put() == has_put, forall|leg: Leg| #[trigger] out.length(leg) == 0,
     ))]
-    pub fn new(has_put: bool, rows: usize) -> Legs {
-        #[cfg(verus_keep_ghost)]
-        proof! { reveal(rank); }
-        Legs {
-            has_put, tags: Vec::with_capacity(rows), offsets: Vec::with_capacity(rows),
-            deletes: 0, erases: 0, puts: 0, redacted: 0,
+    pub fn new(has_put: bool) -> LegCounts {
+        LegCounts {
+            has_put, deletes: 0, erases: 0, puts: 0, redacted: 0,
         }
     }
 
-    /// Places the next event of the page.
+    /// The tag and the offset of the next event of the page, which its leg then holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             final(self).has_put() == old(self).has_put(),
-            out is Ok ==> forall|rows: Seq<Leg>| #[trigger] old(self).holds(rows) ==> final(self).holds(rows.push(leg)),
-            out == Err::<(), Unplaced>(Unplaced::NoPutLayout) <==> leg is Put && !old(self).has_put(),
+            out matches Ok((tag, at)) ==> {
+                &&& tag_of(leg, old(self).has_put()) == Some(tag)
+                &&& at == old(self).length(leg)
+                &&& forall|each: Leg| #[trigger] final(self).length(each)
+                    == old(self).length(each) + (if each == leg { 1int } else { 0int })
+            },
+            out == Err::<(i8, i32), Unplaced>(Unplaced::NoPutLayout) <==> leg is Put && !old(self).has_put(),
+            out == Err::<(i8, i32), Unplaced>(Unplaced::Full) ==> old(self).length(leg) == i32::MAX,
     ))]
-    pub fn place(&mut self, leg: Leg) -> Result<(), Unplaced> {
+    pub fn place(&mut self, leg: Leg) -> Result<(i8, i32), Unplaced> {
         let (tag, at) = match leg {
             Leg::Delete => (0i8, self.deletes),
             Leg::Erase => (1i8, self.erases),
@@ -146,6 +160,46 @@ impl Legs {
             Leg::Put => self.puts = at + 1,
             Leg::Redacted => self.redacted = at + 1,
         }
+        Ok((tag, at))
+    }
+
+    /// How many events the leg holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.length(leg)))]
+    pub fn held(&self, leg: Leg) -> i32 {
+        match leg {
+            Leg::Delete => self.deletes,
+            Leg::Erase => self.erases,
+            Leg::Put => self.puts,
+            Leg::Redacted => self.redacted,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Legs {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.has_put() == has_put, out.holds(Seq::empty()),
+    ))]
+    pub fn new(has_put: bool, rows: usize) -> Legs {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(rank); }
+        Legs {
+            counts: LegCounts::new(has_put), tags: Vec::with_capacity(rows), offsets: Vec::with_capacity(rows),
+        }
+    }
+
+    /// Places the next event of the page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            final(self).has_put() == old(self).has_put(),
+            out is Ok ==> forall|rows: Seq<Leg>| #[trigger] old(self).holds(rows) ==> final(self).holds(rows.push(leg)),
+            out == Err::<(), Unplaced>(Unplaced::NoPutLayout) <==> leg is Put && !old(self).has_put(),
+    ))]
+    pub fn place(&mut self, leg: Leg) -> Result<(), Unplaced> {
+        let (tag, at) = match self.counts.place(leg) {
+            Ok(placed) => placed,
+            Err(unplaced) => return Err(unplaced),
+        };
         self.tags.push(tag);
         self.offsets.push(at);
         #[cfg(verus_keep_ghost)]
@@ -179,7 +233,7 @@ impl Legs {
             out.2 == self.length(Leg::Delete), out.3 == self.length(Leg::Erase), out.4 == self.length(Leg::Redacted),
     ))]
     pub fn columns(self) -> (Vec<i8>, Vec<i32>, i32, i32, i32) {
-        (self.tags, self.offsets, self.deletes, self.erases, self.redacted)
+        (self.tags, self.offsets, self.counts.deletes, self.counts.erases, self.counts.redacted)
     }
 }
 
@@ -203,5 +257,15 @@ mod tests {
         }
         assert_eq!(Legs::new(false, 1).place(Leg::Put), Err(Unplaced::NoPutLayout));
         assert_eq!((leg(3, false), leg(4, true), leg(-1, true)), (None, None, None));
+    }
+
+    #[test]
+    fn a_full_leg_refuses_an_event_and_leaves_the_others_open() {
+        let mut counts = LegCounts { has_put: true, deletes: i32::MAX, erases: 0, puts: i32::MAX - 1, redacted: 4 };
+        assert_eq!(counts.place(Leg::Delete), Err(Unplaced::Full));
+        assert_eq!(counts.place(Leg::Put), Ok((2, i32::MAX - 1)));
+        assert_eq!(counts.place(Leg::Put), Err(Unplaced::Full));
+        assert_eq!(counts.place(Leg::Redacted), Ok((3, 4)));
+        assert_eq!([Leg::Delete, Leg::Erase, Leg::Put, Leg::Redacted].map(|leg| counts.held(leg)), [i32::MAX, 0, i32::MAX, 5]);
     }
 }

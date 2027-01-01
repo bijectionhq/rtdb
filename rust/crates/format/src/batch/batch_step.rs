@@ -544,6 +544,16 @@ pub fn selected_put_leg(id: i8, selected: i8, put: bool) -> bool {
     id == selected && put
 }
 
+/// Whether a page of `written` columns keeps the schema of an earlier one of `held` columns. The first `same` columns of
+/// the two have the same names. `operations` says that the page took its operation union from that schema, `plain` that
+/// the schema has no metadata, and `positions` that its position column is nullable exactly where the page's is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> operations && plain && positions && same == written && same == held,
+))]
+pub fn keeps_schema(operations: bool, plain: bool, positions: bool, written: usize, held: usize, same: usize) -> bool {
+    operations && plain && positions && same == written && same == held
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> keys || nonzero_commit,
 ))]
