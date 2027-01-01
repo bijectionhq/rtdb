@@ -15308,6 +15308,7 @@ rust/crates/writer/src/flush_cut/mod.rs	serial_fault	shell	Samples a planted fau
 rust/crates/writer/src/flush_cut/mod.rs	settle_first	shell	waits for one file and takes its record
 rust/crates/writer/src/flush_cut/mod.rs	settle_rest	shell	Waits for the files in preparation in order and takes their records.
 rust/crates/writer/src/flush_cut/mod.rs	tell_unread	shell	tells an operator of the rows that it is given
+rust/crates/writer/src/flush_cut/mod.rs	unfiled_batches	shell	Seeks the frozen batch map inclusively and negates coverage::unfiled for skip_while, leaving boundary equality to replay.
 rust/crates/writer/src/flush_cut/mod.rs	write_branch	shell	looks up the children of a branch and joins their summaries
 rust/crates/writer/src/flush_cut/mod.rs	write_file_page	shell	opens the writer at the first page and writes one page
 rust/crates/writer/src/flush_cut/mod.rs	write_l0	shell	Streams trie pages through the file writer and receipt observer, stores data, metadata and unit evidence, and assembles the publication.
