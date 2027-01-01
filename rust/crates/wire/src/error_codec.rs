@@ -62,10 +62,23 @@ fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
     })
 }
 
-/// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
+pub(crate) fn message(native: &Anomaly) -> &str {
+    native.message.as_deref().unwrap_or_else(|| native.diagnostic_code())
+}
+
 pub fn encode_anomaly(native: &Anomaly) -> Error {
+    encode_with_message(native, message(native).to_owned())
+}
+
+#[cfg(feature = "grpc")]
+pub(crate) fn encode_owned(mut native: Anomaly) -> Error {
+    let message = native.message.take().unwrap_or_else(|| native.diagnostic_code().to_owned());
+    encode_with_message(&native, message)
+}
+
+/// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
+fn encode_with_message(native: &Anomaly, message: String) -> Error {
     let form = table::kind_form(&native.kind);
-    let message = native.message.as_deref().unwrap_or_else(|| native.diagnostic_code());
     let root = native.rejected_grant_root();
     Error {
         kind: native.class() as i32,
@@ -73,7 +86,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         key_state: key_state(native) as i32,
         fork_id_spent: native.has_detail(public::FORK_ID_SPENT),
         birth_ended_unborn: native.has_detail(public::BIRTH_ENDED_UNBORN),
-        message: message.to_owned(),
+        message,
         diagnostics: Some(ErrorDiagnostics {
             retry_after: native.retry_after().map(proto_duration),
             effect: table::effect_number(native.effect()),
@@ -118,9 +131,16 @@ fn decoded_code(wire: &Error) -> rtdb_value::error::Code {
 
 /// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
 pub fn decode_anomaly(wire: &Error) -> Anomaly {
-    let code = decoded_code(wire);
-    let kind = code.kind.clone();
-    let mut anomaly = Anomaly::from_code(code, wire.message.clone());
+    decode_with_message(wire, wire.message.clone())
+}
+
+fn decode_owned(mut wire: Error) -> Anomaly {
+    let message = std::mem::take(&mut wire.message);
+    decode_with_message(&wire, message)
+}
+
+fn decode_with_message(wire: &Error, message: String) -> Anomaly {
+    let mut anomaly = Anomaly::from_code(decoded_code(wire), message);
     if matches!(wire.kind(), ErrorKind::UnknownOutcome | ErrorKind::Unspecified) || table::marks_prior_use_unknown(anomaly.effect(), wire.diagnostics.as_ref().map(|diagnostics| diagnostics.effect)) {
         anomaly = anomaly.with_prior_use_unknown();
     }
@@ -130,10 +150,10 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     if let Some(remedy) = wire.remedy.as_ref().and_then(native_remedy) {
         anomaly = anomaly.with_remedy(remedy);
     }
-    attach_diagnostics(anomaly, &kind, wire)
+    attach_diagnostics(anomaly, wire)
 }
 
-fn attach_diagnostics(mut anomaly: Anomaly, kind: &Kind, wire: &Error) -> Anomaly {
+fn attach_diagnostics(mut anomaly: Anomaly, wire: &Error) -> Anomaly {
     if let Some(delay) = wire.diagnostics.as_ref().and_then(|diag| diag.retry_after.as_ref()).and_then(native_duration) {
         anomaly = anomaly.with_retry_after(delay);
     }
@@ -144,7 +164,7 @@ fn attach_diagnostics(mut anomaly: Anomaly, kind: &Kind, wire: &Error) -> Anomal
     }
     if anomaly.code.detail.is_none()
         && let Some((id, version, current_version, pool)) = table::rejected_root(
-        kind, wire.root_id.as_deref(), wire.root_version, wire.current_root_version, wire.root_pool.as_deref(),
+        &anomaly.kind, wire.root_id.as_deref(), wire.root_version, wire.current_root_version, wire.root_pool.as_deref(),
     ) {
         anomaly = anomaly.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot {
             id, version, current_version, pool,
@@ -163,9 +183,9 @@ pub fn encode_error_bytes(native: &Anomaly) -> Vec<u8> {
 pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
     if rtdb_buggify::buggify!("wire::fragment_error_detail") {
         let (first, rest) = bytes.split_at(bytes.len() / 2);
-        return Error::decode(bytes::Buf::chain(first, rest)).map(|wire| decode_anomaly(&wire));
+        return Error::decode(bytes::Buf::chain(first, rest)).map(decode_owned);
     }
-    Error::decode(bytes).map(|wire| decode_anomaly(&wire))
+    Error::decode(bytes).map(decode_owned)
 }
 
 /// The kind of a failure that arrived as the gRPC status `number` alone, from a proxy or a library and not from a server of RTDB.
@@ -208,6 +228,18 @@ mod tests {
     use super::*;
     use crate::error::v1::OutcomeEffect as WireEffect;
     use rtdb_value::error::OutcomeEffect as NativeEffect;
+
+    #[test]
+    fn a_decoded_detail_transfers_its_message_without_changing_diagnostics() {
+        let native = Anomaly::erased(vec![3; 64]).with_retry_after(Duration::from_secs(2)).with_prior_use_unknown();
+        let wire = encode_anomaly(&native);
+        let expected = decode_anomaly(&wire);
+        let address = wire.message.as_ptr();
+        let actual = decode_owned(wire);
+        assert_eq!(actual.message.as_ref().unwrap().as_ptr(), address);
+        assert_eq!(actual, expected);
+        assert_eq!(decode_error_bytes(&encode_error_bytes(&native)).unwrap(), expected);
+    }
 
     #[test]
     fn a_plain_fault_has_no_kind_payload_and_position_zero_is_explicit() {

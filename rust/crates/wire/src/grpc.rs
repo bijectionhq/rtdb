@@ -89,15 +89,14 @@ pub fn invalid_request_status(message: impl Into<String>) -> Status {
 }
 
 pub fn anomaly(native: Anomaly) -> Status {
-    let code = grpc_code(&native.kind, native.code.detail);
-    let error = detail(native);
-    with_error_detail(Status::new(code, &error.message), error)
+    anomaly_with_details(native, Bytes::new())
 }
 
 /// The status of `error` that also carries `details`, the encoded refusal of the protocol that answers it.
-pub fn anomaly_with_details(error: Anomaly, details: bytes::Bytes) -> Status {
-    let status = anomaly(error);
-    Status::with_details_and_metadata(status.code(), status.message(), details, status.metadata().clone())
+pub fn anomaly_with_details(error: Anomaly, details: Bytes) -> Status {
+    let code = grpc_code(&error.kind, error.code.detail);
+    let detail = detail(error);
+    with_error_detail(Status::with_details(code, &detail.message, details), detail)
 }
 
 /// Decodes the typed `Anomaly` from `rtdb-error-bin` on a gRPC `Status`, if present.
@@ -110,7 +109,7 @@ pub fn decode_status_anomaly(status: &Status) -> Option<Anomaly> {
 }
 
 pub fn detail(native: Anomaly) -> Error {
-    error_codec::encode_anomaly(&native)
+    error_codec::encode_owned(native)
 }
 
 #[cfg(test)]
@@ -120,6 +119,27 @@ mod tests {
     use super::*;
     use rtdb_value::error::{BusyKind, Code as ErrorCode, ConflictKind, InterruptedKind};
     use crate::error::v1::OutcomeEffect as WireEffect;
+
+    #[test]
+    fn a_refusal_keeps_one_typed_header_and_the_supplied_protocol_payload() {
+        let native = Anomaly::capacity_exceeded().with_prior_use_unknown();
+        let message = native.message.as_ref().unwrap().as_ptr();
+        let expected = error_codec::encode_anomaly(&native);
+        let sent = detail(native);
+        assert_eq!(sent.message.as_ptr(), message);
+        assert_eq!(sent, expected);
+
+        let mut native = Anomaly::capacity_exceeded().with_prior_use_unknown();
+        native.message = None;
+        let encoded = error_codec::encode_anomaly(&native);
+        let payload = Bytes::from(vec![9; 100]);
+        let address = payload.as_ptr();
+        let status = anomaly_with_details(native, payload);
+        assert_eq!(status.details().as_ptr(), address);
+        assert_eq!(status.message(), encoded.message.as_str());
+        assert_eq!(status.metadata().get_all_bin(error_codec::ERROR_HEADER).iter().count(), 1);
+        assert_eq!(decode_status_anomaly(&status), Some(error_codec::decode_anomaly(&encoded)));
+    }
 
     #[test]
     fn reserved_namespace_requires_the_complete_prefix() {
