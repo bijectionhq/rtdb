@@ -131,12 +131,16 @@ impl AnswerEncoder {
     fn exact_flat<'a>(&self, batch: &'a FundedBatch) -> Option<&'a RecordBatch> {
         let record = batch.as_record_batch();
         let schema = self.declared.schema();
-        if record.schema_ref() != schema { return None; }
-        schema.fields().iter().zip(record.columns()).all(|(field, column)| {
-            !matches!(field.data_type(), DataType::Dictionary(..) | DataType::RunEndEncoded(..))
-                && !field.data_type().is_nested()
-                && (field.is_nullable() || column.null_count() == 0)
-        }).then_some(record)
+        arrow_step::matching_record(record.schema_ref() == schema, record).filter(|page| {
+            schema.fields().iter().zip(page.columns()).all(|(field, column)| {
+                arrow_step::flat_field(
+                    matches!(field.data_type(), DataType::Dictionary(..) | DataType::RunEndEncoded(..)),
+                    field.data_type().is_nested(),
+                    field.is_nullable(),
+                    column.null_count(),
+                )
+            })
+        })
     }
 }
 
@@ -287,6 +291,15 @@ mod tests {
     use rtdb_storage_encoding::value::Value;
     use rtdb_tx_contract::values::SqlArguments;
     use arrow_schema::Field;
+
+    #[test]
+    fn only_plain_flat_fields_can_use_top_level_validity() {
+        assert!(arrow_step::flat_field(false, false, false, 0));
+        assert!(arrow_step::flat_field(false, false, true, 1));
+        assert!(!arrow_step::flat_field(false, false, false, 1));
+        assert!(!arrow_step::flat_field(true, false, true, 0));
+        assert!(!arrow_step::flat_field(false, true, true, 0));
+    }
 
     fn arguments(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {
         admit_arguments(batch, memory, SqlArguments::from_arrow, SqlArguments::types)

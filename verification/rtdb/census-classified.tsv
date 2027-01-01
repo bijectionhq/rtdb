@@ -20674,15 +20674,18 @@ rust/crates/grpc/src/flight/arrow.rs	add	shell	maps checked Flight addition to t
 rust/crates/grpc/src/flight/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
 rust/crates/grpc/src/flight/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error
 rust/crates/grpc/src/flight/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
+rust/crates/grpc/src/flight/arrow.rs	borrowed	shell	dispatches the exact_flat result to borrowed IPC or clones the funded batch for owned conformance
 rust/crates/grpc/src/flight/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
 rust/crates/grpc/src/flight/arrow.rs	declared_batch	shell	passes the call to the encoder
 rust/crates/grpc/src/flight/arrow.rs	decode	shell	passes the frame to the decoder and gives each of its two errors its status
 rust/crates/grpc/src/flight/arrow.rs	empty	shell	builds an empty schema with the base charge
 rust/crates/grpc/src/flight/arrow.rs	empty_batch	shell	passes the call to the decoder
+rust/crates/grpc/src/flight/arrow.rs	exact_flat	shell	compares Arrow schemas for matching_record and filters the candidate by applying flat_field to each field and column pair
 rust/crates/grpc/src/flight/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
 rust/crates/grpc/src/flight/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
 rust/crates/grpc/src/flight/arrow.rs	new	shell	constructs IPC adapters or attaches funding according to the schema ownership decision
 rust/crates/grpc/src/flight/arrow.rs	of_fields	shell	folds checked field charges before allocating and converting the schema
+rust/crates/grpc/src/flight/arrow.rs	owned	shell	passes the funded batch through declaration conformance and forwards the result to IPC with the same budget
 rust/crates/grpc/src/flight/arrow.rs	parameter_batch	shell	reads the funded stream and reserves the schema for a missing page
 rust/crates/grpc/src/flight/arrow.rs	parameter_ipc	shell	encodes nonempty parameters under the checked array and schema reservation
 rust/crates/grpc/src/flight/arrow.rs	query_types	shell	initializes the parameter types once and compacts their storage

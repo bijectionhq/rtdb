@@ -1,4 +1,4 @@
-//! Flight allocation bounds and ownership of the parameter schema.
+//! Flight allocation bounds, answer borrowing and ownership of the parameter schema.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -91,4 +91,18 @@ pub(crate) fn writes_parameters(columns: usize) -> bool {
 ))]
 pub(crate) fn needs_schema_owner(adapted: bool, owns: bool) -> bool {
     !adapted && !owns
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_schema { Some(record) } else { None },
+))]
+pub(crate) fn matching_record<T>(same_schema: bool, record: T) -> Option<T> {
+    if same_schema { Some(record) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!encoded && !nested && (!nullable ==> nulls == 0)),
+))]
+pub(crate) fn flat_field(encoded: bool, nested: bool, nullable: bool, nulls: usize) -> bool {
+    !encoded && !nested && (nullable || nulls == 0)
 }
