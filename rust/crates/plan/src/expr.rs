@@ -561,7 +561,7 @@ impl Expr {
             Self::Case { branches, otherwise } | Self::SimpleCase { branches, otherwise, .. } => {
                 LogicalType::join_all(&branches.iter().map(|(_, v)| v.data_type_with(builtins)).chain([otherwise.data_type_with(builtins)]).collect::<Vec<_>>())
             }
-            Self::Between { operand, low, high, .. } => between_type(operand, low, high, builtins),
+            Self::Between { operand, low, high, .. } => between_type(operand, low, high, |expr| expr.data_type_with(builtins).nullable()),
             other => other.composite_collection_type(builtins),
         }
     }
@@ -775,11 +775,6 @@ fn select_subscript(catalog: &FunctionCatalog, source: &Expr, index: &Expr) -> R
 
 fn select_subscript_with(builtins: &BuiltinTypes, source: &Expr, index: &Expr) -> Result<Selected> {
     builtins.catalog().select_scalar(ScalarId::Nth, &[source.data_type_with(builtins), index.data_type_with(builtins)])
-}
-
-/// Validates equality operand types across every equality operator in `expr`.
-pub fn validate_equality_expression(expr: &Expr) -> Result<()> {
-    validate_equality_expression_with(expr, &BuiltinTypes::default())
 }
 
 fn validate_equality_list<'a>(base: &LogicalType, items: impl IntoIterator<Item = &'a Expr>, builtins: &BuiltinTypes) -> Result<()> {
@@ -1178,8 +1173,24 @@ fn membership_type(expr: &Expr, values: &[Expr], builtins: &BuiltinTypes) -> Log
     boolean_type(values.iter().any(|v| equality_nullable(&input, &v.data_type_with(builtins))))
 }
 
-fn between_type(operand: &Expr, low: &Expr, high: &Expr, builtins: &BuiltinTypes) -> LogicalType {
-    let nullable = |expr: &Expr| expr.data_type_with(builtins).nullable();
+/// Resolve the choices in order, even after a comparison fails.
+/// A choice that cannot be typed takes precedence over incompatibility with the input.
+pub fn checked_membership_type(
+    input: &LogicalType, choices: impl IntoIterator<Item = Result<LogicalType>>,
+) -> Result<LogicalType> {
+    let mut nullable = false;
+    let mut failure = None;
+    for choice in choices {
+        let ty = choice?;
+        if failure.is_some() { continue; }
+        failure = rtdb_lang::validate_equality_types(input, &ty).err();
+        if failure.is_none() && !nullable { nullable = equality_nullable(input, &ty); }
+    }
+    failure.map_or_else(|| Ok(boolean_type(nullable)), Err)
+}
+
+/// BETWEEN has a nullable result when its operand or either bound is nullable.
+pub fn between_type<T>(operand: T, low: T, high: T, nullable: impl Fn(T) -> bool) -> LogicalType {
     boolean_type(expr_step::nullable_pair(nullable(operand), || expr_step::nullable_pair(nullable(low), || nullable(high))))
 }
 

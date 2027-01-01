@@ -564,16 +564,12 @@ fn composite_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<
 fn predicate_type(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
     let child = |expr: &Expr| expression_type(expr, input, emitter);
     Ok(match expr {
-        Expr::Between { operand,low,high,symmetric,order } => {
-            let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
+        Expr::Between { operand, low, high, .. } => {
+            let (operand, low, high) = (child(operand)?, child(low)?, child(high)?);
             schema_step::between_step(&operand, &low, &high, rtdb_plan::validate_predicate_comparison_types)?;
-            Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric,order: *order }.data_type()
-        },
-        Expr::In { expr, values, negated } => {
-            let expression = Expr::In { expr: Box::new(typed(child(expr)?)), values: values.iter().map(|value| child(value).map(typed)).collect::<Result<_>>()?, negated: *negated };
-            rtdb_plan::validate_equality_expression(&expression)?;
-            expression.data_type()
+            rtdb_plan::between_type(&operand, &low, &high, L::nullable)
         }
+        Expr::In { expr, values, .. } => rtdb_plan::checked_membership_type(&child(expr)?, values.iter().map(child))?,
         Expr::Like { expr: value, pattern, case_insensitive, .. } => {
             let (value_type, pattern_type) = (child(value)?, child(pattern)?);
             scalar_result_type(schema_step::like_step(*case_insensitive, rtdb_plan::ScalarId::Like, rtdb_plan::ScalarId::Ilike), &[value_type, pattern_type])?
@@ -709,6 +705,40 @@ mod parameter_tests {
     fn unknown_parameter_annotations_infer_the_admitted_cell_type() {
         let input = parameter(0, L::Null);
         assert_eq!(parameter_types(&input, &[Value::I64(7)], EmissionMode::Execution), [L::Scalar(ScalarType::I64)]);
+    }
+
+    #[test]
+    fn membership_and_bounds_use_resolved_types_and_preserve_child_error_order() {
+        use rtdb_storage_encoding::{logical::ListKind, order::PredicateOrder};
+        let memory = MemoryBudget::new(1 << 20);
+        let reservation = memory.reserve(4096).unwrap();
+        let infer = |expr: &Expr, parameters: &[L]| expression_type(expr, &Schema::default(), &Emitter {
+            parameters, locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory,
+        });
+        let slot = |index| Expr::Parameter { index, data_type: L::Nothing };
+        let member = |values| Expr::In { expr: Box::new(slot(0)), values, negated: true };
+        let integer = L::Scalar(ScalarType::I64);
+        let boolean = L::Scalar(ScalarType::Bool);
+        let list = L::list(integer.clone());
+        assert_eq!(infer(&member(vec![]), &[L::Null]).unwrap(), boolean);
+        assert_eq!(infer(&member(vec![slot(1)]), &[list.clone(), list]).unwrap(), boolean.clone().maybe());
+        let range = Expr::Between {
+            operand: Box::new(slot(0)), low: Box::new(slot(1)), high: Box::new(slot(2)),
+            symmetric: true, order: PredicateOrder::Shared,
+        };
+        for nullable in 0..=3 {
+            let types = [0, 1, 2].map(|i| if i == nullable { integer.clone().maybe() } else { integer.clone() });
+            let expected = if nullable == 3 { boolean.clone() } else { boolean.clone().maybe() };
+            assert_eq!(infer(&member(vec![slot(1), slot(2)]), &types).unwrap(), expected);
+            assert_eq!(infer(&range, &types).unwrap(), expected);
+        }
+        let set = L::List { kind: ListKind::Set, element: Box::new(integer) };
+        let types = [set.clone(), L::Null, set];
+        let choices = vec![slot(1), slot(2)];
+        assert_eq!(infer(&member(choices.clone()), &types).unwrap_err().code, rtdb_lang::errors::SET_EQUALITY);
+        let missing = typed(L::Null);
+        let error = infer(&missing, &types).unwrap_err();
+        assert_eq!(infer(&member([choices, vec![missing]].concat()), &types).unwrap_err(), error);
     }
 
     #[test]

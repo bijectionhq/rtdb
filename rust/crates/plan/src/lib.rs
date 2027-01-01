@@ -58,8 +58,8 @@ pub use catalog::{
     resolve_table, system_instant_type, table_not_found,
 };
 pub use expr::{
-    BinaryOp, ColumnId, Expr, SourceSpan, SubscriptBase, UnaryOp, bind_clock_timezone, call_analyzer, conjuncts,
-    field_type, validate_equality_expression,
+    BinaryOp, ColumnId, Expr, SourceSpan, SubscriptBase, UnaryOp, between_type, bind_clock_timezone, call_analyzer,
+    checked_membership_type, conjuncts, field_type,
 };
 pub use rtdb_lang::{
     CastPlan, CastTarget, CastTimezone, ComputeDispatch, EffectDispatch, IntervalField,
