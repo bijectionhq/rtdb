@@ -21573,6 +21573,7 @@ rust/crates/lang/src/cast.rs	cast_err	shell	Construct a typed anomaly for CAST_E
 rust/crates/lang/src/cast.rs	cast_to_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	check_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	check_list_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	check_present_legs	shell	Stop on a successful present leg and otherwise return the last check result.
 rust/crates/lang/src/cast.rs	check_scalar_cast_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	deferred	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	is_total_for	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -21584,9 +21585,14 @@ rust/crates/lang/src/cast.rs	kind_of_target	shell	thin type-casting shell delega
 rust/crates/lang/src/cast.rs	kind_of_temporal_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	leg_cast_volatility	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	list_leg_volatility	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
-rust/crates/lang/src/cast.rs	pair_cast_volatility	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	pair_cast_volatility	shell	Map pair_access to a volatility or typed cast refusal.
 rust/crates/lang/src/cast.rs	plan	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	present_legs	shell	Iterate flattened source legs excluding NULL.
 rust/crates/lang/src/cast.rs	reads_names	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	required_type	shell	Borrow the declared type beneath Maybe wrappers.
+rust/crates/lang/src/cast.rs	session_dependent_pair	shell	Project catalog and time-zone transitions into leg_volatility_is_stable.
+rust/crates/lang/src/cast.rs	source_volatility	shell	Fold Volatility::combine over checked present legs.
+rust/crates/lang/src/cast.rs	target_volatility	shell	Project session and catalog dependencies into cast_plan_forces_stable.
 rust/crates/lang/src/catalog.rs	aggregate	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	all_names	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	apply_promote_action	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step

@@ -35,20 +35,7 @@ impl CastPlan {
     /// exact result [`LogicalType`].
     pub fn plan(source: &LogicalType, target: &CastTarget) -> Result<Self> {
         target.validate_source(source)?;
-        let mut volatile = Volatility::Immutable;
-        for leg in source.legs() {
-            if leg == LogicalType::Null {
-                continue;
-            }
-            let leg_vol = leg_cast_volatility(&leg, target)?;
-            volatile = volatile.combine(leg_vol);
-        }
-        if cast_step::cast_plan_forces_stable(
-            matches!(target, CastTarget::RegClass | CastTarget::RegProc),
-            target.reads_session_zone(),
-        ) {
-            volatile = volatile.combine(Volatility::Stable);
-        }
+        let volatile = source_volatility(source, target)?.combine(target_volatility(target));
         let result_type = target.result_type(source);
         Ok(Self {
             source: source.clone(),
@@ -59,30 +46,17 @@ impl CastPlan {
     }
 
     fn check_list_exists(source: &LogicalType, element: &CastTarget) -> Result<()> {
-        let mut refused = None;
-        for leg in source.legs() {
-            match leg {
-                LogicalType::Null => {}
-                LogicalType::List { kind: ListKind::List, element: from } => match Self::check_exists(&from, element) {
-                    Ok(()) => return Ok(()),
-                    Err(error) => refused = Some(error),
-                },
-                _ => return Ok(()),
-            }
-        }
-        refused.map_or(Ok(()), Err)
+        check_present_legs(source, |leg| match leg {
+            LogicalType::List { kind: ListKind::List, element: from } => Self::check_exists(&from, element),
+            _ => Ok(()),
+        })
     }
 
     fn check_scalar_cast_exists(source: &LogicalType, to: Kind, target: &CastTarget) -> Result<()> {
-        let mut refused = None;
-        for leg in source.legs() {
-            match &leg {
-                LogicalType::Null => {}
-                LogicalType::Scalar(from) if cast_to_target(kind_of(from), to, target) != Cast::Missing => return Ok(()),
-                _ => refused = Some(leg),
-            }
-        }
-        refused.map_or(Ok(()), |leg| Err(cast_err(format!("Unsupported cast: {leg:?} -> {:?}", target.logical_type()))))
+        check_present_legs(source, |leg| match &leg {
+            LogicalType::Scalar(from) if cast_to_target(kind_of(from), to, target) != Cast::Missing => Ok(()),
+            _ => Err(leg),
+        }).map_err(|leg| cast_err(format!("Unsupported cast: {leg:?} -> {:?}", target.logical_type())))
     }
 
     /// Refuses a cast that exists for no value of `source` but NULL. It reads the table that `Self::apply_value` reads, so
@@ -98,18 +72,9 @@ impl CastPlan {
 
     /// Constructs a [`CastPlan`] without rejecting unknown/deferred parameter source legs.
     pub fn deferred(source: &LogicalType, target: &CastTarget) -> Self {
-        let mut volatile = Volatility::Immutable;
-        if cast_step::cast_plan_forces_stable(
-            matches!(target, CastTarget::RegClass | CastTarget::RegProc),
-            target.reads_session_zone(),
-        ) {
-            volatile = volatile.combine(Volatility::Stable);
-        }
-        for leg in source.legs() {
-            if let Ok(v) = leg_cast_volatility(&leg, target) {
-                volatile = volatile.combine(v);
-            }
-        }
+        let volatile = source.legs().into_iter()
+            .filter_map(|leg| leg_cast_volatility(&leg, target).ok())
+            .fold(target_volatility(target), Volatility::combine);
         Self {
             source: source.clone(),
             target: target.clone(),
@@ -217,43 +182,83 @@ fn cast_to_target(from: Kind, to: Kind, target: &CastTarget) -> Cast {
     }
 }
 
+fn present_legs(source: &LogicalType) -> impl Iterator<Item = LogicalType> {
+    source.legs().into_iter().filter(|leg| !matches!(leg, LogicalType::Null))
+}
+
+/// An empty set of present legs imposes no restriction. Otherwise keep the last refusal until a leg succeeds.
+fn check_present_legs<E>(
+    source: &LogicalType, check: impl Fn(LogicalType) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let mut result = Ok(());
+    for leg in present_legs(source) {
+        result = check(leg);
+        if result.is_ok() { break; }
+    }
+    result
+}
+
+fn target_volatility(target: &CastTarget) -> Volatility {
+    if cast_step::cast_plan_forces_stable(
+        matches!(target, CastTarget::RegClass | CastTarget::RegProc),
+        target.reads_session_zone(),
+    ) {
+        Volatility::Stable
+    } else {
+        Volatility::Immutable
+    }
+}
+
+fn source_volatility(source: &LogicalType, target: &CastTarget) -> Result<Volatility> {
+    present_legs(source).try_fold(Volatility::Immutable, |vol, leg| {
+        leg_cast_volatility(&leg, target).map(|next| vol.combine(next))
+    })
+}
+
 fn list_leg_volatility(leg: &LogicalType, inner: &CastTarget) -> Result<Volatility> {
     let inner_src = match leg {
         LogicalType::List { element, .. } => element.as_ref(),
         LogicalType::Scalar(ScalarType::Utf8) => &LogicalType::Scalar(ScalarType::Utf8),
         _ => return Ok(Volatility::Immutable),
     };
-    let mut vol = Volatility::Immutable;
-    for sub in inner_src.legs() {
-        if sub != LogicalType::Null { vol = vol.combine(leg_cast_volatility(&sub, inner)?); }
-    }
-    Ok(vol)
+    source_volatility(inner_src, inner)
 }
 
-fn pair_cast_volatility(leg: &LogicalType, target_ty: &LogicalType) -> Result<Volatility> {
-    if leg == target_ty { return Ok(Volatility::Immutable); }
+fn session_dependent_pair(leg: &LogicalType, target_ty: &LogicalType, same: bool) -> bool {
     let is_reg_to_utf8 = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)));
     let is_local_to_ts = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::Utf8 | ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Time { .. } | ScalarType::Timestamp { timezone: None, .. }), LogicalType::Scalar(ScalarType::Timestamp { .. })));
     let is_zoned_to_local_or_text = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }), LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. } | ScalarType::Time { .. } | ScalarType::Utf8)));
-    if cast_step::leg_volatility_is_stable(false, is_reg_to_utf8, is_local_to_ts, is_zoned_to_local_or_text) {
-        return Ok(Volatility::Stable);
-    }
-    match (leg, target_ty) {
-        (_, LogicalType::Scalar(ScalarType::Utf8)) | (LogicalType::Scalar(_), LogicalType::Scalar(_)) | (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
-        _ => Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Cannot cast {leg:?} to {target_ty:?}"))),
+    cast_step::leg_volatility_is_stable(same, is_reg_to_utf8, is_local_to_ts, is_zoned_to_local_or_text)
+}
+
+fn pair_cast_volatility(leg: &LogicalType, target_ty: &LogicalType) -> Result<Volatility> {
+    let same = leg == target_ty;
+    let stable = session_dependent_pair(leg, target_ty, same);
+    let compatible = matches!((leg, target_ty),
+        (_, LogicalType::Scalar(ScalarType::Utf8))
+        | (LogicalType::Scalar(_), LogicalType::Scalar(_))
+        | (LogicalType::List { .. }, LogicalType::List { .. })
+    );
+    match cast_step::pair_access(same, stable, compatible) {
+        cast_step::PairAccess::Session => Ok(Volatility::Stable),
+        cast_step::PairAccess::Direct => Ok(Volatility::Immutable),
+        cast_step::PairAccess::Refuse => Err(cast_err(format!("Cannot cast {leg:?} to {target_ty:?}"))),
     }
 }
 
 fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
     if let CastTarget::WithTemporalPrecision { target, .. } = target { return leg_cast_volatility(leg, target); }
-    if cast_step::cast_plan_forces_stable(matches!(target, CastTarget::RegClass | CastTarget::RegProc), target.reads_session_zone()) {
+    if target_volatility(target) == Volatility::Stable {
         return Ok(Volatility::Stable);
     }
     if let CastTarget::List(inner) = target { return list_leg_volatility(leg, inner); }
     let declared = target.logical_type();
-    let mut target_ty = &declared;
+    pair_cast_volatility(leg, required_type(&declared))
+}
+
+fn required_type(mut target_ty: &LogicalType) -> &LogicalType {
     while let LogicalType::Maybe(inner) = target_ty { target_ty = inner; }
-    pair_cast_volatility(leg, target_ty)
+    target_ty
 }
 
 fn cast_err(msg: impl rtdb_value::error::Wording) -> Anomaly {

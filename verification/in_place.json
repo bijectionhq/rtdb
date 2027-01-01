@@ -117018,7 +117018,8 @@
         "rtdb_lang::volatility::Volatility::is_stable_or_less": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::kernel_step::strict_pair_null": "rust/crates/lang/src/kernel_step.rs",
-        "rtdb_lang::kernel_step::strict_triple_null": "rust/crates/lang/src/kernel_step.rs"
+        "rtdb_lang::kernel_step::strict_triple_null": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::cast_step::pair_access": "rust/crates/lang/src/cast_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -120773,6 +120774,13 @@
           "find": "    strict_pair_null(first_null, second_null) || third_null",
           "replace": "    strict_pair_null(first_null, second_null)",
           "defect": "Ignore a missing third operand."
+        },
+        "lang_pair_access_mutant": {
+          "function": "rtdb_lang::cast_step::pair_access",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    } else if same || compatible {",
+          "replace": "    } else if compatible {",
+          "defect": "Refuse identity casts outside the convertible shape pairs."
         }
       }
     },

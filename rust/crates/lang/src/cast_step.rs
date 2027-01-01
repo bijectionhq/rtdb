@@ -294,3 +294,33 @@ pub(crate) fn leg_volatility_is_stable(
 ) -> bool {
     !same_type && (is_reg_to_utf8 || is_local_to_ts || is_zoned_to_local_or_text)
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PairAccess { Session, Direct, Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(access =>
+    requires same ==> !stable,
+    ensures
+        access is Session <==> stable,
+        access is Direct <==> (!stable && (same || compatible)),
+        access is Refuse <==> (!stable && !same && !compatible),
+))]
+pub(crate) fn pair_access(same: bool, stable: bool, compatible: bool) -> PairAccess {
+    if stable {
+        PairAccess::Session
+    } else if same || compatible {
+        PairAccess::Direct
+    } else {
+        PairAccess::Refuse
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn identity_needs_no_shape_conversion_and_session_access_precedes_direct_access() {
+    assert_eq!(pair_access(true, false, false), PairAccess::Direct);
+    assert_eq!(pair_access(false, true, true), PairAccess::Session);
+    assert_eq!(pair_access(false, false, true), PairAccess::Direct);
+    assert_eq!(pair_access(false, false, false), PairAccess::Refuse);
+}
