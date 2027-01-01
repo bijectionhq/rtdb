@@ -335,6 +335,51 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
     assert_eq!(values, [Value::I64(2), Value::I64(3)]);
 }
 
+#[tokio::test]
+async fn one_page_as_of_stops_at_deletes_and_keeps_corrections_local_to_their_iid() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "docs");
+    let memory = MemoryBudget::new(1 << 22);
+    for (version, time) in [(0, 90), (1, 100)] {
+        let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+        let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
+        for id in 1..=4 {
+            if version == 1 && (id == 1 || id == 4) { continue; }
+            let (valid_time, operation) = if version == 0 {
+                (Interval::ALL, StoredOperation::Put(StructFields::from([("v".into(), Value::I64(id))])))
+            } else {
+                let from = if id == 2 { 110 } else { 100 };
+                (Interval::from_micros(from, 120).unwrap(), StoredOperation::DELETE)
+            };
+            write.append(table.clone(), StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([id as u8; 16]), system_from: key.system_time, valid_time, operation, recency: None,
+            }).unwrap();
+        }
+        state.apply(&write.stage().unwrap()).unwrap();
+    }
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    (scan.system_time, scan.valid_time) = (TemporalFilter::Default, TemporalFilter::Default);
+    let end = rtdb_schema_vocab::SystemColumn::ValidTo;
+    scan.columns.push(Field { id: ColumnId(1), name: end.name().into(), data_type: end.logical_type().unwrap(),
+        ..scan.columns[0].clone() });
+    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+    let mut values = Vec::new();
+    while let Some(page) = cursor.next_page().await.unwrap() {
+        for row in page.rows() {
+            let Value::I64(id) = row.values[0] else { panic!("expected v") };
+            let to = match &row.values[1] {
+                Value::Timestamp { value, .. } => Some(*value),
+                Value::Null => None,
+                other => panic!("unexpected valid_to {other:?}"),
+            };
+            values.push((id, to));
+        }
+    }
+    assert_eq!(values, [(1, None), (2, Some(110)), (4, None)]);
+}
+
 /// Two commits can share a system time, and then only the version tells which of them the cut shows.
 #[tokio::test]
 async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time_as_the_scan_does() {

@@ -13,7 +13,7 @@ use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
 use {
-    rtdb_storage_encoding::time::EventOp,
+    rtdb_storage_encoding::time::{EventHeader, EventOp},
     rtdb_value::{error::{Anomaly, Result}, time::TemporalBounds, timestamp::Timestamp},
     rtdb_storage_encoding::id::TableRef,
     rtdb_domain::scope::{StatementScope, ScopeFilter, RowAccess},
@@ -120,8 +120,13 @@ impl RowVisibility {
 
     /// Called only on winning versions after bitemporal resolution.
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
+        self.admits_located_winner(&batch.header(row)?, batch, row)
+    }
+
+    /// Use the original stored header, before clipping and masking, when the scan has already read it.
+    pub(crate) fn admits_located_winner(&self, raw: &EventHeader, batch: &IndexBatch, row: usize) -> Result<bool> {
         let _recheck = rtdb_buggify::buggify!("query_scan.visibility.recheck_winner", 100_000);
-        if !self.shown.admits(&batch.header(row)?) { return Ok(false); }
+        if !self.shown.admits(raw) { return Ok(false); }
         if !self.visibility.admits_winner()? { return Ok(false); }
         match self.live_at {
             Some(at) => Ok(expiry_live_at(stored_expiry(batch, row)?, at.0)),

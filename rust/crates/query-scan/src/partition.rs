@@ -285,8 +285,14 @@ fn summary_bytes(count: usize) -> Result<usize> {
 enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
 struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
-    fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
-    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn headers(&self) -> &[EventHeader] {
+        match self {
+            Self::Live { rows, .. } => &rows.headers,
+            Self::File(batch) => batch.headers(),
+            Self::Absent => &[],
+        }
+    }
+    fn len(&self) -> usize { self.headers().len() }
     /// The batch holding row `index`, the slot that names it within this page, and the row's position in it.
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
@@ -298,11 +304,14 @@ impl ActiveRows {
     fn header(&self, index: usize) -> Result<EventHeader> {
         match self { Self::Live { rows, .. } => rows.headers.get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
+    fn after_iid_index(&self, row: usize, id: u128) -> Result<Option<usize>> {
+        row_heads::later_row(row, self.len(), id, |at| self.header(at).map(|h| u128::from_be_bytes(h.iid.0)))
+    }
+
     /// The first row of a later id at or below `upper`, where the page stands at `head`.
     fn after_iid(&self, head: Head, upper: Iid) -> Result<Option<Head>> {
         let (id, _, _, source, row, place) = head.rank;
-        let id_at = |row| self.header(row).map(|header| u128::from_be_bytes(header.iid.0));
-        let Some(next) = row_heads::later_row(row, self.len(), id, id_at)? else { return Ok(None); };
+        let Some(next) = self.after_iid_index(row, id)? else { return Ok(None); };
         let header = self.header(next)?;
         Ok((header.iid <= upper).then(|| standing(header, (source, next, place))))
     }
@@ -1356,9 +1365,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }).flatten()
     }
 
-    fn resolve_batch_source(
-        &self, rows: &ActiveRows, ordinal: usize, page: &mut Vec<u32>, batches: &mut Vec<Arc<IndexBatch>>,
-    ) -> Result<(Arc<IndexBatch>, u32, (u32, u32))> {
+    fn resolve_batch_source<'a>(
+        &self, rows: &'a ActiveRows, ordinal: usize, page: &mut Vec<u32>, batches: &mut Vec<Arc<IndexBatch>>,
+    ) -> Result<(&'a Arc<IndexBatch>, u32, (u32, u32))> {
         let (slot, batch, row) = rows.batch(ordinal)?;
         if page.len() <= slot { page.resize(slot + 1, u32::MAX); }
         let entry = page.get_mut(slot).ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "A task batch slot is out of bounds"))?;
@@ -1366,7 +1375,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             batches.push(Arc::clone(batch));
             *entry = u32::try_from(batches.len() - 1).map_err(|_| invalid(crate::errors::SCAN_ROW_SIZE, "A task reads more batches than u32 names"))?;
         }
-        Ok((Arc::clone(batch), row, (*entry, row)))
+        Ok((batch, row, (*entry, row)))
     }
 
     fn push_resolved_row(
@@ -1426,9 +1435,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         groups: &mut [Vec<ResolvedRow<(u32, u32)>>],
         group_reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
-        let (mut batches, mut handles) = (Vec::new(), vec![Vec::new(); active.len()]);
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
+        if scope.is_none() && join_iids.is_none()
+            && let ([rows], [cap], [head], [group], Some(point)) =
+                (active, caps, heads.as_slice(), &mut *groups, as_of.as_mut())
+        {
+            return self.resolve_point_page(rows, cap, head.rank.4, range_upper, point, group, group_reservations);
+        }
+        let (mut batches, mut handles) = (Vec::new(), vec![Vec::new(); active.len()]);
         let join_filter_headers = self.join_filter_for(join_iids.is_some());
         let (mut visited, mut rejected_iids) = (0usize, 0u64);
         row_heads::arrange(heads);
@@ -1451,6 +1466,37 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(batches)
     }
 
+    /// One page is already in resolution order. Walk its headers directly, leaving an IID at the
+    /// same stop as the merge, even when the winning version is invisible to this statement.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_point_page(
+        &self, rows: &ActiveRows, cap: &PageHide, mut at: usize, upper: Iid, point: &mut AsOfResolver,
+        group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
+    ) -> Result<Vec<Arc<IndexBatch>>> {
+        let (mut batches, mut handles) = (Vec::new(), Vec::new());
+        let headers = rows.headers();
+        let mut visited = 0;
+        while let Some(&raw) = headers.get(at) {
+            if raw.iid > upper { break; }
+            self.read.evaluator.check_cancelled_at(visited)?;
+            visited += 1;
+            let ordinal = at;
+            at += 1;
+            let Some(header) = self.visible_head(rows, ordinal, raw, cap, true)? else { continue; };
+            let ControlFlow::Break(fragment) = point.resolve(header)? else { continue; };
+            if headers.get(at).is_some_and(|next| next.iid == raw.iid) {
+                let id = u128::from_be_bytes(raw.iid.0);
+                at = rows.after_iid_index(at, id)?.unwrap_or(headers.len());
+            }
+            let Some(fragment) = fragment else { continue; };
+            let (batch, row, source) = self.resolve_batch_source(rows, ordinal, &mut handles, &mut batches)?;
+            if self.visibility.admits_located_winner(&raw, batch, row as usize)? {
+                self.push_resolved_row(source, fragment.valid_time, fragment.system_time, group, reservations)?;
+            }
+        }
+        Ok(batches)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn dispatch_masked_head(
         &self,
@@ -1469,7 +1515,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<()> {
         let ControlFlow::Break(point) = Self::resolve_point_header(as_of, header, heads, id, &after)? else { return Ok(()); };
         let (batch, row, source) = self.resolve_batch_source(rows, ordinal, handles, batches)?;
-        self.emit_head_fragments(header, point, &batch, row, source, resolver, heads, id, after, group, group_reservations)
+        self.emit_head_fragments(header, point, batch, row, source, resolver, heads, id, after, group, group_reservations)
     }
 
     fn join_filter_for(&self, probing: bool) -> Option<&Arc<dyn JoinFilterObservation>> {
