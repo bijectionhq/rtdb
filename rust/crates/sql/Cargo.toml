@@ -52,5 +52,9 @@ tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }
 tokio-util.workspace = true
 rtdb-xtql.workspace = true
 
+[[bench]]
+name = "query_speed"
+harness = false
+
 [lints]
 workspace = true
