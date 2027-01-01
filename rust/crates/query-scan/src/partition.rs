@@ -359,32 +359,40 @@ impl<W: ScanEvaluator> FilteredScan<'_, W> {
         if let Some(selection) = compressed { return Ok((selection, None)); }
         let input = gather(rows, batches, filter.schema().fields(), memory, |_| Ok(None))?;
         let selection = self.evaluator.select_filter(filter, &input).await?;
-        selection.validate_len(rows.len())?;
         Ok((selection, Some(input)))
     }
 
-    fn apply_selection(
-        selection: PredicateSelection, input: Option<ColumnBatch>, rows: &mut Vec<ResolvedRow<(u32, u32)>>,
-    ) -> Option<ColumnBatch> {
-        if selection.is_all() { return input; }
+    fn apply_selection<'r>(
+        selection: PredicateSelection, input: Option<ColumnBatch>, rows: &'r mut [ResolvedRow<(u32, u32)>],
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(&'r [ResolvedRow<(u32, u32)>], Option<ColumnBatch>)> {
+        selection.validate_len(rows.len())?;
+        if selection.is_empty() { return Ok((&[], None)); }
+        if selection.is_all() { return Ok((rows, input)); }
+        if let Some(span) = selection.contiguous_span() {
+            drop(selection);
+            let page = match input {
+                Some(input) if input.filter_slice_fits(span.clone(), memory) => Some(input.slice(span.start, span.len(), memory)?),
+                _ => None,
+            };
+            return Ok((rows.get(span).ok_or_else(row_past_page)?, page));
+        }
         drop(input);
-        let mut row = 0;
-        rows.retain(|_| {
-            let keep = selection.contains(row);
-            row += 1;
-            keep
-        });
-        None
+        // Set bits are increasing, so writing a survivor cannot overwrite a future input.
+        for (out, at) in selection.mask().values().set_indices().enumerate() {
+            if out == at { continue; }
+            let row = rows.get(at).ok_or_else(row_past_page)?.clone();
+            *rows.get_mut(out).ok_or_else(row_past_page)? = row;
+        }
+        Ok((rows.get(..selection.count()).ok_or_else(row_past_page)?, None))
     }
 
     async fn next_batch<'r>(
-        &self, rows: &'r mut Vec<ResolvedRow<(u32, u32)>>, batches: &[Arc<IndexBatch>],
+        &self, rows: &'r mut [ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<(&'r [ResolvedRow<(u32, u32)>], Option<ColumnBatch>)> {
         let (selection, input) = self.evaluate_group_filter(rows, batches).await?;
         self.evaluator.check_cancelled()?;
-        if selection.is_empty() { return Ok((&[], None)); }
-        let page = Self::apply_selection(selection, input, rows);
-        Ok((rows, page))
+        Self::apply_selection(selection, input, rows, self.evaluator.memory())
     }
 }
 
@@ -2311,6 +2319,38 @@ mod pruning_tests {
         assert_eq!(scan.next_batch().await.unwrap().unwrap().len, 1);
         assert!(scan.next_batch().await.is_err());
         drop(scan);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_filter_lends_dense_handles_and_predicate_buffers_and_compacts_sparse_occurrences_in_order() {
+        use arrow_array::Int64Array;
+        let memory = MemoryBudget::new(1 << 20);
+        let mut rows = [4, 1, 1, 3, 0].map(|row| ResolvedRow {
+            source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL,
+        });
+        let original = rows.clone();
+        let first = std::ptr::from_ref(&rows[1]);
+        let values = Arc::new(Int64Array::from(vec![4, 1, 1, 3, 0]));
+        let column = Column::Arrow { array: values.clone(), field: Arc::new(ArrowField::new("v", DataType::Int64, false)),
+            logical: Some(LogicalType::Scalar(ScalarType::I64)) };
+        let input = ColumnBatch::settled(vec![column], rows.len(), memory.reserve(4096).unwrap()).unwrap();
+        let mask = PredicateSelection::from_bits([false, true, true, true, false].into_iter(), &memory).unwrap();
+        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, Some(input), &mut rows, &memory).unwrap();
+        assert_eq!(kept.as_ptr(), first);
+        assert_eq!(kept, &original[1..4]);
+        let page = page.unwrap();
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected a predicate slice") };
+        let output = array.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(output.values().as_ptr(), values.values()[1..].as_ptr());
+        assert_eq!(rows, original);
+        drop(page);
+        let mask = PredicateSelection::from_bits([false, true, true, false, true].into_iter(), &memory).unwrap();
+        let (kept, page) = FilteredScan::<TestEval>::apply_selection(mask, None, &mut rows, &memory).unwrap();
+        assert!(page.is_none());
+        assert_eq!(kept.iter().map(|row| row.source.1).collect::<Vec<_>>(), [1, 1, 0]);
+        let malformed = PredicateSelection::from_bits([true].into_iter(), &memory).unwrap();
+        assert!(FilteredScan::<TestEval>::apply_selection(malformed, None, &mut rows, &memory).is_err());
         assert_eq!(memory.used_bytes(), 0);
     }
 

@@ -2417,21 +2417,22 @@ impl ColumnBatch {
         })
     }
 
-    fn filter_slice_fits(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> bool {
-        if !self.all_columns_filter_sliceable() { return false; }
-        let Ok(_scratch) = memory.reserve(self.columns.len().saturating_mul(256)) else { return false; };
-        let views = self.slice_views(rows);
-        let Some(visible) = slice_visible_bytes(&views) else { return false; };
-        let Ok(backing) = distinct_charges(self.page_charges(), memory) else { return false; };
-        let backing = views.iter().fold(backing, |bytes, array| bytes.max(array.get_buffer_memory_size()));
+    /// Whether a nonempty run of survivors can retain its original buffers within the filter's backing allowance.
+    pub fn filter_slice_fits(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> bool {
+        if !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, self.len)
+            || !self.all_columns_filter_sliceable() { return false; }
+        let Ok(_scratch) = memory.reserve(256) else { return false; };
+        let Ok(mut backing) = distinct_charges(self.page_charges(), memory) else { return false; };
+        let mut visible = 0usize;
+        for column in &self.columns {
+            let Column::Arrow { array, .. } = column else { continue; };
+            let view = array.slice(rows.start, rows.len());
+            let Ok(size) = view.to_data().get_slice_memory_size() else { return false; };
+            let Some(bytes) = visible.checked_add(size) else { return false; };
+            visible = bytes;
+            backing = backing.max(view.get_buffer_memory_size());
+        }
         batch_step::filter_slice_within_budget(backing, visible)
-    }
-
-    fn slice_views(&self, rows: Range<usize>) -> Vec<ArrayRef> {
-        self.columns.iter().filter_map(|column| match column {
-            Column::Arrow { array, .. } => Some(array.slice(rows.start, rows.len())),
-            Column::Selected(_) => None,
-        }).collect()
     }
 
     pub fn select_predicate(self, selection: &PredicateSelection, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -2456,13 +2457,6 @@ impl ColumnBatch {
         let bytes = distinct_charges(self.page_charges(), memory)?;
         memory.reserve(bytes.saturating_add(picks))
     }
-}
-
-fn slice_visible_bytes(views: &[ArrayRef]) -> Option<usize> {
-    views.iter().try_fold(0usize, |acc, array| {
-        let size = array.to_data().get_slice_memory_size().ok()?;
-        acc.checked_add(size)
-    })
 }
 
 fn filter_one_column(
@@ -2904,6 +2898,21 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn a_filter_view_needs_valid_bounds_and_proportionate_backing() {
+        let memory = MemoryBudget::new(1 << 20);
+        let array = Arc::new(arrow_array::Int64Array::from_iter_values(0..4096));
+        let field = Arc::new(ArrowField::new("v", DataType::Int64, false));
+        let column = Column::Arrow { array, field, logical: Some(LogicalType::Scalar(ScalarType::I64)) };
+        let batch = ColumnBatch::settled(vec![column], 4096, memory.reserve(1 << 16).unwrap()).unwrap();
+        assert!(batch.filter_slice_fits(512..3584, &memory));
+        for rows in [0..0, 0..1, 0..4097, 4096..4097] {
+            assert!(!batch.filter_slice_fits(rows, &memory));
+        }
+        drop(batch);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn list_span_charges_include_every_source_and_the_split_reservation() {
