@@ -223572,6 +223572,13 @@
         "rtdb_tx::transact::state::state_w47_step::locality_column": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::receipts::receipts_w35_step::needs_unit": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
         "rtdb_tx::transact::entry::entry_step::only_addresses": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::addresses_folded": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::same_hold_step": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::hold_agrees": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::metadata_agrees": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::chunk_holds": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::record_size": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+        "rtdb_tx::transact::outcome::wire_step::whole_record": "rust/crates/tx/src/transact/outcome/wire_step.rs",
         "rtdb_tx::transact::entry::entry_step::share_sections": "rust/crates/tx/src/transact/entry/entry_step.rs"
       },
       "controls": {
@@ -230410,6 +230417,62 @@
           "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
           "find": "    !present\n}",
           "replace": "    present\n}"
+        },
+        "tx-addresses-folded": {
+          "function": "rtdb_tx::transact::entry::entry_step::addresses_folded",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    !staged && folded\n",
+          "replace": "    folded\n",
+          "defect": "Accept a replay that staged a second copy of the signed row addresses."
+        },
+        "tx-same-hold-step": {
+          "function": "rtdb_tx::transact::entry::entry_step::same_hold_step",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    observed.0 == observed.1 && floor.0 == floor.1 && command",
+          "replace": "    observed.0 == observed.1 && command",
+          "defect": "Accept a hold step that was decided over another history floor."
+        },
+        "tx-hold-agrees": {
+          "function": "rtdb_tx::transact::entry::entry_step::hold_agrees",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "if logged && staged { same }",
+          "replace": "if logged && staged { true }",
+          "defect": "Accept any two holds as the same step."
+        },
+        "tx-hold-agrees-one-side": {
+          "function": "rtdb_tx::transact::entry::entry_step::hold_agrees",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "else { logged == staged }",
+          "replace": "else { true }",
+          "defect": "Accept a hold that only the log or only the staged sections carry."
+        },
+        "tx-metadata-agrees": {
+          "function": "rtdb_tx::transact::entry::entry_step::metadata_agrees",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    defines && hold && staging && globals && series && counter",
+          "replace": "    defines && hold && staging && globals && series",
+          "defect": "Accept staged sections whose owner counter edit differs from the log."
+        },
+        "tx-chunk-holds": {
+          "function": "rtdb_tx::transact::outcome::wire_step::chunk_holds",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "used <= capacity && size <= capacity - used",
+          "replace": "used <= capacity && size < capacity - used",
+          "defect": "Refuse the bytes that fill a buffer exactly."
+        },
+        "tx-record-size": {
+          "function": "rtdb_tx::transact::outcome::wire_step::record_size",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "if size <= isize::MAX as u128 { Some(size as usize) }",
+          "replace": "if size <= usize::MAX as u128 { Some(size as usize) }",
+          "defect": "Digest a record that no buffer could hold."
+        },
+        "tx-whole-record": {
+          "function": "rtdb_tx::transact::outcome::wire_step::whole_record",
+          "file": "rust/crates/tx/src/transact/outcome/wire_step.rs",
+          "find": "    emitted == expected\n",
+          "replace": "    emitted <= expected\n",
+          "defect": "Accept the digest of a record that lost bytes."
         },
         "tx-only-addresses": {
           "function": "rtdb_tx::transact::entry::entry_step::only_addresses",

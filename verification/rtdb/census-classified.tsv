@@ -35077,6 +35077,10 @@ rust/crates/tx/src/index_derive.rs	reaches_version	shell	Applies is_named to the
 rust/crates/tx/src/index_derive.rs	entries_by_version	shell	Groups signed entries by their version.
 rust/crates/tx/src/index_derive.rs	corrupt_statistics_entry	shell	Builds the typed anomaly of a corrupt statistics entry.
 rust/crates/tx/src/index_derive.rs	add_expiries	shell	Splits one document entry and adds the boundaries that boundary_ahead admits.
+rust/crates/tx/src/index_derive.rs	written	shell	Slices the events of this write after the recorded count of held rows.
+rust/crates/tx/src/index_derive.rs	sql_write_events	shell	Reads every row of the index batch in order and passes on the first read error.
+rust/crates/tx/src/index_derive.rs	flat_target	shell	Searches the sorted declared targets by section key with the library binary search.
+rust/crates/tx/src/index_derive.rs	written_histories	shell	Groups the held rows by entity and appends each event of this write to its row.
 rust/crates/tx/src/index_settlement.rs	count_failure	shell	Passes the actual log error and its RECORD_TOO_LARGE comparison to the count failure classifier
 rust/crates/tx/src/index_settlement.rs	counted_index	shell	Looks up the maintained SQL or typed name of the section key and formats the key for an unnamed index
 rust/crates/tx/src/index_settlement.rs	edits	shell	puts each place of the counted rows into its edit
@@ -36616,6 +36620,9 @@ rust/crates/tx/src/transact/entry.rs	registered_series	shell	Projects the table 
 rust/crates/tx/src/transact/entry.rs	series_edit	shell	Projects the edit of an instant series.
 rust/crates/tx/src/transact/entry.rs	puts_marker	shell	Matches a put of a marker table.
 rust/crates/tx/src/transact/entry.rs	check_gate	shell	Looks for the anchor section and names the refusal that entry_section_gate selects.
+rust/crates/tx/src/transact/entry.rs	matches_edit	shell	Compares the two hold commands by variant and gives their times and floors to entry_step::same_hold_step.
+rust/crates/tx/src/transact/entry.rs	agrees_with_replay	shell	Reads the addresses folded at this commit, gives them to entry_step::addresses_folded and compares the other sections by equality.
+rust/crates/tx/src/transact/entry.rs	agrees_with_metadata	shell	Compares each owner section by equality and combines them through entry_step::hold_agrees and metadata_agrees.
 rust/crates/tx/src/transact/left_counts.rs	row	shell	visits the charged and the uncounted indexes; left_counts_step::one_more counts the row
 rust/crates/tx/src/transact/left_counts.rs	tell	shell	Logs the landed database, position, index and row count for each charged bound or uncounted expired total
 rust/crates/tx/src/transact/opened.rs	author_has_premises	shell	Projects presence of the nested premises field from optional cached author commitments.
@@ -36630,6 +36637,7 @@ rust/crates/tx/src/transact/opened.rs	reframe	shell	Clears the cached frame when
 rust/crates/tx/src/transact/opened.rs	submit_frame	shell	Decodes a present frame once and propagates the frame_result decision.
 rust/crates/tx/src/transact/opened.rs	requested	shell	Passes the length of the canonical request to requested_len.
 rust/crates/tx/src/transact/opened.rs	has_sweep_form	shell	Projects the kind of a write for sweep_write.
+rust/crates/tx/src/transact/opened.rs	from_logged_frame	shell	Decodes the logged submit frame once and keeps it beside the evidence over the same bytes.
 rust/crates/tx/src/transact/outcome.rs	adapter_bytes	shell	preserves the adapter arm and freezes its generated protobuf bytes
 rust/crates/tx/src/transact/outcome.rs	adapter_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	adopt_frame	shell	decodes one message and refuses it by a typed anomaly
@@ -36717,6 +36725,18 @@ rust/crates/tx/src/transact/outcome.rs	scalar_fields	shell	Delegates scalar sizi
 rust/crates/tx/src/transact/outcome.rs	struct_field	shell	Dispatches the measured struct body to payload_len or write_fields.
 rust/crates/tx/src/transact/outcome.rs	write_fields	shell	Streams names and nested values under the entry_len and value headers in cell order.
 rust/crates/tx/src/transact/outcome.rs	visit	shell	Visits the transaction tail in protobuf tag order.
+rust/crates/tx/src/transact/outcome.rs	digest_encoded	shell	Forwards the transaction and the hash prefix to wire_encode::digest_tx.
+rust/crates/tx/src/transact/outcome.rs	from_batch_record	shell	Takes the fingerprint and receipt fields out of the message, checks the tail and forwards to from_record_parts.
+rust/crates/tx/src/transact/outcome.rs	from_record_parts	shell	Decodes each field of the record message by its own typed decoder and runs the admission and unit checks of the result.
+rust/crates/tx/src/transact/outcome.rs	header	shell	Writes a field header into the destination buffer through wire_step::write_header.
+rust/crates/tx/src/transact/outcome.rs	number	shell	Writes a number field into the destination buffer through wire_step::write_number.
+rust/crates/tx/src/transact/outcome.rs	signed	shell	Writes a signed field into the destination buffer through wire_step::write_signed.
+rust/crates/tx/src/transact/outcome.rs	payload	shell	Writes a payload field through wire_step::write_payload, or hashes it directly where wire_step::chunk_holds refuses it.
+rust/crates/tx/src/transact/outcome.rs	flush	shell	Hashes the buffered bytes, adds their count to the emitted total and clears the buffer.
+rust/crates/tx/src/transact/outcome.rs	holds	shell	Gives the length and capacity of the digest buffer to wire_step::chunk_holds.
+rust/crates/tx/src/transact/outcome.rs	buffer	shell	Gives the destination buffer, flushed first where wire_step::chunk_holds refuses the room.
+rust/crates/tx/src/transact/outcome.rs	measured_tail	shell	Collects the borrowed tail of an admitted record and measures it with the visit that also writes it.
+rust/crates/tx/src/transact/outcome.rs	digest_tx	shell	Hashes the record head and tail, sized by wire_step::record_size and checked by wire_step::whole_record.
 rust/crates/tx/src/transact/peer.rs	decode	shell	Opens the admission and checks its recorded and canonical commitments against the supplied payload
 rust/crates/tx/src/transact/peer.rs	encode	shell	Writes the digest frame, optional tag and evidence before the canonical request
 rust/crates/tx/src/transact/peer.rs	invalid	shell	Constructs the typed refusal for malformed peer encodings
@@ -40529,6 +40549,7 @@ rust/crates/tx/src/transact/state.rs	staged_change_key	shell	Borrows the affecte
 rust/crates/tx/src/transact/state.rs	staged_group_change	shell	Checks one frame against the predecessor and selects its successor head.
 rust/crates/tx/src/transact/state.rs	measure_rebind_rows	shell	Applies census_action to positioned batch headers and reads physical put sizes and any required posting keys and offsets.
 rust/crates/tx/src/transact/state.rs	take_index_reads	shell	Takes prefetched reads only at the current cut.
+rust/crates/tx/src/transact/state.rs	adopt_owned	shell	Moves the prepared decision into adopt_with_proof and returns the receipt that its record owns.
 rust/crates/tx-derive/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry	shell	Hands the metadata and snapshot of the head to cached_registry_parts.
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry_parts	shell	Reads the memo slot of the head under its lock; derive_step::registry_memo_current decides whether it still answers.

@@ -219,9 +219,47 @@ pub(super) fn reserved_refusal(present: bool, declared: bool) -> bool {
     present && declared
 }
 
+/// Whether a buffer of `capacity` bytes that holds `used` takes `size` more without growing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> used + size <= capacity,
+))]
+pub(super) fn chunk_holds(used: usize, capacity: usize, size: usize) -> bool {
+    used <= capacity && size <= capacity - used
+}
+
+/// The size of a digested record. One that no buffer could hold is refused, as its encoding is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if head + tail <= isize::MAX { Some((head + tail) as usize) } else { None },
+))]
+pub(super) fn record_size(head: usize, tail: usize) -> Option<usize> {
+    let size = head as u128 + tail as u128;
+    if size <= isize::MAX as u128 { Some(size as usize) } else { None }
+}
+
+/// A digest stands for a record only where it took every measured byte and no other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> emitted == expected,
+))]
+pub(super) fn whole_record(emitted: usize, expected: usize) -> bool {
+    emitted == expected
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod record_tests {
     use super::*;
+
+    #[test]
+    fn a_digest_chunk_never_grows_and_a_short_record_is_refused() {
+        assert!(chunk_holds(90, 96, 6));
+        assert!(!chunk_holds(90, 96, 7));
+        assert!(!chunk_holds(96, 96, usize::MAX));
+        assert_eq!(record_size(1, isize::MAX as usize - 1), Some(isize::MAX as usize));
+        assert_eq!(record_size(1, isize::MAX as usize), None);
+        assert_eq!(record_size(usize::MAX, usize::MAX), None);
+        assert!(whole_record(7, 7));
+        assert!(!whole_record(6, 7));
+        assert!(!whole_record(8, 7));
+    }
 
     #[test]
     fn nested_fields_cross_varint_boundaries_and_saturate() {

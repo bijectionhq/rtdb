@@ -249,3 +249,78 @@ pub(super) fn only_addresses(stored: bool, erase: bool, writes: bool, routed: bo
 pub(super) fn share_sections(addresses: bool, plain: bool) -> bool {
     addresses || !plain
 }
+
+/// Signed row addresses stand where replay left no copy among the staged sections and the head folded the same ones.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!staged && folded),
+))]
+pub(super) fn addresses_folded(staged: bool, folded: bool) -> bool {
+    !staged && folded
+}
+
+/// A logged hold step is the staged edit: decided at one time, over one history floor, by one command.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (observed.0 == observed.1 && floor.0 == floor.1 && command),
+))]
+pub(super) fn same_hold_step(observed: (i64, i64), floor: (i64, i64), command: bool) -> bool {
+    observed.0 == observed.1 && floor.0 == floor.1 && command
+}
+
+/// A hold in the log or in the staged sections alone disagrees, whatever was compared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        logged != staged ==> !out,
+        !logged && !staged ==> out,
+        logged && staged ==> out == same,
+))]
+pub(super) fn hold_agrees(logged: bool, staged: bool, same: bool) -> bool {
+    if logged && staged { same } else { logged == staged }
+}
+
+/// Staged sections agree with the logged metadata only where every owner section does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (defines && hold && staging && globals && series && counter),
+))]
+pub(super) fn metadata_agrees(
+    defines: bool, hold: bool, staging: bool, globals: bool, series: bool, counter: bool,
+) -> bool {
+    defines && hold && staging && globals && series && counter
+}
+
+#[cfg(test)]
+mod agreement_tests {
+    use super::*;
+
+    #[test]
+    fn signed_addresses_need_the_folded_copy_and_no_staged_one() {
+        assert!(addresses_folded(false, true));
+        assert!(!addresses_folded(true, true));
+        assert!(!addresses_folded(false, false));
+    }
+
+    #[test]
+    fn a_hold_on_one_side_never_agrees() {
+        assert!(hold_agrees(false, false, false));
+        assert!(hold_agrees(true, true, true));
+        assert!(!hold_agrees(true, true, false));
+        assert!(!hold_agrees(true, false, true));
+        assert!(!hold_agrees(false, true, true));
+    }
+
+    #[test]
+    fn a_hold_step_binds_its_time_floor_and_command() {
+        assert!(same_hold_step((4, 4), (2, 2), true));
+        assert!(!same_hold_step((4, 5), (2, 2), true));
+        assert!(!same_hold_step((4, 4), (2, 3), true));
+        assert!(!same_hold_step((4, 4), (2, 2), false));
+    }
+
+    #[test]
+    fn one_differing_section_breaks_the_agreement() {
+        for differs in 0..6 {
+            let same = |section| section != differs;
+            assert!(!metadata_agrees(same(0), same(1), same(2), same(3), same(4), same(5)));
+        }
+        assert!(metadata_agrees(true, true, true, true, true, true));
+    }
+}

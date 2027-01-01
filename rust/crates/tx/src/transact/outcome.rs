@@ -304,12 +304,12 @@ mod wire_encode {
             self.chunk.clear();
         }
 
-        fn remaining(&self) -> usize { self.chunk.capacity() - self.chunk.len() }
+        fn holds(&self, size: usize) -> bool { wire_step::chunk_holds(self.chunk.len(), self.chunk.capacity(), size) }
     }
 
     impl Destination for RecordDigest {
         fn buffer(&mut self, room: usize) -> &mut Vec<u8> {
-            if room > self.remaining() {
+            if !self.holds(room) {
                 self.flush();
                 self.chunk.reserve_exact(room);
             }
@@ -318,7 +318,7 @@ mod wire_encode {
 
         fn payload(&mut self, tag: u32, bytes: &[u8]) {
             self.header(tag, bytes.len());
-            if bytes.len() <= self.remaining() {
+            if self.holds(bytes.len()) {
                 self.chunk.extend_from_slice(bytes);
             } else {
                 self.flush();
@@ -645,12 +645,11 @@ mod wire_encode {
         let (tail, tail_len) = measured_tail(tx)?;
         let (length, write) = receipt_writer(&tx.receipt, false)?;
         let chunk = recorded::encode_record(&tx.fingerprint, length, 0, write, Some).ok_or_else(transaction_length_error)?;
-        let expected = chunk.len().checked_add(tail_len).filter(|len| *len <= isize::MAX as usize)
-            .ok_or_else(transaction_length_error)?;
+        let expected = wire_step::record_size(chunk.len(), tail_len).ok_or_else(transaction_length_error)?;
         let mut digest = RecordDigest { hash, chunk, emitted: 0 };
         tail.visit(&mut Output::Write(&mut digest)).ok_or_else(transaction_length_error)?;
         digest.flush();
-        if digest.emitted != expected { return Err(transaction_length_error()); }
+        if !wire_step::whole_record(digest.emitted, expected) { return Err(transaction_length_error()); }
         Ok(digest.hash.finalize().into())
     }
 

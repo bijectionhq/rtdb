@@ -250,13 +250,14 @@ impl Metadata {
 
 impl HoldStep {
     fn matches_edit(&self, edit: &ScopedHoldEdit) -> bool {
-        self.observed_at == edit.observed_at && self.floor == edit.floor && match (&self.command, &edit.change) {
+        let same_command = match (&self.command, &edit.change) {
             (ScopedHoldCommand::Retain(hold), HoldChange::Retain { request, .. }) => hold == request,
             (ScopedHoldCommand::Release { id, owner }, HoldChange::Release { id: other, owner: issuer }) =>
                 id == other && owner == issuer,
             (ScopedHoldCommand::Retain(_), HoldChange::Release { .. })
             | (ScopedHoldCommand::Release { .. }, HoldChange::Retain { .. }) => false,
-        }
+        };
+        entry_step::same_hold_step((self.observed_at.0, edit.observed_at.0), (self.floor.0.0, edit.floor.0.0), same_command)
     }
 
     fn message(&self) -> proto::HoldStep {
@@ -398,8 +399,8 @@ impl MetadataSections {
             text_erase, text_writes, row_addresses, routed,
         } = staged;
         let at = folded.head().basis.version();
-        row_addresses.is_none()
-            && folded.index().row_addresses(at..=at).next() == Some(signed)
+        let is_folded = folded.index().row_addresses(at..=at).next() == Some(signed);
+        entry_step::addresses_folded(row_addresses.is_some(), is_folded)
             && definitions == &self.definitions && hold == &self.hold && staging == &self.staging
             && set_globals == &self.set_globals && instant_series == &self.instant_series
             && owner_counter_edit == &self.owner_counter_edit && text_erase == &self.text_erase
@@ -410,16 +411,12 @@ impl MetadataSections {
     fn agrees_with_metadata(&self, metadata: &Metadata) -> bool {
         let Metadata { defines, hold, staging, set_globals, instant_series, owner_counter_edit } = metadata;
         let stored = self.definitions.as_ref().map_or(&[][..], |section| section.defines.as_slice());
-        stored == defines.as_slice()
-            && match (hold, &self.hold) {
-                (Some(step), Some(edit)) => step.matches_edit(edit),
-                (None, None) => true,
-                (Some(_), None) | (None, Some(_)) => false,
-            }
-            && &self.staging == staging
-            && &self.set_globals == set_globals
-            && &self.instant_series == instant_series
-            && &self.owner_counter_edit == owner_counter_edit
+        let same_step = hold.as_ref().zip(self.hold.as_ref()).is_some_and(|(step, edit)| step.matches_edit(edit));
+        entry_step::metadata_agrees(
+            stored == defines.as_slice(), entry_step::hold_agrees(hold.is_some(), self.hold.is_some(), same_step),
+            &self.staging == staging, &self.set_globals == set_globals,
+            &self.instant_series == instant_series, &self.owner_counter_edit == owner_counter_edit,
+        )
     }
 
     fn metadata(&self) -> Metadata {
