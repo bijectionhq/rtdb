@@ -3,7 +3,7 @@
 mod transaction_documents_step;
 use transaction_documents_step as step;
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
@@ -102,10 +102,9 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
 
     async fn insert_batch_is_absent(&self, table: &TableRef, headers: &[EventHeader]) -> Result<bool> {
         let _scratch = self.reads.context.memory.reserve(step::interval_bytes(headers.len()).ok_or_else(overflow)?)?;
-        let mut intervals = BTreeMap::new();
-        let mut iids = BTreeSet::new();
-        let Some((lower, upper)) = index_intervals(headers, &mut intervals, &mut iids) else { return Ok(false); };
-        let Some(mut cursor) = self.reads.scan_insert_intervals(&self.writes, table, iids, Interval::new(lower, upper)?, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
+        let Some(intervals) = InsertIntervals::disjoint(headers) else { return Ok(false); };
+        let valid = Interval::new(intervals.lower, intervals.upper)?;
+        let Some(mut cursor) = self.reads.scan_insert_intervals(&self.writes, table, intervals.iids(), valid, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
         while let Some(batch) = cursor.next_batch().await? {
             if !batch_is_absent(batch.as_record_batch(), &intervals)? { return Ok(false); }
         }
@@ -113,30 +112,52 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
     }
 }
 
-fn index_intervals(
-    headers: &[EventHeader], intervals: &mut BTreeMap<(Iid, Timestamp), Timestamp>, iids: &mut BTreeSet<Iid>,
-) -> Option<(Timestamp, Timestamp)> {
-    let mut lower = Timestamp::MAX;
-    let mut upper = Timestamp::MIN;
-    for header in headers {
-        let valid = header.valid_time;
-        let overlap = insert_interval_overlaps(intervals, header.iid, valid);
-        let (start, end) = step::include_interval(overlap, lower.0, upper.0, valid.lower().0, valid.upper().0)?;
-        intervals.insert((header.iid, valid.lower()), valid.upper());
-        iids.insert(header.iid);
-        lower = Timestamp(start);
-        upper = Timestamp(end);
-    }
-    Some((lower, upper))
+/// Only this index is sorted. The headers keep their original order for staging and conflict replay.
+struct InsertIntervals {
+    entries: Vec<(Iid, Interval)>,
+    lower: Timestamp,
+    upper: Timestamp,
 }
 
-fn batch_is_absent(batch: &arrow_array::RecordBatch, intervals: &BTreeMap<(Iid, Timestamp), Timestamp>) -> Result<bool> {
+impl InsertIntervals {
+    /// Once the prefix is disjoint, only its last interval can meet the next start of the same iid.
+    fn disjoint(headers: &[EventHeader]) -> Option<Self> {
+        let mut entries: Vec<_> = headers.iter().map(|header| (header.iid, header.valid_time)).collect();
+        entries.sort_unstable();
+        let (&(first_iid, first), rest) = entries.split_first()?;
+        let mut lower = first.lower();
+        let mut upper = first.upper();
+        let mut previous = (first_iid, upper.0);
+        for &(iid, valid) in rest {
+            let end = (previous.0 == iid).then_some(previous.1);
+            let overlap = step::overlaps(end, valid.lower().0);
+            let (start, end) = step::include_interval(overlap, lower.0, upper.0, valid.lower().0, valid.upper().0)?;
+            previous = (iid, valid.upper().0);
+            lower = Timestamp(start);
+            upper = Timestamp(end);
+        }
+        Some(Self { entries, lower, upper })
+    }
+
+    fn iids(&self) -> BTreeSet<Iid> {
+        self.entries.iter().map(|(iid, _)| *iid).collect()
+    }
+
+    fn overlaps(&self, iid: Iid, valid: Interval) -> bool {
+        let at = self.entries.partition_point(|(key, slot)| (*key, slot.lower()) < (iid, valid.upper()));
+        let previous = at.checked_sub(1).and_then(|index| self.entries.get(index));
+        let end = previous.filter(|(key, _)| *key == iid).map(|(_, slot)| slot.upper().0);
+        step::overlaps(end, valid.lower().0)
+    }
+}
+
+fn batch_is_absent(batch: &arrow_array::RecordBatch, intervals: &InsertIntervals) -> Result<bool> {
     let iids = mutation_column(batch, "_iid")?;
     let from = mutation_column(batch, "_valid_from")?;
     let to = mutation_column(batch, "_valid_to")?;
     for row in 0..batch.num_rows() {
         let valid = Interval::new(from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)?;
-        if insert_interval_overlaps(intervals, iids.iid(row)?, valid) { return Ok(false); }
+        if intervals.overlaps(iids.iid(row)?, valid) { return Ok(false); }
     }
     Ok(true)
 }
@@ -168,11 +189,6 @@ async fn require_empty_insert(mut cursor: QueryCursor) -> Result<()> {
     Ok(())
 }
 
-fn insert_interval_overlaps(intervals: &BTreeMap<(Iid, Timestamp), Timestamp>, iid: Iid, valid: Interval) -> bool {
-    let previous = intervals.range((iid, Timestamp::MIN)..(iid, valid.upper())).next_back();
-    step::overlaps(previous.map(|(_, end)| end.0), valid.lower().0)
-}
-
 fn insert_exists() -> Anomaly {
     Anomaly::from_code(crate::errors::EXISTS, "Insert overlaps an existing document")
 }
@@ -195,4 +211,45 @@ fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, p
     Err(Anomaly::from_code(crate::errors::FORBIDDEN_COLUMNS, format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
         .with_context("table", table_ref_context(table))
         .with_context("forbidden-cols", serde_json::json!(forbidden)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(id: u8, lower: i64, upper: i64) -> EventHeader {
+        EventHeader {
+            position: None, commit_position: 0, iid: Iid([id; 16]), system_from: Timestamp(0),
+            valid_time: Interval::from_micros(lower, upper).unwrap(), op: EventOp::Put,
+        }
+    }
+
+    #[test]
+    fn disjoint_insert_probes_match_half_open_intersections_without_reordering_the_writes() {
+        let headers = [put(3, 5, 9), put(1, -3, 2), put(3, 1, 5), put(1, 4, 8), put(3, -4, 0)];
+        let intervals = InsertIntervals::disjoint(&headers).unwrap();
+        assert_eq!((intervals.lower, intervals.upper), (Timestamp(-4), Timestamp(9)));
+        assert_eq!(intervals.iids(), BTreeSet::from([Iid([1; 16]), Iid([3; 16])]));
+        assert_eq!(headers[0], put(3, 5, 9));
+        for id in 0..=4 {
+            for start in -5..=9 {
+                for end in start + 1..=10 {
+                    let probe = put(id, start, end);
+                    let overlap = headers.iter().any(|h| h.iid == probe.iid && h.valid_time.intersects(probe.valid_time));
+                    assert_eq!(intervals.overlaps(probe.iid, probe.valid_time), overlap, "{probe:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_starts_and_nested_or_crossing_intervals_require_ordered_insert() {
+        let outer = put(1, 1, 5);
+        for conflict in [outer, put(1, 1, 3), put(1, 2, 4), put(1, 3, 6), put(1, 0, 3)] {
+            let other = put(2, i64::MIN, i64::MAX);
+            for headers in [[outer, other, conflict], [conflict, other, outer]] {
+                assert!(InsertIntervals::disjoint(&headers).is_none());
+            }
+        }
+    }
 }
