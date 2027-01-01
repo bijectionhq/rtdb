@@ -1,4 +1,4 @@
-//! What a Flight message takes in memory beside its frame, counted from the frame before it is decoded.
+//! Which ticket encodings to refuse and what a Flight message takes in memory beside its frame.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -36,6 +36,24 @@ pub open spec fn with_field(held: int, counts: bool, each: int, span: int) -> in
     if counts { capped(held + string_bytes(each, span)) } else { held }
 }
 
+}
+
+/// An absent encoding means identity. Return the original bytes of any other encoding for the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match encoding {
+        None => None,
+        Some(raw) => if raw@ == identity@ { None } else { Some(raw) },
+    },
+))]
+pub(super) fn unsupported_encoding<'a>(encoding: Option<&'a [u8]>, identity: &[u8]) -> Option<&'a [u8]> {
+    let Some(raw) = encoding else { return None };
+    if raw == identity {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(raw@ =~= identity@); }
+        None
+    } else {
+        Some(raw)
+    }
 }
 
 /// The number of the field with the strings of a message.

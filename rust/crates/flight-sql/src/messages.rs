@@ -73,8 +73,8 @@ macro_rules! charged {
 async fn ticket_request(
     mut request: http::Request<Body>, memory: DecodeMemory, largest: usize,
 ) -> Result<Request<flight::Ticket>, Status> {
-    if let Some(encoding) = request.headers().get("grpc-encoding").filter(|value| value.as_bytes() != b"identity") {
-        let raw = encoding.as_bytes();
+    let encoding = request.headers().get("grpc-encoding").map(http::HeaderValue::as_bytes);
+    if let Some(raw) = messages_step::unsupported_encoding(encoding, b"identity") {
         let name = std::str::from_utf8(raw).map(std::borrow::Cow::Borrowed)
             .unwrap_or_else(|_| std::borrow::Cow::Owned(format!("{raw:?}")));
         let mut status = Status::unimplemented(format!("Content is compressed with `{name}` which isn't supported"));

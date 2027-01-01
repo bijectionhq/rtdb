@@ -67647,7 +67647,8 @@
         "rtdb_flight_sql::ticket::ticket_step::stated_range": "rust/crates/flight-sql/src/ticket_step.rs",
         "rtdb_flight_sql::execute::execute_step::stateless_basis": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::answer_memory": "rust/crates/flight-sql/src/execute_step.rs",
-        "rtdb_flight_sql::execute::execute_w46_step::run_admitted": "rust/crates/flight-sql/src/execute_w46_step.rs"
+        "rtdb_flight_sql::execute::execute_w46_step::run_admitted": "rust/crates/flight-sql/src/execute_w46_step.rs",
+        "rtdb_flight_sql::messages::messages_step::unsupported_encoding": "rust/crates/flight-sql/src/messages_step.rs"
       },
       "controls": {
         "flight_sql_value_starts_at_its_sign": {
@@ -68543,6 +68544,12 @@
           "find": "        Some((show, reads)) => cursor_inspection(params, show, reads),",
           "replace": "        Some(_) => true,",
           "defect": "Open a cursor for a control statement that is no inspection."
+        },
+        "flight_sql_ticket_unsupported_encoding": {
+          "function": "rtdb_flight_sql::messages::messages_step::unsupported_encoding",
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "        Some(raw)\n    }",
+          "replace": "        None\n    }"
         }
       }
     },

@@ -14981,6 +14981,7 @@ rust/crates/flight-sql/src/messages.rs	encoder	shell	hands on the encoder of the
 rust/crates/flight-sql/src/messages.rs	new	shell	wraps the generated server or codec with the limits and the memory of its requests
 rust/crates/flight-sql/src/messages.rs	strings	shell	walks the fields of a frame with Prost; after_field decides what each one adds
 rust/crates/flight-sql/src/messages.rs	take_field	shell	takes the bytes off the frame that whole_field allows
+rust/crates/flight-sql/src/messages.rs	ticket_request	shell	reports the bytes refused by unsupported_encoding and asks tonic to decode a charged ticket with its metadata and trailers
 rust/crates/flight-sql/src/messages.rs	call_unary	shell	gives each method with one message and one answer by its name to a codec that charges
 rust/crates/flight-sql/src/messages.rs	call_answering	shell	gives each method that answers with a stream by its name to a codec that charges
 rust/crates/flight-sql/src/messages.rs	call_uploading	shell	gives DoPut to a codec that passes its memory on, and a method that reads no message to the generated server
