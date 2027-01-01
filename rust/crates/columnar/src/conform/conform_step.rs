@@ -107,3 +107,16 @@ pub(super) fn page_bytes(columns: usize, each: usize) -> Option<usize> {
         None => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match (wanted, given) {
+        (Some(left), Some(right)) => left@ == right@,
+        _ => false,
+    },
+))]
+pub(super) fn declared_name_matches(wanted: Option<&str>, given: Option<&str>) -> bool {
+    match (wanted, given) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}

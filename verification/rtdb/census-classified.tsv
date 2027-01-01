@@ -8136,6 +8136,13 @@ rust/crates/columnar/src/conform.rs	unchanged_leaf	shell	keeps_leaf decides; rea
 rust/crates/columnar/src/conform.rs	union_layout	shell	walks the declared legs by name
 rust/crates/columnar/src/conform.rs	whole	shell	names the sign and the width of a scalar
 rust/crates/columnar/src/conform.rs	fault	shell	puts the code of the caller and its text together; its caller has already refused
+rust/crates/columnar/src/conform.rs	adapt_storage	shell	Shares unchanged leaves or relays source and null columns to Arrow.
+rust/crates/columnar/src/conform.rs	integer_bits	shell	Projects integer widths for stores_signed.
+rust/crates/columnar/src/conform.rs	member_layout	shell	Checks required members before adapting the declared child.
+rust/crates/columnar/src/conform.rs	nested_layout	shell	Recurses on matching struct and list layouts.
+rust/crates/columnar/src/conform.rs	null_layout	shell	Refuses an unavailable null leg with refuses_null.
+rust/crates/columnar/src/conform.rs	require_layout	shell	Checks field presence with lacks_required before logical conformance.
+rust/crates/columnar/src/conform.rs	run_layout	shell	Preserves the declared run width while adapting its values.
 rust/crates/columnar/src/conform/physical.rs	additional_bytes	shell	Delegates to physical_step::empty_bottom
 rust/crates/columnar/src/conform/physical.rs	bottom	shell	Delegates to physical_step::bottom_storage
 rust/crates/columnar/src/conform/physical.rs	child_at	shell	Arrow child reconstruction and reservation handling around physical_step
@@ -8195,6 +8202,33 @@ rust/crates/columnar/src/conform/physical.rs	union_leg	shell	Arrow child reconst
 rust/crates/columnar/src/conform/physical.rs	union_offsets	shell	Delegates to physical_step::uses_null_leg
 rust/crates/columnar/src/conform/physical.rs	unpack_runs	shell	Arrow child reconstruction and reservation handling around physical_step
 rust/crates/columnar/src/conform/physical.rs	valid_rows	shell	Arrow child reconstruction and reservation handling around physical_step
+rust/crates/columnar/src/conform/physical.rs	aligned_inputs	shell	Relays children to their final common target with reservation coverage.
+rust/crates/columnar/src/conform/physical.rs	assemble_union	shell	Freezes relaid fields, tags and offsets as a dense Arrow union.
+rust/crates/columnar/src/conform/physical.rs	charge_typed_null	shell	Adds the Arrow null copy estimate when typed_null requires it.
+rust/crates/columnar/src/conform/physical.rs	collapse_candidate	shell	Projects null, union and prior leg facts to collapse_leg.
+rust/crates/columnar/src/conform/physical.rs	collapsed_list_width	shell	Charges fixed list components using checked multiplication.
+rust/crates/columnar/src/conform/physical.rs	empty_conversion	shell	Constructs the empty target selected by empty_only_conversion.
+rust/crates/columnar/src/conform/physical.rs	encoded_bytes	shell	Routes run storage to the corresponding estimate.
+rust/crates/columnar/src/conform/physical.rs	expanded_bytes	shell	Folds per-row Arrow copy estimates using checked arithmetic.
+rust/crates/columnar/src/conform/physical.rs	finish_layout	shell	Freezes child and offset buffers with the resulting Arrow type.
+rust/crates/columnar/src/conform/physical.rs	gather_collapsed	shell	Copies selected union offsets as nullable picks.
+rust/crates/columnar/src/conform/physical.rs	match_pass	shell	Pairs matching union legs under eligible_leg for one name policy.
+rust/crates/columnar/src/conform/physical.rs	matching_leg	shell	Projects the requested name and source availability into eligible_leg.
+rust/crates/columnar/src/conform/physical.rs	pack_layout	shell	Packs runs at the target integer width.
+rust/crates/columnar/src/conform/physical.rs	padded_cell_bytes	shell	Projects selected size and null padding into padded_size.
+rust/crates/columnar/src/conform/physical.rs	plain_child	shell	Builds the value or null input selected for a plain source.
+rust/crates/columnar/src/conform/physical.rs	rebased_list_bytes	shell	Charges the selected child span and rebased offset buffer.
+rust/crates/columnar/src/conform/physical.rs	rebuild_item	shell	Relays a single fixed list or map child through relayout_in.
+rust/crates/columnar/src/conform/physical.rs	rebuild_run_or_leaf	shell	Rebuilds encoded children or checks matching leaf storage.
+rust/crates/columnar/src/conform/physical.rs	relayout_runs	shell	Executes the run_action for the stored and desired layouts.
+rust/crates/columnar/src/conform/physical.rs	relayout_union	shell	Gathers incompatible dense result legs after direct relayout.
+rust/crates/columnar/src/conform/physical.rs	result_cell	shell	Resolves a physical cell and reports an undefined read.
+rust/crates/columnar/src/conform/physical.rs	run_fields	shell	Borrows run ends and values from Arrow metadata.
+rust/crates/columnar/src/conform/physical.rs	selected_run_range	shell	Dispatches the visible row span by run-end width.
+rust/crates/columnar/src/conform/physical.rs	sequence_bytes	shell	Routes list and map children to the corresponding byte estimate.
+rust/crates/columnar/src/conform/physical.rs	source_index	shell	Interns source references using same_input.
+rust/crates/columnar/src/conform/physical.rs	union_follows	shell	Checks each selected offset against follows_leg.
+rust/crates/columnar/src/conform/physical.rs	value_offset	shell	Uses UnionPlaces for compact offsets and reports overflow.
 rust/crates/columnar/src/decimal.rs	check_leaf_cells	shell	visits each row of a column whose type is wanted
 rust/crates/columnar/src/decimal.rs	fits_precision	shell	passes Arrow comparisons against the negative and positive limits to inside_bounds
 rust/crates/columnar/src/decimal.rs	holds	shell	walks a type down to the leaves that the caller judges

@@ -121,3 +121,71 @@ pub(crate) fn eligible_leg(used: bool, by_name: bool, same_name: bool) -> bool {
 pub(crate) fn accepts_inline(inline: bool, nullable: bool) -> bool {
     !inline || nullable
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CollapseLeg { Skip, Take, Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Skip <==> (null && nullable),
+        out is Take <==> (!null && !union_child && !seen),
+        out is Refuse <==> ((null && !nullable) || (!null && (union_child || seen))),
+))]
+pub(crate) fn collapse_leg(null: bool, nullable: bool, union_child: bool, seen: bool) -> CollapseLeg {
+    if null && nullable { return CollapseLeg::Skip; }
+    if null || union_child || seen { CollapseLeg::Refuse } else { CollapseLeg::Take }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (id == leg && first + row == offset && offset < usize::MAX),
+))]
+pub(crate) fn follows_leg(id: i8, leg: i8, first: usize, row: usize, offset: usize) -> bool {
+    id == leg && offset < usize::MAX && first <= offset && offset - first == row
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RunAction { Encode, Expand, Keep }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Encode <==> (target && (!source || !same_ends)),
+        out is Expand <==> (source && !target),
+        out is Keep <==> ((!source && !target) || (source && target && same_ends)),
+))]
+pub(crate) fn run_action(source: bool, target: bool, same_ends: bool) -> RunAction {
+    if target && (!source || !same_ends) { return RunAction::Encode; }
+    if source && !target { return RunAction::Expand; }
+    RunAction::Keep
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if null && padding > selected { padding } else { selected },
+))]
+pub(crate) fn padded_size(selected: usize, padding: usize, null: bool) -> usize {
+    if null && padding > selected { padding } else { selected }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_field && same_array),
+))]
+pub(crate) fn same_input(same_field: bool, same_array: bool) -> bool {
+    same_field && same_array
+}
+
+#[test]
+fn matching_run_ends_are_reused_and_other_widths_are_reencoded() {
+    assert_eq!(run_action(true, true, true), RunAction::Keep);
+    assert_eq!(run_action(true, true, false), RunAction::Encode);
+    assert_eq!(run_action(true, false, false), RunAction::Expand);
+    assert_eq!(run_action(false, true, false), RunAction::Encode);
+}
+
+#[test]
+fn a_contiguous_leg_requires_the_same_id_and_the_next_offset() {
+    assert!(follows_leg(2, 2, 5, 1, 6));
+    assert!(!follows_leg(3, 2, 5, 1, 6));
+    assert!(!follows_leg(2, 2, 5, 1, 7));
+    assert!(!follows_leg(2, 2, usize::MAX, 1, 0));
+}

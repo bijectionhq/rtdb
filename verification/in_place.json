@@ -42380,7 +42380,13 @@
         "rtdb_columnar::values_funded::values_funded_step::decimal_storage": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::packed_children": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::small_time": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-        "rtdb_columnar::values_funded::values_funded_step::try_float_storage": "rust/crates/columnar/src/values_funded/values_funded_step.rs"
+        "rtdb_columnar::values_funded::values_funded_step::try_float_storage": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::conform::physical::physical_step::collapse_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+        "rtdb_columnar::conform::conform_step::declared_name_matches": "rust/crates/columnar/src/conform/conform_step.rs",
+        "rtdb_columnar::conform::physical::physical_step::follows_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+        "rtdb_columnar::conform::physical::physical_step::padded_size": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+        "rtdb_columnar::conform::physical::physical_step::run_action": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+        "rtdb_columnar::conform::physical::physical_step::same_input": "rust/crates/columnar/src/conform/physical/physical_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47162,6 +47168,48 @@
           "find": "    bare && !zero_width\n",
           "replace": "    !zero_width\n",
           "defect": "Drop metadata from packed floats."
+        },
+        "columnar_collapse_leg_mutant": {
+          "function": "rtdb_columnar::conform::physical::physical_step::collapse_leg",
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "if null && nullable { return CollapseLeg::Skip; }",
+          "replace": "if null { return CollapseLeg::Skip; }",
+          "defect": "Discard a bottom leg as null."
+        },
+        "columnar_declared_name_matches_mutant": {
+          "function": "rtdb_columnar::conform::conform_step::declared_name_matches",
+          "file": "rust/crates/columnar/src/conform/conform_step.rs",
+          "find": "(Some(left), Some(right)) => left == right,",
+          "replace": "(Some(left), Some(right)) => left != right,",
+          "defect": "Match unlike declared names."
+        },
+        "columnar_follows_leg_mutant": {
+          "function": "rtdb_columnar::conform::physical::physical_step::follows_leg",
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "offset - first == row\n",
+          "replace": "offset - first <= row\n",
+          "defect": "Accept a repeated offset in a contiguous run."
+        },
+        "columnar_padded_size_mutant": {
+          "function": "rtdb_columnar::conform::physical::physical_step::padded_size",
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "if null && padding > selected { padding } else { selected }\n",
+          "replace": "if null && padding < selected { padding } else { selected }\n",
+          "defect": "Undercharge typed nulls."
+        },
+        "columnar_run_action_mutant": {
+          "function": "rtdb_columnar::conform::physical::physical_step::run_action",
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "if target && (!source || !same_ends)",
+          "replace": "if target && !source",
+          "defect": "Keep different run-end widths."
+        },
+        "columnar_same_input_mutant": {
+          "function": "rtdb_columnar::conform::physical::physical_step::same_input",
+          "file": "rust/crates/columnar/src/conform/physical/physical_step.rs",
+          "find": "    same_field && same_array\n",
+          "replace": "    same_array\n",
+          "defect": "Conflate fields sharing an array."
         }
       },
       "left_out": {
