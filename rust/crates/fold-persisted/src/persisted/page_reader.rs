@@ -209,8 +209,9 @@ fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> [u8; 32] 
 }
 
 fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
+    static FULL: OnceLock<[u8; 32]> = OnceLock::new();
     match projection {
-        DataProjection::Full => projection_fingerprint(0x01, None),
+        DataProjection::Full => *FULL.get_or_init(|| projection_fingerprint(0x01, None)),
         DataProjection::PutColumns(columns) => projection_fingerprint(0x02, Some(columns)),
     }
 }
@@ -751,9 +752,9 @@ mod decoding {
             self.storage.record_page_decode();
             let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
             refuse_uncleared(rows_only, memory)?;
-            let size_bytes = decoded_page_size_bytes(&batch);
             let entry = build_cached_event_page(batch, rows_only);
             if let Some(lease) = lease.filter(|_| reusable) {
+                let size_bytes = decoded_page_size_bytes(&entry.batch);
                 self.publish_cached_page(page, prepared, digest, base, size_bytes, &entry, lease);
             }
             Ok((entry, charged))
@@ -1059,18 +1060,19 @@ async fn visit_opened_pages_prefetched<M>(
     let mut pending = pages.into_iter().peekable();
     let mut in_flight = FuturesOrdered::new();
     let mut ahead = ReadAhead::new(prefetch.max_in_flight_bytes);
+    let prepared = PreparedProjection::new(projection);
 
     loop {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         while let Some((page, meta, place)) = next_prefetch_slot(file, &mut pending, &mut ahead, lookahead, memory, !in_flight.is_empty()) {
             in_flight.push_back(async move {
-                let decoded = file.decode_opened_event_batch(page, memory, projection, true).await;
+                let decoded = file.admit_event_batch_prepared(page, memory, prepared, true).await;
                 (page, meta, place, decoded)
             });
         }
         let Some((page, meta, place, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else { break; };
         ahead.end(place);
-        let (events, _charge) = decoded?;
+        let (events, _, _charge) = decoded?;
         on_page(page, meta, events)?;
     }
     Ok(())
@@ -2688,7 +2690,8 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
         metadata_bytes = metadata_bytes.saturating_add(std::mem::size_of_val(&data));
         if let Some(nulls) = data.nulls() { record_unique_buffer(nulls.buffer(), &mut allocations); }
         for buf in data.buffers() { record_unique_buffer(buf, &mut allocations); }
-        stack.extend(data.child_data().iter().cloned());
+        let (_, _, _, _, _, children) = data.into_parts();
+        stack.extend(children);
     }
     allocations.into_values().fold(metadata_bytes, usize::saturating_add)
 }

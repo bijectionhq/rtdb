@@ -1,6 +1,29 @@
 use super::*;
 
     #[test]
+    fn shared_nested_buffers_count_once_and_each_view_keeps_its_headers() {
+        use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch, StructArray};
+        use arrow_schema::{DataType, Field};
+
+        let values: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
+        let data = values.to_data();
+        let bytes = data.buffers()[0].capacity().max(data.buffers()[0].len());
+        let nested: ArrayRef = Arc::new(StructArray::from(vec![(
+            Arc::new(Field::new("x", DataType::Int64, false)), values,
+        )]));
+        let header = std::mem::size_of_val(&data);
+        let batch = RecordBatch::try_from_iter([("a", Arc::clone(&nested)), ("b", nested)]).unwrap();
+        assert_eq!(unique_batch_memory_size(&batch), size_of::<RecordBatch>() + 4 * header + bytes);
+    }
+
+    #[test]
+    fn full_page_and_empty_put_projection_keep_distinct_cache_identities() {
+        let full = PreparedProjection::new(DataProjection::Full);
+        assert_eq!(full.identity, projection_fingerprint(0x01, None));
+        assert_ne!(full.identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
+    }
+
+    #[test]
     fn page_charges_preserve_minimums_and_saturate_at_the_machine_limit() {
         use reader_step::{count_page, decoded_charge, membership_bytes, prefetch_room, wire_estimate};
         assert_eq!(wire_estimate(None), 65536);
