@@ -16,7 +16,7 @@ use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
-use tower::{Service, service_fn, util::BoxCloneSyncService};
+use tower::Service;
 
 use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, relayed_call::Opening, request_body::RequestMemory, status::{map_status, stopped}};
 
@@ -41,20 +41,20 @@ const STATEMENT_METHODS: [&[u8]; 5] = [b"GetFlightInfo", b"GetSchema", b"DoGet",
 
 #[derive(Clone)]
 pub struct ListenerRouter {
-    services: GrpcPathRouter<AdmittedService>,
+    services: Arc<GrpcPathRouter<AdmittedService>>,
     /// Dates the arrival of each call, its end, and what its client leaves unread.
     clock: Arc<dyn Monotonic>,
 }
 
 impl ListenerRouter {
     pub fn new(clock: Arc<dyn Monotonic>) -> Self {
-        Self { services: GrpcPathRouter::default(), clock }
+        Self { services: Arc::default(), clock }
     }
 
     pub(crate) fn clock(&self) -> &Arc<dyn Monotonic> { &self.clock }
 
     pub fn routes(&mut self) -> &mut GrpcPathRouter<AdmittedService> {
-        &mut self.services
+        Arc::make_mut(&mut self.services)
     }
 
     /// Register the Flight service, which performs admission and per-session `statement_timeout` enforcement
@@ -68,10 +68,10 @@ impl ListenerRouter {
         S::Future: Send + 'static,
     {
         let clock = Arc::clone(&self.clock);
-        let timed = service_fn(move |request: http::Request<Body>| {
+        let timed = move |request: http::Request<Body>| {
             flight_answer(service.clone(), unadmitted.clone(), Arc::clone(&clock), request)
-        });
-        self.services.register(AdmittedService::flight(BoxCloneSyncService::new(timed), S::NAME));
+        };
+        self.routes().register(AdmittedService::flight(timed, S::NAME));
     }
 
     /// Takes a call only from where its path may be asked, and marks it with the client that another node names for it.
@@ -287,6 +287,20 @@ mod tests {
         assert!(refused(&first).await && refused(&first).await);
         assert!(!refused(&second).await, "each session has a call of its own");
         assert!(!refused(&direct).await && !refused(&direct).await);
+    }
+
+    #[tokio::test]
+    async fn listener_clones_share_the_table_until_a_route_is_registered() {
+        let mut original = ListenerRouter::new(rtdb_effects::system::monotonic());
+        let mut extended = original.clone();
+        assert!(Arc::ptr_eq(&original.services, &extended.services));
+        extended.register_flight(FlightProbe, unadmitted());
+        assert!(!Arc::ptr_eq(&original.services, &extended.services));
+        let mut serving = extended.clone();
+        let request = || http::Request::post("/arrow.flight.protocol.FlightService/Handshake").body(Body::empty()).unwrap();
+        assert!(original.call(request()).await.unwrap().headers().contains_key("rtdb-error-bin"));
+        assert!(!serving.call(request()).await.unwrap().headers().contains_key("rtdb-error-bin"));
+        assert!(Arc::ptr_eq(&extended.services, &serving.services));
     }
 
     #[tokio::test]

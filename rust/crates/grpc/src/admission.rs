@@ -17,7 +17,7 @@ use rtdb_wire::grpc::anomaly;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
-use tower::{Layer, Service, util::BoxCloneSyncService};
+use tower::{Layer, Service};
 
 use rtdb_auth::bearer::BearerAdmission;
 
@@ -307,7 +307,8 @@ impl AdmissionLayer {
             + 'static,
         S::Future: Send + 'static,
     {
-        AdmittedService(BoxCloneSyncService::new(self.layer(service)), S::NAME)
+        let admitted = self.layer(service);
+        AdmittedService(Arc::new(move |request| admitted.answer(request)), S::NAME)
     }
 
     fn initial_place(
@@ -356,14 +357,6 @@ impl AdmissionLayer {
     fn caller_place(&self, seat: Seat, principal: &Principal) -> Result<(Option<Arc<ActorShare>>, Option<OwnedSemaphorePermit>), Status> {
         if !admission_step::needs_share(seat) { return Ok((None, None)); }
         Ok((Some(Arc::new(self.0.limits.share(principal)?)), Some(self.0.limits.place()?)))
-    }
-
-    async fn prepare(&self, request: http::Request<Body>, route: Route, statement: Option<Duration>)
-        -> Result<(http::Request<Body>, Option<deadline::CallEnd>), Status>
-    {
-        let end = deadline::of_request(&request, statement, self.0.clock.as_ref())?;
-        let entered = self.entered(request.headers(), request.extensions().get::<RequestOrigin>(), route, end).await?;
-        Ok((self.carrying(request, entered, route, end), end))
     }
 
     /// The connection of a call, once `route` may be called over it.
@@ -471,45 +464,54 @@ where
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        self.answer(request)
+    }
+}
+
+impl<S> Admission<S>
+where
+    S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible> + AdmittedRoutes + Clone + Send + 'static,
+    S::Future: Send + 'static,
+{
+    fn answer(&self, request: http::Request<Body>) -> BoxFuture<Result<http::Response<Body>, Infallible>> {
         let layer = self.layer.clone();
         let mut inner = self.inner.clone();
         Box::pin(async move {
-            let Some(route) = S::route(request.uri().path()) else { return inner.call(request).await };
+            let path = request.uri().path();
+            let Some(route) = S::route(path) else { return inner.call(request).await };
             if rtdb_buggify::buggify!("grpc::delay_rpc_admission") {
                 rtdb_effects::yield_now().await;
             }
-            let path = request.uri().path().to_owned();
-            let statement = inner.statement_time(&path);
-            let (request, end) = match layer.prepare(request, route, statement).await {
-                Ok(pair) => pair,
-                Err(status) => return Ok(S::refusal(&path, status).into_http()),
+            let end = match deadline::of_request(&request, inner.statement_time(path), layer.0.clock.as_ref()) {
+                Ok(end) => end,
+                Err(status) => return Ok(S::refusal(path, status).into_http()),
             };
-            let served = inner.call(request);
-            serve_until::<S>(&layer, &path, end, served).await
+            let entered = match layer.entered(request.headers(), request.extensions().get::<RequestOrigin>(), route, end).await {
+                Ok(entered) => entered,
+                Err(status) => return Ok(S::refusal(path, status).into_http()),
+            };
+            let timed = end.map(|end| (end, S::write_state(path)));
+            let served = inner.call(layer.carrying(request, entered, route, end));
+            let Some((end, write)) = timed else { return served.await };
+            deadline::within(Arc::clone(&layer.0.clock), end.at, move || S::stopped(end.stop, write), served).await
         })
     }
 }
 
-async fn serve_until<S: AdmittedRoutes + 'static>(
-    layer: &AdmissionLayer, path: &str, end: Option<deadline::CallEnd>,
-    served: impl std::future::Future<Output = Result<http::Response<Body>, Infallible>>,
-) -> Result<http::Response<Body>, Infallible> {
-    let Some(end) = end else { return served.await };
-    let write = S::write_state(path);
-    let expired = move || S::stopped(end.stop, write);
-    deadline::within(Arc::clone(&layer.0.clock), end.at, expired, served).await
-}
+type Dispatch = dyn Fn(http::Request<Body>) -> BoxFuture<Result<http::Response<Body>, Infallible>> + Send + Sync;
 
 /// A gRPC service as the listener serves it: behind its admission.
+/// Only the handler that runs a call needs a private clone. Router copies share the dispatch function.
 #[derive(Clone)]
-pub struct AdmittedService(BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>, &'static str);
+pub struct AdmittedService(Arc<Dispatch>, &'static str);
 
 impl AdmittedService {
     /// Flight admits inside its session protocol after the listener meters its first message.
-    pub(crate) fn flight(
-        service: BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>, name: &'static str,
-    ) -> Self {
-        Self(service, name)
+    pub(crate) fn flight<F>(service: impl Fn(http::Request<Body>) -> F + Send + Sync + 'static, name: &'static str) -> Self
+    where
+        F: std::future::Future<Output = Result<http::Response<Body>, Infallible>> + Send + 'static,
+    {
+        Self(Arc::new(move |request| -> BoxFuture<_> { Box::pin(service(request)) }), name)
     }
 }
 
@@ -524,12 +526,12 @@ impl Service<http::Request<Body>> for AdmittedService {
     type Error = Infallible;
     type Future = BoxFuture<Result<Self::Response, Self::Error>>;
 
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.0.poll_ready(cx)
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        self.0.call(request)
+        (self.0)(request)
     }
 }
 
@@ -657,6 +659,50 @@ mod tests {
         assert!(error.message().contains("require a TLS listener"));
         origin.listener = rtdb_auth::ListenerAuth::Tls;
         assert!(matches!(layer.admission(request.headers(), Some(&origin), Route::Ordinary).await, Ok(Entered::Caller(_))));
+    }
+
+    #[tokio::test]
+    async fn dispatch_clones_only_the_handler_that_runs_the_call() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Counted(Arc<AtomicUsize>);
+
+        impl Clone for Counted {
+            fn clone(&self) -> Self {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Self(Arc::clone(&self.0))
+            }
+        }
+
+        impl NamedService for Counted {
+            const NAME: &'static str = Probe::NAME;
+        }
+
+        impl AdmittedRoutes for Counted {
+            fn route(path: &str) -> Option<Route> { Probe::route(path) }
+            fn write_state(path: &str) -> WriteState { Probe::write_state(path) }
+            fn statement_time(&self, path: &str) -> Option<Duration> { Probe.statement_time(path) }
+        }
+
+        impl Service<http::Request<Body>> for Counted {
+            type Response = http::Response<Body>;
+            type Error = Infallible;
+            type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> { Probe.poll_ready(cx) }
+            fn call(&mut self, request: http::Request<Body>) -> Self::Future { Probe.call(request) }
+        }
+
+        let clones = Arc::new(AtomicUsize::new(0));
+        let service = layer().await.admit(Counted(Arc::clone(&clones)));
+        let mut a = service.clone();
+        let mut b = service.clone();
+        assert_eq!(clones.load(Ordering::Relaxed), 0);
+        let first = a.call(timed("/t.T/Read", "1S"));
+        let second = b.call(request("/t.T/Public", false, ConnectionProof::Anonymous));
+        assert_eq!(clones.load(Ordering::Relaxed), 2);
+        assert!(public(&second.await.unwrap()));
+        assert!(admitted(&first.await.unwrap()));
     }
 
     #[tokio::test]
