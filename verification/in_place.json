@@ -131612,6 +131612,48 @@
         "rtdb_pgwire::codec::text::text_w46_step::reader_for": "rust/crates/pgwire/src/codec/text_w46_step.rs"
       },
       "controls": {
+        "pgwire_codec_output_arrow_elements_text_extent_mutant": {
+          "function": "rtdb_pgwire::codec::output::arrow::elements::text_extent",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
+          "find": "if rows.is_empty() { return Some((0, 0)); }",
+          "replace": "if rows.is_empty() { return Some((1, 0)); }",
+          "defect": "Count an element in an empty text range."
+        },
+        "pgwire_codec_output_ArrayElement_from_value_mutant": {
+          "function": "rtdb_pgwire::codec::output::ArrayElement::from_value",
+          "file": "rust/crates/pgwire/src/codec/output.rs",
+          "find": "if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Null); }",
+          "replace": "if matches!(value, Value::Null) { return Ok(Self::Null); }",
+          "defect": "Reject undefined elements instead of emitting a null."
+        },
+        "pgwire_codec_output_arrow_PrimitiveColumn_emit_mutant": {
+          "function": "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::emit",
+          "file": "rust/crates/pgwire/src/codec/output/arrow.rs",
+          "find": "Values::Null => return Ok(false),",
+          "replace": "Values::Null => return Ok(true),",
+          "defect": "Report a payload for an all-null column."
+        },
+        "pgwire_codec_output_arrow_elements_FlatElements_open_mutant": {
+          "function": "rtdb_pgwire::codec::output::arrow::elements::FlatElements::open",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
+          "find": "Some(Self { layout: Layout::Numeric(ty), cells, rows, present })",
+          "replace": "Some(Self { layout: Layout::Numeric(ty), cells, rows: 0..rows.end, present })",
+          "defect": "Reset the selected numeric child range to the start of the array."
+        },
+        "pgwire_codec_output_arrow_PrimitiveColumn_bind_mutant": {
+          "function": "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::bind",
+          "file": "rust/crates/pgwire/src/codec/output/arrow.rs",
+          "find": "Some(Self { ty, format, nulls: array.nulls(), values })",
+          "replace": "Some(Self { ty, format: Format::Text, nulls: array.nulls(), values })",
+          "defect": "Lose binary format when binding a primitive column."
+        },
+        "pgwire_codec_output_arrow_elements_typed_numeric_element_mutant": {
+          "function": "rtdb_pgwire::codec::output::arrow::elements::typed_numeric_element",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
+          "find": "(PgType::Float4, Raw::F32(value)) => ArrayElement::Float4(value),",
+          "replace": "(PgType::Float4, Raw::F32(value)) => ArrayElement::Float8(f64::from(value)),",
+          "defect": "Emit an eight-byte float for a four-byte element."
+        },
         "the_binary_code_reads_as_text": {
           "function": "rtdb_pgwire::codec::codec_step::format_from_code",
           "file": "rust/crates/pgwire/src/codec/codec_step.rs",

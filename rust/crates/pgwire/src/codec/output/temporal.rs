@@ -44,6 +44,10 @@ fn duration(value: i128) -> Result<DurationLiteral> {
     DurationLiteral::try_from((seconds, value.rem_euclid(SECOND) as u32)).map_err(invalid)
 }
 
+fn named_zone(name: &str, dialect: TextDialect) -> bool {
+    dialect == TextDialect::Iso8601 && name != "Z" && !name.starts_with(['+', '-'])
+}
+
 impl<'a> TemporalText<'a> {
     pub(in crate::codec) fn date(days: i64) -> Result<Self> {
         Ok(Self(Form::Date(CivilDate::from_epoch_day(days)?)))
@@ -80,9 +84,7 @@ impl<'a> TemporalText<'a> {
             date: local.date(),
             clock: Clock { second: local.second_of_day(), fraction, dialect },
             offset,
-            name: zone.filter(|name| {
-                dialect == TextDialect::Iso8601 && *name != "Z" && !name.starts_with(['+', '-'])
-            }),
+            name: zone.filter(|name| named_zone(name, dialect)),
         }))
     }
 
@@ -116,18 +118,19 @@ impl Display for Clock {
             return Ok(());
         }
         write!(out, ":{second:02}")?;
-        let mut value = self.fraction;
-        if value != 0 {
-            let (divisor, digits) = if iso { (1000, 3) } else { (10, 1) };
-            let mut width = 9;
-            while value % divisor == 0 {
-                value /= divisor;
-                width -= digits;
-            }
-            write!(out, ".{value:0width$}")?;
-        }
-        Ok(())
+        write_fraction(out, self.fraction, iso)
     }
+}
+
+fn write_fraction(out: &mut fmt::Formatter<'_>, mut value: u32, iso: bool) -> fmt::Result {
+    if value == 0 { return Ok(()); }
+    let (divisor, digits) = if iso { (1000, 3) } else { (10, 1) };
+    let mut width = 9;
+    while value % divisor == 0 {
+        value /= divisor;
+        width -= digits;
+    }
+    write!(out, ".{value:0width$}")
 }
 
 /// The interval has already written the duration's leading P.
@@ -144,32 +147,37 @@ impl Display for TemporalText<'_> {
         match &self.0 {
             Form::Date(date) => date.fmt(out),
             Form::Time(clock) => clock.fmt(out),
-            Form::Timestamp { date, clock, offset, name } => {
-                let iso = clock.dialect == TextDialect::Iso8601;
-                let separator = if iso { 'T' } else { ' ' };
-                write!(out, "{date}{separator}{clock}")?;
-                if let Some(offset) = offset {
-                    if !iso && *offset == FixedOffset::UTC {
-                        out.write_str("+00:00")?;
-                    } else {
-                        offset.fmt(out)?;
-                    }
-                }
-                if let Some(name) = name { write!(out, "[{name}]")?; }
-                Ok(())
-            }
+            Form::Timestamp { date, clock, offset, name } => write_timestamp(out, date, clock, *offset, *name),
             Form::Duration(duration) => duration.fmt(out),
-            Form::Interval { months, days, time } => {
-                use fmt::Write as _;
-                out.write_str("P")?;
-                if months / 12 != 0 { write!(out, "{}Y", months / 12)?; }
-                if months % 12 != 0 { write!(out, "{}M", months % 12)?; }
-                if *days != 0 { write!(out, "{days}D")?; }
-                if let Some(duration) = time { write!(TimePart(out), "{duration}")?; }
-                Ok(())
-            }
+            Form::Interval { months, days, time } => write_interval(out, *months, *days, time.as_ref()),
         }
     }
+}
+
+fn write_timestamp(
+    out: &mut fmt::Formatter<'_>, date: &CivilDate, clock: &Clock, offset: Option<FixedOffset>, name: Option<&str>,
+) -> fmt::Result {
+    let iso = clock.dialect == TextDialect::Iso8601;
+    let separator = if iso { 'T' } else { ' ' };
+    write!(out, "{date}{separator}{clock}")?;
+    if let Some(offset) = offset { write_offset(out, offset, iso)?; }
+    if let Some(name) = name { write!(out, "[{name}]")?; }
+    Ok(())
+}
+
+fn write_offset(out: &mut fmt::Formatter<'_>, offset: FixedOffset, iso: bool) -> fmt::Result {
+    if !iso && offset == FixedOffset::UTC { out.write_str("+00:00") }
+    else { offset.fmt(out) }
+}
+
+fn write_interval(out: &mut fmt::Formatter<'_>, months: i32, days: i32, time: Option<&DurationLiteral>) -> fmt::Result {
+    use fmt::Write as _;
+    out.write_str("P")?;
+    if months / 12 != 0 { write!(out, "{}Y", months / 12)?; }
+    if months % 12 != 0 { write!(out, "{}M", months % 12)?; }
+    if days != 0 { write!(out, "{days}D")?; }
+    if let Some(duration) = time { write!(TimePart(out), "{duration}")?; }
+    Ok(())
 }
 
 impl serde::Serialize for TemporalText<'_> {

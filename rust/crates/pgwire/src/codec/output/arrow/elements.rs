@@ -1,5 +1,8 @@
 //! A homogeneous child needs one layout check and one traversal of its present values.
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use std::io::Write;
 use std::ops::Range;
 
@@ -34,6 +37,15 @@ impl Layout {
 }
 
 impl<'a> FlatElements<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(flat) ==> flat.rows == rows && rows.start <= rows.end
+                && flat.present <= rows.end - rows.start
+                && (match flat.layout {
+                    Layout::Text { .. } => ty is Texts,
+                    Layout::Numeric(kind) => kind == ty,
+                }),
+    ))]
     pub(super) fn open(ty: PgType, field: &Field, array: &'a dyn Array, rows: Range<usize>) -> Option<Self> {
         let storage = field.data_type();
         if storage != array.data_type() || rows.start > rows.end || rows.end > array.len() {
@@ -106,6 +118,11 @@ impl<'a> FlatElements<'a> {
 
 /// An Arrow null may have a nonempty offset span.
 /// Measure one pair of offsets per run of present values, relative to the selected rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        rows.start >= rows.end ==> out == Some((0usize, 0usize)),
+        out matches Some((present, _)) ==> rows.start < rows.end ==> present <= rows.end - rows.start,
+))]
 fn text_extent(values: &StringArray, rows: &Range<usize>) -> Option<(usize, usize)> {
     if rows.is_empty() { return Some((0, 0)); }
     let offsets = values.value_offsets().get(rows.start..=rows.end)?;
@@ -121,6 +138,15 @@ fn text_extent(values: &StringArray, rows: &Range<usize>) -> Option<(usize, usiz
     })
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(cell) ==> (match cell {
+            ArrayElement::Integer(_) => element is Int4 || element is Int8,
+            ArrayElement::Float4(_) => element is Float4,
+            ArrayElement::Float8(_) => element is Float8,
+            ArrayElement::Null | ArrayElement::Text(_) => false,
+        }),
+))]
 pub(super) fn typed_numeric_element(element: PgType, raw: Raw<'_>) -> Option<ArrayElement<'static>> {
     Some(match (element, raw) {
         (PgType::Float4, Raw::F16(value)) => ArrayElement::Float4(value.to_f32()),

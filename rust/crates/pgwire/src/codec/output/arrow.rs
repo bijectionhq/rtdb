@@ -1,3 +1,6 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use arrow_array::{
     BinaryArray, BooleanArray, FixedSizeBinaryArray, Float16Array, Float32Array, Float64Array,
     Int8Array, Int16Array, Int32Array, Int64Array, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
@@ -262,6 +265,10 @@ enum Values<'a> {
 }
 
 impl<'a> PrimitiveColumn<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(column) ==> column.ty == ty && column.format == format,
+    ))]
     pub(crate) fn bind(
         ty: PgType, format: Format, field: &arrow_schema::Field, array: &'a dyn arrow_array::Array,
     ) -> Option<Self> {
@@ -301,6 +308,11 @@ impl<'a> PrimitiveColumn<'a> {
     }
 
     /// Lend the complete wire bytes where available. A null has no payload to send.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            self.values is Null ==> out == Ok(false),
+            out == Ok(false) ==> (self.values is Null || self.nulls is Some),
+    ))]
     pub(crate) fn emit(
         &self, row: usize, scratch: &mut String, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>,
     ) -> Result<bool> {

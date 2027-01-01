@@ -1,3 +1,6 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Arc;
@@ -312,6 +315,14 @@ enum ArrayElement<'a> {
 }
 
 impl<'a> ArrayElement<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (value is Null || value is Undefined) <==> (out matches Ok(Self::Null)),
+            out matches Ok(Self::Integer(_)) ==> (element is Int4 || element is Int8),
+            out matches Ok(Self::Text(_)) ==> element is Text,
+            out matches Ok(Self::Float4(_)) ==> element is Float4,
+            out matches Ok(Self::Float8(_)) ==> element is Float8,
+    ))]
     fn from_value(element: PgType, value: &'a Value) -> Result<Self> {
         use rtdb_storage_encoding::numeric;
         if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Null); }
