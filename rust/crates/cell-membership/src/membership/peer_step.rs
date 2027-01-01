@@ -99,3 +99,20 @@ pub fn admits(admit: AdmitAs, certificate: Certificate, recorded: Recorded, live
 pub fn lease_runs(expires_at: i64, now: i64, within_read: bool) -> bool {
     now < expires_at && within_read
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (now < valid_before && cell && pool && data && member && node && key),
+))]
+pub(crate) fn writer_identity(now: i64, valid_before: i64, cell: bool, pool: bool, data: bool,
+    member: bool, node: bool, key: bool,) -> bool {
+    now < valid_before && cell && pool && data && member && node && key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (live && place is ThisPool && cert is Member
+        && (record is Worker || (record matches Recorded::Writer { same_key } && same_key))),
+))]
+pub(crate) fn admits_data(place: Place, cert: Certificate, record: Recorded, live: bool) -> bool {
+    may_look_up(AdmitAs::Writer, place, cert)
+        && (admits(AdmitAs::Writer, cert, record, live) || admits(AdmitAs::Worker, cert, record, live))
+}

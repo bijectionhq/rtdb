@@ -113,3 +113,27 @@ pub(super) fn submits_per_second(appends: u64, grouping: u64, scale: u64) -> u64
 pub(super) fn unit_place(bits: u64) -> u64 {
     bits / 2048 + 1
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(true) <==> nodes > 0 && enough,
+    out == Some(false) <==> (nodes == 0 || !enough) && unreadable == 0,
+    out is None <==> (nodes == 0 || !enough) && unreadable > 0,
+))]
+pub(crate) fn placement(nodes: u32, enough: bool, unreadable: u64) -> Option<bool> {
+    if nodes > 0 && enough { Some(true) }
+    else if unreadable == 0 { Some(false) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match sample {
+        Some((until, grouping)) => if now < until { Some(grouping) } else { None },
+        None => None,
+    }),
+))]
+pub(crate) fn live_grouping(sample: Option<(i64, u64)>, now: i64) -> Option<u64> {
+    match sample {
+        Some((until, grouping)) => if counts_grouping(until, now) { Some(grouping) } else { None },
+        None => None,
+    }
+}

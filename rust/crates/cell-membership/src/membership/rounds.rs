@@ -133,6 +133,10 @@ impl Rounds {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ActorCore<RoundNews, Round> for Rounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.1@.len() <= 1,
+        out.1@.to_multiset().len() == out.1@.len(),
+    ))]
     fn step(self, message: RoundNews) -> (Self, Vec<Round>) {
         let (next, starts) = self.turn(message);
         #[cfg(verus_keep_ghost)]

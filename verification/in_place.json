@@ -34835,7 +34835,36 @@
         "rtdb_cell_membership::routing::routing_step::read_cache": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::route_target": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::unbound": "rust/crates/cell-membership/src/routing_step.rs",
-        "rtdb_cell_membership::routing::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs"
+        "rtdb_cell_membership::routing::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs",
+        "rtdb_cell_membership::membership::peer_step::admits_data": "rust/crates/cell-membership/src/membership/peer_step.rs",
+        "rtdb_cell_membership::membership::membership_step::cache_pair": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::routing::routing_step::cached_route": "rust/crates/cell-membership/src/routing_step.rs",
+        "rtdb_cell_membership::membership::membership_step::delta_needed": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::discover_pool": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::fallback_peer": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::follow_progress": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::gossip_index": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::gossip_slot": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::pool_envelope::envelope_step::live_grouping": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+        "rtdb_cell_membership::routing::routing_step::lookup_step": "rust/crates/cell-membership/src/routing_step.rs",
+        "rtdb_cell_membership::membership::agent::agent_w50_step::pending_entry": "rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs",
+        "rtdb_cell_membership::pool_envelope::envelope_step::placement": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+        "rtdb_cell_membership::membership::membership_step::publication": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::push_role": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::routing::routing_step::redirect": "rust/crates/cell-membership/src/routing_step.rs",
+        "rtdb_cell_membership::membership::membership_step::refresh_tick": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::reopen_address": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::replace_view": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::control::control_step::roster_stands": "rust/crates/cell-membership/src/membership/control_step.rs",
+        "rtdb_cell_membership::membership::membership_step::settled_read": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::summary_advances": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::summary_base": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::gossip::exchange_step::unchanged_view": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+        "rtdb_cell_membership::membership::membership_step::usable_advertisement": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::renew_step::withdraw_sources": "rust/crates/cell-membership/src/membership/renew_step.rs",
+        "rtdb_cell_membership::membership::membership_step::worker_deadline": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::membership_step::worker_route": "rust/crates/cell-membership/src/membership/membership_step.rs",
+        "rtdb_cell_membership::membership::peer_step::writer_identity": "rust/crates/cell-membership/src/membership/peer_step.rs"
       },
       "controls": {
         "a_compaction_raises_the_floor_to_its_own_cut": {
@@ -35752,6 +35781,180 @@
           "find": "(Some(one), Some(other)) => Some(lower_rate(one, other)),",
           "replace": "(Some(one), Some(_)) => Some(one),",
           "defect": "Keep the left rate although the right one is lower."
+        },
+        "cell_membership_admits_data": {
+          "function": "rtdb_cell_membership::membership::peer_step::admits_data",
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "find": "    may_look_up(AdmitAs::Writer, place, cert)\n        && (admits(AdmitAs::Writer, cert, record, live) || admits(AdmitAs::Worker, cert, record, live))\n",
+          "replace": "    live\n"
+        },
+        "cell_membership_cache_pair": {
+          "function": "rtdb_cell_membership::membership::membership_step::cache_pair",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !cache_peer_eligible(draining, serves) { return None; }\n    match (rank, node) {\n        (Some(id), Some(peer)) => Some((id, peer)),\n        (None, _) | (_, None) => None,\n    }\n",
+          "replace": "    None\n"
+        },
+        "cell_membership_cached_route": {
+          "function": "rtdb_cell_membership::routing::routing_step::cached_route",
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    if read_cache(bypass) { read() } else { None }\n",
+          "replace": "    None\n"
+        },
+        "cell_membership_delta_needed": {
+          "function": "rtdb_cell_membership::membership::membership_step::delta_needed",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if changes == 0 { None } else { Some(through + 1) }\n",
+          "replace": "    None\n"
+        },
+        "cell_membership_discover_pool": {
+          "function": "rtdb_cell_membership::membership::membership_step::discover_pool",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if known { incomplete() } else { true }\n",
+          "replace": "    known\n"
+        },
+        "cell_membership_fallback_peer": {
+          "function": "rtdb_cell_membership::membership::membership_step::fallback_peer",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    !same_reader && candidate\n",
+          "replace": "    candidate\n"
+        },
+        "cell_membership_follow_progress": {
+          "function": "rtdb_cell_membership::membership::membership_step::follow_progress",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match result {\n        Ok(Some(view)) => Progress::Install(view),\n        Ok(None) => Progress::Current,\n        Err(error) => Progress::Retry(error),\n    }\n",
+          "replace": "    Progress::Current\n"
+        },
+        "cell_membership_gossip_index": {
+          "function": "rtdb_cell_membership::membership::membership_step::gossip_index",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    let tail = len - start;\n    if slot < tail { start + slot } else { slot - tail }\n",
+          "replace": "    slot\n"
+        },
+        "cell_membership_gossip_slot": {
+          "function": "rtdb_cell_membership::membership::membership_step::gossip_slot",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if index >= start { index - start } else { (len - start) + index }\n",
+          "replace": "    index\n"
+        },
+        "cell_membership_live_grouping": {
+          "function": "rtdb_cell_membership::pool_envelope::envelope_step::live_grouping",
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    match sample {\n        Some((until, grouping)) => if counts_grouping(until, now) { Some(grouping) } else { None },\n        None => None,\n    }\n",
+          "replace": "    None\n"
+        },
+        "cell_membership_lookup_step": {
+          "function": "rtdb_cell_membership::routing::routing_step::lookup_step",
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    match bound {\n        Some(db) => binding(db, routed),\n        None => unbound(moved),\n    }\n",
+          "replace": "    Binding::Stop\n"
+        },
+        "cell_membership_pending_entry": {
+          "function": "rtdb_cell_membership::membership::agent::agent_w50_step::pending_entry",
+          "file": "rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs",
+          "find": "    opened && !entered\n",
+          "replace": "    opened\n"
+        },
+        "cell_membership_placement": {
+          "function": "rtdb_cell_membership::pool_envelope::envelope_step::placement",
+          "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
+          "find": "    if nodes > 0 && enough { Some(true) }\n    else if unreadable == 0 { Some(false) }\n    else { None }\n",
+          "replace": "    Some(true)\n"
+        },
+        "cell_membership_publication": {
+          "function": "rtdb_cell_membership::membership::membership_step::publication",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match view {\n        Some((_, true)) => None,\n        Some((true, false)) => Some(false),\n        Some((false, false)) | None => Some(true),\n    }\n",
+          "replace": "    Some(false)\n"
+        },
+        "cell_membership_push_role": {
+          "function": "rtdb_cell_membership::membership::membership_step::push_role",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match entry {\n        RoleEntry::Node(value) => nodes.push(value),\n        RoleEntry::Worker(value) => workers.push(value),\n        RoleEntry::Follower(value) => followers.push(value),\n        RoleEntry::Reader(value) => readers.push(value),\n        RoleEntry::Control => {}\n    }\n",
+          "replace": "    match entry {\n        RoleEntry::Node(value) => followers.push(value),\n        RoleEntry::Worker(value) => workers.push(value),\n        RoleEntry::Follower(value) => followers.push(value),\n        RoleEntry::Reader(value) => readers.push(value),\n        RoleEntry::Control => {}\n    }\n"
+        },
+        "cell_membership_redirect": {
+          "function": "rtdb_cell_membership::routing::routing_step::redirect",
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    match writer { Some(peer) => Ok(peer), None => Err(unlisted()) }\n",
+          "replace": "    match writer { Some(_) => Err(unlisted()), None => Err(unlisted()) }\n"
+        },
+        "cell_membership_refresh_tick": {
+          "function": "rtdb_cell_membership::membership::membership_step::refresh_tick",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match view {\n        Some((fresh, refresher)) => refresh_role_action(draining, fresh, refresher),\n        None => refresh_role_action(draining, false, false),\n    }\n",
+          "replace": "    RefreshAction::Follow\n"
+        },
+        "cell_membership_reopen_address": {
+          "function": "rtdb_cell_membership::membership::membership_step::reopen_address",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    same_key && !same_address\n",
+          "replace": "    same_key\n"
+        },
+        "cell_membership_replace_view": {
+          "function": "rtdb_cell_membership::membership::membership_step::replace_view",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !replace_matches_expected(held, expected) { return false; }\n    match install { Some(allowed) => allowed, None => held.is_some() }\n",
+          "replace": "    held == expected\n"
+        },
+        "cell_membership_roster_stands": {
+          "function": "rtdb_cell_membership::membership::control::control_step::roster_stands",
+          "file": "rust/crates/cell-membership/src/membership/control_step.rs",
+          "find": "    matches!(same_revision, Some(true))\n",
+          "replace": "    same_revision.is_some()\n"
+        },
+        "cell_membership_settled_read": {
+          "function": "rtdb_cell_membership::membership::membership_step::settled_read",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match read { Some(Ok(value)) => Some(value), Some(Err(_)) | None => None }\n",
+          "replace": "    None\n"
+        },
+        "cell_membership_summary_advances": {
+          "function": "rtdb_cell_membership::membership::membership_step::summary_advances",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match held { Some(current) => version > current, None => true }\n",
+          "replace": "    true\n"
+        },
+        "cell_membership_summary_base": {
+          "function": "rtdb_cell_membership::membership::membership_step::summary_base",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    match prior {\n        None => (1, 0, 0),\n        Some((version, checkpoint, floor)) => {\n            let next = if version == u64::MAX { version } else { version + 1 };\n            (next, checkpoint, floor)\n        }\n    }\n",
+          "replace": "    (1, 0, 0)\n"
+        },
+        "cell_membership_unchanged_view": {
+          "function": "rtdb_cell_membership::membership::gossip::exchange_step::unchanged_view",
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "    match refresh_by { Some(until) => now < until, None => false }\n",
+          "replace": "    refresh_by.is_some()\n"
+        },
+        "cell_membership_usable_advertisement": {
+          "function": "rtdb_cell_membership::membership::membership_step::usable_advertisement",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    now < valid_before\n",
+          "replace": "    now <= valid_before\n"
+        },
+        "cell_membership_withdraw_sources": {
+          "function": "rtdb_cell_membership::membership::renew_step::withdraw_sources",
+          "file": "rust/crates/cell-membership/src/membership/renew_step.rs",
+          "find": "    match state {\n        RenewState::Active { tag, .. } => (Some(tag), None),\n        RenewState::Lapsed { last_tag, .. } => (None, last_tag),\n        RenewState::Starting | RenewState::Displaced => (None, None),\n    }\n",
+          "replace": "    (None, None)\n"
+        },
+        "cell_membership_worker_deadline": {
+          "function": "rtdb_cell_membership::membership::membership_step::worker_deadline",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if expires < refresh { expires } else { refresh }\n",
+          "replace": "    refresh\n"
+        },
+        "cell_membership_worker_route": {
+          "function": "rtdb_cell_membership::membership::membership_step::worker_route",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    worker && address && node\n",
+          "replace": "    worker && address\n"
+        },
+        "cell_membership_writer_identity": {
+          "function": "rtdb_cell_membership::membership::peer_step::writer_identity",
+          "file": "rust/crates/cell-membership/src/membership/peer_step.rs",
+          "find": "    now < valid_before && cell && pool && data && member && node && key\n",
+          "replace": "    now < valid_before && cell && pool && data && member && node\n"
         }
       },
       "left_out": {

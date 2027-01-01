@@ -231,21 +231,17 @@ impl MembershipAgent {
         (writer_append_capacity, placement_load)
     }
 
+    fn advertised_load(&self, role: &MemberRole, now: i64) -> (Option<WriterAppendCapacity>, Option<MemberPlacementLoad>) {
+        if !agent_w50_step::reports_load(load_state(role)) { return (None, None); }
+        let (capacity, load) = self.sample_load(now);
+        (capacity, Some(load))
+    }
+
     fn build_record(&self, now_millis: i64) -> MemberRecord {
         let mut role = self.role.lock().clone();
         // Until it entered its pool the process takes no work, so no peer may rank it for any.
-        if self.opened.is_some() && !self.entered.load(Ordering::Acquire) { mark_draining(&mut role, true); }
-        let node_draining = match &role {
-            MemberRole::Node { draining, .. } => Some(*draining),
-            MemberRole::Control { .. } | MemberRole::Worker { .. }
-            | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => None,
-        };
-        let (writer_append_capacity, placement_load) = if agent_w50_step::reports_load(node_draining) {
-            let (capacity, load) = self.sample_load(now_millis);
-            (capacity, Some(load))
-        } else {
-            (None, None)
-        };
+        if agent_w50_step::pending_entry(self.opened.is_some(), self.entered.load(Ordering::Acquire)) { mark_draining(&mut role, true); }
+        let (writer_append_capacity, placement_load) = self.advertised_load(&role, now_millis);
         MemberRecord {
             node: self.node.clone(),
             instance: self.instance,
@@ -416,11 +412,7 @@ impl MembershipAgent {
     pub async fn withdraw(&self) {
         let mut withdrawn = self.withdrawn.lock().await;
         *withdrawn = true;
-        let (active, last) = match self.state() {
-            PresenceState::Active { tag, .. } => (Some(tag), None),
-            PresenceState::Lapsed { last_tag, .. } => (None, last_tag),
-            PresenceState::Starting | PresenceState::Displaced => (None, None),
-        };
+        let (active, last) = super::renew_step::withdraw_sources(RenewState::from(self.state()));
         let tag = step::withdraw_tag(active, last);
         // It has no advertisement any more, so it does not enter its pool on the one it had.
         *self.state.lock() = PresenceState::Starting;
@@ -567,6 +559,14 @@ fn validate_role(role: &MemberRole, pool: &Pool) -> Result<()> {
         step::Admission::Data => role.require_data_advertisement()?,
     }
     Ok(())
+}
+
+fn load_state(role: &MemberRole) -> Option<bool> {
+    match role {
+        MemberRole::Node { draining, .. } => Some(*draining),
+        MemberRole::Control { .. } | MemberRole::Worker { .. }
+        | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => None,
+    }
 }
 
 fn mark_draining(role: &mut MemberRole, value: bool) {

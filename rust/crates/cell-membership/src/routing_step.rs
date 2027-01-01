@@ -97,3 +97,34 @@ pub(crate) fn unbound(moved: bool) -> Binding {
 pub(crate) fn route_target<T>(serving: Option<T>) -> Result<T, ()> {
     match serving { Some(db) => Ok(db), None => Err(()) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !bypass ==> call_requires(read, ()),
+    ensures bypass ==> out is None, !bypass ==> call_ensures(read, (), out),
+))]
+pub(crate) fn cached_route<T>(bypass: bool, read: impl FnOnce() -> Option<T>) -> Option<T> {
+    if read_cache(bypass) { read() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Serve <==> bound == Some(routed),
+    out is Stop <==> bound is None && !moved,
+    out is Refresh <==> (match bound { Some(db) => db != routed, None => moved }),
+))]
+pub(crate) fn lookup_step(bound: Option<u128>, moved: bool, routed: u128) -> Binding {
+    match bound {
+        Some(db) => binding(db, routed),
+        None => unbound(moved),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(unlisted, ()),
+    ensures match writer {
+        Some(peer) => out == Ok(peer),
+        None => out matches Err(error) && call_ensures(unlisted, (), error),
+    },
+))]
+pub(crate) fn redirect<T, E>(writer: Option<T>, unlisted: impl FnOnce() -> E) -> Result<T, E> {
+    match writer { Some(peer) => Ok(peer), None => Err(unlisted()) }
+}

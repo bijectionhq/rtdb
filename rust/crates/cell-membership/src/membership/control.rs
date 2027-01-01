@@ -81,6 +81,12 @@ impl ControlQuery<'_> {
     }
 }
 
+async fn roster_still_current(records: &ControlRecords, query: &ControlQuery<'_>, revision: &Tag) -> Result<bool> {
+    if !matches!(query, ControlQuery::Ranked(ControlRank::Reclamation(_))) { return Ok(true); }
+    let current = records.read_control_roster().await?;
+    Ok(step::roster_stands(current.map(|roster| roster.tag == *revision)))
+}
+
 impl Membership {
     pub async fn resolve_control(
         records: &ControlRecords, wall: &dyn WallClock, query: ControlQuery<'_>,
@@ -89,11 +95,7 @@ impl Membership {
         let now = rtdb_cell_registers::timing::wall_millis(wall);
         // Bracket the lease test with the same authoritative roster revision. A
         // delayed first read must not combine an old ranking with a later clock.
-        if matches!(query, ControlQuery::Ranked(ControlRank::Reclamation(_)))
-            && records.read_control_roster().await?.is_none_or(|current| current.tag != roster.tag)
-        {
-            return Ok(Vec::new());
-        }
+        if !roster_still_current(records, &query, &roster.tag).await? { return Ok(Vec::new()); }
         let live: Vec<_> = roster.value.live(now)
             .map(|member| ControlMember { member, roster_revision: roster.tag.clone() })
             .collect();

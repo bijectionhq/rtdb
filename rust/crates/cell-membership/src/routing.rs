@@ -95,6 +95,15 @@ pub struct MembershipRouter {
     membership: Arc<Membership>,
 }
 
+fn observed_binding(observed: Option<NameRecord>, db: Db) -> routing_step::Binding {
+    let (bound, moved) = match observed {
+        Some(NameRecord::Bound { db, .. }) => (Some(db.0.as_u128()), false),
+        Some(NameRecord::Moved { .. }) => (None, true),
+        Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => (None, false),
+    };
+    routing_step::lookup_step(bound, moved, db.0.as_u128())
+}
+
 impl MembershipRouter {
     pub fn new(
         registers: Registers,
@@ -126,9 +135,8 @@ impl MembershipRouter {
             rtdb_effects::yield_now().await;
         }
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_route_cache", 120_000))
-            && let Some(route) = self.fresh(self.routes.lock().get_mut(name), now)
-        {
+        let bypass = rtdb_buggify::buggify!("cell_membership.routing.bypass_route_cache", 120_000);
+        if let Some(route) = routing_step::cached_route(bypass, || self.fresh(self.routes.lock().get_mut(name), now)) {
             return Ok(route);
         }
         let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else {
@@ -145,9 +153,9 @@ impl MembershipRouter {
     pub async fn home(&self, database: DatabaseId, told: Option<u64>) -> Result<Option<Pool>> {
         let database = Db(database.uuid());
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_home_cache", 120_000))
-            && let Some(route) = self.fresh(self.homes.lock().get_mut(&database), now)
-            && routing_step::reaches(route.generation.0, told)
+        let bypass = rtdb_buggify::buggify!("cell_membership.routing.bypass_home_cache", 120_000);
+        if let Some(route) = routing_step::cached_route(bypass, || self.fresh(self.homes.lock().get_mut(&database), now))
+            .filter(|route| routing_step::reaches(route.generation.0, told))
         {
             return Ok(Some(route.pool));
         }
@@ -170,11 +178,7 @@ impl MembershipRouter {
             let pool = route.pool;
             let db = route.database;
             let observed = self.registers.control_records().name(&pool, name).await?;
-            let binding = match observed.map(|record| record.value) {
-                Some(NameRecord::Bound { db: bound, .. }) => routing_step::binding(bound.0.as_u128(), db.0.as_u128()),
-                Some(NameRecord::Moved { .. }) => routing_step::unbound(true),
-                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => routing_step::unbound(false),
-            };
+            let binding = observed_binding(observed.map(|record| record.value), db);
             match binding {
                 Binding::Serve => return Ok(Resolved { candidates: self.ring(&pool, db), pool, db }),
                 Binding::Refresh => self.forget(name),
@@ -225,20 +229,30 @@ impl MembershipRouter {
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
     pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome<Db, Pool>, deadline: &DispatchBudget) -> Result<Next> {
         match outcome {
-            Outcome::Redirect { writer } => match self.membership.resolve_local_writer(
-                &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,
-            ).await? {
-                HomeWriter::Live(candidate) => Ok(Next::To(candidate)),
-                HomeWriter::Unknown => Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
-            },
+            Outcome::Redirect { writer } => {
+                let observed = self.membership.resolve_local_writer(
+                    &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,
+                ).await?;
+                redirect_writer(observed, db)
+            }
             Outcome::Elsewhere { .. } => {
                 self.forget(name);
                 Ok(Next::Resolve)
             }
             Outcome::Gone => Ok(Next::Gone),
-            _ => Ok(Next::Answered),
+            Outcome::Done | Outcome::Created { .. } | Outcome::Writing { .. } => Ok(Next::Answered),
         }
     }
+}
+
+fn redirect_writer(observed: HomeWriter, db: Db) -> Result<Next> {
+    let writer = match observed {
+        HomeWriter::Live(candidate) => Some(candidate),
+        HomeWriter::Unknown => None,
+    };
+    routing_step::redirect(writer, || Anomaly::from_code(
+        rtdb_cell_registers::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"),
+    )).map(Next::To)
 }
 
 /// Conditional route operations and cross-pool coordination.

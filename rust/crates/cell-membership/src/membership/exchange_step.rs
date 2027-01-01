@@ -64,3 +64,10 @@ pub(crate) fn holds_summary(held: Option<u64>, version: u64) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match refresh_by { Some(until) => now < until, None => false }),
+))]
+pub(crate) fn unchanged_view(refresh_by: Option<i64>, now: i64) -> bool {
+    match refresh_by { Some(until) => now < until, None => false }
+}

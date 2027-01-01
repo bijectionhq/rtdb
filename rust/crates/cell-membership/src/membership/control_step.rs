@@ -36,3 +36,10 @@ pub(crate) fn is_same_seat(same_tag: bool, same_instance: bool, same_addr: bool)
 pub(crate) fn is_same_registration(same_node: bool, same_revision: bool, same_seat: bool) -> bool {
     same_node && (same_revision || same_seat)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_revision == Some(true)),
+))]
+pub(crate) fn roster_stands(same_revision: Option<bool>) -> bool {
+    matches!(same_revision, Some(true))
+}

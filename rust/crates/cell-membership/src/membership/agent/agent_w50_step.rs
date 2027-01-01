@@ -22,3 +22,10 @@ pub(super) fn reports_load(node_draining: Option<bool>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (opened && !entered),
+))]
+pub(crate) fn pending_entry(opened: bool, entered: bool) -> bool {
+    opened && !entered
+}

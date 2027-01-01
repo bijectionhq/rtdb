@@ -359,3 +359,242 @@ pub fn gossip_parent_slot(slot: usize, refreshers: usize, fanout: usize) -> Opti
         Some(diff / fanout)
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match (rank, node) {
+        (Some(id), Some(peer)) => if !draining && serves { Some((id, peer)) } else { None },
+        (None, _) | (_, None) => None,
+    }),
+))]
+pub(crate) fn cache_pair<T>(draining: bool, serves: bool, rank: Option<T>, node: Option<T>) -> Option<(T, T)> {
+    if !cache_peer_eligible(draining, serves) { return None; }
+    match (rank, node) {
+        (Some(id), Some(peer)) => Some((id, peer)),
+        (None, _) | (_, None) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (candidate && !same_reader),
+))]
+pub(crate) fn fallback_peer(same_reader: bool, candidate: bool) -> bool {
+    !same_reader && candidate
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (worker && address && node),
+))]
+pub(crate) fn worker_route(worker: bool, address: bool, node: bool) -> bool {
+    worker && address && node
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= refresh, out <= expires, out == expires || out == refresh,
+))]
+pub(crate) fn worker_deadline(refresh: i64, expires: i64) -> i64 {
+    if expires < refresh { expires } else { refresh }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_key && !same_address),
+))]
+pub(crate) fn reopen_address(same_key: bool, same_address: bool) -> bool {
+    same_key && !same_address
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match read { Some(Ok(value)) => Some(value), Some(Err(_)) | None => None }),
+))]
+pub(crate) fn settled_read<T, E>(read: Option<Result<T, E>>) -> Option<T> {
+    match read { Some(Ok(value)) => Some(value), Some(Err(_)) | None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !expired ==> call_requires(clock, ()),
+    ensures
+        expired ==> !out,
+        !expired ==> exists|now: i64| #[trigger] call_ensures(clock, (), now) && out == (now < valid_before),
+))]
+pub(crate) fn usable_advertisement(expired: bool, clock: impl FnOnce() -> i64, valid_before: i64) -> bool {
+    if expired { return false; }
+    let now = clock();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(call_ensures(clock, (), now)); }
+    now < valid_before
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum RoleEntry<N, R> {
+    Node(N),
+    Worker(R),
+    Follower(N),
+    Reader(R),
+    Control,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(nodes)@ == (match entry { RoleEntry::Node(x) => old(nodes)@.push(x), _ => old(nodes)@ }),
+    final(workers)@ == (match entry { RoleEntry::Worker(x) => old(workers)@.push(x), _ => old(workers)@ }),
+    final(followers)@ == (match entry { RoleEntry::Follower(x) => old(followers)@.push(x), _ => old(followers)@ }),
+    final(readers)@ == (match entry { RoleEntry::Reader(x) => old(readers)@.push(x), _ => old(readers)@ }),
+))]
+pub(crate) fn push_role<N, R>(
+    entry: RoleEntry<N, R>, nodes: &mut Vec<N>, workers: &mut Vec<R>, followers: &mut Vec<N>, readers: &mut Vec<R>,
+) {
+    match entry {
+        RoleEntry::Node(value) => nodes.push(value),
+        RoleEntry::Worker(value) => workers.push(value),
+        RoleEntry::Follower(value) => followers.push(value),
+        RoleEntry::Reader(value) => readers.push(value),
+        RoleEntry::Control => {}
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (held == expected && match install { Some(allowed) => allowed, None => held is Some }),
+))]
+pub(crate) fn replace_view(held: Option<u64>, expected: Option<u64>, install: Option<bool>) -> bool {
+    if !replace_matches_expected(held, expected) { return false; }
+    match install { Some(allowed) => allowed, None => held.is_some() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match held { Some(current) => current < version, None => true }),
+))]
+pub(crate) fn summary_advances(held: Option<u64>, version: u64) -> bool {
+    match held { Some(current) => version > current, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is RefreshThenRecover <==> !draining && (view is None || view == Some((false, false)) || view == Some((false, true))),
+    out is RefreshAndCheckPublish <==> !draining && view == Some((true, true)),
+    out is Follow <==> draining || view == Some((true, false)),
+))]
+pub(crate) fn refresh_tick(draining: bool, view: Option<(bool, bool)>) -> RefreshAction {
+    match view {
+        Some((fresh, refresher)) => refresh_role_action(draining, fresh, refresher),
+        None => refresh_role_action(draining, false, false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(false) <==> view == Some((true, false)),
+    out == Some(true) <==> view is None || view == Some((false, false)),
+    out is None <==> view == Some((true, true)) || view == Some((false, true)),
+))]
+pub(crate) fn publication(view: Option<(bool, bool)>) -> Option<bool> {
+    match view {
+        Some((_, true)) => None,
+        Some((true, false)) => Some(false),
+        Some((false, false)) | None => Some(true),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match prior {
+        None => out == (1, 0, 0),
+        Some((version, checkpoint, floor)) => out.1 == checkpoint && out.2 == floor
+            && (if version == u64::MAX { out.0 == version } else { out.0 == version + 1 }),
+    },
+))]
+pub(crate) fn summary_base(prior: Option<(u64, u64, u64)>) -> (u64, u64, u64) {
+    match prior {
+        None => (1, 0, 0),
+        Some((version, checkpoint, floor)) => {
+            let next = if version == u64::MAX { version } else { version + 1 };
+            (next, checkpoint, floor)
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires known ==> call_requires(incomplete, ()),
+    ensures !known ==> out, known ==> call_ensures(incomplete, (), out),
+))]
+pub(crate) fn discover_pool(known: bool, incomplete: impl FnOnce() -> bool) -> bool {
+    if known { incomplete() } else { true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires changes > 0 ==> through < u64::MAX,
+    ensures out == (if changes == 0 { None } else { Some((through + 1) as u64) }),
+))]
+pub(crate) fn delta_needed(changes: usize, through: u64) -> Option<u64> {
+    if changes == 0 { None } else { Some(through + 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum Progress<T, E> { Install(T), Current, Retry(E) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match result {
+        Ok(Some(view)) => Progress::Install(view),
+        Ok(None) => Progress::Current,
+        Err(error) => Progress::Retry(error),
+    }),
+))]
+pub(crate) fn follow_progress<T, E>(result: Result<Option<T>, E>) -> Progress<T, E> {
+    match result {
+        Ok(Some(view)) => Progress::Install(view),
+        Ok(None) => Progress::Current,
+        Err(error) => Progress::Retry(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < len, start <= len,
+    ensures out < len, out == (if index >= start { index - start } else { len - start + index }),
+))]
+pub(crate) fn gossip_slot(index: usize, start: usize, len: usize) -> usize {
+    if index >= start { index - start } else { (len - start) + index }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires slot < len, start <= len,
+    ensures out < len, out == (if start + slot < len { start + slot } else { start + slot - len }),
+))]
+pub(crate) fn gossip_index(slot: usize, start: usize, len: usize) -> usize {
+    let tail = len - start;
+    if slot < tail { start + slot } else { slot - tail }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gossip_slots_round_trip_at_every_ring_boundary() {
+        for start in 0..=7 {
+            for index in 0..7 {
+                let slot = gossip_slot(index, start, 7);
+                assert_eq!(slot, (index + 7 - start) % 7);
+                assert_eq!(gossip_index(slot, start, 7), index);
+            }
+        }
+    }
+
+    #[test]
+    fn expired_budget_does_not_read_the_lease_clock() {
+        let mut read = false;
+        assert!(!usable_advertisement(true, || { read = true; 1 }, 2));
+        assert!(!read);
+        assert!(!usable_advertisement(false, || 2, 2));
+        assert!(usable_advertisement(false, || 1, 2));
+    }
+
+    #[test]
+    fn replacement_distinguishes_absent_removal_from_first_install() {
+        assert!(!replace_view(None, None, None));
+        assert!(replace_view(None, None, Some(true)));
+        assert!(!replace_view(Some(3), Some(2), Some(true)));
+        assert!(!replace_view(Some(3), Some(3), Some(false)));
+        assert!(replace_view(Some(3), Some(3), None));
+    }
+
+    #[test]
+    fn gossip_retries_only_failed_exchanges() {
+        assert!(matches!(follow_progress::<u64, u8>(Err(9)), Progress::Retry(9)));
+        assert!(matches!(follow_progress::<u64, u8>(Ok(None)), Progress::Current));
+        assert!(matches!(follow_progress::<u64, u8>(Ok(Some(3))), Progress::Install(3)));
+    }
+}

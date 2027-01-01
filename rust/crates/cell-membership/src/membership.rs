@@ -194,13 +194,11 @@ impl WriterPeer {
     pub fn writer(&self) -> Digest { self.writer }
 
     pub fn authenticates(&self, peer: &rtdb_identity_records::Certified, now: Millis) -> bool {
-        now < self.valid_before
-            && peer.scope.cell.as_str() == self.cell.as_str()
-            && peer.scope.pool() == self.pool.as_str()
-            && peer.scope.is_data()
-            && peer.role == rtdb_identity_records::PoolRole::Member
-            && peer.node.to_string() == self.node.as_str()
-            && peer.key == self.writer
+        peer_step::writer_identity(
+            now, self.valid_before, peer.scope.cell.as_str() == self.cell.as_str(), peer.scope.pool() == self.pool.as_str(),
+            peer.scope.is_data(), peer.role == rtdb_identity_records::PoolRole::Member,
+            peer.node.to_string() == self.node.as_str(), peer.key == self.writer,
+        )
     }
 }
 
@@ -499,11 +497,10 @@ impl PoolView {
     fn build_cache_zones(records: &[MemberRecord]) -> BTreeMap<String, CachePeers> {
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
         for record in records {
-            if !membership_step::cache_peer_eligible(record.draining(), record.serves_cache()) { continue; }
-            let addr = record.addr();
-            let Some(id) = node_uuid(record.rank_id()) else { continue; };
-            let Some(node) = node_uuid(record.node.as_str()) else { continue; };
-            let route = MemberAddress { node, address: addr.to_owned(), key: record.writer_key() };
+            let Some((id, node)) = membership_step::cache_pair(
+                record.draining(), record.serves_cache(), node_uuid(record.rank_id()), node_uuid(record.node.as_str()),
+            ) else { continue; };
+            let route = MemberAddress { node, address: record.addr().to_owned(), key: record.writer_key() };
             let expires_at = record.expires_at_millis;
             let entry = cache_zones.entry(record.zone.clone()).or_default().entry(id).or_insert_with(|| (route.clone(), expires_at));
             if membership_step::cache_entry_newer(entry.1, expires_at) { *entry = (route, expires_at); }
@@ -514,13 +511,9 @@ impl PoolView {
     fn partition_roles(records: &[MemberRecord]) -> (Vec<Candidate>, Vec<MemberRecord>, Vec<Candidate>, Vec<MemberRecord>) {
         let (mut nodes, mut workers, mut followers, mut analytical_readers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for record in records {
-            match record.role {
-                rtdb_cell_registers::records::MemberRole::Node { .. } => nodes.push(Candidate::of(record.clone())),
-                rtdb_cell_registers::records::MemberRole::Worker { .. } => workers.push(record.clone()),
-                rtdb_cell_registers::records::MemberRole::Follower { .. } => followers.push(Candidate::of(record.clone())),
-                rtdb_cell_registers::records::MemberRole::AnalyticalReader { .. } => analytical_readers.push(record.clone()),
-                rtdb_cell_registers::records::MemberRole::Control { .. } => {}
-            }
+            membership_step::push_role(
+                role_entry(record), &mut nodes, &mut workers, &mut followers, &mut analytical_readers,
+            );
         }
         (nodes, workers, followers, analytical_readers)
     }
@@ -659,20 +652,25 @@ impl PoolView {
 
     fn gossip_targets(&self, pool: &Pool, reader: &str, now: Millis) -> Vec<Candidate> {
         if !self.is_fresh(now) { return Vec::new(); }
-        if let Some(&mine) = self.node_positions.get(&NodeId::new(reader)) {
-            let start = self.ring_start(pool.as_str());
-            let len = self.nodes.len();
-            let mut slot = (mine + len - start) % len;
-            let mut targets = Vec::new();
-            while let Some(parent_slot) = membership_step::gossip_parent_slot(slot, REFRESHERS, GOSSIP_FANOUT) {
-                slot = parent_slot;
-                let parent = self.nodes.get((start + slot) % len);
-                targets.extend(parent.filter(|parent| parent.record.is_candidate(now, None)).cloned());
-            }
-            if !targets.is_empty() { return targets; }
+        let parents = self.gossip_parents(pool, reader, now);
+        if !parents.is_empty() { return parents; }
+        self.clockwise(reader).filter(|candidate| membership_step::fallback_peer(
+            candidate.key.node.as_str() == reader, candidate.record.is_candidate(now, None),
+        )).take(REFRESHERS).cloned().collect()
+    }
+
+    fn gossip_parents(&self, pool: &Pool, reader: &str, now: Millis) -> Vec<Candidate> {
+        let Some(&mine) = self.node_positions.get(&NodeId::new(reader)) else { return Vec::new() };
+        let start = self.ring_start(pool.as_str());
+        let len = self.nodes.len();
+        let mut slot = membership_step::gossip_slot(mine, start, len);
+        let mut targets = Vec::new();
+        while let Some(parent_slot) = membership_step::gossip_parent_slot(slot, REFRESHERS, GOSSIP_FANOUT) {
+            slot = parent_slot;
+            let parent = self.nodes.get(membership_step::gossip_index(slot, start, len));
+            targets.extend(parent.filter(|parent| parent.record.is_candidate(now, None)).cloned());
         }
-        self.clockwise(reader).filter(|candidate| candidate.key.node.as_str() != reader && candidate.record.is_candidate(now, None))
-            .take(REFRESHERS).cloned().collect()
+        targets
     }
 
     fn zone_cache(&self, zone: &str, now: Millis) -> Option<&CachePeers> {
@@ -696,10 +694,8 @@ impl PoolView {
         let held = self.node_positions.get(&node).and_then(|&at| self.nodes.get(at)).map(|writer| &writer.record)
             .or_else(|| self.workers.iter().find(|worker| worker.node == node));
         held.is_some_and(|member| {
-            let live = self.is_fresh(now) && member.expires_at_millis > now;
-            [AdmitAs::Writer, AdmitAs::Worker].into_iter().any(|admit| {
-                may_look_up(admit, asks_in, certified) && admits(admit, certified, recorded(member, peer), live)
-            })
+            let live = membership_step::member_record_live(self.is_fresh(now), member.expires_at_millis, now);
+            peer_step::admits_data(asks_in, certified, recorded(member, peer), live)
         })
     }
 
@@ -743,6 +739,18 @@ impl PoolView {
     }
 }
 
+fn role_entry(record: &MemberRecord) -> membership_step::RoleEntry<Candidate, MemberRecord> {
+    use membership_step::RoleEntry;
+    use rtdb_cell_registers::records::MemberRole;
+    match record.role {
+        MemberRole::Node { .. } => RoleEntry::Node(Candidate::of(record.clone())),
+        MemberRole::Worker { .. } => RoleEntry::Worker(record.clone()),
+        MemberRole::Follower { .. } => RoleEntry::Follower(Candidate::of(record.clone())),
+        MemberRole::AnalyticalReader { .. } => RoleEntry::Reader(record.clone()),
+        MemberRole::Control { .. } => RoleEntry::Control,
+    }
+}
+
 fn node_uuid(value: &str) -> Option<names::NodeId> {
     names::NodeId::new(uuid::Uuid::try_parse(value).ok()?).ok()
 }
@@ -771,6 +779,16 @@ fn certificate(peer: &rtdb_identity_records::Certified) -> Certificate {
     }
 }
 
+fn writer_evidence(read: rtdb_cell_registers::records::SettledMember, writer: Digest) -> Advertised {
+    use rtdb_cell_registers::records::SettledMember;
+    match read {
+        SettledMember::CertifiedMiss => Advertised::CertifiedMiss,
+        SettledMember::Advertised(record) => Advertised::Named {
+            same_writer: record.writer_key() == Some(writer), expires_at_millis: record.expires_at_millis,
+        },
+    }
+}
+
 fn recorded(member: &MemberRecord, peer: &rtdb_identity_records::Certified) -> Recorded {
     use rtdb_cell_registers::records::MemberRole;
     match &member.role {
@@ -789,19 +807,23 @@ impl Membership {
         wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Option<WriterPeer> {
         if deadline.expired() { return None; }
-        if let Some(view) = self.pool(pool)
-            && let MemberStatus::Live(record) = view.by_node(node, rtdb_cell_registers::timing::wall_millis(wall))
-        {
-            let valid_before = view.refresh_by().min(record.expires_at_millis);
+        if let Some((record, valid_before)) = self.live_writer_record(pool, node, wall) {
             return WriterPeer::observed(cell, pool, &record, valid_before);
         }
-        let advertisement = deadline.run(records.read_member(pool, node)).await?.ok()??;
+        let advertisement = membership_step::settled_read(deadline.run(records.read_member(pool, node)).await)??;
         let record = advertisement.value;
         let valid_before = record.expires_at_millis;
-        if deadline.expired() || rtdb_cell_registers::timing::wall_millis(wall) >= valid_before {
+        if !membership_step::usable_advertisement(deadline.expired(), || rtdb_cell_registers::timing::wall_millis(wall), valid_before) {
             return None;
         }
         WriterPeer::observed(cell, pool, &record, valid_before)
+    }
+
+    fn live_writer_record(&self, pool: &Pool, node: &NodeId, wall: &dyn WallClock) -> Option<(MemberRecord, Millis)> {
+        let view = self.pool(pool)?;
+        let MemberStatus::Live(record) = view.by_node(node, rtdb_cell_registers::timing::wall_millis(wall)) else { return None };
+        let until = view.refresh_by().min(record.expires_at_millis);
+        Some((record, until))
     }
 
     /// The standing of the writer `subject` names: a live candidate in the installed publication answers at once,
@@ -835,13 +857,12 @@ impl Membership {
         if settle_by.expired() { return NamedWriter::Unknown; }
         let read_start = rtdb_cell_registers::timing::wall_millis(wall);
         let read = settle_by.run(records.read_member_settled(pool, &subject.node)).await;
-        let advertised = match read {
-            Some(Ok(rtdb_cell_registers::records::SettledMember::CertifiedMiss)) => Advertised::CertifiedMiss,
-            Some(Ok(rtdb_cell_registers::records::SettledMember::Advertised(record))) => Advertised::Named {
-                same_writer: record.writer_key() == Some(subject.writer), expires_at_millis: record.expires_at_millis,
-            },
-            Some(Err(_)) | None => return NamedWriter::Unknown,
-        };
+        let Some(advertised) = membership_step::settled_read(read) else { return NamedWriter::Unknown };
+        Self::settled_standing(subject, read_start, advertised)
+    }
+
+    fn settled_standing(subject: HotWriter, read_start: Millis, advertised: rtdb_cell_registers::records::SettledMember) -> NamedWriter {
+        let advertised = writer_evidence(advertised, subject.writer);
         match absence_step::exact_negative(advertised, read_start) {
             Some(settled) => NamedWriter::Absent(WriterAbsence { subject, read_start, settled }),
             None => NamedWriter::Live,
@@ -877,7 +898,7 @@ impl Membership {
             return Ok(None);
         };
         let member = member.value;
-        if member.writer_key() != Some(target.writer) || member.addr() == target.addr()
+        if !membership_step::reopen_address(member.writer_key() == Some(target.writer), member.addr() == target.addr())
             || !member.is_candidate(rtdb_cell_registers::timing::wall_millis(wall), schemas)
         {
             return Ok(None);
@@ -955,24 +976,28 @@ impl Membership {
     }
 
     pub fn resolve_workers(&self, scope: &rtdb_identity_records::PoolAddress, now: Millis) -> Vec<WorkerPeer> {
-        let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
-        if !view.is_fresh(now) { return Vec::new(); }
-        view.workers.iter().filter(|record| record.is_worker(now)).filter_map(|record| {
+        let Some(view) = self.fresh_workers(scope, now) else { return Vec::new() };
+        view.workers.iter().filter_map(|record| {
+            if !record.is_worker(now) { return None; }
             let node = node_uuid(record.node.as_str())?;
             Some(WorkerPeer {
                 scope: scope.clone(),
                 node,
                 addr: record.addr().to_owned(),
-                valid_before: view.refresh_by().min(record.expires_at_millis),
+                valid_before: membership_step::worker_deadline(view.refresh_by(), record.expires_at_millis),
             })
         }).collect()
     }
 
+    fn fresh_workers(&self, scope: &rtdb_identity_records::PoolAddress, now: Millis) -> Option<Arc<PoolView>> {
+        self.pool(&Pool::new(scope.pool())).filter(|view| view.is_fresh(now))
+    }
+
     pub fn still_routes_worker(&self, worker: &WorkerPeer, now: Millis) -> bool {
-        now < worker.valid_before && self.pool(&Pool::new(worker.scope.pool())).is_some_and(|view| {
-            view.is_fresh(now) && view.workers.iter().any(|record| {
-                record.is_worker(now) && record.addr() == worker.addr && node_uuid(record.node.as_str()) == Some(worker.node)
-            })
+        now < worker.valid_before && self.fresh_workers(&worker.scope, now).is_some_and(|view| {
+            view.workers.iter().any(|record| membership_step::worker_route(
+                record.is_worker(now), record.addr() == worker.addr, node_uuid(record.node.as_str()) == Some(worker.node),
+            ))
         })
     }
 
@@ -1221,20 +1246,11 @@ impl Membership {
     pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
         let held = pools.get(pool).map(|view| view.version);
-        if !membership_step::replace_matches_expected(held, current.map(|view| view.version)) { return; }
+        let install = next.as_ref().map(|view| should_install_snapshot(held, view.version));
+        if !membership_step::replace_view(held, current.map(|view| view.version), install) { return; }
         match next {
-            Some(next) => {
-                if should_install_snapshot(held, next.version) {
-                    pools.insert(pool.clone(), Arc::new(next));
-                } else {
-                    return;
-                }
-            }
-            None => {
-                if pools.remove(pool).is_none() {
-                    return;
-                }
-            }
+            Some(next) => { pools.insert(pool.clone(), Arc::new(next)); }
+            None => { pools.remove(pool); }
         }
         drop(pools);
         self.changed.send_replace(());
@@ -1245,7 +1261,7 @@ impl Membership {
         let records = registers.control_records();
         match records.read_membership_summary(pool, current.as_ref().map(|view| &view.tag)).await? {
             RegisterRead::Changed(summary) => {
-                if current.as_ref().is_some_and(|view| summary.value.version <= view.version) { return Ok(()); }
+                if !membership_step::summary_advances(current.as_ref().map(|view| view.version), summary.value.version) { return Ok(()); }
                 let view = Self::load(&records, pool, current.as_deref(), summary).await?;
                 self.replace(pool, current.as_deref(), Some(view));
             }
@@ -1290,21 +1306,38 @@ impl Membership {
     ) -> bool {
         let current = self.pool(pool);
         for target in targets {
-            let next = match client.follow(pool, &target, current.as_deref(), wall).await {
-                Ok(gossip::Followed::Unchanged) => return true,
-                Ok(gossip::Followed::Advanced(next)) => Ok(next),
-                Ok(gossip::Followed::Behind(summary)) => Self::load(&records, pool, current.as_deref(), summary).await,
-                Err(error) => Err(error),
-            };
-            match next {
-                Ok(next) => {
-                    self.replace(pool, current.as_deref(), Some(next));
-                    return true;
-                }
-                Err(error) => tracing::debug!(code = error.code.name, node = %target.key.node, "Could not follow pool membership peer"),
-            }
+            let result = Self::follow_target(records, client, pool, &target, current.as_deref(), wall).await;
+            if self.apply_follow(pool, current.as_deref(), &target, result) { return true; }
         }
         false
+    }
+
+    #[cfg(feature = "network")]
+    fn apply_follow(&self, pool: &Pool, current: Option<&PoolView>, target: &Candidate, result: Result<Option<PoolView>>) -> bool {
+        use membership_step::Progress;
+        match membership_step::follow_progress(result) {
+            Progress::Install(next) => {
+                self.replace(pool, current, Some(next));
+                true
+            }
+            Progress::Current => true,
+            Progress::Retry(error) => {
+                tracing::debug!(code = error.code.name, node = %target.key.node, "Could not follow pool membership peer");
+                false
+            }
+        }
+    }
+
+    #[cfg(feature = "network")]
+    async fn follow_target(
+        records: &ControlRecords, client: &MembershipClient, pool: &Pool, target: &Candidate,
+        current: Option<&PoolView>, wall: &dyn WallClock,
+    ) -> Result<Option<PoolView>> {
+        match client.follow(pool, target, current, wall).await? {
+            gossip::Followed::Unchanged => Ok(None),
+            gossip::Followed::Advanced(next) => Ok(Some(next)),
+            gossip::Followed::Behind(summary) => Self::load(records, pool, current, summary).await.map(Some),
+        }
     }
 
     #[cfg(feature = "network")]
@@ -1325,13 +1358,18 @@ impl Membership {
     ) -> Result<()> {
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        let fresh = current.as_ref().is_some_and(|view| view.is_fresh(now));
-        let is_refresher = current.as_ref().is_some_and(|view| view.refreshers(pool, now).any(|c| c.key.node == *node));
-        match membership_step::refresh_role_action(draining, fresh, is_refresher) {
+        match Self::refresh_action(current.as_deref(), pool, node, now, draining) {
             RefreshAction::Follow => self.follow(registers, client, pool, node.as_str(), wall).await,
             RefreshAction::RefreshThenRecover => self.refresh_then_recover(registers, client, pool, node, wall, heartbeat).await,
             RefreshAction::RefreshAndCheckPublish => self.refresh_and_maybe_publish(registers, client, pool, node, wall, heartbeat).await,
         }
+    }
+
+    #[cfg(feature = "network")]
+    fn refresh_action(current: Option<&PoolView>, pool: &Pool, node: &NodeId, now: Millis, draining: bool) -> RefreshAction {
+        membership_step::refresh_tick(draining, current.map(|view| {
+            (view.is_fresh(now), view.refreshers(pool, now).any(|c| c.key.node == *node))
+        }))
     }
 
     #[cfg(feature = "network")]
@@ -1342,13 +1380,13 @@ impl Membership {
         self.refresh_authority(registers, pool).await?;
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if current.as_ref().is_none_or(|view| !view.is_fresh(now)) {
-            return self.publish(registers, pool, current.as_deref(), Some(node), wall, client.monotonic(), heartbeat).await;
+        match Self::refresh_action(current.as_deref(), pool, node, now, false) {
+            RefreshAction::RefreshThenRecover =>
+                self.publish(registers, pool, current.as_deref(), Some(node), wall, client.monotonic(), heartbeat).await,
+            RefreshAction::RefreshAndCheckPublish =>
+                self.refresh_and_maybe_publish(registers, client, pool, node, wall, heartbeat).await,
+            RefreshAction::Follow => self.follow(registers, client, pool, node.as_str(), wall).await,
         }
-        if current.as_ref().is_some_and(|view| view.refreshers(pool, now).any(|c| c.key.node == *node)) {
-            return self.refresh_and_maybe_publish(registers, client, pool, node, wall, heartbeat).await;
-        }
-        self.follow(registers, client, pool, node.as_str(), wall).await
     }
 
     #[cfg(feature = "network")]
@@ -1359,14 +1397,16 @@ impl Membership {
         self.refresh_authority(registers, pool).await?;
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if let Some(view) = current.as_deref() && membership_step::should_skip_publish(
-            view.is_fresh(now), view.coverage().is_complete(), view.refresh_by(), now,
-            rtdb_cell_registers::timing::millis(heartbeat),
-            view.refreshers(pool, now).next().is_some_and(|first| first.key.node == *node),
-        ) {
-            return Ok(());
-        }
-        let recovering = current.as_ref().is_none_or(|view| !view.is_fresh(now)).then_some(node);
+        let facts = current.as_ref().map(|view| {
+            let fresh = view.is_fresh(now);
+            let first = view.refreshers(pool, now).next().map(|first| &first.key.node) == Some(node);
+            let skip = membership_step::should_skip_publish(
+                fresh, view.coverage().is_complete(), view.refresh_by(), now, rtdb_cell_registers::timing::millis(heartbeat), first,
+            );
+            (fresh, skip)
+        });
+        let Some(recover) = membership_step::publication(facts) else { return Ok(()) };
+        let recovering = recover.then_some(node);
         self.publish(registers, pool, current.as_deref(), recovering, wall, client.monotonic(), heartbeat).await
     }
 
@@ -1401,13 +1441,19 @@ impl Membership {
         if !recovery_owner_present(recovering, &members, now) { return Ok(()); }
         members.retain(|record| record.expires_at_millis > now);
         let changes = adverts.changes_to(&members, &census.unresolved);
-        if !changes.is_empty() {
-            let delta = MembershipDelta { version: log.through() + 1, changes };
-            if records.append_membership_delta(pool, &delta).await?.applied().is_none() { return Ok(()); }
-            adverts = adverts.applied(&delta);
-            log.push(delta)?;
-        }
+        if !Self::append_changes(&records, pool, &mut adverts, &mut log, changes).await? { return Ok(()); }
         self.publish_summary(&records, pool, current, adverts, log, members, census.coverage, now, heartbeat).await
+    }
+
+    async fn append_changes(
+        records: &ControlRecords, pool: &Pool, adverts: &mut Adverts, log: &mut RetainedLog, changes: Vec<MemberChange>,
+    ) -> Result<bool> {
+        let Some(version) = membership_step::delta_needed(changes.len(), log.through()) else { return Ok(true) };
+        let delta = MembershipDelta { version, changes };
+        if records.append_membership_delta(pool, &delta).await?.applied().is_none() { return Ok(false); }
+        *adverts = adverts.applied(&delta);
+        log.push(delta)?;
+        Ok(true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1416,34 +1462,40 @@ impl Membership {
         adverts: Adverts, log: RetainedLog, members: Vec<MemberRecord>,
         census_coverage: CensusCoverage, now: Millis, heartbeat: Duration,
     ) -> Result<()> {
-        let census = SummaryCoverage(census_coverage);
         let through = log.through();
         let prior = current.map(|view| view.summary.as_ref());
-        let (mut checkpoint, mut log_floor) = prior.map_or((0, 0), |summary| (summary.checkpoint, summary.log_floor));
+        let (version, checkpoint, log_floor) = membership_step::summary_base(
+            prior.map(|summary| (summary.version, summary.checkpoint, summary.log_floor)),
+        );
         let plan = membership_step::compaction_plan(through, checkpoint, log_floor, COMPACT_EVERY);
-        let compacts = plan.compacts;
-        if compacts {
+        if plan.compacts {
             records.write_membership_view(pool, through, adverts.iter().cloned()).await?;
-            log_floor = checkpoint;
-            checkpoint = through;
         }
-        let refresh_by = membership_step::next_refresh_deadline(
+        let summary = SummaryCoverage(census_coverage).record(version, through, &plan, prior, now, heartbeat, &members);
+        let applied = records.put_membership_summary(pool, current.map(|view| &view.tag), &summary).await?.applied();
+        let Some(tag) = applied else { return Ok(()) };
+        self.replace(pool, current, Some(PoolView::new(tag, summary, adverts, log)?));
+        if plan.compacts {
+            records.retire_membership(pool, plan.log_floor, plan.log_floor).await?;
+        }
+        Ok(())
+    }
+}
+
+impl SummaryCoverage {
+    fn record(
+        self, version: u64, through: u64, plan: &membership_step::CompactionPlan,
+        prior: Option<&MembershipSummaryRecord>, now: Millis, heartbeat: Duration, members: &[MemberRecord],
+    ) -> MembershipSummaryRecord {
+        let refresh_by_millis = membership_step::next_refresh_deadline(
             now, rtdb_cell_registers::timing::millis(heartbeat), prior.map(|summary| summary.refresh_by_millis),
         );
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
         leases.sort_by(|a, b| a.node.cmp(&b.node));
-        let summary = MembershipSummaryRecord {
-            version: prior.map_or(1, |summary| summary.version.saturating_add(1)),
-            coverage: census.coverage, through, checkpoint, log_floor, updated_at_millis: now, refresh_by_millis: refresh_by, leases,
-        };
-        let Some(tag) = records.put_membership_summary(pool, current.map(|view| &view.tag), &summary).await?.applied() else {
-            return Ok(());
-        };
-        self.replace(pool, current, Some(PoolView::new(tag, summary, adverts, log)?));
-        if compacts {
-            records.retire_membership(pool, log_floor, log_floor).await?;
+        MembershipSummaryRecord {
+            version, coverage: self.coverage, through, checkpoint: plan.checkpoint, log_floor: plan.log_floor,
+            updated_at_millis: now, refresh_by_millis, leases,
         }
-        Ok(())
     }
 }
 
@@ -1547,6 +1599,16 @@ impl CellReader<'_> {
         pools.iter().all(|pool| pool.as_str() == "control") || pools.iter().any(|pool| self.is_incomplete(pool))
     }
 
+    fn remove_missing(&self, found: &BTreeSet<Pool>) {
+        let removed = {
+            let mut views = self.membership.pools.write();
+            let previous = views.len();
+            views.retain(|pool, _| found.contains(pool));
+            views.len() != previous
+        };
+        if removed { self.membership.changed.send_replace(()); }
+    }
+
     /// Reads which pools the cell has, drops the views of the others, and follows the new and the incomplete ones.
     async fn discover(&self) {
         let found: BTreeSet<Pool> = match self.registers.control_records().membership_pools().await {
@@ -1557,16 +1619,8 @@ impl CellReader<'_> {
             }
         };
         let known = std::mem::replace(&mut *self.pools.lock(), found.clone());
-        let removed = {
-            let mut views = self.membership.pools.write();
-            let previous = views.len();
-            views.retain(|pool, _| found.contains(pool));
-            views.len() != previous
-        };
-        if removed {
-            self.membership.changed.send_replace(());
-        }
-        self.follow(found.into_iter().filter(|pool| !known.contains(pool) || self.is_incomplete(pool)).collect()).await;
+        self.remove_missing(&found);
+        self.follow(found.into_iter().filter(|pool| membership_step::discover_pool(known.contains(pool), || self.is_incomplete(pool))).collect()).await;
     }
 
     async fn follow(&self, pools: Vec<Pool>) {

@@ -291,6 +291,21 @@ pub fn entry_step(
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match state {
+        RenewState::Active { tag, .. } => (Some(tag), None),
+        RenewState::Lapsed { last_tag, .. } => (None, last_tag),
+        RenewState::Starting | RenewState::Displaced => (None, None),
+    }),
+))]
+pub(crate) fn withdraw_sources<T>(state: RenewState<T>) -> (Option<T>, Option<T>) {
+    match state {
+        RenewState::Active { tag, .. } => (Some(tag), None),
+        RenewState::Lapsed { last_tag, .. } => (None, last_tag),
+        RenewState::Starting | RenewState::Displaced => (None, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

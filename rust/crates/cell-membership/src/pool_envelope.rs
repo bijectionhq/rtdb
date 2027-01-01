@@ -51,14 +51,16 @@ impl PoolHeadroom {
     fn placement_capacity(&self, now: Millis) -> PlacementCapacity {
         if now >= self.refresh_by_millis { return PlacementCapacity::Unknown; }
         let CensusCoverage::Enumerated(unreadable) = self.coverage else { return PlacementCapacity::Unknown; };
-        let available_nodes = f64::from(envelope_step::placeable_nodes(self.live_nodes, self.draining_nodes));
-        let saturated_bound = available_nodes + unreadable as f64;
-        if available_nodes > 0.0 && self.free_node_capacity >= saturated_bound * ADMISSION_FREE_SHARE {
-            PlacementCapacity::Available(self.free_node_capacity)
-        } else if unreadable == 0 {
-            PlacementCapacity::Insufficient
-        } else {
-            PlacementCapacity::Unknown
+        self.enumerated_capacity(unreadable)
+    }
+
+    fn enumerated_capacity(&self, unreadable: u64) -> PlacementCapacity {
+        let nodes = envelope_step::placeable_nodes(self.live_nodes, self.draining_nodes);
+        let saturated_bound = f64::from(nodes) + unreadable as f64;
+        match envelope_step::placement(nodes, self.free_node_capacity >= saturated_bound * ADMISSION_FREE_SHARE, unreadable) {
+            Some(true) => PlacementCapacity::Available(self.free_node_capacity),
+            Some(false) => PlacementCapacity::Insufficient,
+            None => PlacementCapacity::Unknown,
         }
     }
 }
@@ -148,9 +150,9 @@ impl PoolView {
                 .filter(|sample| envelope_step::counts_sample(candidate.record.draining(), sample.valid_until_millis, now)))
             .map(|sample| PoolWriterCapacity {
                 appends_per_second: sample.appends_per_second,
-                submits_per_batch_milli: sample.grouping
-                    .filter(|grouping| envelope_step::counts_grouping(grouping.valid_until_millis, now))
-                    .map(|grouping| grouping.submits_per_batch_milli),
+                submits_per_batch_milli: envelope_step::live_grouping(
+                    sample.grouping.map(|grouping| (grouping.valid_until_millis, grouping.submits_per_batch_milli)), now,
+                ),
             })
             .reduce(|left, right| PoolWriterCapacity {
                 appends_per_second: envelope_step::lower_rate(left.appends_per_second, right.appends_per_second),

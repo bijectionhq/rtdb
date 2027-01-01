@@ -89,7 +89,7 @@ impl MembershipClient {
         let held = current.map(|view| Held { summary: view.version, through: view.through() });
         write_frame(stream, GOSSIP_PROTOCOL_ID, &held).await?;
         let (version, summary, log) = match read_frame(stream, GOSSIP_PROTOCOL_ID).await? {
-            MembershipReply::Unchanged if current.is_some_and(|view| view.is_fresh(now)) => {
+            MembershipReply::Unchanged if step::unchanged_view(current.map(PoolView::refresh_by), now) => {
                 channel.check_live()?;
                 return Ok(Followed::Unchanged);
             }
@@ -97,15 +97,21 @@ impl MembershipClient {
         };
         let tag = peer_tag(pool, version)?;
         let summary = read_summary(stream, summary, current, now).await?;
-        let followed = match (current, log) {
-            (Some(view), Some(log)) => {
-                let deltas = read_deltas(stream, log, view.through()).await?;
-                Followed::Advanced(view.advanced(tag, summary, deltas)?)
-            }
-            _ => Followed::Behind(Tagged { value: summary, tag }),
-        };
+        let followed = receive_view(stream, current, tag, summary, log).await?;
         channel.check_live()?;
         Ok(followed)
+    }
+}
+
+async fn receive_view(
+    stream: &mut (impl AsyncRead + Unpin), current: Option<&PoolView>, tag: Tag, summary: MembershipSummaryRecord, log: Option<u32>,
+) -> Result<Followed> {
+    match (current, log) {
+        (Some(view), Some(bytes)) => {
+            let deltas = read_deltas(stream, bytes, view.through()).await?;
+            Ok(Followed::Advanced(view.advanced(tag, summary, deltas)?))
+        }
+        (None, _) | (Some(_), None) => Ok(Followed::Behind(Tagged { value: summary, tag })),
     }
 }
 
