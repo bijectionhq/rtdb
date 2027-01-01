@@ -33820,6 +33820,53 @@ rust/crates/tx/src/transact/adapter_resolve/witness.rs	unopened	shell	projects t
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	witness_part_at	shell	Checks witness ownership, the retained basis and exact cut, then carries the conflict position.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	witnessed_changes	shell	judges the part of one view in unchanged mode
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	verdict	shell	Passes the version of the basis to changed_at, which names a first change only where there was one.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	edited_slice	shell	Selects the valid time that one event edits.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	standing_slices	shell	Projects the versions of a row down to its last erase.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	guard_cut	shell	Builds the cut of a guard from the time of its basis.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	guard_basis_at	shell	Reads the definitions of an earlier cut and builds the basis under them.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	held_rows	shell	Looks up the rows of a registry place and reads them once.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	captured_rows	shell	Gathers the visible rows of one registry place at the basis.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	compare_answer	shell	Gathers the facts for before_expiry and runs the comparison.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	granted_places	shell	Looks up the registry of a membership and replays its members.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	is_redefined_page	shell	Gathers the facts for redefined over the sections of the answer.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	selected_places	shell	Takes the granted members or reads those of the selected families.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	member_rows	shell	Narrows the selection to the granted members and reads its rows.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	candidate_rows	shell	Reads the selected rows with the version that wrote each one.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	kept_total	shell	Sums the kept counts of the admitted places with add_kept.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	carried_total	shell	Sums the carries of one group over the places.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	retains_series	shell	Asks the answer and the manifest whether the samples are still held.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	selected_series_change	shell	Selects the series again and gathers the facts for series_change.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	history_held	shell	Asks the floors and the read owner whether the history is still held.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	carries_at	shell	Asks the total of a selection whether it carries a place.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	definition_causes	shell	Gathers the positions at which the table was defined again.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	judge_redefined	shell	Looks up the definition at the cut of the witness and reads under it.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	admitted_places	shell	Maps the recorded places of a footprint to the predicate that reads them.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	read_rows	shell	Reads the changed rows between the checks of ends_now and guard_ends.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	ended_at	shell	Adds the change of a named place to the causes of a stale part.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	judge_commits	shell	Assembles one part from the commits, the epochs and the expiries.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	judged_times	shell	Selects the valid times that the commits are judged at.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	live_summary	shell	Selects the summary section of a live witness.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	kept_counts	shell	Looks up the kept counts of the places that carry them.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	registries	shell	Groups the memberships by their registry table.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	learned_routers	shell	Selects the router sections that are vector projections.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	judged_head	shell	Takes the later one of the judged head and the cut of the witness.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	reads_epochs	shell	Gathers the facts for epochs_count.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	row_expiry	shell	Gathers the facts for judges_ends and reads the first end.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	add_summary_slices	shell	Projects the rows of the clock into slices of the summary.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	grouped_recheck	shell	Reads the recorded end where recheck_group asks for it.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	stood_rows	shell	Reads the summarised rows at the cut of the witness.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	is_inherited	shell	Compares the issuer with this history and asks ledger_erase_after.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	boundaries	shell	Selects the ledger boundaries of the reached rows.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	contains	shell	Gathers the facts for in_selection.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	row_erases	shell	Selects the ledger entries of a row, or its masks.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	tell	shell	Adds each erase that the reader is told of.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	standing_registry	shell	Looks up a registry and returns what ended it, if anything did.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	registry_predicate	shell	Builds the predicate over the places of the memberships.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	merge_commits	shell	Merges the writes of each commit into one delta.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	merge_kept	shell	Merges the kept counts of each commit.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	judge_summary	shell	Runs the clock and the matcher of a summary over its commits.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	router_transition	shell	Decodes a lifecycle row and returns its transition for a learned section.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	calibrates	shell	Decodes the calibrated scope of a model row and asks routes.
 rust/crates/tx/src/transact/answer_replay.rs	awaits_reads	shell	asks comparison::answer for each entry under the lock
 rust/crates/tx/src/transact/answer_replay.rs	compare	shell	Delegates ranked pages to ranked::compare and supplies signed predecessor sections and the assigned time to aggregate replay.
 rust/crates/tx/src/transact/answer_replay.rs	read_pending	shell	extracts requests before awaiting the pinned comparison and inserts only a successful finish
@@ -34152,6 +34199,40 @@ rust/crates/tx/src/transact/db_writer.rs	needs_reads	shell	Compares the code of 
 rust/crates/tx/src/transact/db_writer.rs	read_key	shell	Names the home place and forwards to read_key_at.
 rust/crates/tx/src/transact/db_writer.rs	read_key_at	shell	Copies the place, namespace and key bytes into a receipt read key.
 rust/crates/tx/src/transact/db_writer.rs	typed_data_table	shell	Passes the schema and name of the table to typed_table, which decides.
+rust/crates/tx/src/transact/db_writer.rs	masked_versions	shell	Masks the events of a claimed row and projects their versions.
+rust/crates/tx/src/transact/db_writer.rs	retired_after	shell	Asks the head for its last unnamed erase and compares it with the claim.
+rust/crates/tx/src/transact/db_writer.rs	closing_after	shell	Looks for an open closing that reaches the table after the claim.
+rust/crates/tx/src/transact/db_writer.rs	entry_erased_after	shell	Applies named_rows_erased_after where the ledger names rows.
+rust/crates/tx/src/transact/db_writer.rs	stored_entity_id	shell	Projects the entity id of a put.
+rust/crates/tx/src/transact/db_writer.rs	fault_message	shell	Names the fault that kept_event_fault selects.
+rust/crates/tx/src/transact/db_writer.rs	names_each	shell	Looks up the entry of each table.
+rust/crates/tx/src/transact/db_writer.rs	same_oids	shell	Compares the oid of each table in two catalogs.
+rust/crates/tx/src/transact/db_writer.rs	estimated_catalog	shell	Adds an entry for each table that a record can register.
+rust/crates/tx/src/transact/db_writer.rs	require_stable	shell	Names the refusal of a restaged record with other oids.
+rust/crates/tx/src/transact/db_writer.rs	named_labels	shell	Maps the ended labels of an author to their digests.
+rust/crates/tx/src/transact/db_writer.rs	require_layout	shell	Runs the page layout check of an author.
+rust/crates/tx/src/transact/db_writer.rs	close_series	shell	Closes the series of the erased units, where a record closes any.
+rust/crates/tx/src/transact/db_writer.rs	require_series_room	shell	Runs the series room check of an author.
+rust/crates/tx/src/transact/db_writer.rs	note_ended	shell	Adds the labels that an author's effect ended.
+rust/crates/tx/src/transact/db_writer.rs	note_index	shell	Dispatches the effects that stage no change of the head.
+rust/crates/tx/src/transact/db_writer.rs	authored_labels	shell	Adds the unknown label where the record ends one.
+rust/crates/tx/src/transact/db_writer.rs	require_stageable	shell	Names the refusal of an effect on the receipts or on a whole typed row.
+rust/crates/tx/src/transact/db_writer.rs	signed_slice	shell	Projects the signed address of the staged slice.
+rust/crates/tx/src/transact/db_writer.rs	refuse_unsigned	shell	Names the refusal of a missing signature.
+rust/crates/tx/src/transact/db_writer.rs	stage_delete	shell	Dispatches a delete to the buffer and records its units.
+rust/crates/tx/src/transact/db_writer.rs	stage_erase	shell	Dispatches an erase to the buffer.
+rust/crates/tx/src/transact/db_writer.rs	settle_ended	shell	Dispatches an exact erase or an expiry fold to its settlement.
+rust/crates/tx/src/transact/db_writer.rs	counts_only	shell	Tests that no kept count carries evidence.
+rust/crates/tx/src/transact/db_writer.rs	settle_counts	shell	Keeps one row for each counted projection.
+rust/crates/tx/src/transact/db_writer.rs	census_reindexed	shell	Applies the reindexed rows of each table that census_table_applies admits.
+rust/crates/tx/src/transact/db_writer.rs	census_masked	shell	Erases the masked versions of each table in the census.
+rust/crates/tx/src/transact/db_writer.rs	is_dropped	shell	Looks up whether the definition of a table is dropped.
+rust/crates/tx/src/transact/db_writer.rs	census_batch	shell	Applies each row of a staged batch to the census.
+rust/crates/tx/src/transact/db_writer.rs	plan_erases	shell	Gathers the facts for author_text_erases_planned and plans the sources.
+rust/crates/tx/src/transact/db_writer.rs	authored_corrections	shell	Prepares the corrections where the author retires any source.
+rust/crates/tx/src/transact/db_writer.rs	check_carried_sources	shell	Checks the sources of evidence that a record carries.
+rust/crates/tx/src/transact/db_writer.rs	exactly_erased	shell	Projects the row of an exact erase with versions.
+rust/crates/tx/src/transact/db_writer.rs	exact_addresses	shell	Signs the ledger address and the repair address of one row.
 rust/crates/tx/src/transact/decide.rs	admit_plain_window	shell	Check deadline_fits and key admission before consulting the transaction window for the retry delay.
 rust/crates/tx/src/transact/decide.rs	after	shell	names the phase of a count guard
 rust/crates/tx/src/transact/decide.rs	append_plain	shell	Check the erase stamp and bind the canonical request, admission sample and effects to the occupied position.

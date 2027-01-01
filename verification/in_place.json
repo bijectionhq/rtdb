@@ -216191,6 +216191,12 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::router_evidence": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::epochs_count": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::judges_ends": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::earliest": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+        "rtdb_tx::transact::db_writer::writer_step::kept_event_fault": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+        "rtdb_tx::transact::db_writer::writer_step::stores_byte_key": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
         "rtdb_tx::transact::receipts::receipts_step::matches_request": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
         "rtdb_tx::transact::receipts::receipts_w35_step::acknowledgement": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
         "rtdb_tx::transact::decide::decide_w29_step::guard_time": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
@@ -217116,6 +217122,48 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_witness_router_evidence_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::router_evidence",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+          "find": "    if unresolved { RouterEvidence::Unresolved } else { RouterEvidence::Rows }",
+          "replace": "    if unresolved { RouterEvidence::Rows } else { RouterEvidence::Rows }",
+          "defect": "Trust the router rows while a mask is not resolved."
+        },
+        "tx_witness_epochs_count_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::epochs_count",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+          "find": "    statistics && !(inherited && masked)",
+          "replace": "    statistics",
+          "defect": "Trust the text epochs of a table whose rows an inherited mask hides."
+        },
+        "tx_witness_judges_ends_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::judges_ends",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+          "find": "    expires && unchanged",
+          "replace": "    unchanged",
+          "defect": "Judge the ends of rows that never expire."
+        },
+        "tx_witness_earliest_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w50_step::earliest",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
+          "find": "        (Some(a), Some(b)) => if b < a { Some(b) } else { Some(a) },",
+          "replace": "        (Some(a), Some(b)) => if b < a { Some(a) } else { Some(b) },",
+          "defect": "Tell the later one of two changes."
+        },
+        "tx_writer_kept_event_fault_mutant": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::kept_event_fault",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    if !section { return Some(KeptEventFault::Section); }",
+          "replace": "    if !section { return None; }",
+          "defect": "Settle a kept event that names another projection section."
+        },
+        "tx_writer_stores_byte_key_mutant": {
+          "function": "rtdb_tx::transact::db_writer::writer_step::stores_byte_key",
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    typed || binary_id",
+          "replace": "    typed",
+          "defect": "Store the row of a binary id under an entity key."
+        },
         "tx_receipts_matches_request_mutant": {
           "function": "rtdb_tx::transact::receipts::receipts_step::matches_request",
           "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",

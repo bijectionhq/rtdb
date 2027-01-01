@@ -93,6 +93,43 @@ pub fn kept_event_section_valid(
     same_projection && gen_matches
 }
 
+/// The first fact of a kept event that its sealed record contradicts.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptEventFault {
+    Record,
+    Row,
+    Section,
+    Owner,
+    Expired,
+}
+
+/// Judges a kept event by each fact that its record states. Only an event that agrees with all of them is settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> record && row && section && owner && unexpired,
+        out == Some(KeptEventFault::Record) <==> !record,
+        out == Some(KeptEventFault::Row) <==> record && !row,
+        out == Some(KeptEventFault::Section) <==> record && row && !section,
+        out == Some(KeptEventFault::Owner) <==> record && row && section && !owner,
+))]
+pub fn kept_event_fault(record: bool, row: bool, section: bool, owner: bool, unexpired: bool) -> Option<KeptEventFault> {
+    if !record { return Some(KeptEventFault::Record); }
+    if !row { return Some(KeptEventFault::Row); }
+    if !section { return Some(KeptEventFault::Section); }
+    if !owner { return Some(KeptEventFault::Owner); }
+    if unexpired { None } else { Some(KeptEventFault::Expired) }
+}
+
+/// Whether a put stores its row under a byte key. The id says so, whoever decided the record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> !typed && !binary_id,
+))]
+pub fn stores_byte_key(typed: bool, binary_id: bool) -> bool {
+    typed || binary_id
+}
+
 /// Whether a table definition ended at `cut_position` (dropped or redeclared with a fresh generation).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
