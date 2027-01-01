@@ -489,6 +489,38 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     assert!(!cell.raw.holds(&object).await);
 }
 
+#[test]
+fn renewed_claims_keep_each_projection_for_every_ring_and_release_each_exact_name() {
+    use super::{Claim, Claimant, LeaseScope, Release, RetirementBatch, claim_lease_scopes, distinct_claim_values};
+    use rtdb_keys::names::{KeyringId, LineageId};
+    use rtdb_storage_encoding::coord::WriterEpoch;
+    use std::collections::BTreeSet;
+
+    let ring = |i| KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [i; 16] };
+    let object = ObjectKey::new(format!("~objects/{}/renewed", CHILD.simple())).unwrap();
+    let mut claims: Vec<_> = (0..512).map(|i| {
+        let owner = Claimant::WriterEpoch { epoch: WriterEpoch(7), projected: Version(i % 89 + 1), expires: i + 1 };
+        Claim::assumed(CHILD, owner, Some(ring(if i % 2 == 0 { 2 } else { 1 })), object.clone()).unwrap()
+    }).collect();
+    let genesis = Claimant::WriterEpoch { epoch: WriterEpoch::GENESIS, projected: Version(999), expires: 0 };
+    claims.push(Claim::assumed(CHILD, genesis, None, object.clone()).unwrap());
+    claims.reverse();
+    let scopes = claim_lease_scopes(&claims);
+    let expected = std::iter::once(LeaseScope::Unbounded).chain((423..512).rev()
+        .map(|i| LeaseScope::OrphanProjected { projected: i % 89 + 1 }));
+    assert!(scopes.iter().copied().eq(expected));
+    assert!(claim_lease_scopes(&[]).is_empty());
+    let rings = distinct_claim_values(claims.iter().filter_map(|claim| claim.ring));
+    assert!(rings.eq([ring(1), ring(2)]));
+    let mut batch = RetirementBatch::new(CHILD);
+    batch.orphan(Release::Missing(&claims), &scopes);
+    let expected: BTreeSet<_> = scopes.into_iter().collect();
+    for work in batch.rings.values() { assert_eq!(work.scopes, expected); }
+    let names = Reclamation::released_names(&batch.releases);
+    assert_eq!(names, [(ring(1), BTreeSet::from([object.clone()])), (ring(2), BTreeSet::from([object]))].into());
+    assert!(std::ptr::eq(batch.releases[0].claims(), claims.as_slice()));
+}
+
 #[tokio::test]
 async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     use rtdb_keys::{keyrings::KeyringRegions, names::{KeyringId, LineageId}};
@@ -507,6 +539,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
     let mut batch = RetirementBatch::new(DATABASE);
     batch.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
+    assert_eq!(owner.other_ring_claims(DATABASE, &batch.releases, false).await.unwrap().0, [ring].into());
     assert!(puncture_retired(&owner, batch).await.unwrap().is_empty());
     assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Absent);
     assert!(records.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
@@ -515,6 +548,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     records.release_claim_key(active.claim_key()).await.unwrap();
     let mut retry = RetirementBatch::new(DATABASE);
     retry.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
+    assert!(owner.other_ring_claims(DATABASE, &retry.releases, false).await.unwrap().0.is_empty());
     assert!(puncture_retired(&owner, retry).await.unwrap().contains(&ring));
     assert_eq!(store.keys().settle(ring).await.unwrap(), KeyringRegions::Retired);
     assert!(records.claims(DATABASE).await.unwrap().is_empty());

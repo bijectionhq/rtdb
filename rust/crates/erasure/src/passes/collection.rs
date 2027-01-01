@@ -302,7 +302,8 @@ impl<'a> RetirementBatch<'a> {
     }
 
     fn orphan(&mut self, release: Release<'a>, scopes: &[LeaseScope]) {
-        for ring in release.claims().iter().filter_map(|claim| claim.ring) {
+        let rings = release.claims().iter().filter_map(|claim| claim.ring);
+        for ring in distinct_claim_values(rings) {
             self.ring(ring, scopes);
         }
         self.releases.push(release);
@@ -3657,15 +3658,21 @@ impl Reclamation<'_> {
 
     fn released_names(releases: &[Release<'_>]) -> BTreeMap<KeyringId, BTreeSet<ObjectKey>> {
         let mut late = BTreeMap::<KeyringId, BTreeSet<ObjectKey>>::new();
-        for claim in releases.iter().flat_map(Release::claims) {
-            if let Some(ring) = claim.ring { late.entry(ring).or_default().insert(claim.object.clone()); }
+        for release in releases {
+            let names = release.claims().iter().filter_map(|claim| Some((claim.ring?, &claim.object)));
+            for (ring, object) in distinct_claim_values(names) {
+                late.entry(ring).or_default().insert(object.clone());
+            }
         }
         late
     }
 
     async fn other_ring_claims(&self, db: Uuid, releases: &[Release<'_>], empty: bool) -> Result<(BTreeSet<KeyringId>, Observed)> {
-        let releasing_claims: BTreeSet<_> = releases.iter()
-            .flat_map(|release| release.claims().iter().map(|claim| claim.key().clone())).collect();
+        let releasing_claims: BTreeSet<&ObjectKey> = if empty {
+            BTreeSet::new()
+        } else {
+            releases.iter().flat_map(Release::claims).map(Claim::key).collect()
+        };
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // Read claims before names: a rooted uploader covers its units before releasing
@@ -6065,19 +6072,23 @@ fn claim_lapsed(expires: u64, witnessed_lower: Option<rtdb_domain::lapse::Witnes
     collection_w50_step::expired_claim(expires, rtdb_domain::lapse::lapsed(deadline, witnessed_lower))
 }
 
+/// Renewals of one upload can name its ring and projection many times.
+/// Preserve first occurrence order without allocating a set for a single distinct value.
+fn distinct_claim_values<T: Copy + Ord>(mut values: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
+    let first = values.next();
+    let mut others = BTreeSet::new();
+    first.into_iter().chain(values.filter(move |value| Some(*value) != first && others.insert(*value)))
+}
+
 fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
-    let mut scopes = Vec::new();
-    for claim in claims {
+    let scopes = claims.iter().map(|claim| {
         // A fork's aligned birth version does not bound its selected source.
-        let scope = match upload_claim::taken_from(holder(claim.claimant, claim.db)) {
+        match upload_claim::taken_from(holder(claim.claimant, claim.db)) {
             Some(projected) => LeaseScope::OrphanProjected { projected },
             None => LeaseScope::Unbounded,
-        };
-        if !scopes.contains(&scope) {
-            scopes.push(scope);
         }
-    }
-    scopes
+    });
+    distinct_claim_values(scopes).collect()
 }
 
 /// The `~objects/<allocation>` prefix `key` lies under, if it is a published object.
