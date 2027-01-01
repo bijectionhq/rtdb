@@ -156,13 +156,23 @@ pub open spec fn holds_no_less(one: (u64, Timestamp), other: (u64, Timestamp)) -
     one.0 < other.0 || (one.0 == other.0 && one.1.0 <= other.1.0)
 }
 
+/// Collection may take `version` under a history floor at `floor` (Lean `RTDB.Reclaim.HoldAdmission`, step `plan`).
+pub open spec fn below_floor(version: u64, floor: u64) -> bool {
+    version < floor
+}
+
 }
 
 /// Which of the pins keeps the oldest history: the lowest version, and at one version the earliest time.
+/// A floor that stops at that pin leaves every version that any of the pins keeps
+/// (Lean `RTDB.System.Assumptions.HeldVersions.held_stays`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> places@.len() == 0,
     out matches Some(first) ==> first < places@.len()
         && forall|i: int| 0 <= i < places@.len() ==> holds_no_less(places@[first as int], #[trigger] places@[i]),
+    out matches Some(first) ==> forall|floor: u64, version: u64, i: int|
+        floor <= places@[first as int].0 && 0 <= i < places@.len() && (#[trigger] places@[i]).0 <= version
+            ==> !(#[trigger] below_floor(version, floor)),
 ))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(super) fn first_to_hold(places: &[(u64, Timestamp)]) -> Option<usize> {

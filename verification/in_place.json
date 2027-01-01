@@ -108382,6 +108382,13 @@
           "find": "    invalid(\"A fork cannot continue its own history\")",
           "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"A fork cannot continue its own history\")"
         },
+        "the_floor_stops_at_the_newest_hold": {
+          "function": "rtdb_history::history_pin::policy::first_to_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "if one.0 < held.0 || (one.0 == held.0",
+          "replace": "if one.0 > held.0 || (one.0 == held.0",
+          "defect": "Name the newest hold as the oldest, so a floor that stops there passes versions that an older hold covers."
+        },
         "the_first_input_pin_is_always_named": {
           "function": "rtdb_history::history_pin::policy::first_to_hold",
           "file": "rust/crates/history/src/history_pin/policy.rs",

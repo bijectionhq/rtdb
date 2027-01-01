@@ -4,6 +4,7 @@ import RTDB.System.Assumptions.ErasureProgress
 import RTDB.System.Assumptions.ErasureReceipts
 import RTDB.System.Assumptions.ErasureRewrite
 import RTDB.System.Assumptions.ErasureSettlement
+import RTDB.System.Assumptions.HeldVersions
 import RTDB.System.Assumptions.KeeperQuiet
 import RTDB.System.Assumptions.KeyLease
 import RTDB.System.Assumptions.RecordedTime
