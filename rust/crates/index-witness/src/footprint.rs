@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_text::score::stability::{TextStability, TextStatistics};
-use rtdb_storage_encoding::index_key::{KeyRange, ordered_component, prefix_range, split_ordered_component};
+use rtdb_storage_encoding::index_key::{KeyRange, consumed, prefix_range, skip_ordered_component};
 use serde::{Deserialize, Serialize};
 
 use crate::{cover::encloses, reach::candidates, spans::Spans, written::{Measure, Written}};
@@ -59,13 +59,13 @@ impl Footprint {
 
     /// Merge one pair per adjacent pair in a place, without crossing a place boundary.
     pub(crate) fn merge_neighbours(&mut self) -> bool {
-        let joined = self.candidates.paired(|range, next| {
+        let before = self.candidates.len();
+        self.candidates.pair_neighbours(|range, next| {
             let place = containing_place(range);
-            footprint_step::joins_in_place(place.is_some(), place == containing_place(next))
+            // The component is prefix-free, so every range inside these bounds is in this place.
+            footprint_step::joins_in_place(place.is_some(), place.as_ref().is_some_and(|p| encloses(p, next)))
         });
-        if !footprint_step::joined_any(self.candidates.len(), joined.len()) { return false; }
-        self.candidates = joined;
-        true
+        footprint_step::joined_any(before, self.candidates.len())
     }
 
     /// Drop candidate suffixes after the intermediate covers have been tried.
@@ -84,8 +84,8 @@ impl Footprint {
 
 /// The range of the place that holds the whole of `range`.
 fn containing_place(range: &KeyRange) -> Option<KeyRange> {
-    let (place, _) = split_ordered_component(&range.0)?;
-    let place = prefix_range(ordered_component(&place));
+    let tail = skip_ordered_component(&range.0)?;
+    let place = prefix_range(consumed(&range.0, tail)?.to_vec());
     footprint_step::holding_place(encloses(&place, range), place)
 }
 
@@ -167,7 +167,7 @@ mod tests {
     use super::*;
     use rtdb_text::score::stability::TextCandidate;
     use rtdb_index::{projection::VersionId, section::Summary};
-    use rtdb_storage_encoding::index_key::prefix_range;
+    use rtdb_storage_encoding::index_key::{ordered_component, prefix_range, split_ordered_component};
 
     fn entry(key: &[u8], sign: Sign, length: i64) -> SignedEntry {
         SignedEntry {
@@ -188,6 +188,54 @@ mod tests {
             false,
             TextStability::centered(center, &[strong, weak], 1),
         ))
+    }
+
+    #[test]
+    fn repeated_joins_move_outer_bounds_and_stop_at_escaped_place_edges() {
+        let place = ordered_component(b"a");
+        let escaped = ordered_component(b"a\0");
+        let interval = |prefix: &[u8], n: u8| ([prefix, &[n]].concat(), [prefix, &[n + 1]].concat());
+        let ranges = vec![
+            interval(&place, 0), interval(&place, 2), interval(&place, 4),
+            interval(&escaped, 0), interval(&escaped, 2),
+        ];
+        let lo = ranges[0].0.as_ptr();
+        let hi = ranges[2].1.as_ptr();
+        let mut footprint = Footprint::keys(ranges.clone());
+        let mut owned = Footprint::keys(ranges);
+        assert!(owned.merge_neighbours());
+        assert_eq!(owned.candidates.len(), 3);
+        assert!(owned.merge_neighbours());
+        assert!(!owned.merge_neighbours());
+        let held = owned.ranges().collect::<Vec<_>>();
+        assert_eq!(held.len(), 2);
+        assert_eq!((held[0].0.as_ptr(), held[0].1.as_ptr()), (lo, hi));
+        assert_eq!(held[0].0, interval(&place, 0).0);
+        assert_eq!(held[0].1, interval(&place, 4).1);
+        assert_eq!(held[1].0, interval(&escaped, 0).0);
+        assert_eq!(held[1].1, interval(&escaped, 2).1);
+        assert!(owned.cover_places());
+        assert!(footprint.cover_places());
+        assert_eq!(owned, footprint);
+        assert!(!owned.cover_places());
+    }
+
+    #[test]
+    fn place_prefixes_match_decoded_bounds_including_crossing_and_malformed_ranges() {
+        let mut bounds = vec![vec![], vec![0], vec![0, 0], vec![0, 2], vec![255, 0, 255]];
+        for place in [b"".as_slice(), b"\0", b"\0\xff", b"a", b"a\0", b"\xff\xff"] {
+            let (low, high) = prefix_range(ordered_component(place));
+            bounds.push([low.as_slice(), b"suffix"].concat());
+            bounds.extend([low, high]);
+        }
+        for lo in &bounds {
+            for hi in &bounds {
+                let range = (lo.clone(), hi.clone());
+                let expected = split_ordered_component(lo).map(|(place, _)| prefix_range(ordered_component(&place)))
+                    .filter(|place| encloses(place, &range));
+                assert_eq!(containing_place(&range), expected);
+            }
+        }
     }
 
     #[test]

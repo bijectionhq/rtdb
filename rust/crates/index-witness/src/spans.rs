@@ -56,9 +56,11 @@ impl Spans {
     }
 
     /// Each second range joined with the one before it where `joins` allows it.
-    pub(crate) fn paired(&self, joins: impl Fn(&KeyRange, &KeyRange) -> bool) -> Self {
-        if !step::has_pair(self.len()) { return self.clone(); }
-        Self(paired(self.0.iter().rev().cloned().collect(), joins))
+    pub(crate) fn pair_neighbours(&mut self, joins: impl Fn(&KeyRange, &KeyRange) -> bool) {
+        if !step::has_pair(self.len()) { return; }
+        let mut descending = std::mem::take(&mut self.0);
+        descending.reverse();
+        self.0 = paired(descending, joins);
     }
 }
 
