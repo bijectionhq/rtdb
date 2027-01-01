@@ -35741,20 +35741,27 @@ rust/crates/identity/src/urn.rs	read	shell	files each process URI under its kind
 rust/crates/identity/src/urn.rs	rtdb	shell	Constructs the stateless RTDB cell process URI codec.
 rust/crates/identity/src/urn.rs	slot	shell	names the slot of each kind of process URI
 rust/crates/lang/src/cast/execution.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	apply_decimal_cast	shell	Build the declared decimal shape before invoking the decimal caster.
 rust/crates/lang/src/cast/execution.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	apply_interval_cast	shell	Resolve interval qualifiers and forward to the interval caster.
 rust/crates/lang/src/cast/execution.rs	apply_logical_or_sql_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_oid_or_decimal_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	apply_precision_cast	shell	Apply the declared precision wrapper or refuse an unsupported target.
 rust/crates/lang/src/cast/execution.rs	apply_sql_target_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_temporal_or_interval_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	apply_with_temporal_precision	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	arrow_int_kind	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	arrow_scalar_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	cast_float	shell	Run the numeric decoder selected by float_route.
 rust/crates/lang/src/cast/execution.rs	cast_hex	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	cast_list_literal	shell	Visit array literals in source order and cast each present or null item.
 rust/crates/lang/src/cast/execution.rs	cast_scalar_to_decimal	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_timestamp_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	cast_to_basic_scalar	shell	Project boolean, signed integer, text and binary targets to their decoders.
 rust/crates/lang/src/cast/execution.rs	cast_to_binary	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_bool	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	cast_to_composite	shell	Convert ordinary lists by element and retain identical structured values.
 rust/crates/lang/src/cast/execution.rs	cast_to_date	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_decimal	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_duration_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -35766,6 +35773,7 @@ rust/crates/lang/src/cast/execution.rs	cast_to_interval_default	shell	thin type-
 rust/crates/lang/src/cast/execution.rs	cast_to_list_logical	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_list_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_logical	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	cast_to_named_scalar	shell	Dispatch UUID, URI and keyword decoders before catalog object handling.
 rust/crates/lang/src/cast/execution.rs	cast_to_oid	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_regclass	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	cast_to_regproc	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -35780,29 +35788,45 @@ rust/crates/lang/src/cast/execution.rs	cast_to_uri_or_keyword	shell	thin type-ca
 rust/crates/lang/src/cast/execution.rs	cast_to_uuid	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	catalog_name_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	check_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	clock_width	shell	Project the second and millisecond units into time_unit_bit_width.
+rust/crates/lang/src/cast/execution.rs	convert_timestamp	shell	Run the selected zone conversion and use checked tick assembly.
 rust/crates/lang/src/cast/execution.rs	cut_fraction	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	date_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	date_value	shell	Materialize the requested day or checked millisecond representation.
+rust/crates/lang/src/cast/execution.rs	decimal_from_number	shell	Send finite float text or the exact integer bytes to the decimal converter.
+rust/crates/lang/src/cast/execution.rs	decimal_scale	shell	Convert the printed fractional width and subtract the parsed exponent with checked arithmetic.
 rust/crates/lang/src/cast/execution.rs	display_column	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	duration_input	shell	Decode ticks, decimal seconds or a literal and retain precision only for text.
 rust/crates/lang/src/cast/execution.rs	duration_seconds	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	duration_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	duration_to_default_interval	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	eligible_arrow_target	shell	Project the target and column metadata for arrow_cast_eligible.
 rust/crates/lang/src/cast/execution.rs	fmt	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	fractional_text	shell	Render floating point or exact decimal values with their native formatter.
+rust/crates/lang/src/cast/execution.rs	identical_scalar	shell	Pass through identical stored scalar types and refuse a different target.
 rust/crates/lang/src/cast/execution.rs	in_common_type	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	instant_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	integer_width_value	shell	Read the integer width from the runtime storage variant.
+rust/crates/lang/src/cast/execution.rs	interval_literal_error	shell	Use the parser wording when available for an invalid interval.
 rust/crates/lang/src/cast/execution.rs	invalid_temporal_string	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_id_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_numeric_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_temporal_or_id_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	local_clock	shell	Split ticks with Euclidean division and localize only absolute instants.
 rust/crates/lang/src/cast/execution.rs	local_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	named_text	shell	Render UUID, URI, keyword and numeric object identifiers without catalog lookup.
 rust/crates/lang/src/cast/execution.rs	no_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	no_cast_bytes_or_temporal	shell	Supply text and binary refusal wording or delegate to the temporal cases.
+rust/crates/lang/src/cast/execution.rs	no_cast_span_or_id	shell	Supply the typed cast refusal wording for spans and identifiers.
 rust/crates/lang/src/cast/execution.rs	no_cast_temporal_or_id	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	numeric_integer	shell	Forward float and decimal truncation to storage and read exact integers directly.
 rust/crates/lang/src/cast/execution.rs	numeric_text_column	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	plain_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	plain_unsigned_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	short_signed_common_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	shortest_decimal	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	signed_column	shell	Bind the primitive Arrow builder selected by arrow_int_kind.
 rust/crates/lang/src/cast/execution.rs	span_of_value	shell	Pass disjoint runtime span variants to span_kind.
 rust/crates/lang/src/cast/execution.rs	sql_infinity_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	sql_text_column	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -35810,6 +35834,7 @@ rust/crates/lang/src/cast/execution.rs	temporal_or_catalog_text	shell	thin type-
 rust/crates/lang/src/cast/execution.rs	text_form	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	text_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	tick	shell	Passes the admitted fractional precision to fraction_unit and the unit density to tick_step_size.
+rust/crates/lang/src/cast/execution.rs	tick_rank	shell	Read the time unit rank for timestamp_rescale_coarsens.
 rust/crates/lang/src/cast/execution.rs	timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	truncate_fraction	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	try_apply_arrow	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step

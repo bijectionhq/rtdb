@@ -324,3 +324,45 @@ fn identity_needs_no_shape_conversion_and_session_access_precedes_direct_access(
     assert_eq!(pair_access(false, false, true), PairAccess::Direct);
     assert_eq!(pair_access(false, false, false), PairAccess::Refuse);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if target_signed && actual_signed { number } else { None }),
+))]
+pub(crate) fn signed_common_integer(target_signed: bool, actual_signed: bool, number: Option<i128>) -> Option<i128> {
+    if target_signed && actual_signed { number } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(truth => ensures truth == (number != 0)))]
+pub(crate) fn integer_truth(number: i128) -> bool {
+    number != 0
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FloatRoute { Parse, Real, Double }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(route => ensures
+    route is Parse <==> text,
+    route is Real <==> (!text && single),
+    route is Double <==> (!text && !single),
+))]
+pub(crate) fn float_route(text: bool, single: bool) -> FloatRoute {
+    if text { FloatRoute::Parse }
+    else if single { FloatRoute::Real }
+    else { FloatRoute::Double }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_cast_routes_preserve_values_and_parse_text_before_selecting_width() {
+    assert_eq!(signed_common_integer(true, true, Some(-9)), Some(-9));
+    assert_eq!(signed_common_integer(true, false, Some(9)), None);
+    assert_eq!(signed_common_integer(false, true, Some(9)), None);
+    assert_eq!(signed_common_integer(true, true, None), None);
+    assert!(integer_truth(-1));
+    assert!(!integer_truth(0));
+    assert_eq!(float_route(true, true), FloatRoute::Parse);
+    assert_eq!(float_route(true, false), FloatRoute::Parse);
+    assert_eq!(float_route(false, true), FloatRoute::Real);
+    assert_eq!(float_route(false, false), FloatRoute::Double);
+}

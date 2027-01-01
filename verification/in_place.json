@@ -117261,7 +117261,10 @@
         "rtdb_lang::kernel_step::strict_triple_null": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::cast_step::pair_access": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_table::integer_kind": "rust/crates/lang/src/cast_table.rs",
-        "rtdb_lang::cast_table::span_kind": "rust/crates/lang/src/cast_table.rs"
+        "rtdb_lang::cast_table::span_kind": "rust/crates/lang/src/cast_table.rs",
+        "rtdb_lang::cast_step::float_route": "rust/crates/lang/src/cast_step.rs",
+        "rtdb_lang::cast_step::integer_truth": "rust/crates/lang/src/cast_step.rs",
+        "rtdb_lang::cast_step::signed_common_integer": "rust/crates/lang/src/cast_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121037,6 +121040,27 @@
           "find": "else if interval { Some(Kind::Interval) }",
           "replace": "else if interval { Some(Kind::Duration) }",
           "defect": "Treat an interval as a fixed duration."
+        },
+        "lang_float_route_mutant": {
+          "function": "rtdb_lang::cast_step::float_route",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    if text { FloatRoute::Parse }",
+          "replace": "    if text { FloatRoute::Double }",
+          "defect": "Bypass parsing for text operands."
+        },
+        "lang_integer_truth_mutant": {
+          "function": "rtdb_lang::cast_step::integer_truth",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    number != 0\n}",
+          "replace": "    number > 0\n}",
+          "defect": "Lose negative nonzero integer truth."
+        },
+        "lang_signed_common_integer_mutant": {
+          "function": "rtdb_lang::cast_step::signed_common_integer",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    if target_signed && actual_signed { number } else { None }",
+          "replace": "    if target_signed || actual_signed { number } else { None }",
+          "defect": "Treat a mixed signed and unsigned pair as two signed integers."
         }
       }
     },
