@@ -36756,6 +36756,7 @@ rust/crates/tx-derive/src/typed/placer.rs	cell_for_key	shell	split_key decides; 
 rust/crates/tx-derive/src/typed/placer.rs	cell_in	shell	gives a placed row its coordinate, and Home to any other
 rust/crates/tx-derive/src/typed/placer.rs	declared_cell	shell	split_key decides; places the key at its declared place by cell_in
 rust/crates/tx-derive/src/typed/placer.rs	declared_place	shell	typed_table decides; asks the lineage in the form that the table takes
+rust/crates/tx-derive/src/typed/placer.rs	key_place	shell	Propagates None from split_ordered_component_cow and passes only the decoded first component with the supplied class to LineageKeys::place_binary.
 rust/crates/tx-derive/src/typed/placer.rs	place	shell	calls the placer that the locator was given
 rust/crates/tx-derive/src/typed/placer.rs	place_in	shell	Wraps the logical place name as a binary entity ID and passes it with the placement class to LineageKeys::place_of.
 rust/crates/tx-derive/src/typed/placer.rs	place_row	shell	Projects split key lengths to key_fits and checks the captured snapshot, bound parent and definition with table_known under typed-place-hint
