@@ -854,21 +854,23 @@ impl RowReplay<'_> {
     }
 
     fn storage_edit<'a>(&self, op: &'a LoweredOp) -> Result<Option<(&'a TableRef, BranchTable)>> {
-        let cut = self.cut;
-        Ok(match op {
-            LoweredOp::TypedStorage { table, columns } => Some((table,
-                super::super::candidate::typed_storage(self.current_storage(table), columns)
-                    .map_err(|_| invalid_record())?)),
-            LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
-                super::super::candidate::dropped_storage(self.current_storage(table), cut.basis.position()))),
-            LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
-                => {
-                let mut definition = self.current(table).cloned().ok_or_else(invalid_record)?;
-                definition.visibility = Some(label.clone());
-                Some((table, definition))
-            }
-            _ => None,
-        })
+        if let LoweredOp::TypedStorage { table, columns } = op {
+            let storage = super::super::candidate::typed_storage(self.current_storage(table), columns)
+                .map_err(|_| invalid_record())?;
+            return Ok(Some((table, storage)));
+        }
+        let LoweredOp::Catalog(CatalogEffect::Declare { table, change }) = op else { return Ok(None); };
+        Ok(self.catalog_storage(table, change)?.map(|storage| (table, storage)))
+    }
+
+    fn catalog_storage(&self, table: &TableRef, change: &Declaration) -> Result<Option<BranchTable>> {
+        if let Declaration::Drop = change {
+            return Ok(Some(super::super::candidate::dropped_storage(self.current_storage(table), self.cut.basis.position())));
+        }
+        let Declaration::Visibility(label) = change else { return Ok(None); };
+        let mut definition = self.current(table).cloned().ok_or_else(invalid_record)?;
+        definition.visibility = Some(label.clone());
+        Ok(Some(definition))
     }
 
     fn apply_definition(&mut self, op: &LoweredOp, definitions: &mut std::slice::Iter<'_, (TableRef, BranchTable)>) -> Result<bool> {
@@ -885,7 +887,7 @@ impl RowReplay<'_> {
 
     fn delete_iid(&self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<Option<Iid>> {
         let snapshot = self.view.snapshot();
-        let class = self.declared.get(table).unwrap_or_else(|| snapshot.placement(table));
+        let class = self.prior_placement(table);
         if class.column().is_none_or(|column| column == "_id") { return Ok(None); }
         rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells)
             .map(Some).map_err(|_| invalid_record())
@@ -894,21 +896,36 @@ impl RowReplay<'_> {
     fn check_op<'r>(&mut self, op: LoweredOp, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
         match op {
             LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) }) =>
-                self.check_place(table, class, rows)?,
-            LoweredOp::Put { table, id, cells, valid } => self.check_put(table, id, cells, valid, rows)?,
-            LoweredOp::CloseUnits(units) => self.check_closures(units, rows)?,
+                self.check_place(table, class, rows),
+            LoweredOp::CloseUnits(units) => self.check_closures(units, rows),
+            LoweredOp::Row(row) => self.check_row(row, rows),
+            single @ (LoweredOp::Put { .. } | LoweredOp::Delete { .. } | LoweredOp::EraseVersions { .. }) =>
+                self.check_single(single, rows),
+            LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } | LoweredOp::FoldExpired { .. } => Ok(()),
+        }
+    }
+
+    fn check_single<'r>(&self, op: LoweredOp, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
+        match op {
+            LoweredOp::Put { table, id, cells, valid } => self.check_put(table, id, cells, valid, rows),
             LoweredOp::Delete { table, id, locality, valid, units } => {
                 let interval = replay_interval(valid, self.from_commit)?;
-                let cells = locality.map(|locality| StructFields::from([(typed::KEY_PREFIX.to_owned(), locality.as_value())]));
-                let iid = self.delete_iid(&table, &id, cells.as_ref())?;
-                check_delete(rows.next(), &table, &id, iid, interval, &units)?;
+                self.check_deletion(&table, &id, locality.as_ref(), interval, &units, rows)
             }
-            LoweredOp::Row(row) => self.check_row(row, rows)?,
             LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } =>
-                self.check_versions(table, id, versions, ends_visible, rows)?,
-            _ => {}
+                self.check_versions(table, id, versions, ends_visible, rows),
+            LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } | LoweredOp::FoldExpired { .. }
+            | LoweredOp::CloseUnits(_) | LoweredOp::Row(_) => Err(invalid_record()),
         }
-        Ok(())
+    }
+
+    fn check_deletion<'r>(
+        &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, interval: Interval,
+        units: &BTreeSet<Vec<u8>>, rows: &mut impl Iterator<Item = &'r Effect>,
+    ) -> Result<()> {
+        let cells = locality.map(|key| StructFields::from([(typed::KEY_PREFIX.to_owned(), key.as_value())]));
+        let iid = self.delete_iid(table, id, cells.as_ref())?;
+        check_delete(rows.next(), table, id, iid, interval, units)
     }
 
     fn check_closures<'r>(&self, units: BTreeSet<Vec<u8>>, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
@@ -920,20 +937,20 @@ impl RowReplay<'_> {
     }
 
     fn check_place<'r>(&mut self, table: TableRef, class: PlacementClass, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
-        let snapshot = self.view.snapshot();
-        let declared = &mut self.declared;
-        let prior = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
+        let prior = self.prior_placement(&table);
         match record_step::placing(prior == &class, prior.is_home(), class.is_home()) {
             Placing::Stands => {}
-            Placing::Records => {
-                if rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() }) {
-                    return Err(invalid_record());
-                }
-            }
+            Placing::Records => require_record(rows.next() == Some(&Effect::Place {
+                table: table.clone(), placement: class.clone(),
+            }))?,
             Placing::Refused => return Err(invalid_record()),
         }
-        if !class.is_home() { declared.insert(table, class); }
+        if !class.is_home() { self.declared.insert(table, class); }
         Ok(())
+    }
+
+    fn prior_placement(&self, table: &TableRef) -> &PlacementClass {
+        self.declared.get(table).unwrap_or_else(|| self.view.snapshot().placement(table))
     }
 
     fn check_put<'r>(
@@ -956,26 +973,24 @@ impl RowReplay<'_> {
     }
 
     fn check_row<'r>(&self, row: RowEffect, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
-        let from_commit = self.from_commit;
         match row {
-            RowEffect::Delete { table, ids, valid } => {
-                let interval = replay_interval(valid, from_commit)?;
-                for id in ids {
-                    let iid = self.delete_iid(&table, &id, None)?;
-                    check_delete(rows.next(), &table, &id, iid, interval, &BTreeSet::new())?;
-                }
-            }
-            RowEffect::DeletePlaced { table, rows: placed_rows, valid } => {
-                let interval = replay_interval(valid, from_commit)?;
-                for row in placed_rows {
-                    let cells = StructFields::from([(typed::KEY_PREFIX.to_owned(), row.locality.as_value())]);
-                    let iid = self.delete_iid(&table, &row.id, Some(&cells))?;
-                    check_delete(rows.next(), &table, &row.id, iid, interval, &BTreeSet::new())?;
-                }
-            }
-            RowEffect::Erase { table, ids, .. } => self.check_erases(table, ids, rows)?,
-            RowEffect::ErasePlaced { table, rows: placed_rows, .. } => self.check_placed_erases(table, placed_rows, rows)?,
-            RowEffect::Put { .. } => {}
+            RowEffect::Delete { table, ids, valid } =>
+                self.check_deletions(&table, valid, ids.into_iter().map(|id| (id, None)), rows),
+            RowEffect::DeletePlaced { table, rows: placed, valid } =>
+                self.check_deletions(&table, valid, placed.into_iter().map(|row| (row.id, Some(row.locality))), rows),
+            RowEffect::Erase { table, ids } => self.check_erases(table, ids, rows),
+            RowEffect::ErasePlaced { table, rows: placed } => self.check_placed_erases(table, placed, rows),
+            RowEffect::Put { .. } => Ok(()),
+        }
+    }
+
+    fn check_deletions<'r>(
+        &self, table: &TableRef, valid: Option<ValidTime>, ids: impl Iterator<Item = (EntityId, Option<EntityId>)>,
+        rows: &mut impl Iterator<Item = &'r Effect>,
+    ) -> Result<()> {
+        let interval = replay_interval(valid, self.from_commit)?;
+        for (id, locality) in ids {
+            self.check_deletion(table, &id, locality.as_ref(), interval, &BTreeSet::new(), rows)?;
         }
         Ok(())
     }
@@ -1008,48 +1023,50 @@ impl RowReplay<'_> {
     ) -> Result<()> {
         let snapshot = self.view.snapshot();
         let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
-        let class = self.declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
+        let class = self.prior_placement(&table);
         let iid = crate::typed::placer::row_iid(snapshot.lineage_keys(), class, &table, key)
             .map_err(|_| invalid_record())?;
         Self::expect_versions(rows.next(), table, id, iid, versions, ends_visible)
     }
 
     fn expect_versions(actual: Option<&Effect>, table: TableRef, id: EntityId, iid: Iid, versions: Vec<EraseMark>, ends_visible: bool) -> Result<()> {
-        if !matches!(actual, Some(Effect::EraseVersions {
-            table: actual, id: address, iid: routed, versions: marks, ends_visible: ends, ..
-        }) if actual == &table && address == &id && *routed == iid && marks == &versions && *ends == ends_visible) {
-            return Err(invalid_record());
-        }
-        Ok(())
+        let Some(Effect::EraseVersions {
+            table: target, id: address, iid: routed, versions: marks, ends_visible: ends, ..
+        }) = actual else { return Err(invalid_record()); };
+        require_record(record_step::version_image(
+            target == &table, address == &id, *routed == iid, marks == &versions, *ends == ends_visible,
+        ))
     }
 }
 
 fn check_remainders(tx: &ResolvedTransact, writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>) -> Result<()> {
-    // An erase that leaves rows to later records names only those that the batch changes in another way too.
-    if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-        && !change_step::may_owe_rows(!closed.is_empty(), rtdb_query::erase::parts::names_only_changed(writes))
-    {
-        return Err(invalid_record());
+    if tx.effects.iter().any(rows_owed) {
+        require_record(change_step::may_owe_rows(!closed.is_empty(), rtdb_query::erase::parts::names_only_changed(writes)))?;
     }
-    if tx.effects.iter().any(|effect| replay_w31_step::is_stray(effect.written_table().is_some(), effect.is_tally(),
-        matches!(effect, Effect::RowsOwed { .. })))
-    {
-        return Err(invalid_record());
-    }
-    Ok(())
+    require_record(!tx.effects.iter().any(|effect| replay_w31_step::is_stray(
+        effect.written_table().is_some(), effect.is_tally(), rows_owed(effect),
+    )))
+}
+
+fn rows_owed(effect: &Effect) -> bool {
+    matches!(effect, Effect::RowsOwed { .. })
+}
+
+type FoldImage<'a> = (&'a TableName, &'a [u8], &'a [u8; 32], &'a BTreeSet<ExpiredEvent>);
+
+fn requested_fold(write: &adapter::Write) -> Option<FoldImage<'_>> {
+    let adapter::Write::FoldExpired { table, place, projection, events } = write else { return None; };
+    record_step::records_fold(events.len()).then_some((table, place.as_slice(), projection, events))
+}
+
+fn recorded_fold(effect: &Effect) -> Option<FoldImage<'_>> {
+    let Effect::FoldExpired { table, place, projection, events } = effect else { return None; };
+    Some((table, place.as_slice(), projection, events))
 }
 
 fn check_applied_folds(tx: &ResolvedTransact, writes: &[adapter::Write], declared: &BTreeMap<TableRef, PlacementClass>) -> Result<()> {
-    let folded = writes.iter().filter_map(|write| {
-        let adapter::Write::FoldExpired { table, place, projection, events } = write else { return None; };
-        let events = events.clone();
-        (!events.is_empty()).then_some((table, place, projection, events))
-    }).collect::<Vec<_>>();
-    let applied_folds = tx.effects.iter().filter_map(|effect| match effect {
-        Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events.clone())),
-        _ => None,
-    }).collect::<Vec<_>>();
-    if folded != applied_folds { return Err(invalid_record()); }
+    let folded = writes.iter().filter_map(requested_fold);
+    require_record(folded.eq(tx.effects.iter().filter_map(recorded_fold)))?;
     check_declared_placements(tx, declared)
 }
 
@@ -1110,18 +1127,24 @@ impl<'w> Ended<'w> {
     }
 }
 
-/// The table that a write changes, and how. A global lies in no table.
-fn changed(write: &adapter::Write) -> Option<(&TableName, Change)> {
-    Some(match write {
+/// Table and row evidence are kept together so they cannot describe different writes.
+struct WriteEvidence<'w> {
+    table: &'w TableName,
+    change: Change,
+    asks: Asks,
+    bare: bool,
+}
+
+fn changed<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> Option<WriteEvidence<'w>> {
+    let (table, change, asks) = match write {
         adapter::Write::SetGlobal { .. } => return None,
-        adapter::Write::FoldExpired { table, .. } => (table, Change::Fold),
-        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_series::instant::Edit { table, .. }) => (table, Change::Declare),
-        adapter::Write::Put { table, .. } => (table, Change::Put),
-        adapter::Write::Drop(table) => (table, Change::Drop),
-        adapter::Write::Erase { table, .. } => (table, Change::Erase),
-        adapter::Write::EndExpiries { table, .. } => (table, Change::EndExpiries),
-        adapter::Write::Delete { table, valid, .. } => (table, removal(valid)),
-    })
+        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_series::instant::Edit { table, .. }) =>
+            (table, Change::Declare, Asks::default()),
+        adapter::Write::Drop(table) => (table, Change::Drop, Asks { table: asked.drops(table), ..Asks::default() }),
+        adapter::Write::EndExpiries { table, .. } => (table, Change::EndExpiries, Asks::default()),
+        rows => return asks_of(rows, asked, ended, time),
+    };
+    Some(WriteEvidence { table, change, asks, bare: true })
 }
 
 fn removal(valid: &adapter::DeleteValidTime) -> Change {
@@ -1133,20 +1156,21 @@ fn removal(valid: &adapter::DeleteValidTime) -> Change {
 }
 
 /// What the operations say of a write, and whether it depends on no erasure unit.
-fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> (Asks, bool) {
-    match write {
-        adapter::Write::FoldExpired { table, events, .. } => {
-            let all = events.iter().all(|event| ended.explains(table, event, time));
-            (Asks { row: replay_w32_step::fold_explained(events.len(), all), ..Asks::default() }, true)
-        }
-        adapter::Write::Put { table, row } => (asked.puts(table, row.key()), row.units.is_empty()),
-        adapter::Write::Drop(table) => (Asks { table: asked.drops(table), ..Asks::default() }, true),
-        adapter::Write::Erase { units, .. } => (Asks { units: asked.erases(units), ..Asks::default() }, units.is_empty()),
+fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> Option<WriteEvidence<'w>> {
+    let (table, change, asks, bare) = match write {
+        adapter::Write::FoldExpired { table, events, .. } => (table, Change::Fold, fold_asks(ended, table, events, time), true),
+        adapter::Write::Put { table, row } => (table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
+        adapter::Write::Erase { table, units, .. } => (table, Change::Erase, Asks { units: asked.erases(units), ..Asks::default() }, units.is_empty()),
         adapter::Write::Delete { table, key, valid, units } =>
-            (Asks { row: asked.ends(table, key, units, valid, time), ..Asks::default() }, units.is_empty()),
-        adapter::Write::Define { .. } | adapter::Write::InstantSeries(_) | adapter::Write::EndExpiries { .. }
-        | adapter::Write::SetGlobal { .. } => (Asks::default(), true),
-    }
+            (table, removal(valid), Asks { row: asked.ends(table, key, units, valid, time), ..Asks::default() }, units.is_empty()),
+        adapter::Write::Define { .. } | adapter::Write::InstantSeries(_) | adapter::Write::Drop(_) | adapter::Write::EndExpiries { .. } | adapter::Write::SetGlobal { .. } => return None,
+    };
+    Some(WriteEvidence { table, change, asks, bare })
+}
+
+fn fold_asks<'w>(ended: &Ended<'w>, table: &'w TableName, events: &BTreeSet<ExpiredEvent>, time: Timestamp) -> Asks {
+    let all = events.iter().all(|event| ended.explains(table, event, time));
+    Asks { row: replay_w32_step::fold_explained(events.len(), all), ..Asks::default() }
 }
 
 fn decided_by(sweeps: bool, reclaims: bool) -> By {
@@ -1167,8 +1191,9 @@ struct Rulings<'w> {
 impl<'w> Rulings<'w> {
     fn allow(&mut self, write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> bool {
         // A global lies in no table.
-        let Some((table, change)) = changed(write) else { return matches!(self.by, By::Batch) };
-        let (asks, bare) = asks_of(write, asked, ended, time);
+        let Some(WriteEvidence { table, change, asks, bare }) = changed(write, asked, ended, time) else {
+            return matches!(self.by, By::Batch);
+        };
         match ruling(self.occasion, licensed(self.by, owner_of(table), change, names(change, asks), bare)) {
             Ruling::Pass => true,
             Ruling::Report => { self.unexplained.insert((table, change)); true }
@@ -1191,31 +1216,35 @@ fn check_changes<'w>(
     let asked = Asked::by(ops);
     let mut rulings = Rulings { by: decided_by(page.is_some(), reclaimed.is_some()), occasion, unexplained: BTreeSet::new() };
     for write in writes {
-        if !rulings.allow(write, &asked, &ended, time) { return Err(invalid_record()); }
+        require_record(rulings.allow(write, &asked, &ended, time))?;
     }
     Ok(rulings.unexplained)
 }
 
 /// Consume row images in mutation order so an earlier put cannot stand in for an add on the same key.
 fn check_put_images(ops: &[adapter::Mutation], writes: &[adapter::Write], time: Timestamp) -> Result<()> {
-    let mut puts = writes.iter().filter_map(|write| match write {
-        adapter::Write::Put { table, row } => Some((table, row)),
-        _ => None,
-    });
+    let mut puts = writes.iter().filter_map(put_image);
     for op in ops {
-        match op {
-            adapter::Mutation::Put { table, row } => {
-                let found = next_put_image(&mut puts, table, &row.key.prefix, &row.key.suffix);
-                if !replay_w49_step::accept_put(found.map(|stored| stored.units == row.units)) {
-                    return Err(invalid_record());
-                }
-            }
-            adapter::Mutation::AtomicAdd(add) => {
-                let row = next_put_image(&mut puts, &add.table, &add.key.prefix, &add.key.suffix).ok_or_else(invalid_record)?;
-                check_added_row(add, row, time)?;
-            }
-            _ => {}
-        }
+        check_mutation_image(op, &mut puts, time)?;
+    }
+    Ok(())
+}
+
+fn put_image(write: &adapter::Write) -> Option<(&TableName, &typed::Row)> {
+    let adapter::Write::Put { table, row } = write else { return None; };
+    Some((table, row))
+}
+
+fn check_mutation_image<'a>(
+    op: &adapter::Mutation, puts: &mut impl Iterator<Item = (&'a TableName, &'a typed::Row)>, time: Timestamp,
+) -> Result<()> {
+    if let adapter::Mutation::Put { table, row } = op {
+        let found = next_put_image(puts, table, &row.key.prefix, &row.key.suffix);
+        return require_record(replay_w49_step::accept_put(found.map(|stored| stored.units == row.units)));
+    }
+    if let adapter::Mutation::AtomicAdd(add) = op {
+        let row = next_put_image(puts, &add.table, &add.key.prefix, &add.key.suffix).ok_or_else(invalid_record)?;
+        check_added_row(add, row, time)?;
     }
     Ok(())
 }
@@ -1296,15 +1325,20 @@ pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_query::judge
 /// Deleting the row consumes the complete nominated group, in page order.
 fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> Result<()> {
     let mut pending = writes.iter().peekable();
-    for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
-        let [first, ..] = group else { continue };
-        let delete = pending.next_if(|write| deletes_entry(write, first)).is_some();
-        let ended = pending.next_if(|write| ended_expiries(write, first).is_some()).and_then(|write| ended_expiries(write, first));
-        let nominated = ended.is_none_or(|expiries| nominates(group, expiries));
-        if !page_step::sweeps(delete, ended.map(BTreeSet::len), nominated, group.len()) { return Err(invalid_record()); }
+    for group in entries.chunk_by(|a, b| record_step::same_posting_row(a.table == b.table, a.key == b.key)) {
+        check_sweep_group(group, &mut pending)?;
     }
-    if !pending.all(follows_page) { return Err(invalid_record()); }
-    Ok(())
+    require_record(pending.all(follows_page))
+}
+
+fn check_sweep_group(
+    group: &[adapter::ExpiryEntry], pending: &mut std::iter::Peekable<std::slice::Iter<'_, adapter::Write>>,
+) -> Result<()> {
+    let first = group.first().ok_or_else(invalid_record)?;
+    let delete = pending.next_if(|write| deletes_entry(write, first)).is_some();
+    let ended = pending.next_if(|write| ended_expiries(write, first).is_some()).and_then(|write| ended_expiries(write, first));
+    let nominated = ended.is_none_or(|expiries| nominates(group, expiries));
+    require_record(page_step::sweeps(delete, ended.map(BTreeSet::len), nominated, group.len()))
 }
 
 /// Whether the postings of one row on a page name each of `expiries`.
@@ -1354,9 +1388,9 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
     use rtdb_bounds::bound::{SeedRow, bound_seeds_table};
     let seeds = bound_seeds_table().table;
     let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
-    *table == seeds
-        && SeedRow::read(row).is_some_and(|seed| seed_advances(&seed, page))
-        && moved.iter().all(moves_ledger)
+    record_step::seed_page(
+        *table == seeds, SeedRow::read(row).is_some_and(|seed| seed_advances(&seed, page)), moved.iter().all(moves_ledger),
+    )
 }
 
 /// Whether a stored seed is the one of `page`, moved to where the page read.
@@ -1371,19 +1405,18 @@ fn check_bound_crossing(
 ) -> Result<()> {
     use adapter::Mutation;
     let crossing = disclosure.first_crossing.ok_or_else(invalid_record)?;
-    if !record_step::tells_room(disclosure.full, crossing.headroom)
-        || !disclosure.contributors.mutations.contains(&crossing.mutation_index)
-    {
-        return Err(invalid_record());
-    }
+    require_record(record_step::crossing_disclosed(
+        record_step::tells_room(disclosure.full, crossing.headroom),
+        disclosure.contributors.mutations.contains(&crossing.mutation_index),
+    ))?;
     for &ordinal in &disclosure.contributors.mutations {
-        let table = match ops.get(ordinal as usize).ok_or_else(invalid_record)? {
-            Mutation::Put { table, .. }
-            | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
+        let op = ops.get(ordinal as usize).ok_or_else(invalid_record)?;
+        let table = match op {
+            Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
             Mutation::AtomicAdd(add) => &add.table,
             _ => return Err(invalid_record()),
         };
-        if *table != disclosure.table { return Err(invalid_record()); }
+        require_record(*table == disclosure.table)?;
     }
     Ok(())
 }

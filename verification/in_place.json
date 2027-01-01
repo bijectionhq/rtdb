@@ -210197,6 +210197,11 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::crossing_disclosed": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::records_fold": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::same_posting_row": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::seed_page": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::version_image": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::activation_shape": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::add_agrees": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::applied_staging": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -211036,6 +211041,41 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_crossing_disclosed_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::crossing_disclosed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    room && contributor\n",
+          "replace": "    room\n",
+          "defect": "Accept a crossing absent from the contributors."
+        },
+        "tx_records_fold_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::records_fold",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    events != 0\n",
+          "replace": "    events > 1\n",
+          "defect": "Omit single-event folds."
+        },
+        "tx_same_posting_row_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::same_posting_row",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    table && key\n",
+          "replace": "    key\n",
+          "defect": "Group postings across tables."
+        },
+        "tx_seed_page_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::seed_page",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    seed && advanced && ledger_only\n",
+          "replace": "    seed && advanced\n",
+          "defect": "Allow non-ledger writes after the seed."
+        },
+        "tx_version_image_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::version_image",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    table && id && routed && marks && visible\n",
+          "replace": "    table && id && routed && marks\n",
+          "defect": "Accept an erasure with the wrong visibility."
+        },
         "tx_activation_shape_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::activation_shape",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",

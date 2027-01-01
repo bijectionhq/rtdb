@@ -305,3 +305,59 @@ mod replay_tests {
         assert!(!row_header(true, true, true, true, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (table && id && routed && marks && visible),
+))]
+pub(super) fn version_image(table: bool, id: bool, routed: bool, marks: bool, visible: bool) -> bool {
+    table && id && routed && marks && visible
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (events > 0),
+))]
+pub(super) fn records_fold(events: usize) -> bool {
+    events != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (table && key),
+))]
+pub(super) fn same_posting_row(table: bool, key: bool) -> bool {
+    table && key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (seed && advanced && ledger_only),
+))]
+pub(super) fn seed_page(seed: bool, advanced: bool, ledger_only: bool) -> bool {
+    seed && advanced && ledger_only
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (room && contributor),
+))]
+pub(super) fn crossing_disclosed(room: bool, contributor: bool) -> bool {
+    room && contributor
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+
+    #[test]
+    fn folds_and_sweeps_preserve_row_boundaries() {
+        assert!(!records_fold(0));
+        assert!(records_fold(1));
+        assert!(!same_posting_row(false, true));
+        assert!(!same_posting_row(true, false));
+        assert!(!version_image(true, true, true, true, false));
+    }
+
+    #[test]
+    fn bound_evidence_accounts_for_every_write() {
+        assert!(seed_page(true, true, true));
+        assert!(!seed_page(true, true, false));
+        assert!(!crossing_disclosed(true, false));
+    }
+}

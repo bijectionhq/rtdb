@@ -31379,9 +31379,9 @@ rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retry_adapter	s
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	add	shell	notes the rows and versions that one write ends
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	allow	shell	applies the licence and the ruling of one write; licence::licensed and ruling decide
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	apply_definition	shell	Tracks the table definition and placement in force at each lowered operation.
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	asks_of	shell	gathers what the operations say of a write; replay_w32_step::fold_explained decides of a fold
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	asks_of	shell	Binds each row change to its table, mutation evidence and erasure dependencies.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	by	shell	indexes the operations of an arm
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	changed	shell	names the table and the change of each kind of write
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	changed	shell	Collects table evidence or requests row evidence through asks_of.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_added_row	shell	Read the integer column and pass validity, expiry and typed arithmetic reachability to add_fits using add_limits.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_applied	shell	Checks settlement and replays changes, ordinals, counters, globals, definitions and lowering for the applied operations.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_applied_folds	shell	Checks residual changes, expiry folds, placement declarations and refused-branch evidence.
@@ -31494,6 +31494,18 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	table_placement	shell	Cach
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	text_cell	shell	Compares the stored UTF-8 field with the supplied text.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	timestamp_cell	shell	Projects the timestamp unit and zone into utc_micros.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	valid_put	shell	Constructs the requested interval and checks put_interval.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	catalog_storage	shell	Applies a drop or visibility edit to the current catalog image.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_deletion	shell	Derives the optional placement from locality and compares the next delete.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_deletions	shell	Streams row addresses over the shared replay interval.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_mutation_image	shell	Consumes put images in operation order using accept_put and check_added_row.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_single	shell	Dispatches individual puts, deletions and version erasures.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep_group	shell	Consumes the optional delete and expiry postings and applies sweeps.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	fold_asks	shell	Checks event evidence through fold_explained.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	prior_placement	shell	Reads the declared placement or the snapshot placement.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	put_image	shell	Borrows table and row for each put.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	recorded_fold	shell	Borrows the recorded fold image.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	requested_fold	shell	Borrows the fold image when records_fold requires it.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	rows_owed	shell	Recognizes deferred row effects.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address_after	shell	Splits the place, position and id of a changes key; rows_step::change_valid refuses it and rows_step::in_suffix selects it before the row key is built.
