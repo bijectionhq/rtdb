@@ -45,6 +45,9 @@ use rtdb_storage_encoding::{index_key::{KeyRange, split_ordered_component}, key_
 use rtdb_storage_encoding::id::TableRef;
 use super::page_note::{end_page, RunsRead};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod put_step;
+
 /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out,
 /// or none where the page paused before it found one.
 pub fn ordered_footprint(plan: &OrderedPage, section: SectionKey, runs: &[OrderedRun<'_>], end: Option<(&[u8], &[u8])>) -> DerivedFootprint<SummaryWitness> {
@@ -126,11 +129,9 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
         index: places_index.clone(),
         key: at.clone(),
         row: at,
-        place: if placed { row.key.prefix.clone() } else { Vec::new() },
+        place: put_step::listed_place(placed, &row.key.prefix),
     };
-    let entries = if row.units.is_empty() && row.expires.is_none() {
-        Vec::new()
-    } else {
+    let entries = if put_step::posts_entries(row.units.len(), row.expires.is_some()) {
         let expires = row.expires.map(|at| (expires_index.cloned().unwrap_or_else(|| Index::Expires.of(table)), at));
         let digests = if row.units.is_empty() {
             Vec::new()
@@ -139,6 +140,8 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
             posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
         };
         row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key)
+    } else {
+        Vec::new()
     };
     batch.change(table.clone(), changes_index.clone(), key, edit, note, Some(places), entries)
 }

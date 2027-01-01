@@ -32882,6 +32882,7 @@ rust/crates/query/src/sections/seek.rs	posted_digests	shell	lists the digests of
 rust/crates/query/src/sections/index_seek.rs	predicate_seeks	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/seek.rs	put_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/query/src/sections/seek.rs	put_row_with_tables	shell	Clones the cached index tables, collects the unit digests and hands the steps to RowBatch::change; put_step::listed_place and put_step::posts_entries decide the listed place and whether entries are posted, and row_postings::put_postings builds them.
 rust/crates/query/src/sections/index_seek.rs	range_access	shell	course decides; index_access asks the ordered indexes
 rust/crates/query/src/sections/index_seek.rs	ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	ranges_enforce	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

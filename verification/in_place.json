@@ -130063,6 +130063,8 @@
         "rtdb_query::sections::text::text_step::term_bytes": "rust/crates/query/src/sections/text/text_step.rs",
         "rtdb_query::sections::text::text_w35_step::document_length": "rust/crates/query/src/sections/text/text_w35_step.rs",
         "rtdb_query::sections::text::text_w35_step::lookup_charge": "rust/crates/query/src/sections/text/text_w35_step.rs",
+        "rtdb_query::sections::seek::put_step::listed_place": "rust/crates/query/src/sections/seek/put_step.rs",
+        "rtdb_query::sections::seek::put_step::posts_entries": "rust/crates/query/src/sections/seek/put_step.rs",
         "rtdb_query::sections::total_basis::total_basis_step::clock_of": "rust/crates/query/src/sections/total_basis_step.rs",
         "rtdb_query::sections::total_basis::total_basis_step::is_measured": "rust/crates/query/src/sections/total_basis_step.rs",
         "rtdb_query::sections::total_basis::total_basis_step::is_open": "rust/crates/query/src/sections/total_basis_step.rs",
@@ -131074,6 +131076,34 @@
         "rtdb_query::operators::window::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs"
       },
       "controls": {
+        "put_lists_no_place": {
+          "function": "rtdb_query::sections::seek::put_step::listed_place",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    if placed {\n",
+          "replace": "    if placed && place.is_empty() {\n",
+          "defect": "The places entry of a placed table shows no place, so that it is stored as an entry of no place."
+        },
+        "put_lists_an_unplaced_place": {
+          "function": "rtdb_query::sections::seek::put_step::listed_place",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    if placed {\n",
+          "replace": "    if placed || !place.is_empty() {\n",
+          "defect": "The places entry of a table without placement carries a place."
+        },
+        "put_drops_an_expiry_without_units": {
+          "function": "rtdb_query::sections::seek::put_step::posts_entries",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    units > 0 || expires\n",
+          "replace": "    units > 0\n",
+          "defect": "A row that expires and carries no unit posts no expires entry, so that no sweep finds it."
+        },
+        "put_drops_units_without_an_expiry": {
+          "function": "rtdb_query::sections::seek::put_step::posts_entries",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    units > 0 || expires\n",
+          "replace": "    units > 0 && expires\n",
+          "defect": "A row with a unit and no expiry posts no units entry, so that an erase of the unit misses it."
+        },
         "admission_grows_past_the_batch": {
           "function": "rtdb_query::operators::batch_keys_step::next_admitted_capacity",
           "file": "rust/crates/query/src/operators/batch_keys_step.rs",
