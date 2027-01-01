@@ -472,12 +472,14 @@ fn resolved_guard(guard: &rtdb_submit::submit::Guard) -> Option<rtdb_submit::sub
 /// The judge takes a complete Submit, so only a changed guard makes the operation list owned.
 fn with_resolved_unions(submit: &rtdb_submit::submit::Submit) -> std::borrow::Cow<'_, rtdb_submit::submit::Submit> {
     use std::borrow::Cow;
-    let first = submit.guards.iter().enumerate().find_map(|(i, guard)| Some((i, resolved_guard(guard)?)));
-    let Some((index, first)) = first else { return Cow::Borrowed(submit); };
+    let mut remaining = submit.guards.iter().enumerate();
+    let Some((index, first)) = remaining.find_map(|(i, guard)| Some((i, resolved_guard(guard)?))) else {
+        return Cow::Borrowed(submit);
+    };
     let mut guards = Vec::with_capacity(submit.guards.len());
-    guards.extend_from_slice(&submit.guards[..index]);
+    guards.extend(submit.guards.iter().take(index).cloned());
     guards.push(first);
-    guards.extend(submit.guards[index + 1..].iter().map(|guard| resolved_guard(guard).unwrap_or_else(|| guard.clone())));
+    guards.extend(remaining.map(|(_, guard)| resolved_guard(guard).unwrap_or_else(|| guard.clone())));
     Cow::Owned(rtdb_submit::submit::Submit {
         database_id: submit.database_id, retry_key: submit.retry_key.clone(), guards,
         ops: submit.ops.clone(), within: submit.within, blinding: submit.blinding,
@@ -510,6 +512,13 @@ fn borrowed_submissions_keep_the_original_unless_a_guard_changes_and_preserve_gu
         within: Some(HistoryWindow::NotBefore(Timestamp(42))), blinding: None,
     };
     assert!(matches!(with_resolved_unions(&submit), Cow::Borrowed(held) if std::ptr::eq(held, &submit)));
+    for index in 0..=submit.guards.len() {
+        let mut single = submit.clone();
+        single.guards.insert(index, Guard::Absent { predicate: predicate.clone() });
+        let Cow::Owned(actual) = with_resolved_unions(&single) else { panic!() };
+        single.resolve_literal_unions();
+        assert_eq!(actual, single);
+    }
     submit.guards.insert(1, Guard::Unchanged { predicate: predicate.clone(), since: 9 });
     submit.guards.push(Guard::Absent { predicate });
     let mut expected = submit.clone();
