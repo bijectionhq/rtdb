@@ -50,8 +50,8 @@ impl TransactionSql<'_, '_> {
     pub(in crate::resolver) async fn execute_sql_arguments(&mut self, sql: BoundSql<'_>, arguments: &SqlArguments) -> Result<()> {
         let mut rows = arguments.indexed_bound_rows();
         let mut run = StatementRun::default();
-        if let Some(page) = batch_page(arguments)
-            && let Some((index, first)) = rows.next().transpose()?
+        let first = batch_page(arguments).and_then(|page| rows.next().map(|row| row.map(|first| (page, first)))).transpose()?;
+        if let Some((page, (index, first))) = first
             && self.execute_first_row(sql, page, index, first, &mut run).await?
         {
             return Ok(());
@@ -78,18 +78,9 @@ impl TransactionSql<'_, '_> {
         if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at }, returning: None }) = &lowered
             && let Some(argument_column) = self.argument_column(table, input.as_ref(), page)
         {
-            let written = wrote_page(
-                self
-                    .try_argument_table(
-                        &table.table,
-                        input.as_ref(),
-                        read_at.is_some(),
-                        argument_column,
-                        Arc::clone(&context),
-                        page,
-                    )
-                    .await,
-            );
+            let written = wrote_page(self.try_argument_table(
+                &table.table, input.as_ref(), read_at.is_some(), argument_column, Arc::clone(&context), page,
+            ).await);
             if written.map_err(|error| in_statement(error, sql))? { return Ok(true); }
         }
         self.execute_lowered(lowered, query, context, Some(first), None, None)
@@ -117,7 +108,9 @@ impl TransactionSql<'_, '_> {
         check_table(table)?;
         // An update that may move a row of a table placed by a column deletes it at the iid it was read at, which only
         // the row-by-row path stages.
-        if !self.writes.buffer.primary_key(table).is_empty() || (self.writes.row_iids(table).locality_column().is_some() && update) {
+        let keyed = !self.writes.buffer.primary_key(table).is_empty();
+        let placed = !keyed && self.writes.row_iids(table).locality_column().is_some();
+        if !step::batch_write(keyed, placed, update) {
             return Ok(ArgumentTable::Unsupported);
         }
 
@@ -127,6 +120,10 @@ impl TransactionSql<'_, '_> {
         let cursor = execute(plan, Arc::clone(&context), Some(parameter.binding()), None, self.reads.claim_reads.as_deref()).await?;
         let rows = argument_rows(cursor, page.as_record_batch().num_rows(), memory).await?;
         let _charge = parameter.into_charge();
+        self.apply_argument_rows(table, rows, memory)
+    }
+
+    fn apply_argument_rows(&mut self, table: &TableRef, rows: ArgumentRows, memory: &Arc<MemoryBudget>) -> Result<ArgumentTable> {
         match rows {
             ArgumentRows::Absent => Ok(ArgumentTable::Applied),
             ArgumentRows::Unsupported => Ok(ArgumentTable::Unsupported),
@@ -169,8 +166,7 @@ fn wrote_page(written: Result<ArgumentTable>) -> Result<bool> {
     match written {
         Ok(ArgumentTable::Applied) => Ok(true),
         Ok(ArgumentTable::Unsupported) => Ok(false),
-        Err(error) if raised_by_a_row(&error) => Ok(false),
-        Err(error) => Err(error),
+        Err(error) => step::page_failure(raised_by_a_row(&error), error),
     }
 }
 
@@ -258,6 +254,10 @@ impl PageParameter {
 async fn argument_rows(mut cursor: QueryCursor, count: usize, memory: &Arc<MemoryBudget>) -> Result<ArgumentRows> {
     let Some(first) = next_rows(&mut cursor).await? else { return Ok(ArgumentRows::Absent); };
     if !starts_table(first.as_record_batch()) { return Ok(ArgumentRows::Unsupported); }
+    collect_continuations(cursor, first, count, memory).await
+}
+
+async fn collect_continuations(mut cursor: QueryCursor, first: FundedBatch, count: usize, memory: &Arc<MemoryBudget>) -> Result<ArgumentRows> {
     let mut inventory = None;
     let mut rest = Vec::new();
     while let Some(output) = next_rows(&mut cursor).await? {
@@ -377,18 +377,23 @@ fn bind_values(input: &Relation, rows: &[Vec<Expr>], source: &Arc<Relation>, ele
 
 /// `input` over the argument table `source`, or `None` where `input` is no row-local plan.
 fn bind_argument_table(input: &Relation, source: &Arc<Relation>, element: &Field) -> Result<Option<Arc<Relation>>> {
-    let below = |input: &Relation| bind_argument_table(input, source, element);
-    let bound = match input.node() {
-        RelationNode::Values { rows } => bind_values(input, rows, source, element)?,
-        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            below(input)?.map(|bound| bound.project(bind_projection(expressions, element))).transpose()?
-        }
-        RelationNode::Extend { input, expressions } => {
-            below(input)?.map(|bound| bound.extend(bind_named(expressions, element))).transpose()?
-        }
+    match input.node() {
+        RelationNode::Values { rows } => Ok(bind_values(input, rows, source, element)?.map(Arc::new)),
         RelationNode::Filter { input, predicate } => {
-            below(input)?.map(|bound| bound.filter(bind_expression(predicate, element))).transpose()?
+            let below = bind_argument_table(input, source, element)?;
+            below.map(|bound| bound.filter(bind_expression(predicate, element)).map(Arc::new)).transpose()
         }
+        node => bind_unary(node, source, element),
+    }
+}
+
+fn bind_unary(node: &RelationNode, source: &Arc<Relation>, element: &Field) -> Result<Option<Arc<Relation>>> {
+    let below = |input: &Relation| bind_argument_table(input, source, element);
+    let bound = match node {
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } =>
+            below(input)?.map(|bound| bound.project(bind_projection(expressions, element))).transpose()?,
+        RelationNode::Extend { input, expressions } =>
+            below(input)?.map(|bound| bound.extend(bind_named(expressions, element))).transpose()?,
         _ => None,
     };
     Ok(bound.map(Arc::new))

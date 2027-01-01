@@ -29221,7 +29221,7 @@ rust/crates/resolve/src/resolver/transaction_sql.rs	argument_fields	shell	finds 
 rust/crates/resolve/src/resolver/transaction_sql.rs	cell_state	shell	transaction_sql_step::empty_cell and stored_cell decide; follows a union to its leg
 rust/crates/resolve/src/resolver/transaction_sql.rs	check_argument_count	shell	transaction_sql_step::argument_count decides; names the refusal
 rust/crates/resolve/src/resolver/transaction_sql.rs	create_index	shell	index_is_new decides; prepares or declares the index
-rust/crates/resolve/src/resolver/transaction_sql.rs	declare	shell	exhaustive table of the catalog statements
+rust/crates/resolve/src/resolver/transaction_sql.rs	declare	shell	dispatches table and index declarations and uses drop_kind to select the index family
 rust/crates/resolve/src/resolver/transaction_sql.rs	document_fields	shell	transaction_sql_step::field_named decides over each cell
 rust/crates/resolve/src/resolver/transaction_sql.rs	drop_index	shell	finds the declaration of the kind and drops it
 rust/crates/resolve/src/resolver/transaction_sql.rs	execute	shell	check_argument_count decides; prepares the query and runs it
@@ -29254,11 +29254,24 @@ rust/crates/resolve/src/resolver/transaction_sql.rs	record_nulls	shell	transacti
 rust/crates/resolve/src/resolver/transaction_sql.rs	row_labels	shell	transaction_sql_step::groups_after counts the rows
 rust/crates/resolve/src/resolver/transaction_sql.rs	run_prepared	shell	records the reads of the arguments and runs the query by their kind
 rust/crates/resolve/src/resolver/transaction_sql.rs	search_options	shell	puts each option under its name
-rust/crates/resolve/src/resolver/transaction_sql.rs	stage_batches	shell	splits each batch, stages it and keeps the returned columns
+rust/crates/resolve/src/resolver/transaction_sql.rs	stage_batches	shell	stages mutation_page first and pushes only projections selected by return_page
 rust/crates/resolve/src/resolver/transaction_sql.rs	stage_mutation	shell	passes a batch to the put or the tombstone encoding
 rust/crates/resolve/src/resolver/transaction_sql.rs	vector_options	shell	puts each option under its name
 rust/crates/resolve/src/resolver/transaction_sql.rs	write_rows	shell	runs the input and names its tombstone; stage_batches stages
 rust/crates/resolve/src/resolver/transaction_sql.rs	assert_failed	shell	constructs the typed assertion failure
+rust/crates/resolve/src/resolver/transaction_sql.rs	write_position	shell	checks database and table access before reading the update column position
+rust/crates/resolve/src/resolver/transaction_sql.rs	create_table	shell	validates each application column before declaring or creating the SQL table
+rust/crates/resolve/src/resolver/transaction_sql.rs	index_drop_kind	shell	passes ordered and vector drop tags to drop_kind
+rust/crates/resolve/src/resolver/transaction_sql.rs	replay_plan	shell	replays catalog lookups only when the cached preparation options match
+rust/crates/resolve/src/resolver/transaction_sql.rs	assert_rows	shell	polls until assertion_met or reports the statement assertion failure
+rust/crates/resolve/src/resolver/transaction_sql.rs	append_patch_page	shell	reads patch columns in order and carries the first valid interval across pages
+rust/crates/resolve/src/resolver/transaction_sql.rs	patch_input	shell	projects IID and document columns from the typed patch parameter
+rust/crates/resolve/src/resolver/transaction_sql.rs	check_field_sets	shell	reports the field set count rejected by field_sets_fit
+rust/crates/resolve/src/resolver/transaction_sql.rs	group_key	shell	passes ID decoding to grouping_id so invalid identifiers stay ungrouped
+rust/crates/resolve/src/resolver/transaction_sql.rs	value_fields	shell	projects the field names of a struct argument
+rust/crates/resolve/src/resolver/transaction_sql.rs	scalar_cell	shell	projects null and validity metadata into empty_cell and stored_cell
+rust/crates/resolve/src/resolver/transaction_sql.rs	has_stable_expression	shell	observes expression volatility for reads_here
+rust/crates/resolve/src/resolver/transaction_sql.rs	run_values	shell	records the claim footprint for the same values passed to the prepared query
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	answers_by_row	shell	reads a plan node for is_row_local
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	argument_column	shell	takes_columns and argument_column of the step choose the column
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	argument_put_document	shell	finds the document column without nulls
@@ -29280,11 +29293,14 @@ rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	raised_by
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	reserve_inventory	shell	reserves inventory_bytes
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	row_local_max_column	shell	folds the column ids of a row-local plan by higher
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	starts_table	shell	reads the null counts of a batch for has_one_kind
-rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	try_argument_table	shell	orders the checks, the run and the write of a page, held by the shell law placed-row-keys
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	try_argument_table	shell	checks batch_write before binding a page and holds its charge through application
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	write_argument_rows	shell	encodes the rows and appends them
-rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	wrote_page	shell	names what each outcome of the batch means; raised_by_a_row judges an error
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	wrote_page	shell	maps application and unsupported results and delegates ordered error replay to page_failure
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	at_argument	shell	attaches the argument index to a refusal
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	in_statement	shell	attaches the bound SQL text to a refusal
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	collect_continuations	shell	checks each continuation against the first page and reserves inventory before retaining the second
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	apply_argument_rows	shell	applies only held rows and maps empty and unsupported batches to their outcomes
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	bind_unary	shell	rebuilds the supported unary operators over a bound argument input
 rust/crates/resolve/src/resolver/transaction_writes.rs	append	shell	check_cancelled and check_writer_table decide; then the event is appended; open callees: check_cancelled (resolve/src/resolver.rs), check_writer_table (resolve/src/resolver.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	declare_table	shell	check_table decides; then the table is declared; open callees: check_table (resolve/src/resolver.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	document_iid	shell	placing decides; reads the locality value and keys the row

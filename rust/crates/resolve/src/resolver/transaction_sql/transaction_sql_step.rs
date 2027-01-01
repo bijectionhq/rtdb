@@ -221,3 +221,56 @@ pub(crate) fn field_sets_fit(sets: usize, limit: usize) -> bool {
 pub(crate) fn one_round(sets: usize, entities: usize, rows: usize) -> bool {
     sets < 2 && entities == rows
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rows > 0,
+))]
+pub(crate) fn assertion_met(rows: usize) -> bool { rows != 0 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match projected { Some(page) => page, None => original },
+))]
+pub(crate) fn mutation_page<T>(projected: Option<T>, original: T) -> T {
+    match projected { Some(page) => page, None => original }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (columns, sink) {
+        (Some(c), Some(s)) => if rows > 0 { Some((c, s)) } else { None },
+        _ => None,
+    },
+))]
+pub(crate) fn return_page<C, S>(rows: usize, columns: Option<C>, sink: Option<S>) -> Option<(C, S)> {
+    if rows == 0 { return None; }
+    match (columns, sink) {
+        (Some(c), Some(s)) => Some((c, s)),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires entities <= rows,
+    ensures out == if entities == rows { None } else { Some(bytes) },
+))]
+pub(crate) fn merge_charge(entities: usize, rows: usize, bytes: usize) -> Option<usize> {
+    if entities < rows { Some(bytes) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(ordered && vector),
+    ensures
+        ordered ==> out == ordered_kind,
+        vector ==> out == vector_kind,
+        !ordered && !vector ==> out == search_kind,
+))]
+pub(crate) fn drop_kind<T>(ordered: bool, vector: bool, ordered_kind: T, vector_kind: T, search_kind: T) -> T {
+    if ordered { ordered_kind } else if vector { vector_kind } else { search_kind }
+}
+
+/// An invalid ID cannot group two rows. The write of that row reports the error in order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match value { Ok(id) => Some(id), Err(_) => None },
+))]
+pub(crate) fn grouping_id<T, E>(value: Result<T, E>) -> Option<T> {
+    match value { Ok(id) => Some(id), Err(_error) => None }
+}

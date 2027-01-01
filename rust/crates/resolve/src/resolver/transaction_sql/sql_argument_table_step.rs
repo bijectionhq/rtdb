@@ -116,3 +116,19 @@ pub(crate) fn inventory_bytes(rows: usize, batch: usize) -> Option<usize> {
 pub(crate) fn is_of_a_row(incorrect: bool, limited: bool) -> bool {
     incorrect && !limited
 }
+
+/// Derived keys and moves need the row writer, which stages the old IID first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (keyed || (placed && update)),
+))]
+pub(crate) fn batch_write(keyed: bool, placed: bool, update: bool) -> bool {
+    !keyed && (!placed || !update)
+}
+
+/// Only a row-local error may be replayed to attach its argument index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if row_local { Ok(false) } else { Err(error) },
+))]
+pub(crate) fn page_failure<E>(row_local: bool, error: E) -> Result<bool, E> {
+    if row_local { Ok(false) } else { Err(error) }
+}

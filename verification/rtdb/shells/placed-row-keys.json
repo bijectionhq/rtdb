@@ -101,7 +101,7 @@
         "rust/crates/resolve/src/resolver/transaction_sql.rs"
       ],
       "require": {
-        "an update's put stages its moves at the column of the field its rows were read at": "RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+=>\\s+read_at\\.map\\(\\|read_at\\|\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.position\\(\\|field\\|\\s+field\\.id\\s+==\\s+read_at\\)[\\s\\S]*?let\\s+split\\s*=\\s*returning\\.map\\(\\|output\\|\\s*\\{\\s*let\\s+at\\s*=\\s*input\\.schema\\(\\)\\.len\\(\\)\\s*-\\s*output\\.len\\(\\);\\s*\\(\\(0\\.\\.at\\)\\.collect::<Vec<_>>\\(\\),\\s*\\(at\\.\\.input\\.schema\\(\\)\\.len\\(\\)\\)\\.collect::<Vec<_>>\\(\\)\\)\\s*\\}\\);[\\s\\S]*?while\\s+let\\s+Some\\(batch\\)\\s*=\\s*cursor\\.next_batch\\(\\)\\.await\\?\\s*\\{\\s*let\\s+projected\\s*=\\s*split\\.as_ref\\(\\)\\.map\\(\\|\\(columns, _\\)\\|\\s*batch\\.project\\(columns\\)\\)\\.transpose\\(\\)\\?;\\s*let\\s+mutation\\s*=\\s*projected\\.as_ref\\(\\)\\.unwrap_or\\(\\&batch\\);[\\s\\S]*?mutation_encoding::stage_put\\(&mut\\s+self\\.writes\\.buffer,\\s+&table\\.table,\\s+&rows,\\s+mutation,\\s+read_at,\\s+memory\\)"
+        "an update's put stages its moves at the column of the field its rows were read at": "RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+=>\\s+read_at\\.map\\(\\|read_at\\|\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.position\\(\\|field\\|\\s+field\\.id\\s+==\\s+read_at\\)[\\s\\S]*?let\\s+split\\s*=\\s*returning\\.map\\(\\|output\\|\\s*\\{\\s*let\\s+at\\s*=\\s*input\\.schema\\(\\)\\.len\\(\\)\\s*-\\s*output\\.len\\(\\);\\s*\\(\\(0\\.\\.at\\)\\.collect::<Vec<_>>\\(\\),\\s*\\(at\\.\\.input\\.schema\\(\\)\\.len\\(\\)\\)\\.collect::<Vec<_>>\\(\\)\\)\\s*\\}\\);[\\s\\S]*?while\\s+let\\s+Some\\(batch\\)\\s*=\\s*cursor\\.next_batch\\(\\)\\.await\\?\\s*\\{\\s*let\\s+projected\\s*=\\s*split\\.as_ref\\(\\)\\.map\\(\\|\\(columns, _\\)\\|\\s*batch\\.project\\(columns\\)\\)\\.transpose\\(\\)\\?;\\s*let\\s+mutation\\s*=\\s*transaction_sql_step::mutation_page\\(projected\\.as_ref\\(\\),\\s+\\&batch\\);[\\s\\S]*?mutation_encoding::stage_put\\(&mut\\s+self\\.writes\\.buffer,\\s+&table\\.table,\\s+&rows,\\s+mutation,\\s+read_at,\\s+memory\\)"
       }
     },
     {
@@ -109,7 +109,7 @@
         "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs"
       ],
       "require": {
-        "an update that may move a column-placed row takes the row-by-row path": "if !self\\.writes\\.buffer\\.primary_key\\(table\\)\\.is_empty\\(\\) \\|\\| \\(self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+update\\) \\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}",
+        "an update that may move a column-placed row takes the row-by-row path": "let\\s+keyed\\s+=\\s+!self\\.writes\\.buffer\\.primary_key\\(table\\)\\.is_empty\\(\\);\\s+let\\s+placed\\s+=\\s+!keyed\\s+\\&\\&\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\);\\s+if\\s+!step::batch_write\\(keyed,\\s+placed,\\s+update\\)\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}",
         "the batched path is told whether the put is an update's": "if\\s+let\\s+Lowered::Rows\\(RowWrite\\s+\\{\\s+table,\\s+input,\\s+kind:\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\},\\s+returning:\\s+None\\s+\\}\\)\\s+=\\s+&lowered[\\s\\S]*?\\.try_argument_table\\(\\s+&table\\.table,\\s+input\\.as_ref\\(\\),\\s+read_at\\.is_some\\(\\),"
       }
     },

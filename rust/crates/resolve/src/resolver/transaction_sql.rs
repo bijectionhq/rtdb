@@ -189,10 +189,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         &self, sql: &str, options: rtdb_sql::PrepareOptions, planned: &mut Option<PlannedStatement>, catalog: &dyn rtdb_plan::Catalog,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(Lowered, Option<PreparedQuery>)> {
-        if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
-        if let Some(planned) = planned.as_ref().filter(|planned| planned.options == options) && planned.lookups.replay(catalog)? {
-            return Ok((planned.lowered.clone(), planned.query.clone()));
-        }
+        if planned.is_none() { *planned = self.plans.and_then(|plans| plans.get(sql)); }
+        if let Some(hit) = replay_plan(planned.as_ref(), &options, catalog)? { return Ok(hit); }
         let recording = rtdb_plan::RecordingCatalog::new(catalog);
         // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
         let planning = memory.scope();
@@ -212,17 +210,20 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         match lowered {
             Lowered::Rows(rows) => self.write_rows(rows, query, context, arguments, syntax, returned).await,
             Lowered::Assert { input, message } => {
-                let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
-                while let Some(batch) = cursor.next_batch().await? {
-                    if batch.num_rows() > 0 { return Ok(()); }
-                }
-                Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())))
+                let cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
+                assert_rows(cursor, message).await
             }
             Lowered::Catalog(ddl) => {
                 if let Some(reads) = &self.reads.claim_reads { reads.record_database(); }
                 self.declare(ddl)
             }
         }
+    }
+
+    fn write_position(&self, table: &rtdb_plan::QualifiedTable, input: &rtdb_plan::Relation, kind: &RowKind) -> Result<Option<usize>> {
+        if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
+        check_table(&table.table)?;
+        Self::read_position(input, kind)
     }
 
     /// The column of a put's input that holds the place each row was read at.
@@ -240,17 +241,12 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>, returned: Option<&mut ReturnedRows>,
     ) -> Result<()> {
         let RowWrite { table, input, kind, returning } = rows;
-        if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
-        check_table(&table.table)?;
-        let read_at = Self::read_position(&input, &kind)?;
+        let read_at = self.write_position(&table, &input, &kind)?;
         let split = returning.map(|output| {
             let at = input.schema().len() - output.len();
             ((0..at).collect::<Vec<_>>(), (at..input.schema().len()).collect::<Vec<_>>())
         });
-        let cursor = match query {
-            Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-            None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
-        };
+        let cursor = execute_prepared(input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
         // A put has no tombstone.
         let tombstone = match kind {
             RowKind::Patch { records } => return Box::pin(self.patch_sql_documents(&table.table, &records, arguments, cursor)).await,
@@ -268,13 +264,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     ) -> Result<()> {
         while let Some(batch) = cursor.next_batch().await? {
             let projected = split.as_ref().map(|(columns, _)| batch.project(columns)).transpose()?;
-            let mutation = projected.as_ref().unwrap_or(&batch);
+            let mutation = transaction_sql_step::mutation_page(projected.as_ref(), &batch);
             self.stage_mutation(table, mutation, read_at, tombstone)?;
-            if let Some((_, columns)) = &split
-                && let Some(returned) = returned.as_deref_mut()
-                && batch.num_rows() != 0
-            {
-                returned.push(batch.project(columns)?)?;
+            let columns = split.as_ref().map(|(_, columns)| columns);
+            if let Some((columns, sink)) = transaction_sql_step::return_page(batch.num_rows(), columns, returned.as_deref_mut()) {
+                sink.push(batch.project(columns)?)?;
             }
         }
         Ok(())
@@ -300,25 +294,23 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     /// Stages a catalog statement in the transaction, which its later statements read.
     fn declare(&mut self, ddl: Ddl) -> Result<()> {
+        let drop_kind = index_drop_kind(&ddl);
         match ddl {
-            Ddl::CreateTable { table, columns, primary_key, placement } => {
-                let table = table.table;
-                for (name, _) in &columns { rtdb_storage_encoding::key_id::require_application_column(name)?; }
-                self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
-                self.writes.buffer.create_sql_table(&table, &columns, primary_key, placement)
-            }
-            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => self.create_index(
-                NewIndex { if_not_exists, ..NewIndex::new(&SEARCH_INDEX, table, name, columns, search_options(analyzer.name(), history)) }),
-            Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => self.create_index(
-                NewIndex { if_not_exists, ..NewIndex::new(&ORDERED_INDEX, table, name, columns, BTreeMap::new()) }),
-            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
-                let options = vector_options(dimensions, &method, recall);
-                self.create_index(NewIndex { partition, if_not_exists, ..NewIndex::new(&VECTOR_INDEX, table, name, vec![column], options) })
-            }
-            Ddl::DropSearchIndex { name } => self.drop_index(&SEARCH_INDEX, name),
-            Ddl::DropOrderedIndex { name } => self.drop_index(&ORDERED_INDEX, name),
-            Ddl::DropVectorIndex { name } => self.drop_index(&VECTOR_INDEX, name),
+            Ddl::CreateTable { table, columns, primary_key, placement } => self.create_table(table.table, columns, primary_key, placement),
+            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => self.create_index(NewIndex { if_not_exists, ..NewIndex::new(&SEARCH_INDEX, table, name, columns, search_options(analyzer.name(), history)) }),
+            Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => self.create_index(NewIndex { if_not_exists, ..NewIndex::new(&ORDERED_INDEX, table, name, columns, BTreeMap::new()) }),
+            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => self.create_index(NewIndex { partition, if_not_exists, ..NewIndex::new(&VECTOR_INDEX, table, name, vec![column], vector_options(dimensions, &method, recall)) }),
+            Ddl::DropSearchIndex { name } | Ddl::DropOrderedIndex { name } | Ddl::DropVectorIndex { name } => self.drop_index(drop_kind, name),
         }
+    }
+
+    fn create_table(
+        &mut self, table: TableRef, columns: Vec<(String, LogicalType)>, primary_key: Vec<String>,
+        placement: rtdb_storage_encoding::id::PlacementClass,
+    ) -> Result<()> {
+        for (name, _) in &columns { rtdb_storage_encoding::key_id::require_application_column(name)?; }
+        self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
+        self.writes.buffer.create_sql_table(&table, &columns, primary_key, placement)
     }
 
     fn create_index(&mut self, index: NewIndex) -> Result<()> {
@@ -370,21 +362,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let mut valid = None;
         let mut records = records.iter();
         while let Some(page) = cursor.next_batch().await? {
-            let batch = page.as_record_batch();
-            let schema = batch.schema_ref();
-            let doc = schema.index_of("doc").map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
-            let _bindings = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
-            let documents = ColumnReader::new(schema.field(doc))?;
-            let from = mutation_column(batch, "_valid_from")?;
-            let to = mutation_column(batch, "_valid_to")?;
-            for row in 0..batch.num_rows() {
-                if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
-                let record = records.next()
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has more rows than records"))?;
-                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, named_fields(record, arguments)?.as_ref())? {
-                    return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
-                }
-            }
+            append_patch_page(page.as_record_batch(), memory, &mut rows, &mut records, arguments, &mut valid)?;
         }
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
@@ -410,7 +388,6 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     /// Patches one round of [`patch_rounds`] in one query.
     async fn patch_round(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
         let (from, to) = transaction_sql_step::patch_bounds(from, to, self.writes.tx_key().system_time, Timestamp::MAX);
         let valid = interval(from, to)?;
         if documents.array().is_empty() { return Ok(()); }
@@ -425,21 +402,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             .collect::<Result<Vec<_>>>()?;
         let batch = documents.patch_parameter(&iids, &self.reads.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.as_record_batch().schema_ref().field(0))?;
-        let LogicalType::List { element, .. } = &ty else {
-            return Err(Anomaly::from_code(crate::errors::PATCH_PARAMETERS, "Patch argument has no documents"));
-        };
-        let mut binder = Binder::default();
-        let element = binder.field("patch_doc", None, element.as_ref().clone())?;
-        let expr = Expr::Parameter { index: 0, data_type: ty.clone() };
-        let rows = Arc::new(Relation::new(Schema::new(vec![element.clone()])?, RelationNode::ColumnTable { expr, element: element.clone() })?);
-        let expressions = ["_iid", "doc"].into_iter().map(|name| {
-            let data_type = rtdb_plan::field_type(&element.data_type, name);
-            Ok(NamedExpr {
-                field: binder.field(name, None, data_type.clone())?,
-                expr: Expr::Field { expr: Box::new(element.expression()), name: name.into(), data_type },
-            })
-        }).collect::<Result<Vec<_>>>()?;
-        let input = Arc::new(rows.project(expressions)?);
+        let input = patch_input(&ty)?;
         let iids = iids.into_iter().collect();
         self.execute_patch(table, input, valid, iids, Some(BoundArgumentRow::Arrow { batch: &batch, row: 0, types: &[ty] })).await
     }
@@ -458,6 +421,71 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 }
 
+fn index_drop_kind(ddl: &Ddl) -> &'static IndexKind {
+    transaction_sql_step::drop_kind(
+        matches!(ddl, Ddl::DropOrderedIndex { .. }), matches!(ddl, Ddl::DropVectorIndex { .. }),
+        &ORDERED_INDEX, &VECTOR_INDEX, &SEARCH_INDEX,
+    )
+}
+
+fn replay_plan(
+    planned: Option<&PlannedStatement>, options: &rtdb_sql::PrepareOptions, catalog: &dyn rtdb_plan::Catalog,
+) -> Result<Option<(Lowered, Option<PreparedQuery>)>> {
+    let Some(plan) = planned else { return Ok(None); };
+    if &plan.options != options { return Ok(None); }
+    if !plan.lookups.replay(catalog)? { return Ok(None); }
+    Ok(Some((plan.lowered.clone(), plan.query.clone())))
+}
+
+async fn assert_rows(mut cursor: QueryCursor, message: Option<String>) -> Result<()> {
+    while let Some(batch) = cursor.next_batch().await? {
+        if transaction_sql_step::assertion_met(batch.num_rows()) { return Ok(()); }
+    }
+    Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())))
+}
+
+fn append_patch_page(
+    batch: &RecordBatch, memory: &Arc<MemoryBudget>, rows: &mut DocumentBuilder,
+    records: &mut std::slice::Iter<'_, RecordFields>, arguments: Option<BoundArgumentRow<'_>>,
+    valid: &mut Option<(Timestamp, Timestamp)>,
+) -> Result<()> {
+    let schema = batch.schema_ref();
+    let doc = schema.index_of("doc").map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
+    let _bindings = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
+    let documents = ColumnReader::new(schema.field(doc))?;
+    let from = mutation_column(batch, "_valid_from")?;
+    let to = mutation_column(batch, "_valid_to")?;
+    for row in 0..batch.num_rows() {
+        if valid.is_none() { *valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
+        let record = records.next()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has more rows than records"))?;
+        if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, named_fields(record, arguments)?.as_ref())? {
+            return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
+        }
+    }
+    Ok(())
+}
+
+fn patch_input(ty: &LogicalType) -> Result<Arc<rtdb_plan::Relation>> {
+    use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
+    let LogicalType::List { element, .. } = ty else {
+        return Err(Anomaly::from_code(crate::errors::PATCH_PARAMETERS, "Patch argument has no documents"));
+    };
+    let mut binder = Binder::default();
+    let element = binder.field("patch_doc", None, element.as_ref().clone())?;
+    let expr = Expr::Parameter { index: 0, data_type: ty.clone() };
+    let rows = Arc::new(Relation::new(Schema::new(vec![element.clone()])?, RelationNode::ColumnTable { expr, element: element.clone() })?);
+    let expressions = ["_iid", "doc"].into_iter().map(|name| {
+        let data_type = rtdb_plan::field_type(&element.data_type, name);
+        Ok(NamedExpr {
+            field: binder.field(name, None, data_type.clone())?,
+            expr: Expr::Field { expr: Box::new(element.expression()), name: name.into(), data_type },
+        })
+    }).collect::<Result<Vec<_>>>()?;
+    let input = Arc::new(rows.project(expressions)?);
+    Ok(input)
+}
+
 /// How many different sets of fields the documents of one patch may name. Each set takes a query of its own.
 const PATCH_FIELD_SETS: usize = 256;
 
@@ -469,13 +497,10 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
     let rows = documents.rows();
     let (labels, count) = row_labels(rows, locality);
     let bytes = rows.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
-    let _merged = if count < rows.len() { Some(memory.reserve(bytes)?) } else { None };
+    let _merged = transaction_sql_step::merge_charge(count, rows.len(), bytes).map(|charge| memory.reserve(charge)).transpose()?;
     let entities = grouped(&labels, count).into_iter().filter_map(|group| merged_document(rows, group)).collect::<Vec<_>>();
     let (labels, sets) = field_set_labels(&entities);
-    if !transaction_sql_step::field_sets_fit(sets, PATCH_FIELD_SETS) {
-        return Err(Anomaly::from_code(crate::errors::PATCH_FIELD_SETS, format!(
-            "The records of one PATCH name {sets} different sets of fields, and at most {PATCH_FIELD_SETS} are allowed: use several statements")));
-    }
+    check_field_sets(sets)?;
     if transaction_sql_step::one_round(sets, entities.len(), rows.len()) { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
     let _copies = memory.reserve(bytes)?;
     grouped(&labels, sets).into_iter().map(|round| {
@@ -484,14 +509,26 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
     }).collect()
 }
 
+fn check_field_sets(sets: usize) -> Result<()> {
+    if !transaction_sql_step::field_sets_fit(sets, PATCH_FIELD_SETS) {
+        return Err(Anomaly::from_code(crate::errors::PATCH_FIELD_SETS, format!(
+            "The records of one PATCH name {sets} different sets of fields, and at most {PATCH_FIELD_SETS} are allowed: use several statements")));
+    }
+    Ok(())
+}
+
+fn group_key(row: &StructFields<Value>, column: &str) -> Option<EntityId> {
+    transaction_sql_step::grouping_id(row.get(column)?.entity_id())
+}
+
 /// For each document the number of its row, counted in the order the rows first come, and how many rows there are.
 fn row_labels(rows: &[StructFields<Value>], locality: Option<&str>) -> (Vec<usize>, usize) {
     let mut keys = BTreeMap::new();
     let mut count = 0;
     let labels = rows.iter().map(|row| {
         // A document without a valid `_id` stays alone, and its round refuses it.
-        let id = row.get("_id").and_then(|id| id.entity_id().ok());
-        let placed = locality.and_then(|column| row.get(column)?.entity_id().ok());
+        let id = group_key(row, "_id");
+        let placed = locality.and_then(|column| group_key(row, column));
         let label = id.map_or(count, |id| *keys.entry((id, placed)).or_insert(count));
         count = transaction_sql_step::groups_after(label, count);
         label
@@ -530,6 +567,13 @@ fn parameter_types(arguments: Option<BoundArgumentRow<'_>>) -> BTreeMap<usize, L
     }
 }
 
+fn value_fields(value: Option<&Value>) -> BTreeSet<String> {
+    match value {
+        Some(Value::Struct(fields)) => fields.keys().cloned().collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
 /// The fields that `record` names under `arguments`.
 fn named_fields<'a>(record: &'a RecordFields, arguments: Option<BoundArgumentRow<'_>>) -> Result<Cow<'a, BTreeSet<String>>> {
     let index = match record {
@@ -537,10 +581,7 @@ fn named_fields<'a>(record: &'a RecordFields, arguments: Option<BoundArgumentRow
         RecordFields::Argument(index) => *index,
     };
     match arguments {
-        Some(BoundArgumentRow::Values { values, .. }) => Ok(Cow::Owned(match values.get(index) {
-            Some(Value::Struct(fields)) => fields.keys().cloned().collect(),
-            _ => BTreeSet::new(),
-        })),
+        Some(BoundArgumentRow::Values { values, .. }) => Ok(Cow::Owned(value_fields(values.get(index)))),
         Some(BoundArgumentRow::Arrow { batch, row, .. }) => argument_fields(batch.as_record_batch(), index, row).map(Cow::Owned),
         None => Ok(Cow::Owned(BTreeSet::new())),
     }
@@ -605,6 +646,10 @@ fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> Ce
         return legs.iter().find(|(leg, _)| *leg == tag)
             .map_or(CellState::Null, |(_, leg)| cell_state(leg, union.child(tag).as_ref(), union.value_offset(row)));
     }
+    scalar_cell(field, column, row)
+}
+
+fn scalar_cell(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> CellState {
     if field.data_type() == &arrow_schema::DataType::Null {
         return transaction_sql_step::empty_cell(field.is_nullable());
     }
@@ -629,6 +674,10 @@ pub(super) struct PlannedStatement {
     pub(super) query: Option<PreparedQuery>,
 }
 
+fn has_stable_expression(relation: &rtdb_plan::Relation) -> bool {
+    relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_plan::Volatility::Stable)
+}
+
 /// Whether a lowered statement's input may read the transaction's own writes: anything but literal rows and the
 /// expressions over them may, and so may an expression that resolves a relation through the catalog.
 fn reads_tables(lowered: &Lowered) -> bool {
@@ -637,9 +686,7 @@ fn reads_tables(lowered: &Lowered) -> bool {
         let literal_operator = matches!(relation.node(),
             N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. }
             | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. });
-        let stable = literal_operator.then(|| {
-            relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_plan::Volatility::Stable)
-        });
+        let stable = literal_operator.then(|| has_stable_expression(relation));
         transaction_sql_w43_step::reads_here(stable)
             || relation.children().into_iter().any(|child| reads(child))
     }
@@ -656,20 +703,23 @@ async fn execute(
     syntax: Option<Arc<MemoryReservation>>,
     claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<QueryCursor> {
-    check_argument_count(&input, arguments)?;
-    let query = PreparedQuery::new_in(input, &context.memory)?;
-    run_prepared(query, context, arguments, syntax, claim_reads).await
+    execute_prepared(input, None, context, arguments, syntax, claim_reads).await
 }
-/// Runs `query`, prepared from `input`.
+
+/// Reuse the prepared input when one is available.
 async fn execute_prepared(
-    input: &rtdb_plan::Relation,
-    query: PreparedQuery,
+    input: Arc<rtdb_plan::Relation>,
+    query: Option<PreparedQuery>,
     context: Arc<QueryContext>,
     arguments: Option<BoundArgumentRow<'_>>,
     syntax: Option<Arc<MemoryReservation>>,
     claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<QueryCursor> {
-    check_argument_count(input, arguments)?;
+    check_argument_count(&input, arguments)?;
+    let query = match query {
+        Some(query) => query,
+        None => PreparedQuery::new_in(input, &context.memory)?,
+    };
     run_prepared(query, context, arguments, syntax, claim_reads).await
 }
 
@@ -696,17 +746,17 @@ async fn run_prepared(
             }
             query.execute_arrow_columns(context, batch.clone(), row, types).await
         }
-        Some(BoundArgumentRow::Values { values, .. }) => {
-            if let Some(reads) = claim_reads {
-                reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(values)));
-            }
-            query.execute_columns(context, values.to_vec()).await
-        }
-        None => {
-            if let Some(reads) = claim_reads {
-                reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
-            }
-            query.execute_columns(context, Vec::new()).await
-        }
+        Some(BoundArgumentRow::Values { values, .. }) => run_values(query, context, values, claim_reads).await,
+        None => run_values(query, context, &[], claim_reads).await,
     }
+}
+
+async fn run_values(
+    query: PreparedQuery, context: Arc<QueryContext>, values: &[Value],
+    claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
+) -> Result<QueryCursor> {
+    if let Some(reads) = claim_reads {
+        reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(values)));
+    }
+    query.execute_columns(context, values.to_vec()).await
 }

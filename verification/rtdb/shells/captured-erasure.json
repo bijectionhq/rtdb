@@ -314,7 +314,7 @@
         "rust/crates/resolve/src/resolver/transaction_sql.rs"
       ],
       "require": {
-        "plan execution refuses an attachment column before opening a table write": "Ddl::CreateTable \\{ table, columns, primary_key, placement \\} => \\{\\s*let table = table\\.table;\\s*for \\(name, _\\) in &columns \\{\\s*rtdb_storage_encoding::key_id::require_application_column\\(name\\)\\?;\\s*\\}\\s*self\\.writes\\.declare_table"
+        "plan execution refuses an attachment column before opening a table write": "Ddl::CreateTable \\{ table, columns, primary_key, placement \\} => self\\.create_table\\(table\\.table, columns, primary_key, placement\\),[\\s\\S]*?fn create_table\\([^{]*\\{\\s*for \\(name, _\\) in &columns \\{\\s*rtdb_storage_encoding::key_id::require_application_column\\(name\\)\\?;\\s*\\}\\s*self\\.writes\\.declare_table"
       }
     },
     {

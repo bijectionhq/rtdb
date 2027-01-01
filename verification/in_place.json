@@ -164279,7 +164279,15 @@
         "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::lookahead": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
         "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::source_index": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
         "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::run_step": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
-        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::interleave_failure": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs"
+        "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::interleave_failure": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::assertion_met": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::mutation_page": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::return_page": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::merge_charge": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::drop_kind": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::grouping_id": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::batch_write": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::page_failure": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs"
       },
       "controls": {
         "a_document_is_dropped": {
@@ -164945,6 +164953,62 @@
           "find": "    if exhausted || fault { Err(error) }",
           "replace": "    if exhausted && fault { Err(error) }",
           "defect": "Swallow a resource refusal."
+        },
+        "resolve_l2_assertion_met": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::assertion_met",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "fn assertion_met(rows: usize) -> bool { rows != 0 }",
+          "replace": "fn assertion_met(rows: usize) -> bool { rows == 0 }",
+          "defect": "Accept an empty assertion."
+        },
+        "resolve_l2_mutation_page": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::mutation_page",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "match projected { Some(page) => page, None => original }\n}",
+          "replace": "match projected { Some(page) => original, None => original }\n}",
+          "defect": "Write returning columns into the mutation."
+        },
+        "resolve_l2_return_page": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::return_page",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "if rows == 0 { return None; }\n    match (columns, sink)",
+          "replace": "if rows != 0 { return None; }\n    match (columns, sink)",
+          "defect": "Discard nonempty returning pages."
+        },
+        "resolve_l2_merge_charge": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::merge_charge",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "if entities < rows { Some(bytes) }",
+          "replace": "if entities <= rows { Some(bytes) }",
+          "defect": "Charge unmerged documents."
+        },
+        "resolve_l2_drop_kind": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::drop_kind",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "if ordered { ordered_kind } else if vector { vector_kind } else { search_kind }",
+          "replace": "if ordered { vector_kind } else if vector { ordered_kind } else { search_kind }",
+          "defect": "Exchange vector and ordered index drops."
+        },
+        "resolve_l2_grouping_id": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::grouping_id",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "match value { Ok(id) => Some(id), Err(_error) => None }",
+          "replace": "match value { Ok(_id) => None, Err(_error) => None }",
+          "defect": "Lose valid entity keys during patch grouping."
+        },
+        "resolve_l2_batch_write": {
+          "function": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::batch_write",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "!keyed && (!placed || !update)",
+          "replace": "!keyed && (!placed || update)",
+          "defect": "Batch a moving update without staging the prior key."
+        },
+        "resolve_l2_page_failure": {
+          "function": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::page_failure",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    if row_local { Ok(false) } else { Err(error) }",
+          "replace": "    if row_local { Err(error) } else { Ok(false) }",
+          "defect": "Retry a non-row failure and suppress its error."
         }
       }
     },
