@@ -667,3 +667,73 @@ pub(crate) fn assert_exists(exists: bool, open: bool, negated: bool, next_exists
 pub(crate) fn primary_key(already: bool) -> Result<bool, ()> {
     if already { Err(()) } else { Ok(true) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (binds && at && time && zone),
+))]
+pub(crate) fn zone_tail(binds: bool, at: bool, time: bool, zone: bool) -> bool {
+    binds && at && time && zone
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (like || ilike),
+))]
+pub(crate) fn like_head(like: bool, ilike: bool) -> bool {
+    like || ilike
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (explicit || bare),
+))]
+pub(crate) fn substring_from(explicit: bool, bare: bool) -> bool {
+    explicit || bare
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((object || record) && open),
+))]
+pub(crate) fn record_head(object: bool, record: bool, open: bool) -> bool {
+    (object || record) && open
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (prefix && open && close && valid),
+))]
+pub(crate) fn binary_form(prefix: bool, open: bool, close: bool, valid: bool) -> bool {
+    prefix && open && close && valid
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (characters || octets),
+))]
+pub(crate) fn using_units(characters: bool, octets: bool) -> bool {
+    characters || octets
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!quoted && (short || full)),
+))]
+pub(crate) fn character_length(quoted: bool, short: bool, full: bool) -> bool {
+    !quoted && (short || full)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (frame || partition || order),
+))]
+pub(crate) fn window_clause(frame: bool, partition: bool, order: bool) -> bool {
+    frame || partition || order
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (open || dot),
+))]
+pub(crate) fn niladic_blocked(open: bool, dot: bool) -> bool {
+    open || dot
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (left && right),
+))]
+pub(crate) fn array_brackets(left: bool, right: bool) -> bool {
+    left && right
+}

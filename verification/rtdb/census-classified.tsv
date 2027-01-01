@@ -43882,3 +43882,14 @@ rust/crates/sql-syntax/src/parser.rs	script_gap_error	shell	formats the leading 
 rust/crates/sql-syntax/src/parser.rs	take_parameter	shell	consumes a positional or anonymous parameter selected by parameter
 rust/crates/sql-syntax/src/parser.rs	try_parse_close_or_unlisten	shell	consumes ALL or the wildcard for session cleanup
 rust/crates/sql-syntax/src/parser.rs	try_temporal_point	shell	reads the ALL or AS OF form selected by keyword_pair
+rust/crates/sql-syntax/src/parser.rs	infix_operand	shell	combines operator lookup with the contracted operand_floor
+rust/crates/sql-syntax/src/parser.rs	niladic_word	shell	reads the canonical niladic spelling or unclassified SESSION_USER
+rust/crates/sql-syntax/src/parser.rs	parse_call_arg	shell	reads one wildcard or expression in a comma_list
+rust/crates/sql-syntax/src/parser.rs	parse_position_haystack	shell	reads the haystack and units under a single budget-error boundary
+rust/crates/sql-syntax/src/parser.rs	parse_substring_comma_args	shell	reads the comma form of the substring arguments
+rust/crates/sql-syntax/src/parser.rs	position_needle_prefix	shell	copies the candidate prefix into the budgeted needle parser
+rust/crates/sql-syntax/src/parser.rs	reserved_word	shell	reads the verified keyword reservation class
+rust/crates/sql-syntax/src/parser.rs	single_expression	shell	projects single-operand syntax for call_using_clause_admitted
+rust/crates/sql-syntax/src/parser.rs	starts_frame	shell	projects the frame keyword class for window_base_ident_admitted
+rust/crates/sql-syntax/src/parser.rs	try_parse_brace_or_paren	shell	reads a brace record or a parenthesized expression
+rust/crates/sql-syntax/src/parser.rs	window_order	shell	reads an optional window ordering list

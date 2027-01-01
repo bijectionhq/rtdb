@@ -183692,7 +183692,17 @@
         "rtdb_sql_syntax::parser_step::script_gap": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::session_authorization": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::session_characteristics": "rust/crates/sql-syntax/src/parser_step.rs",
-        "rtdb_sql_syntax::parser_step::zone_head": "rust/crates/sql-syntax/src/parser_step.rs"
+        "rtdb_sql_syntax::parser_step::zone_head": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::array_brackets": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::binary_form": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::character_length": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::like_head": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::niladic_blocked": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::record_head": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::substring_from": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::using_units": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::window_clause": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::zone_tail": "rust/crates/sql-syntax/src/parser_step.rs"
       },
       "controls": {
         "quoted_ident_leaves_delimiter": {
@@ -184540,6 +184550,76 @@
           "find": "else if timezone && !separator { Some(false) } else { None }\n}",
           "replace": "else if timezone { Some(false) } else { None }\n}",
           "defect": "Steals TIMEZONE assignments from generic settings."
+        },
+        "sql_array_brackets_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::array_brackets",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    left && right\n}",
+          "replace": "    left\n}",
+          "defect": "Consumes a nonempty bracket pair as an array dimension."
+        },
+        "sql_binary_form_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::binary_form",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    prefix && open && close && valid\n}",
+          "replace": "    prefix && open && valid\n}",
+          "defect": "Ignores a missing closing delimiter in a binary literal."
+        },
+        "sql_character_length_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::character_length",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !quoted && (short || full)\n}",
+          "replace": "    short || full\n}",
+          "defect": "Admits quoted length function names."
+        },
+        "sql_like_head_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::like_head",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    like || ilike\n}",
+          "replace": "    like\n}",
+          "defect": "Skips ILIKE after NOT."
+        },
+        "sql_niladic_blocked_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::niladic_blocked",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    open || dot\n}",
+          "replace": "    open\n}",
+          "defect": "Consumes a qualified name as a niladic value."
+        },
+        "sql_record_head_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::record_head",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    (object || record) && open\n}",
+          "replace": "    object || record\n}",
+          "defect": "Treats bare record names as constructors."
+        },
+        "sql_substring_from_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::substring_from",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    explicit || bare\n}",
+          "replace": "    explicit\n}",
+          "defect": "Misses the bare start operand of SUBSTRING."
+        },
+        "sql_using_units_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::using_units",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    characters || octets\n}",
+          "replace": "    characters\n}",
+          "defect": "Rejects OCTETS units."
+        },
+        "sql_window_clause_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::window_clause",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    frame || partition || order\n}",
+          "replace": "    partition || order\n}",
+          "defect": "Allows a frame keyword to be consumed as a base name."
+        },
+        "sql_zone_tail_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::zone_tail",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    binds && at && time && zone\n}",
+          "replace": "    at && time && zone\n}",
+          "defect": "Ignores the Pratt binding floor for AT TIME ZONE."
         }
       }
     },
