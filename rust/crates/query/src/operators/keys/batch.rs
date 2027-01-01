@@ -8,7 +8,7 @@ use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use {
-    rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
+    rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}, paid::PaidVec},
     rtdb_storage_encoding::id::StatsSeed,
     rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
     rtdb_value::error::Result,
@@ -50,19 +50,36 @@ impl<'a> KeyColumns<'a> {
         Ok(batch_keys_step::projection_width(self.positions.map(<[usize]>::len), self.batch.columns.len()))
     }
 
-    fn bind_readers(&self, width: usize) -> Option<Vec<TypedKeyColumn<'a>>> {
-        (0..width).map(|index| {
-            let col_idx = self.positions.map_or(Some(index), |positions| positions.get(index).copied())?;
-            TypedKeyColumn::bind(self.batch.columns.get(col_idx)?)
-        }).collect()
+    fn bind_reader(&self, index: usize) -> Option<TypedKeyColumn<'a>> {
+        let position = self.positions.map_or(Some(index), |positions| positions.get(index).copied())?;
+        TypedKeyColumn::bind(self.batch.columns.get(position)?)
     }
 
     pub fn bind_typed(self, context: &dyn KeyWork) -> Result<Option<TypedKeys<'a>>> {
         let width = self.validate_positions()?;
-        let bytes = width.checked_mul(size_of::<TypedKeyColumn<'_>>()).ok_or_else(size_error)?;
-        let Some(readers) = self.bind_readers(width) else { return Ok(None); };
-        let reservation = context.memory().reserve(bytes)?;
-        Ok(Some(TypedKeys { source: self, readers, _reservation: reservation }))
+        let readers = match width {
+            0 => KeyReaders::Empty,
+            1 => {
+                let Some(reader) = self.bind_reader(0) else { return Ok(None); };
+                KeyReaders::One(reader)
+            }
+            _ => {
+                let Some(first) = self.bind_reader(0) else { return Ok(None); };
+                let mut readers = match PaidVec::with_capacity(context.memory(), width) {
+                    Ok(readers) => readers,
+                    // A non-scalar key never requires a typed reader inventory.
+                    Err(_) if (1..width).any(|index| self.bind_reader(index).is_none()) => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                readers.push(first)?;
+                for index in 1..width {
+                    let Some(reader) = self.bind_reader(index) else { return Ok(None); };
+                    readers.push(reader)?;
+                }
+                KeyReaders::Many(readers)
+            }
+        };
+        Ok(Some(TypedKeys { source: self, readers }))
     }
 }
 
@@ -134,10 +151,25 @@ impl<'a> TypedKeyColumn<'a> {
     }
 }
 
+enum KeyReaders<'a> {
+    Empty,
+    One(TypedKeyColumn<'a>),
+    Many(PaidVec<TypedKeyColumn<'a>>),
+}
+
+impl<'a> KeyReaders<'a> {
+    fn as_slice(&self) -> &[TypedKeyColumn<'a>] {
+        match self {
+            Self::Empty => &[],
+            Self::One(reader) => std::slice::from_ref(reader),
+            Self::Many(readers) => readers,
+        }
+    }
+}
+
 pub struct TypedKeys<'a> {
     source: KeyColumns<'a>,
-    readers: Vec<TypedKeyColumn<'a>>,
-    _reservation: Arc<MemoryReservation>,
+    readers: KeyReaders<'a>,
 }
 
 impl TypedKeys<'_> {
@@ -145,13 +177,15 @@ impl TypedKeys<'_> {
     pub fn hash_into(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: KeyHash) -> Result<()> {
         let len = self.source.batch.len;
         assert_eq!(len, hashes.len());
-        hashes.fill(0);
-        for column in &self.readers {
+        let readers = self.readers.as_slice();
+        if readers.is_empty() { hashes.fill(0); }
+        for (index, column) in readers.iter().enumerate() {
             let mut output = hashes.iter_mut().enumerate();
             column.visit(len, |key| {
                 let (row, hash) = output.next().ok_or_else(|| super::super::broken("A key column emits more keys than rows"))?;
                 context.check_cancelled_at(row)?;
-                *hash = combine_cell_hash(*hash, hashing.scalar(key) as i32);
+                let previous = if index == 0 { 0 } else { *hash };
+                *hash = combine_cell_hash(previous, hashing.scalar(key) as i32);
                 Ok(())
             })?;
         }
@@ -162,7 +196,7 @@ impl TypedKeys<'_> {
         Key {
             source: ArrowKey { columns: &self.source.batch.columns, row, shape },
             positions: self.source.positions,
-            typed: Some(&self.readers),
+            typed: Some(self.readers.as_slice()),
             values: Vec::new(),
             has_uri: false,
             index_temporals: false,
@@ -171,7 +205,7 @@ impl TypedKeys<'_> {
     }
 
     fn equal_rows(&self, left: usize, right: usize) -> bool {
-        self.readers.iter().all(|column| column.read(left).equal(column.read(right)) == Some(true))
+        self.readers.as_slice().iter().all(|column| column.read(left).equal(column.read(right)) == Some(true))
     }
 }
 
@@ -1444,6 +1478,34 @@ mod tests {
             RecordBatch::try_new(schema, vec![numbers, Arc::new(StringArray::from(texts))])
                 .unwrap();
         ColumnBatch::from_funded(FundedBatch::admit_raw(batch, &context.memory).unwrap(), &context.memory).unwrap()
+    }
+
+    #[test]
+    fn single_key_readers_are_inline_and_composite_keys_are_prepaid() {
+        let context = context();
+        let mut page = batch(Arc::new(Int64Array::from(vec![Some(-2), None])), vec![Some("a"), Some("b")], &context);
+        let (complex, charge) = rtdb_columnar::pack_evaluated_column(&[Value::list(vec![Value::I64(4)]), Value::Null], &context.memory).unwrap();
+        page.append_column(complex, charge, &context.memory).unwrap();
+        let hashing = KeyHash::group(context.timezone);
+        let pressure = context.memory.reserve(context.memory.available_bytes()).unwrap();
+        for positions in [&[][..], &[0][..], &[1][..]] {
+            let typed = KeyColumns::projection(&page, positions).bind_typed(&context).unwrap().unwrap();
+            let mut hashes = [u32::MAX; 2];
+            typed.hash_into(&mut hashes, &context, hashing).unwrap();
+            for (row, hash) in hashes.into_iter().enumerate() {
+                let key = Key::for_columns(&page, row, BatchShape::Native, positions, &context).unwrap();
+                assert_eq!(hash, key.hash(hashing).unwrap());
+            }
+        }
+        assert!(KeyColumns::projection(&page, &[0, 2]).bind_typed(&context).unwrap().is_none());
+        assert!(matches!(KeyColumns::projection(&page, &[0, 1]).bind_typed(&context), Err(error) if error.is_memory_exhausted()));
+        assert!(matches!(KeyColumns::projection(&page, &[0, 3]).bind_typed(&context), Err(error) if error.code == rtdb_columnar::errors::COLUMN_GATHER));
+        drop(pressure);
+        let before = context.memory.used_bytes();
+        let typed = KeyColumns::projection(&page, &[1, 0, 1]).bind_typed(&context).unwrap().unwrap();
+        assert_eq!(context.memory.used_bytes() - before, 3 * size_of::<TypedKeyColumn<'_>>());
+        drop(typed);
+        assert_eq!(context.memory.used_bytes(), before);
     }
 
     #[test]

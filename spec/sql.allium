@@ -433,6 +433,7 @@
 -- No guard and no digest reads such an answer. The recorded answers are those of native typed reads, which keep the zeros apart and write each NaN in one form.
 -- An ORDER BY of a query and of a window use one order, so both zeros are peers in it, and later keys or the input order decide between them.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.
+-- A scalar key reader can live on the caller's stack, and a vector of key readers is funded before allocation.
 -- A group is found by that hash and equality, never by adjacency in a sort order: a text and a keyword of the same bytes are one group and sort apart.
 -- An object id equals only an id of its own catalog, in filters, joins and groups alike.
 -- Every relnamespace that pg_class shows a reader is the oid of exactly one row that pg_namespace shows the same reader.
