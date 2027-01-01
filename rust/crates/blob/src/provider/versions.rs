@@ -145,28 +145,35 @@ impl VersionInventory for Inventory {
     }
 }
 
-#[derive(Default)]
-struct RetirementTargets {
+struct RetirementTargets<'a> {
+    key: &'a str,
+    // Within this traversal the suffix and version uniquely identify a physical entry.
     seen: BTreeSet<(String, String)>,
     older: Vec<String>,
     current: Option<String>,
 }
 
-impl RetirementTargets {
+impl<'a> RetirementTargets<'a> {
+    fn new(key: &'a str) -> Self {
+        Self { key, seen: BTreeSet::new(), older: Vec::new(), current: None }
+    }
+
     fn record(
-        &mut self, key: &str, name: String, version: String, latest: Option<bool>,
+        &mut self, name: String, version: String, latest: Option<bool>,
         check_selector: impl FnOnce(&str) -> Result<()>,
     ) -> Result<()> {
-        let in_prefix = name.starts_with(key);
-        let fresh = self.seen.insert((name.clone(), version.clone()));
-        let selected = versions_w51_step::select_target(in_prefix, name == key, fresh)
+        let suffix = name.strip_prefix(self.key);
+        let exact = suffix == Some("");
+        let selector = exact.then(|| version.clone());
+        let fresh = suffix.is_some_and(|rest| self.seen.insert((rest.to_owned(), version)));
+        let selected = versions_w51_step::select_target(suffix.is_some(), exact, fresh)
             .map_err(|()| Error::InvalidInventory { key: name })?;
-        if !selected { return Ok(()); }
+        let Some(version) = selector.filter(|_| selected) else { return Ok(()) };
         check_selector(&version)?;
         match versions_w51_step::placement(latest, self.current.is_some()) {
             Placement::Older => self.older.push(version),
             Placement::Current => self.current = Some(version),
-            Placement::DuplicateCurrent => return Err(Error::InvalidInventory { key: key.into() }),
+            Placement::DuplicateCurrent => return Err(Error::InvalidInventory { key: self.key.into() }),
         }
         Ok(())
     }
@@ -176,12 +183,12 @@ impl RetirementTargets {
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 async fn targets(source: &Source, key: &str) -> Result<Vec<String>> {
     let mut cursors: Vec<VersionCursor> = Vec::new();
-    let mut targets = RetirementTargets::default();
+    let mut targets = RetirementTargets::new(key);
     loop {
         let store = source.current().await?;
         let page = store.list_versions(key, cursors.last(), DEFAULT_LIST_PAGE_LIMIT).await.map_err(|e| failure(key, e))?;
         for entry in page.entries {
-            targets.record(key, entry.key, entry.version, entry.is_latest, |version| source.check_selector(version))?;
+            targets.record(entry.key, entry.version, entry.is_latest, |version| source.check_selector(version))?;
         }
         let Some(next) = page.next else {
             return Ok(deletion_order(targets.older, targets.current));
@@ -271,10 +278,10 @@ mod tests {
 
     #[test]
     fn only_exact_versions_are_checked_and_the_current_one_retires_last() {
-        let mut targets = RetirementTargets::default();
-        targets.record("a", "ab".into(), "v3".into(), Some(true), |_| panic!()).unwrap();
+        let mut targets = RetirementTargets::new("a");
+        targets.record("ab".into(), "v3".into(), Some(true), |_| panic!()).unwrap();
         for (version, latest) in [("v3", Some(true)), ("v1", None), ("v2", Some(false))] {
-            targets.record("a", "a".into(), version.into(), latest, |selector| {
+            targets.record("a".into(), version.into(), latest, |selector| {
                 assert_eq!(selector, version);
                 Ok(())
             }).unwrap();
@@ -283,17 +290,37 @@ mod tests {
     }
 
     #[test]
+    fn retirement_keeps_only_suffixes_and_moves_sibling_versions_into_duplicate_detection() {
+        let key = "é".repeat(256);
+        let mut targets = RetirementTargets::new(&key);
+        let other = format!("{key}/tail");
+        let version = "opaque".to_owned();
+        let start = version.as_ptr();
+        targets.record(other.clone(), version, None, |_| panic!()).unwrap();
+        let (suffix, recorded) = targets.seen.first().unwrap();
+        assert_eq!(suffix, "/tail");
+        assert_eq!(recorded.as_ptr(), start);
+        targets.record(key.clone(), "opaque".into(), Some(true), |_| Ok(())).unwrap();
+        targets.record(format!("{key}é"), "opaque".into(), Some(true), |_| panic!()).unwrap();
+        for repeated in [&other, &key] {
+            let result = targets.record(repeated.to_owned(), "opaque".into(), None, |_| panic!());
+            assert!(matches!(result, Err(Error::InvalidInventory { key }) if &key == repeated));
+        }
+        assert_eq!(deletion_order(targets.older, targets.current), ["opaque"]);
+    }
+
+    #[test]
     fn malformed_inventory_and_selector_failures_stop_retirement() {
-        let mut targets = RetirementTargets::default();
-        targets.record("a", "ab".into(), "v".into(), None, |_| panic!()).unwrap();
+        let mut targets = RetirementTargets::new("a");
+        targets.record("ab".into(), "v".into(), None, |_| panic!()).unwrap();
         for name in ["ab", "b"] {
-            let result = targets.record("a", name.into(), "v".into(), None, |_| panic!());
+            let result = targets.record(name.into(), "v".into(), None, |_| panic!());
             assert!(matches!(result, Err(Error::InvalidInventory { key }) if key == name));
         }
-        targets.record("a", "a".into(), "v1".into(), Some(true), |_| Ok(())).unwrap();
-        let refused = targets.record("a", "a".into(), "v2".into(), Some(true), |_| Err(Error::IoLaneFull));
+        targets.record("a".into(), "v1".into(), Some(true), |_| Ok(())).unwrap();
+        let refused = targets.record("a".into(), "v2".into(), Some(true), |_| Err(Error::IoLaneFull));
         assert!(matches!(refused, Err(Error::IoLaneFull)));
-        let duplicate = targets.record("a", "a".into(), "v3".into(), Some(true), |_| Ok(()));
+        let duplicate = targets.record("a".into(), "v3".into(), Some(true), |_| Ok(()));
         assert!(matches!(duplicate, Err(Error::InvalidInventory { key }) if key == "a"));
     }
 }
