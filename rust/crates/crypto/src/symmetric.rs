@@ -109,10 +109,23 @@ impl Aes256Siv {
     }
 
     pub fn seal(&mut self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
+        let length = SIV_TAG_BYTES.checked_add(plaintext.len()).ok_or(Unspecified)?;
+        let mut sealed = Zeroizing::new(Vec::with_capacity(length));
+        sealed.extend_from_slice(&[0; SIV_TAG_BYTES]);
+        sealed.extend_from_slice(plaintext);
+        let (tag, body) = sealed.split_first_chunk_mut::<SIV_TAG_BYTES>().ok_or(Unspecified)?;
+        *tag = self.seal_detached(aad, body)?;
+        Ok(std::mem::take(&mut *sealed))
+    }
+
+    /// Encrypts the body in place and returns the synthetic IV to prefix to it.
+    /// The caller must protect the buffer as plaintext until this succeeds.
+    pub fn seal_detached(&mut self, aad: &[&[u8]], body: &mut [u8]) -> Result<[u8; SIV_TAG_BYTES], Unspecified> {
         match &mut self.0 {
-            RecordKey::AesSiv(cipher) => cipher.encrypt(aad.iter().copied(), plaintext).map_err(|_| Unspecified),
+            RecordKey::AesSiv(cipher) => cipher.encrypt_in_place_detached(aad.iter().copied(), body)
+                .map(Into::into).map_err(|_| Unspecified),
             #[cfg(any(test, feature = "test-support"))]
-            RecordKey::Simulation(cipher) => cipher.seal(aad, plaintext),
+            RecordKey::Simulation(cipher) => cipher.seal_detached(aad, body),
         }
     }
 
@@ -153,6 +166,26 @@ fn expand_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn siv_prefix_matches_the_library_across_block_boundaries() {
+        let key = [0x6a; 64];
+        let mut reference = Siv::new((&key).into());
+        let mut cipher = Aes256Siv::new(&key);
+        let aad: &[&[u8]] = &[b"first", b"", b"last"];
+        for len in [0, 1, 15, 16, 17, 127, 4096] {
+            let plaintext = vec![0xa7; len];
+            let expected = reference.encrypt(aad.iter().copied(), &plaintext).unwrap();
+            let mut body = plaintext.clone();
+            let tag = cipher.seal_detached(aad, &mut body).unwrap();
+            assert_eq!(tag, expected[..SIV_TAG_BYTES]);
+            assert_eq!(body, expected[SIV_TAG_BYTES..]);
+            assert_eq!(cipher.seal(aad, &plaintext).unwrap(), expected);
+            assert_eq!(cipher.open(aad, &expected).unwrap().as_slice(), plaintext);
+        }
+        let too_many = [b"".as_slice(); aes_siv::siv::MAX_HEADERS + 1];
+        assert!(cipher.seal(&too_many, b"secret").is_err());
+    }
 
     #[test]
     fn gcm_authenticates_the_context_before_opening() {

@@ -201,12 +201,10 @@ impl RecordCipher {
         Ok((Nonce::assume_unique_for_key(nonce), Aad::from(digest)))
     }
 
-    pub(super) fn seal(&self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
+    pub(super) fn seal_detached(&self, aad: &[&[u8]], body: &mut [u8]) -> Result<[u8; SIV_TAG_BYTES], Unspecified> {
         let (nonce, binding) = self.binding(aad)?;
-        let mut sealed = vec![0; SIV_TAG_BYTES + plaintext.len()];
-        let (tag, body) = sealed.split_at_mut(SIV_TAG_BYTES);
-        self.cipher.seal_out_of_place_scatter(nonce, binding, plaintext, body, &[], tag)?;
-        Ok(sealed)
+        let tag = self.cipher.seal_in_place_separate_tag(nonce, binding, body)?;
+        tag.as_ref().try_into().map_err(|_| Unspecified)
     }
 
     pub(super) fn open(&self, aad: &[&[u8]], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Unspecified> {
@@ -350,15 +348,10 @@ pub(super) mod fast {
             Ok(state)
         }
 
-        pub(crate) fn seal(&self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
+        pub(crate) fn seal_detached(&self, aad: &[&[u8]], body: &mut [u8]) -> Result<[u8; SIV_TAG_BYTES], Unspecified> {
             let state = self.binding(aad)?;
-            let mut sealed = Vec::with_capacity(SIV_TAG_BYTES + plaintext.len());
-            sealed.extend_from_slice(&[0; SIV_TAG_BYTES]);
-            sealed.extend_from_slice(plaintext);
-            let (tag, body) = sealed.split_at_mut(SIV_TAG_BYTES);
             apply_stream(state.seed(), body);
-            tag.copy_from_slice(&state.tag(body));
-            Ok(sealed)
+            Ok(state.tag(body))
         }
 
         pub(crate) fn open(&self, aad: &[&[u8]], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Unspecified> {
@@ -465,6 +458,10 @@ mod tests {
             let guard = sim_fast_crypto_guard(true);
             let mut cipher = Aes256Siv::new(&key);
             let sealed = cipher.seal(aad, message).unwrap();
+            let mut body = *message;
+            let tag = cipher.seal_detached(aad, &mut body).unwrap();
+            assert_eq!(tag, sealed[..SIV_TAG_BYTES]);
+            assert_eq!(body, sealed[SIV_TAG_BYTES..]);
             assert_eq!(sealed.len(), SIV_TAG_BYTES + message.len());
             assert_eq!(sealed, Aes256Siv::new(&key).seal(aad, message).unwrap());
             assert_eq!(cipher.open(aad, &sealed).unwrap().as_slice(), message);
