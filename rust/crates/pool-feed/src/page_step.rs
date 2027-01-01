@@ -205,3 +205,37 @@ pub(crate) fn poll_refusal<T>(poll: Poll, refusal: Option<T>) -> Option<T> {
         Poll::Quiet | Poll::More | Poll::Due => None,
     }
 }
+
+/// Only a claimed head may join a read already in flight.
+pub(crate) enum HeadRead<T> {
+    Fresh,
+    Shared(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match claim {
+        None => out == HeadRead::<T>::Fresh,
+        Some(at) => out == HeadRead::Shared(at),
+    },
+))]
+pub(crate) fn head_read<T>(claim: Option<T>) -> HeadRead<T> {
+    match claim {
+        None => HeadRead::Fresh,
+        Some(at) => HeadRead::Shared(at),
+    }
+}
+
+/// A replacement can have the same question but a different allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_registration == Some(true)))]
+pub(crate) fn retire_read(same_registration: Option<bool>) -> bool {
+    matches!(same_registration, Some(true))
+}
+
+/// Empty pages need no shared allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    changes@.len() == 0 ==> out == None,
+    changes@.len() > 0 ==> out == Some(changes),
+))]
+pub(crate) fn page_changes<T>(changes: Vec<T>) -> Option<Vec<T>> {
+    if changes.is_empty() { None } else { Some(changes) }
+}

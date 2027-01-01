@@ -59,7 +59,8 @@ impl<K: Ord, V> Drop for Registration<K, V> {
     fn drop(&mut self) {
         let mut reads = self.owner.lock();
         // A cancelled read must never remove a replacement with an equal question.
-        if reads.get_key_value(&self.key).is_some_and(|(key, _)| Arc::ptr_eq(key, &self.key)) {
+        let same = reads.get_key_value(&self.key).map(|(key, _)| Arc::ptr_eq(key, &self.key));
+        if crate::page_step::retire_read(same) {
             reads.remove(&self.key);
         }
     }

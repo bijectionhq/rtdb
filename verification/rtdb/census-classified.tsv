@@ -26306,6 +26306,15 @@ rust/crates/plan/src/side_index.rs	update_claim	shell	Reuse the relation when it
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/pool-feed/src/commits.rs	databases	shell	Passes the cursor and limit unchanged to CommitSource::databases and awaits its page.
+rust/crates/pool-feed/src/commits.rs	feed_key	shell	Awaits CommitSource::feed_key for the supplied database without changing the result.
+rust/crates/pool-feed/src/commits.rs	keepers	shell	Forwards the roster request and result unchanged to CommitSource::keepers.
+rust/crates/pool-feed/src/commits.rs	observe	shell	Executes head_read by reading Fresh directly or joining Shared under the database, claim and feed key.
+rust/crates/pool-feed/src/commits.rs	read	shell	Joins tell_one futures in HEADS_AT_ONCE chunks, appends present changes in order and propagates the first Unread error.
+rust/crates/pool-feed/src/commits/pending.rs	drop	shell	Under the pending lock projects allocation identity with Arc::ptr_eq and removes the entry only when retire_read permits it.
+rust/crates/pool-feed/src/lib.rs	deref	shell	Borrows the shared vector as a slice or supplies the empty slice for absent storage.
+rust/crates/pool-feed/src/lib.rs	into_iter	shell	Returns the standard slice iterator over the borrowed FeedChanges view.
+rust/crates/pool-feed/src/lib.rs	new	shell	Wraps the nonempty vector selected by page_changes in an Arc.
 rust/crates/pool-feed/src/commits.rs	selected_key	shell	Reads the feed key, projects a present key through FeedSelection::tells and maps a key_selected error to Unread.
 rust/crates/pool-feed/src/commits.rs	selected	shell	Looks up the selection only for a page that continues the cursor.
 rust/crates/pool-feed/src/commits.rs	poll_once	shell	Returns due on a due roster and otherwise polls its keepers.

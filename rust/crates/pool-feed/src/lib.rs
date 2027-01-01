@@ -162,7 +162,7 @@ pub struct FeedChanges(Option<Arc<Vec<FeedChange>>>);
 
 impl FeedChanges {
     fn new(changes: Vec<FeedChange>) -> Self {
-        Self((!changes.is_empty()).then(|| Arc::new(changes)))
+        Self(page_step::page_changes(changes).map(Arc::new))
     }
 }
 

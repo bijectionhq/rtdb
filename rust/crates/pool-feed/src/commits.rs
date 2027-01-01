@@ -557,7 +557,10 @@ impl Observations {
 
     /// A claim bounds how early a shared read may have begun. A gap without one needs a fresh read.
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {
-        let Some(at) = claim else { return self.reader.observe(db, feed_key, None).await };
+        let at = match page_step::head_read(claim) {
+            page_step::HeadRead::Fresh => return self.reader.observe(db, feed_key, None).await,
+            page_step::HeadRead::Shared(at) => at,
+        };
         let reader = Arc::clone(&self.reader);
         self.heads.join((db, at, feed_key), move |key| async move {
             let (db, at, feed_key) = &*key;
