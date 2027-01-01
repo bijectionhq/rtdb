@@ -78,18 +78,44 @@ async fn prefetch_rows<'q>(
     let shared_defaults = read_policy::may_share_defaults(names.len(), queries.len()) && names.iter().copied().any(|name| {
         definitions.get(name).is_some_and(|defined| defined.def.columns.iter().any(|column| column.backfill.is_some()))
     });
+    let mut pruning = PointPruning { head, last: None };
     let answers = if shared_defaults {
-        let batch: Vec<_> = queries.clone().cloned().collect();
-        evaluate_batch(&mut source, &mut admission, &definitions, current, work, options, &batch, None).await?.result.answers
+        // Decide before reading any rows. If a window needs the joint planner it must own
+        // the whole schema charge, including any points that precede that window.
+        let mut points = Vec::new();
+        if options.max_page_bytes.is_none() {
+            for query in queries.clone() {
+                let name = &query.predicate.table;
+                let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+                let Some(plan) = source.point_plan(query, defined)? else { break; };
+                if points.is_empty() { points.reserve_exact(queries.len()); }
+                points.push(plan);
+            }
+        }
+        if points.len() == queries.len() {
+            let mut answers = Vec::with_capacity(points.len());
+            for plan in points {
+                answers.push(source.prefetch_point(&plan, &mut pruning, &mut admission).await?);
+            }
+            for answer in &answers {
+                if names.remove(&answer.def.table) { charge_schema_defaults(answer, &mut admission)?; }
+            }
+            answers
+        } else {
+            drop(points);
+            let batch: Vec<_> = queries.clone().cloned().collect();
+            evaluate_batch(&mut source, &mut admission, &definitions, current, work, options, &batch, None).await?.result.answers
+        }
     } else {
         let mut answers = Vec::with_capacity(queries.len());
-        let mut pruning = PointPruning { head, last: None };
         for query in queries.clone() {
             let name = &query.predicate.table;
             let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
             if options.max_page_bytes.is_none()
-                && let Some(answer) = source.prefetch_point(query, defined, &mut pruning, &mut admission).await?
+                && let Some(plan) = source.point_plan(query, defined)?
             {
+                let answer = source.prefetch_point(&plan, &mut pruning, &mut admission).await?;
+                charge_schema_defaults(&answer, &mut admission)?;
                 answers.push(answer);
                 continue;
             }
@@ -119,6 +145,11 @@ async fn prefetch_rows<'q>(
         answers, columnar_answers: BTreeMap::new(), query_dependencies, fuse_records: BTreeMap::new(),
         commit: None, work: Vec::new(), read_bindings: Vec::new(), scan: None, memory: Arc::new(admission),
     })
+}
+
+fn charge_schema_defaults(answer: &TypedAnswer, budget: &mut ReadBudget) -> Result<()> {
+    let defaults = answer.def.columns.iter().filter_map(|column| column.backfill.as_ref());
+    budget.charge(rtdb_budget::workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)
 }
 
 /// A point batch often asks for several rows in the same place.
@@ -194,11 +225,7 @@ impl PrimaryOutput for Point {
 }
 
 impl DurableSections<'_> {
-    /// Once the primary planner has proved this is a single physical key, the row can move straight
-    /// to its answer. The normal history walk still checks the key, mask, expiry and committed origin.
-    async fn prefetch_point(
-        &self, query: &Query, def: &Defined, pruning: &mut PointPruning<'_>, budget: &mut ReadBudget,
-    ) -> Result<Option<TypedAnswer>> {
+    fn point_plan<'q>(&self, query: &'q Query, def: &'q Defined) -> Result<Option<engine_read::PrimaryColumnarPlan<'q>>> {
         let predicate = &query.predicate;
         let access = self.scope.access();
         if !read_policy::point_candidate(
@@ -210,9 +237,22 @@ impl DurableSections<'_> {
         let table = self.registry.storage_table(&def.def.table)?;
         let placed = self.reads_point_cells(table);
         let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, def, placed, None, access) else { return Ok(None); };
-        let mut walk = plan.walk()?;
-        let Some((range, remaining)) = walk.current() else { return Ok(None); };
+        let Some((range, _)) = plan.walk()?.current() else { return Ok(None); };
         if !rtdb_format::key_bound::is_point(&range.keys.0, &range.keys.1) { return Ok(None); }
+        Ok(Some(plan))
+    }
+
+    /// Once the primary planner has proved this is a single physical key, the row can move straight
+    /// to its answer. The normal history walk still checks the key, mask, expiry and committed origin.
+    async fn prefetch_point(
+        &self, plan: &engine_read::PrimaryColumnarPlan<'_>, pruning: &mut PointPruning<'_>, budget: &mut ReadBudget,
+    ) -> Result<TypedAnswer> {
+        let def = plan.defined();
+        let predicate = plan.predicate();
+        let access = self.scope.access();
+        let table = self.registry.storage_table(&def.def.table)?;
+        let mut walk = plan.walk()?;
+        let (range, remaining) = walk.current().ok_or_else(|| broken_read("A point plan must name a key"))?;
 
         rtdb_effects::consume_budget().await;
         let visibility = scope_column_at_cut(self.head, table, self.cut.basis);
@@ -249,15 +289,13 @@ impl DurableSections<'_> {
                 rows = vec![(plan.project().apply(row), origin)];
             }
         }
-        let defaults = def.def.columns.iter().filter_map(|column| column.backfill.as_ref());
-        budget.charge(rtdb_budget::workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
-        Ok(Some(TypedAnswer {
+        Ok(TypedAnswer {
             def: self.registry.answer_schema(&def.def.table)?,
             visibility_column: visibility.map(|v| v.column.clone()),
             uncovered_fields: def.uncovered_fields.clone(),
             answer: Answer::Rows { rows, resume: None },
             section_footprint: None, series_digest: None, row_erasure: Some(erasure.into()),
             count_contributors: None, row_system_from,
-        }))
+        })
     }
 }

@@ -7154,6 +7154,68 @@ mod covering_scan_tests {
     }
 
     #[tokio::test]
+    async fn repeated_borrowed_points_charge_one_backfill_even_when_the_keys_are_absent() {
+        let id = [0x58; 16];
+        let lineage = rtdb_keys::memory::lineage_keys();
+        let memory = MemoryBudget::new(8 << 20);
+        let store = rtdb_unit_store::memory::writer();
+        let files = DatabaseFiles::from(Arc::new(BufferPool::new(
+            Arc::clone(&store), 16 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let empty = HeadState::empty(
+            SpaceId([0x58; 32]), DbHead::genesis(id), &store, PageCache::new(Arc::clone(&memory)),
+            TrieConfig::default(), lineage.clone(),
+        );
+        let table = TableName::new("app", "records").unwrap();
+        let mut defined = Defined::fresh(TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef {
+                name: "tier".into(), ty: ColumnType::Utf8, nullable: true, backfill: Some(TV::Utf8("standard".repeat(128))),
+            }],
+            indexes: vec![], valid_mode: false.into(), expires: false,
+            primary_key: vec![ID.into()], partition_by: None,
+        });
+        defined.added.insert("tier".into(), 1);
+        let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let cut = Cut { basis: Basis::new(id, 1), system_time: tx.system_time };
+        let staged = write_definition_at(&lineage, &memory, &defined, tx, None, Interval::ALL);
+        let head = CapturedHead::from(HeadState::from_parts(
+            empty.catalog().as_ref().clone(), Arc::new(empty.meta.advance(cut).unwrap()),
+            empty.live().apply(&staged).unwrap(), lineage,
+        ).unwrap());
+        let mut queries = [1, 2, 1].map(|key| Query {
+            predicate: Predicate {
+                table: table.clone(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TV::Id(vec![key]) }),
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: true },
+            staged: Default::default(), section_after: None,
+        });
+        let options = TypedReadOptions::default();
+        let work = ReadReport::default();
+        let scope = ScopeFilter::Database;
+        let single = read_typed_at(&head, &files, &queries[..1], cut, &scope, options, None, &work).await.unwrap();
+        let points = AdapterRows::read_prefetch_at(
+            &head, &files, queries.iter(), cut, &scope, options, None, &work,
+        ).await.unwrap();
+        assert_eq!(points.memory.0.charged(), single.memory.0.charged());
+        assert_eq!(points.answers.len(), 3);
+        for answer in &points.answers {
+            assert_eq!(answer, &single.answers[0]);
+            assert!(Arc::ptr_eq(&answer.def, &single.answers[0].def));
+        }
+
+        queries[1].predicate.filter = None;
+        let mixed = AdapterRows::read_prefetch_at(
+            &head, &files, queries.iter(), cut, &scope, options, None, &work,
+        ).await.unwrap();
+        let joint = read_typed_at(&head, &files, &queries, cut, &scope, options, None, &work).await.unwrap();
+        assert_eq!(mixed.answers, joint.answers);
+        assert_eq!(mixed.memory.0.charged(), joint.memory.0.charged());
+    }
+
+    #[tokio::test]
     async fn cross_commit_definitions_memo_survives_unrelated_commits_and_invalidates_on_redefine() {
         let db_id = [0x55; 16];
         let lineage = rtdb_keys::lineage::LineageKeys::derive(&[0x56; 32]).unwrap();
