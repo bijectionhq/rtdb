@@ -67,3 +67,18 @@ pub(super) fn extended_size(held: usize, chunk: usize) -> Option<i64> {
     }
     Some(total as i64)
 }
+
+/// Preserve body errors and distinguish a timeout from a completed read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        timed matches Some(Ok(value)) ==> out == Ok(value),
+        timed matches Some(Err(error)) ==> out == Err(Some(error)),
+        out == Err(None) <==> timed is None,
+))]
+pub(super) fn body_result<T, E>(timed: Option<Result<T, E>>) -> Result<T, Option<E>> {
+    match timed {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(error)) => Err(Some(error)),
+        None => Err(None),
+    }
+}

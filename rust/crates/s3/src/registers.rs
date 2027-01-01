@@ -59,12 +59,19 @@ impl RegisterReader {
             Ok(object) => object,
             Err(error) => return unread(&error, &key),
         };
-        let declared = object.content_length();
+        self.read_body(object.content_length(), object.body, valid_size).await
+    }
+
+    async fn read_body(&self, declared: Option<i64>, body: ByteStream, valid_size: fn(Option<i64>) -> bool) -> Result<Option<Vec<u8>>> {
         if !valid_size(declared) {
             return Err(unavailable("Invalid issuer register size"));
         }
-        let record = bijection_effects::within(self.clock.as_ref(), BODY_LIMIT, whole_record(object.body, valid_size)).await
-            .ok_or_else(|| unavailable("The register's body did not end in time"))??;
+        let timed = bijection_effects::within(self.clock.as_ref(), BODY_LIMIT, whole_record(body, valid_size)).await;
+        let record = step::body_result(timed)
+            .map_err(|error| match error {
+                Some(error) => error,
+                None => unavailable("The register's body did not end in time"),
+            })?;
         if !step::complete_length(declared, record.len()) {
             return Err(unavailable("The register body differs from its declared length"));
         }

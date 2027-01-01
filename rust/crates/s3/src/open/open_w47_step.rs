@@ -236,3 +236,17 @@ pub(super) fn strong_etag(tag: &[u8]) -> bool {
     }
     true
 }
+
+/// Only an explicit unversioned observation permits current-only reads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(false) <==> observed == Some(false),
+        out == Ok(true) <==> observed == Some(true),
+        out is Err <==> observed is None,
+))]
+pub(super) fn version_history(observed: Option<bool>) -> Result<bool, ()> {
+    match observed {
+        Some(enabled) => Ok(enabled),
+        None => Err(()),
+    }
+}

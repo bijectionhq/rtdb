@@ -165522,7 +165522,9 @@
         "rtdb_s3::open::open_w47_step::valid_endpoint": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::registers::registers_w44_step::complete_length": "rust/crates/s3/src/registers/registers_w44_step.rs",
         "rtdb_s3::registers::registers_w44_step::extended_size": "rust/crates/s3/src/registers/registers_w44_step.rs",
-        "rtdb_s3::registers::registers_w44_step::read_failure": "rust/crates/s3/src/registers/registers_w44_step.rs"
+        "rtdb_s3::registers::registers_w44_step::read_failure": "rust/crates/s3/src/registers/registers_w44_step.rs",
+        "rtdb_s3::open::open_w47_step::version_history": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::registers::registers_w44_step::body_result": "rust/crates/s3/src/registers/registers_w44_step.rs"
       },
       "controls": {
         "w44-a08-registers-extended-size": {
@@ -165642,6 +165644,20 @@
           "find": "selects_all(&filter.own, keys) && match &filter.both {",
           "replace": "selects_all(&filter.own, keys) || match &filter.both {",
           "defect": "Take a rule whose own filter leaves keys out for one that covers them."
+        },
+        "s3-version-history": {
+          "function": "rtdb_s3::open::open_w47_step::version_history",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "Some(enabled) => Ok(enabled),",
+          "replace": "Some(enabled) => Ok(!enabled),",
+          "defect": "Invert bucket versioning."
+        },
+        "s3-body-result": {
+          "function": "rtdb_s3::registers::registers_w44_step::body_result",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "find": "Some(Err(error)) => Err(Some(error)),",
+          "replace": "Some(Err(error)) => Err(None),",
+          "defect": "Report body failure as timeout."
         }
       }
     },

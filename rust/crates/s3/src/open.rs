@@ -174,15 +174,25 @@ pub async fn probe(
     let objects = S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic()));
     let objects = Arc::new(if config.requester_pays { objects.with_requester_pays() } else { objects });
     let (versioning, holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, objects.clone(), mount)).await?;
-    let history = match versioning {
-        Versioning::Unversioned => History::Current,
-        Versioning::Versioned => History::Versions(ObjectNamespace {
-            bucket: config.bucket.clone(), endpoint: endpoint.map(|url| url.to_string()), region: Some(region.into()),
-        }),
-        Versioning::Unknown => return Err(Error::probe_refused("s3", "Unknown bucket versioning state")),
-    };
+    let history = bucket_history(versioning, config, endpoint, region)?;
     let storage = Storage::Cloud(Source::S3 { objects, precondition: conditional_etag, selector: exact_version }, history);
     Ok(Provider::remote(storage, prefix, io, entropy, namespace, "s3", holds, expiry))
+}
+
+fn bucket_history(versioning: Versioning, config: &S3Config, endpoint: Option<Url>, region: &str) -> Result<History> {
+    let observed = match versioning {
+        Versioning::Unversioned => Some(false),
+        Versioning::Versioned => Some(true),
+        Versioning::Unknown => None,
+    };
+    let versions = step::version_history(observed).map_err(|()| Error::probe_refused("s3", "Unknown bucket versioning state"))?;
+    if versions {
+        Ok(History::Versions(ObjectNamespace {
+            bucket: config.bucket.clone(), endpoint: endpoint.map(|url| url.to_string()), region: Some(region.into()),
+        }))
+    } else {
+        Ok(History::Current)
+    }
 }
 
 fn conditional_etag(tag: &Tag) -> Result<()> {
