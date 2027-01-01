@@ -29848,8 +29848,9 @@ rust/crates/recovery-proof/src/certificate.rs	check_locator	shell	Maps inventory
 rust/crates/recovery-proof/src/cose.rs	encode_generation	shell	Writes the generation fields with the count from part_fields.
 rust/crates/recovery-proof/src/cose.rs	held_word	shell	Projects HeldRows for rows_word.
 rust/crates/recovery-proof/src/lib.rs	fault	shell	Constructs a typed recovery evidence anomaly.
+rust/crates/register-schema/src/register.rs	after_scope	shell	Gives the path words after the scope from the family class, owner and name.
 rust/crates/register-schema/src/register.rs	as_str	shell	lends the text of a scope name that scope_component! declares
-rust/crates/register-schema/src/register.rs	base	shell	Passes scope, owner and family through check_component and bounds the formatted namespace with check_key_bounds.
+rust/crates/register-schema/src/register.rs	before_scope	shell	Gives the root and scope kind before the scope name.
 rust/crates/register-schema/src/register.rs	check_component	shell	Maps key_step component admission to the register key anomaly on refusal.
 rust/crates/register-schema/src/register.rs	check_key_bounds	shell	Maps key_step length admission to the register key anomaly on refusal.
 rust/crates/register-schema/src/register.rs	fmt	shell	writes the text of a scope name that scope_component! declares, or the simple hex of a database id
@@ -29857,9 +29858,9 @@ rust/crates/register-schema/src/register.rs	invalid_key	shell	Formats the reject
 rust/crates/register-schema/src/register.rs	key	shell	Wraps the assembled path as a RegisterKey after check_key_bounds.
 rust/crates/register-schema/src/register.rs	new	shell	wraps the given text as a scope name that scope_component! declares
 rust/crates/register-schema/src/register.rs	parse	shell	Forwards length, family membership and address syntax to key_step before wrapping the original key.
-rust/crates/register-schema/src/register.rs	path	shell	Appends the checked suffix segments to the family base in input order.
+rust/crates/register-schema/src/register.rs	path	shell	Checks scope, owner and family, bounds the namespace before appending each checked suffix in input order.
+rust/crates/register-schema/src/register.rs	path_parts	shell	Joins the words surrounding the selected namespace's scope for the IAM projection.
 rust/crates/register-schema/src/register.rs	prefix	shell	Appends the prefix separator and applies check_key_bounds to the resulting path.
-rust/crates/register-schema/src/register.rs	segment	shell	Formats one slash-prefixed segment after check_component succeeds.
 rust/crates/resolve/src/lower.rs	assign_names	shell	indexes naming puts by IID using lower_step::record_use, moves each id at lower_step::final_use and collects lower_step::is_unnamed removals
 rust/crates/resolve/src/lower.rs	prepare_session	shell	decodes staged batches for lower_step::separate_locality before naming events and collecting nonempty lookup groups
 rust/crates/resolve/src/lower.rs	take_put_id	shell	extracts the put document’s _id, moving owned buffers and delegating scalar conversion and refusals to Value::owned_entity_id

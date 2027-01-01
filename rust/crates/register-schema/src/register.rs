@@ -119,20 +119,34 @@ impl RegisterFamily {
         key_step::lies_in_family(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
     }
 
-    fn path(self, scope: &str, suffix: &[&str]) -> Result<String> {
-        let mut built = self.base(scope)?;
-        built.extend(suffix.iter().map(|word| segment(word)).collect::<Result<Vec<String>>>()?);
-        Ok(built)
+    fn after_scope(self) -> [&'static str; 6] {
+        ["/", self.grant_class().as_str(), "/", self.owner.as_str(), "/", self.family]
     }
 
-    fn base(self, scope: &str) -> Result<String> {
+    fn path(self, scope: &str, suffix: &[&str]) -> Result<String> {
         check_component(scope)?;
         check_component(self.owner.as_str())?;
         check_component(self.family)?;
-        let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
-        let base = format!("{before_scope}{scope}{after_scope}");
-        check_key_bounds(&base)?;
-        Ok(base)
+        let before = RegisterNamespace::Family(self).before_scope();
+        let after = self.after_scope();
+        // Include room for a listing slash. Bound the sizing pass even for a
+        // repeated or oversized suffix, then validate in path order below.
+        let mut capacity = 1 + scope.len() + before.iter().chain(&after).map(|s| s.len()).sum::<usize>();
+        for word in suffix {
+            if capacity >= MAX_REGISTER_KEY_BYTES { break; }
+            capacity += 1 + word.len();
+        }
+        let mut path = String::with_capacity(capacity.min(MAX_REGISTER_KEY_BYTES));
+        path.extend(before);
+        path.push_str(scope);
+        path.extend(after);
+        check_key_bounds(&path)?;
+        for word in suffix {
+            check_component(word)?;
+            path.push('/');
+            path.push_str(word);
+        }
+        Ok(path)
     }
 }
 
@@ -142,13 +156,18 @@ const ROOT: &str = "rtdb";
 impl RegisterNamespace {
     pub const ROOT: &'static str = ROOT;
 
+    fn before_scope(self) -> [&'static str; 4] {
+        [ROOT, "/", self.scope_kind().as_str(), "/"]
+    }
+
     /// Literal text before and after the validated scope name, excluding the provider mount.
     pub fn path_parts(self) -> (String, String) {
-        let head = format!("{ROOT}/{}/", self.scope_kind());
-        let mut tail = String::new();
-        tail.extend(self.grant_class().map(|class| format!("/{class}")));
-        tail.extend(self.family().map(|family| format!("/{}/{}", family.owner(), family.family())));
-        (head, tail)
+        let tail = match self {
+            Self::Scope(_) => String::new(),
+            Self::Class(class) => ["/", class.as_str()].concat(),
+            Self::Family(family) => family.after_scope().concat(),
+        };
+        (self.before_scope().concat(), tail)
     }
 }
 
@@ -207,14 +226,32 @@ pub fn check_key_bounds(key: &str) -> Result<()> {
     key_step::admitted(key_step::fits(key.len())).ok_or_else(|| invalid_key(key))
 }
 
-/// One checked component behind the slash that parts it from the text before it.
-fn segment(component: &str) -> Result<String> {
-    check_component(component)?;
-    Ok(format!("/{component}"))
-}
-
 fn invalid_key(key: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::KEY, format!("Not a register key: {key:?}"))
+}
+
+#[test]
+fn address_parts_match_the_listing_and_iam_namespace_at_each_scope() {
+    for (class, kind) in [
+        (GrantClass::PoolMutable, "pool"),
+        (GrantClass::CellAdmin, "cell"),
+        (GrantClass::DomainMutable, "domain"),
+    ] {
+        let family = RegisterFamily::new(class, WriteDiscipline::Cas, register_owner!(), "records", 1);
+        let (head, tail) = RegisterNamespace::Family(family).path_parts();
+        assert_eq!(head, format!("rtdb/{kind}/"));
+        assert_eq!(tail, format!("/{class}/{}/records", register_owner!()));
+        assert_eq!(RegisterNamespace::Scope(class.scope_kind()).path_parts(), (head.clone(), String::new()));
+        assert_eq!(RegisterNamespace::Class(class).path_parts(), (head.clone(), format!("/{class}")));
+        let base = format!("{head}alpha{tail}");
+        assert_eq!(family.key("alpha", &[]).unwrap().as_str(), base);
+        assert_eq!(family.prefix("alpha", &["a", "b"]).unwrap().as_str(), format!("{base}/a/b/"));
+        let suffix = "x".repeat(MAX_REGISTER_KEY_BYTES - base.len() - 1);
+        assert_eq!(family.key("alpha", &[&suffix]).unwrap().as_str().len(), MAX_REGISTER_KEY_BYTES);
+        assert!(family.prefix("alpha", &[&suffix]).is_err());
+        assert!(family.key("alpha", &[&suffix, "more"]).is_err());
+        assert!(family.prefix("alpha", &["ok", ".hidden"]).is_err());
+    }
 }
 
 #[test]

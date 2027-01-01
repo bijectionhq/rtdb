@@ -5,7 +5,8 @@
         "rust/crates/register-schema/src/register.rs"
       ],
       "require": {
-        "register keys use the namespace parts supplied to the IAM projection": "let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*let base = format!\\(\"\\{before_scope\\}\\{scope\\}\\{after_scope\\}\"\\);"
+        "register keys frame the scope with the same two word sequences as IAM": "let before = RegisterNamespace::Family\\(self\\)\\.before_scope\\(\\);\\s*let after = self\\.after_scope\\(\\);[\\s\\S]*?path\\.extend\\(before\\);\\s*path\\.push_str\\(scope\\);\\s*path\\.extend\\(after\\);",
+        "the IAM projection joins both word sequences verbatim": "Self::Family\\(family\\) => family\\.after_scope\\(\\)\\.concat\\(\\),\\s*\\};\\s*\\(self\\.before_scope\\(\\)\\.concat\\(\\), tail\\)"
       }
     },
     {
