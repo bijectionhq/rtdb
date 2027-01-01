@@ -29,7 +29,10 @@ pub fn build_struct_array_owned(
     length: usize,
     nulls: Option<arrow_buffer::NullBuffer>,
 ) -> Result<arrow_array::ArrayRef> {
-    let by_data = arrays.iter().any(|a| matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _)));
+    let by_data = fields.iter().zip(&arrays).any(|(f, a)| {
+        matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _))
+            || (!f.is_nullable() && matches!(a.data_type(), DataType::Null))
+    });
     let (first, null_rows) = (arrays.first().map(|array| array.len()), nulls.as_ref().map(|nulls| nulls.len()));
     match schema_step::struct_build(fields.len(), first, length, null_rows, by_data) {
         StructBuild::Empty => Ok(Arc::new(arrow_array::StructArray::new_empty_fields(length, nulls))),
@@ -538,6 +541,20 @@ mod tests {
         ] {
             assert_eq!(refused.unwrap_err().code.name, crate::errors::RTDB_INVALID_ARROW.name);
         }
+    }
+
+    #[test]
+    fn a_struct_accepts_a_non_nullable_null_nothing_field() {
+        let fields = Fields::from(vec![
+            Field::new("v", DataType::Int64, true),
+            to_field("bottom", &LogicalType::Nothing).unwrap(),
+        ]);
+        let arrays: Vec<arrow_array::ArrayRef> = vec![
+            Arc::new(arrow_array::Int64Array::from(vec![Some(1), None])),
+            Arc::new(arrow_array::NullArray::new(2)),
+        ];
+        let built = build_struct_array(fields, &arrays, 2, None).unwrap();
+        assert_eq!(built.len(), 2);
     }
 
     #[test]
