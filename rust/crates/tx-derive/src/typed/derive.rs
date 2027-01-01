@@ -1193,7 +1193,7 @@ fn seed_text_edit(
 /// Whether the record of this write also corrects `key` at `place` for its erases.
 fn joins_erase(text_publication: &TextPublication<'_>, key: &SectionKey, place: &[u8]) -> bool {
     match text_publication {
-        TextPublication::Author { erases, .. } => erases.contains_key(&(key.clone(), place.to_vec())),
+        TextPublication::Author { erases, .. } => !erases.is_empty() && erases.contains_key(&(key.clone(), place.to_vec())),
         TextPublication::Replay(_) | TextPublication::Derived => false,
     }
 }
@@ -1206,7 +1206,7 @@ fn author_text_written(
 ) -> Written {
     let held = typed_held(meta.current_text_checkpoint(key, place, visibility_column));
     let joins = joins_erase(text_publication, key, place);
-    let retiring = retiring_places.contains(&(table.clone(), place.to_vec()))
+    let retiring = (!retiring_places.is_empty() && retiring_places.contains(&(table.clone(), place.to_vec())))
         || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place));
     Written { held, shared: meta.holds_text_partials(key, place), joins, retiring }
 }

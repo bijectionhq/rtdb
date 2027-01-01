@@ -541,9 +541,9 @@ impl<'a> TextRecord<'a> {
     ) -> PlaceStep {
         let table = &target.key.table;
         let erasing = matches!(publication, TextPublication::Author { erases, .. }
-            if erases.contains_key(&(target.key.clone(), place.to_vec())));
+            if !erases.is_empty() && erases.contains_key(&(target.key.clone(), place.to_vec())));
         let joins = index_derive_w50_step::joins_correction(shared, held == Held::Rows, erasing);
-        let retiring = self.retiring_places.contains(&(table.clone(), place.to_vec()))
+        let retiring = (!self.retiring_places.is_empty() && self.retiring_places.contains(&(table.clone(), place.to_vec())))
             || is_retiring(table, place, self.text_erase);
         step(Written { held, shared, joins, retiring })
     }
@@ -918,8 +918,24 @@ fn sql_source_deltas(
     at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>,
     snapshot: &Snapshot, key: &SectionKey,
 ) -> Result<PlaceSourceDeltas> {
+    if entries.is_sorted_by(|left, right| left.version <= right.version) {
+        return count_sql_versions(at, time, entries, labels, snapshot, key);
+    }
+    let mut ordered: Vec<_> = entries.iter().collect();
+    ordered.sort_by(|left, right| left.version.cmp(&right.version));
+    count_sql_versions(at, time, &ordered, labels, snapshot, key)
+}
+
+/// Keep the posting order within each source version, including mixed assertions and retractions.
+fn count_sql_versions(
+    at: u64, time: i64, entries: &[impl std::borrow::Borrow<SignedEntry>], labels: &BTreeMap<VersionId, TextLabel>,
+    snapshot: &Snapshot, key: &SectionKey,
+) -> Result<PlaceSourceDeltas> {
     let mut places = PlaceSourceDeltas::new();
-    for (version, entries) in entries_by_version(entries) {
+    for group in entries.chunk_by(|left, right| left.borrow().version == right.borrow().version) {
+        let Some(first) = group.first() else { continue };
+        let version = first.borrow().version;
+        let entries = group.iter().map(std::borrow::Borrow::<SignedEntry>::borrow);
         for (place, partitions) in sql_partitions(at, time, entries, labels)? {
             let held = places.entry(place.clone()).or_default();
             for (label, mut delta) in partitions {
@@ -931,19 +947,10 @@ fn sql_source_deltas(
     Ok(places)
 }
 
-fn entries_by_version(entries: &[SignedEntry]) -> BTreeMap<VersionId, Vec<&SignedEntry>> {
-    let mut versions = BTreeMap::<VersionId, Vec<_>>::new();
-    for entry in entries {
-        versions.entry(entry.version).or_default().push(entry);
-    }
-    versions
-}
-
 fn sql_partitions<'a>(
-    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>, labels: &BTreeMap<VersionId, TextLabel>,
+    at: u64, time: i64, entries: impl Iterator<Item = &'a SignedEntry> + Clone, labels: &BTreeMap<VersionId, TextLabel>,
 ) -> Result<LabelDeltas> {
-    let entries: Vec<_> = entries.into_iter().collect();
-    let mut partitions = labelled_corpus_deltas(at, time, entries.iter().copied(), labels)?;
+    let mut partitions = labelled_corpus_deltas(at, time, entries.clone(), labels)?;
     for entry in entries {
         add_expiries(&mut partitions, entry, labels, time)?;
     }
@@ -1224,7 +1231,7 @@ mod tests {
         ];
         let labels = events.iter().map(|event| (version_of(event), None)).collect();
         let delta = sql::write_entries(&targets, &sql::WrittenRows::read(events.to_vec(), Timestamp(10), |_, _, _| Ok(Vec::new())).unwrap(), &class).unwrap();
-        let partitions = sql_partitions(1, 10, &delta[&targets[0].key], &labels).unwrap();
+        let partitions = sql_partitions(1, 10, delta[&targets[0].key].iter(), &labels).unwrap();
         let east = &partitions[&EntityId::String("east".into()).handle_bytes()][&None];
         let west = &partitions[&EntityId::String("west".into()).handle_bytes()][&None];
         assert_eq!(east.corpus.documents, 2);
@@ -1234,5 +1241,24 @@ mod tests {
         assert_eq!(west.corpus.documents, 0);
         assert_eq!(west.expiries, BTreeMap::from([(15, 1), (30, 1)]));
         assert!(!partitions.contains_key(HOME));
+
+        let store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let head = rtdb_fold_persisted::head::HeadState::empty(
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let key = &targets[0].key;
+        let mut entries = delta[key].to_vec();
+        entries.sort_by_key(|entry| entry.version);
+        let sorted = sql_source_deltas(1, 10, &entries, &labels, head.snapshot(), key).unwrap();
+        let east = &sorted[&EntityId::String("east".into()).handle_bytes()];
+        assert_eq!(east.len(), 2);
+        assert_eq!(east[&version_of(&events[0])].1.expiries, BTreeMap::from([(20, 1)]));
+        assert_eq!(east[&version_of(&events[2])].1.corpus.length, 1);
+        entries.rotate_left(1);
+        assert!(!entries.is_sorted_by_key(|entry| entry.version));
+        assert_eq!(sql_source_deltas(1, 10, &entries, &labels, head.snapshot(), key).unwrap(), sorted);
+        assert!(sql_source_deltas(1, 10, &entries, &BTreeMap::new(), head.snapshot(), key).is_err());
     }
 }
