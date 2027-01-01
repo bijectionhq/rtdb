@@ -21,6 +21,7 @@ use rtdb_blob::BlobMeta;
 use rtdb_unit_contract::{ObjectKey, error::{Error, Result}};
 
 use crate::{
+    bucket_step,
     durability::{AppleSync, Publication, sync_entries},
     member_directory, object_metadata,
     settled::{Flush, Refused, Step, Unsettled, count_still_current, decode_change_count, is_changed, raised},
@@ -130,7 +131,9 @@ impl RootLock {
 }
 
 fn directory_of(root: &Path, key: &ObjectKey) -> Result<PathBuf> {
-    root.join(key.as_str()).parent().map(Path::to_owned).ok_or_else(|| Error::InvalidKey(key.to_string()))
+    let mut directory = root.join(key.as_str());
+    if !directory.pop() { return Err(Error::InvalidKey(key.to_string())); }
+    Ok(directory)
 }
 
 fn lock_file(root: &Path, name: &str) -> Result<File> {
@@ -159,12 +162,15 @@ impl RootGuard<'_> {
     /// Reads the count of changes, and forgets every directory if another handle raised it.
     fn recount(&mut self) -> Result<()> {
         let failed = |error| Error::io(CAS_LOCK, error);
-        let mut bytes = Vec::new();
-        self.file.rewind().map_err(failed)?;
-        self.file.read_to_end(&mut bytes).map_err(failed)?;
-        let count = decode_change_count(&bytes).ok_or_else(|| {
+        let invalid = || {
             failed(std::io::Error::new(std::io::ErrorKind::InvalidData, "the lock file holds no count of changes"))
-        })?;
+        };
+        let length = bucket_step::counter_bytes(self.file.metadata().map_err(failed)?.len()).ok_or_else(invalid)?;
+        let mut raw = [0; 8];
+        let bytes = raw.get_mut(..length).ok_or_else(invalid)?;
+        self.file.rewind().map_err(failed)?;
+        self.file.read_exact(bytes).map_err(failed)?;
+        let count = decode_change_count(bytes).ok_or_else(invalid)?;
         let mut names = self.names.lock();
         if is_changed(names.count, count) {
             *names = Names { count, directories: BTreeSet::new() };
@@ -303,6 +309,36 @@ mod tests {
         let file = File::options().write(true).open(&path).unwrap();
         rtdb_blob::durable::Written::opened(Publication { root, apple_sync: FSYNC }, &path, &root.join(key.as_str()), file)
             .sync().unwrap()
+    }
+
+    #[test]
+    fn recount_accepts_only_an_empty_or_complete_counter_under_exclusion() {
+        let disk = tempfile::tempdir().unwrap();
+        let lock = RootLock::open(disk.path(), FSYNC).unwrap();
+        let counter = disk.path().join(CAS_LOCK);
+        for length in (1..8).chain([9, 65536]) {
+            fs::write(&counter, vec![0; length]).unwrap();
+            assert!(matches!(lock.lock(Custody::Durable),
+                Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::InvalidData));
+        }
+        for count in [u64::MAX, 0x0102_0304_0506_0708, 0] {
+            fs::write(&counter, count.to_be_bytes()).unwrap();
+            let _guard = lock.lock(Custody::Durable).unwrap();
+            assert_eq!(lock.names.lock().count, count);
+        }
+        fs::write(&counter, []).unwrap();
+        let _guard = lock.lock(Custody::Durable).unwrap();
+        assert_eq!(lock.names.lock().count, 0);
+    }
+
+    #[test]
+    fn publication_directory_matches_the_parent_of_each_object() {
+        for root in [Path::new("root"), Path::new("root/nested"), Path::new("")] {
+            for name in ["file", "a/file", "a/b/c/file"] {
+                let key = ObjectKey::new(name).unwrap();
+                assert_eq!(directory_of(root, &key).unwrap(), root.join(name).parent().unwrap());
+            }
+        }
     }
 
     #[test]
