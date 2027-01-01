@@ -61,7 +61,7 @@ pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'stati
 
 fn validate_address(column: &BinaryArray, row: usize) -> Result<(), &'static str> {
     let (prefix, suffix) = column.is_valid(row).then(|| column.value(row))
-        .and_then(rtdb_storage_encoding::row_key::split_key).ok_or("invalid Arrow row key")?;
+        .and_then(rtdb_storage_encoding::index_key::split_ordered_component_cow).ok_or("invalid Arrow row key")?;
     for length in [prefix.len(), suffix.len()] {
         if !arrow_answer_step::address(Some(length), MAX_KEY_BYTES) { return Err("invalid Arrow row address"); }
     }
@@ -107,6 +107,30 @@ mod tests {
     use rtdb_read::read::arrow_answer::SCORE;
     use std::sync::Arc;
     use arrow_array::ArrayRef;
+
+    #[test]
+    fn address_limits_count_decoded_prefix_bytes_and_opaque_suffix_bytes() {
+        use rtdb_storage_encoding::row_key::row_key;
+
+        let keys = BinaryArray::from_iter([
+            Some(row_key(b"place", b"key")),
+            Some(row_key(&vec![0; MAX_KEY_BYTES], &vec![0; MAX_KEY_BYTES])),
+            Some(row_key(&vec![0; MAX_KEY_BYTES + 1], b"key")),
+            Some(row_key(b"place", &vec![1; MAX_KEY_BYTES + 1])),
+            Some(row_key(b"", b"key")),
+            Some(row_key(b"place", b"")),
+            Some(b"bad\0\x02key".to_vec()),
+            None,
+        ]);
+        assert_eq!(validate_address(&keys, 0), Ok(()));
+        assert_eq!(validate_address(&keys, 1), Ok(()));
+        for at in 2..6 {
+            assert_eq!(validate_address(&keys, at), Err("invalid Arrow row address"));
+        }
+        for at in 6..8 {
+            assert_eq!(validate_address(&keys, at), Err("invalid Arrow row key"));
+        }
+    }
 
     #[test]
     fn typed_markers_are_judged_before_nulls_and_out_of_bounds_cells() {
