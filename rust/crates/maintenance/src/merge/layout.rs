@@ -389,19 +389,62 @@ fn read_leaf(read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -
 
 /// Each event points into the funded page.
 /// The trie takes its own charge for a retained row before this cursor advances.
-fn page_events(
-    batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-    mut visit: impl FnMut(PageEvent) -> Result<()>,
-) -> Result<()> {
-    let _charge = memory.reserve(super::input_io::page_events_bound(1)?)?;
-    let events = EventBatch::new(batch.as_record_batch().clone())?;
-    if !layout_step::rows_agree(events.len(), leaf.rows) { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-    let event_at = events.prepare_page_events()?;
-    for row in 0..events.len() {
-        if row.is_multiple_of(1024) { crate::unless_closed(cancellation)?; }
-        visit(event_at(row)?)?;
+struct HistoricalPage {
+    events: EventBatch,
+    bounds: Option<(Timestamp, Timestamp)>,
+    _charge: Arc<MemoryReservation>,
+}
+
+impl HistoricalPage {
+    fn open(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let charge = memory.reserve(super::input_io::page_events_bound(1)?)?;
+        let events = EventBatch::new(batch.as_record_batch().clone())?;
+        if !layout_step::rows_agree(events.len(), leaf.rows) { return Err(crate::invalid("Merge page row count differs from its page tree")); }
+        Ok(Self { events, bounds: leaf.recency, _charge: charge })
     }
-    Ok(())
+
+    fn visit(
+        &self, cancellation: &CancellationToken, mut selected: impl FnMut(usize) -> Result<bool>,
+        mut emit: impl FnMut(PageEvent) -> Result<()>,
+    ) -> Result<()> {
+        let event_at = self.events.prepare_page_events()?;
+        for row in 0..self.events.len() {
+            if row.is_multiple_of(1024) { crate::unless_closed(cancellation)?; }
+            if selected(row)? { emit(event_at(row)?)?; }
+        }
+        Ok(())
+    }
+
+    /// EventBatch has checked the type and absence of nulls in the first column named `_recency`.
+    /// Read only that column until the row is due, and round the earliest future time just once.
+    fn visit_cell(
+        &self, boundary: Timestamp, width: i64, cancellation: &CancellationToken, emit: impl FnMut(PageEvent) -> Result<()>,
+    ) -> Result<Option<Timestamp>> {
+        let (low, high) = self.bounds.ok_or_else(|| crate::invalid("Historical spill has no leaf recency bounds"))?;
+        let times = self.events.arrow().column_by_name("_recency")
+            .and_then(|column| column.as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>())
+            .ok_or_else(|| crate::invalid("Historical row has no recency"))?.values();
+        let mut next = None;
+        self.visit(cancellation, |row| {
+            let time = times.get(row).copied().filter(|time| (low.0..=high.0).contains(time))
+                .ok_or_else(|| crate::invalid("Historical row lies outside its leaf recency bounds"))?;
+            Ok(in_cell(time, boundary, width, &mut next))
+        }, emit)?;
+        next.map(|time| cell_boundary(Timestamp(time), width)).transpose()
+    }
+}
+
+/// A cell ending at `boundary` holds `(boundary - width, boundary]`.
+/// Equivalently, its boundary lies in `[time, time + width - 1]`, clipped to representable instants.
+fn in_cell(time: i64, boundary: Timestamp, width: i64, next: &mut Option<i64>) -> bool {
+    match layout_step::visit(time, time.saturating_add(width - 1), boundary.0) {
+        Visit::Passed => false,
+        Visit::Here => true,
+        Visit::Later => {
+            *next = Some(layout_step::earlier(*next, time));
+            false
+        }
+    }
 }
 
 struct Level { depth: usize, current: usize, children: [Option<usize>; 4] }
@@ -749,7 +792,9 @@ fn write_undivided(
     let (memory, cancellation) = (output.memory, output.cancellation);
     for leaf in &input.leaves {
         crate::unless_closed(cancellation)?;
-        page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| trie.add(event, output))?;
+        let batch = read(leaf.page)?;
+        let page = HistoricalPage::open(&batch, leaf, memory)?;
+        page.visit(cancellation, |_| Ok(true), |event| trie.add(event, output))?;
     }
     trie.finish(output)?;
     Ok(())
@@ -836,11 +881,10 @@ impl Cell {
             Visit::Passed => Ok(None),
             Visit::Later => Ok(Some(first)),
             Visit::Here => {
-                let (memory, cancellation) = (output.memory, output.cancellation);
-                let mut next = None;
-                page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| self.add_row(event, output, &mut next))?;
-                if next.is_some_and(|time| time > last) { return Err(crate::invalid("Historical row exceeds its leaf recency bounds")); }
-                Ok(next)
+                let batch = read(leaf.page)?;
+                let page = HistoricalPage::open(&batch, leaf, output.memory)?;
+                let cancellation = output.cancellation;
+                page.visit_cell(self.boundary, self.width, cancellation, |event| self.trie.add(event, output))
             }
         }
     }
@@ -851,21 +895,33 @@ impl Cell {
             else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
         Ok((cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?))
     }
-
-    fn add_row(&mut self, event: PageEvent, output: &mut FinalWriter<'_>, next: &mut Option<Timestamp>) -> Result<()> {
-        let cell = cell_boundary(event.recency.ok_or_else(|| crate::invalid("Historical row has no recency"))?, self.width)?;
-        match layout_step::visit(cell.0, cell.0, self.boundary.0) {
-            Visit::Passed => {}
-            Visit::Later => *next = Some(Timestamp(layout_step::earlier(next.as_ref().map(|known| known.0), cell.0))),
-            Visit::Here => self.trie.add(event, output)?,
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn raw_recency_selection_agrees_with_rounding_each_time_at_signed_boundaries() -> Result<()> {
+        for width in [1, 7, 6 * 3_600_000_000, 24 * 3_600_000_000, i64::MAX] {
+            let first = cell_boundary(Timestamp::MIN, width)?;
+            let last = Timestamp((i64::MAX / width) * width);
+            for boundary in [first, Timestamp(-width), Timestamp(0), Timestamp(width), last] {
+                let mut next = None;
+                let mut expected = None;
+                for time in [
+                    i64::MAX, boundary.0.saturating_add(width), boundary.0.saturating_add(1), boundary.0,
+                    boundary.0.saturating_sub(width - 1), boundary.0.saturating_sub(width), i64::MIN,
+                ] {
+                    let rounded = cell_boundary(Timestamp(time), width);
+                    assert_eq!(in_cell(time, boundary, width, &mut next), rounded.ok() == Some(boundary));
+                    if time > boundary { expected = Some(time); }
+                }
+                assert_eq!(next, expected);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn sparse_leaves_replay_only_at_occupied_cells_in_original_leaf_order() -> Result<()> {
@@ -943,8 +999,19 @@ mod recency_cell_tests {
         let bound = super::super::input_io::page_events_bound(1)?;
         let memory = MemoryBudget::new(bound);
         let token = CancellationToken::new();
+        let mut selected = Vec::new();
+        let next = HistoricalPage::open(&batch, &leaf, &memory)?.visit_cell(Timestamp(6000), 10, &token, |event| {
+            selected.push(event.recency.unwrap().0);
+            Ok(())
+        })?;
+        assert!(selected.into_iter().eq((5991..=6000).rev()));
+        assert_eq!(next, Some(Timestamp(6010)));
+        let actual = leaf.recency.take();
+        leaf.recency = Some((Timestamp(5001), Timestamp(9095)));
+        assert!(HistoricalPage::open(&batch, &leaf, &memory)?.visit_cell(Timestamp(6000), 10, &token, |_| Ok(())).is_err());
+        leaf.recency = actual;
         let mut seen = 0usize;
-        page_events(&batch, &leaf, &memory, &token, |event| {
+        HistoricalPage::open(&batch, &leaf, &memory)?.visit(&token, |_| Ok(true), |event| {
             assert_eq!(memory.used_bytes(), bound);
             assert_eq!(event.system_from, rows[seen].system_from);
             assert_eq!(event.recency, rows[seen].recency);
@@ -954,12 +1021,12 @@ mod recency_cell_tests {
         assert_eq!(seen, rows.len());
         assert_eq!(memory.used_bytes(), 0);
         let short = MemoryBudget::new(bound - 1);
-        assert!(page_events(&batch, &leaf, &short, &token, |_| panic!()).unwrap_err().is_memory_exhausted());
+        assert!(HistoricalPage::open(&batch, &leaf, &short).err().unwrap().is_memory_exhausted());
         leaf.rows -= 1;
-        assert!(page_events(&batch, &leaf, &memory, &token, |_| panic!()).is_err());
+        assert!(HistoricalPage::open(&batch, &leaf, &memory).is_err());
         leaf.rows += 1;
         seen = 0;
-        let error = page_events(&batch, &leaf, &memory, &token, |_| {
+        let error = HistoricalPage::open(&batch, &leaf, &memory)?.visit(&token, |_| Ok(true), |_| {
             seen += 1;
             token.cancel();
             Ok(())
