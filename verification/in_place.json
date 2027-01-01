@@ -103578,7 +103578,13 @@
         "rtdb_guidance::replay::replay_step::ddmin_bisect": "rust/crates/guidance/src/replay/replay_step.rs",
         "rtdb_guidance::replay::replay_step::ddmin_boundary": "rust/crates/guidance/src/replay/replay_step.rs",
         "rtdb_guidance::replay::replay_step::ddmin_next_parts": "rust/crates/guidance/src/replay/replay_step.rs",
-        "rtdb_guidance::replay::replay_step::ddmin_trials_exhausted": "rust/crates/guidance/src/replay/replay_step.rs"
+        "rtdb_guidance::replay::replay_step::ddmin_trials_exhausted": "rust/crates/guidance/src/replay/replay_step.rs",
+        "rtdb_guidance::guidance_step::guard_range_present": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::guards_initialized": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::mutation_tag": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::guidance_step::same_branch": "rust/crates/guidance/src/guidance_step.rs",
+        "rtdb_guidance::replay::replay_step::can_refine": "rust/crates/guidance/src/replay/replay_step.rs",
+        "rtdb_guidance::replay::replay_step::sweep_width": "rust/crates/guidance/src/replay/replay_step.rs"
       },
       "controls": {
         "w9_guidance_afl_bucket_zero_nonzero": {
@@ -103730,6 +103736,48 @@
           "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "find": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    max_trials != 0 && trials >= max_trials\n}",
           "replace": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    trials >= max_trials\n}"
+        },
+        "can_refine_mutant": {
+          "function": "rtdb_guidance::replay::replay_step::can_refine",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "fn can_refine(parts: usize, len: usize) -> bool {\n    parts < len\n}",
+          "replace": "fn can_refine(parts: usize, len: usize) -> bool {\n    parts <= len\n}",
+          "defect": "Refine a plan already split into individual steps."
+        },
+        "guard_range_present_mutant": {
+          "function": "rtdb_guidance::guidance_step::guard_range_present",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
+          "find": "fn guard_range_present(start_null: bool, stop_null: bool) -> bool {\n    !start_null && !stop_null\n}",
+          "replace": "fn guard_range_present(start_null: bool, stop_null: bool) -> bool {\n    !start_null\n}",
+          "defect": "Accept a null end pointer."
+        },
+        "guards_initialized_mutant": {
+          "function": "rtdb_guidance::guidance_step::guards_initialized",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
+          "find": "fn guards_initialized(first: bool, id: u32) -> bool {\n    first && id != 0\n}",
+          "replace": "fn guards_initialized(first: bool, id: u32) -> bool {\n    id != 0\n}",
+          "defect": "Stop initialization at a noninitial guard."
+        },
+        "mutation_tag_mutant": {
+          "function": "rtdb_guidance::guidance_step::mutation_tag",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
+          "find": "const fn mutation_tag(ordinal: u8) -> u32 {\n    ordinal as u32 + 1\n}",
+          "replace": "const fn mutation_tag(ordinal: u8) -> u32 {\n    ordinal as u32\n}",
+          "defect": "Start mutation tags at zero."
+        },
+        "same_branch_mutant": {
+          "function": "rtdb_guidance::guidance_step::same_branch",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
+          "find": "fn same_branch(suite: bool, lineage: bool) -> bool {\n    suite && lineage\n}",
+          "replace": "fn same_branch(suite: bool, lineage: bool) -> bool {\n    lineage\n}",
+          "defect": "Merge distinct suites with the same lineage."
+        },
+        "sweep_width_mutant": {
+          "function": "rtdb_guidance::replay::replay_step::sweep_width",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
+          "find": "fn sweep_width(count: usize, current: Option<usize>) -> Option<usize> {\n    if count > 1 { current } else { None }\n}",
+          "replace": "fn sweep_width(count: usize, current: Option<usize>) -> Option<usize> {\n    current\n}",
+          "defect": "Try dropping the only surviving bucket."
         }
       }
     },

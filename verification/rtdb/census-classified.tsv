@@ -11333,6 +11333,9 @@ rust/crates/effects/src/deterministic.rs	fragment_size	shell	Draws only for a va
 rust/crates/effects/src/deterministic.rs	for_domain	shell	Copies the domain wording into an otherwise empty filter.
 rust/crates/effects/src/deterministic.rs	complete	shell	Maps the completed effect to its call decision variant.
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	bisect_round	shell	Collects surviving widths in order until the trial budget runs out.
+rust/crates/guidance/src/replay.rs	minimize	shell	Runs the coarse and fine reductions, stopping on exhaustion or singleton partitions.
+rust/crates/guidance/src/replay.rs	try_left	shell	Tries the left complement after the right complement failed.
 rust/crates/guidance/src/replay.rs	bisect_rounds	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/guidance/src/replay.rs	bisect_width	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	block_on	shell	runs the future on this runtime with its seeded entropy installed for the thread
@@ -20190,6 +20193,10 @@ rust/crates/grpc/src/status.rs	unsupported	shell	adds the rejected feature to th
 rust/crates/grpc/src/status.rs	with_write	shell	applies the selected mapping and attaches the write state
 rust/crates/grpc/src/status.rs	write_end	shell	encodes the anomaly of the write ending
 rust/crates/grpc/src/traffic_lane.rs	parse	shell	reads the first two metadata values and passes presence and decoding separately to lane_named for selection or refusal
+rust/crates/guidance/src/lib.rs	apply_record_metrics	shell	Decodes numeric frontier fields and skips unknown JSON values.
+rust/crates/guidance/src/lib.rs	initial_max_score	shell	Computes the initial logarithmic score for a maximum.
+rust/crates/guidance/src/lib.rs	merge_record	shell	Combines metrics only for matching suite and lineage.
+rust/crates/guidance/src/lib.rs	next_guard_id	shell	Reserves a nonzero guard identifier from the atomic counter.
 rust/crates/guidance/src/lib.rs	__sanitizer_cov_trace_pc_guard	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	__sanitizer_cov_trace_pc_guard_init	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	apply_record_field	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step

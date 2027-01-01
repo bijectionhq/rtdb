@@ -201,7 +201,7 @@ static SANCOV_RECORDING: AtomicBool = AtomicBool::new(true);
 pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, stop: *mut u32) {
     #[forbid(unsafe_code)]
     let mut cur = {
-        if start.is_null() || stop.is_null() {
+        if !guidance_step::guard_range_present(start.is_null(), stop.is_null()) {
             return;
         }
         start
@@ -212,17 +212,19 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
         let guard = unsafe { &mut *cur };
         #[forbid(unsafe_code)]
         {
-            if cur == start && *guard != 0 {
+            if guidance_step::guards_initialized(cur == start, *guard) {
                 return;
             }
-            let mut id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
-            if id == 0 {
-                id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
-            }
-            *guard = id;
+            *guard = next_guard_id();
             cur = cur.wrapping_add(1);
         }
     }
+}
+
+#[cfg(feature = "sancov")]
+fn next_guard_id() -> u32 {
+    let id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
+    if id == 0 { SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed) } else { id }
 }
 
 /// LLVM SanitizerCoverage edge hook (`-sanitizer-coverage-trace-pc-guard`).
@@ -239,20 +241,14 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
 pub extern "C" fn __sanitizer_cov_trace_pc_guard(guard: Option<&u32>) {
     #[forbid(unsafe_code)]
     {
-        let Some(guard) = guard else { return; };
-        if !SANCOV_RECORDING.load(Ordering::Relaxed) {
-            return;
-        }
-        let mut x = *guard;
-        if x == 0 { return; }
+        let (true, Some(mut x @ 1..)) = (SANCOV_RECORDING.load(Ordering::Relaxed), guard.copied()) else { return };
         x ^= x >> 16;
         x = x.wrapping_mul(0x7feb_352d);
         x ^= x >> 15;
         x = x.wrapping_mul(0x846c_a68b);
         x ^= x >> 16;
         let idx = (x as usize) & (EDGE_BITMAP_SIZE - 1);
-        #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
-        let slot = &SANCOV_MAP[idx];
+        let Some(slot) = SANCOV_MAP.get(idx) else { return };
         let prev = slot.load(Ordering::Relaxed);
         if prev < u8::MAX {
             slot.store(prev.wrapping_add(1), Ordering::Relaxed);
@@ -311,10 +307,8 @@ pub fn sancov_snapshot_into(_dest: &mut EdgeBitmap, _clear: bool) -> usize {
             } else {
                 slot.load(Ordering::Relaxed)
             };
-            if count != 0 {
-                captured += 1;
-                *out = out.saturating_add(count);
-            }
+            captured += usize::from(count != 0);
+            *out = out.saturating_add(count);
         }
         SANCOV_RECORDING.store(prev, Ordering::Release);
         captured
@@ -351,15 +345,19 @@ impl ExtremityTracker {
         match guidance_step::extremity_max_step(prev, value) {
             ExtremityUpdate::Initial => {
                 self.max_watermarks.insert(metric.to_owned(), value);
-                if value > 0 { 2.0 + (value as f64).ln_1p() * 0.25 } else { 0.5 }
+                Self::initial_max_score(value)
             }
             ExtremityUpdate::Improved => {
-                let delta = (value as i128 - prev.unwrap_or(value) as i128) as f64;
+                let delta = prev.map_or(0, |old| i128::from(value) - i128::from(old)) as f64;
                 self.max_watermarks.insert(metric.to_owned(), value);
                 1.5 + delta.ln_1p()
             }
             ExtremityUpdate::Unchanged => 0.0,
         }
+    }
+
+    fn initial_max_score(value: i64) -> f64 {
+        if value > 0 { 2.0 + (value as f64).ln_1p() * 0.25 } else { 0.5 }
     }
 
     /// Records a candidate minimum value for `metric`. Returns a positive novelty score whenever
@@ -372,7 +370,7 @@ impl ExtremityTracker {
                 1.0
             }
             ExtremityUpdate::Improved => {
-                let delta = (prev.unwrap_or(value) as i128 - value as i128) as f64;
+                let delta = prev.map_or(0, |old| i128::from(old) - i128::from(value)) as f64;
                 self.min_watermarks.insert(metric.to_owned(), value);
                 1.5 + delta.ln_1p()
             }
@@ -533,7 +531,7 @@ impl StateDeduper {
 
     /// Records an observation of canonical 64-bit semantic state `digest`.
     pub fn observe(&mut self, digest: u64) -> StateNovelty {
-        let prev = self.visits.get(&digest).copied().unwrap_or(0);
+        let prev = self.visit_count(digest);
         match guidance_step::deduper_observe_step(prev, self.max_visits_per_state) {
             DeduperAction::FirstVisit => {
                 self.evict_if_full();
@@ -647,15 +645,7 @@ impl FaultMutation {
 
     #[inline]
     pub const fn tag(self) -> u32 {
-        match self {
-            Self::CrashBeforeFsync => 1,
-            Self::DropCommitAck => 2,
-            Self::DelayQuorumPastLease => 3,
-            Self::PartitionDuringRepair => 4,
-            Self::BitflipUnflushedTail => 5,
-            Self::FlipBuggifySite => 6,
-            Self::RandomDiverge => 7,
-        }
+        guidance_step::mutation_tag(self as u8)
     }
 
     #[inline]
@@ -675,16 +665,8 @@ impl FromStr for FaultMutation {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "CrashBeforeFsync" => Ok(Self::CrashBeforeFsync),
-            "DropCommitAck" => Ok(Self::DropCommitAck),
-            "DelayQuorumPastLease" => Ok(Self::DelayQuorumPastLease),
-            "PartitionDuringRepair" => Ok(Self::PartitionDuringRepair),
-            "BitflipUnflushedTail" => Ok(Self::BitflipUnflushedTail),
-            "FlipBuggifySite" => Ok(Self::FlipBuggifySite),
-            "RandomDiverge" => Ok(Self::RandomDiverge),
-            other => Err(format!("unknown FaultMutation: {other}")),
-        }
+        Self::ALL.into_iter().find(|mutation| mutation.as_str() == s)
+            .ok_or_else(|| format!("unknown FaultMutation: {s}"))
     }
 }
 
@@ -813,19 +795,7 @@ impl FrontierCorpus {
     /// the top `max_entries` ranked by `(rarity_score_milli, depth, edge_count, feature_mask, root_seed)`.
     pub fn merge_bounded(&mut self, other: Self, max_entries: usize) {
         for record in other.records {
-            if let Some(existing) = self
-                .records
-                .iter_mut()
-                .find(|r| r.suite == record.suite && r.lineage == record.lineage)
-            {
-                existing.rarity_score_milli =
-                    existing.rarity_score_milli.max(record.rarity_score_milli);
-                existing.feature_mask |= record.feature_mask;
-                existing.edge_count = existing.edge_count.max(record.edge_count);
-                existing.depth = existing.depth.max(record.depth);
-            } else {
-                self.records.push(record);
-            }
+            self.merge_record(record);
         }
         self.records.sort_by(|a, b| {
             b.rarity_score_milli
@@ -839,6 +809,20 @@ impl FrontierCorpus {
         });
         if guidance_step::corpus_should_truncate(self.records.len(), max_entries) {
             self.records.truncate(max_entries);
+        }
+    }
+
+    fn merge_record(&mut self, record: FrontierRecord) {
+        let found = self.records.iter_mut().find(|r| {
+            guidance_step::same_branch(r.suite == record.suite, r.lineage == record.lineage)
+        });
+        if let Some(existing) = found {
+            existing.rarity_score_milli = existing.rarity_score_milli.max(record.rarity_score_milli);
+            existing.feature_mask |= record.feature_mask;
+            existing.edge_count = existing.edge_count.max(record.edge_count);
+            existing.depth = existing.depth.max(record.depth);
+        } else {
+            self.records.push(record);
         }
     }
 
@@ -923,16 +907,16 @@ fn write_step_json(out: &mut String, step: &BranchStep) {
     ));
 }
 
+const JSON_ESCAPES: [(char, char); 5] = [('"', '"'), ('\\', '\\'), ('\n', 'n'), ('\r', 'r'), ('\t', 't')];
+
 fn escape_json(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
+        if let Some((_, code)) = JSON_ESCAPES.iter().find(|(plain, _)| *plain == ch) {
+            out.push('\\');
+            out.push(*code);
+        } else {
+            out.push(ch);
         }
     }
     out
@@ -999,14 +983,10 @@ impl<'a> JsonParser<'a> {
     }
 
     fn decode_escape(&mut self) -> Result<char, String> {
-        match self.bump() {
-            Some('"') => Ok('"'),
-            Some('\\') => Ok('\\'),
-            Some('n') => Ok('\n'),
-            Some('r') => Ok('\r'),
-            Some('t') => Ok('\t'),
-            other => Err(format!("unsupported escape \\{other:?}")),
-        }
+        let other = self.bump();
+        JSON_ESCAPES.into_iter().find(|(_, code)| Some(*code) == other)
+            .map(|(plain, _)| plain)
+            .ok_or_else(|| format!("unsupported escape \\{other:?}"))
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
@@ -1069,15 +1049,15 @@ impl<'a> JsonParser<'a> {
 
     fn skip_value(&mut self) -> Result<(), String> {
         self.skip_ws();
-        match self.peek() {
-            Some('"') => self.parse_string().map(|_| ()),
-            Some('{') => self.skip_object(),
-            Some('[') => self.skip_array(),
-            Some(_) => {
+        let next = self.peek().ok_or_else(|| String::from("unexpected EOF while skipping JSON value"))?;
+        match next {
+            '"' => self.parse_string().map(|_| ()),
+            '{' => self.skip_object(),
+            '[' => self.skip_array(),
+            _ => {
                 self.skip_primitive();
                 Ok(())
             }
-            None => Err("unexpected EOF while skipping JSON value".into()),
         }
     }
 
@@ -1150,11 +1130,18 @@ impl<'a> JsonParser<'a> {
         match key {
             "suite" => record.suite = self.parse_string()?,
             "depth" => record.depth = self.parse_u64()? as u32,
+            "root_seed" => record.lineage.root_seed = self.parse_u64()?,
+            "steps" => record.lineage.steps = self.parse_steps()?,
+            _ => return self.apply_record_metrics(key, record),
+        }
+        Ok(())
+    }
+
+    fn apply_record_metrics(&mut self, key: &str, record: &mut FrontierRecord) -> Result<(), String> {
+        match key {
             "rarity_score_milli" => record.rarity_score_milli = self.parse_u64()?,
             "feature_mask" => record.feature_mask = self.parse_u64()?,
             "edge_count" => record.edge_count = self.parse_u64()?,
-            "root_seed" => record.lineage.root_seed = self.parse_u64()?,
-            "steps" => record.lineage.steps = self.parse_steps()?,
             _ => self.skip_value()?,
         }
         Ok(())
@@ -1183,6 +1170,24 @@ impl<'a> JsonParser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mutation_names_and_tags_follow_the_corpus_order() {
+        for (mutation, tag) in FaultMutation::ALL.into_iter().zip(1..=7) {
+            assert_eq!(mutation.tag(), tag);
+            assert_eq!(mutation.as_str().parse::<FaultMutation>(), Ok(mutation));
+        }
+        assert!("unknown".parse::<FaultMutation>().is_err());
+    }
+
+    #[test]
+    fn json_escape_table_round_trips_the_supported_alphabet() {
+        let plain = "\"\\\n\r\t";
+        let encoded = format!("\"{}\"", escape_json(plain));
+        assert_eq!(encoded, r#""\"\\\n\r\t""#);
+        assert_eq!(JsonParser::new(&encoded).parse_string(), Ok(plain.to_owned()));
+        assert!(JsonParser::new(r#""\x""#).parse_string().is_err());
+    }
 
     #[test]
     fn edge_bitmap_scores_new_edges_and_logarithmic_buckets() {

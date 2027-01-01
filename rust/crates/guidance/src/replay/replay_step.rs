@@ -103,3 +103,17 @@ pub fn ddmin_bisect(width: usize) -> (usize, usize) {
 pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {
     max_trials != 0 && trials >= max_trials
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (parts < len),
+))]
+pub(super) fn can_refine(parts: usize, len: usize) -> bool {
+    parts < len
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if count > 1 { current } else { None }),
+))]
+pub fn sweep_width(count: usize, current: Option<usize>) -> Option<usize> {
+    if count > 1 { current } else { None }
+}

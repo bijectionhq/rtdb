@@ -88,15 +88,14 @@ fn reduce_step<Step, Error>(
         *parts = 2;
         return Ok(true);
     }
-    if *parts > 2 && try_complements(plan, *parts, reproduces)? {
+    let reduced = if *parts > 2 { try_complements(plan, *parts, reproduces)? } else { false };
+    if reduced {
         *parts -= 1;
         return Ok(true);
     }
-    if *parts == plan.len() {
-        return Ok(false);
-    }
+    let more = replay_step::can_refine(*parts, plan.len());
     *parts = replay_step::ddmin_next_parts(*parts, plan.len());
-    Ok(true)
+    Ok(more)
 }
 
 /// Zeller's ddmin, preserving order and returning a 1-minimal reproducer of `first_failure`.
@@ -178,6 +177,15 @@ impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
             *start += left;
             return Ok(true);
         }
+        self.try_left(plan, start, left, right, next)
+    }
+
+    fn try_left<Step, Error>(
+        &mut self, plan: &mut Vec<Step>, start: &mut usize, left: usize, right: usize, next: &mut Vec<usize>,
+    ) -> std::result::Result<bool, Error>
+    where
+        F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    {
         let Some(drop_left) = self.discard(plan, *start, left)? else { return Ok(false) };
         if !drop_left {
             next.push(left);
@@ -198,22 +206,27 @@ impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
         F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
     {
         for _ in 0..rounds {
-            if widths.len() == plan.len() {
-                break;
-            }
-            let mut next = Vec::new();
-            let mut start = 0;
-            for &width in widths.iter() {
-                if !self.bisect_width(plan, &mut start, width, &mut next)? {
-                    return Ok(false);
-                }
-            }
-            *widths = next;
+            if !replay_step::can_refine(widths.len(), plan.len()) { break; }
+            if !self.bisect_round(plan, widths)? { return Ok(false); }
         }
         Ok(true)
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`index < widths.len()` is checked by the loop condition.")]
+    fn bisect_round<Step, Error>(
+        &mut self, plan: &mut Vec<Step>, widths: &mut Vec<usize>,
+    ) -> std::result::Result<bool, Error>
+    where
+        F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    {
+        let mut next = Vec::new();
+        let mut start = 0;
+        for &width in widths.iter() {
+            if !self.bisect_width(plan, &mut start, width, &mut next)? { return Ok(false); }
+        }
+        *widths = next;
+        Ok(true)
+    }
+
     fn sweep_stage<Step, Error>(
         &mut self,
         plan: &mut Vec<Step>,
@@ -224,8 +237,8 @@ impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
     {
         let mut index = 0;
         let mut start = 0;
-        while widths.len() > 1 && index < widths.len() {
-            match self.discard(plan, start, widths[index])? {
+        while let Some(width) = replay_step::sweep_width(widths.len(), widths.get(index).copied()) {
+            match self.discard(plan, start, width)? {
                 None => return Ok(false),
                 Some(true) => {
                     widths.remove(index);
@@ -233,7 +246,7 @@ impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
                     start = 0;
                 }
                 Some(false) => {
-                    start += widths[index];
+                    start += width;
                     index += 1;
                 }
             }
@@ -265,15 +278,22 @@ pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
         replay,
     };
     let mut widths = vec![len];
-    for rounds in [3, usize::BITS] {
-        if !state.bisect_rounds(&mut plan, &mut widths, rounds)? || !state.sweep_stage(&mut plan, &mut widths)? {
-            return Ok(plan);
-        }
-        if widths.len() == plan.len() {
-            break;
-        }
-    }
+    state.minimize(&mut plan, &mut widths)?;
     Ok(plan)
+}
+
+impl<'a, Failure: PartialEq, F> HierarchicalState<'a, Failure, F> {
+    fn minimize<Step, Error>(&mut self, plan: &mut Vec<Step>, widths: &mut Vec<usize>) -> std::result::Result<(), Error>
+    where
+        F: FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    {
+        for rounds in [3, usize::BITS] {
+            if !self.bisect_rounds(plan, widths, rounds)? { break; }
+            if !self.sweep_stage(plan, widths)? { break; }
+            if !replay_step::can_refine(widths.len(), plan.len()) { break; }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

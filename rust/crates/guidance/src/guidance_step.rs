@@ -293,3 +293,31 @@ pub fn is_json_whitespace(b: u8) -> bool {
 pub fn is_json_value_delimiter(b: u8) -> bool {
     b == b',' || b == b'}' || b == b']' || is_json_whitespace(b)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!start_null && !stop_null),
+))]
+pub(super) fn guard_range_present(start_null: bool, stop_null: bool) -> bool {
+    !start_null && !stop_null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (first && id != 0),
+))]
+pub(super) fn guards_initialized(first: bool, id: u32) -> bool {
+    first && id != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (suite && lineage),
+))]
+pub(super) fn same_branch(suite: bool, lineage: bool) -> bool {
+    suite && lineage
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ordinal as int + 1,
+))]
+pub const fn mutation_tag(ordinal: u8) -> u32 {
+    ordinal as u32 + 1
+}
