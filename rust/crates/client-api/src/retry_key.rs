@@ -59,13 +59,11 @@ impl RetryKey {
     async fn submit(&self, database: &(impl Database + ?Sized)) -> Option<Result<Settlement, Anomaly>> {
         let mut remaining = IMMEDIATE_RETRIES;
         loop {
-            match database.submit(&self.request).await {
-                Ok(decision) => return Some(Ok(Settlement::Decided(decision))),
-                Err(SubmitError::NotApplied(error)) if repeat(&error, &mut remaining) => continue,
-                Err(SubmitError::NotApplied(error)) => return Some(Err(error)),
-                Err(SubmitError::Forgotten(error)) => return Some(Ok(Settlement::Forgotten(error))),
-                Err(SubmitError::Unknown(_)) => return None,
+            let answer = database.submit(&self.request).await;
+            if let Err(SubmitError::NotApplied(error)) = &answer {
+                if repeat(error, &mut remaining) { continue; }
             }
+            return submission_result(answer);
         }
     }
 
@@ -89,13 +87,28 @@ impl RetryKey {
     }
 }
 
+fn submission_result(answer: Result<Decision, SubmitError>) -> Option<Result<Settlement, Anomaly>> {
+    match answer {
+        Ok(decision) => Some(Ok(Settlement::Decided(decision))),
+        Err(SubmitError::NotApplied(error)) => Some(Err(error)),
+        Err(SubmitError::Forgotten(error)) => Some(Ok(Settlement::Forgotten(error))),
+        Err(SubmitError::Unknown(_)) => None,
+    }
+}
+
 fn terminal(result: &Result<Settlement, Anomaly>) -> Terminal {
     match result {
-        Ok(Settlement::Decided(Decision::Applied(_))) => Terminal::Applied,
-        Ok(Settlement::Decided(Decision::Validated { .. })) => Terminal::Validated,
-        Ok(Settlement::Decided(Decision::Refused { .. })) => Terminal::Refused,
+        Ok(Settlement::Decided(decision)) => decided_terminal(decision),
         Ok(Settlement::Excluded) => Terminal::Excluded,
         Ok(Settlement::Forgotten(_)) => Terminal::Forgotten,
-        Err(_) => Terminal::NotApplied,
+        Err(_anomaly) => Terminal::NotApplied,
+    }
+}
+
+fn decided_terminal(decision: &Decision) -> Terminal {
+    match decision {
+        Decision::Applied(_) => Terminal::Applied,
+        Decision::Validated { .. } => Terminal::Validated,
+        Decision::Refused { .. } => Terminal::Refused,
     }
 }

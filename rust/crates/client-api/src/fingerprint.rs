@@ -11,8 +11,8 @@ pub fn storage_fingerprint() -> &'static str {
     static LABEL: LazyLock<String> = LazyLock::new(|| {
         let parts: &[&[u8]] = &[
             STORAGE_CONTRACT_VERSION.as_bytes(),
-            option_env!("RTDB_REVISION").unwrap_or_default().as_bytes(),
-            option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().as_bytes(),
+            revision_bytes(option_env!("RTDB_REVISION")),
+            revision_bytes(option_env!("RTDB_LOGKEEPER_REVISION")),
             include_bytes!("../../../../Cargo.lock"),
             include_bytes!("../../../proto/rtdb.v1.proto"),
             include_bytes!("../../../proto/v1/types.proto"),
@@ -30,4 +30,11 @@ pub fn storage_fingerprint() -> &'static str {
         format!("{STORAGE_CONTRACT_VERSION}/{hash:016x}")
     });
     LABEL.as_str()
+}
+
+fn revision_bytes(revision: Option<&str>) -> &[u8] {
+    match revision {
+        Some(label) => label.as_bytes(),
+        None => b"",
+    }
 }

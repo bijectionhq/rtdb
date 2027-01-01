@@ -69,3 +69,10 @@ pub(super) fn latest_of(before: i64, cut: i64, after: i64) -> i64 {
     let later = if cut > before { cut } else { before };
     if after > later { after } else { later }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows > 1),
+))]
+pub(super) fn can_shrink(rows: u32) -> bool {
+    rows > 1
+}

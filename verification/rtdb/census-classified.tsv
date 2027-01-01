@@ -7772,12 +7772,22 @@ rust/crates/cli/src/members.rs	unexpected	shell	thin CLI orchestration/IO shell 
 rust/crates/cli/src/provenance.rs	compiled_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/store_admission.rs	new	shell	Formats the optional Control record for release tooling, using the default empty tuple when the record is absent.
 rust/crates/cli/src/store_admission.rs	store_admission	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/client-api/src/analytics.rs	accept_page	shell	Checks the requested cut and cursor progress before storing the continuation.
+rust/crates/client-api/src/analytics.rs	broken	shell	Constructs the typed analytical read fault.
+rust/crates/client-api/src/analytics.rs	query	shell	Copies scan parameters and the page boundary into the read query.
 rust/crates/client-api/src/analytics.rs	advances	shell	compares the key and the valid time of two cursors
 rust/crates/client-api/src/analytics.rs	of	shell	names the defaults of a scan
 rust/crates/client-api/src/analytics.rs	page	shell	asks for a page until one fits and checks its cut and its cursor
 rust/crates/client-api/src/analytics.rs	position	shell	takes the key and the valid time from a cursor
 rust/crates/client-api/src/analytics.rs	read_arrow_stream	shell	hands out the pages of a walk one after the other
 rust/crates/client-api/src/analytics.rs	refused	shell	tells the two size limits from every other refusal
+rust/crates/client-api/src/decision.rs	access_class	shell	Maps access and retention refusals to public classes.
+rust/crates/client-api/src/decision.rs	not_applied	shell	Builds the typed submission error for a definite failure.
+rust/crates/client-api/src/decision.rs	record_class	shell	Feeds record failure tags to the disclosure rule.
+rust/crates/client-api/src/decision.rs	recovered_decision	shell	Applies the recovery rule to the returned decision.
+rust/crates/client-api/src/decision.rs	retry_failure	shell	Distinguishes the two forgotten retry causes.
+rust/crates/client-api/src/decision.rs	unrecorded	shell	Lifts unresolved refusals into submission errors.
+rust/crates/client-api/src/decision.rs	unrecorded_error	shell	Maps invalid keys and inconsistent storage to typed errors.
 rust/crates/client-api/src/decision.rs	anomaly	shell	projects the anomaly of each variant
 rust/crates/client-api/src/decision.rs	cause	shell	projects the cause of a refusal
 rust/crates/client-api/src/decision.rs	class	shell	Projects decision evidence through decision_w50_step::report and dispatches request refusals and submit anomalies to their own classes.
@@ -7797,17 +7807,21 @@ rust/crates/client-api/src/decision.rs	told	shell	names the kind of a decision; 
 rust/crates/client-api/src/decision.rs	unanswered	shell	maps an error to a forgotten key or an anomaly whose prior use is unknown
 rust/crates/client-api/src/decision.rs	undecided	shell	names the anomaly of a refusal that judges nothing; the rest goes to passing
 rust/crates/client-api/src/decision.rs	verified_by	shell	decision_step::settles and decision_w41_step::receipt_after decide
+rust/crates/client-api/src/evidence.rs	is_committed	shell	Projects the commitment status of the evidence.
 rust/crates/client-api/src/evidence.rs	as_bytes	shell	lends the bytes of an envelope
 rust/crates/client-api/src/evidence.rs	from_bytes	shell	wraps the bytes of an envelope unread
 rust/crates/client-api/src/evidence.rs	into_bytes	shell	gives the bytes of an envelope back
 rust/crates/client-api/src/evidence.rs	of_own_log	shell	a database of this process answers only at a cut that its own log committed
 rust/crates/client-api/src/feed.rs	follows	shell	Projects database identity and versions into page_start and folds commit_cursor over the selected groups.
 rust/crates/client-api/src/feed.rs	of_row	shell	tells an erased address as an unnamed change of its table
+rust/crates/client-api/src/fingerprint.rs	revision_bytes	shell	Encodes an absent build revision as an empty fingerprint component.
 rust/crates/client-api/src/fingerprint.rs	storage_fingerprint	shell	Caches a diagnostic label by folding ValueHash over the storage version, build revisions, lockfile and protocol sources.
+rust/crates/client-api/src/lease.rs	database	shell	Forwards the lease database identity from the pin store.
 rust/crates/client-api/src/lease.rs	acquire	shell	Arms the lease before awaiting placement so a cancelled placement still drops the lease.
 rust/crates/client-api/src/lease.rs	drop	shell	Schedules release through the captured store when Cleanup::release_due authorizes it.
 rust/crates/client-api/src/lease.rs	release	shell	Keeps cleanup armed while awaiting release and disarms it on success.
 rust/crates/client-api/src/lease.rs	renew	shell	Uses pin_step::extends and installs the new pin only after the store records it.
+rust/crates/client-api/src/lib.rs	invalid	shell	Constructs the typed invalid request anomaly.
 rust/crates/client-api/src/lib.rs	fresh_pin_lease	shell	Draws a fresh ID from the pin store and passes the assembled pin to PinLease::acquire.
 rust/crates/client-api/src/lib.rs	head_cut_and_time	shell	Orders one witnessed time, an empty read at the head and another witnessed time; latest_of gives the upper bound.
 rust/crates/client-api/src/lib.rs	pin_lease	shell	Passes the pin store and the requested pin to PinLease::acquire.
@@ -7817,7 +7831,10 @@ rust/crates/client-api/src/lib.rs	retire_scope	shell	writes the erase of a scope
 rust/crates/client-api/src/lib.rs	schema_status	shell	passes the call to schema::status
 rust/crates/client-api/src/lib.rs	settle	shell	sends the closing request, then the original where another request holds the key
 rust/crates/client-api/src/lib.rs	submit_settled	shell	Forwards the handle to RetryKey::send with the frozen request.
+rust/crates/client-api/src/retention.rs	floor_holder	shell	Copies each history holder to its public variant.
 rust/crates/client-api/src/retention.rs	from	shell	Copies the raised floor and clamp position and translates each history holder to its public counterpart.
+rust/crates/client-api/src/retry_key.rs	decided_terminal	shell	Projects the decision tag for the pin effect rule.
+rust/crates/client-api/src/retry_key.rs	submission_result	shell	Translates a completed submission into settlement or an unresolved key.
 rust/crates/client-api/src/retry_key.rs	carry	shell	Borrows the ready list, checks the lease against the request with require_log and appends it.
 rust/crates/client-api/src/retry_key.rs	finish	shell	Applies retry_step::pin_effect to the sent leases and caches the terminal result.
 rust/crates/client-api/src/retry_key.rs	repeat	shell	Passes the retry class and optional nanosecond delay to retry_step::spend.
@@ -7825,6 +7842,13 @@ rust/crates/client-api/src/retry_key.rs	send	shell	Checks the log, replays a cac
 rust/crates/client-api/src/retry_key.rs	settle	shell	Calls Database::settle with the frozen request, repeating only when spend allows and retaining uncertainty on failure.
 rust/crates/client-api/src/retry_key.rs	submit	shell	Calls Database::submit under the immediate retry budget and hands unknown outcomes to settlement.
 rust/crates/client-api/src/retry_key.rs	terminal	shell	Projects the decision, settlement or definite refusal to the corresponding Terminal variant for pin_effect.
+rust/crates/client-api/src/schema.rs	build	shell	Copies the name, coverage and failure of a described stage.
+rust/crates/client-api/src/schema.rs	described_answer	shell	Extracts the requested table description or returns a typed error.
+rust/crates/client-api/src/schema.rs	pause	shell	Waits for the selected event and updates the bounded delay.
+rust/crates/client-api/src/schema.rs	pending_builds	shell	Collects stages matching the requested definition digest.
+rust/crates/client-api/src/schema.rs	settle_definition	shell	Reuses one retry key while the wait rule permits another attempt.
+rust/crates/client-api/src/schema.rs	submit_definition	shell	Submits the requested definition and observes its state after success.
+rust/crates/client-api/src/schema.rs	wait_for_answer	shell	Reports an unsettled submission when the wait rule stops.
 rust/crates/client-api/src/schema.rs	apply	shell	runs rounds until no table waits; goes_on decides whether another one follows
 rust/crates/client-api/src/schema.rs	build_progress	shell	Reports the first build returned by stage_blocker_step and otherwise keeps waiting.
 rust/crates/client-api/src/schema.rs	definition	shell	names the change with or without a label column
@@ -7842,6 +7866,8 @@ rust/crates/client-api/src/schema.rs	step	shell	Delegates pending builds to buil
 rust/crates/client-api/src/schema.rs	submit	shell	submits one step under a key of its own and settles one in doubt
 rust/crates/client-api/src/schema.rs	take	shell	notes what one step of a table came to
 rust/crates/client-api/src/schema.rs	with_views	shell	adds the index of each view and refuses a name that is taken
+rust/crates/client-api/src/view.rs	append_view_rows	shell	Collects view rows and separates query and section continuations.
+rust/crates/client-api/src/view.rs	set_rows_cursor	shell	Installs a primary cursor only on a rows query.
 rust/crates/client-api/src/view.rs	broken	shell	names one fault
 rust/crates/client-api/src/view.rs	read	shell	asks for the first page, refuses a table that does not keep the view, and packs its content
 rust/crates/client-api/src/view.rs	selection	shell	Passes the scoped view query predicate to Selection::of with the IDs projection.

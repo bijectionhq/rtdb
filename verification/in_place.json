@@ -42731,7 +42731,9 @@
         "rtdb_client_api::schema::schema_step::longer": "rust/crates/client-api/src/schema/schema_step.rs",
         "rtdb_client_api::schema::schema_step::missed": "rust/crates/client-api/src/schema/schema_step.rs",
         "rtdb_client_api::schema::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
-        "rtdb_client_api::view::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs"
+        "rtdb_client_api::view::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
+        "rtdb_client_api::client_api_step::can_shrink": "rust/crates/client-api/src/client_api_step.rs",
+        "rtdb_client_api::schema::schema_step::standing": "rust/crates/client-api/src/schema/schema_step.rs"
       },
       "controls": {
         "a_head_ends_before_its_cut": {
@@ -42968,6 +42970,20 @@
           "find": "Terminal::Validated | Terminal::Refused | Terminal::Excluded | Terminal::NotApplied => Some(false),",
           "replace": "Terminal::Validated | Terminal::Refused | Terminal::Excluded | Terminal::NotApplied => Some(true),",
           "defect": "Pin an effect for a transaction that had none."
+        },
+        "can_shrink_mutant": {
+          "function": "rtdb_client_api::client_api_step::can_shrink",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "fn can_shrink(rows: u32) -> bool {\n    rows > 1\n}",
+          "replace": "fn can_shrink(rows: u32) -> bool {\n    rows > 2\n}",
+          "defect": "Reject a two-row page before trying one row."
+        },
+        "standing_mutant": {
+          "function": "rtdb_client_api::schema::schema_step::standing",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "fn standing(unchanged: bool, staged: usize) -> bool {\n    unchanged && staged == 0\n}",
+          "replace": "fn standing(unchanged: bool, staged: usize) -> bool {\n    unchanged\n}",
+          "defect": "Report a definition as standing while a build remains."
         }
       }
     },

@@ -84,19 +84,21 @@ impl<S: AnalyticalReader + ?Sized> Walk<'_, S> {
     async fn page(&mut self) -> Result<(ArrowPage, bool), Anomaly> {
         loop {
             match self.source.arrow_page(&self.scan, self.rows, self.after.as_ref()).await? {
-                Fetched::TooLarge(anomaly) if self.rows <= 1 => return Err(anomaly),
+                Fetched::TooLarge(anomaly) if !crate::client_api_step::can_shrink(self.rows) => return Err(anomaly),
                 Fetched::TooLarge(_) => self.rows /= 2,
-                Fetched::Page { page, resume } => {
-                    if page.cut.basis.version() != self.scan.at { return Err(broken("A page of a scan stands at another cut")); }
-                    if resume.as_ref().is_some_and(|next| !advances(self.after.as_ref(), next)) {
-                        return Err(broken("A page of a scan does not advance"));
-                    }
-                    let more = resume.is_some();
-                    self.after = resume;
-                    return Ok((page, more));
-                }
+                Fetched::Page { page, resume } => return self.accept_page(page, resume),
             }
         }
+    }
+
+    fn accept_page(&mut self, page: ArrowPage, resume: Option<Keyset>) -> Result<(ArrowPage, bool), Anomaly> {
+        if page.cut.basis.version() != self.scan.at { return Err(broken("A page of a scan stands at another cut")); }
+        if resume.as_ref().is_some_and(|next| !advances(self.after.as_ref(), next)) {
+            return Err(broken("A page of a scan does not advance"));
+        }
+        let more = resume.is_some();
+        self.after = resume;
+        Ok((page, more))
     }
 }
 

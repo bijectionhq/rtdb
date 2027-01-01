@@ -18,17 +18,21 @@ pub struct RaisedFloor<Cut> {
 
 impl<T> From<history::RaisedFloor<T>> for RaisedFloor<crate::Cut> where T: Into<crate::Cut> {
     fn from(answer: history::RaisedFloor<T>) -> Self {
-        use history::FloorHolder as Held;
         let clamp = answer.clamp.map(|held| FloorClamp {
             at: held.at,
-            holder: match held.holder {
-                Held::Hold => FloorHolder::Hold,
-                Held::ScopedHold => FloorHolder::ScopedHold,
-                Held::PinnedCut => FloorHolder::PinnedCut,
-                Held::ForkBirth => FloorHolder::ForkBirth,
-                Held::TieGroup => FloorHolder::TieGroup,
-            },
+            holder: floor_holder(held.holder),
         });
         Self { floor: answer.floor.into(), clamp }
+    }
+}
+
+fn floor_holder(holder: history::FloorHolder) -> FloorHolder {
+    use history::FloorHolder as Held;
+    match holder {
+        Held::Hold => FloorHolder::Hold,
+        Held::ScopedHold => FloorHolder::ScopedHold,
+        Held::PinnedCut => FloorHolder::PinnedCut,
+        Held::ForkBirth => FloorHolder::ForkBirth,
+        Held::TieGroup => FloorHolder::TieGroup,
     }
 }

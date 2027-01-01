@@ -120,27 +120,39 @@ impl Rejection {
     }
 
     pub fn class(&self) -> ErrorClass {
-        use decision_w50_step::Failure;
-        let failure = match &self.0 {
-            Refusal::ReservationDeferred { .. } => Failure::Reservation,
-            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } => Failure::InconsistentHistory,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Failure::MissingEvidence,
-            Refusal::KeyExpired => Failure::ExpiredKey,
-            Refusal::RetryUnverifiable { .. } => Failure::UnverifiableRetry,
+        match &self.0 {
+            Refusal::ReservationDeferred { .. } | Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. }
+            | Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
+            | Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } => record_class(&self.0),
             Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } | Refusal::Duplicate { .. }
             | Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
             | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter | Refusal::UnknownTable { .. }
             | Refusal::InvalidKey | Refusal::InvalidMutation { .. } | Refusal::CounterType { .. }
             | Refusal::ZeroVector { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::InvalidPredicate { .. }
             | Refusal::ErasedAggregateField | Refusal::Unsupported { .. } | Refusal::BasisRetired { .. }
-            | Refusal::Erased { .. } => return request_class(&self.0),
+            | Refusal::Erased { .. } => request_class(&self.0),
             Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
             | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisAfterPredecessor { .. }
             | Refusal::Expired { .. } | Refusal::IndexBuilding { .. } | Refusal::KeyConflict
-            | Refusal::IncarnationChanged => return ErrorClass::Conflict,
-        };
-        decision_w50_step::report(failure, ErrorClass::UnknownOutcome, ErrorClass::Overloaded, ErrorClass::Unavailable)
+            | Refusal::IncarnationChanged => ErrorClass::Conflict,
+        }
     }
+}
+
+fn retry_failure(reason: &Refusal) -> decision_w50_step::Failure {
+    use decision_w50_step::Failure;
+    if matches!(reason, Refusal::KeyExpired) { Failure::ExpiredKey } else { Failure::UnverifiableRetry }
+}
+
+fn record_class(reason: &Refusal) -> ErrorClass {
+    use decision_w50_step::Failure;
+    let failure = match reason {
+        Refusal::ReservationDeferred { .. } => Failure::Reservation,
+        Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } => Failure::InconsistentHistory,
+        Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } => retry_failure(reason),
+        _ => Failure::MissingEvidence,
+    };
+    decision_w50_step::report(failure, ErrorClass::UnknownOutcome, ErrorClass::Overloaded, ErrorClass::Unavailable)
 }
 
 fn request_class(reason: &Refusal) -> ErrorClass {
@@ -149,6 +161,13 @@ fn request_class(reason: &Refusal) -> ErrorClass {
         Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } => Class::GuardFailed,
         Refusal::Duplicate { .. } => Class::UniqueViolation,
         Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) => Class::CounterBound,
+        other => access_class(other),
+    }
+}
+
+fn access_class(reason: &Refusal) -> ErrorClass {
+    use ErrorClass as Class;
+    match reason {
         Refusal::Unauthorized | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter => Class::Unauthorized,
         Refusal::UnknownTable { .. } => Class::NotFound,
         Refusal::BasisRetired { .. } => Class::RetainedFloorViolated,
@@ -241,10 +260,7 @@ impl Decision {
             }),
             Ok(Evidence::Validated { head, .. }) => Self::Validated { head },
             Ok(Evidence::Refused(refusal)) => Self::Refused { refusal: refusal.into(), recorded: true, receipt: None },
-            Ok(Evidence::Unrecorded(refusal)) | Err(refusal) => match undecided(&refusal) {
-                Some(error) => return Err(error),
-                None => Self::Refused { refusal: refusal.into(), recorded: false, receipt: None },
-            },
+            Ok(Evidence::Unrecorded(refusal)) | Err(refusal) => return unrecorded(refusal),
         })
     }
 
@@ -297,12 +313,25 @@ fn told(kind: Kind, message: &str) -> Anomaly { Anomaly::from_code(kind.code(), 
 fn not_applied(kind: Kind, message: &str) -> Option<SubmitError> { Some(SubmitError::NotApplied(told(kind, message))) }
 
 /// The error in the place of a refusal that judges nothing: the judge lacked what it needed, or the key has no answer any more.
+fn unrecorded(refusal: Refusal) -> Result<Decision, SubmitError> {
+    match undecided(&refusal) {
+        Some(error) => Err(error),
+        None => Ok(Decision::Refused { refusal: refusal.into(), recorded: false, receipt: None }),
+    }
+}
+
 fn undecided(refusal: &Refusal) -> Option<SubmitError> {
     match refusal {
         Refusal::KeyExpired => Some(SubmitError::Forgotten(told(Kind::NotFound(NotFoundKind::KeyExpired), "The retry key has expired"))),
         Refusal::RetryUnverifiable { position } => Some(SubmitError::Forgotten(told(
             Kind::Conflict(ConflictKind::RetryUnverifiable { position: position.0 }), "The request cannot be compared with the decided one",
         ))),
+        cause => unrecorded_error(cause),
+    }
+}
+
+fn unrecorded_error(refusal: &Refusal) -> Option<SubmitError> {
+    match refusal {
         Refusal::InvalidKey => not_applied(Kind::Incorrect(IncorrectKind::Invalid), "The retry key is invalid"),
         Refusal::StoredContradiction { .. } => not_applied(Kind::Fault(FaultKind::Internal), "The stored rows of a table contradict each other"),
         Refusal::HistoryRegressed { .. } => Some(SubmitError::NotApplied(Anomaly::from_code(public::REGRESSED.code(), "The history of the database went back"))),
@@ -362,6 +391,10 @@ pub(crate) fn recovered(answer: Result<Decision, SubmitError>) -> Result<Settlem
         Ok(decision) => decision,
         Err(error) => return unanswered(error),
     };
+    recovered_decision(decision)
+}
+
+fn recovered_decision(decision: Decision) -> Result<Settlement, Anomaly> {
     // Only an earlier settlement can have closed the key.
     let closed = matches!(decision.cause(), Some(Refusal::KeyConflict));
     match decision_step::recovery(closed, decision.settles_the_key()) {

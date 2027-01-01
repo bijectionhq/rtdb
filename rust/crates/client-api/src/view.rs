@@ -70,26 +70,35 @@ async fn top(
 ) -> Result<Told, Anomaly> {
     let mut best = Vec::new();
     loop {
-        let after = match answer {
-            Answer::Rows { rows, resume } => {
-                best.extend(rows);
-                let Some(resume) = resume else { break };
-                let Shape::Rows { after, .. } = &mut query.shape else { return Err(broken()) };
-                *after = Some(resume);
-                None
-            }
-            Answer::SectionRows { rows, resume } => {
-                best.extend(rows);
-                Some(resume)
-            }
-            _ => return Err(broken()),
-        };
+        let Some(after) = append_view_rows(answer, &mut best, &mut query)? else { break };
         if view_step::is_filled(best.len(), limit) { break; }
         let mut page = database.read(&request.asking(at, Ask { query: query.clone(), after })).await?;
         answer = page.answers.pop().ok_or_else(broken)?.answer;
     }
     best.truncate(limit);
     Ok(Answer::Rows { rows: best, resume: None })
+}
+
+fn set_rows_cursor(query: &mut Query, resume: rtdb_read::filter::Keyset) -> Result<(), Anomaly> {
+    let Shape::Rows { after, .. } = &mut query.shape else { return Err(broken()) };
+    *after = Some(resume);
+    Ok(())
+}
+
+fn append_view_rows(answer: Told, best: &mut Vec<AdapterRow>, query: &mut Query) -> Result<Option<Option<Continuation>>, Anomaly> {
+    match answer {
+        Answer::Rows { rows, resume } => {
+            best.extend(rows);
+            let Some(resume) = resume else { return Ok(None) };
+            set_rows_cursor(query, resume)?;
+            Ok(Some(None))
+        }
+        Answer::SectionRows { rows, resume } => {
+            best.extend(rows);
+            Ok(Some(Some(resume)))
+        }
+        _ => Err(broken()),
+    }
 }
 
 fn broken() -> Anomaly {

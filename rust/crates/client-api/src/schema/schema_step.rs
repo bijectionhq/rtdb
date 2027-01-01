@@ -77,3 +77,10 @@ pub(super) fn longer(pause: u64, longest: u64) -> u64 {
 pub(super) fn is_each_once(names: usize, tables: usize) -> bool {
     names >= tables
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unchanged && staged == 0),
+))]
+pub(super) fn standing(unchanged: bool, staged: usize) -> bool {
+    unchanged && staged == 0
+}

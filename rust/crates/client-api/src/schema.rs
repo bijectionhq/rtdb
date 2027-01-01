@@ -197,9 +197,10 @@ async fn round<'a, D: Database + ?Sized>(
 impl<'a> Round<'a> {
     fn take(&mut self, wanted: &'a TableSchema, came: Result<Step, SchemaError>) -> Result<(), SchemaError> {
         match came {
-            Ok(Step::Stands) => self.moved = true,
-            Ok(Step::Again) => { self.moved = true; self.still.push(wanted); }
-            Ok(Step::Builds) => self.still.push(wanted),
+            Ok(step) => {
+                self.moved |= step != Step::Builds;
+                if step != Step::Stands { self.still.push(wanted); }
+            }
             Err(SchemaError::Database(anomaly)) if passes(&anomaly) => { self.unanswered = Some(anomaly); self.still.push(wanted); }
             Err(error) => return Err(error),
         }
@@ -225,6 +226,14 @@ impl Waits {
             Rest::GiveUp => return false,
             Rest::Pause => {}
         }
+        self.pause(host, unanswered).await
+    }
+
+    async fn wait_for_answer(&mut self, host: &dyn SchemaHost, anomaly: Anomaly) -> Result<(), SchemaError> {
+        if self.goes_on(host, false, true).await { Ok(()) } else { Err(SchemaError::Unsettled(anomaly)) }
+    }
+
+    async fn pause(&mut self, host: &dyn SchemaHost, unanswered: bool) -> bool {
         let awaited = if unanswered { Awaited::Answer } else { Awaited::Build };
         let waited = host.pause(awaited, Duration::from_millis(self.pause_millis)).await;
         self.pause_millis = schema_step::longer(self.pause_millis, LAST_PAUSE_MILLIS);
@@ -249,6 +258,11 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
         TableState::Building(builds) => return build_progress(table, builds),
         _ => {}
     }
+    submit_definition(database, host, wanted).await
+}
+
+async fn submit_definition<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted: &TableSchema) -> Result<Step, SchemaError> {
+    let table = &wanted.def.table;
     let now = database.witnessed_time().await?;
     match submit(database, host, definition(wanted), now).await? {
         None => Ok(Step::Again),
@@ -291,16 +305,19 @@ async fn submit<D: Database + ?Sized>(
         retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(schema_step::ends_at(now.0, KEY_MICROS)), host.draw()?)?),
         guards: Vec::new(), ops: vec![step], within: None, blinding: None,
     };
-    let mut key = RetryKey::new(request);
+    settle_definition(database, host, RetryKey::new(request)).await
+}
+
+async fn settle_definition<D: Database + ?Sized>(
+    database: &D, host: &dyn SchemaHost, mut key: RetryKey,
+) -> Result<Option<Decision>, SchemaError> {
     let mut waits = Waits::new();
     loop {
         match database.submit_settled(&mut key).await {
             Ok(Settlement::Decided(decision)) => return Ok(Some(decision)),
             Ok(Settlement::Excluded | Settlement::Forgotten(_)) | Err(SubmitError::Forgotten(_)) => return Ok(None),
             Err(SubmitError::NotApplied(anomaly)) => return Err(anomaly.into()),
-            Err(SubmitError::Unknown(anomaly)) => {
-                if !waits.goes_on(host, false, true).await { return Err(SchemaError::Unsettled(anomaly)); }
-            }
+            Err(SubmitError::Unknown(anomaly)) => waits.wait_for_answer(host, anomaly).await?,
         }
     }
 }
@@ -313,6 +330,10 @@ async fn describe<D: Database + ?Sized>(database: &D, table: &TableName) -> Resu
         Err(anomaly) if anomaly.has_detail(public::TABLE) => return Ok(None),
         Err(anomaly) => return Err(anomaly),
     };
+    described_answer(page)
+}
+
+fn described_answer(page: crate::ReadPage) -> Result<Option<Described>, Anomaly> {
     match page.answers.into_iter().next().map(|answered| answered.answer) {
         Some(Answer::Described(described)) => Ok(Some(described)),
         _ => Err(crate::invalid("The database described no table")),
@@ -323,11 +344,17 @@ fn state(wanted: &TableDef, digest: &[u8; 32], described: Option<&Described>) ->
     let Some(described) = described else { return TableState::Absent };
     match wanted.evolution(&described.def) {
         Err(reason) => TableState::Incompatible(reason),
-        Ok(next) if next == described.def && described.staged.is_empty() => TableState::Standing,
-        Ok(next) => {
-            let builds: Vec<IndexBuild> = described.staged.iter().filter(|stage| &stage.definition_digest == digest).map(build).collect();
-            if builds.is_empty() { TableState::Differs } else { TableState::Building(builds) }
-        }
+        Ok(next) if schema_step::standing(next == described.def, described.staged.len()) => TableState::Standing,
+        Ok(_) => pending_builds(described, digest),
+    }
+}
+
+fn pending_builds(described: &Described, digest: &[u8; 32]) -> TableState {
+    let builds: Vec<IndexBuild> = described.staged.iter().filter(|stage| &stage.definition_digest == digest).map(build).collect();
+    if builds.is_empty() {
+        TableState::Differs
+    } else {
+        TableState::Building(builds)
     }
 }
 
