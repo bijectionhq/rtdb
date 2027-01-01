@@ -80,7 +80,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "a logged folded count exactly matches its submit frame": "(?s)let folded = writes\\.iter\\(\\).*?adapter::Write::FoldExpired.*?let applied_folds = tx\\.effects\\.iter\\(\\).*?Effect::FoldExpired.*?if folded != applied_folds"
+        "a logged folded count exactly matches its submit frame": "(?s)fn requested_fold\\(write: &adapter::Write\\).*?adapter::Write::FoldExpired.*?fn recorded_fold\\(effect: &Effect\\).*?Effect::FoldExpired.*?let folded = writes\\.iter\\(\\)\\.filter_map\\(requested_fold\\);\\s*require_record\\(folded\\.eq\\(tx\\.effects\\.iter\\(\\)\\.filter_map\\(recorded_fold\\)\\)\\)\\?;"
       }
     },
     {
