@@ -686,6 +686,49 @@ async fn refused_files_are_tried_alone_after_the_roll_up_of_the_good_ones() {
 }
 
 #[tokio::test]
+async fn capped_slots_keep_catalog_order_and_a_blocked_slot_spends_no_trial() {
+    let files = (1..=20).map(|seq| slot_file(seq, 1, (seq > 2).then_some(seq as u32), 4 - seq % 2))
+        .chain((21..=24).map(|seq| slot_file(seq, 1, None, seq))).collect();
+    let capped = catalog(files).with_head_image_with(
+        &capped_fold(25), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory(),
+    ).unwrap();
+    let mut held = refused_files([], []);
+    held.apart.insert(TableRef::new("public", "foo"));
+    let odd = (1u64..=19).step_by(2).collect::<Vec<_>>();
+    let even = (2u64..=20).step_by(2).collect::<Vec<_>>();
+    let jobs = planned_around(&capped, &held, 1).await;
+    assert_eq!(taken(&jobs), [even.clone(), odd]);
+    assert!(jobs.iter().all(|job| job.recency_mode() == RecencyMode::Partition && job.output().epoch() == 26));
+
+    held.withheld.insert(name(19));
+    held.due.extend((1..=24).filter(|seq| *seq != 19).map(name));
+    let jobs = planned_around(&capped, &held, 0).await;
+    assert_eq!(taken(&jobs), [vec![21], vec![22], vec![23], even]);
+    assert!(jobs.iter().take(3).all(|job| job.recency_mode() == RecencyMode::Preserve));
+}
+
+#[tokio::test]
+async fn slot_planning_validates_the_requested_partition_including_other_through_versions() {
+    let files = vec![slot_file(1, 1, Some(2), 3), slot_file(2, 1, Some(3), 4), file(3, 2, &[1])];
+    let capped = catalog(files).with_head_image_with(
+        &capped_fold(4), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory(),
+    ).unwrap();
+    let table = TableRef::new("public", "foo");
+    let hits = crate::unit_purge::UnitHits::none();
+    for due in [vec![], vec![1]] {
+        let mut held = refused_files([2, 3], due);
+        held.apart.insert(table.clone());
+        for bad in [2, 3] {
+            let followed = capped.with_successors(Arc::new(BadMetadataDigest(name(bad))));
+            let plan = crate::job::plan_catalog_tables(
+                &followed, &rtdb_fold_persisted::BaseHead, None, None, &hits, false, None, &held, 0, std::iter::once(&table),
+            ).await.unwrap();
+            assert_eq!(plan.whole().is_err(), bad == 2);
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_plan_makes_four_trials_of_a_table_and_the_next_plans_reach_the_others() {
     let catalog = catalog((1..=6).map(|seq| file(seq, 2, &[(seq % 4) as u8])).collect());
     let held = refused_files([], 1..=6);

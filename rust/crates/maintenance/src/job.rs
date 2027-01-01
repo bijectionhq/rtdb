@@ -662,60 +662,140 @@ fn same_slot(left: &TrieKey, right: &TrieKey) -> bool {
     (left.level(), left.part(), left.through()) == (right.level(), right.part(), right.through())
 }
 
-/// The live files of the slot of `key`, `key`'s own among them, each with whether it is tainted.
-fn slot_of(tries: &TableTries, key: &TrieKey, fold: Option<&DbHead>) -> Result<Vec<(CompactionInput, bool)>> {
-    let mut slot = Vec::new();
-    for file in tries.files().iter().filter(|file| i64::from(file.meta.level) == key.level() && file.meta.part == key.part()) {
-        let input = CompactionInput::from_file(file, tries.table(), fold)?;
-        if same_slot(&input.trie.key, key) { slot.push((input, file.tainted)); }
+/// A pass considers a whole slot once, even if a withheld member prevents its rewrite.
+enum RewriteSlot<'a> {
+    Single,
+    Whole(Vec<&'a CatalogFile>),
+    Considered,
+}
+
+type RequestedSlots<'a> = BTreeMap<i64, BTreeMap<&'a [u8], BTreeSet<Version>>>;
+
+#[derive(Default)]
+struct RewritePart<'a> {
+    unread: Vec<&'a CatalogFile>,
+    requested: Option<BTreeSet<Version>>,
+    whole: BTreeMap<Version, RewriteSlot<'a>>,
+}
+
+/// One pass over candidates with the same exclusions.
+/// Opening a partition on first demand preserves both the order of refusals and catalog order within a slot.
+struct RewriteSlots<'a> {
+    table: &'a TableRef,
+    fold: Option<&'a DbHead>,
+    levels: BTreeMap<i64, BTreeMap<&'a [u8], RewritePart<'a>>>,
+}
+
+impl<'a> RewriteSlots<'a> {
+    fn new(tries: &'a TableTries, fold: Option<&'a DbHead>, mut wanted: Option<RequestedSlots<'_>>) -> Self {
+        let mut slots = Self { table: tries.table(), fold, levels: BTreeMap::new() };
+        for file in tries.files() {
+            let (level, part) = (i64::from(file.meta.level), file.meta.part.as_slice());
+            let request = match &mut wanted {
+                Some(levels) => {
+                    let Some(versions) = levels.get_mut(&level).and_then(|parts| parts.get_mut(part)) else { continue };
+                    Some(versions)
+                }
+                None => None,
+            };
+            let group = slots.levels.entry(level).or_default().entry(part).or_insert_with(|| RewritePart {
+                requested: request.map(std::mem::take), ..Default::default()
+            });
+            group.unread.push(file);
+        }
+        slots
     }
-    Ok(slot)
+
+    fn slot_of(&mut self, key: &TrieKey) -> Result<RewriteSlot<'a>> {
+        let Some(part) = self.levels.get_mut(&key.level()).and_then(|parts| parts.get_mut(key.part())) else {
+            return Ok(RewriteSlot::Single);
+        };
+        if !part.unread.is_empty() { part.open(self.table, self.fold)?; }
+        Ok(match part.whole.get_mut(&key.through()) {
+            Some(slot) => std::mem::replace(slot, RewriteSlot::Considered),
+            None => RewriteSlot::Single,
+        })
+    }
 }
 
-/// Whether the files of `slot` are rewritten together or not at all ([`redate_capped`]).
-fn needs_new_dates(slot: &[(CompactionInput, bool)]) -> bool {
-    slot.iter().any(|(input, _)| input.cap().is_some() && input.trie.key.recency().is_some())
+impl<'a> RewritePart<'a> {
+    fn includes(&self, key: &TrieKey, file: &CatalogFile) -> bool {
+        key.level() == i64::from(file.meta.level) && key.part() == file.meta.part.as_slice()
+            && self.requested.as_ref().is_none_or(|versions| versions.contains(&key.through()))
+    }
+
+    /// Validate every descriptor in this partition, even a sibling of an unrelated through version.
+    /// Keep only references to the members of slots with a capped date, including their undated members.
+    fn open(&mut self, table: &TableRef, fold: Option<&DbHead>) -> Result<()> {
+        let mut members = Vec::new();
+        for file in std::mem::take(&mut self.unread) {
+            let input = CompactionInput::from_file(file, table, fold)?;
+            let key = &input.trie.key;
+            if !self.includes(key, file) { continue; }
+            members.push((key.through(), file));
+            if needs_new_dates(&input) {
+                self.whole.entry(key.through()).or_insert_with(|| RewriteSlot::Whole(Vec::new()));
+            }
+        }
+        self.requested = None;
+        for (through, file) in members {
+            if let Some(RewriteSlot::Whole(slot)) = self.whole.get_mut(&through) { slot.push(file); }
+        }
+        Ok(())
+    }
 }
 
-/// The slot that `job` must take whole, if it rewrites a file there whose date a cap made wrong ([`redate_capped`]).
-fn slot_to_redate(job: &CompactionJob, tries: &TableTries, fold: Option<&DbHead>) -> Result<Option<Vec<(CompactionInput, bool)>>> {
-    let Some(input) = job.inputs.first() else { return Ok(None) };
+fn needs_new_dates(input: &CompactionInput) -> bool {
+    input.cap().is_some() && input.trie.key.recency().is_some()
+}
+
+/// The slot to inspect for a date a cap made wrong ([`redate_capped`]).
+fn slot_to_redate(job: &CompactionJob) -> Option<&TrieKey> {
+    let input = job.inputs.first()?;
     let preserves = job.recency_mode == RecencyMode::Preserve;
-    if !job_plan_step::redate_slot_needed(job.inputs.len() == 1, input.cap().is_some(), preserves) { return Ok(None); }
-    Ok(Some(slot_of(tries, &input.trie.key, fold)?).filter(|slot| needs_new_dates(slot)))
+    job_plan_step::redate_slot_needed(job.inputs.len() == 1, input.cap().is_some(), preserves).then_some(&input.trie.key)
 }
 
 /// The jobs that stay as planned, and those that wait for the files of their slot.
-fn split_redate_candidates(
-    planned: Vec<CompactionJob>, tries: &TableTries, fold: Option<&DbHead>,
-) -> Result<(Vec<CompactionJob>, Vec<(CompactionJob, Vec<(CompactionInput, bool)>)>)> {
+fn split_redate_candidates<'a>(
+    planned: Vec<CompactionJob>, tries: &'a TableTries, fold: Option<&'a DbHead>,
+) -> Result<(Vec<CompactionJob>, Vec<(CompactionJob, Vec<&'a CatalogFile>)>)> {
+    let mut wanted = RequestedSlots::new();
+    for key in planned.iter().filter_map(slot_to_redate) {
+        wanted.entry(key.level()).or_default().entry(key.part()).or_default().insert(key.through());
+    }
+    if wanted.is_empty() { return Ok((planned, Vec::new())); }
+    let mut slots = RewriteSlots::new(tries, fold, Some(wanted));
     let mut jobs = Vec::with_capacity(planned.len());
     let mut waiting = Vec::new();
     for job in planned {
-        match slot_to_redate(&job, tries, fold)? {
-            Some(slot) => waiting.push((job, slot)),
-            None => jobs.push(job),
+        match slot_to_redate(&job).map(|key| slots.slot_of(key)).transpose()? {
+            Some(RewriteSlot::Whole(slot)) => waiting.push((job, slot)),
+            Some(RewriteSlot::Considered) => {}
+            Some(RewriteSlot::Single) | None => jobs.push(job),
         }
     }
     Ok((jobs, waiting))
 }
 
 /// Whether a job may take every file of `slot`.
-fn slot_is_free(slot: &[(CompactionInput, bool)], taken: &BTreeSet<ObjectName>, witnessed: bool) -> bool {
-    slot.iter().all(|(input, tainted)| may_be_rewritten(input.meta.level, taken.contains(&input.name()), *tainted, witnessed))
+fn slot_is_free(slot: &[&CatalogFile], taken: &BTreeSet<ObjectName>, witnessed: bool) -> bool {
+    slot.iter().all(|file| may_be_rewritten(file.meta.level, taken.contains(&file.meta.object.name), file.tainted, witnessed))
 }
 
 fn redate_one_slot(
-    mut job: CompactionJob, slot: Vec<(CompactionInput, bool)>, witness: Option<Version>,
-    hits: &UnitHits, taken: &BTreeSet<ObjectName>,
+    mut job: CompactionJob, slot: Vec<&CatalogFile>, witness: Option<Version>,
+    hits: &UnitHits, taken: &BTreeSet<ObjectName>, fold: Option<&DbHead>,
 ) -> Result<Option<CompactionJob>> {
-    let tainted = slot.iter().any(|(_, tainted)| *tainted);
     if !slot_is_free(&slot, taken, witness.is_some()) { return Ok(None); }
-    let epoch = job_plan_step::redate_output_epoch(highest_epoch(slot.iter().map(|(input, _)| input)), job.base.0);
+    let tainted = slot.iter().any(|file| file.tainted);
+    job.inputs.clear();
+    job.inputs.reserve_exact(slot.len());
+    for file in slot { job.inputs.push(CompactionInput::from_file(file, &job.table, fold)?); }
+    let epoch = job_plan_step::redate_output_epoch(highest_epoch(job.inputs.iter()), job.base.0);
     job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.after_epoch(epoch)?;
     job.recency_mode = RecencyMode::Partition;
     job.absorbs_erase = input_witness(tainted, witness);
-    job.inputs = slot.into_iter().map(|(input, _)| input).collect();
     job.purge = earliest_removal(&job, hits);
     Ok(Some(job))
 }
@@ -739,13 +819,11 @@ fn redate_capped(
     withheld: &BTreeSet<ObjectName>,
 ) -> Result<Vec<CompactionJob>> {
     let (mut jobs, waiting) = split_redate_candidates(planned, tries, fold)?;
+    if waiting.is_empty() { return Ok(jobs); }
     let taken = taken(&jobs, withheld);
-    let mut redated: Vec<CompactionJob> = Vec::new();
     for (job, slot) in waiting {
-        if redated.iter().any(|other| same_slot(&other.output, &job.output)) { continue; }
-        redated.extend(redate_one_slot(job, slot, witness, hits, &taken)?);
+        jobs.extend(redate_one_slot(job, slot, witness, hits, &taken, fold)?);
     }
-    jobs.extend(redated);
     Ok(jobs)
 }
 
@@ -873,13 +951,17 @@ pub(crate) const TRIALS_PER_PLAN: usize = 4;
 /// refusal is of that file and holds no other: a level-0 file in a roll-up of its own, and a file above level 0 at its
 /// own level and partition under the next epoch of its trie key. A file that [`redate_capped`] rewrites with its slot is
 /// one trial with the slot, however many files that has. A file that no job can take now uses up no trial.
-fn trial_slot_free(
-    tries: &TableTries, input: &CompactionInput, jobs: &[CompactionJob], blocked: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+fn trial_slot_free<'a>(
+    rolls: &SingleRollUps<'a>, slots: &mut Option<RewriteSlots<'a>>, input: &CompactionInput,
+    jobs: &[CompactionJob], blocked: &BTreeSet<ObjectName>, masked: bool,
 ) -> Result<bool> {
     if input.cap().is_none() { return Ok(true); }
-    let slot = slot_of(tries, &input.trie.key, fold)?;
-    if !needs_new_dates(&slot) { return Ok(true); }
-    Ok(!jobs.iter().any(|job| same_slot(&job.output, &input.trie.key)) && slot_is_free(&slot, blocked, masked))
+    let slots = slots.get_or_insert_with(|| RewriteSlots::new(rolls.tries, rolls.fold, None));
+    Ok(match slots.slot_of(&input.trie.key)? {
+        RewriteSlot::Single => true,
+        RewriteSlot::Considered => false,
+        RewriteSlot::Whole(slot) => !jobs.iter().any(|job| same_slot(&job.output, &input.trie.key)) && slot_is_free(&slot, blocked, masked),
+    })
 }
 
 /// A roll-up of one level-0 file leaves every level-1 file live.
@@ -922,14 +1004,14 @@ fn trial_roll_up(
     Ok((!planned.contains(&job.output) && jobs.iter().all(|other| other.output != job.output)).then_some(job))
 }
 
-fn plan_one_trial(
-    rolls: &mut SingleRollUps<'_>, file: &CatalogFile, planned: &BTreeSet<&TrieKey>, jobs: &[CompactionJob],
+fn plan_one_trial<'a>(
+    rolls: &mut SingleRollUps<'a>, slots: &mut Option<RewriteSlots<'a>>, file: &CatalogFile, planned: &BTreeSet<&TrieKey>, jobs: &[CompactionJob],
     blocked: &BTreeSet<ObjectName>, masked: bool,
 ) -> Result<Option<CompactionJob>> {
     let (tries, base, fold) = (rolls.tries, rolls.base, rolls.fold);
     let input = CompactionInput::from_file(file, tries.table(), fold)?;
     if file.meta.class == FileClass::L0 { return trial_roll_up(rolls, input, planned, jobs); }
-    if !trial_slot_free(tries, &input, jobs, blocked, masked, fold)? { return Ok(None); }
+    if !trial_slot_free(rolls, slots, &input, jobs, blocked, masked)? { return Ok(None); }
     let output = input.trie.key.renewed()?;
     Ok(Some(CompactionJob {
         table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -947,10 +1029,11 @@ fn plan_trial_jobs(
     if files.peek().is_none() { return Ok(Vec::new()); }
     let blocked = taken(planned, &held.withheld);
     let outputs = planned.iter().map(CompactionJob::output).filter(|key| key.level() == 1).collect();
+    let mut slots = None;
     let mut jobs: Vec<CompactionJob> = Vec::new();
     for file in files {
         if jobs.len() == TRIALS_PER_PLAN { break; }
-        let trial = plan_one_trial(rolls, file, &outputs, &jobs, &blocked, masked)?;
+        let trial = plan_one_trial(rolls, &mut slots, file, &outputs, &jobs, &blocked, masked)?;
         jobs.extend(trial);
     }
     Ok(jobs)
