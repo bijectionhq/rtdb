@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{mem::size_of, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 pub use rtdb_session::IidRange;
 use rtdb_session::{PartitionSliceSpec, caller::CallerOwner, query_basis::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
@@ -326,8 +326,8 @@ impl Ticket {
         }
     }
 
-    pub fn empty(keyring: &SessionStateKeyring, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-        framed_ticket(TAG_EMPTY, &Self::seal_payload(&EmptyPayload, keyring, &Binding::empty_binding())?, memory)
+    pub fn empty(keyring: &SessionStateKeyring, memory: &Arc<MemoryBudget>) -> Result<SealedTicket, Status> {
+        SealedTicket::new(TAG_EMPTY, Self::seal_payload(&EmptyPayload, keyring, &Binding::empty_binding())?, memory)
     }
 
     /// Bounds ticket fields excluding independently charged parameter IPC.
@@ -344,10 +344,10 @@ impl Ticket {
         }
     }
 
-    pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+    pub fn seal(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<SealedTicket, Status> {
         self.check()?;
         let (tag, body) = self.sealed_body(binding)?;
-        framed_ticket(tag, &body, memory)
+        SealedTicket::new(tag, body, memory)
     }
 
     /// Refuses a ticket that no decoder would take.
@@ -390,13 +390,22 @@ impl Ticket {
     }
 }
 
-/// The bytes of a ticket, charged with what retains them.
-fn framed_ticket(tag: u8, body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-    let mut out = Vec::with_capacity(1 + body.len());
-    out.push(tag);
-    out.extend_from_slice(body);
-    let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
-    Ok(wire::retain(out, charge))
+/// Own the sealer's original allocation until the final Flight envelope has taken its contents.
+pub(crate) struct SealedTicket {
+    tag: u8,
+    body: Vec<u8>,
+    storage: Arc<MemoryReservation>,
+}
+
+impl SealedTicket {
+    fn new(tag: u8, body: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
+        let storage = memory.reserve(wire::add(body.capacity(), 128)?).map_err(status)?;
+        Ok(Self { tag, body, storage })
+    }
+
+    pub(crate) fn into_query_ticket(self) -> Result<Bytes, Status> {
+        crate::service::query_ticket(self.tag, &self.body, self.storage.budget())
+    }
 }
 
 fn check_run(run: &QueryRun) -> Result<(), Status> {
@@ -689,6 +698,50 @@ mod tests {
         })
     }
 
+    fn encoded_handle(ticket: Ticket, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Bytes {
+        let encoded = ticket.seal(binding, memory).unwrap().into_query_ticket().unwrap();
+        let arrow_flight::sql::Command::TicketStatementQuery(query) = crate::service::command(encoded).unwrap() else {
+            panic!("expected TicketStatementQuery")
+        };
+        query.statement_handle
+    }
+
+    #[test]
+    fn an_empty_update_ticket_still_carries_its_sealed_handle() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x12; 32]));
+        let signer = binding("session", CallerOwner::Anonymous, &ring);
+        let ticket = Ticket::empty(&ring, &memory).unwrap().into_query_ticket().unwrap();
+        let arrow_flight::sql::Command::TicketStatementQuery(query) = crate::service::command(ticket).unwrap() else {
+            panic!("expected TicketStatementQuery")
+        };
+        assert!(matches!(Ticket::decode(&query.statement_handle, &signer), Ok(Ticket::Empty)));
+        drop(query);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn the_envelope_takes_the_sealers_buffer_without_an_intermediate_tagged_copy() {
+        use arrow_flight::sql::{ProstMessageExt, TicketStatementQuery};
+        use prost::Message;
+
+        let body = vec![0x71; 64 << 10];
+        let start = body.as_ptr();
+        let storage = body.capacity() + 128;
+        let mut handle = vec![TAG_RUN];
+        handle.extend_from_slice(&body);
+        let expected = TicketStatementQuery { statement_handle: handle.into() }.as_any().encode_to_vec();
+        let memory = MemoryBudget::new(storage + expected.len() + 128);
+        let sealed = SealedTicket::new(TAG_RUN, body, &memory).unwrap();
+        assert_eq!(sealed.body.as_ptr(), start);
+        assert_eq!(memory.used_bytes(), storage);
+        let ticket = sealed.into_query_ticket().unwrap();
+        assert_eq!(ticket.as_ref(), expected);
+        assert_eq!(memory.used_bytes(), expected.len() + 128);
+        drop(ticket);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     #[test]
     fn sealed_run_ticket_round_trips_across_sessions_and_key_rotation() {
         let memory = MemoryBudget::new(1 << 20);
@@ -704,7 +757,7 @@ mod tests {
         let cut = Cut::Visible(BTreeMap::from([("empty".to_owned(), None), ("rtdb".to_owned(), Some(instant))]));
         let params = Bytes::from_static(b"\xff\x00\x83\x59");
         {
-            let encoded = run(cut, Some(params.clone())).encode(&issuer, &memory).unwrap();
+            let encoded = encoded_handle(run(cut, Some(params.clone())), &issuer, &memory);
             let Ok(Ticket::Run(decoded)) = Ticket::decode(&encoded, &redeemer) else { panic!("run ticket") };
             assert_eq!((decoded.database.as_str(), decoded.sql.as_str()), ("rtdb", "SELECT ?"));
             assert_eq!(decoded.search_path, ["public", "other"]);
@@ -729,7 +782,7 @@ mod tests {
             sql: "SHOW search_path".into(),
             search_path: vec!["public".into()],
         };
-        let encoded = Ticket::Inspect(inspection.clone()).encode(&signer, &memory).unwrap();
+        let encoded = encoded_handle(Ticket::Inspect(inspection.clone()), &signer, &memory);
         let Ok(Ticket::Inspect(decoded)) = Ticket::decode(&encoded, &signer) else { panic!("inspect ticket") };
         assert_eq!(decoded, inspection);
 
@@ -794,7 +847,7 @@ mod tests {
                 params: None,
                 columns: [0xcc; 32],
             });
-            let encoded = ticket.encode(&issuer, &memory).unwrap();
+            let encoded = encoded_handle(ticket, &issuer, &memory);
             let Ok(Ticket::PartitionRun(decoded)) = Ticket::decode(&encoded, &reader) else {
                 panic!("expected PartitionRun ticket");
             };
@@ -838,14 +891,14 @@ mod tests {
 
         // A slice that a build with other tables issued is refused.
         let mut foreign = vec![TAG_PARTITION_RUN];
-        foreign.extend(Ticket::seal_payload(&run, &issuer, &issuer.partition_binding_under("tzdb of another build")).unwrap());
+        foreign.extend(Ticket::seal_payload(&run, issuer.keyring, &issuer.partition_binding_under("tzdb of another build")).unwrap());
         let refused = Ticket::decode(&Bytes::from(foreign), &issuer).err().unwrap();
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);
 
         // Sealing a partitioned QueryRun under unbound Ticket::Run is refused.
-        assert_eq!(Ticket::Run(run.clone()).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(Ticket::Run(run.clone()).seal(&issuer, &memory).err().unwrap().code(), tonic::Code::InvalidArgument);
 
-        let encoded = Ticket::PartitionRun(run.clone()).encode(&issuer, &memory).unwrap();
+        let encoded = encoded_handle(Ticket::PartitionRun(run.clone()), &issuer, &memory);
 
         // Cross-principal replay is cryptographically refused.
         let other_principal = principal_binding("s2", owner, principal_b, &ring);
@@ -879,12 +932,12 @@ mod tests {
         ] {
             let mut bad_run = run.clone();
             bad_run.basis.partition = Some(bad_slice);
-            assert_eq!(Ticket::PartitionRun(bad_run).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(Ticket::PartitionRun(bad_run).seal(&issuer, &memory).err().unwrap().code(), tonic::Code::InvalidArgument);
         }
 
         let mut no_exact_cut = run;
         no_exact_cut.basis.cut = Cut::Snapshot("tok".into());
-        assert_eq!(Ticket::PartitionRun(no_exact_cut).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(Ticket::PartitionRun(no_exact_cut).seal(&issuer, &memory).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]
@@ -1068,7 +1121,7 @@ mod tests {
             columns: [0xcc; 32],
         };
         assert_eq!(
-            Ticket::PartitionRun(conflict.clone()).encode(&signer, &memory).unwrap_err().code(),
+            Ticket::PartitionRun(conflict.clone()).seal(&signer, &memory).err().unwrap().code(),
             tonic::Code::InvalidArgument,
         );
     }

@@ -18,7 +18,7 @@ use tonic::{Response, Status};
 use rtdb_grpc::{attempt::AttemptError, status::{cancelled, invalid, page_status}};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::flight::arrow as wire;
-use crate::{flight_step::{self, TicketStatement}, service::{Answer, Call, Output, Service, query_ticket}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
+use crate::{flight_step::{self, TicketStatement}, service::{Answer, Call, Output, Service}, state::{ConnectionResource, placement_changed}, ticket::{Cut, FlightReadHints, Inspection, PartitionSlice, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_step;
@@ -449,16 +449,16 @@ impl Service {
     }
 
     fn empty_update_endpoints(&self) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
-        let ticket = query_ticket(Ticket::empty(self.0.auth.keyring.keyring(), self.memory())?, self.memory())?;
+        let ticket = Ticket::empty(self.0.auth.keyring.keyring(), self.memory())?.into_query_ticket()?;
         Ok((wire::OwnedSchema::empty(self.memory())?, vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }]))
     }
 
     fn encode_endpoint(&self, call: &Call, ticket: Ticket, location: Vec<flight::Location>) -> Result<flight::FlightEndpoint, Status> {
         let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
-        let encoded = ticket.encode(&self.ticket_binding(call), self.memory())?;
+        let sealed = ticket.seal(&self.ticket_binding(call), self.memory())?;
         drop(ticket);
         drop(fields);
-        let ticket = query_ticket(encoded, self.memory())?;
+        let ticket = sealed.into_query_ticket()?;
         // DoGet sends the handle inside `flight::Ticket`, whose field tag and length add at most 16 bytes.
         if !step::ticket_fits(wire::add(ticket.len(), 16)?, self.request_bytes()) {
             return Err(Status::resource_exhausted("The query ticket exceeds the largest request this server decodes"));
@@ -1401,8 +1401,7 @@ mod tests {
                 params: None,
                 columns: [0xcc; 32],
             };
-            let encoded = Ticket::PartitionRun(run).encode(&binding, &memory).unwrap();
-            let ticket = query_ticket(encoded, &memory).unwrap();
+            let ticket = Ticket::PartitionRun(run).seal(&binding, &memory).unwrap().into_query_ticket().unwrap();
             endpoints.push(flight::FlightEndpoint {
                 ticket: Some(flight::Ticket { ticket }),
                 location: vec![flight::Location {

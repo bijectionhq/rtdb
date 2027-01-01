@@ -808,32 +808,52 @@ impl FlightService for Service {
     }
 }
 
-pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-    let query = TicketStatementQuery { statement_handle: ticket };
-    encode_any(TicketStatementQuery::type_url(), &query, memory, 0)
+/// The handle is one tag followed by the sealed body, both written directly into TicketStatementQuery.
+pub(crate) fn query_ticket(tag: u8, body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+    let handle_len = wire::add(1, body.len())?;
+    let value_len = field_bound(1, handle_len)?;
+    write_envelope(TicketStatementQuery::type_url(), value_len, memory, 0, |bytes| {
+        protobuf::encode_key(1, protobuf::WireType::LengthDelimited, bytes);
+        protobuf::encode_varint(handle_len as u64, bytes);
+        bytes.push(tag);
+        bytes.extend_from_slice(body);
+        Ok(())
+    })
+}
+
+pub(crate) fn encode_any(
+    type_url: &'static str, value: &impl Message, memory: &Arc<MemoryBudget>, working_bytes: usize,
+) -> Result<Bytes, Status> {
+    write_envelope(type_url, value.encoded_len(), memory, working_bytes, |bytes| {
+        value.encode(bytes).map_err(|error| Status::internal(error.to_string()))
+    })
+}
+
+fn field_bound(number: u32, length: usize) -> Result<usize, Status> {
+    service_step::query_ticket_value_bound(length, protobuf::key_len(number), protobuf::length_delimiter_len(length))
+        .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))
 }
 
 /// Write the inner protobuf directly into its final Any envelope.
 /// The caller admits the working set, then only the finished envelope stays funded.
-pub(crate) fn encode_any(
-    type_url: &'static str, value: &impl Message, memory: &Arc<MemoryBudget>, working_bytes: usize,
+fn write_envelope(
+    type_url: &'static str, value_len: usize, memory: &Arc<MemoryBudget>, working_bytes: usize,
+    write_value: impl FnOnce(&mut Vec<u8>) -> Result<(), Status>,
 ) -> Result<Bytes, Status> {
     let type_url = Bytes::from_static(type_url.as_bytes());
-    let value_len = value.encoded_len();
     let type_len = protobuf::bytes::encoded_len(1, &type_url);
-    let value_bound = service_step::query_ticket_value_bound(
-        value_len,
-        protobuf::key_len(2),
-        protobuf::length_delimiter_len(value_len),
-    )
-    .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
+    let value_bound = field_bound(2, value_len)?;
     let (bound, charge_bytes) = service_step::query_ticket_charge_bytes(type_len, value_bound)
         .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
     let (peak, settles) = service_step::envelope_grant(working_bytes, charge_bytes);
     let mut charge = memory.reserve(peak).map_err(status)?;
     let mut bytes = Vec::with_capacity(bound);
     protobuf::bytes::encode(1, &type_url, &mut bytes);
-    if value_len != 0 { protobuf::message::encode(2, value, &mut bytes); }
+    if value_len != 0 {
+        protobuf::encode_key(2, protobuf::WireType::LengthDelimited, &mut bytes);
+        protobuf::encode_varint(value_len as u64, &mut bytes);
+        write_value(&mut bytes)?;
+    }
     if settles {
         Arc::get_mut(&mut charge).ok_or_else(|| Status::internal("Flight reply's memory grant is shared"))?
             .settle_to(charge_bytes).map_err(status)?;
@@ -977,12 +997,14 @@ mod tests {
 
     #[test]
     fn query_ticket_writes_the_protobuf_envelope_under_its_final_size_budget() {
-        for len in [0, 1, 125, 126, 127, 128, 16_384, 65_537] {
-            let handle = Bytes::from((0..len).map(|index| (index % 251) as u8).collect::<Vec<_>>());
+        for len in [1, 2, 125, 126, 127, 128, 16_383, 16_384, 65_537] {
+            let handle = Bytes::from((0..len).map(|index| ((index + 4) % 251) as u8).collect::<Vec<_>>());
             let expected = TicketStatementQuery { statement_handle: handle.clone() }.as_any().encode_to_vec();
             let memory = MemoryBudget::new(len + expected.len() + 128);
             let charged_input = wire::retain(handle.clone(), memory.reserve(len).unwrap());
-            let encoded = query_ticket(charged_input, &memory).unwrap();
+            let (&tag, body) = charged_input.split_first().unwrap();
+            let encoded = query_ticket(tag, body, &memory).unwrap();
+            drop(charged_input);
             assert_eq!(encoded.as_ref(), expected);
             let envelope = Any::decode(encoded.clone()).unwrap();
             assert_eq!(envelope.unpack::<TicketStatementQuery>().unwrap().unwrap().statement_handle, handle);
