@@ -275,6 +275,17 @@ impl FundedAllocation {
     }
 }
 
+pub(crate) fn retain_distinct_owner(owners: &mut Vec<Arc<FundedAllocation>>, owner: &Arc<FundedAllocation>) {
+    if !owners.iter().any(|existing| Arc::ptr_eq(existing, owner)) {
+        owners.push(Arc::clone(owner));
+    }
+}
+
+fn collect_buffer<T>(owners: &mut Vec<Arc<FundedAllocation>>, (buffer, owner): (T, Option<Arc<FundedAllocation>>)) -> T {
+    owners.extend(owner);
+    buffer
+}
+
 /// Deduplicates allocation owners by `Arc::ptr_eq`, preserving first-seen order.
 pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> Arc<[Arc<FundedAllocation>]> {
     let mut iter = owners.into_iter();
@@ -285,16 +296,9 @@ pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> 
         return Arc::from([first]);
     };
     let mut unique: Vec<Arc<FundedAllocation>> = Vec::with_capacity(iter.size_hint().0.saturating_add(2));
-    let first_addr = Arc::as_ptr(&first) as usize;
     unique.push(first);
-    if Arc::as_ptr(&second) as usize != first_addr {
-        unique.push(second);
-    }
-    for owner in iter {
-        let address = Arc::as_ptr(&owner) as usize;
-        if !unique.iter().any(|existing| Arc::as_ptr(existing) as usize == address) {
-            unique.push(owner);
-        }
+    for owner in std::iter::once(second).chain(iter) {
+        retain_distinct_owner(&mut unique, &owner);
     }
     Arc::from(unique)
 }
@@ -311,20 +315,22 @@ pub fn retained_bytes_of<'a>(owners: impl IntoIterator<Item = &'a Arc<FundedAllo
         let (seen, free) = inline.split_at_mut(inline_len);
         match charge_step::retained_owner_step(seen, &spill, address) {
             OwnerCharge::Counted => continue,
-            OwnerCharge::Inline => {
-                if let Some(slot) = free.first_mut() {
-                    *slot = address;
-                    inline_len += 1;
-                } else {
-                    spill.extend_from_slice(seen);
-                    spill.push(address);
-                }
-            }
+            OwnerCharge::Inline => record_inline(seen, free, &mut spill, address, &mut inline_len),
             OwnerCharge::Spilled => spill.push(address),
         }
         total = funded_step::retained_total(total, owner.charged_bytes());
     }
     total
+}
+
+fn record_inline(seen: &[usize], free: &mut [usize], spill: &mut Vec<usize>, address: usize, len: &mut usize) {
+    if let Some(slot) = free.first_mut() {
+        *slot = address;
+        *len += 1;
+    } else {
+        spill.extend_from_slice(seen);
+        spill.push(address);
+    }
 }
 
 /// Immutable Arrow column whose backing buffer owners are fixed at construction.
@@ -340,12 +346,7 @@ pub(crate) fn assemble_run_array(data_type: DataType, run_ends: &dyn Array, valu
     let logical_len = if funded_step::run_array_is_empty(run_len) {
         0
     } else {
-        let last = match crate::raw_cell::read(run_ends, run_len - 1)? {
-            Some((_, raw @ (Raw::I16(_) | Raw::I32(_) | Raw::I64(_)))) => raw.signed(),
-            _ => return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type")),
-        };
-        last.and_then(|end| usize::try_from(end).ok())
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid run ends"))?
+        run_array_end(run_ends, run_len - 1)?
     };
     let data = ArrayData::builder(data_type)
         .len(logical_len)
@@ -354,6 +355,16 @@ pub(crate) fn assemble_run_array(data_type: DataType, run_ends: &dyn Array, valu
         .map_err(super::arrow_error)?;
     Ok(make_array(data))
 }
+
+fn run_array_end(run_ends: &dyn Array, index: usize) -> Result<usize> {
+    let last = match crate::raw_cell::read(run_ends, index)? {
+        Some((_, raw @ (Raw::I16(_) | Raw::I32(_) | Raw::I64(_)))) => raw.signed(),
+        _ => return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type")),
+    };
+    last.and_then(|end| usize::try_from(end).ok())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid run ends"))
+}
+
 
 impl FundedColumn {
     /// Constructs a [`FundedColumn`] from an Arrow array whose buffers are already owned by `owners`.
@@ -432,18 +443,8 @@ impl FundedColumn {
         children: Vec<FundedColumn>,
     ) -> Result<Self> {
         let mut owners = Vec::new();
-        if let Some(owner) = type_ids.1 {
-            owners.push(owner);
-        }
-        let offsets_buf = match offsets {
-            Some((buf, owner)) => {
-                if let Some(owner) = owner {
-                    owners.push(owner);
-                }
-                Some(buf)
-            }
-            None => None,
-        };
+        owners.extend(type_ids.1);
+        let offsets_buf = offsets.map(|pair| collect_buffer(&mut owners, pair));
         let mut arrays = Vec::with_capacity(children.len());
         for child in children {
             owners.extend(child.owners.iter().cloned());
@@ -532,19 +533,9 @@ impl FundedColumn {
         ordered: bool,
     ) -> Result<Self> {
         let mut owners = Vec::new();
-        if let Some(owner) = offsets.1 {
-            owners.push(owner);
-        }
+        owners.extend(offsets.1);
         owners.extend(entries.owners.iter().cloned());
-        let null_buffer = match nulls {
-            Some((nulls, owner)) => {
-                if let Some(owner) = owner {
-                    owners.push(owner);
-                }
-                Some(nulls)
-            }
-            None => None,
-        };
+        let null_buffer = nulls.map(|pair| collect_buffer(&mut owners, pair));
         let entries_struct = entries
             .array()
             .as_any()
@@ -662,7 +653,14 @@ impl FundedColumn {
         Ok((shared_bufs, new_bufs, new_buffer_bytes, buffers))
     }
 
-    #[allow(clippy::expect_used, reason = "Each buffer that is not shared was collected above, so the group of new buffers has an owner.")]
+    fn relayout_grant(buffers: Vec<Buffer>, grant: Arc<MemoryReservation>) -> (Option<Arc<FundedAllocation>>, Option<Arc<MemoryReservation>>) {
+        if buffers.is_empty() {
+            (None, Some(grant))
+        } else {
+            (Some(FundedAllocation::adopt_group(buffers, grant, None)), None)
+        }
+    }
+
     fn finish_relayout_column(
         data: ArrayData,
         shared_bufs: Vec<Buffer>,
@@ -673,24 +671,13 @@ impl FundedColumn {
         share_all: bool,
         source_bases: &std::collections::BTreeSet<usize>,
     ) -> Result<(Self, Option<Arc<MemoryReservation>>)> {
-        let (new_owner, residual) = if !new_bufs.is_empty() {
-            (Some(FundedAllocation::adopt_group(new_bufs, grant, None)), None)
-        } else {
-            (None, Some(grant))
-        };
+        let (new_owner, residual) = Self::relayout_grant(new_bufs, grant);
         let shared_owner = if funded_step::relayout_needs_shared_owner(shared_bufs.is_empty(), source_owners.is_empty()) {
             source_reservation.map(|res| FundedAllocation::adopt_group(shared_bufs, Arc::clone(res), None))
         } else {
             None
         };
-        let wrapped = rewrap_array_data(data, &mut |buffer| {
-            let base = buffer.data_ptr().as_ptr() as usize;
-            if funded_step::relayout_buffer_shared(share_all, source_bases.contains(&base)) {
-                shared_owner.as_ref()
-            } else {
-                Some(new_owner.as_ref().expect("new buffers have a new owner"))
-            }
-        })?;
+        let wrapped = wrap_relayout(data, share_all, source_bases, shared_owner.as_ref(), new_owner.as_ref())?;
         let mut owners = Vec::new();
         if funded_step::relayout_keep_source_owners(source_owners.is_empty(), share_all, source_bases.is_empty()) {
             owners.extend(source_owners.iter().cloned());
@@ -1056,13 +1043,33 @@ fn view_buffers_covered(view: &ArrayData, mut includes: impl FnMut(&Buffer) -> b
     covered
 }
 
+fn wrap_relayout(
+    data: ArrayData, share_all: bool, bases: &std::collections::BTreeSet<usize>,
+    shared: Option<&Arc<FundedAllocation>>, new: Option<&Arc<FundedAllocation>>,
+) -> Result<ArrayData> {
+    let mut missing = false;
+    let wrapped = rewrap_array_data(data, &mut |buffer| {
+        let base = buffer.data_ptr().as_ptr() as usize;
+        let inherits = funded_step::relayout_buffer_shared(share_all, bases.contains(&base));
+        missing |= funded_step::missing_relayout_owner(inherits, new.is_some());
+        if inherits { shared } else { new }
+    })?;
+    if missing {
+        return Err(Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "New relayout buffer has no allocation owner"));
+    }
+    Ok(wrapped)
+}
+
+fn direct_buffers(data: &ArrayData) -> impl Iterator<Item = &Buffer> {
+    data.buffers().iter().chain(data.nulls().map(|nulls| nulls.buffer()))
+}
+
 fn covers_buffer(source: &ArrayData, view: &Buffer) -> bool {
     let includes = |buffer: &Buffer| {
         view.data_ptr() == buffer.data_ptr()
             && charge_step::covers(buffer.ptr_offset(), buffer.len(), view.ptr_offset(), view.len())
     };
-    source.buffers().iter().any(includes)
-        || source.nulls().is_some_and(|nulls| includes(nulls.buffer()))
+    direct_buffers(source).any(includes)
         || source.child_data().iter().any(|child| covers_buffer(child, view))
 }
 
@@ -1102,9 +1109,15 @@ fn empty_owners() -> Arc<[Arc<FundedAllocation>]> {
 }
 
 fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
-    data.buffers().iter().any(|buffer| funded_step::buffer_has_backing(buffer.capacity()))
-        || data.nulls().is_some_and(|nulls| funded_step::buffer_has_backing(nulls.buffer().capacity()))
+    direct_buffers(data).any(|buffer| funded_step::buffer_has_backing(buffer.capacity()))
         || data.child_data().iter().any(data_has_nonempty_buffer)
+}
+
+fn wrap_buffer<'a>(buffer: &Buffer, owner_for: &mut impl FnMut(&Buffer) -> Option<&'a Arc<FundedAllocation>>) -> Buffer {
+    if !funded_step::buffer_has_backing(buffer.capacity()) {
+        return buffer.clone();
+    }
+    owner_for(buffer).map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
 }
 
 pub(crate) fn rewrap_array_data<'a>(
@@ -1114,31 +1127,15 @@ pub(crate) fn rewrap_array_data<'a>(
     if !data_has_nonempty_buffer(&data) {
         return Ok(data);
     }
-    let mut wrap = |buffer: &Buffer| {
-        if !funded_step::buffer_has_backing(buffer.capacity()) {
-            return buffer.clone();
-        }
-        owner_for(buffer).map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
-    };
+    let mut wrap = |buffer: &Buffer| wrap_buffer(buffer, owner_for);
     let buffers = data.buffers().iter().map(&mut wrap).collect::<Vec<_>>();
     let nulls = data.nulls().map(|nulls| {
         let buffer = wrap(nulls.buffer());
         NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
     });
-    let children = if data.child_data().is_empty() {
-        Vec::new()
-    } else {
-        data.child_data()
-            .iter()
-            .map(|child| {
-                if data_has_nonempty_buffer(child) {
-                    rewrap_array_data(child.clone(), owner_for)
-                } else {
-                    Ok(child.clone())
-                }
-            })
-            .collect::<Result<Vec<_>>>()?
-    };
+    let children = data.child_data().iter()
+        .map(|child| rewrap_array_data(child.clone(), owner_for))
+        .collect::<Result<Vec<_>>>()?;
     data.into_builder()
         .buffers(buffers)
         .child_data(children)

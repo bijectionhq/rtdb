@@ -101,3 +101,18 @@ mod tests {
         assert_eq!(fragment_rows(2, 2) + fragment_rows(2, 8), 6);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count > 0 && columns_fit && held),
+))]
+pub(crate) fn valid_gather(count: usize, columns_fit: bool, held: bool) -> bool {
+    count > 0 && columns_fit && held
+}
+
+#[test]
+fn gather_requires_positions_and_both_bounds() {
+    assert!(valid_gather(1, true, true));
+    assert!(!valid_gather(0, true, true));
+    assert!(!valid_gather(1, false, true));
+    assert!(!valid_gather(1, true, false));
+}

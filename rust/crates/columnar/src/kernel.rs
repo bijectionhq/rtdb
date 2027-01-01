@@ -50,9 +50,7 @@ impl InputOwners {
             let base = buffer.data_ptr().as_ptr() as usize;
             let entry = self.by_base.entry(base).or_default();
             for owner in column.owners() {
-                if !entry.iter().any(|existing| Arc::ptr_eq(existing, owner)) {
-                    entry.push(Arc::clone(owner));
-                }
+                crate::funded::retain_distinct_owner(entry, owner);
             }
         });
     }
@@ -199,26 +197,34 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
     let data = array.to_data();
     let overhead = buffer_alignment_overhead(&data)?;
     let mut bound = overhead;
-    if matches!(data.data_type(), DataType::RunEndEncoded(..)) {
-        let run_bound = arrow_array::downcast_run_array! {
-            array => { run_take_bound(array, indices, overhead) }
-            _ => Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type")),
-        }?;
-        if let Some(run_bound) = run_bound {
-            return mul_bound(sum_bound(bound, run_bound)?, 2);
-        }
+    if let Some(run_bound) = encoded_take_bound(array, indices, overhead)? {
+        return mul_bound(sum_bound(bound, run_bound)?, 2);
     }
-    let dense_union = array
-        .as_any()
-        .downcast_ref::<UnionArray>()
-        .filter(|union| union.offsets().is_some());
+    let dense_union = dense_union_view(array);
     for &index in indices {
         let row = index as usize;
         bound = add_take_row(array, dense_union, row, bound, overhead)?;
     }
+    padded_take_bound(bound, indices.len())
+}
+
+fn encoded_take_bound(array: &dyn Array, indices: &[u32], overhead: usize) -> Result<Option<usize>> {
+    if !matches!(array.data_type(), DataType::RunEndEncoded(..)) { return Ok(None); }
+    arrow_array::downcast_run_array! {
+        array => { run_take_bound(array, indices, overhead) }
+        _ => Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type")),
+    }
+}
+
+
+fn dense_union_view(array: &dyn Array) -> Option<&UnionArray> {
+    array.as_any().downcast_ref::<UnionArray>().filter(|union| union.offsets().is_some())
+}
+
+fn padded_take_bound(bound: usize, rows: usize) -> Result<usize> {
     // Account for Arrow's 64-byte alignment rounding and `MutableBuffer` growth slack.
-    let null_bytes = kernel_step::bitmap_bytes(indices.len()).saturating_add(64);
-    let offset_bytes = kernel_step::take_offsets(indices.len());
+    let null_bytes = kernel_step::bitmap_bytes(rows).saturating_add(64);
+    let offset_bytes = kernel_step::take_offsets(rows);
     mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
 }
 
@@ -290,10 +296,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             .ok_or_else(builder_overflow)?;
         bound = sum_bound(bound, ree_scratch)?;
     }
-    let dense_union = array
-        .as_any()
-        .downcast_ref::<UnionArray>()
-        .filter(|union| union.offsets().is_some());
+    let dense_union = dense_union_view(array);
     let mut visit_index = |row_opt: Option<usize>| -> Result<()> {
         let Some(row) = row_opt else {
             bound = sum_bound(bound, overhead)?;
@@ -303,9 +306,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
         Ok(())
     };
     visit_take_indices(indices, &mut visit_index)?;
-    let null_bytes = kernel_step::bitmap_bytes(indices.len()).saturating_add(64);
-    let offset_bytes = kernel_step::take_offsets(indices.len());
-    mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
+    padded_take_bound(bound, indices.len())
 }
 
 fn visit_take_indices(indices: &dyn Array, visit_index: &mut impl FnMut(Option<usize>) -> Result<()>) -> Result<()> {
@@ -371,22 +372,21 @@ pub fn select_batch(
     match selection {
         Selection::All => Ok(batch.clone()),
         Selection::Range { offset, length } => batch.slice(*offset, *length),
-        Selection::Indices(indices) => {
-            if batch.num_columns() == 0 {
-                return FundedBatch::zero_columns(Arc::clone(batch.schema()), indices.len());
-            }
-            let credit = Credit::with_chunk(budget, 0);
-            let mut idx_builder = FundedUInt32Builder::with_capacity(&credit, indices.len())?;
-            idx_builder.append_slice(indices)?;
-            let idx_col = idx_builder.finish()?;
-            let idx_array = idx_col
-                .array()
-                .as_any()
-                .downcast_ref::<UInt32Array>()
-                .ok_or_else(|| Anomaly::from_code(crate::errors::ARROW_ARRAY_TYPE, "Selection indices are not unsigned 32-bit integers"))?;
-            take_batch(batch, idx_array, budget)
-        }
+        Selection::Indices(indices) => select_indices(batch, indices, budget),
     }
+}
+
+fn select_indices(batch: &FundedBatch, indices: &[u32], budget: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    if batch.num_columns() == 0 {
+        return FundedBatch::zero_columns(Arc::clone(batch.schema()), indices.len());
+    }
+    let credit = Credit::with_chunk(budget, 0);
+    let mut idx_builder = FundedUInt32Builder::with_capacity(&credit, indices.len())?;
+    idx_builder.append_slice(indices)?;
+    let idx_col = idx_builder.finish()?;
+    let idx_array = idx_col.array().as_any().downcast_ref::<UInt32Array>()
+        .ok_or_else(|| Anomaly::from_code(crate::errors::ARROW_ARRAY_TYPE, "Selection indices are not unsigned 32-bit integers"))?;
+    take_batch(batch, idx_array, budget)
 }
 
 /// Computes a pre-call allocation bound for `arrow_select::concat::concat`.
@@ -505,14 +505,7 @@ pub fn interleave_arrays_bound(arrays: &[&dyn Array], indices: &[(usize, usize)]
     let overhead = buffer_alignment_overhead(&first.to_data())?;
     let mut bound = overhead;
     for &(source, row) in indices {
-        let array = arrays.get(source).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave source index out of range")
-        })?;
-        if !kernel_step::row_held(row, array.len()) {
-            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
-        }
-        let slice = array.slice(row, 1).to_data();
-        let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
+        let bytes = interleave_row_bytes(arrays, source, row)?;
         bound = sum_bound(sum_bound(bound, bytes)?, overhead)?;
     }
     let null_bytes = sum_bound(kernel_step::bitmap_bytes(indices.len()), 64)?;
@@ -522,6 +515,17 @@ pub fn interleave_arrays_bound(arrays: &[&dyn Array], indices: &[(usize, usize)]
     )?;
     mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
 }
+
+fn interleave_row_bytes(arrays: &[&dyn Array], source: usize, row: usize) -> Result<usize> {
+    let array = arrays.get(source).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave source index out of range")
+    })?;
+    if !kernel_step::row_held(row, array.len()) {
+        return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
+    }
+    array.slice(row, 1).to_data().get_slice_memory_size().map_err(super::arrow_error)
+}
+
 
 /// Computes a pre-call allocation bound for `arrow_select::interleave::interleave_record_batch`.
 pub fn interleave_batches_bound(
@@ -585,6 +589,24 @@ pub fn interleave_batches(
     })
 }
 
+fn distinct_positions(sources: &[&FundedBatch], rows: &[(usize, usize)]) -> bool {
+    let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
+    let mut ordered = rows.to_vec();
+    ordered.sort_unstable();
+    kernel_step::distinct_admitted(held, kernel_step::strictly_ordered(&ordered))
+}
+
+fn interleave_schema<'a>(sources: &[&'a FundedBatch]) -> Result<&'a SchemaRef> {
+    let first = sources.first().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
+    })?;
+    let schema = first.schema();
+    if sources.iter().any(|source| source.schema() != schema) {
+        return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
+    }
+    Ok(schema)
+}
+
 impl FundedBatch {
     /// Copies distinct `(batch_index, row_index)` positions from batches with identical schemas.
     pub fn interleave_distinct_rows(
@@ -592,20 +614,10 @@ impl FundedBatch {
         rows: &[(usize, usize)],
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let first = sources.first().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
-        })?;
-        let schema = first.schema();
-        if sources.iter().any(|source| source.schema() != schema) {
-            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
-        }
-        let held = crate::picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.num_rows()));
-        let mut ordered = rows.to_vec();
-        ordered.sort_unstable();
-        if !held || !kernel_step::strictly_ordered(&ordered) {
+        let schema = interleave_schema(sources)?;
+        if !distinct_positions(sources, rows) {
             return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
         }
-        drop(ordered);
         if schema.fields().is_empty() {
             return Self::zero_columns(Arc::clone(schema), rows.len());
         }
@@ -649,15 +661,17 @@ fn run_take_bound<R: RunEndIndexType>(
     let values = array.values();
     let data_type = values.data_type();
     if !kernel_step::scalar_run_bound(data_type == &DataType::Null, crate::scalar_layout(data_type)) { return Ok(None); }
+    scalar_run_take_bound(array, indices, overhead).map(Some)
+}
+
+fn scalar_run_take_bound<R: RunEndIndexType>(array: &RunArray<R>, indices: &[u32], overhead: usize) -> Result<usize> {
+    let values = array.values();
     let mut bound = kernel_step::run_scratch(indices.len(), 2 * std::mem::size_of::<usize>())
         .ok_or_else(builder_overflow)?;
     let run_overhead = sum_bound(overhead, std::mem::size_of::<R::Native>() + std::mem::size_of::<u32>())?;
     let mut previous = None;
     for &index in indices {
-        if !kernel_step::row_held(index as usize, array.len()) {
-            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds run-end array length"));
-        }
-        let physical = array.get_physical_index(index as usize);
+        let physical = physical_take_index(array, index as usize)?;
         if kernel_step::starts_run(previous, physical) {
             let bytes = values
                 .slice(physical, 1)
@@ -668,8 +682,16 @@ fn run_take_bound<R: RunEndIndexType>(
             previous = Some(physical);
         }
     }
-    Ok(Some(bound))
+    Ok(bound)
 }
+
+fn physical_take_index<R: RunEndIndexType>(array: &RunArray<R>, row: usize) -> Result<usize> {
+    if !kernel_step::row_held(row, array.len()) {
+        return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds run-end array length"));
+    }
+    Ok(array.get_physical_index(row))
+}
+
 
 fn buffer_alignment_overhead(data: &ArrayData) -> Result<usize> {
     // Each Arrow buffer rounds capacity up to a 64-byte boundary; include 256 bytes per node for

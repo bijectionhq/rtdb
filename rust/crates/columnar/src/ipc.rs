@@ -61,6 +61,21 @@ impl FundedIpcAllocator {
     pub fn allocated_owners(&self) -> &[(usize, Arc<FundedAllocation>)] {
         &self.allocated
     }
+
+    fn allocate_blocks(&mut self, len: usize) -> std::result::Result<FundedVec<AlignedBlock64>, ArrowError> {
+        zeroed_blocks(&self.budget, charge_step::blocks_for(len)).map_err(|error| {
+            self.budget_error = Some(error);
+            ArrowError::MemoryError("RTDB memory budget exceeded during IPC decode".to_string())
+        })
+    }
+    fn freeze_blocks(&mut self, blocks: FundedVec<AlignedBlock64>, len: usize) -> Buffer {
+        let (buffer, owner) =
+            FundedAllocation::from_aligned_blocks(blocks, len, self.custody.clone());
+        if let Some(owner) = owner {
+            self.allocated.push((buffer.data_ptr().as_ptr() as usize, owner));
+        }
+        buffer
+    }
 }
 
 impl BufferAllocator for FundedIpcAllocator {
@@ -83,22 +98,9 @@ impl BufferAllocator for FundedIpcAllocator {
             }
             Request::Blocks => {}
         }
-        let mut blocks = match zeroed_blocks(&self.budget, charge_step::blocks_for(len)) {
-            Ok(blocks) => blocks,
-            Err(error) => {
-                self.budget_error = Some(error);
-                return Err(ArrowError::MemoryError(
-                    "RTDB memory budget exceeded during IPC decode".to_string(),
-                ));
-            }
-        };
+        let mut blocks = self.allocate_blocks(len)?;
         init(AlignedBlock64::prefix_mut(&mut blocks, len))?;
-        let (buffer, owner) =
-            FundedAllocation::from_aligned_blocks(blocks, len, self.custody.clone());
-        if let Some(owner) = owner {
-            self.allocated.push((buffer.data_ptr().as_ptr() as usize, owner));
-        }
-        Ok(buffer)
+        Ok(self.freeze_blocks(blocks, len))
     }
 }
 
@@ -246,6 +248,19 @@ fn add_owners(known: &mut Vec<Arc<FundedAllocation>>, owners: &[Arc<FundedAlloca
     }
 }
 
+fn attribute_buffer(
+    owners: &mut Vec<Arc<FundedAllocation>>, own: Option<&Arc<FundedAllocation>>,
+    body: Option<&Arc<FundedAllocation>>, dictionary: Option<&Vec<Arc<FundedAllocation>>>,
+) -> bool {
+    match charge_step::keeper(own.is_some(), body.is_some(), dictionary.is_some()) {
+        Keeper::Own => owners.extend(own.cloned()),
+        Keeper::Body => owners.extend(body.cloned()),
+        Keeper::Dictionary => owners.extend(dictionary.into_iter().flatten().cloned()),
+        Keeper::Nobody => return false,
+    }
+    true
+}
+
 fn attribute_column(
     array: ArrayRef,
     body_ptr: Option<usize>,
@@ -261,12 +276,7 @@ fn attribute_column(
         let own = ipc_step::owner_at(allocated, ptr).and_then(|at| allocated.get(at)).map(|(_, owner)| owner);
         let body = body_owner.filter(|_| ipc_step::begins_at(body_ptr, ptr));
         let dictionary = dict_owners.get(&ptr);
-        match charge_step::keeper(own.is_some(), body.is_some(), dictionary.is_some()) {
-            Keeper::Own => owners.extend(own.cloned()),
-            Keeper::Body => owners.extend(body.cloned()),
-            Keeper::Dictionary => owners.extend(dictionary.into_iter().flatten().cloned()),
-            Keeper::Nobody => missing = true,
-        }
+        missing |= !attribute_buffer(&mut owners, own, body, dictionary);
     });
     if missing {
         return Err(Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Decoded IPC column contains a buffer without a funded allocation owner"));
@@ -332,6 +342,13 @@ fn type_metrics(value: &arrow_schema::DataType, depth: usize, max_depth: usize) 
         DataType::Struct(fields) => fields.iter().try_fold(own, |total, value| with_part(total, field_metrics(value, below, max_depth)?)),
         DataType::Union(fields, _) => fields.iter().try_fold(own, |total, (_, value)| with_part(total, field_metrics(value, below, max_depth)?)),
         DataType::List(value) | DataType::LargeList(value) | DataType::ListView(value) | DataType::LargeListView(value) | DataType::FixedSizeList(value, _) | DataType::Map(value, _) => with_part(own, field_metrics(value, below, max_depth)?),
+        _ => encoded_metrics(value, below, max_depth, own),
+    }
+}
+
+fn encoded_metrics(value: &arrow_schema::DataType, below: usize, max_depth: usize, own: (usize, usize)) -> Result<(usize, usize)> {
+    use arrow_schema::DataType;
+    match value {
         DataType::RunEndEncoded(ends, values) => with_part(with_part(own, field_metrics(ends, below, max_depth)?)?, field_metrics(values, below, max_depth)?),
         DataType::Dictionary(key, value) => with_part(with_part(with_part(own, type_metrics(key, below, max_depth)?)?, type_metrics(value, below, max_depth)?)?, (0, 1)),
         DataType::Timestamp(_, Some(zone)) => with_part(own, (text_bound(zone.len())?, 0)),

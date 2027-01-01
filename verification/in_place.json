@@ -42865,7 +42865,10 @@
         "rtdb_columnar::batch_step::relayout_target": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::scalar_pick": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::layout::layout_step::inspect_nested": "rust/crates/columnar/src/layout_step.rs",
-        "rtdb_columnar::cell_step::vector_kind": "rust/crates/columnar/src/cell_step.rs"
+        "rtdb_columnar::cell_step::vector_kind": "rust/crates/columnar/src/cell_step.rs",
+        "rtdb_columnar::kernel::kernel_step::distinct_admitted": "rust/crates/columnar/src/kernel/kernel_step.rs",
+        "rtdb_columnar::funded_step::missing_relayout_owner": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::gather_step::valid_gather": "rust/crates/columnar/src/gather_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -48074,6 +48077,27 @@
           "find": "    variable || fixed\n",
           "replace": "    variable\n",
           "defect": "Reject fixed size vector selections."
+        },
+        "columnar_distinct_admitted_mutant": {
+          "function": "rtdb_columnar::kernel::kernel_step::distinct_admitted",
+          "file": "rust/crates/columnar/src/kernel/kernel_step.rs",
+          "find": "    held && strict\n",
+          "replace": "    strict\n",
+          "defect": "Admit distinct positions outside their source."
+        },
+        "columnar_missing_relayout_owner_mutant": {
+          "function": "rtdb_columnar::funded_step::missing_relayout_owner",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "    !inherits && !allocated\n",
+          "replace": "    !allocated\n",
+          "defect": "Reject inherited buffers that rely on source owners."
+        },
+        "columnar_valid_gather_mutant": {
+          "function": "rtdb_columnar::gather_step::valid_gather",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "    count > 0 && columns_fit && held\n",
+          "replace": "    count > 0 && columns_fit\n",
+          "defect": "Gather a row outside its source batch."
         }
       },
       "left_out": {

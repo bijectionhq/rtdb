@@ -8842,6 +8842,13 @@ rust/crates/columnar/src/funded.rs	wrap_transport_columns	shell	thin funded Arro
 rust/crates/columnar/src/funded.rs	zero_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	adopt_group	shell	keeps the buffers under one owner that charges the bytes of their reservation once
 rust/crates/columnar/src/funded.rs	from_union_arrays_with_owners	shell	hands the parts to the checked Arrow union builder and keeps the shared owners beside the array
+rust/crates/columnar/src/funded.rs	direct_buffers	shell	Iterate direct Arrow buffers including the null bitmap.
+rust/crates/columnar/src/funded.rs	record_inline	shell	Write the next address or spill the inline owner table.
+rust/crates/columnar/src/funded.rs	relayout_grant	shell	Transfer the grant into a new allocation group or return it unused.
+rust/crates/columnar/src/funded.rs	retain_distinct_owner	shell	Keep one Arc per allocation identity.
+rust/crates/columnar/src/funded.rs	run_array_end	shell	Decode the last signed Arrow run end into a length.
+rust/crates/columnar/src/funded.rs	wrap_buffer	shell	Wrap backed slices with their allocation owner.
+rust/crates/columnar/src/funded.rs	wrap_relayout	shell	Look up backing owners and report missing fresh allocations.
 rust/crates/columnar/src/gather.rs	detached	shell	copies a selection of one layout whole, or each fragment on its own; gather_step counts the rows of a fragment
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
 rust/crates/columnar/src/gather.rs	gather_rows	shell	checks each source with columns_fit and all_held, then reserves gather_header and extends it by each gathered column's retained bytes
@@ -8852,6 +8859,12 @@ rust/crates/columnar/src/gather.rs	lent_views	shell	gather_step::is_whole_column
 rust/crates/columnar/src/gather.rs	pins_excess	shell	gather_w34_step sums the visible bytes and compact_backing compares them with the backing
 rust/crates/columnar/src/gather.rs	project_columns	shell	charges each column to the lease; detached copies the selections of a detaching order
 rust/crates/columnar/src/gather.rs	retain_scalar_span	shell	lends the views that lent_metadata admits, or copies their rows once pins_excess says so
+rust/crates/columnar/src/gather.rs	assemble_span	shell	Assemble funded views under the metadata reservation.
+rust/crates/columnar/src/gather.rs	detached_fragments	shell	Materialize fragment arrays beside their charges and row picks.
+rust/crates/columnar/src/gather.rs	gather_fits	shell	Supply source dimensions to gather admission.
+rust/crates/columnar/src/gather.rs	lent_charge	shell	Read Arrow and logical descriptor sizes for checked accumulation.
+rust/crates/columnar/src/gather.rs	lent_column	shell	Attach a view or transfer the compact copy and its charge.
+rust/crates/columnar/src/gather.rs	null_payloads_clear	shell	Read null payload lengths for the verified lending predicate.
 rust/crates/columnar/src/hash.rs	cell	shell	keeps the refusal of open as a node that the walk refuses
 rust/crates/columnar/src/hash.rs	child	shell	entry_part selects key or value and a run reads the absolute index supplied by Family, with a missing member preserved as a layout error
 rust/crates/columnar/src/hash.rs	day_time_bytes	shell	puts two counts one after the other
@@ -8970,6 +8983,10 @@ rust/crates/columnar/src/ipc.rs	type_metrics	shell	walks the parts of a type; ip
 rust/crates/columnar/src/ipc.rs	with_part	shell	ipc_step::together or the one error
 rust/crates/columnar/src/ipc.rs	zeroed_blocks	shell	allocates and zeroes the blocks that its caller counted
 rust/crates/columnar/src/ipc.rs	invalid_schema	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/columnar/src/ipc.rs	allocate_blocks	shell	Reserve aligned blocks and preserve the original budget error.
+rust/crates/columnar/src/ipc.rs	attribute_buffer	shell	Apply the verified keeper choice to owner handles.
+rust/crates/columnar/src/ipc.rs	encoded_metrics	shell	Visit encoded children and timestamp metadata for checked schema bounds.
+rust/crates/columnar/src/ipc.rs	freeze_blocks	shell	Freeze initialized blocks and record their backing address.
 rust/crates/columnar/src/ipc/framing.rs	padded	shell	maps aligned_prefix refusal to an invalid-input I/O error
 rust/crates/columnar/src/ipc/framing.rs	read_message_prefix	shell	reads the extent selected by prefix_extent and delegates decoding to MessagePrefix::take
 rust/crates/columnar/src/join_positions.rs	end_row	shell	delegates run length and insertion to ProbeRows and reservation to grow
@@ -9016,6 +9033,15 @@ rust/crates/columnar/src/kernel.rs	take_from_any_indices	shell	Arrow kernel disp
 rust/crates/columnar/src/kernel.rs	take_from_array	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	visit_take_indices	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	wrap_output_column	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
+rust/crates/columnar/src/kernel.rs	dense_union_view	shell	Downcast offset-bearing Arrow unions.
+rust/crates/columnar/src/kernel.rs	distinct_positions	shell	Sort position copies for strict ordering and bounds admission.
+rust/crates/columnar/src/kernel.rs	encoded_take_bound	shell	Dispatch run-end storage to its typed take bound.
+rust/crates/columnar/src/kernel.rs	interleave_row_bytes	shell	Look up a checked Arrow slice and measure its storage.
+rust/crates/columnar/src/kernel.rs	interleave_schema	shell	Borrow the common schema or report incompatible inputs.
+rust/crates/columnar/src/kernel.rs	padded_take_bound	shell	Combine bitmap and offset padding with checked allocation bounds.
+rust/crates/columnar/src/kernel.rs	physical_take_index	shell	Resolve admitted logical indices through the Arrow run array.
+rust/crates/columnar/src/kernel.rs	scalar_run_take_bound	shell	Measure physical run slices at verified transitions.
+rust/crates/columnar/src/kernel.rs	select_indices	shell	Build a funded UInt32 selector and apply it to the batch.
 rust/crates/columnar/src/layout.rs	can_interleave_layout	shell	visits dense union and struct children under the layout rules
 rust/crates/columnar/src/layout.rs	captured_list_child	shell	collects lendability, numeric and metadata evidence for capture_child
 rust/crates/columnar/src/layout.rs	compact_arrow_rows	shell	reserves the checked copy bound and gathers compact_pick rows into the leased array

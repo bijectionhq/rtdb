@@ -9,7 +9,7 @@ use {
 };
 
 use crate::{batch_step, gather_step, memory::sole_charge};
-use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};
+use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, invalid, picks, scalar_layout, size_error, take_arrow_rows};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gather_w34_step;
@@ -19,21 +19,36 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     let Some(metadata) = lent_metadata(batch, &rows, positions)? else { return Ok(None); };
     let reservation = memory.reserve(metadata)?;
     let _scratch = memory.reserve(gather_step::charge(positions.len()).ok_or_else(size_error)?)?;
-    let mut columns = Vec::with_capacity(positions.len());
+    assemble_span(batch, rows, positions, memory, reservation)
+}
+
+fn assemble_span(
+    batch: &ColumnBatch, rows: Range<usize>, positions: &[usize],
+    memory: &Arc<MemoryBudget>, reservation: Arc<MemoryReservation>,
+) -> Result<Option<ColumnBatch>> {
     let Some((views, mut appended)) = lent_views(batch, &rows, positions) else { return Ok(None); };
     let compact = pins_excess(&views, &appended, memory)?;
+    let mut columns = Vec::with_capacity(positions.len());
     for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
-        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
-        let array = if compact {
-            let (array, owner) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
-            *charge = owner;
-            array
-        } else {
-            view
-        };
-        columns.push(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() });
+        let Some(column) = lent_column(batch.columns.get(position), view, charge, compact, &rows, memory)? else { return Ok(None); };
+        columns.push(column);
     }
     Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+}
+
+fn lent_column(
+    column: Option<&Column>, view: ArrayRef, charge: &mut Arc<MemoryReservation>,
+    compact: bool, rows: &Range<usize>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Column>> {
+    let Some(Column::Arrow { array, field, logical }) = column else { return Ok(None); };
+    let array = if compact {
+        let (array, owner) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
+        *charge = owner;
+        array
+    } else {
+        view
+    };
+    Ok(Some(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }))
 }
 
 /// The bytes that describe a lent span of the columns at `positions`. `None` if one of them cannot be lent.
@@ -42,13 +57,18 @@ fn lent_metadata(batch: &ColumnBatch, rows: &Range<usize>, positions: &[usize]) 
         positions.len(), size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
     ).ok_or_else(size_error)?;
     for &position in positions {
-        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
-        if !lends(array, field, rows)? { return Ok(None); }
-        let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
-        let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-        metadata = gather_step::metadata_after(metadata, descriptor, logical).ok_or_else(size_error)?;
+        let Some(next) = lent_charge(batch.columns.get(position), rows, metadata)? else { return Ok(None); };
+        metadata = next;
     }
     Ok(Some(metadata))
+}
+
+fn lent_charge(column: Option<&Column>, rows: &Range<usize>, metadata: usize) -> Result<Option<usize>> {
+    let Some(Column::Arrow { array, field, logical }) = column else { return Ok(None); };
+    if !lends(array, field, rows)? { return Ok(None); }
+    let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+    let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+    gather_step::metadata_after(metadata, descriptor, logical).map(Some).ok_or_else(size_error)
 }
 
 /// Whether the rows of a column can be lent: a scalar layout, and no bytes behind a null.
@@ -59,10 +79,15 @@ fn lends(array: &ArrayRef, field: &ArrowField, rows: &Range<usize>) -> Result<bo
     }
     let variable = matches!(storage, DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary);
     if gather_step::reads_nulls(array.null_count(), variable) {
-        for row in rows.clone() {
-            let payload = if array.is_null(row) { Some(flat_copy_bytes(field, array.as_ref(), row)?) } else { None };
-            if gather_step::hides_bytes(payload) { return Ok(false); }
-        }
+        return null_payloads_clear(array, field, rows);
+    }
+    Ok(true)
+}
+
+fn null_payloads_clear(array: &ArrayRef, field: &ArrowField, rows: &Range<usize>) -> Result<bool> {
+    for row in rows.clone() {
+        let payload = if array.is_null(row) { Some(flat_copy_bytes(field, array.as_ref(), row)?) } else { None };
+        if gather_step::hides_bytes(payload) { return Ok(false); }
     }
     Ok(true)
 }
@@ -134,6 +159,10 @@ fn detached(selection: &SelectedColumn, rows: usize, memory: &Arc<MemoryBudget>)
         let ((array, field, logical), scratch) = selection.fragment_vector(0..rows, memory)?;
         return Ok((Column::Arrow { array, field, logical }, scratch));
     }
+    detached_fragments(selection, rows, memory)
+}
+
+fn detached_fragments(selection: &SelectedColumn, rows: usize, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
     let scratch = memory.reserve(rows)?;
     let mut boundaries = vec![false; rows];
     selection.fragment_boundaries(&mut boundaries);
@@ -164,22 +193,28 @@ pub enum GatherCustody {
     RetainSources,
 }
 
+fn gather_fits(sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], positions: &[usize]) -> bool {
+    let columns_fit = sources.iter().all(|source| picks::columns_fit(positions, source.borrow().columns.len()));
+    let held = picks::all_held(rows, sources.len(), |batch| sources.get(batch).map_or(0, |source| source.borrow().len));
+    gather_step::valid_gather(rows.len(), columns_fit, held)
+}
+
 /// Gathers nonempty positions in already resolved batches without building row objects.
-#[allow(clippy::indexing_slicing, reason = "`all_held` asks only for the lengths of its pages, and refuses every row outside its source before one is read.")]
 pub fn gather_rows(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], positions: &[usize],
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
-    let source = |batch: usize| -> &ColumnBatch { sources[batch].borrow() };
-    if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| !picks::columns_fit(positions, source.columns.len()))
-        || !picks::all_held(rows, sources.len(), |batch| source(batch).len)
-    {
+    if !gather_fits(sources, rows, positions) {
         return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
     }
     let mut reservation = memory.reserve(batch_step::gather_header(positions.len()))?;
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
-        let (column, _scratch) = gather_column_cells(source, rows.iter().copied().map(Some), rows.len(), position, custody == GatherCustody::RetainSources, memory)?;
+        let cells = rows.iter().map(|&(index, row)| {
+            let batch = sources.get(index)?.borrow();
+            Some((batch.columns.get(position)?, batch.column_reservation(position), row))
+        });
+        let (column, _scratch) = take_arrow_rows(cells, rows.len(), custody == GatherCustody::RetainSources, memory, None)?;
         let retained = column.retained_bytes()?;
         let lease = sole_charge(&mut reservation)?;
         lease.extend(retained)?;

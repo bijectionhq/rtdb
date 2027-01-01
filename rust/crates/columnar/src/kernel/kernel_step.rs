@@ -144,3 +144,17 @@ pub(crate) fn strictly_ordered(rows: &[(usize, usize)]) -> bool {
     }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (held && strict),
+))]
+pub(crate) fn distinct_admitted(held: bool, strict: bool) -> bool {
+    held && strict
+}
+
+#[test]
+fn distinct_positions_require_bounds_and_strict_order() {
+    assert!(distinct_admitted(true, true));
+    assert!(!distinct_admitted(false, true));
+    assert!(!distinct_admitted(true, false));
+}

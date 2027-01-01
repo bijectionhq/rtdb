@@ -251,3 +251,17 @@ pub fn sole_owner_kind(count: usize) -> SoleOwnerKind {
         SoleOwnerKind::Multiple
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!inherits && !allocated),
+))]
+pub(crate) fn missing_relayout_owner(inherits: bool, allocated: bool) -> bool {
+    !inherits && !allocated
+}
+
+#[test]
+fn only_fresh_buffers_require_a_new_owner() {
+    assert!(missing_relayout_owner(false, false));
+    assert!(!missing_relayout_owner(true, false));
+    assert!(!missing_relayout_owner(false, true));
+}
