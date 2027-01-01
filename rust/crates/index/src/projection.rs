@@ -1,6 +1,6 @@
 //! A projection: one declared index and the pure function from one row version to its derived entries.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_storage_encoding::index_key::{
     FieldValue, KeyRange, OrderedField, ordered_bytes, ordered_field, ordered_component, prefix_range, retained_field, split_ordered_field,
@@ -182,9 +182,19 @@ pub fn vector_generation_range(place: &[u8], generation: u64) -> KeyRange {
 }
 
 pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
-    let mut prefix = ordered_component(place);
+    let mut prefix = place_prefix(place, size_of::<u64>());
     prefix.extend_from_slice(&generation.to_be_bytes());
     prefix
+}
+
+fn place_prefix(place: &[u8], tail: usize) -> Vec<u8> {
+    let mut prefix = Vec::with_capacity(projection_step::entry_capacity_hint(place.len(), tail, 2));
+    ordered_bytes(place, &mut prefix);
+    prefix
+}
+
+fn cell_bytes(path: &[u32]) -> usize {
+    (size_of::<u64>() + 1).saturating_add(size_of_val(path))
 }
 
 fn append_cell_path(key: &mut Vec<u8>, path: &[u32]) {
@@ -193,7 +203,8 @@ fn append_cell_path(key: &mut Vec<u8>, path: &[u32]) {
 }
 
 pub fn vector_cell_prefix(place: &[u8], generation: u64, path: &[u32]) -> Vec<u8> {
-    let mut prefix = vector_generation_prefix(place, generation);
+    let mut prefix = place_prefix(place, cell_bytes(path));
+    prefix.extend_from_slice(&generation.to_be_bytes());
     append_cell_path(&mut prefix, path);
     prefix
 }
@@ -395,8 +406,8 @@ impl Projection {
 
     /// The key prefix of a place's entries: the ordered place, then each partition field's ordered value. `None` where
     /// a partition value is of a type no key holds, so the version derives no entry.
-    fn prefix(&self, row: &dyn RowImage) -> Option<Vec<u8>> {
-        let mut prefix = ordered_component(row.place());
+    fn prefix(&self, row: &dyn RowImage, tail: usize) -> Option<Vec<u8>> {
+        let mut prefix = place_prefix(row.place(), tail);
         for partition in &self.partitions {
             if !row.append_ordered_field(partition, &mut prefix) { return None; }
         }
@@ -426,23 +437,22 @@ impl Projection {
         Summary { rows: 1, length, sums }
     }
 
-    /// The parts that every entry of a text, spatial or vector projection shares.
+    /// The parts shared by multiple entries of a text or spatial projection.
     fn frame(&self, row: &dyn RowImage) -> Option<EntryFrame> {
-        let prefix = self.prefix(row)?;
-        let mut id = Vec::with_capacity(row.id().len().saturating_add(2));
-        ordered_bytes(row.id(), &mut id);
+        let prefix = self.prefix(row, 0)?;
+        let id = ordered_component(row.id());
         Some(EntryFrame { prefix, filters: self.filter_payload(row), id })
     }
 
     fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
         let form = ordered.key_form();
-        let Some(mut key) = self.prefix(row) else { return Derived::default() };
-        key.reserve(projection_step::entry_capacity_hint(0, row.id().len(), 32));
+        let id = row.id();
+        let Some(mut key) = self.prefix(row, id.len().saturating_add(32)) else { return Derived::default() };
         for column in ordered.columns() {
             if !form.append(row, column, &mut key) { return Derived::default(); }
         }
-        key.reserve(row.id().len().saturating_add(2));
-        ordered_bytes(row.id(), &mut key);
+        key.reserve(id.len().saturating_add(2));
+        ordered_bytes(id, &mut key);
         let filters = self.filter_payload(row);
         Derived { entries: vec![(key, filters, self.contribution(row, 0))] }
     }
@@ -501,57 +511,32 @@ impl Projection {
         row: &dyn RowImage,
         routing: &dyn VectorRouting,
     ) -> Derived {
-        let Some(EntryFrame { prefix, filters: mut payload, id }) = self.frame(row) else { return Derived::default() };
-        let resolved = match encoding {
-            VectorEncoding::Typed { .. } => typed_vector(row.field(column)).ok_or_else(Derived::default),
-            VectorEncoding::SqlCosine => self.resolve_sql_vector(column, dimensions, row, routing, &prefix, &mut payload, &id),
-        };
-        let vector = match resolved {
-            Ok(vector) => vector,
-            Err(derived) => return derived,
-        };
-        self.vector_entry(row, routing, dimensions, &vector, EntryFrame { prefix, filters: payload, id })
-    }
-
-    fn vector_entry(
-        &self, row: &dyn RowImage, routing: &dyn VectorRouting, dimensions: u16, vector: &[f32], frame: EntryFrame,
-    ) -> Derived {
-        let EntryFrame { prefix, filters: mut payload, id } = frame;
-        if !projection_step::vector_input_routable(vector.len(), dimensions, routable(vector)) {
+        let generation = routing.generation();
+        let Some(posting) = vector_posting(row, column, dimensions, encoding, generation) else {
             return Derived::default();
-        }
-        let mut body = routing.generation().to_be_bytes().to_vec();
-        let path = routing.route(vector);
-        append_cell_path(&mut body, &path);
-        payload.extend(binary_code(vector));
-        Derived { entries: vec![(keyed(&prefix, &body, &id), payload, self.contribution(row, 0))] }
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "SQL vector posting resolution uses the row's frame, payload buffer, and routing")]
-    fn resolve_sql_vector<'a>(
-        &self,
-        column: &str,
-        dimensions: u16,
-        row: &dyn RowImage,
-        routing: &dyn VectorRouting,
-        prefix: &[u8],
-        payload: &mut Vec<u8>,
-        id: &[u8],
-    ) -> std::result::Result<std::borrow::Cow<'a, [f32]>, Derived> {
-        let Some(value) = row.sql_vector(column) else { return Err(Derived::default()) };
-        let operand = sql_operand(&value);
-        match (answer_rules::posting(operand, usize::from(dimensions), routing.generation() == 0), value) {
-            (Posting::Cell, SqlVector::Numeric { exact, routing: point }) => {
-                payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
-                Ok(std::borrow::Cow::Owned(point))
+        };
+        let id = row.id();
+        let id_len = id.len().saturating_add(2);
+        let Some(mut key) = self.prefix(row, id_len.saturating_add(cell_bytes(&[]))) else { return Derived::default() };
+        let mut payload = self.filter_payload(row);
+        match posting {
+            VectorPosting::Cell { point, exact } => {
+                let path = routing.route(&point);
+                key.reserve(id_len.saturating_add(cell_bytes(&path)));
+                key.extend_from_slice(&generation.to_be_bytes());
+                append_cell_path(&mut key, &path);
+                let code = binary_code_bytes(&point);
+                payload.reserve_exact(size_of_val(exact.as_slice()).saturating_add(code.len()));
+                for component in exact { payload.extend_from_slice(&component.to_be_bytes()); }
+                payload.extend(code);
             }
-            (Posting::Flat, _) => Err(Derived::default()),
-            (exception, _) => {
-                let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
-                body.push(projection_step::sql_vector_exception_tag(exception == Posting::Null));
-                Err(Derived { entries: vec![(keyed(prefix, &body, id), std::mem::take(payload), self.contribution(row, 0))] })
+            VectorPosting::Exception(tag) => {
+                key.extend_from_slice(&SQL_VECTOR_EXCEPTIONS.to_be_bytes());
+                key.push(tag);
             }
         }
+        ordered_bytes(id, &mut key);
+        Derived { entries: vec![(key, payload, self.contribution(row, 0))] }
     }
 
     /// Why this index cannot hold `row`, so that its build stops there: the row has a vector, and no distance to any probe.
@@ -613,8 +598,34 @@ impl Projection {
     }
 }
 
-fn typed_vector(value: FieldValue<'_>) -> Option<std::borrow::Cow<'_, [f32]>> {
-    if let FieldValue::Vector(vector) = value { Some(vector) } else { None }
+enum VectorPosting<'a> {
+    Cell { point: Cow<'a, [f32]>, exact: Vec<f64> },
+    Exception(u8),
+}
+
+fn vector_posting<'a>(
+    row: &'a dyn RowImage, column: &str, dimensions: u16, encoding: &VectorEncoding, generation: u64,
+) -> Option<VectorPosting<'a>> {
+    match encoding {
+        VectorEncoding::Typed { .. } => {
+            let FieldValue::Vector(point) = row.field(column) else { return None };
+            projection_step::vector_input_routable(point.len(), dimensions, routable(&point))
+                .then_some(VectorPosting::Cell { point, exact: Vec::new() })
+        }
+        VectorEncoding::SqlCosine => {
+            let value = row.sql_vector(column)?;
+            // A Cell decision already proves the routing point's width and direction.
+            match (answer_rules::posting(sql_operand(&value), usize::from(dimensions), generation == 0), value) {
+                (Posting::Cell, SqlVector::Numeric { exact, routing }) => {
+                    Some(VectorPosting::Cell { point: Cow::Owned(routing), exact })
+                }
+                (Posting::Flat, _) => None,
+                (exception, _) => {
+                    Some(VectorPosting::Exception(projection_step::sql_vector_exception_tag(exception == Posting::Null)))
+                }
+            }
+        }
+    }
 }
 
 fn sql_operand(value: &SqlVector) -> Operand {
@@ -755,16 +766,18 @@ pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String
 /// The data-independent one-bit code of a vector: one bit per component, set where the component is positive, packed
 /// most significant bit first. Exact distances are re-scored from the row; the code only orders candidates.
 pub fn binary_code(vector: &[f32]) -> Vec<u8> {
+    binary_code_bytes(vector).collect()
+}
+
+fn binary_code_bytes(vector: &[f32]) -> impl ExactSizeIterator<Item = u8> + '_ {
     vector.chunks(8).map(|components| {
         components.iter().enumerate()
             .fold(0_u8, |code, (index, component)| projection_step::binary_code_bit(code, index as u8, *component > 0.0))
-    }).collect()
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use super::*;
     use crate::section::WideSummary;
 
@@ -795,6 +808,17 @@ mod tests {
                 Some(Owned::Vector(vector)) => FieldValue::Vector(Cow::Borrowed(vector)),
             }
         }
+
+        fn sql_vector(&self, column: &str) -> Option<SqlVector> {
+            Some(match self.fields.get(column) {
+                None => SqlVector::Null,
+                Some(Owned::Vector(point)) => SqlVector::Numeric {
+                    exact: point.iter().map(|&v| f64::from(v) * 1.0000000001).collect(),
+                    routing: point.clone(),
+                },
+                Some(_) => SqlVector::Residual,
+            })
+        }
     }
 
     fn version(digest: u8, fields: impl IntoIterator<Item = (&'static str, Owned)>) -> Version {
@@ -813,6 +837,91 @@ mod tests {
         assert_eq!(low.entries.len(), 1);
         assert!(low.entries[0].0.starts_with(&ordered_component(b"tenant")));
         assert!(low.entries[0].0 < high.entries[0].0);
+    }
+
+    #[test]
+    fn ordered_keys_keep_escaped_components_on_both_sides_of_variable_width_fields() {
+        let mut row = version(1, [("part", Owned::Int(-9)), ("rank", Owned::Text("a very long\0variable-width column value"))]);
+        row.place = b"a\0b".to_vec();
+        row.id = b"x\0y".to_vec();
+        let ordered = Projection {
+            partitions: vec!["part".into()],
+            ..projection(Kind::Ordered(Ordered::Rows { columns: vec!["rank".into()] }))
+        };
+        let mut expected = ordered_component(row.place());
+        assert!(ordered_field(&row.field("part"), &mut expected));
+        assert!(ordered_field(&row.field("rank"), &mut expected));
+        expected.extend(ordered_component(row.id()));
+        assert_eq!(ordered.derive(&row, &FlatRouting).entries[0].0, expected);
+    }
+
+    struct Learned;
+
+    impl VectorRouting for Learned {
+        fn generation(&self) -> u64 { 13 }
+        fn route(&self, point: &[f32]) -> Vec<u32> {
+            assert_eq!(point, &[1.0, -0.5]);
+            vec![7, u32::MAX]
+        }
+    }
+
+    fn vectors(encoding: VectorEncoding) -> Projection {
+        Projection {
+            filters: vec!["rank".into()],
+            ..projection(Kind::Vector {
+                column: "v".into(), dimensions: 2, encoding, router: RouterScheme::LearnedPerPartition,
+            })
+        }
+    }
+
+    #[test]
+    fn routed_vector_keys_and_payloads_keep_cell_filter_exact_sql_values_and_sign_bits() {
+        let mut row = version(1, [("rank", Owned::Int(5)), ("v", Owned::Vector(vec![1.0, -0.5]))]);
+        row.place = b"a\0b".to_vec();
+        row.id = b"x\0y".to_vec();
+        let mut key = ordered_component(row.place());
+        key.extend_from_slice(&13u64.to_be_bytes());
+        assert_eq!(vector_generation_prefix(row.place(), 13), key);
+        key.push(2);
+        key.extend_from_slice(&7u32.to_be_bytes());
+        key.extend_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(vector_cell_prefix(row.place(), 13, &[7, u32::MAX]), key);
+        key.extend(ordered_component(row.id()));
+        for encoding in [VectorEncoding::SqlCosine, VectorEncoding::Typed { model: None }] {
+            let mut payload = Vec::new();
+            assert!(retained_field(&row.field("rank"), &mut payload));
+            if encoding == VectorEncoding::SqlCosine {
+                payload.extend_from_slice(&1.0000000001f64.to_be_bytes());
+                payload.extend_from_slice(&(-0.50000000005f64).to_be_bytes());
+            }
+            payload.push(0x80);
+            let entries = vectors(encoding).derive(&row, &Learned).entries;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].0, key);
+            assert_eq!(entries[0].1, payload);
+        }
+    }
+
+    #[test]
+    fn sql_vector_exceptions_only_appear_in_the_flat_generation() {
+        let sql = vectors(VectorEncoding::SqlCosine);
+        for (fields, tag) in [
+            (vec![], SQL_VECTOR_NULL),
+            (vec![("v", Owned::Int(3))], SQL_VECTOR_RESIDUAL),
+            (vec![("v", Owned::Vector(vec![1.0]))], SQL_VECTOR_RESIDUAL),
+            (vec![("v", Owned::Vector(vec![0.0, -0.0]))], SQL_VECTOR_RESIDUAL),
+            (vec![("v", Owned::Vector(vec![f32::NAN, 1.0]))], SQL_VECTOR_RESIDUAL),
+        ] {
+            let row = version(1, fields);
+            let mut key = vector_generation_prefix(row.place(), SQL_VECTOR_EXCEPTIONS);
+            key.push(tag);
+            key.extend(ordered_component(row.id()));
+            let entries = sql.derive(&row, &FlatRouting).entries;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].0, key);
+            assert_eq!(entries[0].1, sql.filter_payload(&row));
+            assert!(sql.derive(&row, &Learned).entries.is_empty());
+        }
     }
 
     #[test]
