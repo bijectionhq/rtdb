@@ -213,3 +213,30 @@ pub(super) fn variadic_count(counts: Option<usize>) -> usize {
 pub(super) fn prefix_end(start: usize, length: usize) -> Option<usize> {
     if start <= length && length - start >= 8 { Some(start + 8) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == counted(128 + columns * width),
+))]
+pub(super) fn layout_storage(columns: usize, width: usize) -> Option<usize> {
+    match columns.checked_mul(width) {
+        Some(bytes) => bytes.checked_add(128),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == counted(prior + field * 8 + 4096),
+))]
+pub(super) fn add_descriptor(prior: usize, field: usize) -> Option<usize> {
+    match column_charge(field) {
+        Some(bytes) => prior.checked_add(bytes),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (remaining == 0),
+))]
+pub(super) fn consumed_all(remaining: usize) -> bool {
+    remaining == 0
+}

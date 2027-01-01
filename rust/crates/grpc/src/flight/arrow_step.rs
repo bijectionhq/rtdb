@@ -106,3 +106,54 @@ pub(crate) fn matching_record<T>(same_schema: bool, record: T) -> Option<T> {
 pub(crate) fn flat_field(encoded: bool, nested: bool, nullable: bool, nulls: usize) -> bool {
     !encoded && !nested && (nullable || nulls == 0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bytes >= 32768 && bytes / 8192 >= columns),
+))]
+pub(super) fn plan_spans(bytes: usize, columns: usize) -> bool {
+    bytes >= 32 * 1024 && bytes / 8192 >= columns
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!custody && !backed && charged <= length + 4096),
+))]
+pub(super) fn lend_allocation(custody: bool, backed: bool, charged: usize, length: usize) -> bool {
+    !custody && !backed && charged.saturating_sub(length) <= 4096
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same || snapshot),
+))]
+pub(super) fn related_budget(same: bool, snapshot: bool) -> bool {
+    same || snapshot
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (values == length && values > 0),
+))]
+pub(super) fn whole_body(values: usize, length: usize) -> bool {
+    length != 0 && values == length
+}
+
+/// A single nonempty write must name the original slice, including its length.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy)]
+pub(super) enum BodyProbe<'a> {
+    Candidate(&'a [u8]),
+    Exact,
+    Other,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        count == 0 ==> out == prior,
+        count > 0 ==> (out is Exact <==> (prior is Candidate && same_slice)),
+        count > 0 ==> !(out is Candidate),
+))]
+pub(super) fn observe_write<'a>(prior: BodyProbe<'a>, count: usize, same_slice: bool) -> BodyProbe<'a> {
+    if count == 0 { return prior; }
+    match prior {
+        BodyProbe::Candidate(_) if same_slice => BodyProbe::Exact,
+        BodyProbe::Candidate(_) | BodyProbe::Exact | BodyProbe::Other => BodyProbe::Other,
+    }
+}

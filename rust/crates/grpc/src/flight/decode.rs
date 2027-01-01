@@ -73,14 +73,14 @@ struct FlatRecord {
 impl FlatRecord {
     fn prepare(schema: &Schema, grant: &mut MemoryReservation) -> Result<Option<Self>, FlightDecodeError> {
         let columns = schema.fields().len();
-        let bytes = add(128, mul(columns, std::mem::size_of::<FlatLayout>())?)?;
+        let bytes = sized(step::layout_storage(columns, std::mem::size_of::<FlatLayout>()))?;
         grant.cover(bytes).map_err(FlightDecodeError::Admission)?;
         let mut layouts = Vec::with_capacity(columns);
         let mut descriptors = 0;
         for field in schema.fields() {
             let Some(layout) = flat_layout(field.data_type()) else { return Ok(None); };
             layouts.push(layout);
-            descriptors = add(descriptors, sized(step::column_charge(field.size()))?)?;
+            descriptors = sized(step::add_descriptor(descriptors, field.size()))?;
         }
         let storage = grant.split_off(bytes).map_err(FlightDecodeError::Admission)?;
         Ok(Some(Self { layouts, descriptors, _storage: storage }))
@@ -342,7 +342,7 @@ fn check_flat_columns<'s, 'm>(
     for (layout, node) in columns {
         check_flat_column(layout, node, rows, lengths)?;
     }
-    if lengths.buffers.len() != 0 { return Err(invalid("Arrow flat batch has extra buffers")); }
+    if !step::consumed_all(lengths.buffers.len()) { return Err(invalid("Arrow flat batch has extra buffers")); }
     Ok(())
 }
 

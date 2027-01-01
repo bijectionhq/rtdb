@@ -20801,6 +20801,7 @@ rust/crates/grpc/src/flight/arrow.rs	declared_batch	shell	passes the call to the
 rust/crates/grpc/src/flight/arrow.rs	decode	shell	passes the frame to the decoder and gives each of its two errors its status
 rust/crates/grpc/src/flight/arrow.rs	empty	shell	builds an empty schema with the base charge
 rust/crates/grpc/src/flight/arrow.rs	empty_batch	shell	passes the call to the decoder
+rust/crates/grpc/src/flight/arrow.rs	encode	shell	Dispatches exact_flat pages to flat_record or the IPC encoder and conforms other pages under the answer budget.
 rust/crates/grpc/src/flight/arrow.rs	exact_flat	shell	compares Arrow schemas for matching_record and filters the candidate by applying flat_field to each field and column pair
 rust/crates/grpc/src/flight/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
 rust/crates/grpc/src/flight/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
@@ -20815,6 +20816,10 @@ rust/crates/grpc/src/flight/arrow.rs	retain	shell	attaches the existing reservat
 rust/crates/grpc/src/flight/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
 rust/crates/grpc/src/flight/arrow.rs	schema_data	shell	reserves the schema bound and retains the header in FlightData
 rust/crates/grpc/src/flight/arrow.rs	schema_message	shell	reserves the schema bound and retains the encoded message
+rust/crates/grpc/src/flight/arrow/record.rs	direct_body	shell	Extracts the sole Arrow column, owner and buffer, supplies allocation and budget facts to lend_allocation and related_budget, then probes the whole_body candidate before retaining it.
+rust/crates/grpc/src/flight/arrow/record.rs	flat_record	shell	Uses plan_spans to select IPC planning and reserves the header and any copied body around direct_body.
+rust/crates/grpc/src/flight/arrow/record.rs	flush	shell	The probe observes write calls synchronously and has no buffered output to flush.
+rust/crates/grpc/src/flight/arrow/record.rs	write	shell	Observes slice identity for observe_write and reports the full write length to IPC.
 rust/crates/grpc/src/flight/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_ipc::encapsulate
 rust/crates/grpc/src/flight/decode.rs	add	shell	hands two sizes to checked_allocation_add
 rust/crates/grpc/src/flight/decode.rs	admit	shell	adds buffer_charge of one buffer to the bound
@@ -20823,6 +20828,7 @@ rust/crates/grpc/src/flight/decode.rs	arrow	shell	words an Arrow error as a refu
 rust/crates/grpc/src/flight/decode.rs	body_codec	shell	takes the two codecs of buffer compression
 rust/crates/grpc/src/flight/decode.rs	buffer_layout	shell	Supplies the length prefix bounded by prefix_end to checked_buffer_layout.
 rust/crates/grpc/src/flight/decode.rs	check_flat_column	shell	Validates node length and validity before take_values.
+rust/crates/grpc/src/flight/decode.rs	check_flat_columns	shell	Runs check_flat_column for each IPC node and maps a failed consumed_all check to the extra-buffer error.
 rust/crates/grpc/src/flight/decode.rs	check_null_column	shell	refuses what flat_nulls_match refuses
 rust/crates/grpc/src/flight/decode.rs	decode	shell	Reserves the message and codec workspace and dispatches the admitted payload.
 rust/crates/grpc/src/flight/decode.rs	dictionary_value	shell	finds the flat value field of a whole dictionary
@@ -44919,6 +44925,7 @@ rust/crates/grpc/src/flight/decode.rs	invalid	shell	Renders the Flight input err
 rust/crates/grpc/src/flight/decode.rs	layout_error	shell	Renders typed buffer layout faults or propagates a read error.
 rust/crates/grpc/src/flight/decode.rs	normalized_message	shell	Parses normalized bytes when supplied, retaining the original message otherwise.
 rust/crates/grpc/src/flight/decode.rs	payload_kind	shell	Passes header comparisons to payload and renders an unknown kind.
+rust/crates/grpc/src/flight/decode.rs	prepare	shell	Covers layout_storage, collects supported Arrow layouts with add_descriptor and splits their reservation.
 rust/crates/grpc/src/flight/decode.rs	take_values	shell	Consumes the buffers described by FlatLayout using the checked length helpers.
 rust/crates/grpc/src/flight/decode/dictionary.rs	first_match	shell	Visits fields in schema order until find accepts the dictionary id.
 rust/crates/grpc/src/flight/reply.rs	flight_response	shell	Strips tonic reserved metadata and installs the Flight body, HTTP/2 headers and extensions.

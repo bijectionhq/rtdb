@@ -104650,6 +104650,14 @@
         "flight"
       ],
       "required": {
+        "rtdb_grpc::flight::arrow::arrow_step::plan_spans": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::lend_allocation": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::related_budget": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::whole_body": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::observe_write": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::layout_storage": "rust/crates/grpc/src/flight/flight_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::add_descriptor": "rust/crates/grpc/src/flight/flight_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::consumed_all": "rust/crates/grpc/src/flight/flight_step.rs",
         "rtdb_grpc::admission::admission_step::admission_path": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::flat_field": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::matching_record": "rust/crates/grpc/src/flight/arrow_step.rs",
@@ -104775,6 +104783,62 @@
           "find": "Some(route) => AdmissionPath::Admit(route),",
           "replace": "Some(_route) => AdmissionPath::PassThrough,",
           "defect": "Pass a declared RPC to the handler without admission."
+        },
+        "grpc_arrow_plan_spans": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::plan_spans",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "bytes >= 32 * 1024 && bytes / 8192 >= columns",
+          "replace": "bytes > 32 * 1024 && bytes / 8192 >= columns",
+          "defect": "Skip span planning at the minimum page size."
+        },
+        "grpc_arrow_lend_allocation": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::lend_allocation",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "charged.saturating_sub(length) <= 4096",
+          "replace": "charged.saturating_sub(length) <= 4097",
+          "defect": "Retain one excess byte of the parent allocation."
+        },
+        "grpc_arrow_related_budget": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::related_budget",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "    same || snapshot",
+          "replace": "    same && snapshot",
+          "defect": "Reject a distinct budget with the correct snapshot root."
+        },
+        "grpc_arrow_whole_body": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::whole_body",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "length != 0 && values == length",
+          "replace": "values == length",
+          "defect": "Lend an empty buffer."
+        },
+        "grpc_arrow_observe_write": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::observe_write",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "if count == 0 { return prior; }",
+          "replace": "if count == 0 { return BodyProbe::Other; }",
+          "defect": "Invalidate an exact span on an empty write."
+        },
+        "grpc_decode_layout_storage": {
+          "function": "rtdb_grpc::flight::decode::flight_step::layout_storage",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "Some(bytes) => bytes.checked_add(128)",
+          "replace": "Some(bytes) => bytes.checked_add(127)",
+          "defect": "Undercharge the layout table by one byte."
+        },
+        "grpc_decode_add_descriptor": {
+          "function": "rtdb_grpc::flight::decode::flight_step::add_descriptor",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "Some(bytes) => prior.checked_add(bytes)",
+          "replace": "Some(bytes) => Some(bytes)",
+          "defect": "Drop charges for previous columns."
+        },
+        "grpc_decode_consumed_all": {
+          "function": "rtdb_grpc::flight::decode::flight_step::consumed_all",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "    remaining == 0",
+          "replace": "    remaining <= 1",
+          "defect": "Allow one trailing IPC buffer."
         },
         "grpc_arrow_flat_field": {
           "function": "rtdb_grpc::flight::arrow::arrow_step::flat_field",

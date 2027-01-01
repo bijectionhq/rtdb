@@ -11,7 +11,7 @@ use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_ipc::{RecordSpans, funded::sole_grant};
 use tonic::Status;
 
-use super::{add, flight_data, retain, status};
+use super::{add, arrow_step::{self, BodyProbe}, flight_data, retain, status};
 
 /// Use the same V5 alignment as the Flight encoder's default write options.
 const ALIGNMENT: usize = 64;
@@ -22,7 +22,7 @@ pub(super) fn flat_record(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Re
     // The span plan itself reserves a schema translation and several KiB per column.
     // Small pages cost less to encode directly with the answer's existing encoder.
     let bytes = record.get_array_memory_size();
-    if bytes < 32 * 1024 || bytes / 8192 < record.num_columns() { return Ok(None); }
+    if !arrow_step::plan_spans(bytes, record.num_columns()) { return Ok(None); }
     let Some(spans) = RecordSpans::exact(record, ALIGNMENT, memory).map_err(status)? else { return Ok(None) };
     let (header, length) = spans.metadata().map_err(status)?;
     let descriptors = add(size_of::<FlightData>(), 256)?;
@@ -57,16 +57,16 @@ fn direct_body(
     let [owner] = column.owners() else { return Ok(None) };
     // A slow reader must not pin a read permit, an oversized parent page or an unrelated allowance.
     let grant = owner.reservation();
-    if owner.custody().is_some() || !grant.backing().is_empty() || owner.charged_bytes().saturating_sub(length) > 4096 {
+    if !arrow_step::lend_allocation(owner.custody().is_some(), !grant.backing().is_empty(), owner.charged_bytes(), length) {
         return Ok(None);
     }
     let budget = grant.budget();
-    if !Arc::ptr_eq(budget, charge.budget()) && !budget.snapshot_budget().is_some_and(|root| Arc::ptr_eq(root, charge.budget())) {
-        return Ok(None);
-    }
+    let same = Arc::ptr_eq(budget, charge.budget());
+    let snapshot = !same && budget.snapshot_budget().is_some_and(|root| Arc::ptr_eq(root, charge.budget()));
+    if !arrow_step::related_budget(same, snapshot) { return Ok(None); }
     let data = column.array().to_data();
     let [values] = data.buffers() else { return Ok(None) };
-    if length == 0 || values.len() != length { return Ok(None); }
+    if !arrow_step::whole_body(values.len(), length) { return Ok(None); }
     let mut probe = BodyProbe::Candidate(values.as_slice());
     spans.write_body(&mut probe).map_err(|error| status(rtdb_ipc::invalid(error)))?;
     if !matches!(probe, BodyProbe::Exact) { return Ok(None); }
@@ -75,22 +75,10 @@ fn direct_body(
     })))
 }
 
-/// A length alone cannot distinguish the source from a cleared copy or a shorter slice plus padding.
-/// Require a single nonempty write of the very same slice, with no comparison or copy of its contents.
-enum BodyProbe<'a> {
-    Candidate(&'a [u8]),
-    Exact,
-    Other,
-}
-
 impl Write for BodyProbe<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if !bytes.is_empty() {
-            *self = match self {
-                Self::Candidate(expected) if std::ptr::eq(*expected, bytes) => Self::Exact,
-                Self::Candidate(_) | Self::Exact | Self::Other => Self::Other,
-            };
-        }
+        let same = matches!(self, Self::Candidate(expected) if std::ptr::eq(*expected, bytes));
+        *self = arrow_step::observe_write(*self, bytes.len(), same);
         Ok(bytes.len())
     }
 
@@ -116,6 +104,18 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let mut encoder = Encoder::new(page.schema(), &memory).unwrap();
         encoder.batch(page.as_record_batch(), &memory).unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn empty_writes_and_flush_preserve_the_single_span() {
+        let values = [37; 64];
+        let mut probe = BodyProbe::Candidate(&values);
+        assert_eq!(probe.write(&[]).unwrap(), 0);
+        probe.flush().unwrap();
+        assert_eq!(probe.write(&values).unwrap(), values.len());
+        assert_eq!(probe.write(&[]).unwrap(), 0);
+        probe.flush().unwrap();
+        assert!(matches!(probe, BodyProbe::Exact));
     }
 
     #[test]
