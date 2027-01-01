@@ -33028,6 +33028,7 @@ rust/crates/bounds/src/bound.rs	generation_range	shell	thin bound-ledger shell d
 rust/crates/bounds/src/bound.rs	id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	is_bound_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	is_bound_table_parts	shell	projects the table that named_parts finds through the verified OwnTable::owner, without a TableName
 rust/crates/bounds/src/bound.rs	key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	ledger_table_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	ledger_tables	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
@@ -33340,6 +33341,7 @@ rust/crates/changes/src/interest.rs	new	shell	builds the predicate and projects 
 rust/crates/changes/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
 rust/crates/bounds/src/bound.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/bounds/src/bound.rs	named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/bounds/src/bound.rs	named_parts	shell	matches the name through bound_table_named; the verified bound_step::own_table_of_name decides over the schema and the known name
 rust/crates/bounds/src/bound.rs	table	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/storage-encoding/src/digest.rs	drain	shell	hashes the pending prefix selected by drain_prefix
 rust/crates/storage-encoding/src/digest.rs	finalize	shell	converts the completed digest into a byte array
