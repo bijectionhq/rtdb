@@ -6002,7 +6002,10 @@
         "rtdb_adapter_feeds::feeds::adapter_changes_step::missing_series_marks": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_keyed_marker": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes_step::needs_scanned_marker": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_changes_step::row_marker_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs"
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::row_marker_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::empty_before_closing": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::first_addressed": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::nomination_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8154,6 +8157,27 @@
           "find": "    same_table && home && held && allowed\n}",
           "replace": "    same_table && home && allowed\n}",
           "defect": "Keeps an address outside the supplied cell range."
+        },
+        "feeds_empty_before_closing": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::empty_before_closing",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    empty_history || empty_cursor\n}",
+          "replace": "    empty_history && empty_cursor\n}",
+          "defect": "Requires both signals of an empty start to suppress an erase notice."
+        },
+        "feeds_first_addressed": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::first_addressed",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    match first { Some(at) => at, None => through }\n}",
+          "replace": "    match first { Some(at) => at, None => 0 }\n}",
+          "defect": "Starts an unaddressed window at genesis."
+        },
+        "feeds_nomination_full": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_changes_step::nomination_full",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+          "find": "    match wanted { Some(limit) => held == limit, None => false }\n}",
+          "replace": "    match wanted { Some(limit) => held > limit, None => false }\n}",
+          "defect": "Fails to reserve the extra frontier receipt at capacity."
         }
       }
     },

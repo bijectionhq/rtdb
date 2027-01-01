@@ -292,22 +292,43 @@ async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     );
     let mut receipt_memory = budget.projection()?;
     let mut receipts: Vec<KeyedOwnerReceipt> = Vec::new();
-    let mut through = certified;
+    let (through, frontier) = scan_keyed_receipts(
+        candidates, request, certified, limit, &mut route, &mut receipt_memory, &mut receipts,
+    )?;
+    if let Some(position) = frontier { window.frontier = Some(position); }
+    trim_keyed_window_through(&mut window, through, time_at).await?;
+    let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
+    Ok(KeyedOwnerPage { through, touches, markers })
+}
+
+fn scan_keyed_receipts<'a>(
+    candidates: impl Iterator<Item = (Version, &'a KeyedRowAddress)>, request: &AdapterChangesRequest,
+    certified: WriterChangeCursor, limit: usize, route: &mut impl FnMut(Version, &KeyedRowAddress) -> Result<bool>,
+    receipt_memory: &mut ReadBudget, receipts: &mut Vec<KeyedOwnerReceipt>,
+) -> Result<(WriterChangeCursor, Option<EventPosition>)> {
     for (at, row) in candidates {
         let due = request.retains_event(at.0, row.writer_receipt);
-        if owner_step::is_passed_over(due, page_span::reached(certified, at, &row.writer_receipt)) { continue; }
-        if !route(at, row)? { continue; }
-        if owner_step::is_full(receipts.len(), limit) && let Some(last) = receipts.last() {
-            through = WriterChangeCursor::event(last.position.at, last.position.key);
-            window.frontier = Some(last.position);
-            break;
+        if !routed_receipt(due, certified, at, row, route)? { continue; }
+        if let Some(last) = full_page_tail(receipts, limit) {
+            let through = WriterChangeCursor::event(last.position.at, last.position.key);
+            return Ok((through, Some(last.position)));
         }
         receipt_memory.charge((4 * size_of::<KeyedOwnerReceipt>()) as u64)?;
         receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid });
     }
-    trim_keyed_window_through(&mut window, through, time_at).await?;
-    let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
-    Ok(KeyedOwnerPage { through, touches, markers })
+    Ok((certified, None))
+}
+
+fn routed_receipt(
+    due: bool, certified: WriterChangeCursor, at: Version, row: &KeyedRowAddress,
+    route: &mut impl FnMut(Version, &KeyedRowAddress) -> Result<bool>,
+) -> Result<bool> {
+    if owner_step::is_passed_over(due, page_span::reached(certified, at, &row.writer_receipt)) { return Ok(false); }
+    route(at, row)
+}
+
+fn full_page_tail(receipts: &[KeyedOwnerReceipt], limit: usize) -> Option<&KeyedOwnerReceipt> {
+    if owner_step::is_full(receipts.len(), limit) { receipts.last() } else { None }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -415,11 +436,8 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     window: KeyedOwnerWindow, receipts: impl IntoIterator<Item = KeyedOwnerReceipt>,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<(Vec<AdapterTouch>, Vec<Marker>)> {
-    let (table, current, through) = (&request.table, head.cut(), window.through.basis.position());
-    let from = rtdb_storage_encoding::coord::TimedCut {
-        basis: Basis::new(current.basis.database_id(), request.after), system_time: window.after_time,
-    };
-    head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
+    let table = &request.table;
+    let through = check_keyed_window(head, request, &window).await?;
     let mut pending = PendingTouches::new(budget, &request.scope);
     let budget = &mut *pending.budget;
     let mut scratch = budget.projection()?;
@@ -428,31 +446,57 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         pending.complete = true;
         return Ok((Vec::new(), Vec::new()));
     }
-    let first = addressed.first().map_or(through, |position| position.at.0);
-    let told = FeedWindow { since: change_policy::window_since(first), through };
+    let told = addressed_window(&addressed, through);
     let histories = storage.feed_point_histories(
         head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
     ).await?;
+    let touches = project_keyed_histories(
+        head, storage, request, order, &window, through, by_row, &histories, budget, &mut scratch, time_at,
+    ).await?;
+    let markers = collect_keyed_owner_markers(table, request, addressed, &touches, budget)?;
+    pending.complete = true;
+    Ok((touches, markers))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn project_keyed_histories<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
+    order: &rtdb_fold_persisted::history::DbHead, window: &KeyedOwnerWindow, through: u64,
+    by_row: BTreeMap<Iid, BTreeSet<EventPosition>>, histories: &rtdb_fold_persisted::persisted::ReadSet, budget: &mut ReadBudget,
+    scratch: &mut ReadBudget, time_at: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<Vec<AdapterTouch>> {
+    let table = &request.table;
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let (mut positions, mut erase_times, mut touches) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
     for (iid, selected) in by_row {
         let events = histories.point(table, iid)?;
         let Some(key) = feed_put_key(events)? else {
-            check_unkeyed_row_erases(head, storage, request, &erasures, iid, &selected, through, &mut scratch, &mut erase_times, time_at).await?;
+            check_unkeyed_row_erases(head, storage, request, &erasures, iid, &selected, through, scratch, &mut erase_times, time_at).await?;
             continue;
         };
         let includes = |at| keyed_selected_contains_version(&selected, at);
         let includes_time = |time: Timestamp| within_time(time.0, window.after_time.0, window.through.system_time.0, true);
         let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });
         project_row_touches(
-            head, storage, request, budget, key, events, &erasures, &mut scratch, &mut positions, &mut erase_times,
+            head, storage, request, budget, key, events, &erasures, scratch, &mut positions, &mut erase_times,
             through, &includes, &includes_time, &selected_receipt, time_at, &mut touches,
         ).await?;
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
-    let markers = collect_keyed_owner_markers(table, request, addressed, &touches, budget)?;
-    pending.complete = true;
-    Ok((touches, markers))
+    Ok(touches)
+}
+
+async fn check_keyed_window(head: &CapturedHead, request: &AdapterChangesRequest, window: &KeyedOwnerWindow) -> Result<u64> {
+    let from = rtdb_storage_encoding::coord::TimedCut {
+        basis: Basis::new(head.cut().basis.database_id(), request.after), system_time: window.after_time,
+    };
+    head.check_erasure_pending(from, std::slice::from_ref(&request.table)).await?;
+    Ok(window.through.basis.position())
+}
+
+fn addressed_window(addressed: &BTreeSet<EventPosition>, through: u64) -> FeedWindow {
+    let first = step::first_addressed(addressed.first().map(|position| position.at.0), through);
+    FeedWindow { since: change_policy::window_since(first), through }
 }
 
 fn keyed_selected_contains_version(selected: &BTreeSet<EventPosition>, at: u64) -> bool {
@@ -603,16 +647,21 @@ impl TypedChangeStream for HostedFeed<'_> {
             FeedSource::Keyed(current, keyed) => self.keyed_page(*current, keyed, window).await,
             FeedSource::Owner(feed) => self.owner_page(feed, window).await,
         };
-        match page {
-            Err(error) if error.code == crate::errors::CURSOR_EXPIRED => Ok(None),
-            page => page.map(Some),
-        }
+        delivered_page(page)
     }
 
     async fn ended(&mut self, why: WhyEnded) -> Result<EndedFeed> {
         let feed = &*self;
         let time = |position| feed.time(position);
         FeedEnding::of(feed.home, Follows::Rows(feed.request), feed.request.start()).end(why, &time).await
+    }
+}
+
+fn delivered_page(page: Result<TouchPage>) -> Result<Option<TouchPage>> {
+    match page {
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => Ok(None),
+        Err(error) => Err(error),
+        Ok(page) => Ok(Some(page)),
     }
 }
 
@@ -1010,26 +1059,18 @@ impl Nomination {
     ) -> Result<Option<Self>> {
         let table = &request.table;
         let Some(places) = row_prefixes(&request.ranges) else { return Ok(None); };
-        let (meta, first) = (&head.fold().meta, request.start().first());
-        let eligible = step::nomination_signed_eligible(
-            head.cut().basis == order.cut().basis, meta.placed(),
-            rtdb_schema::model::typed_table(&table.schema, &table.table),
-            meta.instant_series().is_instant_series_table(table),
-            crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1)),
-        );
+        let first = request.start().first();
+        let eligible = signed_source(head, order, table, first);
         if !eligible { return Ok(None); }
         let wanted = request.scan_events.map(step::nomination_wanted_limit);
         let mut scratch = budget.projection()?;
         let (mut receipts, mut asked) = (BTreeMap::new(), BTreeSet::new());
         let row_iids = head.fold().snapshot().row_iids(table)?;
-        let start = Bound::Included((Version(first), match request.after_event { Some(k) => k, None => [0; 32] }));
+        let start = nomination_start(first, request.after_event);
         for place in places {
             Self::collect_place_receipts(head, request, &row_iids, &place, start, through, wanted, &mut scratch, &mut receipts, &mut asked)?;
         }
-        let frontier = if wanted.is_some_and(|wanted| receipts.len() == wanted) {
-            receipts.pop_last();
-            receipts.last_key_value().map(|(position, _)| *position)
-        } else { None };
+        let frontier = nomination_frontier(wanted, &mut receipts);
         Ok(Some(Self { frontier, asked, rows: Some(receipts.into_values().collect()), _scratch: Some(scratch) }))
     }
 
@@ -1073,17 +1114,44 @@ impl Nomination {
     ) -> Result<()> {
         for (at, row) in counted {
             let position = EventPosition { at, key: row.writer_receipt };
-            let full = wanted.is_some_and(|wanted| receipts.len() == wanted);
-            match keep(full, receipts.last_key_value().is_some_and(|(last, _)| position > *last)) {
-                Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>() + 4 * size_of::<Iid>()) as u64)?,
-                Keep::Replace => { receipts.pop_last(); }
-                Keep::Stop => break,
-            }
+            if !reserve_nomination(wanted, receipts, position, scratch)? { break; }
             receipts.insert(position, row.iid);
             if filtered { asked.insert(row.iid); }
         }
         Ok(())
     }
+}
+
+fn signed_source(head: &CapturedHead, order: &CapturedHead, table: &TableRef, first: u64) -> bool {
+    let meta = &head.fold().meta;
+    step::nomination_signed_eligible(
+        head.cut().basis == order.cut().basis, meta.placed(),
+        rtdb_schema::model::typed_table(&table.schema, &table.table),
+        meta.instant_series().is_instant_series_table(table),
+        crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1)),
+    )
+}
+
+fn nomination_start(first: u64, after: Option<[u8; 32]>) -> Bound<(Version, [u8; 32])> {
+    Bound::Included((Version(first), match after { Some(key) => key, None => [0; 32] }))
+}
+
+fn nomination_frontier(wanted: Option<usize>, receipts: &mut BTreeMap<EventPosition, Iid>) -> Option<EventPosition> {
+    if !step::nomination_full(wanted, receipts.len()) { return None; }
+    receipts.pop_last();
+    receipts.last_key_value().map(|(position, _)| *position)
+}
+
+fn reserve_nomination(
+    wanted: Option<usize>, receipts: &mut BTreeMap<EventPosition, Iid>, position: EventPosition, scratch: &mut ReadBudget,
+) -> Result<bool> {
+    let later = receipts.last_key_value().is_some_and(|(last, _)| position > *last);
+    match keep(step::nomination_full(wanted, receipts.len()), later) {
+        Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>() + 4 * size_of::<Iid>()) as u64)?,
+        Keep::Replace => { receipts.pop_last(); }
+        Keep::Stop => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// The receipt of a series edit: its table and its position in the commit. It names neither the place nor the series, because an
@@ -1142,23 +1210,32 @@ fn scan_owner_addresses(
     if !step::window_range_nonempty(first.0, through.0) {
         return OwnerAddressPage { events: Vec::new(), through: None, exhausted: true };
     }
-    let mut events = BTreeMap::new();
-    let examined = change_policy::scan_count(requested);
-    let mut rows = head.row_addresses(first..=through).flat_map(|commit| {
+    let rows = head.row_addresses(first..=through).flat_map(|commit| {
         let at = commit.version();
         let after = change_policy::scan_receipt(at.0, request.after, request.after_event);
         commit.positioned_writer_rows_from(after).into_iter().flatten()
             .filter(move |(row, _)| row_matches_owner_scan(&request.table, cells, &row.table, row.cell))
             .map(move |(row, key)| (EventPosition { at, key }, row.table.clone()))
     });
+    scanned_markers(rows, change_policy::scan_count(requested))
+}
+
+fn scanned_markers(mut rows: impl Iterator<Item = (EventPosition, TableRef)>, examined: usize) -> OwnerAddressPage {
+    let mut events = BTreeMap::new();
     let mut last = None;
     for (position, table) in rows.by_ref().take(examined) {
         last = Some(position);
         events.insert(position, Marker { position, table });
     }
     let exhausted = rows.next().is_none();
-    let through = if exhausted { events.last_key_value().map(|(&at, _)| at) } else { last };
+    let through = scanned_through(&events, last, exhausted);
     OwnerAddressPage { events: events.into_values().collect(), through, exhausted }
+}
+
+fn scanned_through(
+    events: &BTreeMap<EventPosition, Marker>, last: Option<EventPosition>, exhausted: bool,
+) -> Option<EventPosition> {
+    if exhausted { events.last_key_value().map(|(&at, _)| at) } else { last }
 }
 
 fn read_address_markers(
@@ -1352,13 +1429,11 @@ impl TouchWindow<'_> {
         &self, erasures: &RangeErasures<'_>, row_iids: &RowIids, told: FeedWindow, scratch: &mut ReadBudget,
     ) -> Result<(BTreeSet<Iid>, BTreeSet<Iid>)> {
         let (mut erased, mut ended) = (BTreeSet::new(), BTreeSet::new());
-        for (lo, hi) in self.ranges {
-            if !requested(lo, hi.as_deref()).is_proper() { continue; }
+        for (lo, hi) in proper_ranges(self.ranges) {
             for (iid, at, _) in erasures.boundaries(feed_iid_bounds(row_iids, lo, hi.as_deref())) {
                 let held = self.cells.map(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell())));
                 if !erase_step::reads_erased_row(at, told.since, held) { continue; }
-                if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
-                if self.includes(at) { ended.insert(iid); }
+                record_erased_iid(iid, self.includes(at), &mut erased, &mut ended, scratch)?;
             }
         }
         Ok((erased, ended))
@@ -1392,14 +1467,13 @@ impl TouchWindow<'_> {
         &self, set: &FeedRanges, erasures: &RangeErasures<'_>, row_iids: &RowIids, page: &mut RowPageState<'_>,
         budget: &mut ReadBudget, scratch: &mut ReadBudget, time_at: &(impl Fn(u64) -> Fut + Sync),
     ) -> Result<()> {
-        for bounds @ (lo, hi) in self.ranges {
-            if !requested(lo, hi.as_deref()).is_proper() { continue; }
+        for bounds @ (lo, hi) in proper_ranges(self.ranges) {
             let mut range_memory = budget.projection()?;
             range_memory.charge(lo.len().saturating_mul(4) as u64)?;
             let possible = feed_iid_bounds(row_iids, lo, hi.as_deref());
             let point = possible.start() == possible.end();
             let erases = self.unnamed_erases(erasures, possible, &page.named, &mut range_memory)?;
-            let range = self.head.fold().snapshot().lineage_keys().change_range(&self.request.table, lo, hi.as_deref().unwrap_or_default());
+            let range = self.head.fold().snapshot().lineage_keys().change_range(&self.request.table, lo, range_end_bytes(hi));
             for (at, NotedErase { line, .. }) in erases {
                 let time = erase_time(&mut page.erase_times, scratch, time_at, at).await?;
                 let end = RangeEnd { at, time, range: &range };
@@ -1412,6 +1486,10 @@ impl TouchWindow<'_> {
         Ok(())
     }
 
+    fn holds_iid(&self, iid: Iid) -> bool {
+        self.cells.is_none_or(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell())))
+    }
+
     fn unnamed_erases(
         &self, erasures: &RangeErasures<'_>, possible: std::ops::RangeInclusive<Iid>,
         named: &BTreeSet<Iid>, memory: &mut ReadBudget,
@@ -1420,11 +1498,10 @@ impl TouchWindow<'_> {
         for (iid, at, line) in erasures.boundaries(possible.clone()) {
             let erase = RowErase {
                 named: named.contains(&iid), in_page: self.includes(at),
-                in_lane: self.cells.is_none_or(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))),
+                in_lane: self.holds_iid(iid),
             };
             if erase.ends_range() {
-                if !erases.contains_key(&at) { memory.charge(96)?; }
-                note(&mut erases, at, NotedErase { repair: false, line });
+                note_range_erase(&mut erases, at, line, memory)?;
             }
         }
         let ends = self.cells.map(|cells| [possible.start(), possible.end()].map(|iid| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))));
@@ -1447,7 +1524,7 @@ impl TouchWindow<'_> {
             {
                 return Err(cursor_expired());
             }
-            charge_touch(budget, lo, hi.as_deref().unwrap_or_default().len())?;
+            charge_touch(budget, lo, range_end_bytes(hi).len())?;
             page.touches.push(AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None,
                 at: end.at, event_key: receipt, key: lo.clone(),
@@ -1463,12 +1540,12 @@ impl TouchWindow<'_> {
         page: &mut RowPageState<'_>, budget: &mut ReadBudget,
     ) -> Result<()> {
         let table = &self.request.table;
-        for (key, events) in set.selected(lo, hi.as_deref().unwrap_or_default()) {
+        for (key, events) in set.selected(lo, range_end_bytes(hi)) {
             if self.outside_lane(events) { continue; }
             // The erase clears all valid time. Put back each surviving slice of this generation.
             let generation = generation_at(self.head, table, end.at);
             let surviving = erasures.surviving(events, |event| {
-                event_at_or_before(event, end.time, Some(end.at)) && of_generation(event, generation)
+                in_generation_at(event, end.time, Some(end.at), generation)
             });
             for (slice, event) in surviving {
                 self.range_image(end, key, slice, event, page, budget)?;
@@ -1503,6 +1580,30 @@ fn named_rows(set: &FeedRanges) -> BTreeSet<Iid> {
 }
 
 type RequestedRange = (Vec<u8>, Option<Vec<u8>>);
+
+fn proper_ranges(ranges: &[RequestedRange]) -> impl Iterator<Item = &RequestedRange> {
+    ranges.iter().filter(|(lo, hi)| requested(lo, hi.as_deref()).is_proper())
+}
+
+fn record_erased_iid(
+    iid: Iid, included: bool, erased: &mut BTreeSet<Iid>, ended: &mut BTreeSet<Iid>, scratch: &mut ReadBudget,
+) -> Result<()> {
+    if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
+    if included { ended.insert(iid); }
+    Ok(())
+}
+
+fn note_range_erase(
+    erases: &mut BTreeMap<u64, NotedErase>, at: u64, line: EraseLine, memory: &mut ReadBudget,
+) -> Result<()> {
+    if !erases.contains_key(&at) { memory.charge(96)?; }
+    note(erases, at, NotedErase { repair: false, line });
+    Ok(())
+}
+
+fn range_end_bytes(end: &Option<Vec<u8>>) -> &[u8] {
+    match end { Some(bytes) => bytes, None => &[] }
+}
 
 struct TouchWindow<'a> {
     head: &'a CapturedHead,
@@ -1564,31 +1665,38 @@ impl TouchWindow<'_> {
             if !self.includes(version.0) { continue; }
             let marked = change_policy::series_marked(mark.map(|at| at.0), version.0);
             let puts = self.staged_puts(edits);
-            for (&ordinal, edit) in edits.iter() {
-                if edit.table.table_ref() != self.request.table { continue; }
-                let event_key = series_change_key(&self.request.table, ordinal);
-                let Some(key) = self.series_key(version.0, event_key, edit)? else { continue; };
-                charge_touch(budget, &key, rtdb_changes::changes::series_event_bytes(edit))?;
-                let named = self.displaced_edit(version, ordinal, edit, marked, &puts, &mut displaced, budget)?;
-                let change = self.series_image(version, edit, named, budget).await?;
-                touches.push(AdapterTouch {
-                    at: version.0, event_key, key, change,
-                    before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
-                    visible: true, withheld: false, latest_erasure: None,
-                });
-            }
+            self.append_series_edits(version, edits, marked, &puts, &mut displaced, budget, &mut touches).await?;
         }
         Ok(touches)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn append_series_edits(
+        &self, version: Version, edits: &Revisions<u64, Edit>, marked: bool, puts: &StagedPuts<'_>,
+        displaced: &mut DisplacedSamples<'_>, budget: &mut ReadBudget, touches: &mut Vec<AdapterTouch>,
+    ) -> Result<()> {
+        for (&ordinal, edit) in edits.iter() {
+            if edit.table.table_ref() != self.request.table { continue; }
+            let event_key = series_change_key(&self.request.table, ordinal);
+            let Some(key) = self.series_key(version.0, event_key, edit)? else { continue; };
+            charge_touch(budget, &key, rtdb_changes::changes::series_event_bytes(edit))?;
+            let named = self.displaced_edit(version, ordinal, edit, marked, puts, displaced, budget)?;
+            let change = self.series_image(version, edit, named, budget).await?;
+            touches.push(AdapterTouch {
+                at: version.0, event_key, key, change,
+                before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
+                visible: true, withheld: false, latest_erasure: None,
+            });
+        }
+        Ok(())
+    }
+
     fn staged_puts<'a>(&self, edits: &'a Revisions<u64, Edit>) -> StagedPuts<'a> {
         let mut puts = StagedPuts::new();
-        if self.head.fold().snapshot().lineage_erasures().has_closed_units() {
-            for (&ordinal, edit) in edits.iter() {
-                let Op::Put(sample) = &edit.op else { continue; };
-                if edit.table.table_ref() == self.request.table {
-                    puts.entry((&edit.place, &edit.series_id)).or_default().push((ordinal, sample));
-                }
+        if !self.head.fold().snapshot().lineage_erasures().has_closed_units() { return puts; }
+        for (&ordinal, edit) in edits.iter() {
+            if let Some(sample) = table_sample(edit, &self.request.table) {
+                puts.entry((&edit.place, &edit.series_id)).or_default().push((ordinal, sample));
             }
         }
         puts
@@ -1598,11 +1706,7 @@ impl TouchWindow<'_> {
         if !self.retains(at, event_key) { return Ok(None); }
         if edit.names_no_series() {
             // An edit that lost its place can be of any place and under any label.
-            return match self.series_notice(at, true) {
-                EraseNotice::Show => Ok(Some(Vec::new())),
-                EraseNotice::Pass => Ok(None),
-                EraseNotice::End => Err(cursor_expired()),
-            };
+            return unnamed_series_key(self.series_notice(at, true));
         }
         let key = edit.row_key();
         let admitted = self.request.scope.access().is_allowed();
@@ -1622,11 +1726,11 @@ impl TouchWindow<'_> {
             Op::Point(_) | Op::Span { .. } => SeriesEdit::Removal { lost_key: edit.lost_key(marked) },
         };
         // A put that stands shows its own sample, so what it displaced is not read.
-        let removed = if matches!(kind, SeriesEdit::Put { erased: false }) {
+        let removed = if let SeriesEdit::Put { erased: false } = kind {
             Removed { erased: false, stands: true }
         } else {
             let before = displaced.of(version, edit, masks.has_closed_units().then_some(closed), budget)?;
-            let staged = puts.get(&(&edit.place, &edit.series_id)).map(Vec::as_slice).unwrap_or_default();
+            let staged = staged_samples(puts.get(&(&edit.place, &edit.series_id)));
             removed_samples(marked, before, staged, ordinal, edit, closed)
         };
         Ok(tells_series(kind, removed))
@@ -1643,6 +1747,26 @@ impl TouchWindow<'_> {
 }
 
 type StagedPuts<'a> = BTreeMap<(&'a Vec<u8>, &'a Vec<u8>), Vec<(u64, &'a Sample)>>;
+
+fn table_sample<'a>(edit: &'a Edit, table: &TableRef) -> Option<&'a Sample> {
+    let Op::Put(sample) = &edit.op else { return None };
+    (edit.table.table_ref() == *table).then_some(sample)
+}
+
+fn unnamed_series_key(notice: EraseNotice) -> Result<Option<Vec<u8>>> {
+    match notice {
+        EraseNotice::Show => Ok(Some(Vec::new())),
+        EraseNotice::Pass => Ok(None),
+        EraseNotice::End => Err(cursor_expired()),
+    }
+}
+
+fn staged_samples<'a, 'e>(samples: Option<&'a Vec<(u64, &'e Sample)>>) -> &'a [(u64, &'e Sample)] {
+    match samples {
+        Some(samples) => samples.as_slice(),
+        None => &[],
+    }
+}
 
 fn removed_samples(
     marked: bool, before: Displaced, puts: &[(u64, &Sample)], ordinal: u64, edit: &Edit,
@@ -1662,6 +1786,16 @@ pub(super) fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> R
     budget.charge(change_policy::touch_bytes(key.len(), end, 4 * size_of::<AdapterTouch>()) as u64)
 }
 
+fn show_closing(request: &AdapterChangesRequest, starts_empty: bool) -> Result<bool> {
+    let reads = request.scope.access().is_allowed();
+    let starts_empty = step::empty_before_closing(starts_empty, request.start().is_empty());
+    match erase_notice(ErasedRow { reads, may_read: false, starts_empty, named: true }) {
+        EraseNotice::Show => Ok(true),
+        EraseNotice::Pass => Ok(false),
+        EraseNotice::End => Err(cursor_expired()),
+    }
+}
+
 /// Adds one event for each erase by unit through `through` that hid rows at its own version and left their names to later
 /// records. A page passes that version before it can name the rows, so a reader of the table is told there, once, that what he
 /// holds can be erased. A reader of labels is not told whose rows they are: his feed ends. `owed` leaves out what the caller
@@ -1675,17 +1809,12 @@ fn add_closing_touches(
     let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[b"unnamed"]);
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let closings = erasures.closings(|at| {
-        request.retains_event(at, receipt) && page_span::reached(through, Version(at), &receipt)
-            && owed(WriterChangeCursor::event(Version(at), receipt))
+        let cursor = WriterChangeCursor::event(Version(at), receipt);
+        change_policy::page_receipt(request.retains_event(at, receipt), page_span::reached(through, Version(at), &receipt))
+            && owed(cursor)
     });
     for at in closings {
-        let (reads, may_read) = (request.scope.access().is_allowed(), false);
-        let starts_empty = starts_empty || request.start().is_empty();
-        match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
-            EraseNotice::Show => {}
-            EraseNotice::Pass => continue,
-            EraseNotice::End => return Err(cursor_expired()),
-        }
+        if !show_closing(request, starts_empty)? { continue; }
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
             at, event_key: receipt, key: Vec::new(), change: AdapterChange::ErasedUnnamed, before: Vec::new(),
@@ -2335,16 +2464,28 @@ async fn interval_erases(
         }
     };
     let scratch = storage.read_budget()?;
-    let from = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
     for (table, ranges, scope) in requests {
-        head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
-        if order.meta.instant_series().is_instant_series_table(table) {
-            add_series_erase(&mut erases, head, order, mark, table, scope);
-        } else {
-            add_row_erases(&mut erases, head, order, storage, mark, cells, (table, ranges, scope), &scratch).await?;
-        }
+        collect_restore_erases(&mut erases, head, order, storage, mark, cells, (table, ranges, scope), &scratch).await?;
     }
     Ok(IntervalErases::whole(cap, mark.at, erases))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn collect_restore_erases(
+    erases: &mut Vec<IntervalErase>, head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles,
+    mark: rtdb_history::lineage::RestoreMark, cells: Option<rtdb_domain::cell::CellRange>,
+    (table, ranges, scope): (&TableRef, &[RequestedRange], &ScopeFilter), scratch: &ReadBudget,
+) -> Result<()> {
+    let from = rtdb_storage_encoding::coord::TimedCut {
+        basis: Basis::new(head.cut().basis.database_id(), mark.position), system_time: Timestamp::MIN,
+    };
+    head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
+    if order.meta.instant_series().is_instant_series_table(table) {
+        add_series_erase(erases, head, order, mark, table, scope);
+        Ok(())
+    } else {
+        add_row_erases(erases, head, order, storage, mark, cells, (table, ranges, scope), scratch).await
+    }
 }
 
 async fn change_window(
@@ -2374,6 +2515,39 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let upper = start.reach(through, seen, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
     let ending = FeedEnding::of(home, follows, start);
+    let (min_floor, floor_time, named) = window_floors(home, owner, follows, min_floor);
+    let floor = |least| readable_floor(home, storage, start, seen, min_floor, floor_time, follows, least);
+    let cursor = Cursor {
+        start, seen, floor: min_floor, named,
+        restore: history.restore(after).map(|mark| (mark.position, mark)),
+    };
+    match cursor.opening() {
+        Opening::Open { ends_here } => {
+            clocked_window(&ending, storage, seen, min_floor, floor_time, follows, upper, ends_here, time).await
+        }
+        Opening::Unread => ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired),
+        Opening::Restored(mark) => restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await,
+        Opening::Ahead => Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head")),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn clocked_window<Fut: Future<Output = Result<Timestamp>> + Send>(
+    ending: &FeedEnding<'_>, storage: &DatabaseFiles, seen: u64, min_floor: u64, floor_time: Timestamp,
+    follows: Follows<'_>, upper: u64, ends_here: bool, time: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<Opened<ReadWindow>> {
+    let (home, start) = (ending.home, ending.start);
+    let Some(after_time) = retained_clock(home, storage, start, seen, min_floor, floor_time, time).await? else {
+        let readable = readable_floor(home, storage, start, seen, min_floor, floor_time, follows, start.after).await?;
+        return ending.end(WhyEnded::Unread { readable }, time).await.map(FeedSpan::Expired);
+    };
+    let through = page_through_bound(&FeedHistory::from_head(home), start.after, upper, ends_here)?;
+    Ok(FeedSpan::Covered(ReadWindow { after_time, through }))
+}
+
+fn window_floors(
+    home: &CapturedHead, owner: &CapturedHead, follows: Follows<'_>, min_floor: u64,
+) -> (u64, Timestamp, Option<u64>) {
     let settled_series = follows.series_floor(home);
     // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it. So would one
     // under masks that left the rows in the ledger, and each entry point reads those first ([`CapturedHead::telling`]).
@@ -2382,24 +2556,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let named = named.map(|at| at.0);
     let min_floor = floor_of(min_floor, settled_series, owner.floor_version().0, home.floor_version().0, named);
     let floor_time = owner.history_floor().max(home.history_floor());
-    let floor = |least| readable_floor(home, storage, start, seen, min_floor, floor_time, follows, least);
-    let cursor = Cursor {
-        start, seen, floor: min_floor, named,
-        restore: history.restore(after).map(|mark| (mark.position, mark)),
-    };
-    let ends_here = match cursor.opening() {
-        Opening::Open { ends_here } => ends_here,
-        Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired),
-        Opening::Restored(mark) => {
-            return restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await;
-        }
-        Opening::Ahead => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head")),
-    };
-    let Some(after_time) = retained_clock(home, storage, start, seen, min_floor, floor_time, time).await? else {
-        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired);
-    };
-    let through = page_through_bound(&history, after, upper, ends_here)?;
-    Ok(FeedSpan::Covered(ReadWindow { after_time, through }))
+    (min_floor, floor_time, named)
 }
 
 fn page_through_bound(history: &FeedHistory<'_>, after: u64, upper: u64, ends_here: bool) -> Result<u64> {

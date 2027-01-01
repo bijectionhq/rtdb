@@ -232,3 +232,41 @@ fn selected_erases_include_the_end_and_restore_accepts_the_floor() {
     assert!(!missing_series_marks(true, false, true, 9, 9));
     assert!(!missing_series_marks(true, true, true, 8, 9));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> wanted == Some(held),
+))]
+pub fn nomination_full(wanted: Option<usize>, held: usize) -> bool {
+    match wanted { Some(limit) => held == limit, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (empty_history || empty_cursor),
+))]
+pub fn empty_before_closing(empty_history: bool, empty_cursor: bool) -> bool {
+    empty_history || empty_cursor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        first is None ==> out == through,
+        first matches Some(at) ==> out == at,
+))]
+pub fn first_addressed(first: Option<u64>, through: u64) -> u64 {
+    match first { Some(at) => at, None => through }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn nomination_reserves_lookahead_only_for_a_bounded_page() {
+    assert!(!nomination_full(None, 0));
+    assert!(!nomination_full(Some(3), 2));
+    assert!(nomination_full(Some(3), 3));
+    assert_eq!(first_addressed(None, 9), 9);
+    assert_eq!(first_addressed(Some(4), 9), 4);
+    assert!(empty_before_closing(false, true));
+    assert!(empty_before_closing(true, false));
+    assert!(!empty_before_closing(false, false));
+}
