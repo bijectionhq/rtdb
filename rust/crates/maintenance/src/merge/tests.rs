@@ -133,8 +133,63 @@ fn task_run(memory: Arc<MemoryBudget>, recency_mode: RecencyMode) -> Result<(Seg
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     Ok((compactor, MergeRun {
         job, positions, historical_ceiling: None, outputs: vec![initial],
-        tallies: vec![Tally::default()], marker: false, survivors: None,
+        last_by_date: BTreeMap::new(), tallies: vec![Tally::default()], marker: false, survivors: None,
     }))
+}
+
+#[test]
+fn source_ranks_keep_input_order_for_equal_scan_keys() -> Result<()> {
+    use rtdb_storage_encoding::coord::Version;
+
+    let keys = [3, 1, 1, 2].map(|n| TrieKey::l0(Version(n)).unwrap());
+    assert_eq!(precedence_of(keys.iter())?, [3, 0, 1, 2]);
+    assert!(precedence_of(keys[..0].iter())?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_date_rolls_over_independently_of_interleaved_outputs() -> Result<()> {
+    let (compactor, mut run) = task_run(MemoryBudget::new(32 << 20), RecencyMode::Partition)?;
+    let token = CancellationToken::new();
+    let first = Timestamp(1);
+    let second = Timestamp(8 * 86_400_000_000);
+    assert_eq!(compactor.output_of(&mut run, first, &token)?, 1);
+    assert_eq!(compactor.output_of(&mut run, second, &token)?, 2);
+    assert_eq!(compactor.output_of(&mut run, Timestamp(2), &token)?, 1);
+    run.outputs[1].bytes = compactor.config.dated_output_target();
+    assert_eq!(compactor.output_of(&mut run, first, &token)?, 3);
+    assert_eq!(compactor.output_of(&mut run, second, &token)?, 2);
+    assert_eq!(compactor.output_of(&mut run, Timestamp::MAX, &token)?, 0);
+    assert_eq!(compactor.output_of(&mut run, first, &token)?, 3);
+    assert_eq!(run.outputs[3].recency, run.outputs[1].recency);
+    assert_eq!(run.outputs[3].nth, 1);
+    assert!(matches!(run.outputs[1].pages, MergePages::Spilled(_)));
+    assert_eq!(run.last_by_date.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn erase_markers_survive_filtering_to_times_shared_across_pages() -> Result<()> {
+    let plan = MergePlan { tasks: Vec::new(), source_precedence: vec![1, 0] };
+    let deletes = || page(&versions(&[(20, StoredOperation::DELETE)]));
+    let erases = || page(&versions(&[(20, StoredOperation::Erase), (10, StoredOperation::Erase)]));
+    for mode in [RecencyMode::Partition, RecencyMode::Preserve] {
+        let (compactor, mut run) = task_run(MemoryBudget::new(1 << 20), mode)?;
+        let lone = compactor.take_rows(&run.job, &plan, vec![(0, 0, erases())], &mut run.marker)?;
+        assert!(run.marker && lone.erase_times.is_empty());
+        let plain = compactor.take_rows(&run.job, &plan, vec![(0, 1, deletes())], &mut run.marker)?;
+        assert!(run.marker && plain.erase_times.is_empty());
+        run.marker = false;
+        let both = compactor.take_rows(&run.job, &plan, vec![(0, 2, deletes()), (1, 0, erases())], &mut run.marker)?;
+        assert!(run.marker);
+        assert_eq!(both.sources, [(0, 2), (1, 0)]);
+        assert_eq!(both.rows[0].source_precedence, 1);
+        assert_eq!(both.erase_times.len(), usize::from(mode == RecencyMode::Partition));
+        if mode == RecencyMode::Partition {
+            assert_eq!(both.erase_times[&(Iid([0; 16]), Timestamp(20))].1, 2);
+        }
+    }
+    Ok(())
 }
 
 #[tokio::test]

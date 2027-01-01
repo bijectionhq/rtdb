@@ -403,6 +403,8 @@ struct MergeRun {
     /// The date that no kept date of a historical output may pass.
     historical_ceiling: Option<Timestamp>,
     outputs: Vec<MergeOutput>,
+    /// Partitioning opens dated outputs after the current one. Only the newest of each date can take another task.
+    last_by_date: BTreeMap<CivilDate, usize>,
     /// What became of the rows of each input.
     tallies: Vec<Tally>,
     /// Whether an input holds an erase.
@@ -510,12 +512,16 @@ fn merged_schema(job: &CompactionJob, inputs: &[InputSegment]) -> Result<OutputS
 }
 
 /// The place of each input in the order in which a scan prefers them.
-fn precedence_of(inputs: &[InputSegment]) -> Vec<usize> {
-    let mut sources: Vec<_> = inputs.iter().map(|input| input.key.scan_precedence()).enumerate().collect();
-    sources.sort_by(|(_, left), (_, right)| left.cmp(right));
-    let mut priorities: Vec<(usize, usize)> = sources.into_iter().enumerate().map(|(priority, (source, _))| (source, priority)).collect();
-    priorities.sort_unstable();
-    priorities.into_iter().map(|(_, priority)| priority).collect()
+fn precedence_of<'a>(keys: impl Iterator<Item = &'a rtdb_format_keys::table_keys::TrieKey>) -> Result<Vec<usize>> {
+    let mut sources: Vec<_> = keys.enumerate().collect();
+    sources.sort_unstable_by(|(i, left), (j, right)| {
+        left.scan_precedence().cmp(&right.scan_precedence()).then_with(|| i.cmp(j))
+    });
+    let mut priorities = vec![0; sources.len()];
+    for (priority, (source, _)) in sources.into_iter().enumerate() {
+        *priorities.get_mut(source).ok_or_else(unplaced)? = priority;
+    }
+    Ok(priorities)
 }
 
 /// The sections of the job's table that its outputs derive. An erase that masks a router's model takes its section too.
@@ -843,7 +849,8 @@ impl SegmentCompactor {
         let schema = merged_schema(job, inputs)?.with_unit_redaction(job).with_recency_layout(recency);
         let several_tasks = merge_step::retains_tasks(job.recency_mode == RecencyMode::Preserve, tasks.len(), RETAINED_MERGE_TASKS);
         let retains = merge_step::retains_pages(schema.supports_retention(), tasks.len(), several_tasks);
-        Ok((MergePlan { tasks, source_precedence: precedence_of(inputs) }, MergeStart { recency, schema, several_tasks, retains }))
+        let source_precedence = precedence_of(inputs.iter().map(|input| &input.key))?;
+        Ok((MergePlan { tasks, source_precedence }, MergeStart { recency, schema, several_tasks, retains }))
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
@@ -1018,7 +1025,7 @@ impl SegmentCompactor {
         let positions = initial.schema.positions;
         let mut run = MergeRun {
             job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial],
-            tallies: vec![Tally::default(); inputs.len()], marker: false,
+            last_by_date: BTreeMap::new(), tallies: vec![Tally::default(); inputs.len()], marker: false,
             survivors: survivors.cloned(),
         };
         for input in inputs.iter_mut() { input.units.restart(); }
@@ -1064,22 +1071,28 @@ impl SegmentCompactor {
 
     /// The rows of the pages in the order of the task, and the erases that share their time.
     fn take_rows(&self, job: &CompactionJob, plan: &MergePlan, pages: Vec<PageOfRows>, marker: &mut bool) -> Result<TaskRows> {
-        let mut taken = TaskRows { rows: Vec::new(), sources: Vec::with_capacity(pages.len()), erase_times: BTreeMap::new() };
+        let notes = merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some());
+        let mut taken = TaskRows { rows: Vec::with_capacity(pages.len()), sources: Vec::with_capacity(pages.len()), erase_times: BTreeMap::new() };
         for (segment, page, events) in pages {
             taken.sources.push((segment, page));
-            *marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
-            if merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some()) {
+            if notes {
                 self.note_erase_times(&events, &mut taken.erase_times)?;
+            } else if !*marker {
+                *marker = events.iter().any(|event| event.op == EventOp::Erase);
             }
             let source_precedence = *plan.source_precedence.get(segment).ok_or_else(unplaced)?;
             taken.rows.push(planner::PageRows { source_precedence, events });
         }
-        taken.keep_shared_times();
+        if !taken.erase_times.is_empty() {
+            // Even a lone marker grants the merge authority to omit the rows it covers.
+            *marker = true;
+            taken.keep_shared_times();
+        }
         Ok(taken)
     }
 
     fn note_erase_times(&self, events: &[PageEvent], erase_times: &mut EraseTimes) -> Result<()> {
-        for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
+        for event in events.iter().filter(|event| event.op == EventOp::Erase) {
             if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
                 entry.insert((self.memory.reserve(512)?, 0usize));
             }
@@ -1134,7 +1147,7 @@ impl SegmentCompactor {
     /// The place of a kept row, and the row as the output there holds it.
     fn place_row(&self, event: &PageEvent, recency: Timestamp, source: (&[InputSegment], usize), run: &mut MergeRun,
         charge: &mut MemoryReservation, cancellation: &CancellationToken) -> Result<(usize, PageEvent)> {
-        let target = self.output_of(&run.job, recency, &mut run.outputs, cancellation)?;
+        let target = self.output_of(run, recency, cancellation)?;
         charge.extend(KEPT_ROW_BYTES)?;
         let output = run.outputs.get_mut(target).ok_or_else(unplaced)?;
         let event = kept_row(event, recency, source, run.job.recency_mode, run.historical_ceiling, output)?;
@@ -1155,17 +1168,19 @@ impl SegmentCompactor {
     }
 
     /// The output for a row that stays current until `recency`, opened if no output of its date takes another task.
-    fn output_of(&self, job: &CompactionJob, recency: Timestamp, outputs: &mut Vec<MergeOutput>, cancellation: &CancellationToken) -> Result<usize> {
-        let Some(date) = self.dealt_date(job, recency)? else { return Ok(0) };
+    fn output_of(&self, run: &mut MergeRun, recency: Timestamp, cancellation: &CancellationToken) -> Result<usize> {
+        let Some(date) = self.dealt_date(&run.job, recency)? else { return Ok(0) };
         // An output grows only at the end of a task, so the rows that a task has for one date go to one output, and no
         // row's history is cut in two.
-        let last = outputs.iter().rposition(|output| output.recency == Some(date));
+        let outputs = &mut run.outputs;
+        let last = run.last_by_date.get(&date).copied();
         if let Some(index) = last && self.takes_more(outputs, index) { return Ok(index); }
         let nth = end_output(last.and_then(|index| outputs.get_mut(index)))?;
         let index = outputs.len();
         let first = outputs.first_mut().ok_or_else(unplaced)?;
-        let output = self.dated_output(job, first, date, nth, cancellation)?;
+        let output = self.dated_output(&run.job, first, date, nth, cancellation)?;
         outputs.push(output);
+        run.last_by_date.insert(date, index);
         Ok(index)
     }
 
