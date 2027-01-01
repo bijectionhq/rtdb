@@ -389,6 +389,23 @@ impl MetadataSections {
     /// The history floor the definitions were decided over, if the transaction sets any.
     pub(crate) fn floor(&self) -> Option<Timestamp> { self.definitions.as_ref().map(|definitions| definitions.floor) }
 
+    /// Replay takes the signed slots from the entry and folds them directly into the head.
+    /// Check that copy at this commit alongside the sections that replay rebuilt.
+    pub(super) fn agrees_with_replay(&self, staged: &Self, folded: &DbHead) -> bool {
+        let Some(signed) = &self.row_addresses else { return self == staged };
+        let Self {
+            definitions, hold, staging, set_globals, instant_series, owner_counter_edit,
+            text_erase, text_writes, row_addresses, routed,
+        } = staged;
+        let at = folded.head().basis.version();
+        row_addresses.is_none()
+            && folded.index().row_addresses(at..=at).next() == Some(signed)
+            && definitions == &self.definitions && hold == &self.hold && staging == &self.staging
+            && set_globals == &self.set_globals && instant_series == &self.instant_series
+            && owner_counter_edit == &self.owner_counter_edit && text_erase == &self.text_erase
+            && text_writes == &self.text_writes && *routed == self.routed
+    }
+
     /// The history floor of a definition and the keyed publication address belong to the staged sections alone.
     fn agrees_with_metadata(&self, metadata: &Metadata) -> bool {
         let Metadata { defines, hold, staging, set_globals, instant_series, owner_counter_edit } = metadata;

@@ -2612,7 +2612,9 @@ mod decisions {
                 Ok::<_, Anomaly>((tx, write, (meta, sections)))
             })?;
             let (_, write) = judged.into_parts();
-            if tx.appended.as_deref().is_some_and(|appended| state_w47_step::sections_disagree(appended.routed, *appended == sections)) {
+            if tx.appended.as_deref().is_some_and(|appended| {
+                state_w47_step::sections_disagree(appended.routed, appended.agrees_with_replay(&sections, &meta))
+            }) {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
             }
             self.install(GroupChange::first(self.change(checked, &write, meta)?), None)?;

@@ -94,6 +94,40 @@ fn failed_lookups_request_each_prefetch_key_once() {
 }
 
 #[test]
+fn replay_checks_the_signed_rows_in_the_head_without_a_second_staged_copy() -> Result<()> {
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_storage_encoding::coord::Version;
+    use crate::transact::MetadataSections;
+
+    let cut = Cut { basis: Basis::new([2; 16], 1), system_time: Timestamp(10) };
+    let admission = SchemaAdmitted::from_single(RowAddresses::NAME, RowAddresses::ID);
+    let mut meta = DbHead::genesis([2; 16])
+        .admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::base_inventory())?
+        .advance(cut)?;
+    let mut authored = MetadataSections::default();
+    let mut replayed = MetadataSections::default();
+    let mut author_head = meta.clone();
+    let slot = RowSlot { table: TableRef::new("app", "jobs"), writer_receipt: [7; 32] };
+    let keyed = KeyedRowAddress { writer_receipt: slot.writer_receipt, iid: Iid([4; 16]), place_digest: Iid([6; 16]), row_hash: 9 };
+    publish_addresses(cut, RecordRowAddresses::Author, vec![slot], vec![keyed], &mut authored, &mut author_head)?;
+    assert!(!authored.agrees_with_replay(&replayed, &meta));
+    publish_addresses(
+        cut, RecordRowAddresses::Replay(authored.row_addresses.as_ref()), Vec::new(), Vec::new(), &mut replayed, &mut meta,
+    )?;
+    assert!(replayed.row_addresses.is_none());
+    assert!(authored.agrees_with_replay(&replayed, &meta));
+    assert_eq!(meta.snapshots()?, author_head.snapshots()?);
+    let mut other = authored.clone();
+    other.row_addresses = Some(RowAddresses::from_local_slots([2; 16], Version(1), vec![
+        RowSlot { table: TableRef::new("app", "jobs"), writer_receipt: [7; 32] },
+    ])?);
+    assert!(!other.agrees_with_replay(&replayed, &meta));
+    replayed.routed = true;
+    assert!(!authored.agrees_with_replay(&replayed, &meta));
+    Ok(())
+}
+
+#[test]
 fn row_address_receipts_skip_unaddressed_slots_without_renumbering() -> Result<()> {
     let memory = MemoryBudget::new(1 << 20);
     let head = empty_head(Arc::clone(&memory));

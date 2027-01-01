@@ -753,7 +753,8 @@ fn ended_tables(cut: Cut, metadata: &super::Metadata) -> impl Iterator<Item = &T
         .map(|(table, _)| table)
 }
 
-/// The staged write of one record, the metadata after it, and the owner sections of the record's metadata.
+/// The staged write, its successor metadata and the owner sections this staging built.
+/// On replay the signed addresses come from the entry and live in the successor head.
 pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
     pub(crate) meta: Arc<DbHead>,
@@ -1451,8 +1452,11 @@ fn publish_addresses(
         let (database, version) = (cut.basis.database_id(), cut.basis.version());
         sections.row_addresses = Some(RowAddresses::from_local_slots(database, version, row_slots)?.with_keyed_rows(keyed_rows)?);
     }
-    if let RecordRowAddresses::Replay(carried) = address_source { sections.row_addresses = carried.cloned(); }
-    if let Some(addresses) = &sections.row_addresses { meta.record_row_addresses(addresses.clone())?; }
+    let signed = match address_source {
+        RecordRowAddresses::Author => sections.row_addresses.as_ref(),
+        RecordRowAddresses::Replay(carried) => carried,
+    };
+    if let Some(addresses) = signed { meta.record_row_addresses(addresses.clone())?; }
     Ok(())
 }
 
