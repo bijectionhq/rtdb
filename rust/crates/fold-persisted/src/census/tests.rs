@@ -184,6 +184,29 @@ fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
 }
 
 #[test]
+fn replacing_a_version_of_equal_size_keeps_the_totals_and_updates_the_timeline() -> Result<()> {
+    let id = (DOCS, NOTES);
+    let measured = row(b"a", b"v", 1);
+    let mut census = CensusFold::empty();
+    census.put(id, Timestamp(1), Interval::ALL, measured)?;
+    let held = census.clone();
+    census.put(id, Timestamp(2), Interval::ALL, measured)?;
+    assert!(census.aggregate().tables.ptr_eq(&held.aggregate().tables));
+    assert_eq!(held.visible_version(DOCS, NOTES), Some((Timestamp(1), 0, 0)));
+    assert_eq!(census.visible_version(DOCS, NOTES), Some((Timestamp(2), 0, 0)));
+
+    let larger = RowSize { value_bytes: 10, ..measured };
+    census.put(id, Timestamp(3), Interval::new(Timestamp(4), Timestamp(6))?, larger)?;
+    assert!(census.aggregate().tables.ptr_eq(&held.aggregate().tables));
+    census.advance(Timestamp(4))?;
+    assert_eq!(census.aggregate().table(DOCS), Totals::from(larger));
+    assert_eq!(held.aggregate().table(DOCS), Totals::from(measured));
+    census.advance(Timestamp(6))?;
+    assert_eq!(census.aggregate(), held.aggregate());
+    Ok(())
+}
+
+#[test]
 fn a_census_total_refuses_overflow_and_underflow_without_changing_the_totals() -> Result<()> {
     let mut aggregate = Aggregate::default();
     let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };
@@ -192,6 +215,7 @@ fn a_census_total_refuses_overflow_and_underflow_without_changing_the_totals() -
     let before = aggregate.clone();
     assert!(aggregate.replace(DOCS, None, Some(small)).is_err());
     assert!(aggregate.replace(NOTES, Some(small), None).is_err());
+    assert!(aggregate.replace(NOTES, Some(small), Some(small)).is_err());
     assert_eq!(aggregate, before);
     aggregate.replace(NOTES, None, Some(small))?;
     assert!(aggregate.total().is_err(), "each table fits, and their sum does not");

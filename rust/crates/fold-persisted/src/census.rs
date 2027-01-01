@@ -118,10 +118,23 @@ impl Aggregate {
 
     /// Moves the measured size of one row of the table `id`.
     fn replace(&mut self, id: Iid, before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
-        let mut next = self.table(id);
+        // A new version may have the same size, or change only a future interval.
+        // Check the outgoing contribution before retaining the shared table.
+        if before == after {
+            if let Some(size) = before { self.table(id).without(size.into())?; }
+            return Ok(());
+        }
+        let entry = self.tables.get_mut(&id);
+        let mut next = entry.as_deref().copied().unwrap_or_default();
         if let Some(before) = before { next = next.without(before.into())?; }
         if let Some(after) = after { next = next.plus(after.into())?; }
-        if census_step::holds_rows(next.live_keys) { self.tables.insert(id, next); } else { self.tables.remove(&id); }
+        if !census_step::holds_rows(next.live_keys) {
+            self.tables.remove(&id);
+        } else if let Some(held) = entry {
+            *held = next;
+        } else {
+            self.tables.insert(id, next);
+        }
         Ok(())
     }
 }
