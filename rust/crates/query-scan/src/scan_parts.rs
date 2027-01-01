@@ -217,6 +217,15 @@ impl<W: ScanEvaluator> ScanParts<W> {
         if let Self::Union(union) = self { union.prefix = Some(rows); }
     }
 
+    /// A global row count may consume a local partition's cardinality in one batch.
+    /// Fragments keep their reply boundaries and ordered heads still need their keys.
+    pub fn request_count(&mut self) {
+        let Self::Union(union) = self else { return; };
+        for part in &mut union.parts {
+            if let ScanPart::Local(partition) = part { partition.request_count(); }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         match self {
             Self::Union(union) => step::exhausted(union.parts.len()),

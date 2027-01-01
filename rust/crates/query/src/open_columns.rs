@@ -150,7 +150,7 @@ async fn build_batches_at(
         Op::LiteralPages { .. } => {
             Ok(Some(Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions()))))
         }
-        Op::Scan { scan, source: TableSource::Stored, .. } => open_stored(scan, runtime, execution, pushdowns).await,
+        Op::Scan { scan, source: TableSource::Stored, .. } => open_stored(scan, runtime, execution, pushdowns, count_rows).await,
         Op::Filter { row_number_limit, .. } => open_filter(row_number_limit, runtime, execution, pushdowns).await,
         Op::Project { .. } | Op::Rename { .. } | Op::Extend { .. } => open_projection(runtime, execution, pushdowns).await,
         Op::Limit { offset, fetch, .. } => open_limit(offset.as_ref(), fetch.as_ref(), runtime, execution).await,
@@ -176,12 +176,14 @@ async fn build_child(
 
 async fn open_stored(
     scan: &rtdb_plan::Scan, runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    count_rows: bool,
 ) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
     let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
     let cursor = crate::scan::ScanCursor::open_boxed(scan.clone(), execution.clone(), pushdowns).await?;
     let batches: BoxBatchCursor = match filter {
         Some(predicates) => cursor.filtered(predicates, execution)?,
+        None if count_rows && execution.analysis.is_none() => Box::new(cursor.counting_rows()),
         None => Box::new(cursor),
     };
     Ok(Some(batches))
@@ -479,13 +481,14 @@ fn distinct_rows(input: BatchInput, runtime: &EmittedRelation, execution: Execut
     Ok(Box::new(BatchDistinct::new(input, runtime.output(), execution.context, spill)?))
 }
 
-/// Whether the inner join `child` may give the number of its rows alone, as every aggregate over it counts them.
+/// Only an ungrouped count over a direct input can discard all batch boundaries and values.
 fn needs_count_alone(child: &EmittedRelation, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> bool {
-    let inner_join = matches!(child.physical().operator(), Op::Join { kind: JoinKind::Inner, .. });
+    let supports_count = matches!(child.physical().operator(),
+        Op::Join { kind: JoinKind::Inner, .. } | Op::Scan { source: TableSource::Stored, .. });
     let all_count = aggregates.iter().all(|aggregate| step::counts_rows(
         aggregate.function == rtdb_plan::AggregateFunction::CountStar, aggregate.argument.is_some(), aggregate.filter.is_some(),
         aggregate.distinct, aggregate.order_by.len()));
-    step::needs_count_alone(groups.len(), aggregates.len(), inner_join, all_count)
+    step::needs_count_alone(groups.len(), aggregates.len(), supports_count, all_count)
 }
 
 async fn open_aggregate(

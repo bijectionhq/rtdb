@@ -349,6 +349,8 @@ When the admitted page covers the entire leaf and the scan needs neither a predi
 On a clipped page with unique IIDs it is the length of the clipped range.
 If all puts in a single live trie share a valid instant, the table can retain the intersection of their intervals and each leaf's physical and distinct IID counts.
 An unrestricted point scan with no projected fields can emit the same empty-column batches after checking the newest start, greatest position, masks and statement visibility for that read.
+When the direct consumer consists solely of ungrouped `COUNT(*)` aggregates, a local partition can supply the sum of those counts in one empty-column batch.
+Other consumers still receive individual leaves, keeping a bound on the size of any computed columns.
 With a requested prefix and a single live trie, a point-in-time scan without filters can stop locating later buckets once the admitted IID counts cover the prefix.
 It still resolves the requested rows normally and the caller enforces the limit.
 If exactly two pages have rows at a point in both times and both independently pass these checks, a merge walks their first puts in IID order.

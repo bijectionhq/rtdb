@@ -142,14 +142,18 @@ async fn live_put_counts_recheck_the_cut_and_respect_restricted_ids() {
     let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
     scan.columns.clear();
     scan.valid_time = TemporalFilter::Default;
-    for (time, restricted, expected) in [(100, false, 3), (99, false, 0), (100, true, 1)] {
+    for (time, restricted, total, expected) in [
+        (100, false, false, 3), (100, false, true, 3), (99, false, true, 0), (100, true, true, 1),
+    ] {
         let mut scan = scan.clone();
         if restricted { scan.access.restrict([events[1].iid].into()); }
         scan.system_time = TemporalFilter::At(Box::new(Expr::Literal(Value::instant(time, TimeUnit::Microsecond, "UTC"))));
         let mut cursor = ScanCursor::open(scan, execution.clone(), None).await.unwrap();
+        if total { cursor = cursor.counting_rows(); }
         let mut count = 0;
         while let Some(page) = cursor.next_batch().await.unwrap() {
             assert!(page.columns.is_empty());
+            if total && !restricted { assert_eq!(page.len, expected); }
             count += page.len;
         }
         assert_eq!(count, expected);

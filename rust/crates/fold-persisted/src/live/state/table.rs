@@ -489,12 +489,17 @@ pub struct LivePutCounts {
     pub through: u64,
     pub overlap: Interval,
     leaves: Vec<(usize, usize)>,
+    physical: usize,
+    distinct: usize,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl LivePutCounts {
     /// Physical rows and distinct IIDs of one nonempty leaf.
     pub fn leaf(&self, at: usize) -> Option<(usize, usize)> { self.leaves.get(at).copied() }
+
+    /// Nonempty leaves, physical rows and distinct IIDs. No IID straddles two leaves.
+    pub fn total(&self) -> (usize, usize, usize) { (self.leaves.len(), self.physical, self.distinct) }
 }
 
 impl LiveTable {
@@ -604,14 +609,18 @@ impl LiveTable {
         let bytes = ByteSum::of(pages).times(size_of::<(usize, usize)>()).plus(size_of::<LivePutCounts>() + 256);
         let Some(reservation) = bytes.get().and_then(|bytes| budget.try_reserve(bytes)) else { return Ok(None); };
         let mut leaves = Vec::with_capacity(pages);
+        let mut distinct = 0;
         for (at, leaf) in self.trie.iter_leaves().enumerate() {
             check(at)?;
             if leaf.is_empty() { continue; }
             let Some(rows) = self.cached_located_rows(leaf)? else { return Ok(None); };
             let Some(puts) = rows.puts() else { return Ok(None); };
             leaves.push((rows.headers().len(), puts.iid_count));
+            distinct += puts.iid_count;
         }
-        Ok(cache.get_or_init(|| Some(Arc::new(LivePutCounts { newest, through, overlap, leaves, _reservation: reservation }))).clone())
+        Ok(cache.get_or_init(|| Some(Arc::new(LivePutCounts {
+            newest, through, overlap, leaves, physical, distinct, _reservation: reservation,
+        }))).clone())
     }
 
     /// Locates the leaf under the caller's prepaid memory with no shared cache dependency.

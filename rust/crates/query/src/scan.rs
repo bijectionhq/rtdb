@@ -224,6 +224,11 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
 }
 
 impl ScanCursor {
+    pub(crate) fn counting_rows(mut self) -> Self {
+        self.parts.request_count();
+        self
+    }
+
     pub(crate) fn filtered(mut self, predicates: &Predicates, execution: Execution) -> Result<BoxBatchCursor> {
         if let [predicate] = predicates.stages.as_ref()
             && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, true, execution.parameters.as_parameters(), memory))?

@@ -103,6 +103,7 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
     assert!(rows.put_order(table.relation(), 22, |_| Ok(())).unwrap().is_none());
     assert!(std::ptr::eq(order, rows.put_order(table.relation(), all, |_| Ok(())).unwrap().unwrap()));
     let counts = table.put_counts(|_| Ok(())).unwrap().unwrap();
+    assert_eq!(counts.total(), (1, rows.headers().len(), 23));
     assert_eq!(counts.leaf(0), Some((rows.headers().len(), 23)));
     assert_eq!(counts.leaf(1), None);
     assert_eq!(counts.newest.system_from, Timestamp(11));

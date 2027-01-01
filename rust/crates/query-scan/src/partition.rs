@@ -497,6 +497,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
     loaded: BTreeMap<usize, LoadedPage>,
     pending: Option<(ResolvedGroups, usize)>,
     counts: Option<(Arc<LivePutCounts>, usize)>,
+    count_only: bool,
     filter: Option<Arc<W::Filter>>,
     prefix: Option<NonZeroUsize>,
     observation: Arc<dyn ScanObservation>,
@@ -526,7 +527,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility = RowVisibility::for_scan(&read.snapshot, &read.scan, read.bounds, &read.visibility);
         Self { read: Arc::new(read), visibility, candidate_iids, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            pending: None, counts: None, filter: None, prefix: None, observation, join_filter, read_any_rows: false }
+            pending: None, counts: None, count_only: false, filter: None, prefix: None, observation, join_filter, read_any_rows: false }
     }
 
     pub fn set_filter(&mut self, filter: Arc<W::Filter>) {
@@ -537,6 +538,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub(crate) fn set_prefix(&mut self, rows: NonZeroUsize) {
         self.prefix = Some(rows);
     }
+
+    pub(crate) fn request_count(&mut self) { self.count_only = true; }
 
     fn output_limit(&self) -> usize {
         partition_step::scan_limit(self.prefix.map(NonZeroUsize::get), false)
@@ -1367,11 +1370,17 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
         }
         if let Some((counts, at)) = &mut self.counts {
-            let Some((physical, winners)) = counts.leaf(*at) else { return Ok(None); };
+            let (pages, physical, winners) = if self.count_only {
+                if *at != 0 { return Ok(None); }
+                counts.total()
+            } else {
+                let Some((physical, winners)) = counts.leaf(*at) else { return Ok(None); };
+                (1, physical, winners)
+            };
             let charge = self.read.evaluator.memory().reserve(256)?;
             *at += 1;
             self.read_any_rows = true;
-            self.observation.record_scan(ScanCounts { pages_used: 1, rows_read: physical as u64, ..ScanCounts::default() });
+            self.observation.record_scan(ScanCounts { pages_used: pages as u64, rows_read: physical as u64, ..ScanCounts::default() });
             let count = winners.min(self.output_limit());
             return Ok(Some(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge))));
         }
@@ -1443,7 +1452,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             // A filtered task leaves evaluation and the remaining prefix to the parent.
-            pending: None, counts: None, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
+            pending: None, counts: None, count_only: self.count_only, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
     }
