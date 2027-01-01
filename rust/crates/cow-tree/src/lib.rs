@@ -91,8 +91,69 @@ struct Run {
 }
 
 enum Items {
-    Rows(Vec<Row>),
+    Rows(LeafEdits),
     Edges(Vec<Edge>),
+}
+
+/// A pending run owns each input page once, even when almost all of its rows survive.
+/// Only when the run is ready to cut do the stored coordinates become borrowed cells.
+struct LeafEdits {
+    sources: Vec<LeafRows>,
+    slots: Vec<LeafSlot<StoredCell>>,
+}
+
+struct StoredCell {
+    page: usize,
+    row: usize,
+}
+
+enum LeafSlot<S> {
+    Stored(S),
+    Put(Row),
+}
+
+impl LeafEdits {
+    fn join(mut self, mut right: Self) -> Self {
+        let offset = self.sources.len();
+        self.sources.append(&mut right.sources);
+        for slot in &mut right.slots {
+            if let LeafSlot::Stored(cell) = slot {
+                // The appended page now lies at this index in the combined sources.
+                cell.page += offset;
+            }
+        }
+        self.slots = split_step::join_runs(self.slots, right.slots, MAX_LEAF_ROWS);
+        self
+    }
+}
+
+impl LeafSlot<StoredCell> {
+    fn bind(self, sources: &[LeafRows]) -> Result<LeafSlot<RowRef<'_>>> {
+        match self {
+            Self::Put(row) => Ok(LeafSlot::Put(row)),
+            Self::Stored(cell) => {
+                let page = sources.get(cell.page).filter(|page| cell.row < page.row_count())
+                    .ok_or_else(|| invalid("A rewritten row is outside its source page"))?;
+                Ok(LeafSlot::Stored(page.row(cell.row)))
+            }
+        }
+    }
+}
+
+impl LeafEntry for LeafSlot<RowRef<'_>> {
+    fn cells(&self) -> RowRef<'_> {
+        match self {
+            Self::Stored(row) => *row,
+            Self::Put(row) => row.cells(),
+        }
+    }
+
+    fn into_key(self) -> Vec<u8> {
+        match self {
+            Self::Stored(row) => row.key.to_vec(),
+            Self::Put(row) => row.into_key(),
+        }
+    }
 }
 
 impl Run {
@@ -100,7 +161,7 @@ impl Run {
     /// to pages of height `h`.
     fn shape(&self) -> split_step::Shape {
         match &self.items {
-            Items::Rows(rows) => split_step::Shape { len: rows.len(), level: 0 },
+            Items::Rows(rows) => split_step::Shape { len: rows.slots.len(), level: 0 },
             Items::Edges(edges) => split_step::Shape {
                 len: edges.len(),
                 level: cow_tree_step::edge_run_level(
@@ -167,16 +228,21 @@ impl Writer<'_> {
     /// page below the root goes through `cut`.
     async fn publish(&mut self, run: Run) -> Result<Vec<Edge>> {
         match run.items {
-            Items::Rows(rows) => {
-                let pages = split_step::cut_balanced(rows, MAX_LEAF_ROWS);
-                let mut published = Vec::with_capacity(pages.len());
-                for page in pages {
-                    published.push(self.write_leaf(page).await?);
-                }
-                Ok(published)
+            Items::Rows(LeafEdits { sources, slots }) => {
+                let rows = slots.into_iter().map(|slot| slot.bind(&sources)).collect::<Result<Vec<_>>>()?;
+                self.publish_leaves(rows).await
             }
             Items::Edges(edges) => self.publish_edges(edges).await,
         }
+    }
+
+    async fn publish_leaves(&self, rows: Vec<impl LeafEntry>) -> Result<Vec<Edge>> {
+        let pages = split_step::cut_balanced(rows, MAX_LEAF_ROWS);
+        let mut published = Vec::with_capacity(pages.len());
+        for page in pages {
+            published.push(self.write_leaf(page).await?);
+        }
+        Ok(published)
     }
 
     async fn publish_edges(&mut self, edges: Vec<Edge>) -> Result<Vec<Edge>> {
@@ -203,7 +269,7 @@ impl Writer<'_> {
     async fn items_of(&self, edge: &Edge) -> Result<Run> {
         let (page, charge) = load(self.store, &edge.root, Some(edge.fences()), Some(self.memory)).await?;
         let items = match page {
-            DecodedPage::Leaf(rows) => Items::Rows(rows.into_rows(None)),
+            DecodedPage::Leaf(rows) => Items::Rows(merge(rows, &mut [])),
             DecodedPage::Branch(children) => Items::Edges(children.into_edges(None)),
         };
         Ok(Run { items, held: charge })
@@ -221,9 +287,7 @@ impl Writer<'_> {
             }
         };
         let items = match (left.items, right.items) {
-            (Items::Rows(left), Items::Rows(right)) => {
-                Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
-            }
+            (Items::Rows(left), Items::Rows(right)) => Items::Rows(left.join(right)),
             (Items::Edges(left), Items::Edges(right)) => {
                 Items::Edges(split_step::join_runs(left, right, MAX_FANOUT))
             }
@@ -289,12 +353,14 @@ impl Writer<'_> {
                 Items::Edges(mut edges) => Ok(edges.pop()),
                 Items::Rows(_) => Err(invalid("A run of rows is no edge")),
             },
-            split_step::Top::Pages => self.publish_root(run).await,
+            split_step::Top::Pages => {
+                let edges = self.publish(run).await?;
+                self.lift(edges).await
+            }
         }
     }
 
-    async fn publish_root(&mut self, run: Run) -> Result<Option<Edge>> {
-        let mut edges = self.publish(run).await?;
+    async fn lift(&mut self, mut edges: Vec<Edge>) -> Result<Option<Edge>> {
         while cow_tree_step::needs_parent(edges.len()) {
             edges = self.publish(Run { items: Items::Edges(edges), held: None }).await?;
         }
@@ -355,7 +421,7 @@ impl Writer<'_> {
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
-                    return Ok(Run { items: Items::Rows(merge(&rows, edits)), held: charge });
+                    return Ok(Run { items: Items::Rows(merge(rows, edits)), held: charge });
                 }
             };
             self.rewrite_edges(children, edits, charge).await
@@ -394,28 +460,31 @@ fn split_edits_for_child<'a>(remaining: &'a mut [Edit], next_child: Option<&Edge
 }
 
 /// Each edit belongs to one disjoint child slice and is consumed at its leaf.
-/// Materialize only surviving cells from the old page.
-fn merge(leaf: &LeafRows, edits: &mut [Edit]) -> Vec<Row> {
-    let mut merged = Vec::with_capacity(leaf.row_count().saturating_add(edits.len()));
-    let mut rows = leaf.rows(Keys::All).peekable();
+/// Keep surviving rows in their original Arrow buffers until the cut.
+fn merge(leaf: LeafRows, edits: &mut [Edit]) -> LeafEdits {
+    let mut slots = Vec::with_capacity(leaf.row_count().saturating_add(edits.len()));
+    let stored = |row| LeafSlot::Stored(StoredCell { page: 0, row });
+    let mut remaining = 0..leaf.row_count();
     for edit in edits {
-        while let Some(row) = rows.peek() {
-            match row.key.cmp(edit.key()) {
-                std::cmp::Ordering::Less => merged.push(row.into_owned()),
+        while !remaining.is_empty() {
+            let at = remaining.start;
+            match leaf.key_at(at).cmp(edit.key()) {
+                std::cmp::Ordering::Less => slots.push(stored(at)),
                 std::cmp::Ordering::Equal => {
-                    rows.next();
+                    remaining.start += 1;
                     break;
                 }
                 std::cmp::Ordering::Greater => break,
             }
-            rows.next();
+            remaining.start += 1;
         }
         if let Edit::Put(row) = edit {
-            merged.push(Row { key: std::mem::take(&mut row.key), value: std::mem::take(&mut row.value) });
+            slots.push(LeafSlot::Put(Row { key: std::mem::take(&mut row.key), value: std::mem::take(&mut row.value) }));
         }
     }
-    merged.extend(rows.map(RowRef::into_owned));
-    merged
+    slots.extend(remaining.map(stored));
+    let sources = if slots.iter().any(|slot| matches!(slot, LeafSlot::Stored(_))) { vec![leaf] } else { Vec::new() };
+    LeafEdits { sources, slots }
 }
 
 fn edit_workspace_bytes(edits: &[Edit]) -> usize {
@@ -429,15 +498,14 @@ fn edit_workspace_bytes(edits: &[Edit]) -> usize {
     cow_tree_step::edit_workspace_total(acc)
 }
 
-fn fresh_edit_run(edits: Vec<Edit>) -> Run {
-    let rows = edits
+fn fresh_edit_rows(edits: Vec<Edit>) -> Vec<Row> {
+    edits
         .into_iter()
         .filter_map(|edit| match edit {
             Edit::Put(row) => Some(row),
             Edit::Delete(_) => None,
         })
-        .collect();
-    Run { items: Items::Rows(rows), held: None }
+        .collect()
 }
 
 pub async fn apply(
@@ -454,14 +522,15 @@ pub async fn apply(
     }
     let _workspace = memory.reserve(edit_workspace_bytes(&edits))?;
     let mut writer = Writer { memory, store };
-    let run = if let Some(base) = base {
+    let root = if let Some(base) = base {
         let run = writer.rewrite(base, None, &mut edits).await?;
         drop(edits);
-        run
+        writer.root(run).await?
     } else {
-        fresh_edit_run(edits)
+        let edges = writer.publish_leaves(fresh_edit_rows(edits)).await?;
+        writer.lift(edges).await?
     };
-    Ok(writer.root(run).await?.map(|edge| edge.root))
+    Ok(root.map(|edge| edge.root))
 }
 
 /// Rows that were read out of a tree, with the claim that pays for them. They serve a reader that needs them side by side;
@@ -1082,15 +1151,56 @@ mod tests {
         let DecodedPage::Leaf(leaf) = decode_referenced(bytes, &root).unwrap() else { panic!("expected leaf") };
         let replace = Row { key: key(4), value: vec![7; 4096] };
         let buffers = (replace.key.as_ptr(), replace.value.as_ptr());
+        let kept = (leaf.row(2).key.as_ptr(), leaf.row(2).value.as_ptr());
         let mut edits = [put(1), Edit::Delete(key(2)), Edit::Put(replace), Edit::Delete(key(5)), put(7), Edit::Delete(key(8))];
-        let merged = merge(&leaf, &mut edits);
-        assert_eq!(merged.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(1), &key(4), &key(6), &key(7)]);
-        assert_eq!((merged[1].key.as_ptr(), merged[1].value.as_ptr()), buffers);
-        assert_eq!(merged[1].value, [7; 4096]);
-        assert_eq!(merged[2].value, key(6));
-        let fences = (merged[0].key.as_ptr(), merged[3].key.as_ptr());
-        let (first, last) = Page::Leaf(merged).into_fences().unwrap();
+        let LeafEdits { sources, slots } = merge(leaf, &mut edits);
+        let merged: Vec<_> = slots.into_iter().map(|slot| slot.bind(&sources).unwrap()).collect();
+        assert_eq!(merged.iter().map(|row| row.cells().key.to_vec()).collect::<Vec<_>>(), [key(1), key(4), key(6), key(7)]);
+        assert_eq!((merged[1].cells().key.as_ptr(), merged[1].cells().value.as_ptr()), buffers);
+        assert_eq!(merged[1].cells().value, &[7; 4096]);
+        assert_eq!((merged[2].cells().key.as_ptr(), merged[2].cells().value.as_ptr()), kept);
+        assert_eq!(merged[2].cells().value, key(6).as_slice());
+        let fences = (merged[0].cells().key.as_ptr(), merged[3].cells().key.as_ptr());
+        let (first, last) = leaf_fences(merged).unwrap();
         assert_eq!((first.as_ptr(), last.as_ptr()), fences);
+    }
+
+    #[test]
+    fn a_cut_after_joining_siblings_borrows_each_surviving_cell_from_its_own_page() {
+        let source = |start: usize| {
+            let rows = (start..start + 3).map(|i| Row { key: key(i), value: vec![i as u8; 8000] }).collect();
+            let (page, bytes) = encode(&Page::Leaf(rows), 0).unwrap();
+            let root = RootRef::at(PhysicalObjectName { database_id: Uuid::nil(), sequence: 0 }, page).unwrap();
+            let DecodedPage::Leaf(leaf) = decode_referenced(bytes, &root).unwrap() else { panic!("expected leaf") };
+            leaf
+        };
+        let replaced = merge(source(1), &mut [put(1), Edit::Delete(key(2)), put(3)]);
+        assert!(replaced.sources.is_empty());
+        assert_eq!(replaced.slots.len(), 2);
+        let left = merge(source(1), &mut [Edit::Delete(key(2))]);
+        let middle = merge(source(4), &mut [put(5)]);
+        let right = merge(source(7), &mut []);
+        let LeafEdits { sources, slots } = left.join(middle.join(right));
+        assert_eq!(sources.len(), 3);
+        let rows: Vec<_> = slots.into_iter().map(|slot| slot.bind(&sources).unwrap()).collect();
+        let pages = split_step::cut_balanced(rows, 4);
+        assert_eq!(pages.len(), 2);
+        let expected = [1, 3, 4, 5, 6, 7, 8, 9];
+        for (row, i) in pages.iter().flatten().zip(expected) {
+            assert_eq!(row.cells().key, key(i).as_slice());
+            if i == 5 {
+                assert_eq!(row.cells().value, key(i).as_slice());
+            } else {
+                let original = sources[(i - 1) / 3].row((i - 1) % 3);
+                assert_eq!(row.cells().value.as_ptr(), original.value.as_ptr());
+            }
+        }
+        for page in pages {
+            assert_eq!(page.len(), 4);
+            let copied = Page::Leaf(page.iter().map(|row| row.cells().into_owned()).collect());
+            assert_eq!(encode_leaf(&page).unwrap(), encode(&copied, 0).unwrap());
+            assert_eq!(leaf_fences(page).unwrap(), copied.into_fences().unwrap());
+        }
     }
 
     #[test]
@@ -1100,7 +1210,10 @@ mod tests {
             let parent = MemoryBudget::new(total);
             let memory = parent.scope();
             let [left, middle, right] = [0, 1, 2].map(|i| Run {
-                items: Items::Rows(vec![Row { key: key(i), value: Vec::new() }]),
+                items: Items::Rows(LeafEdits {
+                    sources: Vec::new(),
+                    slots: vec![LeafSlot::Put(Row { key: key(i), value: Vec::new() })],
+                }),
                 held: (charges[i] != 0).then(|| memory.reserve(charges[i]).unwrap()),
             });
             let first = Writer::join_concat(left, middle).unwrap();
@@ -1108,7 +1221,11 @@ mod tests {
             let joined = Writer::join_concat(first, right).unwrap();
             assert_eq!(joined.held.as_deref().map(MemoryReservation::bytes), (total != 0).then_some(total));
             let Items::Rows(rows) = &joined.items else { panic!("expected rows") };
-            assert_eq!(rows.iter().map(|row| &row.key).collect::<Vec<_>>(), [&key(0), &key(1), &key(2)]);
+            let keys = rows.slots.iter().map(|slot| match slot {
+                LeafSlot::Put(row) => &row.key,
+                LeafSlot::Stored(_) => panic!("a new row changed its source"),
+            });
+            assert_eq!(keys.collect::<Vec<_>>(), [&key(0), &key(1), &key(2)]);
             assert_eq!((parent.used_bytes(), parent.peak_bytes()), (total, total));
             drop(joined);
             assert_eq!((memory.used_bytes(), parent.used_bytes()), (0, 0));
@@ -1125,6 +1242,23 @@ mod tests {
         let root = RootRef::at(address, PageDescriptor::of(&[1], 0).unwrap()).unwrap();
         let edge = Edge { first: key(2), last: key(8), root };
         assert_eq!(Page::Branch(vec![edge]).into_fences().unwrap(), (key(2), key(8)));
+    }
+
+    #[tokio::test]
+    async fn fresh_deletes_do_not_publish_pages_and_rewrites_preserve_the_old_root() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        assert!(apply(&store, None, vec![Edit::Delete(key(1))], &memory).await.unwrap().is_none());
+        assert!(store.allocated.lock().unwrap().is_empty());
+        let original = apply(&store, None, vec![put(1), put(3), put(5)], &memory).await.unwrap().unwrap();
+        let edits = vec![put(0), Edit::Delete(key(3)), Edit::Put(Row { key: key(5), value: vec![8; 5000] })];
+        let rewritten = apply(&store, Some(&original), edits, &memory).await.unwrap().unwrap();
+        for (root, wanted, last) in [(original, [1, 3, 5], key(5)), (rewritten, [0, 1, 5], vec![8; 5000])] {
+            let rows = scan(&store, &root, key(0)..key(6), &memory).await.unwrap();
+            assert_eq!(rows.iter().map(|row| row.key.clone()).collect::<Vec<_>>(), wanted.map(key));
+            assert_eq!(rows.last().unwrap().value, last);
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

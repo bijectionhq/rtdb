@@ -409,6 +409,10 @@ impl LeafRows {
         self.keys.len()
     }
 
+    pub(super) fn key_at(&self, row: usize) -> &[u8] {
+        self.keys.value(row)
+    }
+
     fn prefetch(&self, row: usize, end: usize) {
         let Some(next) = cow_page_step::prefetch_row(row, end) else { return };
         if let Some(byte) = self.keys.value(next).first() { prefetch_read_l1(byte); }
@@ -417,7 +421,7 @@ impl LeafRows {
 
     pub(super) fn selected(&self, keys: Keys<'_>) -> Range<usize> {
         let count = self.keys.len();
-        let key_at = |row| self.keys.value(row);
+        let key_at = |row| self.key_at(row);
         match keys {
             Keys::All => 0..count,
             Keys::From(start) => page_range::below(count, key_at, start)..count,
@@ -429,7 +433,7 @@ impl LeafRows {
     }
 
     pub(super) fn row(&self, row: usize) -> RowRef<'_> {
-        RowRef { key: self.keys.value(row), value: self.values.value(row) }
+        RowRef { key: self.key_at(row), value: self.values.value(row) }
     }
 
     pub(super) fn rows(&self, keys: Keys<'_>) -> impl DoubleEndedIterator<Item = RowRef<'_>> + ExactSizeIterator {
