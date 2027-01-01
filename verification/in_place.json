@@ -126239,6 +126239,12 @@
         "rust/crates/native-api/src/native_fields.rs"
       ],
       "required": {
+        "rtdb_native_api::grpc::query::query_step::read_start": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::digest_prefix": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::fingerprint_flags": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::pause_after_batch": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::recorded_cut": "rust/crates/native-api/src/grpc/query/query_step.rs",
+        "rtdb_native_api::grpc::query::query_step::page_end": "rust/crates/native-api/src/grpc/query/query_step.rs",
         "rtdb_native_api::transact::transact_step::phase": "rust/crates/native-api/src/transact_step.rs",
         "rtdb_native_api::grpc::changes::changes_step::delivered_image": "rust/crates/native-api/src/grpc/changes_step.rs",
         "rtdb_native_api::grpc::session_service::session_service_step::enrollment_matches": "rust/crates/native-api/src/grpc/session_service_step.rs",
@@ -126317,6 +126323,48 @@
         "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs"
       },
       "controls": {
+        "native_api_read_start_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::read_start",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Some(token) => ReadStart::Resume(token),",
+          "replace": "Some(token) => ReadStart::Linearizable,",
+          "defect": "Ignore a resumed page and choose a fresh read."
+        },
+        "native_api_digest_prefix_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::digest_prefix",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "if discard != 0 { tracking } else { None }",
+          "replace": "if discard == 0 { tracking } else { None }",
+          "defect": "Skip prior rows when checking page order."
+        },
+        "native_api_fingerprint_flags_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::fingerprint_flags",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "position, matches!(ranked, Some(true))",
+          "replace": "position, matches!(ranked, Some(false))",
+          "defect": "Invert the ranked artefact fingerprint flag."
+        },
+        "native_api_pause_after_batch_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::pause_after_batch",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "    matches!(frames, Some(0))",
+          "replace": "    matches!(frames, None)",
+          "defect": "Yield on exhaustion instead of a skipped batch."
+        },
+        "native_api_recorded_cut_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::recorded_cut",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "Some(time) => time, None => minimum",
+          "replace": "Some(time) => minimum, None => minimum",
+          "defect": "Discard the recorded timestamp."
+        },
+        "native_api_page_end_step": {
+          "function": "rtdb_native_api::grpc::query::query_step::page_end",
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "if ends_early(skip) { None } else { Some(()) }",
+          "replace": "if ends_early(skip) { Some(()) } else { None }",
+          "defect": "Certify an incomplete page prefix."
+        },
         "native_api_phase_step": {
           "function": "rtdb_native_api::transact::transact_step::phase",
           "file": "rust/crates/native-api/src/transact_step.rs",

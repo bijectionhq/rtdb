@@ -266,3 +266,57 @@ pub(super) fn trailer_progress<B>(
 pub(super) fn frame_identity<B>(basis: &Option<B>, database: [u8; 16]) -> Option<[u8; 16]> {
     if basis.is_some() { Some(database) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum ReadStart<P, S> { Resume(P), Linearizable, Stated(S) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures page matches Some(token) ==> out == ReadStart::Resume(token),
+        page == None && selector == None ==> out is Linearizable,
+        selector matches Some(point) ==> (page == None ==> out == ReadStart::Stated(point)),
+))]
+pub(super) fn read_start<P, S>(page: Option<P>, selector: Option<S>) -> ReadStart<P, S> {
+    match page {
+        Some(token) => ReadStart::Resume(token),
+        None => match selector {
+            Some(point) => ReadStart::Stated(point),
+            None => ReadStart::Linearizable,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clear == Some(true), position, ranked == Some(true)),
+))]
+pub(super) fn fingerprint_flags(clear: Option<bool>, position: bool, ranked: Option<bool>) -> (bool, bool, bool) {
+    (matches!(clear, Some(true)), position, matches!(ranked, Some(true)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures recorded == None ==> out == minimum,
+        recorded matches Some(time) ==> out == time,
+))]
+pub(super) fn recorded_cut(recorded: Option<i64>, minimum: i64) -> i64 {
+    match recorded { Some(time) => time, None => minimum }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> frames == Some(0usize),
+))]
+pub(super) fn pause_after_batch(frames: Option<usize>) -> bool {
+    matches!(frames, Some(0))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if discard > 0 { tracking } else { None },
+))]
+pub(super) fn digest_prefix<T>(tracking: Option<T>, discard: u64) -> Option<T> {
+    if discard != 0 { tracking } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> skip == 0,
+))]
+pub(super) fn page_end(skip: u64) -> Option<()> {
+    if ends_early(skip) { None } else { Some(()) }
+}

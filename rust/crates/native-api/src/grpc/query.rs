@@ -95,16 +95,17 @@ fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
         hash.update(Sha256::digest(params));
     }
     hash.update([query.track.into()]);
-    if query.require_clear_rank_input == Some(true) {
-        hash.update(b"clear-rank-input");
-    }
-    if query.observe_applied_position {
-        hash.update(b"observe-applied-position");
-    }
-    if query.verify_ranked_artefacts == Some(true) {
-        hash.update(b"ranked-artefact-readiness");
-    }
+    hash_flags(&mut hash, query);
     hash.finalize().into()
+}
+
+fn hash_flags(hash: &mut Sha256, query: &proto::QueryRequest) {
+    let (clear, position, ranked) = query_step::fingerprint_flags(
+        query.require_clear_rank_input, query.observe_applied_position, query.verify_ranked_artefacts,
+    );
+    if clear { hash.update(b"clear-rank-input"); }
+    if position { hash.update(b"observe-applied-position"); }
+    if ranked { hash.update(b"ranked-artefact-readiness"); }
 }
 
 enum QueryTarget {
@@ -169,6 +170,17 @@ struct OpenedQuery {
 }
 
 impl OpenedQuery {
+    async fn check_output(&mut self, service: &NativeService, call: &NativeCall) -> Result<(), Status> {
+        check_issuer(self.issuer.as_ref()).await?;
+        self.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
+        service.check_target_delivery(call, &self.target, &self.inflight).await
+    }
+
+    async fn finish_page(&mut self, skip: u64, service: &NativeService, call: &NativeCall) -> Result<(), Status> {
+        query_step::page_end(skip).ok_or_else(cursor_expired)?;
+        self.check_output(service, call).await
+    }
+
     fn frame_database(&self) -> bytes::Bytes {
         query_step::frame_identity(&self.trailer.basis, self.page.basis.database_id())
             .map_or_else(bytes::Bytes::new, |id| bytes::Bytes::copy_from_slice(&id))
@@ -203,12 +215,7 @@ impl PageEncoder {
         let PageCut { discard, take, skip, remaining, arrives, more } = page_cut(batch.num_rows() as u64, self.skip, self.remaining);
         self.skip = skip;
         self.remaining = remaining;
-        if let Some(passed) = self.passed.as_mut().filter(|_| discard != 0) {
-            let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
-            let earlier = rtdb_columnar::conform_batch(earlier, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
-            passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
-            if query_step::order_changed(arrives.then(|| passed.digest() == *expected)) { return Err(page_order_changed()); }
-        }
+        self.check_prefix(batch, discard, arrives, expected)?;
         if take == 0 { return Ok((Vec::new(), more)); }
         let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
         let declared = rtdb_columnar::conform_batch(slice, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
@@ -216,6 +223,15 @@ impl PageEncoder {
         let data = self.encoder.declared_batch(&declared, &self.memory).map_err(status::map_status)?
             .into_iter().map(|frame| query_ipc(self.database_id.clone(), frame, &self.memory)).collect::<Result<Vec<_>, Status>>()?;
         Ok((data, more))
+    }
+
+    fn check_prefix(&mut self, batch: &FundedBatch, discard: u64, arrives: bool, expected: &[u8; 32]) -> Result<(), Status> {
+        let Some(passed) = query_step::digest_prefix(self.passed.as_mut(), discard) else { return Ok(()) };
+        let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
+        let earlier = rtdb_columnar::conform_batch(earlier, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
+        passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
+        if query_step::order_changed(arrives.then(|| passed.digest() == *expected)) { return Err(page_order_changed()); }
+        Ok(())
     }
 
     async fn next_encoded(
@@ -238,7 +254,7 @@ impl PageEncoder {
             },
         };
         // A page may pass over many batches before it sends one.
-        if encoded.as_ref().is_some_and(|(data, _)| data.is_empty()) { rtdb_effects::yield_now().await; }
+        if query_step::pause_after_batch(encoded.as_ref().map(|(data, _)| data.len())) { rtdb_effects::yield_now().await; }
         Ok(encoded)
     }
 
@@ -284,42 +300,43 @@ impl NativeService {
     ) -> Result<Response<Output<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         let time = call.begin_statement(self.node());
         let continues = request.page.as_ref().is_some_and(|page| query_step::resumes(page.after.len()));
-        let (mut opened, first) = time.run_retold_with(retold_status, self.open_first_batch(&call, request)).await
+        let (opened, first) = time.run_retold_with(retold_status, self.open_first_batch(&call, request)).await
             .map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
         let (memory, witnessed) = opened.target.resources(&call);
         let schema = wire::OwnedSchema::of_fields(opened.cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
         time.run_retold(opened.cursor.check_context()).await.map_err(rtdb_wire::grpc::anomaly)?;
         let headers = time.run_retold_with(retold_status, call.delivery_headers(witnessed)).await.map_err(status::map_status)?;
         time.check().map_err(rtdb_wire::grpc::anomaly)?;
-        let service = self.clone();
-        let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {
-            let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
-            let schema_frame = query_ipc(opened.frame_database(), wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            yield schema_frame;
-            let mut rows = PageEncoder::start(&opened, first, schema, memory, encoder);
-            while let Some((data, more)) = rows.next_encoded(&mut opened, &service, &call).await? {
-                for item in data {
-                    check_issuer(opened.issuer.as_ref()).await?;
-                    opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-                    yield item;
-                }
-                if more {
-                    opened.trailer.next = Some(rows.continuation(&mut opened, &service).await?);
-                    break;
-                }
-            }
-            if query_step::ends_early(rows.skip) { Err(cursor_expired())?; }
-            check_issuer(opened.issuer.as_ref()).await?;
-            opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
-            service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            yield rtdb_adapter_api::v1::QueryFrame { database_id: opened.frame_database(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(opened.trailer)) };
-        });
+        let stream = self.clone().query_stream(call, opened, first, schema, memory);
         let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(timed_frames(time, stream).map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
+    }
+
+    fn query_stream(
+        self, call: NativeCall, mut opened: OpenedQuery, first: Option<FundedBatch>,
+        schema: wire::OwnedSchema, memory: Arc<MemoryBudget>,
+    ) -> Output<proto::QueryFrame> {
+        Box::pin(async_stream::try_stream! {
+            let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
+            let schema_frame = query_ipc(opened.frame_database(), wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
+            self.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
+            yield schema_frame;
+            let mut rows = PageEncoder::start(&opened, first, schema, memory, encoder);
+            while let Some((data, more)) = rows.next_encoded(&mut opened, &self, &call).await? {
+                for item in data {
+                    opened.check_output(&self, &call).await?;
+                    yield item;
+                }
+                if more {
+                    opened.trailer.next = Some(rows.continuation(&mut opened, &self).await?);
+                    break;
+                }
+            }
+            opened.finish_page(rows.skip, &self, &call).await?;
+            yield proto::QueryFrame { database_id: opened.frame_database(), outcome: Some(proto::query_frame::Outcome::Trailer(opened.trailer)) };
+        })
     }
 
     /// Opens the query and pulls its first batch, opening it again on the newest root while a file it reads has gone.
@@ -426,35 +443,17 @@ impl NativeService {
         let (at, clock, offset) = applied_at(&request, continuation, now)?;
         let read = replica.read.admit(at, now, &call.cancellation).await?;
         let read_cut = read.cut();
-        let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
-        let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
+        let cut = query_step::recorded_cut(read_cut.recorded_time.map(|time| time.0), Timestamp::MIN.0);
+        let clock = Timestamp(query_step::statement_clock(exact, cut, clock.0));
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
         let held = HeldJudgement::new(self.node().monotonic());
         let cursor = self.open_replica_statement(call, request, &replica, read, reader_scope, clock).await?;
         let page = PageToken {
-            basis: read_cut.basis,
-            clock,
-            offset,
-            request: request_hash,
-            erasure,
-            sent: continued_rows(continuation.as_ref()),
+            basis: read_cut.basis, clock, offset, request: request_hash, erasure, sent: continued_rows(continuation.as_ref()),
         };
-        let trailer = proto::QueryTrailer {
-            basis: Some(page.basis.into()),
-            system_time_micros: cut.0,
-            ..Default::default()
-        };
-        Ok(OpenedQuery {
-            cursor,
-            target: QueryTarget::ExactReplica(replica),
-            issuer,
-            page,
-            limit,
-            trailer,
-            inflight,
-            held,
-        })
+        let trailer = proto::QueryTrailer { basis: Some(page.basis.into()), system_time_micros: cut, ..Default::default() };
+        Ok(OpenedQuery { cursor, target: QueryTarget::ExactReplica(replica), issuer, page, limit, trailer, inflight, held })
     }
 
     /// Runs the statement of `request` over `read`, which the replica admitted for `reader_scope`.
@@ -525,6 +524,12 @@ impl NativeService {
         {
             return self.open_exact_replica_query(call, request, checks, replica).await;
         }
+        self.open_catalog_query(call, request, checks).await
+    }
+
+    async fn open_catalog_query(
+        &self, call: &NativeCall, request: proto::QueryRequest, checks: RankChecks,
+    ) -> Result<OpenedQuery, AttemptError> {
         let selection = stated_selection(&request)?;
         if request.scoped_hold.is_some() {
             return Err(status::unsupported("row-visibility.exact-hold").into());
@@ -672,24 +677,28 @@ fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Opt
 }
 
 fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<Option<&Selector>, Status> {
-    use query_step::{ReadPoint, StatementIdentity};
-
+    use query_step::StatementIdentity;
     let identity = match &request.identity {
         None => StatementIdentity::Missing,
         Some(Identity::ByName(_)) => StatementIdentity::ByName,
         Some(Identity::DatabaseId(id)) => StatementIdentity::DatabaseId(id.len()),
     };
     let selection = request.selector.as_ref();
-    let point = match selection {
-        None | Some(Selector::Latest(_)) => ReadPoint::Current,
-        Some(Selector::AsOfMicros(_)) => ReadPoint::AsOf,
-        Some(Selector::At(_) | Selector::MinCut(_)) => ReadPoint::Position,
-        Some(Selector::Speculative(_)) => ReadPoint::Speculative,
-    };
+    let point = read_point(selection);
     if !query_step::admits_selection(identity, point) {
         return Err(status::incorrect("A statement names its database id for a position and reads by name otherwise"));
     }
     Ok(selection)
+}
+
+fn read_point(selection: Option<&Selector>) -> query_step::ReadPoint {
+    use query_step::ReadPoint;
+    match selection {
+        None | Some(Selector::Latest(_)) => ReadPoint::Current,
+        Some(Selector::AsOfMicros(_)) => ReadPoint::AsOf,
+        Some(Selector::At(_) | Selector::MinCut(_)) => ReadPoint::Position,
+        Some(Selector::Speculative(_)) => ReadPoint::Speculative,
+    }
 }
 
 /// Check visibility before opening a selector or consulting the replica's page token authority.
@@ -757,24 +766,30 @@ fn applied_at(
     continuation: Option<PageToken>,
     now: Timestamp,
 ) -> Result<(ReadSelector, Timestamp, u64), Status> {
-    let read_basis = |position| {
-        let Some(Identity::DatabaseId(id)) = request.identity.as_ref() else {
-            return Err(status::incorrect("A query position requires a database id"));
-        };
-        let database = id.as_ref().try_into().map_err(|_| status::incorrect("A database id holds 16 bytes"))?;
-        Ok(Basis::new(database, position))
+    use query_step::ReadStart;
+    match query_step::read_start(continuation, request.selector.as_ref()) {
+        ReadStart::Resume(page) => Ok((ReadSelector::exact(page.basis), page.clock, page.offset)),
+        ReadStart::Linearizable => Ok((ReadSelector::linearizable(), now, 0)),
+        ReadStart::Stated(selector) => stated_read(selector, request.identity.as_ref(), now),
+    }
+}
+
+fn read_basis(identity: Option<&Identity>, position: u64) -> Result<Basis, Status> {
+    let Some(Identity::DatabaseId(id)) = identity else {
+        return Err(status::incorrect("A query position requires a database id"));
     };
-    Ok(match continuation {
-        Some(page) => (ReadSelector::exact(page.basis), page.clock, page.offset),
-        None => match request.selector.as_ref() {
-            None => (ReadSelector::linearizable(), now, 0),
-            Some(Selector::Latest(_)) => (ReadSelector::latest(), now, 0),
-            Some(Selector::MinCut(position)) => (ReadSelector::at_least(read_basis(*position)?), now, 0),
-            Some(Selector::At(position)) => (ReadSelector::exact(read_basis(*position)?), now, 0),
-            Some(Selector::AsOfMicros(time)) => (ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0),
-            Some(Selector::Speculative(_)) => return Err(status::incorrect("A statement cannot read a speculative head")),
-        },
-    })
+    let database = id.as_ref().try_into().map_err(|_| status::incorrect("A database id holds 16 bytes"))?;
+    Ok(Basis::new(database, position))
+}
+
+fn stated_read(selector: &Selector, identity: Option<&Identity>, now: Timestamp) -> Result<(ReadSelector, Timestamp, u64), Status> {
+    match selector {
+        Selector::Latest(_) => Ok((ReadSelector::latest(), now, 0)),
+        Selector::MinCut(position) => Ok((ReadSelector::at_least(read_basis(identity, *position)?), now, 0)),
+        Selector::At(position) => Ok((ReadSelector::exact(read_basis(identity, *position)?), now, 0)),
+        Selector::AsOfMicros(time) => Ok((ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0)),
+        Selector::Speculative(_) => Err(status::incorrect("A statement cannot read a speculative head")),
+    }
 }
 
 #[cfg(test)]

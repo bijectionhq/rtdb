@@ -23642,7 +23642,7 @@ rust/crates/native-api/src/grpc/changes.rs	write_change_image	shell	joins the sy
 rust/crates/native-api/src/grpc/changes.rs	write_values	shell	builds and serializes Arrow columns under checked field, image and stream reservations
 rust/crates/native-api/src/grpc/mod.rs	cursor_expired	shell	Maps the fixed cursor expiration anomaly to the native gRPC status.
 rust/crates/native-api/src/grpc/mod.rs	advertise_streams	shell	Assembles the feature order, service limits, bounded wait and key range from capabilities_step.
-rust/crates/native-api/src/grpc/query.rs	applied_at	shell	reads the selector, the clock and the offset of each kind of selection
+rust/crates/native-api/src/grpc/query.rs	applied_at	shell	Renders read_start with a resumed page taking precedence over the request selector.
 rust/crates/native-api/src/grpc/query.rs	catalog_access	shell	Maps query_progress and ranked proof refusals to the native capability errors.
 rust/crates/native-api/src/grpc/query.rs	catalog_claim	shell	Seals the admitted footprint and page clock with the issuer when claim_source selects a tracked query.
 rust/crates/native-api/src/grpc/query.rs	catalog_start	shell	Resolves token authority, scope and continuation and asks reads_at_cut which clock applies.
@@ -23650,6 +23650,8 @@ rust/crates/native-api/src/grpc/query.rs	catalog_statement	shell	Captures the ad
 rust/crates/native-api/src/grpc/query.rs	catalog_trailer	shell	Encodes the claim and progress fields returned by trailer_progress.
 rust/crates/native-api/src/grpc/query.rs	check_erased_since	shell	asks the database or the exact replica whether an erase met the held rows
 rust/crates/native-api/src/grpc/query.rs	check_issuer	shell	Forwards the readability check to the token issuer when present.
+rust/crates/native-api/src/grpc/query.rs	check_output	shell	Checks the issuer, cursor context and target delivery in order.
+rust/crates/native-api/src/grpc/query.rs	check_prefix	shell	Passes the discarded slice to digest_prefix tracking and checks order_changed at the boundary.
 rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	Obtains the current read admission and maps its check_page refusal to gRPC.
 rust/crates/native-api/src/grpc/query.rs	check_target_attachment	shell	Reopens the target and passes target equality and read handle identity to same_enrollment before readmission.
 rust/crates/native-api/src/grpc/query.rs	check_target_delivery	shell	Checks erasure clearance, renews the caller and obtains the target-specific release.
@@ -23658,32 +23660,39 @@ rust/crates/native-api/src/grpc/query.rs	continued_erasure	shell	refuses a page 
 rust/crates/native-api/src/grpc/query.rs	continued_page	shell	resumes a page token or takes an issuer for the first page; resumes decides
 rust/crates/native-api/src/grpc/query.rs	continued_rows	shell	reads the digest that a page token carries
 rust/crates/native-api/src/grpc/query.rs	decode_query_arguments	shell	is_single_row decides; reads one Arrow batch and names both refusals
-rust/crates/native-api/src/grpc/query.rs	encode	shell	Slices and encodes the page cut, recording its row digest and checking the prefix on arrival.
+rust/crates/native-api/src/grpc/query.rs	encode	shell	Applies page_cut and check_prefix before encoding the retained slice.
 rust/crates/native-api/src/grpc/query.rs	execute_catalog	shell	Decodes parameters, prepares the statement in its plan scope and executes it.
-rust/crates/native-api/src/grpc/query.rs	fingerprint	shell	hashes the parts of a request that a page token binds
+rust/crates/native-api/src/grpc/query.rs	fingerprint	shell	Hashes the target, statements and parameters before the ordered fingerprint_flags markers.
+rust/crates/native-api/src/grpc/query.rs	finish_page	shell	Requires page_end and check_output before returning the trailer.
 rust/crates/native-api/src/grpc/query.rs	first_batch_once	shell	opens the query and pulls one batch; loss_judged_by judges a lost file
 rust/crates/native-api/src/grpc/query.rs	frame_database	shell	Encodes the database ID selected by frame_identity as frame bytes or an empty field.
+rust/crates/native-api/src/grpc/query.rs	hash_flags	shell	Appends marker bytes in protocol order for the fingerprint_flags tuple.
 rust/crates/native-api/src/grpc/query.rs	main_statement	shell	Opens the attached read under caller cancellation and rechecks the attachment.
-rust/crates/native-api/src/grpc/query.rs	next_encoded	shell	Consumes the prefetched batch before advancing the held cursor and propagates lost-file judgements.
+rust/crates/native-api/src/grpc/query.rs	next_encoded	shell	Reads the prefetched or next batch and yields according to pause_after_batch.
 rust/crates/native-api/src/grpc/query.rs	of	shell	Requires both rank flags via present in wire field order.
-rust/crates/native-api/src/grpc/query.rs	open_exact_replica_query	shell	admits a read on an exact replica, runs its statement and assembles the opened query
+rust/crates/native-api/src/grpc/query.rs	open_catalog_query	shell	Admits a catalog statement and builds its trailer from the selected claim source.
+rust/crates/native-api/src/grpc/query.rs	open_exact_replica_query	shell	Uses read_start and recorded_cut to bind the replica read and statement clock to its page.
 rust/crates/native-api/src/grpc/query.rs	open_first_batch	shell	opens the query again on the newest root while on_newest_root says so
 rust/crates/native-api/src/grpc/query.rs	open_replica_statement	shell	admits, prepares and executes the statement of a replica read
-rust/crates/native-api/src/grpc/query.rs	open_v1_query	shell	Routes catalog misses to enrolled replicas and assembles the admitted statement, claim and trailer.
+rust/crates/native-api/src/grpc/query.rs	open_v1_query	shell	Routes an enrolled replica or opens a catalog query.
 rust/crates/native-api/src/grpc/query.rs	page_order_changed	shell	names one refusal
 rust/crates/native-api/src/grpc/query.rs	page_token_expiry	shell	token_lapse decides; reads the clock of the node
 rust/crates/native-api/src/grpc/query.rs	page_window	shell	page_rows decides; names the refusal of a limit
+rust/crates/native-api/src/grpc/query.rs	query_stream	shell	Emits the schema and admitted rows and seals a continuation before finish_page.
+rust/crates/native-api/src/grpc/query.rs	read_basis	shell	Parses the database id required for a position selector.
+rust/crates/native-api/src/grpc/query.rs	read_point	shell	Projects a selector into the ReadPoint used by admits_selection.
 rust/crates/native-api/src/grpc/query.rs	renew_caller	shell	refuses a caller whose account was withdrawn
 rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	Reports restricted visibility before parsing the selector and passes the admitted scope and request flags to serves_exact_read.
 rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refused capability of each RankRefusal
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
-rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	Projects the protobuf identity and selector into admits_selection and returns the original selector or a wire refusal.
+rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	Passes projected identity and read_point to admits_selection.
 rust/crates/native-api/src/grpc/query.rs	retold_status	shell	Decodes the status and maps late_status to the statement clock or the original transport error.
+rust/crates/native-api/src/grpc/query.rs	stated_read	shell	Renders the selector chosen by read_start with its clock and initial offset.
 rust/crates/native-api/src/grpc/query.rs	statement_text	shell	Maps the absence of a single SQL statement from Query::statement_text to an incorrect-request status.
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
 rust/crates/native-api/src/grpc/query.rs	timed_frames	shell	Polls the stream under StatementTime and checks the deadline before yielding each buffered frame.
-rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams the schema, encoded batches and trailer under check_target_delivery for each frame.
+rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Opens the first batch and times query_stream under the statement deadline.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clone of the running SHA-256 state without consuming the stream.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	identity_columns	shell	Builds Arrow readers in schema order and retains the reader and column pairs selected by pair.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	pass	shell	Visits the paired columns in row order between first_row and next_row and updates the digest with row_bytes.
