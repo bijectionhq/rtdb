@@ -110,15 +110,29 @@ fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
     Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &mut |query, ()| Ok(or_same(query, rules::condition_by_conjuncts(query)?)))
 }
 
-/// Moves selections, conditions and bounds towards the scans, from the leaves up. The outermost of a run of inner and
-/// cross joins then reorders that run, as the reference's mega-join does.
+/// A slice observes probe order even through a stable sort whose keys can tie.
+fn observes_join_order(node: &RelationNode) -> bool {
+    match node {
+        RelationNode::Limit { offset, fetch, .. } | RelationNode::SortLimit { offset, fetch, .. } =>
+            offset.is_some() || fetch.is_some(),
+        _ => false,
+    }
+}
+
+/// Push selections and bounds even under a slice, but only reorder a whole, unobserved join run.
 fn push(query: &Arc<Relation>) -> Result<Rewrite> {
-    let below = |query: &Arc<Relation>, input: &Arc<Relation>, _: bool| {
+    #[derive(Clone, Copy)]
+    enum Position { Root, Member, Observed }
+
+    let below = |query: &Arc<Relation>, input: &Arc<Relation>, position: Position| {
         if query.node().pushdown_barrier() { return None; }
+        if matches!(position, Position::Observed) || observes_join_order(query.node()) { return Some(Position::Observed); }
         let parent = reorderable_join(query);
-        Some(step::outer_join_run(parent, parent && reorderable_join(input)))
+        Some(if step::outer_join_run(parent, parent && reorderable_join(input)) { Position::Root } else { Position::Member })
     };
-    Rewrite::from_the_leaves(query, true, &below, &mut push_node)
+    Rewrite::from_the_leaves(query, Position::Root, &below, &mut |query, position| {
+        push_node(query, matches!(position, Position::Root))
+    })
 }
 
 fn push_node(query: &Arc<Relation>, outermost: bool) -> Result<Rewrite> {
@@ -471,6 +485,9 @@ fn order_joins(
     outermost: bool,
 ) -> Result<Arc<PhysicalNode>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        if observes_join_order(relation.node()) {
+            return Ok(PhysicalNode::lower_with_scan_paths(relation, scan_path));
+        }
         let run = reorderable_join(&relation);
         let mut children = Vec::new();
         // Keep the materialized binding's original identity when rewriting the body.
@@ -1011,6 +1028,28 @@ mod tests {
         }
         assert_eq!(scanned, 3);
         assert_eq!(prepare(Arc::clone(&planned)).unwrap(), planned);
+    }
+
+    #[test]
+    fn a_slice_keeps_the_join_run_and_probe_order_even_through_a_sort_with_ties() {
+        let [a, b, c] = [0, 1, 2].map(field);
+        let first = Arc::new(Relation::join(named_scan("a", &a), named_scan("b", &b), JoinKind::Cross, None).unwrap());
+        let joined = equijoin(first, named_scan("c", &c), &a, &c);
+        let key = crate::SortExpr { expr: a.expression(), descending: false, nulls_first: false };
+        let sorted = Arc::new(Arc::clone(&joined).sort(vec![key]).unwrap());
+        let one = Some(Expr::Literal(Value::I64(1)));
+        for input in [joined, sorted] {
+            for (offset, fetch) in [(one.clone(), None), (None, one.clone())] {
+                let page = Arc::new(Arc::clone(&input).limit(offset, fetch).unwrap());
+                let mut statistics = TableCounts(BTreeMap::from([("a", 100), ("b", 20), ("c", 1)]));
+                let prepared = prepare_with_statistics(page, &mut statistics).unwrap();
+                let join = &prepared.children()[0];
+                assert!(matches!(join.logical().node(), RelationNode::Join { kind: JoinKind::Inner, .. }));
+                assert_eq!(join.children()[0].schema().ids(), BTreeSet::from([a.id, b.id]));
+                assert_eq!(join.children()[1].schema().ids(), BTreeSet::from([c.id]));
+                assert_eq!(join_evidence(join), None);
+            }
+        }
     }
 
     #[test]

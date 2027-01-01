@@ -451,6 +451,7 @@
 -- A computed expression can observe a skipped row or fail on it, so it blocks this rewrite even when immutable.
 -- Filters, merge inputs and earlier fetches keep their own boundaries.
 -- A bounded answer preserves ordered occurrences and every cursor suffix under the same visibility, residual and tie order.
+-- An offset or fetch keeps the join order below it when a permutation could change the chosen occurrences, including among tied sort keys.
 -- A required read failure survives slicing, including when a successful read would yield no disclosed rows.
 -- Selection may cross a projection, rename or extension of direct copies by substituting the source slots and keeping inherited extension columns.
 -- Every retained output must be a copy, including siblings the predicate never mentions.
