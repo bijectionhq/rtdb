@@ -211,6 +211,15 @@ struct ScanReadAhead {
     batch: RangeReadBatch,
 }
 
+/// Published rows size speculative work only.
+/// A later pull still admits the next task if visibility or filtering left the prefix short.
+fn prefetch_remaining(needed: Option<usize>, published: Option<i64>) -> Option<usize> {
+    needed.map(|rows| match published.and_then(|n| usize::try_from(n).ok()) {
+        Some(count) => rows.saturating_sub(count),
+        None => 0,
+    })
+}
+
 struct ScanProjection {
     columns: Vec<String>,
     _reservation: Arc<MemoryReservation>,
@@ -974,11 +983,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     fn lookahead_entry_page(
         entry: &Page, loaded: &BTreeMap<usize, LoadedPage>, next: usize, file: usize, pruning: PruningOptions,
-    ) -> Option<usize> {
-        let PageSource::File { file: next_file, page, .. } = entry.source else { return None };
+    ) -> Option<(usize, Option<i64>)> {
+        let PageSource::File { file: next_file, page, rows, .. } = entry.source else { return None };
         let keep = next_file == file && !loaded.contains_key(&next)
             && !select_pages_from_iter(std::iter::once(&entry.summary), pruning, |_| entry.content_matches).is_empty();
-        keep.then_some(page)
+        keep.then_some((page, rows))
     }
 
     fn lookahead_page_for(
@@ -987,14 +996,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         tasks: &mut Option<ScanTaskPlan>,
         index: usize,
         file: usize,
-        page: usize,
         offset: usize,
         pruning: PruningOptions,
-    ) -> Option<usize> {
-        if offset == 0 { return partition_step::initial_lookahead(loaded.contains_key(&index), tasks.is_some()).then_some(page); }
-        let task = tasks.as_mut()?.look_ahead(offset - 1)?;
+    ) -> Option<(usize, Option<i64>)> {
+        let task = tasks.as_mut()?.look_ahead(offset)?;
         let [next] = task.pages.as_slice() else { return None };
-        if Some(*next) != index.checked_add(offset) { return None; }
+        if Some(*next) != index.checked_add(offset + 1) { return None; }
         Self::lookahead_entry_page(pages.page(*next), loaded, *next, file, pruning)
     }
 
@@ -1008,13 +1015,22 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn read_ahead_from(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
-        let PageSource::File { file, page, .. } = self.pages.page(index).source else { return Ok(None); };
+        let PageSource::File { file, page, rows, .. } = self.pages.page(index).source else { return Ok(None); };
+        let mut needed = prefetch_remaining(self.prefix.map(NonZeroUsize::get), rows);
+        if needed == Some(0) || !partition_step::initial_lookahead(self.loaded.contains_key(&index), self.tasks.is_some()) {
+            return Ok(None);
+        }
         let Some(projection) = self.files.projection.get() else { return Ok(None); };
         let Some(data) = self.files.file(file).try_lock() else { return Ok(None); };
         let memory = self.read.evaluator.memory();
         let (pages, loaded, tasks) = (&self.pages, &self.loaded, &mut self.tasks);
-        let mut candidates = (0..=SCAN_LOOK_AHEAD_TASKS)
-            .map_while(|offset| Self::lookahead_page_for(pages, loaded, tasks, index, file, page, offset, pruning));
+        let following = (0..SCAN_LOOK_AHEAD_TASKS).map_while(|offset| {
+            if needed == Some(0) { return None; }
+            let (page, rows) = Self::lookahead_page_for(pages, loaded, tasks, index, file, offset, pruning)?;
+            needed = prefetch_remaining(needed, rows);
+            Some(page)
+        });
+        let mut candidates = std::iter::once(page).chain(following);
         data.read_ahead(&mut candidates, SCAN_LOOK_AHEAD_TASKS + 1, &projection.columns, memory)
     }
 
@@ -1243,9 +1259,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn dispatch_planned_task(&mut self, task: ScanTask) -> Result<Option<ResolvedScanTask>> {
-        let Some(reservation) = self.parallel_reservation() else { return self.resolve_task(&task).await.map(Some); };
-        let mut tasks = self.independent_tasks(task)?;
-        if let [task] = tasks.make_contiguous() { return self.resolve_task(task).await.map(Some); }
+        let Some((mut tasks, reservation)) = self.independent_tasks(&task)? else {
+            return self.resolve_task(&task).await.map(Some);
+        };
+        tasks.push_front(task);
         self.run_parallel_tasks(tasks, reservation).await?;
         Ok(None)
     }
@@ -1293,10 +1310,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         memory.try_reserve(SCAN_WORKERS * (size_of::<Self>() + 4096))
     }
 
-    fn single_file_task(pages: &PageDescriptors, task: &ScanTask) -> Option<usize> {
+    fn single_file_task(pages: &PageDescriptors, task: &ScanTask) -> Option<(usize, Option<i64>)> {
         let [index] = task.pages.as_slice() else { return None };
         match pages.page(*index).source {
-            PageSource::File { file, .. } => Some(file),
+            PageSource::File { file, rows, .. } => Some((file, rows)),
             PageSource::Live { .. } => None,
         }
     }
@@ -1313,28 +1330,32 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
 
-    fn next_independent_file(&mut self, files: &[usize]) -> Result<Option<(usize, ScanTask)>> {
+    fn next_independent_file(&mut self, files: &[usize]) -> Result<Option<(usize, Option<i64>, ScanTask)>> {
         let Some(plan) = self.tasks.as_mut() else { return Ok(None) };
         // Apply the same range admission before assigning a lookahead task to a worker.
         Self::skip_filtered_lookahead(&self.read, plan)?;
         let file = plan.look_ahead(0).and_then(|task| Self::single_file_task(&self.pages, task));
-        let Some(file) = file else { return Ok(None) };
+        let Some((file, rows)) = file else { return Ok(None) };
         if files.contains(&file) { return Ok(None); }
-        Ok(plan.next()?.map(|task| (file, task)))
+        Ok(plan.next()?.map(|task| (file, rows, task)))
     }
 
-    fn independent_tasks(&mut self, first: ScanTask) -> Result<VecDeque<ScanTask>> {
-        let first_file = Self::single_file_task(&self.pages, &first);
-        let mut tasks = VecDeque::from([first]);
-        let Some(first_file) = first_file else { return Ok(tasks); };
-        let mut files = Vec::with_capacity(SCAN_WORKERS);
-        files.push(first_file);
-        while files.len() < SCAN_WORKERS {
-            let Some((file, task)) = self.next_independent_file(&files)? else { break; };
-            files.push(file);
+    fn independent_tasks(&mut self, first: &ScanTask) -> Result<Option<(VecDeque<ScanTask>, Arc<MemoryReservation>)>> {
+        let Some((first_file, rows)) = Self::single_file_task(&self.pages, first) else { return Ok(None); };
+        let mut needed = prefetch_remaining(self.prefix.map(NonZeroUsize::get), rows);
+        if needed == Some(0) { return Ok(None); }
+        let Some(reservation) = self.parallel_reservation() else { return Ok(None); };
+        let mut tasks = VecDeque::new();
+        let mut files = [first_file; SCAN_WORKERS];
+        while needed != Some(0) {
+            let (seen, free) = files.split_at_mut(tasks.len() + 1);
+            let Some(slot) = free.first_mut() else { break; };
+            let Some((file, rows, task)) = self.next_independent_file(seen)? else { break; };
+            needed = prefetch_remaining(needed, rows);
+            *slot = file;
             tasks.push_back(task);
         }
-        Ok(tasks)
+        Ok((!tasks.is_empty()).then_some((tasks, reservation)))
     }
 
     fn task_worker(&self) -> Self {
@@ -2382,6 +2403,19 @@ mod pruning_tests {
             group_reservations: vec![memory.reserve(256).unwrap()],
         })));
         scan
+    }
+
+    #[test]
+    fn prefetch_counts_known_page_rows_and_leaves_an_unbounded_scan_unrestricted() {
+        assert_eq!(prefetch_remaining(None, None), None);
+        assert_eq!(prefetch_remaining(None, Some(99)), None);
+        assert_eq!(prefetch_remaining(Some(2), None), Some(0));
+        assert_eq!(prefetch_remaining(Some(2), Some(-1)), Some(0));
+        let rest = prefetch_remaining(Some(9), Some(6));
+        assert_eq!(rest, Some(3));
+        assert_eq!(prefetch_remaining(rest, Some(0)), rest);
+        assert_eq!(prefetch_remaining(rest, Some(3)), Some(0));
+        assert_eq!(prefetch_remaining(rest, Some(4)), Some(0));
     }
 
     #[test]
