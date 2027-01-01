@@ -78,6 +78,21 @@ impl Answered {
     pub(super) fn kept(self) -> bool {
         !matches!(self, Self::Refused)
     }
+
+    /// The field of a `rtdb.tx.RecordedSubmission` that carries the kept arm: `applied_primary` or `full_primary`. The field
+    /// alone tells a reader how the submission was answered.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> !(self is Refused),
+        self is Applied ==> out == Some(13u32),
+        self is Full ==> out == Some(15u32),
+    ))]
+    pub(super) fn arm_field(self) -> Option<u32> {
+        match self {
+            Self::Applied => Some(13),
+            Self::Full => Some(15),
+            Self::Refused => None,
+        }
+    }
 }
 
 /// A capacity refusal retains the operations for replay but does not apply them.

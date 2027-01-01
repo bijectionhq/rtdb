@@ -8,12 +8,47 @@
   ],
   "required_functions": {
     "proof::kept_arm::Answered::kept": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+    "proof::kept_arm::Answered::arm_field": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::kept_arm::applied": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::kept_arm::sole": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::laws::only_an_applied_client_submission_is_an_append": "verification/verus/kept_arm/laws.rs"
   },
   "controls": {
+    "a_full_arm_is_written_as_applied": {
+      "defect": "The arm of a capacity refusal is recorded as applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "            Self::Full => Some(15),",
+          "replace": "            Self::Full => Some(13),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "function": "arm_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_writes_its_arm": {
+      "defect": "A refusal that keeps no arm writes one in its record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "            Self::Refused => None,\n        }\n    }\n",
+          "replace": "            Self::Refused => Some(15),\n        }\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "function": "arm_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_publication_is_not_told": {
       "defect": "An applied publication is recorded as an append.",
       "mutate": [

@@ -137,6 +137,11 @@ pub open spec fn passes_a_suspension(kind: EffectKind) -> bool {
     erasing(kind) || kind is CountGroup || kind is FoldExpired
 }
 
+/// Every effect that changes a row names it by a key, except an erase by the storage address. The key of a put is a cell.
+pub open spec fn names_a_key(kind: EffectKind, readable: bool) -> bool {
+    change_of(kind) is Some && !(kind is EraseIid) && (kind is Put ==> readable)
+}
+
 pub open spec fn has_event(change: RowChange) -> bool { !(change is Versions) }
 
 pub open spec fn unsigned(change: RowChange, typed: bool) -> bool { typed && change is Row }
@@ -155,6 +160,17 @@ impl EffectKind {
             Self::EraseVersions => Some(RowChange::Versions),
             Self::FamilyErase | Self::RowsOwed | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
             | Self::Place => None,
+        }
+    }
+
+    /// Whether it names its row by a key. `readable` says that the cells of a put hold one that can be read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == names_a_key(self, readable)))]
+    pub fn keys_its_row(self, readable: bool) -> bool {
+        match self {
+            Self::Put => readable,
+            Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseVersions => true,
+            Self::EraseIid | Self::FamilyErase | Self::RowsOwed | Self::CountGroup | Self::CensusIndex
+            | Self::FoldExpired | Self::Place => false,
         }
     }
 

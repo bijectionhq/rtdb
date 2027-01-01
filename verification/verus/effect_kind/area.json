@@ -26,6 +26,7 @@
     "proof::effect_kind::EffectKind::erases": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::ends_unnamed_rows": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::is_tally": "rust/crates/tx-derive/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::keys_its_row": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::commits_beyond_erasure": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::stages_event": "rust/crates/tx-derive/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx-derive/src/record_effect/kind.rs",
@@ -36,6 +37,57 @@
     "proof::recorded::Effect::commits_beyond_erasure": "rust/crates/tx-derive/src/record_effect/recorded.rs"
   },
   "controls": {
+    "an_unreadable_put_names_a_key": {
+      "defect": "A put whose cells hold no readable key tells the versions that it names a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "            Self::Put => readable,",
+          "replace": "            Self::Put => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "function": "keys_its_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_by_address_names_a_key": {
+      "defect": "An erase by the storage address claims a key that it does not give.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "Self::Erase | Self::EraseVersions => true,\n            Self::EraseIid | Self::FamilyErase",
+          "replace": "Self::Erase | Self::EraseVersions | Self::EraseIid => true,\n            Self::FamilyErase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "function": "keys_its_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_of_versions_names_no_key": {
+      "defect": "An erase of named versions hides the key of the row that it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "Self::Erase | Self::EraseVersions => true,\n            Self::EraseIid | Self::FamilyErase",
+          "replace": "Self::Erase => true,\n            Self::EraseVersions | Self::EraseIid | Self::FamilyErase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "function": "keys_its_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erased_version_owes_an_address": {
       "defect": "Claim that also the erase of named versions owes an address through its event.",
       "mutate": [

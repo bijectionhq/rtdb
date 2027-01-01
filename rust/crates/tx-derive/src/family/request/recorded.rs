@@ -677,12 +677,7 @@ impl Recorded {
                     if let Some(primary) = &submission.primary {
                         encode_bytes_field(11, primary, sub_buf);
                     }
-                    let kept_tag = match submission.answered {
-                        Answered::Applied => Some(13u32),
-                        Answered::Full => Some(15u32),
-                        Answered::Refused => None,
-                    };
-                    if let Some(tag) = kept_tag {
+                    if let Some(tag) = submission.answered.arm_field() {
                         if let Some(arm_bytes) = precomputed_arm {
                             encode_bytes_field(tag, arm_bytes, sub_buf);
                         } else {

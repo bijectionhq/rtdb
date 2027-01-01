@@ -83,13 +83,8 @@ impl Effect {
 
     /// Whether [`Self::row_key`] would return `Some`, without cloning the entity id.
     pub fn has_row_key(&self) -> bool {
-        match self {
-            Self::Put { cells, .. } => cells.get("_id").is_some_and(Value::is_owned_entity_id),
-            Self::Delete { .. } | Self::Erase { .. } | Self::DeletePlaced { .. } | Self::EraseVersions { .. } => true,
-            Self::EraseIid { .. }
-            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::FoldExpired { .. } => false,
-        }
+        let readable = matches!(self, Self::Put { cells, .. } if cells.get("_id").is_some_and(Value::is_owned_entity_id));
+        self.kind().keys_its_row(readable)
     }
 
     /// The table and storage key signed in the commit for this row change.
@@ -252,6 +247,28 @@ mod tests {
         let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![KeyId::of(b"a").0, KeyId::of(b"b").0], part: 0, more: false }];
         assert_eq!(closed_by(&resolution), vec![KeyId::of(b"a"), KeyId::of(b"b")]);
         assert!(closed_by(&[]).is_empty());
+    }
+
+    #[test]
+    fn an_effect_has_a_row_key_exactly_where_one_can_be_read() {
+        let (table, id) = (TableRef::new("app", "grants"), EntityId::Binary(b"g".to_vec()));
+        let iid = Iid([1; 16]);
+        let put = |cells: &[(&str, Value)]| Effect::Put {
+            table: table.clone(), valid: Interval::ALL,
+            cells: cells.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(),
+        };
+        for (effect, keyed) in [
+            (put(&[("_id", Value::Binary(b"g".to_vec()))]), true),
+            (put(&[("_id", Value::Null)]), false),
+            (put(&[]), false),
+            (Effect::Delete { table: table.clone(), id: id.clone(), valid: Interval::ALL, units: BTreeSet::new() }, true),
+            (Effect::Erase { table: table.clone(), id: id.clone() }, true),
+            (Effect::EraseIid { table: table.clone(), id: id.clone(), iid }, false),
+            (Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![[1; 32]], part: 0, more: false }, false),
+        ] {
+            assert_eq!(effect.has_row_key(), keyed, "{effect:?}");
+            assert_eq!(effect.row_key().is_some(), keyed, "{effect:?}");
+        }
     }
 
     #[test]

@@ -217013,6 +217013,7 @@
         "rtdb_tx_derive::record_effect::kind::EffectKind::ends_unnamed_rows": "rust/crates/tx-derive/src/record_effect/kind.rs",
         "rtdb_tx_derive::record_effect::kind::EffectKind::erases": "rust/crates/tx-derive/src/record_effect/kind.rs",
         "rtdb_tx_derive::record_effect::kind::EffectKind::is_tally": "rust/crates/tx-derive/src/record_effect/kind.rs",
+        "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row": "rust/crates/tx-derive/src/record_effect/kind.rs",
         "rtdb_tx_derive::record_effect::kind::EffectKind::ledger_part": "rust/crates/tx-derive/src/record_effect/kind.rs",
         "rtdb_tx_derive::record_effect::kind::EffectKind::row_change": "rust/crates/tx-derive/src/record_effect/kind.rs",
         "rtdb_tx_derive::record_effect::kind::EffectKind::stages_row": "rust/crates/tx-derive/src/record_effect/kind.rs",
@@ -217131,6 +217132,7 @@
         "rtdb_tx_derive::family::request::canonical::CanonicalRequest::as_bytes": "rust/crates/tx-derive/src/family/request/canonical.rs",
         "rtdb_tx_derive::family::request::canonical::RecordedRequest::as_bytes": "rust/crates/tx-derive/src/family/request/canonical.rs",
         "rtdb_tx_derive::family::request::canonical::RecordedRequest::from_log": "rust/crates/tx-derive/src/family/request/canonical.rs",
+        "rtdb_tx_derive::family::request::kept_arm::Answered::arm_field": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::kept_arm::Answered::kept": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::kept_arm::applied": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
@@ -217240,6 +217242,41 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "an_unreadable_put_names_a_key": {
+          "function": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "            Self::Put => readable,",
+          "replace": "            Self::Put => true,",
+          "defect": "A put whose cells hold no readable key tells the versions that it names a row."
+        },
+        "an_erase_by_address_names_a_key": {
+          "function": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "Self::Erase | Self::EraseVersions => true,\n            Self::EraseIid | Self::FamilyErase",
+          "replace": "Self::Erase | Self::EraseVersions | Self::EraseIid => true,\n            Self::FamilyErase",
+          "defect": "An erase by the storage address claims a key that it does not give."
+        },
+        "an_erase_of_versions_names_no_key": {
+          "function": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
+          "file": "rust/crates/tx-derive/src/record_effect/kind.rs",
+          "find": "Self::Erase | Self::EraseVersions => true,\n            Self::EraseIid | Self::FamilyErase",
+          "replace": "Self::Erase => true,\n            Self::EraseVersions | Self::EraseIid | Self::FamilyErase",
+          "defect": "An erase of named versions hides the key of the row that it names."
+        },
+        "a_full_arm_is_written_as_applied": {
+          "function": "rtdb_tx_derive::family::request::kept_arm::Answered::arm_field",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "            Self::Full => Some(15),",
+          "replace": "            Self::Full => Some(13),",
+          "defect": "The arm of a capacity refusal is recorded as applied."
+        },
+        "a_refusal_writes_its_arm": {
+          "function": "rtdb_tx_derive::family::request::kept_arm::Answered::arm_field",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "            Self::Refused => None,\n        }\n    }\n",
+          "replace": "            Self::Refused => Some(15),\n        }\n    }\n",
+          "defect": "A refusal that keeps no arm writes one in its record."
+        },
         "registry_newest_version_takes_the_last": {
           "function": "rtdb_tx_derive::record_effect::effect_step::newest_version",
           "file": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
