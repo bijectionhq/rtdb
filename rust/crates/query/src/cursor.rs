@@ -159,7 +159,8 @@ impl PreparedQuery {
         row: usize,
         types: &[LogicalType],
     ) -> Result<ClaimFootprint> {
-        let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
+        let [declared] = self.compiled.declared(self.relation(), types.len(), [EmissionMode::Execution]);
+        let execution_types = declared_field_types(declared, types, EmissionMode::Execution);
         let parameters = BoundParameters::from_arrow(batch.clone(), row, execution_types, &context.memory)?;
         Ok(self.scan_claim_footprint(context, parameters.as_parameters(), true))
     }
@@ -349,10 +350,11 @@ impl PreparedQuery {
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
-        let schema = self.emit_result_schema(context.binding(), &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
+        let [fields, execution] = self.declarations(parameters.len());
+        let schema = self.emit_result_schema(context.binding(), &declared_value_types(fields, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         self.open_bound(context, schema, fill_row_batches, move |memory| {
-            let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
+            let types = declared_value_types(execution, &parameters);
             let result = BoundParameters::new(parameters, types, memory);
             drop(temporary);
             result
@@ -369,19 +371,22 @@ impl PreparedQuery {
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
-        let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
+        let [fields, execution] = self.declarations(types.len());
+        let execution_types = declared_field_types(execution, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
         let deps = self.relation().dependencies();
         let context = context.open_statement(&deps).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context, &deps)?;
-        let schema = self.emit_result_schema(context.binding(), &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
+        let schema = self.emit_result_schema(context.binding(), &declared_field_types(fields, types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, fill_row_batches, |_| Ok(parameters)).await
     }
 
-    fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(self.relation(), width, mode) }
+    fn declarations(&self, width: usize) -> [Vec<Option<LogicalType>>; 2] {
+        self.compiled.declared(self.relation(), width, [EmissionMode::ArrowFields, EmissionMode::Execution])
+    }
 
     fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(self.relation()) }
 

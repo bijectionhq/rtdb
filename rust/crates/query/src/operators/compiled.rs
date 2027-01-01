@@ -155,7 +155,7 @@ impl Projections {
 
 #[cfg(test)]
 mod tests {
-    use super::super::runtime_schema::{EmittedRelation, declared_parameter_types};
+    use super::super::runtime_schema::EmittedRelation;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, EmissionMode, Field, RelationNode};
     use rtdb_storage_encoding::logical::LogicalType as L;
@@ -196,12 +196,18 @@ mod tests {
     }
 
     #[test]
-    fn a_query_computes_its_declared_parameter_types() {
-        let relation = parameter_values(L::Scalar(ScalarType::U32));
+    fn a_query_collects_both_parameter_modes_without_filling_unmentioned_slots() {
+        let ty = L::Scalar(ScalarType::U32);
+        let relation = parameter_values(ty.clone());
         let compiled = CompiledQuery::new();
-        for (width, mode) in [(1, EmissionMode::Execution), (3, EmissionMode::Execution), (1, EmissionMode::ArrowFields), (0, EmissionMode::Execution),
-            (2, EmissionMode::Execution), (2, EmissionMode::ArrowFields)] {
-            assert_eq!(&*compiled.declared(&relation, width, mode).unwrap(), declared_parameter_types(&relation, width, mode).as_slice());
+        let modes = [EmissionMode::ArrowFields, EmissionMode::Execution];
+        for width in [1, 3, 0, 2] {
+            let [fields, execution] = compiled.declared(&relation, width, modes);
+            for (slots, mode) in [fields, execution].into_iter().zip(modes) {
+                let expected = (0..width).map(|index| (index == 0).then(|| mode.field_type(&ty))).collect::<Vec<_>>();
+                assert_eq!(slots, expected);
+                assert_eq!(compiled.declared(&relation, width, [mode]), [expected]);
+            }
         }
     }
 

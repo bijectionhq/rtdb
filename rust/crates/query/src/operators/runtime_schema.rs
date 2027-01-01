@@ -13,10 +13,10 @@ mod schema_step;
 use schema_step::{BinaryRule, EmittedNode, OperandCheck, SourceRule, UnaryRule};
 
 impl super::compiled::CompiledQuery {
-    /// The parameter types `relation` declares for `width` parameters.
-    pub fn declared(&self, relation: &Relation, width: usize, mode: EmissionMode) -> Result<Arc<[Option<L>]>> {
-        if !super::compiled::compiled_step::has_parameters(width) { return Ok(Arc::from([])); }
-        Ok(declared_parameter_types(relation, width, mode).into())
+    /// Arrow field and execution declarations follow the same scopes. Collect them in one walk.
+    pub fn declared<const N: usize>(&self, relation: &Relation, width: usize, modes: [EmissionMode; N]) -> [Vec<Option<L>>; N] {
+        if !super::compiled::compiled_step::has_parameters(width) { return modes.map(|_| Vec::new()); }
+        declared_parameter_types(relation, width, modes)
     }
 
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
@@ -28,48 +28,55 @@ impl super::compiled::CompiledQuery {
 
 #[cfg(test)]
 fn parameter_types(relation: &Relation, values: &[rtdb_storage_encoding::value::Value], mode: EmissionMode) -> Vec<L> {
-    declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)
+    let [declared] = declared_parameter_types(relation, values.len(), [mode]);
+    declared_value_types(declared, values)
 }
 
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
-pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_storage_encoding::value::Value]) -> Vec<L> {
-    declared.iter().zip(values).map(|(declared, value)| {
-        let declaration = declared.as_ref().map(|ty| (ty, ty.nullable()));
-        schema_step::value_type_step(declaration, matches!(value, rtdb_storage_encoding::value::Value::Null), L::clone, || value.logical_type())
+pub fn declared_value_types(declared: Vec<Option<L>>, values: &[rtdb_storage_encoding::value::Value]) -> Vec<L> {
+    declared.into_iter().zip(values).map(|(declared, value)| {
+        let declaration = declared.map(|ty| {
+            let nullable = ty.nullable();
+            (ty, nullable)
+        });
+        schema_step::value_type_step(declaration, matches!(value, rtdb_storage_encoding::value::Value::Null), std::convert::identity, || value.logical_type())
     }).collect()
 }
 
 /// Each bound field's type: the plan's `declared` parameter type, or the field's own in `mode`.
-pub fn declared_field_types(declared: &[Option<L>], fields: &[L], mode: EmissionMode) -> Vec<L> {
-    declared.iter().zip(fields).map(|(declared, field)| {
-        schema_step::resolved_type(declared.clone(), || mode.field_type(field))
+pub fn declared_field_types(declared: Vec<Option<L>>, fields: &[L], mode: EmissionMode) -> Vec<L> {
+    declared.into_iter().zip(fields).map(|(declared, field)| {
+        schema_step::resolved_type(declared, || mode.field_type(field))
     }).collect()
 }
 
-pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: EmissionMode) -> Vec<Option<L>> {
-    fn collect(relation: &Relation, declarations: &mut [Option<L>], local: &mut Vec<usize>, mode: EmissionMode) {
+fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, modes: [EmissionMode; N]) -> [Vec<Option<L>>; N] {
+    fn collect(relation: &Relation, declarations: &mut [Vec<Option<L>>], local: &mut Vec<usize>, modes: &[EmissionMode]) {
         for expression in relation.expressions() {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
-                    schema_step::declare_step(
-                        declarations, *index, local.contains(index), matches!(data_type, L::Nothing | L::Null),
-                        || mode.field_type(data_type), |prior, next| L::join_all(&[prior, next]),
-                    );
+                    let shadowed = local.contains(index);
+                    for (slots, mode) in declarations.iter_mut().zip(modes) {
+                        schema_step::declare_step(
+                            slots, *index, shadowed, matches!(data_type, L::Nothing | L::Null),
+                            || mode.field_type(data_type), |prior, next| L::join_all(&[prior, next]),
+                        );
+                    }
                 }
             });
         }
         if let RelationNode::Apply { input, dependent, arguments, .. } | RelationNode::Mark { input, dependent, arguments, .. } = relation.node() {
-            collect(input, declarations, local, mode);
+            collect(input, declarations, local, modes);
             let outer = local.len();
             local.extend(arguments.iter().map(|(index, _)| *index));
-            collect(dependent, declarations, local, mode);
+            collect(dependent, declarations, local, modes);
             local.truncate(outer);
         } else {
-            for child in relation.children() { collect(child, declarations, local, mode); }
+            for child in relation.children() { collect(child, declarations, local, modes); }
         }
     }
-    let mut declarations = vec![None; width];
-    collect(relation, &mut declarations, &mut Vec::new(), mode);
+    let mut declarations = modes.map(|_| vec![None; width]);
+    collect(relation, &mut declarations, &mut Vec::new(), &modes);
     declarations
 }
 
@@ -79,7 +86,8 @@ pub struct RuntimeSchema { schema: Schema, _reservation: Arc<MemoryReservation> 
 #[derive(Clone, Copy)]
 struct Emitter<'a> {
     mode: EmissionMode,
-    parameters: &'a BTreeMap<usize, L>,
+    parameters: &'a [L],
+    locals: &'a BTreeMap<usize, L>,
     outer: &'a [Schema],
     reservation: &'a Arc<MemoryReservation>,
     memory: &'a Arc<MemoryBudget>,
@@ -124,8 +132,7 @@ impl EmittedRelation {
                 .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
         })?;
         let reservation = memory.reserve(bound)?;
-        let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
-        relation_types(physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation, memory })
+        relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })
     }
 }
 
@@ -178,13 +185,13 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
 fn dependent_relation(
     second: &Arc<PhysicalNode>, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
 ) -> Result<Arc<EmittedRelation>> {
-    let mut bound = emitter.parameters.clone();
+    let mut bound = emitter.locals.clone();
     rtdb_storage_encoding::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
         bound.insert(*index, expression_type(expr, input, emitter)?);
         Ok(())
     })?;
     let scopes = schema_step::dependent_scopes(emitter.outer.to_vec(), input.clone());
-    relation_types(second, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })
+    relation_types(second, &Emitter { locals: &bound, outer: &scopes, ..*emitter })
 }
 
 fn source_schema(
@@ -373,7 +380,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         Expr::Literal(value) => value.logical_type(),
         Expr::Column { id, .. } => input.get(*id).ok_or_else(|| invalid(super::errors::RUNTIME_COLUMN, "Runtime input column is absent"))?.data_type.clone(),
         Expr::Parameter { index, data_type } => schema_step::parameter_type(
-            emitter.parameters.get(index).cloned(), *data_type == L::Nothing, L::Null,
+            emitter.locals.get(index).or_else(|| emitter.parameters.get(*index)).cloned(), *data_type == L::Nothing, L::Null,
             || emitter.mode.field_type(data_type),
         ),
         Expr::Correlated { depth, id, data_type } => schema_step::resolved_type(
@@ -617,6 +624,21 @@ mod parameter_tests {
             let expected = if ty.nullable() { ty } else { L::Null };
             assert_eq!(parameter_types(&input, &[Value::Null], EmissionMode::Execution), [expected]);
         }
+    }
+
+    #[test]
+    fn dependent_arguments_shadow_only_their_own_slots() {
+        let memory = MemoryBudget::new(1 << 20);
+        let reservation = memory.reserve(1024).unwrap();
+        let parameters = [L::Scalar(ScalarType::I64), L::Scalar(ScalarType::Utf8)];
+        let boolean = L::Scalar(ScalarType::Bool);
+        let locals = BTreeMap::from([(0, boolean.clone()), (10_000, boolean.clone())]);
+        let emitter = Emitter { parameters: &parameters, locals: &locals, mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory };
+        let slot = |index| expression_type(&Expr::Parameter { index, data_type: L::Nothing }, &Schema::default(), &emitter).unwrap();
+        assert_eq!(slot(0), boolean);
+        assert_eq!(slot(1), parameters[1]);
+        assert_eq!(slot(10_000), boolean);
+        assert_eq!(slot(10_001), L::Null);
     }
 
     #[test]
