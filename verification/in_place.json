@@ -175349,7 +175349,28 @@
         "rtdb_sql::sql_step::emit_diagnostics": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::ordinal_digits": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parse_numeric": "rust/crates/sql/src/sql_step.rs",
-        "rtdb_sql::sql_step::plain_temporal": "rust/crates/sql/src/sql_step.rs"
+        "rtdb_sql::sql_step::plain_temporal": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::query_bind_step::omit_unit_join": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::needs_limit": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::include_basis": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::computed_period": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::identity_rename": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::consume_alias": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::hybrid_weight_valid": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::hybrid_pair_valid": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::keep_record_entry": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::visible_name": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::outer_order": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::alias_allowed": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::unit_values": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::row_width_differs": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::supplied_or": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::alias_mismatch": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::period_endpoints": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::mutation_extent": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::clause_issue": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::cte_request": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::nonempty_order": "rust/crates/sql/src/query_bind_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -177326,6 +177347,153 @@
           "find": "if precision.is_none() && !zoned { Some(kind) }",
           "replace": "if precision.is_none() || !zoned { Some(kind) }",
           "defect": "Admit temporal literal qualifiers."
+        },
+        "sql_omit_unit_join_mutant": {
+          "function": "rtdb_sql::query_bind_step::omit_unit_join",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    captures == 0 && unit\n}",
+          "replace": "    captures == 0 || unit\n}",
+          "defect": "Drop a captured join over unit input."
+        },
+        "sql_needs_limit_mutant": {
+          "function": "rtdb_sql::query_bind_step::needs_limit",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    offset || fetch\n}",
+          "replace": "    offset && fetch\n}",
+          "defect": "Ignore standalone OFFSET."
+        },
+        "sql_include_basis_mutant": {
+          "function": "rtdb_sql::query_bind_step::include_basis",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    query && stored\n}",
+          "replace": "    query || stored\n}",
+          "defect": "Request a missing written basis."
+        },
+        "sql_computed_period_mutant": {
+          "function": "rtdb_sql::query_bind_step::computed_period",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    query && period\n}",
+          "replace": "    query || period\n}",
+          "defect": "Project period endpoints for a mutation."
+        },
+        "sql_identity_rename_mutant": {
+          "function": "rtdb_sql::query_bind_step::identity_rename",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    same_schema && direct\n}",
+          "replace": "    same_schema || direct\n}",
+          "defect": "Discard computed renames."
+        },
+        "sql_consume_alias_mutant": {
+          "function": "rtdb_sql::query_bind_step::consume_alias",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !hidden && supplied\n}",
+          "replace": "    hidden && supplied\n}",
+          "defect": "Consume a visible alias on a hidden field."
+        },
+        "sql_hybrid_weight_valid_mutant": {
+          "function": "rtdb_sql::query_bind_step::hybrid_weight_valid",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    finite && !negative\n}",
+          "replace": "    finite || !negative\n}",
+          "defect": "Admit negative finite weights."
+        },
+        "sql_hybrid_pair_valid_mutant": {
+          "function": "rtdb_sql::query_bind_step::hybrid_pair_valid",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !text_zero || !vector_zero\n}",
+          "replace": "    !text_zero && !vector_zero\n}",
+          "defect": "Reject a single positive weight."
+        },
+        "sql_keep_record_entry_mutant": {
+          "function": "rtdb_sql::query_bind_step::keep_record_entry",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !explicit || listed\n}",
+          "replace": "    !explicit && listed\n}",
+          "defect": "Discard explicitly listed record fields."
+        },
+        "sql_visible_name_mutant": {
+          "function": "rtdb_sql::query_bind_step::visible_name",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !internal && !duplicate\n}",
+          "replace": "    !internal || !duplicate\n}",
+          "defect": "Expose internal names."
+        },
+        "sql_outer_order_mutant": {
+          "function": "rtdb_sql::query_bind_step::outer_order",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !integrated && count > 0\n}",
+          "replace": "    integrated && count > 0\n}",
+          "defect": "Sort integrated queries twice."
+        },
+        "sql_alias_allowed_mutant": {
+          "function": "rtdb_sql::query_bind_step::alias_allowed",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    query || count == 0\n}",
+          "replace": "    query && count == 0\n}",
+          "defect": "Reject query column aliases."
+        },
+        "sql_unit_values_mutant": {
+          "function": "rtdb_sql::query_bind_step::unit_values",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    empty && row_count == 1 && empty_row\n}",
+          "replace": "    empty && row_count > 0 && empty_row\n}",
+          "defect": "Treat multiple empty rows as one."
+        },
+        "sql_row_width_differs_mutant": {
+          "function": "rtdb_sql::query_bind_step::row_width_differs",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    width != expected\n}",
+          "replace": "    width < expected\n}",
+          "defect": "Ignore extra VALUES columns."
+        },
+        "sql_supplied_or_mutant": {
+          "function": "rtdb_sql::query_bind_step::supplied_or",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "Some(value) => value,\n        None => fallback,",
+          "replace": "Some(value) => fallback,\n        None => fallback,",
+          "defect": "Discard supplied values."
+        },
+        "sql_alias_mismatch_mutant": {
+          "function": "rtdb_sql::query_bind_step::alias_mismatch",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "Some(n) if n != visible => Some(n),",
+          "replace": "Some(n) if n == visible => Some(n),",
+          "defect": "Report matching alias counts."
+        },
+        "sql_period_endpoints_mutant": {
+          "function": "rtdb_sql::query_bind_step::period_endpoints",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if name == \"_valid_time\" { (\"_valid_from\", \"_valid_to\") }",
+          "replace": "if name == \"_valid_time\" { (\"_valid_to\", \"_valid_from\") }",
+          "defect": "Swap valid time endpoints."
+        },
+        "sql_mutation_extent_mutant": {
+          "function": "rtdb_sql::query_bind_step::mutation_extent",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if system { Err(ExtentIssue::SystemTime) }",
+          "replace": "if system { Ok(MutationExtent::Clamp) }",
+          "defect": "Allow system time mutations."
+        },
+        "sql_clause_issue_mutant": {
+          "function": "rtdb_sql::query_bind_step::clause_issue",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "else if portion { Some(ClauseIssue::Portion) }\n    else",
+          "replace": "else if portion { Some(ClauseIssue::OpenEnd) }\n    else",
+          "defect": "Lose portion error priority."
+        },
+        "sql_cte_request_mutant": {
+          "function": "rtdb_sql::query_bind_step::cte_request",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if columns > 0 { return Err(CteIssue::Columns); }",
+          "replace": "if columns > 1 { return Err(CteIssue::Columns); }",
+          "defect": "Permit one CTE column alias."
+        },
+        "sql_nonempty_order_mutant": {
+          "function": "rtdb_sql::query_bind_step::nonempty_order",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if order.is_empty() { None } else { Some(order) }",
+          "replace": "if order.is_empty() { Some(order) } else { None }",
+          "defect": "Discard written order terms."
         }
       },
       "in_part": [

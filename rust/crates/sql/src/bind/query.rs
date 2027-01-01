@@ -136,15 +136,20 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok((result?, demand))
     }
 
+    fn valid_count(parameter: bool, digits: Option<&str>) -> bool {
+        let text = query_bind_step::supplied_or(digits, "");
+        query_bind_step::row_count_digits_valid(
+            parameter, digits.is_some(), !text.is_empty(), text.bytes().all(|byte| byte.is_ascii_digit()),
+        )
+    }
+
     fn row_count(&mut self, expression: &ast::Expr) -> Result<Expr> {
-        let (is_param, is_number, nonempty, all_digits) = match &expression.kind {
-            ast::ExprKind::Parameter { .. } => (true, false, false, false),
-            ast::ExprKind::Literal(ast::Literal::Number(text)) => {
-                (false, true, !text.is_empty(), text.bytes().all(|byte| byte.is_ascii_digit()))
-            }
-            _ => (false, false, false, false),
+        let parameter = matches!(expression.kind, ast::ExprKind::Parameter { .. });
+        let digits = match &expression.kind {
+            ast::ExprKind::Literal(ast::Literal::Number(text)) => Some(text.as_str()),
+            _ => None,
         };
-        if !query_bind_step::row_count_digits_valid(is_param, is_number, nonempty, all_digits) {
+        if !Self::valid_count(parameter, digits) {
             return Err(error("LIMIT and OFFSET require an unsigned integer or parameter"));
         }
         self.expression_binder().expr(expression, &Schema::default(), &BTreeMap::new())
@@ -164,13 +169,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .map(|index| {
                 (
                     *index,
-                    self.queries
-                        .input
-                        .options
-                        .parameter_types
-                        .get(index)
-                        .cloned()
-                        .unwrap_or(LogicalType::Nothing),
+                    query_bind_step::supplied_or(
+                        self.queries.input.options.parameter_types.get(index).cloned(),
+                        LogicalType::Nothing,
+                    ),
                 )
             })
             .collect::<Vec<_>>();
@@ -251,9 +253,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn records(&mut self, mut expressions: Vec<Expr>, mut order: Vec<String>) -> Result<Arc<Relation>> {
         let explicit = !order.is_empty();
         let mut types: BTreeMap<_, _> = order.iter().cloned().map(|name| (name, LogicalType::Nothing)).collect();
-        if explicit {
-            for expression in &mut expressions {
-                if let Expr::Struct(entries) = expression { entries.retain(|(name, _)| types.contains_key(name)); }
+        for expression in &mut expressions {
+            if let Expr::Struct(entries) = expression {
+                entries.retain(|(name, _)| query_bind_step::keep_record_entry(explicit, types.contains_key(name)));
             }
         }
         Self::collect_record_types(&expressions, &mut types, &mut order, explicit)?;
@@ -267,18 +269,24 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok(Arc::new(Relation::new(Schema::new(fields)?, RelationNode::Values { rows })?))
     }
 
+    fn cte_request(cte: &ast::Cte) -> Result<bool> {
+        use query_bind_step::CteIssue;
+        query_bind_step::cte_request(cte.columns.len(), cte.materialized).map_err(|issue| match issue {
+            CteIssue::Columns => unsupported("Column aliases are not supported yet"),
+            CteIssue::NotMaterialized => grammar_rejected("AS NOT MATERIALIZED"),
+        })
+    }
+
     fn bind_with_ctes(&mut self, with: &ast::With) -> Result<Vec<(bool, Arc<MaterializedBinding>)>> {
         if with.recursive {
             return Err(Anomaly::from_code(crate::errors::RECURSIVE_CTES, "Recursive CTEs are not supported yet"));
         }
         let mut bindings = Vec::new();
         for cte in &with.ctes {
-            if !cte.columns.is_empty() { return Err(unsupported("Column aliases are not supported yet")); }
-            if cte.materialized == Some(false) { return Err(grammar_rejected("AS NOT MATERIALIZED")); }
+            let asked = Self::cte_request(cte)?;
             let input = self.query(&cte.query)?;
             let name = identifier(&cte.alias).normalized();
             let symbol = self.expressions.ids.symbol(&name)?;
-            let asked = cte.materialized == Some(true);
             let cte = if query_bind_step::cte_requires_materialization(asked, input.is_volatile()) {
                 let binding = Arc::new(MaterializedBinding { name: symbol, relation: input });
                 bindings.push((asked, Arc::clone(&binding)));
@@ -304,16 +312,21 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok(input)
     }
 
+    fn fetch_error(with_ties: bool) -> Anomaly {
+        if with_ties { grammar_rejected("FETCH WITH TIES") } else { error("LIMIT and FETCH cannot both specify the row count") }
+    }
+
     fn bind_query_limit_fetch(&mut self, input: Arc<Relation>, query: &ast::Query) -> Result<Arc<Relation>> {
         let mut fetch = query.limit.as_ref().map(|expr| self.row_count(expr)).transpose()?;
         let offset = query.offset.as_ref().map(|expr| self.row_count(expr)).transpose()?;
         if let Some(value) = &query.fetch {
             if !query_bind_step::fetch_clause_valid(value.with_ties, fetch.is_some()) {
-                return Err(if value.with_ties { grammar_rejected("FETCH WITH TIES") } else { error("LIMIT and FETCH cannot both specify the row count") });
+                return Err(Self::fetch_error(value.with_ties));
             }
-            fetch = Some(value.count.as_ref().map(|expr| self.row_count(expr)).transpose()?.unwrap_or(Expr::Literal(Value::I64(1))));
+            let count = value.count.as_ref().map(|expr| self.row_count(expr)).transpose()?;
+            fetch = Some(query_bind_step::supplied_or(count, Expr::Literal(Value::I64(1))));
         }
-        if offset.is_some() || fetch.is_some() { Ok(Arc::new(input.limit(offset, fetch)?)) } else { Ok(input) }
+        if query_bind_step::needs_limit(offset.is_some(), fetch.is_some()) { Ok(Arc::new(input.limit(offset, fetch)?)) } else { Ok(input) }
     }
 
     fn wrap_cte_lets(
@@ -333,20 +346,22 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     pub(super) fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
         let old_ctes = self.queries.ctes.clone();
         let bindings = match &query.with { Some(with) => self.bind_with_ctes(with)?, None => Vec::new() };
-        let order_by_opt = (!query.order_by.is_empty()).then_some(query.order_by.as_slice());
-        let integrated_order = matches!(query.body, ast::QueryBody::Select(_) | ast::QueryBody::FromPipeline(_));
-        let mut input = match &query.body {
-            ast::QueryBody::Select(select) => self.select(select, order_by_opt)?,
-            ast::QueryBody::FromPipeline(pipeline) => self.from_pipeline(pipeline, order_by_opt)?,
-            body => self.set_expr(body)?,
-        };
-        if let Some(expressions) = order_by_opt.filter(|_| !integrated_order) {
-            input = self.bind_query_order_by(input, expressions)?;
-        }
+        let mut input = self.ordered_body(&query.body, &query.order_by)?;
         input = self.bind_query_limit_fetch(input, query)?;
         input = self.wrap_cte_lets(input, bindings)?;
         self.queries.ctes = old_ctes;
         Ok(input)
+    }
+
+    fn ordered_body(&mut self, body: &ast::QueryBody, order: &[ast::OrderByExpr]) -> Result<Arc<Relation>> {
+        let local = query_bind_step::nonempty_order(order);
+        let (input, integrated) = match body {
+            ast::QueryBody::Select(select) => (self.select(select, local)?, true),
+            ast::QueryBody::FromPipeline(pipeline) => (self.from_pipeline(pipeline, local)?, true),
+            other => (self.set_expr(other)?, false),
+        };
+        if !query_bind_step::outer_order(integrated, order.len()) { return Ok(input); }
+        self.bind_query_order_by(input, order)
     }
 
     fn union_value_rows(schema: Schema, fields: Vec<Field>, bound: Vec<(Arc<Relation>, Vec<Expr>)>) -> Result<Arc<Relation>> {
@@ -379,16 +394,22 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn is_unit_values(input: &Relation) -> bool {
-        input.schema().is_empty() && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]])
+        let RelationNode::Values { rows } = input.node() else { return false };
+        query_bind_step::unit_values(input.schema().is_empty(), rows.len(), rows.first().is_some_and(Vec::is_empty))
+    }
+
+    fn values_width(bound: &[(Arc<Relation>, Vec<Expr>)]) -> Result<usize> {
+        let width = bound.first().map_or(0, |(_, row)| row.len());
+        if let Some((_, row)) = bound.iter().find(|(_, row)| query_bind_step::row_width_differs(row.len(), width)) {
+            return Err(error(format!("Column count mismatch: expected {width}, given {}", row.len())));
+        }
+        Ok(width)
     }
 
     fn values(&mut self, rows: &[ast::ValuesRow]) -> Result<Arc<Relation>> {
         let prefix = self.expressions.ids.symbol("xt.values")?;
         let bound = self.bind_values_rows(rows)?;
-        let width = bound.first().map_or(0, |(_, row)| row.len());
-        if let Some((_, row)) = bound.iter().find(|(_, row)| row.len() != width) {
-            return Err(error(format!("Column count mismatch: expected {width}, given {}", row.len())));
-        }
+        let width = Self::values_width(&bound)?;
         let fields = self.values_fields(&bound, width)?;
         let schema = Schema::new(fields.clone())?;
         if bound.iter().all(|(input, _)| Self::is_unit_values(input)) {
@@ -513,10 +534,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             } else {
                 self.from_scope(input.schema().clone(), |context, start| context.joined_table(table, start))?
             };
-            input = if arguments.is_empty()
-                && input.schema().is_empty()
-                && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]])
-            {
+            input = if query_bind_step::omit_unit_join(arguments.len(), Self::is_unit_values(&input)) {
                 right
             } else {
                 self.cross_join_from(input, right, arguments)?
@@ -1284,15 +1302,16 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         alias: Option<&ast::TableAlias>,
         purpose: TablePurpose,
     ) -> Result<Arc<Relation>> {
-        if purpose != TablePurpose::Query && alias.is_some_and(|a| !a.columns.is_empty()) {
+        if !query_bind_step::alias_allowed(purpose == TablePurpose::Query, alias.map_or(0, |a| a.columns.len())) {
             return Err(grammar_rejected("A mutation target alias column list"));
         }
         let names = identifiers(name);
-        if let [single] = names.as_slice() {
-            let cte_name = single.normalized();
-            if let Some(cte) = self.queries.ctes.get(&cte_name).cloned() {
-                return self.bind_cte_reference(cte_name, cte, temporal, alias);
-            }
+        let reference = crate::sql_step::type_name_step(&names).and_then(|single| {
+            let name = single.normalized();
+            self.queries.ctes.get(&name).cloned().map(|cte| (name, cte))
+        });
+        if let Some((name, cte)) = reference {
+            return self.bind_cte_reference(name, cte, temporal, alias);
         }
         self.bind_base_table(name, temporal, alias, purpose)
     }
@@ -1380,12 +1399,17 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             Some(alias) => alias.columns.iter().map(|column| identifier(column).normalized()).collect(),
             None => binding.columns.keys().cloned().collect(),
         };
+        Self::retain_visible(&mut visible);
+        (qualifier, visible)
+    }
+
+    fn retain_visible(visible: &mut Vec<String>) {
         let mut seen = BTreeSet::new();
         visible.retain(|name| {
-            !rtdb_schema_vocab::SystemColumn::from_name(name).is_some_and(|col| col.addressability() == rtdb_schema_vocab::Addressability::Internal)
-                && seen.insert(name.clone())
+            let internal = rtdb_schema_vocab::SystemColumn::from_name(name)
+                .is_some_and(|col| col.addressability() == rtdb_schema_vocab::Addressability::Internal);
+            query_bind_step::visible_name(internal, !seen.insert(name.clone()))
         });
-        (qualifier, visible)
     }
 
     fn append_period_columns(&self, requested: &mut Vec<String>, purpose: TablePurpose) {
@@ -1395,16 +1419,20 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
     }
 
-    fn base_table_requested_columns(&self, binding: &TableBinding, visible: &[String], purpose: TablePurpose) -> Vec<String> {
-        let mut requested = visible.to_vec();
-        // An external row has no identity and no history here, so a system column of it is an unknown name.
-        if binding.source().is_external() { return requested; }
+    fn append_system_columns(requested: &mut Vec<String>) {
         for col in rtdb_schema_vocab::SystemColumn::NAMED {
             let name = col.name();
             if !requested.iter().any(|column| column == name) { requested.push(name.into()); }
         }
+    }
+
+    fn base_table_requested_columns(&self, binding: &TableBinding, visible: &[String], purpose: TablePurpose) -> Vec<String> {
+        let mut requested = visible.to_vec();
+        // An external row has no identity and no history here, so a system column of it is an unknown name.
+        if binding.source().is_external() { return requested; }
+        Self::append_system_columns(&mut requested);
         let written_basis = rtdb_schema_vocab::SystemColumn::WrittenBasis.name();
-        if purpose == TablePurpose::Query && binding.columns.contains_key(written_basis) {
+        if query_bind_step::include_basis(purpose == TablePurpose::Query, binding.columns.contains_key(written_basis)) {
             requested.push(written_basis.into());
         }
         self.append_period_columns(&mut requested, purpose);
@@ -1412,7 +1440,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn base_table_column_type(binding: &TableBinding, name: &str, purpose: TablePurpose, system_time: &TemporalFilter) -> LogicalType {
-        if rtdb_schema_vocab::Period::from_name(name).is_some() && purpose == TablePurpose::Query {
+        if query_bind_step::computed_period(purpose == TablePurpose::Query, rtdb_schema_vocab::Period::from_name(name).is_some()) {
             LogicalType::List {
                 kind: rtdb_storage_encoding::logical::ListKind::TimestampTzRange,
                 element: Box::new(crate::period::instant_type()),
@@ -1440,7 +1468,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
             field.qualifier = Some(field_qualifier.clone());
             if !visible.contains(&name) { self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
-            if period && purpose == TablePurpose::Query { periods.push(field.clone()); } else { columns.push(field.clone()); }
+            if query_bind_step::computed_period(purpose == TablePurpose::Query, period) { periods.push(field.clone()); } else { columns.push(field.clone()); }
             output.push(field);
         }
         Ok((columns, periods, output))
@@ -1449,7 +1477,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn project_base_table_periods(relation: Arc<Relation>, output: Vec<Field>, periods: Vec<Field>) -> Result<Arc<Relation>> {
         let expressions = output.into_iter().map(|field| {
             let expr = if periods.iter().any(|period| period.id == field.id) {
-                let (from, to) = if field.name == "_valid_time" { ("_valid_from", "_valid_to") } else { ("_system_from", "_system_to") };
+                let (from, to) = query_bind_step::period_endpoints(&field.name);
                 let endpoint = |name| {
                     relation.schema().fields().iter().find(|field| field.name == name)
                         .map(Field::expression).ok_or_else(|| error("Period endpoint is unavailable"))
@@ -1507,24 +1535,34 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn configure_mutation_scan_extent(scan: &mut Scan, erase: bool) -> Result<()> {
-        if scan.system_time != TemporalFilter::Default {
-            return Err(error("Mutation targets do not accept SYSTEM_TIME clauses"));
-        }
-        if erase {
-            if scan.valid_time != TemporalFilter::Default { return Err(error("ERASE does not accept a valid-time extent")); }
-            scan.valid_time = TemporalFilter::All;
-            scan.system_time = TemporalFilter::All;
-            scan.includes_expired = true;
-            return Ok(());
-        }
-        if scan.valid_time == TemporalFilter::Default {
-            scan.valid_time = TemporalFilter::FromTo {
-                from: Box::new(Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?),
-                to: Box::new(crate::period::timestamp_literal(i64::MAX)),
-            };
-        }
-        if matches!(scan.valid_time, TemporalFilter::At(_) | TemporalFilter::Between { .. }) {
-            return Err(error("UPDATE and DELETE require ALL or FROM/TO valid time"));
+        let extent = query_bind_step::mutation_extent(
+            scan.system_time != TemporalFilter::Default, erase, scan.valid_time == TemporalFilter::Default,
+            matches!(scan.valid_time, TemporalFilter::At(_) | TemporalFilter::Between { .. }),
+        );
+        let extent = extent.map_err(|issue| match issue {
+            query_bind_step::ExtentIssue::SystemTime => error("Mutation targets do not accept SYSTEM_TIME clauses"),
+            query_bind_step::ExtentIssue::EraseExtent => error("ERASE does not accept a valid-time extent"),
+            query_bind_step::ExtentIssue::InvalidRange => error("UPDATE and DELETE require ALL or FROM/TO valid time"),
+        })?;
+        Self::apply_extent(scan, extent)
+    }
+
+    fn apply_extent(scan: &mut Scan, extent: query_bind_step::MutationExtent) -> Result<()> {
+        use query_bind_step::MutationExtent as M;
+        match extent {
+            M::Erase => {
+                scan.valid_time = TemporalFilter::All;
+                scan.system_time = TemporalFilter::All;
+                scan.includes_expired = true;
+                return Ok(());
+            }
+            M::FromNow => {
+                scan.valid_time = TemporalFilter::FromTo {
+                    from: Box::new(Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?),
+                    to: Box::new(crate::period::timestamp_literal(i64::MAX)),
+                };
+            }
+            M::Clamp => {}
         }
         scan.clamp_valid_time = true;
         Ok(())
@@ -1542,6 +1580,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let RelationNode::Scan(source) = input.node() else { return Err(error("Mutation target must be a base table")); };
         let mut scan = source.clone();
         Self::configure_mutation_scan_extent(&mut scan, erase)?;
+        self.add_identity_fields(&mut scan)?;
+        Ok(Arc::new(Relation::scan(scan)?))
+    }
+
+    fn add_identity_fields(&mut self, scan: &mut Scan) -> Result<()> {
         let qualifier = scan.columns.first().and_then(|field| field.qualifier.clone());
         for (name, ty) in [
             ("_iid", LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
@@ -1554,7 +1597,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 scan.columns.push(field);
             }
         }
-        Ok(Arc::new(Relation::scan(scan)?))
+        Ok(())
     }
 
     pub(super) fn bind_temporal_clauses(
@@ -1566,13 +1609,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut system_spec = self.queries.temporal_defaults.system.clone();
         let mut clamp = false;
         for clause in clauses {
-            let open_ended_from_to = matches!(&clause.spec, ast::TemporalSpec::FromTo { to: None, .. });
-            if !query_bind_step::temporal_clause_admitted(clause.portion, allow_dml_forms, open_ended_from_to) {
-                if clause.portion && !allow_dml_forms {
-                    return Err(error("FOR PORTION OF is only valid on UPDATE, DELETE, and PATCH targets"));
-                }
-                return Err(error("FROM requires TO"));
-            }
+            Self::validate_clause(clause, allow_dml_forms)?;
             match clause.axis {
                 ast::TemporalAxis::ValidTime => {
                     valid_spec = Some(clause.spec.clone());
@@ -1588,33 +1625,48 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok((valid, system, clamp))
     }
 
+    fn validate_clause(clause: &ast::TemporalClause, allow_dml_forms: bool) -> Result<()> {
+        let open_ended_from_to = matches!(&clause.spec, ast::TemporalSpec::FromTo { to: None, .. });
+        if let Some(issue) = query_bind_step::clause_issue(clause.portion, allow_dml_forms, open_ended_from_to) {
+            return Err(Self::clause_error(issue));
+        }
+        Ok(())
+    }
+
+    fn clause_error(issue: query_bind_step::ClauseIssue) -> Anomaly {
+        match issue {
+            query_bind_step::ClauseIssue::Portion => error("FOR PORTION OF is only valid on UPDATE, DELETE, and PATCH targets"),
+            query_bind_step::ClauseIssue::OpenEnd => error("FROM requires TO"),
+        }
+    }
+
     fn bind_temporal_spec(&mut self, spec: Option<&ast::TemporalSpec>) -> Result<TemporalFilter> {
         let Some(spec) = spec else {
             return Ok(TemporalFilter::Default);
         };
-        let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
-        let replacements = BTreeMap::new();
-        let filter = match spec {
-            ast::TemporalSpec::All => TemporalFilter::All,
-            ast::TemporalSpec::AsOf(expr) => {
-                TemporalFilter::At(Box::new(self.expression_binder().expr_bound(expr, &mut input, &replacements)?))
-            }
-            ast::TemporalSpec::FromTo { from, to } => TemporalFilter::FromTo {
-                from: Box::new(self.expression_binder().expr_bound(from, &mut input, &replacements)?),
-                to: Box::new(match to {
-                    Some(to) => self.expression_binder().expr_bound(to, &mut input, &replacements)?,
-                    None => Expr::Literal(Value::Null),
-                }),
-            },
-            ast::TemporalSpec::Between { start, end } => TemporalFilter::Between {
-                from: Box::new(self.expression_binder().expr_bound(start, &mut input, &replacements)?),
-                to: Box::new(self.expression_binder().expr_bound(end, &mut input, &replacements)?),
-            },
-        };
+        let filter = self.temporal_filter(spec)?;
         if filter.is_drawn() {
             return Err(error("A bound of a time period must be one value for the statement, so it cannot call a volatile function"));
         }
         Ok(filter)
+    }
+
+    fn temporal_filter(&mut self, spec: &ast::TemporalSpec) -> Result<TemporalFilter> {
+        let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
+        let replacements = BTreeMap::new();
+        let mut bind = |expr: &ast::Expr| self.expression_binder().expr_bound(expr, &mut input, &replacements);
+        Ok(match spec {
+            ast::TemporalSpec::All => TemporalFilter::All,
+            ast::TemporalSpec::AsOf(expr) => TemporalFilter::At(Box::new(bind(expr)?)),
+            ast::TemporalSpec::FromTo { from, to } => TemporalFilter::FromTo {
+                from: Box::new(bind(from)?),
+                to: Box::new(query_bind_step::supplied_or(to.as_ref().map(&mut bind).transpose()?, Expr::Literal(Value::Null))),
+            },
+            ast::TemporalSpec::Between { start, end } => TemporalFilter::Between {
+                from: Box::new(bind(start)?),
+                to: Box::new(bind(end)?),
+            },
+        })
     }
 
     fn parse_table_object_name(table: &ast::Expr) -> Result<ast::ObjectName> {
@@ -1726,10 +1778,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             Some(Expr::Literal(Value::F64(value))) => *value,
             _ => return Err(error("RTDB_HYBRID weights must be numeric literals")),
         };
-        if !value.is_finite() || value < 0.0 {
-            return Err(error("RTDB_HYBRID weights must be finite and nonnegative"));
-        }
-        Ok(value)
+        query_bind_step::hybrid_weight_valid(value.is_finite(), value < 0.0)
+            .then_some(value)
+            .ok_or_else(|| error("RTDB_HYBRID weights must be finite and nonnegative"))
     }
 
     fn parse_hybrid_options(&mut self, options: &[ast::Expr]) -> Result<(Option<Expr>, f64, f64)> {
@@ -1744,7 +1795,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             return Err(error("RTDB_HYBRID takes an optional analyzer and up to two weights"));
         }
         let (text_weight, vector_weight) = (Self::parse_hybrid_weight(weights.first())?, Self::parse_hybrid_weight(weights.get(1))?);
-        if text_weight == 0.0 && vector_weight == 0.0 {
+        if !query_bind_step::hybrid_pair_valid(text_weight == 0.0, vector_weight == 0.0) {
             return Err(error("RTDB_HYBRID requires at least one positive weight"));
         }
         Ok((analyzer, text_weight, vector_weight))
@@ -1961,29 +2012,24 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn unwrap_identity_rename(input: Arc<Relation>) -> Arc<Relation> {
-        match input.node() {
-            RelationNode::Rename { input: previous, expressions, .. }
-                if input.schema() == previous.schema()
-                    && expressions.iter().all(|named| matches!(&named.expr, Expr::Column { id, .. } if *id == named.field.id)) =>
-            {
-                Arc::clone(previous)
-            }
-            _ => input,
+        let RelationNode::Rename { input: previous, expressions, .. } = input.node() else { return input };
+        let direct = expressions.iter().all(|named| named.expr.direct_column_id() == Some(named.field.id));
+        if query_bind_step::identity_rename(input.schema() == previous.schema(), direct) {
+            Arc::clone(previous)
+        } else {
+            input
         }
     }
 
     fn renamed_expressions(&mut self, input: &Relation, qualifier: Option<String>, columns: Option<&Vec<String>>) -> Result<Vec<NamedExpr>> {
-        let mut renames = columns.map(|columns| columns.iter());
+        let mut renames = columns.into_iter().flatten();
         let mut expressions = Vec::new();
         for field in input.schema().fields() {
             let hidden = self.expressions.columns.hidden(field.id);
-            let name = if hidden.is_some() {
-                field.name.clone()
+            let name = if query_bind_step::consume_alias(hidden.is_some(), columns.is_some()) {
+                renames.next().cloned().ok_or_else(|| error("A renamed column has no new name"))?
             } else {
-                match &mut renames {
-                    Some(names) => names.next().cloned().ok_or_else(|| error("A renamed column has no new name"))?,
-                    None => field.name.clone(),
-                }
+                field.name.clone()
             };
             let mut renamed = self.expressions.ids.field(name, qualifier.clone(), field.data_type.clone())?;
             renamed.unnamed = query_bind_step::rename_unnamed_preserved(field.unnamed, hidden.is_some(), columns.is_some());
@@ -1999,11 +2045,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         qualifier: Option<String>,
         columns: Option<Vec<String>>,
     ) -> Result<Arc<Relation>> {
-        let prefix = self.expressions.ids.symbol(qualifier.as_deref().unwrap_or("_table"))?;
+        let prefix = self.expressions.ids.symbol(query_bind_step::supplied_or(qualifier.as_deref(), "_table"))?;
         let input = Self::unwrap_identity_rename(input);
         let visible = input.schema().fields().iter().filter(|field| self.expressions.columns.hidden(field.id).is_none()).count();
-        if let Some(columns) = &columns && columns.len() != visible {
-            self.expressions.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
+        if let Some(count) = query_bind_step::alias_mismatch(columns.as_ref().map(Vec::len), visible) {
+            self.expressions.report.push(PlanningDiagnostic::column_count(count, visible));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let expressions = self.renamed_expressions(&input, qualifier, columns.as_ref())?;

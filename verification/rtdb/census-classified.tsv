@@ -29606,16 +29606,19 @@ rust/crates/sql/src/bind.rs	validate_insert_columns	shell	thin SQL binder wrappe
 rust/crates/sql/src/bind.rs	validate_patch_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	validate_search_index_columns	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	validate_setting_temporal	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind/query.rs	add_identity_fields	shell	Allocates missing scan identity and time fields with the scan qualifier.
 rust/crates/sql/src/bind/query.rs	alias	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	alias_projection	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	append_period_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	append_system_columns	shell	Appends absent named system columns in vocabulary order.
 rust/crates/sql/src/bind/query.rs	apply_common_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	apply_extent	shell	Applies an admitted extent to the scan, including the open upper bound for FromNow.
 rust/crates/sql/src/bind/query.rs	apply_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	apply_select_order_by	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	apply_unqualified_wildcard	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	base_table_column_type	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	base_table_requested_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	base_table_visible_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	base_table_requested_columns	shell	Adds system columns for stored rows and asks include_basis about the written basis.
+rust/crates/sql/src/bind/query.rs	base_table_visible_columns	shell	Normalizes alias names and applies retain_visible in order.
 rust/crates/sql/src/bind/query.rs	bind_aggregate_exprs	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_base_table	shell	Resolves an admitted base name, forwards the bound filters to scan_time_step and constructs the qualified scan and its period projections
 rust/crates/sql/src/bind/query.rs	bind_correlated_on_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29628,7 +29631,7 @@ rust/crates/sql/src/bind/query.rs	bind_hybrid_scores	shell	thin SQL query-bindin
 rust/crates/sql/src/bind/query.rs	bind_join_rhs	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_plain_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_query	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_query_limit_fetch	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_query_limit_fetch	shell	Uses fetch_clause_valid and needs_limit around row count binding.
 rust/crates/sql/src/bind/query.rs	bind_query_order_by	shell	Resolves order_column against the original output before binding relational keys and projecting away added fields.
 rust/crates/sql/src/bind/query.rs	bind_records	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_records_register	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29638,23 +29641,26 @@ rust/crates/sql/src/bind/query.rs	bind_select_windows	shell	thin SQL query-bindi
 rust/crates/sql/src/bind/query.rs	bind_set_operation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_single_group_expr	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_single_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_temporal_clauses	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_temporal_spec	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_temporal_clauses	shell	Applies validated clause overrides before binding both axes.
+rust/crates/sql/src/bind/query.rs	bind_temporal_spec	shell	Rejects volatile bounds after temporal_filter binds a written specification.
 rust/crates/sql/src/bind/query.rs	bind_values_rows	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_with_ctes	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	build_base_table_fields	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_with_ctes	shell	Binds admitted CTEs in order and registers materialized bindings per cte_requires_materialization.
+rust/crates/sql/src/bind/query.rs	build_base_table_fields	shell	Routes fields into the scan or period projection through computed_period.
 rust/crates/sql/src/bind/query.rs	build_column_table_unnest	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	build_common_join_predicate	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	build_common_join_projections	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	build_hybrid_rank_window	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	check_unique_projection_names	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	clause_error	shell	Renders the temporal clause refusal.
 rust/crates/sql/src/bind/query.rs	collect_record_types	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	collect_select_aggregates	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	common_join_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	configure_mutation_scan_extent	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	configure_mutation_scan_extent	shell	Supplies scan flags to mutation_extent and reports typed extent issues.
 rust/crates/sql/src/bind/query.rs	cross_join_from	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	cte_request	shell	Renders the CTE request verdict and preserves the materialization request.
 rust/crates/sql/src/bind/query.rs	expand_wildcard	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	expression_binder	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	fetch_error	shell	Renders FETCH WITH TIES before a conflicting LIMIT.
 rust/crates/sql/src/bind/query.rs	finish_hybrid_relation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	finish_ranked_relation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	from_pipeline	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29666,8 +29672,8 @@ rust/crates/sql/src/bind/query.rs	hybrid_windowed_expr	shell	thin SQL query-bind
 rust/crates/sql/src/bind/query.rs	implicit_expression_label	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	implicit_ident_label	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	implicit_non_ident_label	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	inline_xtql	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	is_unit_values	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	inline_xtql	shell	Supplies Nothing for absent parameter types via supplied_or.
+rust/crates/sql/src/bind/query.rs	is_unit_values	shell	Supplies schema and row shape to unit_values.
 rust/crates/sql/src/bind/query.rs	is_version_call	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	join_kind_from_ast	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29677,30 +29683,32 @@ rust/crates/sql/src/bind/query.rs	list_table	shell	thin SQL query-binding shell 
 rust/crates/sql/src/bind/query.rs	list_table_element_type	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	list_table_ordinality_field	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	lower_column_table_apply	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	mutation_base_table	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	mutation_base_table	shell	Configures the scan extent before adding identity fields.
 rust/crates/sql/src/bind/query.rs	mutation_returning	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	parse_hybrid_options	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	parse_hybrid_weight	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	ordered_body	shell	Passes nonempty_order to integrated queries and applies outer_order to set expressions.
+rust/crates/sql/src/bind/query.rs	parse_hybrid_options	shell	Separates analyzer and weights and checks hybrid_pair_valid.
+rust/crates/sql/src/bind/query.rs	parse_hybrid_weight	shell	Projects literal weights and checks hybrid_weight_valid.
 rust/crates/sql/src/bind/query.rs	parse_ranked_args	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	parse_table_object_name	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	parse_wildcard_qualifier	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	partition_grouping_sets	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	prepare_select_order_context	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	project_base_table_periods	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	project_base_table_periods	shell	Projects periods using the ordered pair from period_endpoints.
 rust/crates/sql/src/bind/query.rs	projection_at	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	query	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	query	shell	Binds CTEs, ordered_body and limits before wrapping materialized bindings and restoring the scope.
 rust/crates/sql/src/bind/query.rs	ranked_table	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	record_fields	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	record_values	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	records	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	records	shell	Filters explicit document entries through keep_record_entry and builds typed rows.
 rust/crates/sql/src/bind/query.rs	records_query	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	rename	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	rename	shell	Reports alias_mismatch before constructing a renamed schema.
 rust/crates/sql/src/bind/query.rs	rename_source	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	renamed_expressions	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	renamed_expressions	shell	Advances the alias iterator only for consume_alias fields.
 rust/crates/sql/src/bind/query.rs	reorder_right_apply_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	resolve_group_exprs	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	resolve_ranked_source	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	row_count	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	retain_visible	shell	Supplies system column visibility and name membership to visible_name.
+rust/crates/sql/src/bind/query.rs	row_count	shell	Projects count syntax for valid_count before expression binding.
 rust/crates/sql/src/bind/query.rs	run_explicit_group_select	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	run_inferred_group_select	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	scalar_table	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -29710,17 +29718,21 @@ rust/crates/sql/src/bind/query.rs	select_projection	shell	thin SQL query-binding
 rust/crates/sql/src/bind/query.rs	set_expr	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	sort_and_alias_ranked	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	table_for	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	table_for_cte_or_base	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	table_for_cte_or_base	shell	Checks alias_allowed and consults the CTE scope for a single name.
 rust/crates/sql/src/bind/query.rs	table_for_derived	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	table_for_expr_derived	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	table_for_function	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	table_for_nested_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	table_for_xtql	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	table_input	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	table_input	shell	Uses omit_unit_join only for uncaptured joins against the unit relation.
+rust/crates/sql/src/bind/query.rs	temporal_filter	shell	Binds temporal arguments in source order using supplied_or for omitted upper bounds.
 rust/crates/sql/src/bind/query.rs	union_value_rows	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	unwrap_identity_rename	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	values	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	unwrap_identity_rename	shell	Uses identity_rename with direct column IDs and schema equality.
+rust/crates/sql/src/bind/query.rs	valid_count	shell	Passes parameter and digit evidence to row_count_digits_valid.
+rust/crates/sql/src/bind/query.rs	validate_clause	shell	Uses clause_issue to check portion syntax and open upper bounds.
+rust/crates/sql/src/bind/query.rs	values	shell	Assembles a VALUES node for unit inputs or unions the rows using the checked width.
 rust/crates/sql/src/bind/query.rs	values_fields	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	values_width	shell	Reports the first row_width_differs mismatch.
 rust/crates/sql/src/bind/query.rs	wildcard_rename_map	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	with_inferred_group_scope	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	with_projection_scope	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step

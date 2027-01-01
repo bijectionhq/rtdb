@@ -265,3 +265,212 @@ fn only_external_queries_without_history_use_default_times() {
     assert_eq!(scan(true, true, true), Err(ExternalTime::NoHistory));
     assert_eq!(scan(true, true, false), Ok((3, 4)));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match supplied { Some(value) => value, None => fallback },
+))]
+pub(crate) fn supplied_or<T>(supplied: Option<T>, fallback: T) -> T {
+    match supplied {
+        Some(value) => value,
+        None => fallback,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match supplied {
+        Some(n) => if n != visible { Some(n) } else { None },
+        None => None,
+    },
+))]
+pub(crate) fn alias_mismatch(supplied: Option<usize>, visible: usize) -> Option<usize> {
+    match supplied {
+        Some(n) if n != visible => Some(n),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == if name@ == "_valid_time"@ { "_valid_from"@ } else { "_system_from"@ },
+    out.1@ == if name@ == "_valid_time"@ { "_valid_to"@ } else { "_system_to"@ },
+))]
+pub(crate) fn period_endpoints(name: &str) -> (&'static str, &'static str) {
+    if name == "_valid_time" { ("_valid_from", "_valid_to") } else { ("_system_from", "_system_to") }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum MutationExtent { Erase, FromNow, Clamp }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExtentIssue { SystemTime, EraseExtent, InvalidRange }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Err(ExtentIssue::SystemTime)) <==> system,
+    (out == Err(ExtentIssue::EraseExtent)) <==> (!system && erase && !default_valid),
+    (out == Ok(MutationExtent::Erase)) <==> (!system && erase && default_valid),
+    (out == Ok(MutationExtent::FromNow)) <==> (!system && !erase && default_valid),
+    (out == Err(ExtentIssue::InvalidRange)) <==> (!system && !erase && !default_valid && point_or_between),
+    (out == Ok(MutationExtent::Clamp)) <==> (!system && !erase && !default_valid && !point_or_between),
+))]
+pub(crate) fn mutation_extent(system: bool, erase: bool, default_valid: bool, point_or_between: bool) -> Result<MutationExtent, ExtentIssue> {
+    if system { Err(ExtentIssue::SystemTime) }
+    else if erase && !default_valid { Err(ExtentIssue::EraseExtent) }
+    else if erase { Ok(MutationExtent::Erase) }
+    else if default_valid { Ok(MutationExtent::FromNow) }
+    else if point_or_between { Err(ExtentIssue::InvalidRange) }
+    else { Ok(MutationExtent::Clamp) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ClauseIssue { Portion, OpenEnd }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if dml { None } else if portion { Some(ClauseIssue::Portion) }
+        else if open_end { Some(ClauseIssue::OpenEnd) } else { None },
+))]
+pub(crate) fn clause_issue(portion: bool, dml: bool, open_end: bool) -> Option<ClauseIssue> {
+    if temporal_clause_admitted(portion, dml, open_end) { None }
+    else if portion { Some(ClauseIssue::Portion) }
+    else { Some(ClauseIssue::OpenEnd) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CteIssue { Columns, NotMaterialized }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if columns > 0 { Err(CteIssue::Columns) } else {
+        match materialized { Some(false) => Err(CteIssue::NotMaterialized), Some(true) => Ok(true), None => Ok(false) }
+    },
+))]
+pub(crate) fn cte_request(columns: usize, materialized: Option<bool>) -> Result<bool, CteIssue> {
+    if columns > 0 { return Err(CteIssue::Columns); }
+    match materialized {
+        Some(false) => Err(CteIssue::NotMaterialized),
+        Some(true) => Ok(true),
+        None => Ok(false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (captures == 0 && unit)))]
+pub(crate) fn omit_unit_join(captures: usize, unit: bool) -> bool {
+    captures == 0 && unit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (offset || fetch)))]
+pub(crate) fn needs_limit(offset: bool, fetch: bool) -> bool {
+    offset || fetch
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (query && stored)))]
+pub(crate) fn include_basis(query: bool, stored: bool) -> bool {
+    query && stored
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (query && period)))]
+pub(crate) fn computed_period(query: bool, period: bool) -> bool {
+    query && period
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_schema && direct)))]
+pub(crate) fn identity_rename(same_schema: bool, direct: bool) -> bool {
+    same_schema && direct
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!hidden && supplied)))]
+pub(crate) fn consume_alias(hidden: bool, supplied: bool) -> bool {
+    !hidden && supplied
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (finite && !negative)))]
+pub(crate) fn hybrid_weight_valid(finite: bool, negative: bool) -> bool {
+    finite && !negative
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!text_zero || !vector_zero)))]
+pub(crate) fn hybrid_pair_valid(text_zero: bool, vector_zero: bool) -> bool {
+    !text_zero || !vector_zero
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!explicit || listed)))]
+pub(crate) fn keep_record_entry(explicit: bool, listed: bool) -> bool {
+    !explicit || listed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!internal && !duplicate)))]
+pub(crate) fn visible_name(internal: bool, duplicate: bool) -> bool {
+    !internal && !duplicate
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!integrated && count > 0)))]
+pub(crate) fn outer_order(integrated: bool, count: usize) -> bool {
+    !integrated && count > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (query || count == 0)))]
+pub(crate) fn alias_allowed(query: bool, count: usize) -> bool {
+    query || count == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (empty && row_count == 1 && empty_row)))]
+pub(crate) fn unit_values(empty: bool, row_count: usize, empty_row: bool) -> bool {
+    empty && row_count == 1 && empty_row
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (width != expected)))]
+pub(crate) fn row_width_differs(width: usize, expected: usize) -> bool {
+    width != expected
+}
+
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if order.len() == 0 { None } else { Some(order) },
+))]
+pub(crate) fn nonempty_order<T>(order: &[T]) -> Option<&[T]> {
+    if order.is_empty() { None } else { Some(order) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mutation_extents_preserve_error_priority_and_clamp_only_writes() {
+    assert_eq!(mutation_extent(true, true, false, true), Err(ExtentIssue::SystemTime));
+    assert_eq!(mutation_extent(false, true, false, true), Err(ExtentIssue::EraseExtent));
+    assert_eq!(mutation_extent(false, true, true, false), Ok(MutationExtent::Erase));
+    assert_eq!(mutation_extent(false, false, true, false), Ok(MutationExtent::FromNow));
+    assert_eq!(mutation_extent(false, false, false, true), Err(ExtentIssue::InvalidRange));
+    assert_eq!(mutation_extent(false, false, false, false), Ok(MutationExtent::Clamp));
+    assert_eq!(clause_issue(true, false, true), Some(ClauseIssue::Portion));
+    assert_eq!(clause_issue(true, true, true), None);
+    assert_eq!(period_endpoints("_valid_time"), ("_valid_from", "_valid_to"));
+    assert_eq!(period_endpoints("_system_time"), ("_system_from", "_system_to"));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn query_shapes_preserve_order_counts_and_column_visibility() {
+    assert_eq!(cte_request(1, Some(false)), Err(CteIssue::Columns));
+    assert_eq!(cte_request(0, Some(false)), Err(CteIssue::NotMaterialized));
+    assert_eq!(cte_request(0, None), Ok(false));
+    assert_eq!(cte_request(0, Some(true)), Ok(true));
+    assert_eq!(nonempty_order::<u8>(&[]), None);
+    assert!(!outer_order(true, 1));
+    assert!(outer_order(false, 1));
+    assert!(needs_limit(true, false));
+    assert!(unit_values(true, 1, true));
+    assert!(!unit_values(true, 2, true));
+    assert!(!omit_unit_join(1, true));
+    assert!(row_width_differs(3, 2));
+    assert!(keep_record_entry(false, false));
+    assert!(!visible_name(false, true));
+    assert!(!consume_alias(true, true));
+    assert!(!alias_allowed(false, 1));
+    assert_eq!(alias_mismatch(Some(2), 1), Some(2));
+    assert!(!include_basis(false, true));
+    assert!(!computed_period(false, true));
+    assert!(!identity_rename(true, false));
+    assert!(!hybrid_weight_valid(false, false));
+    assert!(hybrid_pair_valid(true, false));
+    assert_eq!(supplied_or(Some(0), 1), 0);
+}
