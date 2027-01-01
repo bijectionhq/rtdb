@@ -127,6 +127,54 @@ pub fn credit_update_action(previous: u64, remaining: u64) -> CreditUpdateAction
     }
 }
 
+/// Whether a write to a table is charged: where the table declares a bound, or where a stage of an earlier batch is seeding one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (declares_bound || earlier_stages > 0),
+))]
+pub fn counts_writes(declares_bound: bool, earlier_stages: usize) -> bool {
+    declares_bound || earlier_stages != 0
+}
+
+/// Whether a stage is the one that seeds the named index at this generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_index && seed == Some(generation)),
+))]
+pub fn seeds_generation(same_index: bool, seed: Option<u64>, generation: u64) -> bool {
+    match seed {
+        Some(held) => same_index && held == generation,
+        None => false,
+    }
+}
+
+/// Whether two names are of one bound: an index name is unique only within its table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_table && same_index),
+))]
+pub fn is_same_bound(same_table: bool, same_index: bool) -> bool {
+    same_table && same_index
+}
+
+/// Whether a total gives back what an erased row held: it does not keep erased rows, and the row tells its share.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!keeps_erased && !untold),
+))]
+pub fn erase_refunds(keeps_erased: bool, untold: bool) -> bool {
+    !keeps_erased && !untold
+}
+
+/// What an operation raises a timeline by at most. One that raises it nowhere spends nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        highest matches Some(rise) ==> out == rise,
+        highest is None ==> out == 0,
+))]
+pub fn charged_rise(highest: Option<i128>) -> i128 {
+    match highest {
+        Some(rise) => rise,
+        None => 0,
+    }
+}
+
 /// Whether a group plan belongs to `table` and names an index that is ending.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_table && in_ended),

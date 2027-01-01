@@ -25553,28 +25553,47 @@ rust/crates/query/src/point_read.rs	settling	shell	takes the temporal basis of t
 rust/crates/query/src/point_read/access_path.rs	planned	shell	infers the keys of a scan where verified access_path_step::infers admits it
 rust/crates/query/src/point_read/access_path.rs	points	shell	hands on the keys that verified access_path_step::reads_points and gathers admit
 rust/crates/query/src/point_read/access_path.rs	primary_path	shell	chooses by verified access_path_step::path_with
+rust/crates/query/src/point_read/entity_history.rs	cached_page	shell	Charges a resident page, or has it read.
+rust/crates/query/src/point_read/entity_history.rs	cached_ranges	shell	Charges a resident directory, or has it read.
 rust/crates/query/src/point_read/entity_history.rs	cancelled	shell	Forms the one anomaly for a cancelled read.
 rust/crates/query/src/point_read/entity_history.rs	charge	shell	Adds rows and key bytes to the counts and charges for them.
 rust/crates/query/src/point_read/entity_history.rs	charge_history	shell	Grows the lease to the bytes that step::grown gives.
 rust/crates/query/src/point_read/entity_history.rs	charged	shell	Charges for the rows of a file before they are taken.
+rust/crates/query/src/point_read/entity_history.rs	direct_page	shell	Reads, charges and verifies a page outside the cache.
+rust/crates/query/src/point_read/entity_history.rs	direct_ranges	shell	Reads, charges and verifies a directory outside the cache.
+rust/crates/query/src/point_read/entity_history.rs	drop_settled	shell	Keeps the versions that PointSettling keeps and counts them.
+rust/crates/query/src/point_read/entity_history.rs	filled_page	shell	Reads, charges, verifies and publishes a page.
+rust/crates/query/src/point_read/entity_history.rs	filled_ranges	shell	Reads, charges, verifies and publishes a directory.
 rust/crates/query/src/point_read/entity_history.rs	gather_files	shell	Opens files while step::opens_more allows it and takes their rows in the order in which they were opened.
+rust/crates/query/src/point_read/entity_history.rs	gather_key	shell	Offers the versions of one key in one segment and takes those that PointSettling keeps.
 rust/crates/query/src/point_read/entity_history.rs	gather_live	shell	Offers and settles the live versions of each key, then takes those that PointSettling keeps.
+rust/crates/query/src/point_read/entity_history.rs	history_answers	shell	Projects the scan into step::answers and the overlap of the cold archive.
 rust/crates/query/src/point_read/entity_history.rs	history_cache_fingerprint	shell	Mixes tag, root statistics and range into a cache slot; each hit compares the exact root statistics and range, so a collision only misses.
+rust/crates/query/src/point_read/entity_history.rs	history_object	shell	Decodes the catalog record of the entity history of a file.
 rust/crates/query/src/point_read/entity_history.rs	last_written_first	shell	Sorts the files of the table by their last position, newest first.
 rust/crates/query/src/point_read/entity_history.rs	leave_to_scan	shell	Turns the end of memory into a declined read.
 rust/crates/query/src/point_read/entity_history.rs	listed_ranges	shell	Reads the directory of an entity history and lists its ranges for the open rows.
 rust/crates/query/src/point_read/entity_history.rs	new	shell	Reserves the first charge of an empty collection, by step::versions_charge or step::keys_charge.
 rust/crates/query/src/point_read/entity_history.rs	next_open	shell	Finds the next file that holds an open row.
 rust/crates/query/src/point_read/entity_history.rs	next_rows	shell	Takes the rows of the file opened first and charges for them; step::awaits_reads says when the others are awaited before an error.
+rust/crates/query/src/point_read/entity_history.rs	open_files	shell	Opens files while step::opens_more admits another.
+rust/crates/query/src/point_read/entity_history.rs	open_ranges	shell	Keeps the ranges that hold an open row.
 rust/crates/query/src/point_read/entity_history.rs	open_rows	shell	Keeps the keys that a file may hold by its path and by PointSettling.
+rust/crates/query/src/point_read/entity_history.rs	page_buffer	shell	Copies the bytes of a page that the cache keeps and borrows those of any other.
 rust/crates/query/src/point_read/entity_history.rs	projects_temporal	shell	Tells whether a scan projects one of the four temporal columns.
+rust/crates/query/src/point_read/entity_history.rs	publish_directory	shell	Sizes a verified directory and hands it to the lease to publish.
+rust/crates/query/src/point_read/entity_history.rs	publish_page	shell	Sizes a verified page and hands it to the lease to publish.
 rust/crates/query/src/point_read/entity_history.rs	push	shell	Charges for one version of a file and holds it.
+rust/crates/query/src/point_read/entity_history.rs	push_rows	shell	Pushes the rows of a page that the file clips to its own span.
 rust/crates/query/src/point_read/entity_history.rs	ran_out	shell	Tells whether a read ended because memory ran out.
 rust/crates/query/src/point_read/entity_history.rs	ranges_share_a_row	shell	Tells whether two ranges of the directory hold one key.
 rust/crates/query/src/point_read/entity_history.rs	read	shell	one scan of the range; open callees: scan_range (unit-store/src/cache.rs)
 rust/crates/query/src/point_read/entity_history.rs	read_file	shell	Reads one file from its listed ranges, or from its primary rows where it lists none.
 rust/crates/query/src/point_read/entity_history.rs	read_history	shell	Gathers the live versions, then those of the files, and resolves them.
+rust/crates/query/src/point_read/entity_history.rs	read_page	shell	Picks the cached read where the root identifies the page.
 rust/crates/query/src/point_read/entity_history.rs	read_ranges	shell	Reads each listed range under its own reservation and pushes its rows, clipped to the file.
+rust/crates/query/src/point_read/entity_history.rs	resident_directory	shell	Looks a directory up in the cache; step::serves_directory decides.
+rust/crates/query/src/point_read/entity_history.rs	resident_page	shell	Looks a page up in the cache; step::serves_page decides.
 rust/crates/query/src/point_read/entity_history.rs	same_identity	shell	Compares the recorded key of a row with the first one seen for it.
 rust/crates/query/src/point_read/entity_history.rs	table_point_rows_with_pages	shell	Declines what the entity history cannot answer, and reads again where step::reads_again says so.
 rust/crates/query/src/point_read/entity_history.rs	take	shell	Holds a version of a file unless same_identity refuses its key.
@@ -32462,43 +32481,66 @@ rust/crates/query/src/judge/bounds.rs	apply_credit_netting	shell	thin bounds jud
 rust/crates/query/src/judge/bounds.rs	block	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	block_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	bounded	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	carrying	shell	Gathers the slices that hold an erased unit.
 rust/crates/query/src/judge/bounds.rs	charge	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	charged_generation	shell	Copies the generations of the subject into movement::generation.
+rust/crates/query/src/judge/bounds.rs	charged_table	shell	Reads a definition and its earlier stages; bounds_step::counts_writes decides.
+rust/crates/query/src/judge/bounds.rs	check_apart	shell	Refuses stored slices of one row that overlap.
 rust/crates/query/src/judge/bounds.rs	close	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	close_stored	shell	Reads an account and folds its headroom back; movement::lent decides whether it lends any.
 rust/crates/query/src/judge/bounds.rs	collect_denial_contributors	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	collect_moved_writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	counted_row	shell	Maps movement::counted to the row that the write leaves.
+rust/crates/query/src/judge/bounds.rs	current_version	shell	Takes the row that rows::sole finds and refuses one stored under another key.
+rust/crates/query/src/judge/bounds.rs	declared_maximum	shell	Finds the bound of a key in the definition at the predecessor.
+rust/crates/query/src/judge/bounds.rs	declares_bound	shell	Looks for a total with a bound among the indexes of a definition.
 rust/crates/query/src/judge/bounds.rs	decode_block_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	decode_parent_row	shell	Refuses a parent of another key and decodes the rest.
 rust/crates/query/src/judge/bounds.rs	defined_tables	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	definition	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	earlier_staged	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	ended	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	ensure_flat_address	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	evolve	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	evolved_by	shell	Copies what a definition that evolves the table leaves staged and bounded.
 rust/crates/query/src/judge/bounds.rs	evolved_for	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	evolving	shell	Maps the lineage of a definition to the definition that evolves its table.
 rust/crates/query/src/judge/bounds.rs	exact_reclaim_writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	exposure	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	first_crossing	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	flat_address_opening	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	goes_uncounted	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	group	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	is_client_write	shell	Names the mutations that a client makes of rows.
+rust/crates/query/src/judge/bounds.rs	is_leased	shell	Looks for live headroom; bounds_step::account_lease_active decides.
 rust/crates/query/src/judge/bounds.rs	is_untold	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	judge_bound	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	least_headroom	shell	Folds span::passes over the ranges of movement::rises with tighter_limit.
 rust/crates/query/src/judge/bounds.rs	ledger_write_key	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	make_subject	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	maximum	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	move_credit	shell	Carries out the action of bounds_step::credit_update_action.
+rust/crates/query/src/judge/bounds.rs	move_judged	shell	Moves the rows that ledger::judge answered with.
+rust/crates/query/src/judge/bounds.rs	move_reclaimed	shell	Moves the parent, the block and each block that a reclaim folded.
+rust/crates/query/src/judge/bounds.rs	names_bound	shell	Projects a name pair into bounds_step::is_same_bound.
 rust/crates/query/src/judge/bounds.rs	new	shell	Plan wires the predecessor overlay to bounds_step::plan_tracks_rows and initializes empty maps and charges. Held and Moves only assemble initial accounting state.
 rust/crates/query/src/judge/bounds.rs	others	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	over	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	parent	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	parent_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	plan	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	push_ended_account	shell	Deletes an emptied parent and the blocks that Moved::ended names.
+rust/crates/query/src/judge/bounds.rs	push_moved_rows	shell	Writes the parent and the blocks that Moved says were moved.
 rust/crates/query/src/judge/bounds.rs	push_new_seeds	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	push_settled_writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	push_table_ends	shell	Ends the generations that bound::ending and abandoned name for one table.
 rust/crates/query/src/judge/bounds.rs	quantity	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	read	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	read_blocks	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	read_time_node	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	reclaim	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	record	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	record_charged	shell	Passes a charged write to the recorder of a Period table or of a flat one.
 rust/crates/query/src/judge/bounds.rs	record_ddl_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	record_flat_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	record_one_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -32508,21 +32550,29 @@ rust/crates/query/src/judge/bounds.rs	record_timed_steps	shell	thin bounds judge
 rust/crates/query/src/judge/bounds.rs	refusal	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	removed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	replace	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	replace_flat	shell	Finds the groups of the rows removed and put, and hands their shares to Changes::replace.
+rust/crates/query/src/judge/bounds.rs	replace_over	shell	Moves the timeline of a total by each row of charges::signed_rows.
 rust/crates/query/src/judge/bounds.rs	seed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	seed_if_nonempty	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	seed_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	seeded_rows	shell	Reads the slices of a Period row, or its current version.
 rust/crates/query/src/judge/bounds.rs	seeding	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	seeding_stage	shell	Finds the stage that bounds_step::seeds_generation admits.
 rust/crates/query/src/judge/bounds.rs	settle	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	settle_erased	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	settle_judged_delta	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	spend	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	spends	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	stage_stands	shell	Asks seeding_stage of the committed definition.
 rust/crates/query/src/judge/bounds.rs	staged	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	stays_charged	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	stored_block	shell	Maps the read of a block to its decoder, an empty block, a contradiction or a request for the row.
 rust/crates/query/src/judge/bounds.rs	stored_generations	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	stored_parent	shell	Maps the read of a parent to its decoder, a parent never lent or a request for the row.
 rust/crates/query/src/judge/bounds.rs	time_write	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	timeline	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	timelines	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	unread_times	shell	Names the rows of the timeline nodes that were not read.
 rust/crates/query/src/judge/bounds.rs	versions	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	write_totals	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	write_touch	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step

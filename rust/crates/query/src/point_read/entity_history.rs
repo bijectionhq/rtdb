@@ -1,13 +1,14 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
+use arrow_buffer::Buffer;
 use futures::{FutureExt, TryStreamExt};
 use rtdb_catalog::CatalogTrie;
 use rtdb_plan::IidScope;
 use rtdb_query_scan::{PointPages, PointSettling};
-use rtdb_format::entity_history::{self, HistoryRange, HistoryRoot};
+use rtdb_format::entity_history::{self, HistoryPage, HistoryRange, HistoryRoot};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_format_keys::table_keys::TableSlug;
-use rtdb_fold_persisted::live::RowSource;
+use rtdb_fold_persisted::live::{LiveTable, RowSource};
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::{
     cache::{BufferPool, CacheLease},
@@ -58,29 +59,24 @@ pub(crate) async fn table_point_rows_with_pages(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&PointPages>,
 ) -> Result<Option<Vec<ResolvedPointRow>>> {
     let table = &request.scan.table.name.table;
-    let retired = rtdb_storage_encoding::id::TableRef::retired_owned_schema(&table.schema);
-    if !step::answers(retired, request.bounds.system_time.is_point(), request.bounds.valid_time.is_point()) {
-        return Ok(None);
-    }
-    if rtdb_query_scan::cold_archive_overlaps_scan(
-        request.snapshot,
-        table,
-        request.bounds,
-        projects_temporal(request),
-        request.scan.clamp_valid_time,
-        false,
-    ) {
-        return Ok(None);
-    }
+    if !history_answers(request) { return Ok(None); }
     // Entity-history sidecars carry headers only. Resolve through the primary scan when it needs attachments.
-    if !rtdb_fold_persisted::erasure::unit_mask_columns(request.snapshot.lineage_erasures(), table).is_empty() {
-        return Ok(None);
-    }
+    if !rtdb_fold_persisted::erasure::unit_mask_columns(request.snapshot.lineage_erasures(), table).is_empty() { return Ok(None); }
     let read_ahead = request.memory.snapshot_budget().is_some();
     let read = read_history(request, keys, read_ahead, pages).await;
     if !step::reads_again(ran_out(&read), read_ahead, pages.is_some()) { return leave_to_scan(read); }
     if let Some(pages) = pages { pages.clear(); }
     leave_to_scan(read_history(request, keys, false, None).await)
+}
+
+/// Whether the entity history holds every version that the read may ask for.
+fn history_answers(request: &ScanRequest<'_>) -> bool {
+    let table = &request.scan.table.name.table;
+    let retired = rtdb_storage_encoding::id::TableRef::retired_owned_schema(&table.schema);
+    step::answers(retired, request.bounds.system_time.is_point(), request.bounds.valid_time.is_point())
+        && !rtdb_query_scan::cold_archive_overlaps_scan(
+            request.snapshot, table, request.bounds, projects_temporal(request), request.scan.clamp_valid_time, false,
+        )
 }
 
 fn projects_temporal(request: &ScanRequest<'_>) -> bool {
@@ -172,9 +168,14 @@ impl Gathered {
         for row in read.rows {
             if settling.keeps(row.0.header) && !self.take(row) { return Ok(false); }
         }
+        self.drop_settled(settling);
+        Ok(true)
+    }
+
+    /// Drops the versions that the answer no longer depends on.
+    fn drop_settled(&mut self, settling: &PointSettling) {
         for events in self.histories.values_mut() { events.retain(|event| settling.keeps(event.header)); }
         self.count = self.histories.values().map(Vec::len).sum();
-        Ok(true)
     }
 }
 
@@ -198,13 +199,21 @@ fn gather_live(
     for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
         for &iid in keys {
             if request.cancellation.is_cancelled() { return Err(cancelled()); }
-            for located in segment.iid_sources(iid, request.memory)? { settling.offer(located?.0); }
-            settling.settle()?;
-            for located in segment.iid_sources(iid, request.memory)? {
-                let (header, source) = located?;
-                if settling.keeps(header) && !gathered.take_live(header, source)? { return Ok(false); }
-            }
+            if !gather_key(segment, iid, request.memory, settling, gathered)? { return Ok(false); }
         }
+    }
+    Ok(true)
+}
+
+/// Settles the versions of one key in one segment, then holds those that the answer may still depend on.
+fn gather_key(
+    segment: &LiveTable, iid: Iid, memory: &Arc<MemoryBudget>, settling: &mut PointSettling, gathered: &mut Gathered,
+) -> Result<bool> {
+    for located in segment.iid_sources(iid, memory)? { settling.offer(located?.0); }
+    settling.settle()?;
+    for located in segment.iid_sources(iid, memory)? {
+        let (header, source) = located?;
+        if settling.keeps(header) && !gathered.take_live(header, source)? { return Ok(false); }
     }
     Ok(true)
 }
@@ -214,19 +223,29 @@ async fn gather_files(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&PointPages>,
     settling: &mut PointSettling, gathered: &mut Gathered,
 ) -> Result<bool> {
-    let entry = request.snapshot.table_entry(&request.scan.table.name.table);
+    let slug = request.snapshot.table_entry(&request.scan.table.name.table).map(|entry| &entry.slug);
     let mut sources = last_written_first(request)?.into_iter();
     let mut reads = futures::stream::FuturesOrdered::new();
     loop {
-        while step::opens_more(reads.len()) {
-            let Some((trie, open)) = next_open(keys, settling, &mut sources) else { break; };
-            let within = settling.of_file(&open);
-            let Some(table) = entry else { return Ok(false); };
-            reads.push_back(read_file(request, &table.slug, trie, open, within, read_ahead, pages).boxed());
-        }
+        if !open_files(request, slug, keys, settling, &mut sources, read_ahead, pages, &mut reads) { return Ok(false); }
         let Some(read) = next_rows(&mut reads, read_ahead, gathered).await? else { return Ok(true); };
         if !gathered.take_file(settling, read)? { return Ok(false); }
     }
+}
+
+/// Opens files until as many are read as may be, or none is left. False where the table has files and no entry.
+fn open_files<'f>(
+    request: &'f ScanRequest<'_>, slug: Option<&'f TableSlug>, keys: &BTreeSet<Iid>, settling: &PointSettling,
+    sources: &mut impl Iterator<Item = &'f CatalogTrie>, read_ahead: bool, pages: Option<&'f PointPages>,
+    reads: &mut futures::stream::FuturesOrdered<futures::future::BoxFuture<'f, Result<FileRows>>>,
+) -> bool {
+    while step::opens_more(reads.len()) {
+        let Some((trie, open)) = next_open(keys, settling, sources) else { break; };
+        let within = settling.of_file(&open);
+        let Some(slug) = slug else { return false; };
+        reads.push_back(read_file(request, slug, trie, open, within, read_ahead, pages).boxed());
+    }
+    true
 }
 
 /// The rows of the file that was opened first, charged for. None once every file is read.
@@ -283,68 +302,89 @@ struct ListedRanges<'a> {
     _directory: (Option<CacheLease>, Arc<MemoryReservation>),
 }
 
+/// The ranges of a directory that hold the rows asked, with what keeps the directory in memory.
+type HeldRanges = (Vec<HistoryRange>, Option<CacheLease>, Arc<MemoryReservation>);
+
+/// The entity history of a file, with the root of its directory. None where the file has none.
+fn history_object<'a>(request: &ScanRequest<'a>, trie: &CatalogTrie) -> Result<Option<(HistoryObject<'a>, HistoryRoot)>> {
+    let Some((record, object)) = trie.intrinsic_artefact(rtdb_catalog::derived::entity_history::DESCRIPTOR) else { return Ok(None); };
+    let root = HistoryRoot::decode(record.stats(), record.file_size())?;
+    let Ok(file_size) = u64::try_from(record.file_size()) else { return Ok(None); };
+    Ok(Some((HistoryObject::open(request, object.key.clone(), file_size, record.stats().try_into().ok()), root)))
+}
+
 /// None where the file has no entity history, or where a row takes several of its ranges. The directory records no times, so
 /// only the primary file tells which of them are newest.
 async fn listed_ranges<'a>(
     request: &ScanRequest<'a>, slug: &TableSlug, trie: &CatalogTrie, open: &BTreeSet<Iid>,
 ) -> Result<Option<ListedRanges<'a>>> {
-    let Some((record, object)) = trie.intrinsic_artefact(rtdb_catalog::derived::entity_history::DESCRIPTOR) else { return Ok(None); };
-    let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-    let Ok(file_size) = u64::try_from(record.file_size()) else { return Ok(None); };
-    let root_stats: Option<[u8; 44]> = record.stats().try_into().ok();
-    let file = HistoryObject::open(request, object.key.clone(), file_size, root_stats);
+    let Some((file, root)) = history_object(request, trie)? else { return Ok(None); };
     let owner = entity_history::owner(slug, &trie.key);
-    let root_range = root.range();
-    let (ranges, directory_lease, reservation) = if let Some(stats) = root_stats {
-        let fp = history_cache_fingerprint(0x4844_4952, &stats, &root_range);
-        if let Some(cached) = file.storage.get_decoded::<ResidentHistoryDirectory>(&file.key, usize::MAX, fp, |cached| {
-            cached.lease.admits(file.storage, &file.key)
-                && cached.owner == owner
-                && cached.root_stats == stats
-                && cached.range == root_range
-        }) {
-            file.storage.record_decoded_hit();
-            let reservation = request.memory.reserve(step::directory_charge(cached.bytes_len))?;
-            let matched = cached.ranges.iter().copied()
-                .filter(|r| open.range(r.first..=r.last).next().is_some())
-                .collect();
-            (matched, None, reservation)
-        } else {
-            let directory = file.read(root_range.clone()).await?;
-            let bytes_len = directory.as_slice().len();
-            let reservation = request.memory.reserve(step::directory_charge(bytes_len))?;
-            let all_ranges = entity_history::ranges(directory.as_slice(), root, owner, None)?;
-            let matched = all_ranges.iter().copied()
-                .filter(|r| open.range(r.first..=r.last).next().is_some())
-                .collect();
-            if let Some(decoded_lease) = directory.decoded_lease().cloned() {
-                let owned: Arc<[HistoryRange]> = Arc::from(all_ranges);
-                let size_bytes = owned.len().saturating_mul(std::mem::size_of::<HistoryRange>())
-                    .saturating_add(std::mem::size_of::<ResidentHistoryDirectory>());
-                let key = file.key.clone();
-                let storage = file.storage;
-                decoded_lease.publish(storage, &key, || {
-                    let resident = Arc::new(ResidentHistoryDirectory {
-                        ranges: Arc::clone(&owned),
-                        owner,
-                        root_stats: stats,
-                        range: root_range.clone(),
-                        lease: decoded_lease.clone(),
-                        bytes_len,
-                    });
-                    storage.insert_decoded(key.clone(), usize::MAX, fp, resident, size_bytes);
-                });
-            }
-            (matched, Some(directory), reservation)
-        }
-    } else {
-        let directory = file.read(root_range).await?;
-        let reservation = request.memory.reserve(step::directory_charge(directory.as_slice().len()))?;
-        let matched = entity_history::ranges(directory.as_slice(), root, owner, Some(open))?;
-        (matched, Some(directory), reservation)
+    let (ranges, lease, reservation) = match file.root_stats {
+        Some(stats) => cached_ranges(&file, root, owner, stats, open).await?,
+        None => direct_ranges(&file, root, owner, open).await?,
     };
     if ranges_share_a_row(&ranges, open) { return Ok(None); }
-    Ok(Some(ListedRanges { file, ranges, _directory: (directory_lease, reservation) }))
+    Ok(Some(ListedRanges { file, ranges, _directory: (lease, reservation) }))
+}
+
+fn open_ranges(ranges: &[HistoryRange], open: &BTreeSet<Iid>) -> Vec<HistoryRange> {
+    ranges.iter().copied().filter(|range| open.range(range.first..=range.last).next().is_some()).collect()
+}
+
+/// Reads a directory that no root identifies in the cache.
+async fn direct_ranges(file: &HistoryObject<'_>, root: HistoryRoot, owner: [u8; 32], open: &BTreeSet<Iid>) -> Result<HeldRanges> {
+    let directory = file.read(root.range()).await?;
+    let reservation = file.memory.reserve(step::directory_charge(directory.as_slice().len()))?;
+    let ranges = entity_history::ranges(directory.as_slice(), root, owner, Some(open))?;
+    Ok((ranges, Some(directory), reservation))
+}
+
+/// Takes the verified directory from the cache, or reads it and keeps it there.
+async fn cached_ranges(
+    file: &HistoryObject<'_>, root: HistoryRoot, owner: [u8; 32], stats: [u8; 44], open: &BTreeSet<Iid>,
+) -> Result<HeldRanges> {
+    let range = root.range();
+    let fingerprint = history_cache_fingerprint(0x4844_4952, &stats, &range);
+    let Some(cached) = resident_directory(file, fingerprint, &owner, &stats, &range) else {
+        return filled_ranges(file, root, owner, stats, fingerprint, open).await;
+    };
+    file.storage.record_decoded_hit();
+    let reservation = file.memory.reserve(step::directory_charge(cached.bytes_len))?;
+    Ok((open_ranges(&cached.ranges, open), None, reservation))
+}
+
+fn resident_directory(
+    file: &HistoryObject<'_>, fingerprint: u64, owner: &[u8; 32], stats: &[u8; 44], range: &Range<u64>,
+) -> Option<Arc<ResidentHistoryDirectory>> {
+    file.storage.get_decoded::<ResidentHistoryDirectory>(&file.key, usize::MAX, fingerprint, |cached| step::serves_directory(
+        cached.lease.admits(file.storage, &file.key), cached.owner == *owner, cached.root_stats == *stats, cached.range == *range,
+    ))
+}
+
+async fn filled_ranges(
+    file: &HistoryObject<'_>, root: HistoryRoot, owner: [u8; 32], stats: [u8; 44], fingerprint: u64, open: &BTreeSet<Iid>,
+) -> Result<HeldRanges> {
+    let directory = file.read(root.range()).await?;
+    let bytes_len = directory.as_slice().len();
+    let reservation = file.memory.reserve(step::directory_charge(bytes_len))?;
+    let ranges = entity_history::ranges(directory.as_slice(), root, owner, None)?;
+    let matched = open_ranges(&ranges, open);
+    if let Some(lease) = directory.decoded_lease().cloned() {
+        publish_directory(file, fingerprint, ResidentHistoryDirectory {
+            ranges: Arc::from(ranges), owner, root_stats: stats, range: root.range(), lease, bytes_len,
+        });
+    }
+    Ok((matched, Some(directory), reservation))
+}
+
+fn publish_directory(file: &HistoryObject<'_>, fingerprint: u64, resident: ResidentHistoryDirectory) {
+    let listed = resident.ranges.len().saturating_mul(std::mem::size_of::<HistoryRange>());
+    let size_bytes = step::sum(listed, std::mem::size_of::<ResidentHistoryDirectory>());
+    let lease = resident.lease.clone();
+    lease.publish(file.storage, &file.key, || {
+        file.storage.insert_decoded(file.key.clone(), usize::MAX, fingerprint, Arc::new(resident), size_bytes);
+    });
 }
 
 async fn read_ranges(
@@ -352,62 +392,87 @@ async fn read_ranges(
 ) -> Result<()> {
     for range in &listed.ranges {
         if request.cancellation.is_cancelled() { return Err(cancelled()); }
-        let byte_range = range.range();
-        let (page, _decoded): (Arc<entity_history::HistoryPage>, Arc<MemoryReservation>) = if let Some(stats) = listed.file.root_stats {
-            let fp = history_cache_fingerprint(0x4850_4147, &stats, &byte_range);
-            if let Some(cached) = listed.file.storage.get_decoded::<ResidentHistoryPage>(&listed.file.key, range.page as usize, fp, |cached| {
-                cached.lease.admits(listed.file.storage, &listed.file.key)
-                    && cached.root_stats == stats
-                    && cached.range == byte_range
-            }) {
-                listed.file.storage.record_decoded_hit();
-                let decoded = request.memory.reserve(step::page_charge(cached.bytes_len))?;
-                (Arc::clone(&cached.page), decoded)
-            } else {
-                let bytes = listed.file.read(byte_range.clone()).await?;
-                let bytes_len = bytes.as_slice().len();
-                let decoded = request.memory.reserve(step::page_charge(bytes_len))?;
-                let decoded_lease = bytes.decoded_lease().cloned();
-                let owned_buf = if decoded_lease.is_some() {
-                    let buf = arrow_buffer::Buffer::from_slice_ref(bytes.as_slice());
-                    drop(bytes);
-                    buf
-                } else {
-                    arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes))
-                };
-                let page = Arc::new(range.read(owned_buf)?);
-                if let Some(decoded_lease) = decoded_lease {
-                    let size_bytes = bytes_len.saturating_add(std::mem::size_of::<ResidentHistoryPage>());
-                    let key = listed.file.key.clone();
-                    let storage = listed.file.storage;
-                    decoded_lease.publish(storage, &key, || {
-                        let resident = Arc::new(ResidentHistoryPage {
-                            page: Arc::clone(&page),
-                            root_stats: stats,
-                            range: byte_range.clone(),
-                            lease: decoded_lease.clone(),
-                            bytes_len,
-                        });
-                        storage.insert_decoded(key.clone(), range.page as usize, fp, resident, size_bytes);
-                    });
-                }
-                (page, decoded)
-            }
-        } else {
-            let bytes = listed.file.read(byte_range).await?;
-            let decoded = request.memory.reserve(step::page_charge(bytes.as_slice().len()))?;
-            let page = Arc::new(range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?);
-            (page, decoded)
-        };
-        for row in page.rows(open) {
-            let (header, origin) = page.event(row)?;
-            let Some(header) = trie.clip_header(header) else { continue; };
-            found.push(LocatedHistoryEvent { header, origin, witness: None,
-                location: PointRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
-                page.entity_key(row))?;
-        }
+        let (page, _decoded) = read_page(&listed.file, *range).await?;
+        push_rows(trie, range, &page, open, found)?;
     }
     Ok(())
+}
+
+/// Holds the rows asked that a page tells, each clipped to what the file holds of it.
+fn push_rows(
+    trie: &CatalogTrie, range: &HistoryRange, page: &HistoryPage, open: &BTreeSet<Iid>, found: &mut FileRows,
+) -> Result<()> {
+    for row in page.rows(open) {
+        let (header, origin) = page.event(row)?;
+        let Some(header) = trie.clip_header(header) else { continue; };
+        found.push(LocatedHistoryEvent { header, origin, witness: None,
+            location: PointRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
+            page.entity_key(row))?;
+    }
+    Ok(())
+}
+
+/// A page of history, with the memory that it takes.
+type HeldPage = (Arc<HistoryPage>, Arc<MemoryReservation>);
+
+async fn read_page(file: &HistoryObject<'_>, range: HistoryRange) -> Result<HeldPage> {
+    match file.root_stats {
+        Some(stats) => cached_page(file, range, stats).await,
+        None => direct_page(file, range).await,
+    }
+}
+
+/// Reads a page that no root identifies in the cache.
+async fn direct_page(file: &HistoryObject<'_>, range: HistoryRange) -> Result<HeldPage> {
+    let bytes = file.read(range.range()).await?;
+    let decoded = file.memory.reserve(step::page_charge(bytes.as_slice().len()))?;
+    Ok((Arc::new(range.read(page_buffer(bytes, false))?), decoded))
+}
+
+/// Takes the verified page from the cache, or reads it and keeps it there.
+async fn cached_page(file: &HistoryObject<'_>, range: HistoryRange, stats: [u8; 44]) -> Result<HeldPage> {
+    let bytes = range.range();
+    let fingerprint = history_cache_fingerprint(0x4850_4147, &stats, &bytes);
+    let Some(cached) = resident_page(file, range.page, fingerprint, &stats, &bytes) else {
+        return filled_page(file, range, stats, fingerprint).await;
+    };
+    file.storage.record_decoded_hit();
+    let decoded = file.memory.reserve(step::page_charge(cached.bytes_len))?;
+    Ok((Arc::clone(&cached.page), decoded))
+}
+
+fn resident_page(
+    file: &HistoryObject<'_>, page: u32, fingerprint: u64, stats: &[u8; 44], range: &Range<u64>,
+) -> Option<Arc<ResidentHistoryPage>> {
+    file.storage.get_decoded::<ResidentHistoryPage>(&file.key, page as usize, fingerprint, |cached| step::serves_page(
+        cached.lease.admits(file.storage, &file.key), cached.root_stats == *stats, cached.range == *range,
+    ))
+}
+
+async fn filled_page(file: &HistoryObject<'_>, range: HistoryRange, stats: [u8; 44], fingerprint: u64) -> Result<HeldPage> {
+    let bytes = file.read(range.range()).await?;
+    let bytes_len = bytes.as_slice().len();
+    let decoded = file.memory.reserve(step::page_charge(bytes_len))?;
+    let lease = bytes.decoded_lease().cloned();
+    let page = Arc::new(range.read(page_buffer(bytes, lease.is_some()))?);
+    if let Some(lease) = lease {
+        let resident = ResidentHistoryPage { page: Arc::clone(&page), root_stats: stats, range: range.range(), lease, bytes_len };
+        publish_page(file, range.page, fingerprint, resident);
+    }
+    Ok((page, decoded))
+}
+
+/// The bytes of a page. A page that the cache keeps owns a copy, so that it does not hold the lease of its source.
+fn page_buffer(bytes: CacheLease, kept: bool) -> Buffer {
+    if kept { Buffer::from_slice_ref(bytes.as_slice()) } else { Buffer::from(::bytes::Bytes::from_owner(bytes)) }
+}
+
+fn publish_page(file: &HistoryObject<'_>, page: u32, fingerprint: u64, resident: ResidentHistoryPage) {
+    let size_bytes = step::sum(resident.bytes_len, std::mem::size_of::<ResidentHistoryPage>());
+    let lease = resident.lease.clone();
+    lease.publish(file.storage, &file.key, || {
+        file.storage.insert_decoded(file.key.clone(), page as usize, fingerprint, Arc::new(resident), size_bytes);
+    });
 }
 
 fn ranges_share_a_row(ranges: &[HistoryRange], keys: &BTreeSet<Iid>) -> bool {

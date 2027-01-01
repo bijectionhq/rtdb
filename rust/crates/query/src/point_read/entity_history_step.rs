@@ -51,6 +51,20 @@ pub(super) fn opens_more(under_way: usize) -> bool {
     under_way < 8
 }
 
+/// Whether a directory kept in memory is the one that the catalog names: its lease still serves, and it was read for this
+/// owner, under this root and from this range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted && same_owner && same_root && same_range))]
+pub(super) fn serves_directory(admitted: bool, same_owner: bool, same_root: bool, same_range: bool) -> bool {
+    admitted && same_owner && same_root && same_range
+}
+
+/// Whether a page kept in memory is the one that the directory names: its lease still serves, and it was read under this root
+/// and from this range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted && same_root && same_range))]
+pub(super) fn serves_page(admitted: bool, same_root: bool, same_range: bool) -> bool {
+    admitted && same_root && same_range
+}
+
 /// Two counts together.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(held + more)))]
 pub(super) fn sum(held: usize, more: usize) -> usize {

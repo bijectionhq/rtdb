@@ -129969,13 +129969,18 @@
         "rtdb_query::judge::atomic_add::may_reach": "rust/crates/query/src/judge/atomic_add.rs",
         "rtdb_query::judge::bounds::bounds_step::account_lease_active": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::block_row_identity_matches": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::charged_rise": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::close_precheck": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::counts_writes": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::credit_update_action": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::erase_refunds": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::goes_uncounted_applicable": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::group_ended_in_table": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::is_same_bound": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::plan_tracks_rows": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::reclaims_should_seed": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::seed_from_earlier_batch": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+        "rtdb_query::judge::bounds::bounds_step::seeds_generation": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::stays_charged_applies": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::timeline_denial_is_full": "rust/crates/query/src/judge/bounds/bounds_step.rs",
         "rtdb_query::judge::bounds::bounds_step::write_affects_total": "rust/crates/query/src/judge/bounds/bounds_step.rs",
@@ -130143,6 +130148,8 @@
         "rtdb_query::point_read::entity_history::entity_history_step::opens_more": "rust/crates/query/src/point_read/entity_history_step.rs",
         "rtdb_query::point_read::entity_history::entity_history_step::page_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
         "rtdb_query::point_read::entity_history::entity_history_step::reads_again": "rust/crates/query/src/point_read/entity_history_step.rs",
+        "rtdb_query::point_read::entity_history::entity_history_step::serves_directory": "rust/crates/query/src/point_read/entity_history_step.rs",
+        "rtdb_query::point_read::entity_history::entity_history_step::serves_page": "rust/crates/query/src/point_read/entity_history_step.rs",
         "rtdb_query::point_read::entity_history::entity_history_step::sum": "rust/crates/query/src/point_read/entity_history_step.rs",
         "rtdb_query::point_read::entity_history::entity_history_step::versions_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
         "rtdb_query::point_read::gather::gather_step::names_row": "rust/crates/query/src/point_read/gather_step.rs",
@@ -131528,6 +131535,55 @@
         "rtdb_query::operators::window::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs"
       },
       "controls": {
+        "query_history_page_serves_revoked_lease": {
+          "function": "rtdb_query::point_read::entity_history::entity_history_step::serves_page",
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    admitted && same_root && same_range\n}\n\n/// Two",
+          "replace": "    same_root && same_range\n}\n\n/// Two",
+          "defect": "A cached page is read after its lease was revoked."
+        },
+        "query_history_directory_serves_another_owner": {
+          "function": "rtdb_query::point_read::entity_history::entity_history_step::serves_directory",
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    admitted && same_owner && same_root && same_range\n}",
+          "replace": "    admitted && same_root && same_range\n}",
+          "defect": "A cached directory of another file is read for this one."
+        },
+        "query_bounds_rise_charged_as_nothing": {
+          "function": "rtdb_query::judge::bounds::bounds_step::charged_rise",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "        Some(rise) => rise,",
+          "replace": "        Some(_) => 0,",
+          "defect": "An operation that raises a timeline is charged as if it raised nothing."
+        },
+        "query_bounds_erase_refunds_untold": {
+          "function": "rtdb_query::judge::bounds::bounds_step::erase_refunds",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "    !keeps_erased && !untold\n}",
+          "replace": "    !keeps_erased\n}",
+          "defect": "An erase refunds a guessed amount to a guessed group."
+        },
+        "query_bounds_name_ignores_table": {
+          "function": "rtdb_query::judge::bounds::bounds_step::is_same_bound",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "    same_table && same_index\n}",
+          "replace": "    same_index\n}",
+          "defect": "A bound of another table with the same index name is taken for the one seeded."
+        },
+        "query_bounds_stage_ignores_generation": {
+          "function": "rtdb_query::judge::bounds::bounds_step::seeds_generation",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "same_index && held == generation",
+          "replace": "same_index",
+          "defect": "A page advances the seed of a later stage of the same index."
+        },
+        "query_bounds_counts_declared_writes_only": {
+          "function": "rtdb_query::judge::bounds::bounds_step::counts_writes",
+          "file": "rust/crates/query/src/judge/bounds/bounds_step.rs",
+          "find": "    declares_bound || earlier_stages != 0\n}",
+          "replace": "    declares_bound\n}",
+          "defect": "Writes to a table whose bound is still being seeded escape its ledger."
+        },
         "put_lists_no_place": {
           "function": "rtdb_query::sections::seek::put_step::listed_place",
           "file": "rust/crates/query/src/sections/seek/put_step.rs",

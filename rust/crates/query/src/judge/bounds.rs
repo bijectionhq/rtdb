@@ -43,7 +43,7 @@
 
 use rtdb_bounds::{
     bound::{
-        self, exposure::{self, Listed}, ledger::{BlockRow, BoundRow, Mode}, timeline::{span, At, Fault, Timeline},
+        self, exposure::{self, Listed}, ledger::{BlockRow, BoundRow, Mode}, timeline::{span, At, Fault, Node, Place, Timeline},
         BoundKey, LedgerKey, SeedRow,
     },
     bound::own_write::{Ended, OwnTable},
@@ -190,15 +190,16 @@ enum Read {
     Unread,
 }
 
+/// The one version of a row that is valid at `now`, stored under its own key.
+fn current_version(rows: &[Row], table: &TableName, key: &[u8], now: i64) -> Result<Option<Row>, Refusal> {
+    let row = rows::sole(rows, &|row: &Row| row.valid.contains(now)).ok_or_else(|| contradicts(table))?;
+    if row.is_some_and(|row| row.key() != key) { return Err(contradicts(table)); }
+    Ok(row.cloned())
+}
+
 fn read<S: StoredRows>(view: &S, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
     match view.versions(table, key) {
-        Ok(rows) => {
-            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time())).ok_or_else(|| contradicts(table))?;
-            if row.is_some_and(|row| row.key() != key) {
-                return Err(contradicts(table));
-            }
-            Ok(Read::Row(row.cloned()))
-        }
+        Ok(rows) => current_version(&rows, table, key, view.time()).map(Read::Row),
         Err(Refusal::EvidenceUnavailable) => Ok(Read::Unread),
         Err(refusal) => Err(refusal),
     }
@@ -225,6 +226,34 @@ fn decode_block_row(row: &Row, key: &LedgerKey, owner: u64, table: &TableName) -
     bound::read_block(row).ok_or_else(|| contradicts(table).into())
 }
 
+/// The stored block of `owner`. One that its parent lists and that reads as absent contradicts the parent.
+fn stored_block<S: StoredRows>(view: &S, key: &LedgerKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
+    let table = bound::bound_blocks_table().table;
+    let storage = key.block_key(owner);
+    Ok(match read(view, &table, &storage)? {
+        Read::Row(Some(row)) => decode_block_row(&row, key, owner, &table)?,
+        Read::Row(None) if !listed => BlockRow::default(),
+        Read::Row(None) => return Err(contradicts(&table).into()),
+        Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
+    })
+}
+
+fn decode_parent_row(row: &Row, key: &LedgerKey, table: &TableName) -> Result<BoundRow, Unread> {
+    if bound::read_parent_key(row).as_ref() != Some(key) { return Err(contradicts(table).into()); }
+    bound::read_parent(row).ok_or_else(|| contradicts(table).into())
+}
+
+/// The stored parent of a bound. One never lent has no row and is all free under `max`.
+fn stored_parent<S: StoredRows>(view: &S, key: &LedgerKey, max: u64) -> Result<BoundRow, Unread> {
+    let table = bound::bounds_table().table;
+    let storage = key.parent_key();
+    match read(view, &table, &storage)? {
+        Read::Row(Some(row)) => decode_parent_row(&row, key, &table),
+        Read::Row(None) => Ok(BoundRow::new(max)),
+        Read::Unread => Err(Unread::Keys(vec![(table, storage)])),
+    }
+}
+
 impl Held {
     fn new(max: u64, fresh: bool) -> Self {
         Self { max, fresh, spend: 0, rows: Moved::read(None, BTreeMap::new()) }
@@ -238,14 +267,7 @@ impl Held {
             self.rows.read_block(owner, BlockRow::default());
             return Ok(BlockRow::default());
         }
-        let table = bound::bound_blocks_table().table;
-        let storage = key.block_key(owner);
-        let block = match read(view, &table, &storage)? {
-            Read::Row(Some(row)) => decode_block_row(&row, key, owner, &table)?,
-            Read::Row(None) if !listed => BlockRow::default(),
-            Read::Row(None) => return Err(contradicts(&table).into()),
-            Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
-        };
+        let block = stored_block(view, key, owner, listed)?;
         self.rows.read_block(owner, block);
         Ok(block)
     }
@@ -276,18 +298,7 @@ impl Held {
             self.rows.read_parent(BoundRow::new(self.max));
             return Ok(BoundRow::new(self.max));
         }
-        let table = bound::bounds_table().table;
-        let storage = key.parent_key();
-        let parent = match read(view, &table, &storage)? {
-            Read::Row(Some(row)) => {
-                if bound::read_parent_key(&row).as_ref() != Some(key) {
-                    return Err(contradicts(&table).into());
-                }
-                bound::read_parent(&row).ok_or_else(|| contradicts(&table))?
-            }
-            Read::Row(None) => BoundRow::new(self.max),
-            Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
-        };
+        let parent = stored_parent(view, key, self.max)?;
         self.rows.read_parent(parent.clone());
         Ok(parent)
     }
@@ -342,6 +353,22 @@ fn rises(changes: &BTreeMap<At, i128>) -> Option<Vec<(At, Option<At>, i128)>> {
     movement::rises(&ordered)
 }
 
+/// The least headroom that the maximum leaves at an instant where `step` passes it. None where it passes it nowhere.
+fn least_headroom<R>(
+    timeline: &mut Timeline<R>, step: &TimedStep, fault: &impl Fn(Fault) -> Unread,
+) -> Result<Option<u64>, Unread>
+where R: Fn(Place) -> Result<Option<Option<Node>>, Fault>,
+{
+    let mut least: Option<u64> = None;
+    if step.refuses {
+        for (from, to, rise) in rises(&step.changes).ok_or(Refusal::EvidenceUnavailable)? {
+            let level = timeline.highest(from, to).map_err(fault)?;
+            least = tighter_limit(least, span::passes(level, rise, step.max).ok_or(Refusal::EvidenceUnavailable)?);
+        }
+    }
+    Ok(least)
+}
+
 struct GroupPlan {
     key: BoundKey,
     ledger: LedgerKey,
@@ -370,8 +397,8 @@ impl GroupPlan {
     }
 
     fn read_time_node<S: StoredRows>(
-        &self, view: &S, table: &TableName, place: rtdb_bounds::bound::timeline::Place,
-    ) -> Result<Option<Option<rtdb_bounds::bound::timeline::Node>>, Fault> {
+        &self, view: &S, table: &TableName, place: Place,
+    ) -> Result<Option<Option<Node>>, Fault> {
         if self.fresh { return Ok(Some(None)); }
         match read(view, table, &self.ledger.time_key(place)).map_err(|_| Fault::Invalid)? {
             Read::Row(None) => Ok(Some(None)),
@@ -380,10 +407,17 @@ impl GroupPlan {
         }
     }
 
-    fn time_write(&self, table: &TableName, place: rtdb_bounds::bound::timeline::Place, node: Option<&rtdb_bounds::bound::timeline::Node>) -> Write {
+    fn time_write(&self, table: &TableName, place: Place, node: Option<&Node>) -> Write {
         match node {
             Some(node) => bound::time_row(&self.ledger, place, node).into(),
             None => Write::delete_ended(Ended::Time, table.clone(), self.ledger.time_key(place)),
+        }
+    }
+
+    fn unread_times(&self, table: &TableName, fault: Fault) -> Unread {
+        match fault {
+            Fault::Unread(places) => Unread::Keys(places.into_iter().map(|place| (table.clone(), self.ledger.time_key(place))).collect()),
+            Fault::Invalid => contradicts(table).into(),
         }
     }
 
@@ -391,22 +425,12 @@ impl GroupPlan {
     /// Its headroom is the least the maximum leaves at an instant the refused operation takes past it.
     fn timeline<S: StoredRows>(&self, view: &S, steps: &[TimedStep]) -> Result<Result<Vec<Write>, Denial>, Unread> {
         let table = bound::bound_times_table().table;
-        let fault = |fault| match fault {
-            Fault::Unread(places) => Unread::Keys(places.into_iter().map(|place| (table.clone(), self.ledger.time_key(place))).collect()),
-            Fault::Invalid => contradicts(&table).into(),
-        };
+        let fault = |fault| self.unread_times(&table, fault);
         let mut timeline = Timeline::new(|place| self.read_time_node(view, &table, place));
         let ends: Vec<_> = steps.iter().flat_map(|step| step.changes.keys().copied()).collect();
         timeline.open(&ends).map_err(fault)?;
         for step in steps {
-            let mut least: Option<u64> = None;
-            if step.refuses {
-                for (from, to, rise) in rises(&step.changes).ok_or(Refusal::EvidenceUnavailable)? {
-                    let level = timeline.highest(from, to).map_err(fault)?;
-                    least = tighter_limit(least, span::passes(level, rise, step.max).ok_or(Refusal::EvidenceUnavailable)?);
-                }
-            }
-            if let Some(headroom) = least {
+            if let Some(headroom) = least_headroom(&mut timeline, step, &fault)? {
                 let DebitSite { order, ordinal } = step.at;
                 let full = bounds_step::timeline_denial_is_full(headroom);
                 return Ok(Err(Denial { order, full, crossing: BoundCrossing { mutation_index: ordinal, headroom } }));
@@ -465,16 +489,21 @@ impl Moves {
 /// so a bound is charged exactly what it was judged on.
 type Charges = charges::Charges<BoundKey, GroupPlan, DebitSite>;
 
+/// The generation of the ledger that `total` is charged in.
+fn charged_generation(of: &Subject<'_>, total: &Bounded<'_>) -> Result<Generation, Refusal> {
+    let (begun, stored) = match &of.generations {
+        Generations::Begun(position) => (Some(*position), None),
+        Generations::Stored(bounds) => (None, bounds.get(total.index).copied()),
+    };
+    movement::generation(total.seed, begun, stored).ok_or(Refusal::EvidenceUnavailable)
+}
+
 impl Charges {
     /// The group `row` lies in, opened at its first use.
     fn group(&mut self, of: &Subject<'_>, total: &Bounded<'_>, row: &Row) -> Result<usize, Refusal> {
         let key = BoundKey::of(of.table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
         if let Some(group) = self.find(&key) { return Ok(group); }
-        let (begun, stored) = match &of.generations {
-            Generations::Begun(position) => (Some(*position), None),
-            Generations::Stored(bounds) => (None, bounds.get(total.index).copied()),
-        };
-        let Generation { number, fresh } = movement::generation(total.seed, begun, stored).ok_or(Refusal::EvidenceUnavailable)?;
+        let Generation { number, fresh } = charged_generation(of, total)?;
         Ok(self.open(key.clone(), |history| GroupPlan {
             ledger: key.clone().begun(number), key,
             scope: bound::scope_values(total.bound, row),
@@ -488,14 +517,25 @@ impl Charges {
     fn replace(
         &mut self, moves: &mut Moves, of: &Subject<'_>, total: &Bounded<'_>, removed: &[Row], put: Option<&Row>,
     ) -> Result<Option<()>, Refusal> {
-        let max = total.bound.max;
-        if of.period {
-            for (row, sign) in signed_rows(removed, put) {
-                let group = self.group(of, total, row)?;
-                if moves.over(max, group, row, sign * quantity(total.bound, row)).is_none() { return Ok(None); }
-            }
-            return Ok(Some(()));
+        if of.period { self.replace_over(moves, of, total, removed, put) } else { self.replace_flat(moves, of, total, removed, put) }
+    }
+
+    /// Moves the timeline of `total` by each slice, over the valid time of the slice.
+    fn replace_over(
+        &mut self, moves: &mut Moves, of: &Subject<'_>, total: &Bounded<'_>, removed: &[Row], put: Option<&Row>,
+    ) -> Result<Option<()>, Refusal> {
+        for (row, sign) in signed_rows(removed, put) {
+            let group = self.group(of, total, row)?;
+            if moves.over(total.bound.max, group, row, sign * quantity(total.bound, row)).is_none() { return Ok(None); }
         }
+        Ok(Some(()))
+    }
+
+    /// Moves `total` from the group of the one row removed to that of the row put.
+    fn replace_flat(
+        &mut self, moves: &mut Moves, of: &Subject<'_>, total: &Bounded<'_>, removed: &[Row], put: Option<&Row>,
+    ) -> Result<Option<()>, Refusal> {
+        let max = total.bound.max;
         if removed.len() > 1 { return Err(Refusal::EvidenceUnavailable); }
         let mut shares = [None, None];
         for (row, share) in [removed.first(), put].into_iter().zip(&mut shares) {
@@ -574,6 +614,58 @@ fn make_subject<'a, 'v, V: Predecessor>(
     Ok(Subject { table: changed, period, generations })
 }
 
+/// The stage of `defined` that `page` seeds.
+fn seeding_stage<'d>(defined: &'d Defined, page: &BoundSeedPage) -> Option<&'d StagedIndex> {
+    defined.staged.iter().find(|stage| bounds_step::seeds_generation(stage.index.name == page.index, stage.seed, page.generation))
+}
+
+/// The stored rows that a page counts at `key`: every slice of a `Period` table, or the one that is valid now.
+fn seeded_rows<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: &[u8], period: bool) -> Result<Vec<Row>, Refusal> {
+    if period { return Ok(view.view.versions(table, key)?.into_owned()); }
+    match read(view, table, key)? {
+        Read::Row(row) => Ok(row.into_iter().collect()),
+        Read::Unread => Err(Refusal::EvidenceUnavailable),
+    }
+}
+
+fn declares_bound(def: &TableDef) -> bool {
+    def.indexes.iter().any(|index| matches!(index.kind, IndexKind::Total { bound: Some(_), .. }))
+}
+
+fn names_bound(named: &(TableName, String), table: &TableName, index: &str) -> bool {
+    bounds_step::is_same_bound(named.0 == *table, named.1 == index)
+}
+
+/// The definition that evolves its table. One that begins the table anew evolves none.
+fn evolving<'d>(def: &'d TableDef, lineage: &Lineage) -> Option<&'d TableDef> {
+    match lineage {
+        Lineage::Fresh => None,
+        Lineage::Evolves { .. } => Some(def),
+    }
+}
+
+/// The row that a bound counts after `write`, or the outer `None` where the write leaves it as before.
+fn counted_row(touch: Touch, write: &Write) -> Result<Option<Option<Row>>, Refusal> {
+    match (movement::counted(touch), write) {
+        (Counted::AsBefore, _) => Ok(None),
+        (Counted::Gone, _) => Ok(Some(None)),
+        (Counted::Put, Write::Put { row, .. }) => Ok(Some(Some(row.clone()))),
+        (Counted::Put, _) => Err(Refusal::EvidenceUnavailable),
+    }
+}
+
+/// The slices that hold one of the erased `units`, whole.
+fn carrying(slices: &[Row], units: &BTreeSet<Vec<u8>>) -> Vec<Row> {
+    gather(slices.len(), |at| slices.get(at).filter(|row| !row.units.is_disjoint(units)).cloned())
+}
+
+/// The stored slices of one row never overlap.
+fn check_apart(slices: &[Row], table: &TableName) -> Result<(), Refusal> {
+    let mut ordered: Vec<_> = slices.iter().map(|row| row.valid).collect();
+    ordered.sort_unstable();
+    if ordered.is_sorted_by(|earlier, later| !earlier.overlaps(later)) { Ok(()) } else { Err(contradicts(table)) }
+}
+
 impl<'v, V: Predecessor> Plan<'v, V> {
     fn new(view: &'v AtCommit<'v, V>, position: u64) -> Self {
         Self {
@@ -594,21 +686,14 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     fn seed(&mut self, page: &BoundSeedPage) -> Result<(), Refusal> {
         let view = self.overlay.view;
         let defined = view.definition(&page.table)?.ok_or(Refusal::EvidenceUnavailable)?;
-        let stage = defined.staged.iter().find(|stage| stage.index.name == page.index && stage.seed == Some(page.generation))
-            .ok_or(Refusal::EvidenceUnavailable)?;
+        let stage = seeding_stage(defined, page).ok_or(Refusal::EvidenceUnavailable)?;
         let total = Bounded {
             index: &stage.index.name, bound: stage.bound().ok_or(Refusal::EvidenceUnavailable)?, keeps_erased: false, seed: stage.seed,
         };
         let subject = Subject { table: &page.table, period: defined.def.valid_time(), generations: Generations::Stored(&defined.bounds) };
         let mut moves = Moves::new();
         for key in &page.keys {
-            let rows = if subject.period { view.view.versions(&page.table, key)?.into_owned() } else {
-                match read(view, &page.table, key)? {
-                    Read::Row(row) => row.into_iter().collect(),
-                    Read::Unread => return Err(Refusal::EvidenceUnavailable),
-                }
-            };
-            for row in &rows {
+            for row in &seeded_rows(view, &page.table, key, subject.period)? {
                 self.charges.replace(&mut moves, &subject, &total, &[], Some(row))?.ok_or(Refusal::EvidenceUnavailable)?;
             }
         }
@@ -618,7 +703,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     fn record_ddl_write(&mut self, write: &Write) -> Result<bool, Refusal> {
         match write {
             Write::Define { def, lineage, .. } => {
-                self.definition(&def.table, (!matches!(lineage, Lineage::Fresh)).then_some(def))?;
+                self.definition(&def.table, evolving(def, lineage))?;
                 self.evolve(&def.table, lineage)?;
                 self.overlay.record(write)?;
                 Ok(true)
@@ -635,7 +720,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
 
     fn record_seeded_names(changed: &TableName, totals: &[Bounded<'_>], seeded: &mut Vec<(TableName, String)>) {
         for total in totals.iter().filter(|total| total.seed.is_some()) {
-            if !seeded.iter().any(|(table, index)| table == changed && index == total.index) {
+            if !seeded.iter().any(|named| names_bound(named, changed, total.index)) {
                 seeded.push((changed.clone(), total.index.to_owned()));
             }
         }
@@ -660,25 +745,36 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         Ok(totals)
     }
 
+    /// The definition of a table whose writes are charged, with the stages of earlier batches. None for any other table.
+    fn charged_table(&self, changed: &TableName) -> Result<Option<(TableDef, Vec<StagedIndex>)>, Refusal> {
+        if bound::is_bound_table(changed) { return Ok(None); }
+        let Some(def) = self.overlay.definition(changed)? else { return Ok(None) };
+        let staged = self.earlier_staged(changed)?;
+        if !bounds_step::counts_writes(declares_bound(def), staged.len()) { return Ok(None); }
+        Ok(Some((def.clone(), staged)))
+    }
+
     fn record_one_write(
         &mut self, write: &Write, moves: Moves, seeded: &mut Vec<(TableName, String)>, invalid: &impl Fn() -> Refusal,
     ) -> Result<Moves, Refusal> {
         if self.record_ddl_write(write)? { return Ok(moves); }
         let Some((changed, row_key)) = write.row_key() else { return Ok(moves) };
-        if bound::is_bound_table(changed) { return Ok(moves); }
-        let Some(def) = self.overlay.definition(changed)? else { return Ok(moves) };
-        let has_bounds = def.indexes.iter().any(|idx| matches!(idx.kind, rtdb_schema::model::IndexKind::Total { bound: Some(_), .. }));
-        let staged = self.earlier_staged(changed)?;
-        if !has_bounds && staged.is_empty() { return Ok(moves); }
-        let def = def.clone();
+        let Some((def, staged)) = self.charged_table(changed)? else { return Ok(moves) };
         let totals = self.write_totals(&def, changed, &row_key, write, &staged)?;
         if totals.is_empty() { return Ok(moves); }
         Self::record_seeded_names(changed, &totals, seeded);
+        self.record_charged(moves, def.valid_time(), changed, row_key, write, &totals, invalid)
+    }
+
+    fn record_charged(
+        &mut self, moves: Moves, period: bool, changed: &TableName, row_key: Vec<u8>,
+        write: &Write, totals: &[Bounded<'_>], invalid: &impl Fn() -> Refusal,
+    ) -> Result<Moves, Refusal> {
         let erase = matches!(write, Write::Erase { .. });
-        if def.valid_time() {
-            self.record_period_write(moves, changed, row_key, write, &totals, erase, invalid)
+        if period {
+            self.record_period_write(moves, changed, row_key, write, totals, erase, invalid)
         } else {
-            self.record_flat_write(moves, changed, row_key, write, &totals, erase, invalid)
+            self.record_flat_write(moves, changed, row_key, write, totals, erase, invalid)
         }
     }
 
@@ -689,13 +785,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let removed = self.removed(changed, &row_key, write)?;
         let put = if let Write::Put { row, .. } = write { Some(row) } else { None };
         self.overlay.record(write)?;
-        let fresh = self.overlay.fresh.contains(changed);
-        let subject = Subject {
-            table: changed, period: true,
-            generations: if fresh { Generations::Begun(self.position) } else {
-                Generations::Stored(stored_generations(&self.overlay, &self.evolved, changed)?)
-            },
-        };
+        let subject = make_subject(&self.overlay, &self.evolved, self.position, changed, true)?;
         for total in totals.iter().filter(|total| bounds_step::write_affects_total(erase, total.keeps_erased)) {
             self.charges.replace(&mut moves, &subject, total, &removed, put)?.ok_or_else(invalid)?;
         }
@@ -741,17 +831,10 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let subject = make_subject(&self.overlay, &self.evolved, self.position, changed, false)?;
         let current = self.addresses.get_mut(&addr).ok_or(Refusal::EvidenceUnavailable)?;
         let touch = Self::write_touch(write, self.overlay.view, current.as_ref());
-        for write in std::slice::from_ref(write) {
-            let after = match (movement::counted(touch), write) {
-                (Counted::AsBefore, _) => continue,
-                (Counted::Gone, _) => None,
-                (Counted::Put, Write::Put { row, .. }) => Some(row.clone()),
-                (Counted::Put, _) => return Err(Refusal::EvidenceUnavailable),
-            };
-            let before: Vec<Row> = std::mem::replace(current, after).into_iter().collect();
-            for total in totals.iter().filter(|total| !(erase && total.keeps_erased)) {
-                self.charges.replace(&mut moves, &subject, total, &before, current.as_ref())?.ok_or_else(invalid)?;
-            }
+        let Some(after) = counted_row(touch, write)? else { return Ok(moves) };
+        let before: Vec<Row> = std::mem::replace(current, after).into_iter().collect();
+        for total in totals.iter().filter(|total| bounds_step::write_affects_total(erase, total.keeps_erased)) {
+            self.charges.replace(&mut moves, &subject, total, &before, current.as_ref())?.ok_or_else(invalid)?;
         }
         Ok(moves)
     }
@@ -762,7 +845,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         for (group, Shifts { max, mut changes }) in timed {
             changes.retain(|_, change| *change != 0);
             if changes.is_empty() { continue; }
-            let rise = rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max().unwrap_or(0);
+            let rise = bounds_step::charged_rise(rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max());
             let refuses = self.charge(op, group, rise)?;
             let steps = self.charges.groups.get_mut(group).and_then(|group| group.timed.as_mut()).ok_or(Refusal::EvidenceUnavailable)?;
             steps.push(TimedStep { max, refuses, changes, at });
@@ -794,7 +877,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     fn charge(&mut self, op: &Operation, group: usize, delta: i128) -> Result<bool, Refusal> {
         let Operation { client, seeding, at: DebitSite { ordinal, .. } } = op;
         let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
-        let seeding = seeding.iter().any(|(table, index)| *table == group.key.table && *index == group.key.index);
+        let seeding = seeding.iter().any(|named| names_bound(named, &group.key.table, &group.key.index));
         let Charge { refuses, contributes } = debits::charge(seeding, delta, *client);
         if contributes { group.contributors.push(*ordinal); }
         Ok(refuses)
@@ -803,14 +886,11 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     /// The stored slices of a `Period` row that `write` takes away, each over exactly the valid time it takes.
     fn removed(&self, table: &TableName, key: &[u8], write: &Write) -> Result<Vec<Row>, Refusal> {
         let slices = self.overlay.slices(table, key)?;
-        let mut ordered: Vec<_> = slices.iter().map(|row| row.valid).collect();
-        ordered.sort_unstable();
-        if !ordered.is_sorted_by(|earlier, later| !earlier.overlaps(later)) { return Err(contradicts(table)); }
+        check_apart(&slices, table)?;
         let valid = match write {
             Write::Put { row, .. } => row.valid,
             Write::Delete { valid, .. } => valid.at(self.overlay.view.time),
-            Write::Erase { units, .. } => return Ok(gather(slices.len(),
-                |at| slices.get(at).filter(|row| !row.units.is_disjoint(units)).cloned())),
+            Write::Erase { units, .. } => return Ok(carrying(&slices, units)),
             _ => return Ok(Vec::new()),
         };
         Ok(gather(slices.len(), |at| slices.get(at).and_then(|row| row.valid.intersection(valid).map(|valid| Row { valid, ..row.clone() }))))
@@ -842,6 +922,11 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     }
 }
 
+/// Whether `op` is a client's own change of rows, which must respect the maximum.
+fn is_client_write(op: &Mutation) -> bool {
+    matches!(op, Mutation::Put { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. })
+}
+
 impl OrderedWrites<'_> {
     fn seed_if_nonempty<V: Predecessor>(&self, plan: &mut Plan<'_, V>, initial: &[Write]) -> Result<(), Refusal> {
         if let Some(page) = self.seed.filter(|_| !initial.is_empty()) { plan.seed(page)?; }
@@ -856,9 +941,8 @@ impl OrderedWrites<'_> {
         self.seed_if_nonempty(&mut plan, initial)?;
         for (i, &(op, start)) in self.mutation_starts.iter().enumerate() {
             let end = self.mutation_starts.get(i + 1).map_or(self.writes.len(), |entry| entry.1);
-            let client = matches!(op, Mutation::Put { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. });
             let writes = self.writes.get(start..end).ok_or(Refusal::EvidenceUnavailable)?;
-            plan.record(writes, client, i)?;
+            plan.record(writes, is_client_write(op), i)?;
         }
         Ok(plan)
     }
@@ -891,18 +975,27 @@ fn exact_reclaim_writes(
     Ok(writes)
 }
 
+/// The maximum of the bound of `key` that the definition at the predecessor declares.
+fn declared_maximum<V: Predecessor>(view: &AtCommit<'_, V>, key: &LedgerKey) -> Result<Option<u64>, Refusal> {
+    let defined = view.definition(&key.bound.table)?;
+    Ok(defined.and_then(|defined| rtdb_schema::model::bounded(&defined.def)
+        .find(|(index, _)| *index == key.bound.index.as_str()).map(|(_, total)| total.max)))
+}
+
 impl Reclaims {
     /// Whether the ledger of `group` lends no headroom after this. A timeline never lends any.
     fn close<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, group: &GroupPlan) -> Result<bool, Unread> {
         let key = &group.ledger;
         match bounds_step::close_precheck(group.timed.is_some(), self.0.contains_key(key), group.fresh) {
-            ClosePrecheck::AlreadyClosed => return Ok(true),
-            ClosePrecheck::FreshUnclosable => return Ok(false),
-            ClosePrecheck::NeedsRead => {}
+            ClosePrecheck::AlreadyClosed => Ok(true),
+            ClosePrecheck::FreshUnclosable => Ok(false),
+            ClosePrecheck::NeedsRead => self.close_stored(view, key),
         }
-        let Some(defined) = view.definition(&key.bound.table)? else { return Ok(false) };
-        let Some((_, total)) = rtdb_schema::model::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
-        let mut predecessor = Held::new(total.max, false);
+    }
+
+    fn close_stored<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &LedgerKey) -> Result<bool, Unread> {
+        let Some(max) = declared_maximum(view, key)? else { return Ok(false) };
+        let mut predecessor = Held::new(max, false);
         let mut parent = predecessor.parent(view, key)?;
         // An account that holds nothing lends nothing, and its refusal needs no row.
         if movement::lent(parent.mode == Mode::Exact, !parent.blocks.is_empty(), !parent.credits.is_empty()) == Lent::Nothing {
@@ -980,22 +1073,35 @@ fn timelines<S: StoredRows>(view: &S, groups: &[GroupPlan], active: &Groups<Boun
     Ok(gathered(moved).map_err(refusal)?.into_iter().flatten().collect())
 }
 
+/// Whether a live lease keeps an emptied account.
+fn is_leased(state: &Held, now: i64, for_good: bool) -> bool {
+    let any_live = state.rows.blocks().values().any(|block| block.live_headroom(state.max, now) != 0);
+    bounds_step::account_lease_active(for_good, any_live)
+}
+
+/// Deletes an account that holds nothing, with every block that it lists or that the batch moved.
+fn push_ended_account(key: &LedgerKey, parent: &BoundRow, state: &Held, writes: &mut Vec<Write>) {
+    writes.push(Write::delete_ended(Ended::Parent, OwnTable::Parents.table(), key.parent_key()));
+    let listed: Vec<u64> = parent.owners().collect();
+    writes.extend(state.rows.ended(&listed).into_iter().map(|owner| Write::delete_ended(Ended::Block, OwnTable::Blocks.table(), key.block_key(owner))));
+}
+
+fn push_moved_rows(key: &LedgerKey, parent: &BoundRow, state: &Held, writes: &mut Vec<Write>) -> Result<(), Refusal> {
+    if state.rows.is_parent_moved() { writes.push(parent_write(key, parent)?); }
+    for (owner, block) in state.rows.written() { writes.push(block_write(key, parent, owner, &block)?); }
+    Ok(())
+}
+
 fn push_settled_writes(key: &LedgerKey, state: &Held, now: i64, for_good: bool, writes: &mut Vec<Write>) -> Result<(), Refusal> {
     let Some(parent) = state.rows.parent() else { return Ok(()) };
     if !parent.accounts().is_some_and(|accounts| accounts.conserved()) {
         return Err(contradicts(&bound::bounds_table().table));
     }
-    let any_live = state.rows.blocks().values().any(|block| block.live_headroom(state.max, now) != 0);
-    let leased = bounds_step::account_lease_active(for_good, any_live);
-    if parent.emptied(state.rows.blocks(), leased) {
-        writes.push(Write::delete_ended(Ended::Parent, OwnTable::Parents.table(), key.parent_key()));
-        let listed: Vec<u64> = parent.owners().collect();
-        writes.extend(state.rows.ended(&listed).into_iter().map(|owner| Write::delete_ended(Ended::Block, OwnTable::Blocks.table(), key.block_key(owner))));
+    if parent.emptied(state.rows.blocks(), is_leased(state, now, for_good)) {
+        push_ended_account(key, parent, state, writes);
         return Ok(());
     }
-    if state.rows.is_parent_moved() { writes.push(parent_write(key, parent)?); }
-    for (owner, block) in state.rows.written() { writes.push(block_write(key, parent, owner, &block)?); }
-    Ok(())
+    push_moved_rows(key, parent, state, writes)
 }
 
 /// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here. An account that the
@@ -1028,7 +1134,7 @@ pub fn settle_erased<'r, S: StoredRows>(
         let subject = Subject { table: &def.table, period: def.valid_time(), generations: Generations::Stored(&defined.bounds) };
         let mut totals = bounded(def);
         totals.extend(seeding(stored, &def.table, &row.key(), &defined.staged)?);
-        for total in totals.iter().filter(|total| !total.keeps_erased && !is_untold(total.bound, lacks)) {
+        for total in totals.iter().filter(|total| bounds_step::erase_refunds(total.keeps_erased, is_untold(total.bound, lacks))) {
             charges.replace(&mut moves, &subject, total, std::slice::from_ref(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
         }
     }
@@ -1057,21 +1163,42 @@ fn defined_tables(writes: &[Write]) -> BTreeSet<&TableName> {
     }).collect()
 }
 
-fn evolved_for(writes: &[Write], table: &TableName) -> Evolved {
-    writes.iter().rev().find_map(|write| match write {
+/// What `write` leaves staged and bounded, where it evolves `table`.
+fn evolved_by(write: &Write, table: &TableName) -> Option<Evolved> {
+    match write {
         Write::Define { def, lineage: Lineage::Evolves { staged, bounds, .. }, .. } if def.table == *table => Some((staged.clone(), bounds.clone())),
         _ => None,
-    }).unwrap_or_default()
+    }
+}
+
+fn evolved_for(writes: &[Write], table: &TableName) -> Evolved {
+    writes.iter().rev().find_map(|write| evolved_by(write, table)).unwrap_or_default()
 }
 
 fn push_new_seeds(table: &TableName, committed: &[StagedIndex], evolved: &[StagedIndex], ends: &mut Vec<Write>) -> Result<(), Refusal> {
     // A seed begun here has counted no row.
     for (index, generation) in evolved.iter().filter_map(|stage| Some((&stage.index.name, stage.seed?))) {
-        if committed.iter().any(|stage| stage.index.name == *index && stage.seed == Some(generation)) { continue; }
+        if committed.iter().any(|stage| bounds_step::seeds_generation(stage.index.name == *index, stage.seed, generation)) { continue; }
         let seed = SeedRow { table: table.clone(), index: index.clone(), generation, reached: None, whole: false };
         ends.push(seed.row().ok_or(Refusal::EvidenceUnavailable)?.into());
     }
     Ok(())
+}
+
+/// The ends of the generations of `table` that the batch ends, and the seeds that it begins there.
+fn push_table_ends<V: Predecessor>(
+    overlay: &Overlay<'_, V>, writes: &[Write], table: &TableName, committed: &Defined, ends: &mut Vec<Write>,
+) -> Result<(), Refusal> {
+    let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
+    for index in bound::ending(&committed.def, next) {
+        let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
+        ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
+    }
+    let evolved = evolved_for(writes, table);
+    for (index, generation) in abandoned(&committed.staged, &evolved) {
+        ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
+    }
+    push_new_seeds(table, &committed.staged, &evolved.0, ends)
 }
 
 /// The ends of the bound generations the batch's definitions end (SHARD-v2 R59), and the seeds its stages begin. For each table it
@@ -1083,16 +1210,7 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
     let mut ends = Vec::new();
     for table in defined_tables(writes) {
         let Some(committed) = view.definition(table)? else { continue };
-        let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
-        for index in bound::ending(&committed.def, next) {
-            let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
-            ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
-        }
-        let evolved = evolved_for(writes, table);
-        for (index, generation) in abandoned(&committed.staged, &evolved) {
-            ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
-        }
-        push_new_seeds(table, &committed.staged, &evolved.0, &mut ends)?;
+        push_table_ends(overlay, writes, table, committed, &mut ends)?;
     }
     Ok(ends)
 }
@@ -1105,13 +1223,17 @@ fn abandoned<'d>(staged: &'d [StagedIndex], next: &Evolved) -> impl Iterator<Ite
     })
 }
 
+/// Whether the stage that `page` seeds still stands at its generation.
+fn stage_stands<V: Predecessor>(view: &AtCommit<'_, V>, page: &BoundSeedPage) -> Result<bool, Refusal> {
+    Ok(view.definition(&page.table)?.is_some_and(|defined| seeding_stage(defined, page).is_some()))
+}
+
 /// The advance of a seeding page, or nothing where it no longer applies: another decision followed the read, the stage is gone, or
 /// the seed stands elsewhere. No row can then be missed or counted twice, because every write to a counted row moves the ledger
 /// itself and one to a later row is read by the page that reaches it.
 pub(super) fn seed<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, page: &BoundSeedPage) -> Result<Vec<Write>, Refusal> {
     if head.cut.through.0 != page.basis { return Ok(Vec::new()); }
-    let Some(defined) = view.definition(&page.table)? else { return Ok(Vec::new()) };
-    if !defined.staged.iter().any(|stage| stage.index.name == page.index && stage.seed == Some(page.generation)) { return Ok(Vec::new()); }
+    if !stage_stands(view, page)? { return Ok(Vec::new()); }
     let held = seed_row(view, &page.table, &page.index, page.generation)?;
     if !movement::page_counts(head.cut.through.0, page.basis, held.whole, held.reached == page.after) { return Ok(Vec::new()); }
     let next = SeedRow { whole: page.through.is_none(), reached: page.through.clone().or(held.reached.clone()), ..held };
@@ -1131,6 +1253,16 @@ pub(super) fn reclaim<V: Predecessor>(view: &AtCommit<'_, V>, rows: &[LedgerRow]
     Ok(writes)
 }
 
+/// Sets the credit of `owner` in its parent, and moves the parent where the credit changes.
+fn move_credit(account: &mut BoundRow, bound: &mut Held, owner: u64, action: CreditUpdateAction) {
+    match action {
+        CreditUpdateAction::Unchanged => return,
+        CreditUpdateAction::RemoveCredit => { account.credits.remove(&owner); }
+        CreditUpdateAction::SetCredit(next) => { account.credits.insert(owner, next); }
+    }
+    bound.rows.move_parent(account.clone());
+}
+
 fn apply_credit_netting(
     account: &mut BoundRow, bound: &mut Held, owner: u64, block: &BlockRow, delta: i128,
 ) -> Result<i64, Unread> {
@@ -1139,41 +1271,39 @@ fn apply_credit_netting(
         return Err(contradicts(&bound::bound_blocks_table().table).into());
     }
     let Netted { credit: remaining, delta } = netted(block.spent, credit, delta).ok_or(Refusal::EvidenceUnavailable)?;
-    match bounds_step::credit_update_action(credit, remaining) {
-        CreditUpdateAction::Unchanged => {}
-        CreditUpdateAction::RemoveCredit => {
-            account.credits.remove(&owner);
-            bound.rows.move_parent(account.clone());
-        }
-        CreditUpdateAction::SetCredit(next) => {
-            account.credits.insert(owner, next);
-            bound.rows.move_parent(account.clone());
-        }
-    }
+    move_credit(account, bound, owner, bounds_step::credit_update_action(credit, remaining));
     Ok(delta)
+}
+
+/// Moves the parent, the block of `owner` and every block that a reclaim folded.
+fn move_reclaimed(bound: &mut Held, owner: u64, lent: BoundRow, block: BlockRow, folded: BTreeMap<u64, BlockRow>) {
+    bound.rows.move_parent(lent);
+    bound.rows.move_block(owner, block);
+    for (other, folded) in folded { bound.rows.settle_block(other, folded); }
+}
+
+/// Moves the rows of a judged change. What still asks for a row, or has no representation, is refused.
+fn move_judged(bound: &mut Held, owner: u64, judged: Judged) -> Result<(), Unread> {
+    match judged {
+        Judged::Local(after) => bound.rows.settle_block(owner, after),
+        Judged::Borrowed { bound: lent, block } => { bound.rows.move_parent(lent); bound.rows.move_block(owner, block); }
+        // The crossing check admitted the change, so what does not fit is owed and moves the rows as a reclaim does.
+        Judged::Reclaimed { bound: lent, block, others } | Judged::Owed { bound: lent, block, others } => move_reclaimed(bound, owner, lent, block, others),
+        Judged::Refused(_) | Judged::Unrepresentable | Judged::NeedsParent | Judged::NeedsBlocks(_) => return Err(Refusal::EvidenceUnavailable.into()),
+    }
+    Ok(())
 }
 
 fn settle_judged_delta<S: StoredRows>(
     view: &S, key: &LedgerKey, bound: &mut Held, account: &BoundRow, owner: u64, block: BlockRow, delta: i64,
 ) -> Result<(), Unread> {
-    let mut others = None;
-    loop {
-        match ledger::judge(owner, block, delta, bound.max, view.time(), Some(account), others.as_ref(), PastFull::Owe) {
-            Judged::Local(after) => { bound.rows.settle_block(owner, after); break; }
-            Judged::Borrowed { bound: lent, block } => { bound.rows.move_parent(lent); bound.rows.move_block(owner, block); break; }
-            // The crossing check admitted the change, so what does not fit is owed and moves the rows as a reclaim does.
-            Judged::Reclaimed { bound: lent, block, others: folded } | Judged::Owed { bound: lent, block, others: folded } => {
-                bound.rows.move_parent(lent);
-                bound.rows.move_block(owner, block);
-                for (other, folded) in folded { bound.rows.settle_block(other, folded); }
-                break;
-            }
-            Judged::Refused(_) | Judged::Unrepresentable => return Err(Refusal::EvidenceUnavailable.into()),
-            Judged::NeedsBlocks(_) if others.is_none() => { others = Some(bound.others(view, key, account, owner)?); }
-            Judged::NeedsParent | Judged::NeedsBlocks(_) => return Err(Refusal::EvidenceUnavailable.into()),
-        }
-    }
-    Ok(())
+    let (max, now) = (bound.max, view.time());
+    let judge = |others: Option<&BTreeMap<u64, BlockRow>>| ledger::judge(owner, block, delta, max, now, Some(account), others, PastFull::Owe);
+    let judged = match judge(None) {
+        Judged::NeedsBlocks(_) => judge(Some(&bound.others(view, key, account, owner)?)),
+        judged => judged,
+    };
+    move_judged(bound, owner, judged)
 }
 
 /// One bound's net change of the batch, charged to the block at `Home`, where every row lies.

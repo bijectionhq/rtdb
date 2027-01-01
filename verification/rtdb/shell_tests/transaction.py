@@ -3982,7 +3982,7 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (declared, "debits::charge(seeding, delta, *client)",
              ("debits::charge(true, delta, *client)", "debits::charge(seeding, delta, false)")),
-            (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
+            (commits, "| Judged::Owed { bound: lent, block, others } => move_reclaimed(", ("=> move_reclaimed(",)),
             (disclosed, "disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),",
              ("disclosure: None,",)),
             (debt, "if !parent.owe(owner, &mut block, add) {",
@@ -4018,8 +4018,8 @@ class TransactionShellTests(ShellCase):
         shell = "bound-judge"
         end = "ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());"
         for before in (
-            "let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;\n            ",
-            "for (index, generation) in abandoned(&committed.staged, &evolved) {\n            ",
+            "let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;\n        ",
+            "for (index, generation) in abandoned(&committed.staged, &evolved) {\n        ",
         ):
             self.check_rejected_replacements(
                 shell,
@@ -4049,7 +4049,7 @@ class TransactionShellTests(ShellCase):
             ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
              "let opening = if self.overlay.fresh.contains(changed) {", ("let opening = if false {",)),
             ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
-             "let fresh = self.overlay.fresh.contains(changed);", ("let fresh = false;",)),
+             "let fresh = overlay.fresh.contains(changed);", ("let fresh = false;",)),
             ("a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)",
              "self.rows.read_parent(BoundRow::new(self.max));\n            return Ok(BoundRow::new(self.max));",
              ("\n            return Ok(BoundRow::new(self.max));",)),
