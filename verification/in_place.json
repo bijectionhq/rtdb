@@ -104796,6 +104796,10 @@
         "flight"
       ],
       "required": {
+        "rtdb_grpc::flight::arrow::arrow_step::parameter_suffix": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::parameter_peak": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::take_record": "rust/crates/grpc/src/flight/arrow_step.rs",
+        "rtdb_grpc::flight::arrow::arrow_step::frame_hint": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::encoded_space": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::plan_spans": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::lend_allocation": "rust/crates/grpc/src/flight/arrow_step.rs",
@@ -104930,6 +104934,34 @@
           "find": "Some(route) => AdmissionPath::Admit(route),",
           "replace": "Some(_route) => AdmissionPath::PassThrough,",
           "defect": "Pass a declared RPC to the handler without admission."
+        },
+        "grpc_arrow_parameter_suffix": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::parameter_suffix",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "sum(header, tail)",
+          "replace": "sum(header, body)",
+          "defect": "Omit the stream terminator from reserved growth."
+        },
+        "grpc_arrow_parameter_peak": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::parameter_peak",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "sum(capacity, replacement)",
+          "replace": "sum(used, replacement)",
+          "defect": "Undercharge spare capacity in the old schema buffer."
+        },
+        "grpc_arrow_take_record": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::take_record",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "record.take()",
+          "replace": "None",
+          "defect": "Discard the pending frame without consuming the record slot."
+        },
+        "grpc_arrow_frame_hint": {
+          "function": "rtdb_grpc::flight::arrow::arrow_step::frame_hint",
+          "file": "rust/crates/grpc/src/flight/arrow_step.rs",
+          "find": "    (remaining, Some(remaining))",
+          "replace": "    (remaining, None)",
+          "defect": "Lose the exact upper bound for answer frames."
         },
         "grpc_arrow_encoded_space": {
           "function": "rtdb_grpc::flight::arrow::arrow_step::encoded_space",

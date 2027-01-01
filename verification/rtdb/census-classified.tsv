@@ -20868,6 +20868,7 @@ rust/crates/grpc/src/flight/arrow.rs	flat_columns	shell	Pairs Arrow fields with 
 rust/crates/grpc/src/flight/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
 rust/crates/grpc/src/flight/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
 rust/crates/grpc/src/flight/arrow.rs	new	shell	constructs IPC adapters or attaches funding according to the schema ownership decision
+rust/crates/grpc/src/flight/arrow.rs	next	shell	Dispatches to take_record and wraps its bytes in FlightData or advances the encoded vector iterator.
 rust/crates/grpc/src/flight/arrow.rs	of_fields	shell	folds checked field charges before allocating and converting the schema
 rust/crates/grpc/src/flight/arrow.rs	owned	shell	passes the funded batch through declaration conformance and forwards the result to IPC with the same budget
 rust/crates/grpc/src/flight/arrow.rs	parameter_batch	shell	reads the funded stream and reserves the schema for a missing page
@@ -20878,9 +20879,11 @@ rust/crates/grpc/src/flight/arrow.rs	retain	shell	attaches the existing reservat
 rust/crates/grpc/src/flight/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
 rust/crates/grpc/src/flight/arrow.rs	schema_data	shell	reserves the schema bound and retains the header in FlightData
 rust/crates/grpc/src/flight/arrow.rs	schema_message	shell	reserves the schema bound and retains the encoded message
+rust/crates/grpc/src/flight/arrow.rs	size_hint	shell	Supplies the occupied record slot count or encoded iterator length to frame_hint.
 rust/crates/grpc/src/flight/arrow/record.rs	direct_body	shell	Extracts the sole Arrow column, owner and buffer, supplies allocation and budget facts to lend_allocation and related_budget, then probes the whole_body candidate before retaining it.
 rust/crates/grpc/src/flight/arrow/record.rs	flat_record	shell	Uses plan_spans to select IPC planning and reserves the header and any copied body around direct_body.
 rust/crates/grpc/src/flight/arrow/record.rs	flush	shell	The probe observes write calls synchronously and has no buffered output to flush.
+rust/crates/grpc/src/flight/arrow/record.rs	parameter_stream	shell	Forwards unavailable IPC plans as None and uses parameter_suffix and parameter_peak to fund the schema buffer before writing metadata, body and stream terminator.
 rust/crates/grpc/src/flight/arrow/record.rs	write	shell	Observes slice identity for observe_write and reports the full write length to IPC.
 rust/crates/grpc/src/flight/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_ipc::encapsulate
 rust/crates/grpc/src/flight/decode.rs	add	shell	hands two sizes to checked_allocation_add

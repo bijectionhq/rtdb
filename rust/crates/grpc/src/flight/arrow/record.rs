@@ -27,10 +27,10 @@ pub(super) fn parameter_stream(
     let mut charge = memory.reserve(schema_bytes).map_err(status)?;
     let options = rtdb_arrow_ipc::writer::IpcWriteOptions::default();
     let mut stream = rtdb_ipc::write_schema_message_with_options(batch.schema_ref(), &options).map_err(status)?;
-    let additional = add(header.len(), add(length, END_OF_STREAM.len())?)?;
-    let total = add(stream.len(), additional)?;
-    let descriptors = add(size_of::<FlightData>(), 256)?;
-    let peak = add(stream.capacity(), add(total, descriptors)?)?;
+    let additional = super::allocation(arrow_step::parameter_suffix(header.len(), length, END_OF_STREAM.len()))?;
+    let peak = super::allocation(arrow_step::parameter_peak(
+        stream.capacity(), stream.len(), additional, size_of::<FlightData>(),
+    ))?;
     sole_grant(&mut charge).map_err(status)?.cover(peak).map_err(status)?;
     stream.try_reserve_exact(additional).map_err(|_| status(rtdb_columnar::size_error()))?;
     stream.extend_from_slice(&header);

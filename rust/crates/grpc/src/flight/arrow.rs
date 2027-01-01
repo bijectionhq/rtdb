@@ -137,7 +137,7 @@ impl Iterator for AnswerFrames {
 
     fn next(&mut self) -> Option<FlightData> {
         match &mut self.0 {
-            FrameSource::Record(record) => record.take().map(|(header, body)| flight_data(header, body)),
+            FrameSource::Record(record) => arrow_step::take_record(record).map(|(header, body)| flight_data(header, body)),
             FrameSource::Encoded(frames) => frames.next(),
         }
     }
@@ -147,7 +147,7 @@ impl Iterator for AnswerFrames {
             FrameSource::Record(record) => usize::from(record.is_some()),
             FrameSource::Encoded(frames) => frames.len(),
         };
-        (remaining, Some(remaining))
+        arrow_step::frame_hint(remaining)
     }
 }
 
@@ -355,6 +355,28 @@ mod tests {
     use rtdb_storage_encoding::value::Value;
     use rtdb_tx_contract::values::SqlArguments;
     use arrow_schema::Field;
+
+    #[test]
+    fn parameter_growth_charges_both_buffers_through_the_last_representable_byte() {
+        assert_eq!(arrow_step::parameter_suffix(16, 64, 8), Some(88));
+        assert_eq!(arrow_step::parameter_suffix(1, usize::MAX - 8, 8), None);
+        assert_eq!(arrow_step::parameter_suffix(0, usize::MAX, 1), None);
+        let capacity = usize::MAX - (40 + 88 + 32 + 256);
+        assert_eq!(arrow_step::parameter_peak(capacity, 40, 88, 32), Some(usize::MAX));
+        assert_eq!(arrow_step::parameter_peak(capacity + 1, 40, 88, 32), None);
+    }
+
+    #[test]
+    fn single_record_has_an_exact_hint_and_is_consumed_once() {
+        let mut frames = AnswerFrames::record(Bytes::from_static(b"header"), Bytes::from_static(b"body"));
+        assert_eq!(frames.size_hint(), (1, Some(1)));
+        let frame = frames.next().unwrap();
+        assert_eq!(frame.data_header.as_ref(), b"header");
+        assert_eq!(frame.data_body.as_ref(), b"body");
+        assert_eq!(frames.size_hint(), (0, Some(0)));
+        assert!(frames.next().is_none());
+        assert_eq!(frames.size_hint(), (0, Some(0)));
+    }
 
     #[test]
     fn encoded_space_includes_envelope_and_owner_until_overflow() {

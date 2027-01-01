@@ -90,6 +90,45 @@ pub(super) fn encoded_space(capacity: usize, envelope: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(header + body + end),
+))]
+pub(super) fn parameter_suffix(header: usize, body: usize, end: usize) -> Option<usize> {
+    match sum(body, end) {
+        Some(tail) => sum(header, tail),
+        None => None,
+    }
+}
+
+/// During growth the old schema buffer and the complete replacement may coexist.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(capacity + used + additional + envelope + 256),
+))]
+pub(super) fn parameter_peak(capacity: usize, used: usize, additional: usize, envelope: usize) -> Option<usize> {
+    let total = match sum(used, additional) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    match encoded_space(total, envelope) {
+        Some(replacement) => sum(capacity, replacement),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == *old(record), *final(record) == None::<T>,
+))]
+pub(super) fn take_record<T>(record: &mut Option<T>) -> Option<T> {
+    record.take()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining, Some(remaining)),
+))]
+pub(super) fn frame_hint(remaining: usize) -> (usize, Option<usize>) {
+    (remaining, Some(remaining))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (columns > 0),
 ))]
 pub(crate) fn writes_parameters(columns: usize) -> bool {
