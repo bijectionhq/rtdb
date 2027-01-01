@@ -182,12 +182,16 @@ impl IndexCoverageDescriptor {
     pub fn resolve_covered(&self, column: &str) -> Option<CoveredColumn> {
         match column {
             COL_ID => Some(CoveredColumn::Id),
-            COL_VALID_FROM => self.held_time(self.table_has_valid_time, CoveredColumn::ValidFrom),
-            COL_VALID_TO => self.held_time(self.table_has_valid_time, CoveredColumn::ValidTo),
+            COL_VALID_FROM | COL_VALID_TO => self.valid_endpoint(column),
             COL_EXPIRES => self.held_time(self.table_has_expires, CoveredColumn::Expires),
             COL_UNITS => None,
             declared => self.declared_column(declared),
         }
+    }
+
+    fn valid_endpoint(&self, column: &str) -> Option<CoveredColumn> {
+        let endpoint = if column == COL_VALID_FROM { CoveredColumn::ValidFrom } else { CoveredColumn::ValidTo };
+        self.held_time(self.table_has_valid_time, endpoint)
     }
 
     fn held_time(&self, declared: bool, column: CoveredColumn) -> Option<CoveredColumn> {
@@ -398,7 +402,7 @@ impl<'a> IndexCoverageExecutor<'a> {
         ranges: &[KeyRange],
         temporal: Option<(ValidSlice, i64)>,
         predicate_in_ranges: bool,
-        mut index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
+        index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
     ) -> Result<(u64, ContributorDigest, IndexExecutionStats)> {
         let (considered, pruned) = read.zone_map_counts();
         let mut stats = IndexExecutionStats {
@@ -412,23 +416,33 @@ impl<'a> IndexCoverageExecutor<'a> {
             return Ok((total, contributors, stats));
         }
 
+        let (total, contributors) = self.count_entries(read, ranges, temporal, &mut stats, index_predicate)?;
+        Ok((total, contributors, stats))
+    }
+
+    fn count_entries(
+        &self, read: &IndexRead<'_>, ranges: &[KeyRange], temporal: Option<(ValidSlice, i64)>,
+        stats: &mut IndexExecutionStats, mut index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
+    ) -> Result<(u64, ContributorDigest)> {
         let mut total = 0u64;
         let mut contributors = ContributorDigest::default();
-        for range in ranges {
-            let iter: Box<dyn Iterator<Item = &SignedEntry> + '_> = match temporal {
+        let entries = ranges.iter().flat_map(|range| -> Box<dyn Iterator<Item = &SignedEntry> + '_> {
+            match temporal {
                 Some((window, now)) => Box::new(read.entries_valid_slices(range, ScanDirection::Forward, window, now)),
                 None => Box::new(read.entries(range, ScanDirection::Forward)),
-            };
-            for entry in iter {
-                stats.entries_examined += 1;
-                let decoded = self.decode(entry)?;
-                if index_predicate(&decoded) {
-                    total = step::with_entry(total).ok_or_else(|| count_refused(CountFault::Total))?;
-                    contributors = contributors.combine(ContributorDigest::signed(entry));
-                }
+            }
+        });
+        for entry in entries {
+            stats.entries_examined += 1;
+            let decoded = self.decode(entry)?;
+            let next = step::count_match(total, index_predicate(&decoded))
+                .ok_or_else(|| count_refused(CountFault::Total))?;
+            if next != total {
+                total = next;
+                contributors = contributors.combine(ContributorDigest::signed(entry));
             }
         }
-        Ok((total, contributors, stats))
+        Ok((total, contributors))
     }
 }
 

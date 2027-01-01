@@ -58,3 +58,10 @@ pub(super) fn widened(extent: (u64, u64), at: u64) -> (u64, u64) {
     let (first, last) = extent;
     (if at < first { at } else { first }, if at > last { at } else { last })
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (full && beyond == Some(true)),
+))]
+pub(super) fn past_frontier(full: bool, beyond: Option<bool>) -> bool {
+    full && matches!(beyond, Some(true))
+}

@@ -21526,6 +21526,15 @@ rust/crates/index-witness/src/witness.rs	visit_watch_projection	shell	Dispatches
 rust/crates/index-witness/src/witness.rs	with_membership	shell	Appends a registry projection with the membership interval as its candidate range.
 rust/crates/index-witness/src/witness.rs	with_text_epochs	shell	Attaches epochs to the first projection and checks in debug builds that an empty footprint carries none.
 rust/crates/index-witness/src/witness.rs	witness_encoding	shell	Configures fixed-width integer encoding and rejects trailing bytes.
+rust/crates/index/src/spatial.rs	piece	shell	charges the geometry work and applies touch_of to the query boxes
+rust/crates/index/src/router.rs	validate_trials	shell	consumes the optional training trials and checks for trailing bytes
+rust/crates/index/src/router.rs	trial	shell	measures a probe against the neighbours selected by neighbour
+rust/crates/index/src/router.rs	train_root	shell	sorts normalized training points and builds a depth bounded tree
+rust/crates/index/src/router.rs	model_point	shell	normalizes points admitted by point_fits
+rust/crates/index/src/router.rs	decode_branch	shell	reads a split and both children under split_admitted and branch_count_sum
+rust/crates/index/src/derive.rs	routing_for	shell	borrows the admitted learned router or flat routing
+rust/crates/index/src/coverage.rs	valid_endpoint	shell	maps a valid time name to its endpoint for holds_time
+rust/crates/index/src/coverage.rs	count_entries	shell	streams range entries and combines contributors on count_match increments
 rust/crates/index/src/coverage.rs	asked	shell	names what each query shape asks
 rust/crates/index/src/coverage.rs	count_refused	shell	words each fault of with_range
 rust/crates/index/src/coverage.rs	count_summaries	shell	with_range decides; reads the summary of each range

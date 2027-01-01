@@ -112109,6 +112109,15 @@
         "rust/crates/index/src/spatial.rs"
       ],
       "required": {
+        "rtdb_index::derive::derive_w35_step::visible_put": "rust/crates/index/src/derive/derive_w35_step.rs",
+        "rtdb_index::spatial::spatial_step::usable_cover": "rust/crates/index/src/spatial/spatial_step.rs",
+        "rtdb_index::derive::derive_w35_step::slice_expiry": "rust/crates/index/src/derive/derive_w35_step.rs",
+        "rtdb_index::derive::derive_w35_step::route_changes": "rust/crates/index/src/derive/derive_w35_step.rs",
+        "rtdb_index::router_step::point_fits": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::occupancy::occupancy_step::past_frontier": "rust/crates/index/src/occupancy_step.rs",
+        "rtdb_index::router_step::neighbour": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::router_step::leaf_count": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::coverage::coverage_step::count_match": "rust/crates/index/src/coverage_step.rs",
         "rtdb_index::activation_step::covered": "rust/crates/index/src/activation_step.rs",
         "rtdb_index::activation_step::outlives_rows": "rust/crates/index/src/activation_step.rs",
         "rtdb_index::activation_step::serves": "rust/crates/index/src/activation_step.rs",
@@ -112286,6 +112295,60 @@
         "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs"
       },
       "controls": {
+        "index_l2_visible_put": {
+          "function": "rtdb_index::derive::derive_w35_step::visible_put",
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "find": "    if lo < hi { put }",
+          "replace": "    if lo >= hi { put }"
+        },
+        "index_l2_usable_cover": {
+          "function": "rtdb_index::spatial::spatial_step::usable_cover",
+          "file": "rust/crates/index/src/spatial/spatial_step.rs",
+          "find": "if require_cells && !keeps_cover",
+          "replace": "if require_cells && keeps_cover"
+        },
+        "index_l2_slice_expiry": {
+          "function": "rtdb_index::derive::derive_w35_step::slice_expiry",
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "find": "Some(t) if !folded => t",
+          "replace": "Some(t) if folded => t"
+        },
+        "index_l2_route_changes": {
+          "function": "rtdb_index::derive::derive_w35_step::route_changes",
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "find": "!matches!(same_place, Some(false))",
+          "replace": "matches!(same_place, Some(false))"
+        },
+        "index_l2_point_fits": {
+          "function": "rtdb_index::router_step::point_fits",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "    actual == declared\n}",
+          "replace": "    actual != declared\n}"
+        },
+        "index_l2_past_frontier": {
+          "function": "rtdb_index::occupancy::occupancy_step::past_frontier",
+          "file": "rust/crates/index/src/occupancy_step.rs",
+          "find": "full && matches!(beyond",
+          "replace": "full || matches!(beyond"
+        },
+        "index_l2_neighbour": {
+          "function": "rtdb_index::router_step::neighbour",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "    candidate != probe\n}",
+          "replace": "    candidate == probe\n}"
+        },
+        "index_l2_leaf_count": {
+          "function": "rtdb_index::router_step::leaf_count",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "if leaf_admitted(count, minimum)",
+          "replace": "if !leaf_admitted(count, minimum)"
+        },
+        "index_l2_count_match": {
+          "function": "rtdb_index::coverage::coverage_step::count_match",
+          "file": "rust/crates/index/src/coverage_step.rs",
+          "find": "if accepted { with_entry(total)",
+          "replace": "if !accepted { with_entry(total)"
+        },
         "column_order_by_length": {
           "function": "rtdb_index::sum_coverage::columns_compare",
           "file": "rust/crates/index/src/sum_coverage.rs",

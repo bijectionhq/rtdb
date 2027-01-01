@@ -165,6 +165,13 @@ fn holding(projection: &Projection) -> Holding {
     }
 }
 
+fn routing_for<T: VectorRouting>(learned: Option<&T>) -> &dyn VectorRouting {
+    match learned {
+        Some(route) => route,
+        None => &FlatRouting,
+    }
+}
+
 /// The signed entries of the changes to one version. All of them share its image, projection and routing decision, so a
 /// retraction names exactly the entries that the assertion wrote.
 fn write_changes<I: ProjectableImage>(
@@ -172,23 +179,19 @@ fn write_changes<I: ProjectableImage>(
 ) {
     if changes.is_empty() { return; }
     let projected = image.project(target.added);
-    let learned;
-    let routing: &dyn VectorRouting = if let Some(router) = target.router {
-        if projected.place() != router.generation.id().scope.place { return; }
-        learned = router.model.for_generation(router.generation.id().staged_at.0);
-        &learned
-    } else {
-        &FlatRouting
-    };
+    let router = target.router;
+    let same_place = router.map(|r| projected.place() == r.generation.id().scope.place);
+    if !derive_w35_step::route_changes(same_place) { return; }
+    let learned = router.map(|r| r.model.for_generation(r.generation.id().staged_at.0));
+    let routing = routing_for(learned.as_ref());
     let projection = &target.projection;
     if carries_valid_slices(projection) {
-        write_slices(projection, stamp, image, &projected, routing, changes, entries);
-    } else {
-        for change in changes {
-            let (before, after) = derive_w35_step::delta_sides(change.asserts, &projected as &dyn RowImage);
-            entries.extend(projection.delta(stamp, before, after, routing));
-        }
+        return write_slices(projection, stamp, image, &projected, routing, changes, entries);
     }
+    entries.extend(changes.iter().flat_map(|change| {
+        let (before, after) = derive_w35_step::delta_sides(change.asserts, &projected as &dyn RowImage);
+        projection.delta(stamp, before, after, routing)
+    }));
 }
 
 /// The signed entries of the changes to one version whose index keeps the valid time in its keys. `projected` is `image`
@@ -200,7 +203,7 @@ fn write_slices<I: ProjectableImage>(
     let derived = projection.derive(projected, routing);
     let version = projected.version();
     let folded = holding(projection) == Holding::Present;
-    let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
+    let expiry = derive_w35_step::slice_expiry(folded, image.expires());
     for &Change { asserts, slice: (from, to) } in changes {
         if !derive_w35_step::holds_instant(from, to) { continue; }
         entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
@@ -261,7 +264,7 @@ fn assert_put<I: ProjectableImage>(
 ) {
     let (lo, hi) = replaced;
     // A put over no instant shows no row, so nothing would ever retract what it asserted.
-    if let Some(image) = put.filter(|_| lo < hi) {
+    if let Some(image) = derive_w35_step::visible_put(put, lo, hi) {
         if let Some(stamp) = stamp {
             for target in indexes {
                 let change = entry_changes::put(holding(&target.projection), replaced);

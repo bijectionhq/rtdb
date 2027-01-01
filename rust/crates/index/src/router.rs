@@ -55,16 +55,21 @@ impl RouterModel {
     pub fn train(dimensions: usize, population: &[&[f32]]) -> Result<Option<Self>> {
         if !router_step::dimensions_valid(dimensions, usize::from(MAX_DIMENSIONS)) { return Err(invalid_model()); }
         if !router_step::population_trains_router(population.len(), FLAT_POPULATION) { return Ok(None); }
+        let root = Self::train_root(dimensions, population)?;
+        match root {
+            Node::Leaf { .. } => Ok(None),
+            Node::Branch { .. } => Ok(Some(Self { dimensions, root })),
+        }
+    }
+
+    fn train_root(dimensions: usize, population: &[&[f32]]) -> Result<Node> {
         let mut points = population.iter().map(|point| {
-            if point.len() != dimensions { return Err(invalid_model()); }
-            normalized(point).ok_or_else(invalid_model)
+            model_point(point, dimensions)
         }).collect::<Result<Vec<_>>>()?;
         points.sort_unstable_by(|left, right| compare_vector(left, right));
         let ratio = population.len() / MIN_LEAF;
         let depth = (ratio.ilog2() as usize).div_ceil(2).min(MAX_DEPTH);
-        let root = Node::train(points, depth);
-        if matches!(root, Node::Leaf { .. }) { return Ok(None); }
-        Ok(Some(Self { dimensions, root }))
+        Ok(Node::train(points, depth))
     }
 
     pub fn for_generation(&self, generation: u64) -> LearnedRouting<'_> { LearnedRouting { generation, model: self } }
@@ -91,12 +96,7 @@ impl RouterModel {
         if !router_step::decoded_router_valid(count, FLAT_POPULATION as u64, matches!(root, Node::Leaf { .. })) {
             return Err(invalid_model());
         }
-        // A model written before activation-cut calibration may carry training-time trials.
-        // Validate that persisted encoding without admitting those trials for serving.
-        if !bytes.is_empty() {
-            decode_trials(&mut bytes, root.leaves())?;
-        }
-        if !bytes.is_empty() { return Err(invalid_model()); }
+        validate_trials(bytes, &root)?;
         Ok(Self { dimensions, root })
     }
 
@@ -116,24 +116,29 @@ impl RouterCalibration {
             SampleStatus::Measure => {}
         }
         let placement = vectors.iter().map(|vector| {
-            if vector.len() != model.dimensions { return Err(invalid_model()); }
-            normalized(vector).map(|point| model.root.route(&point)).ok_or_else(invalid_model)
+            model_point(vector, model.dimensions).map(|point| model.root.route(&point))
         }).collect::<Result<Vec<_>>>()?;
         let stride = router_step::calibration_probe_stride(vectors.len(), MAX_CALIBRATION_PROBES);
         let trials = vectors.iter().enumerate().step_by(stride).map(|(test, &probe)| {
-            let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
-                .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
-            let cosine = CosineProbe::new(probe);
-            let mut neighbours: Vec<_> = vectors.iter().zip(&placement).enumerate().filter(|(index, _)| *index != test)
-                .map(|(index, (point, path))| {
-                    let distance = cosine.distance(point.iter().copied()).ok_or_else(invalid_model)?;
-                    Ok((distance, index, path))
-                }).collect::<Result<_>>()?;
-            neighbours.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-            neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS)
-                .map(|(_, _, path)| order.get(path).copied().ok_or_else(invalid_model)).collect::<Result<Vec<_>>>()
+            Self::trial(model, vectors, &placement, test, probe)
         }).collect::<Result<_>>()?;
         Ok(Self { activated_at, trials })
+    }
+
+    fn trial(
+        model: &RouterModel, vectors: &[&[f32]], placement: &[Vec<u32>], test: usize, probe: &[f32],
+    ) -> Result<Vec<u16>> {
+        let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
+            .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
+        let cosine = CosineProbe::new(probe);
+        let mut neighbours: Vec<_> = vectors.iter().zip(placement).enumerate().filter(|(index, _)| router_step::neighbour(*index, test))
+            .map(|(index, (point, path))| {
+                let distance = cosine.distance(point.iter().copied()).ok_or_else(invalid_model)?;
+                Ok((distance, index, path))
+            }).collect::<Result<_>>()?;
+        neighbours.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+        neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS)
+            .map(|(_, _, path)| order.get(path).copied().ok_or_else(invalid_model)).collect::<Result<Vec<_>>>()
     }
 
     /// The smallest list count meeting the target on every measured trial.
@@ -157,6 +162,16 @@ impl RouterCalibration {
         if !bytes.is_empty() { return Err(invalid_model()); }
         Ok(Self { activated_at, trials })
     }
+}
+
+fn validate_trials(mut bytes: &[u8], root: &Node) -> Result<()> {
+    // A model written before activation-cut calibration may carry training-time trials.
+    // Validate that persisted encoding without admitting those trials for serving.
+    if !bytes.is_empty() {
+        decode_trials(&mut bytes, root.leaves())?;
+    }
+    if !bytes.is_empty() { return Err(invalid_model()); }
+    Ok(())
 }
 
 fn decode_trials(bytes: &mut &[u8], leaves: usize) -> Result<Vec<Vec<u16>>> {
@@ -329,25 +344,29 @@ impl Node {
         }
     }
 
+    fn decode_branch(bytes: &mut &[u8], dimensions: usize, child_depth: usize) -> Option<(Self, u64)> {
+        let boundary = finite(bytes)?;
+        let direction = (0..dimensions).map(|_| finite(bytes)).collect::<Option<Vec<_>>>()?;
+        let norm = dot(&direction, &direction).sqrt();
+        if !router_step::split_admitted(
+            norm == 0.0, norm > 2.0 + BOUND_SLACK, boundary.abs() > norm + BOUND_SLACK,
+        ) { return None; }
+        let (left, left_count) = Self::decode(bytes, dimensions, child_depth)?;
+        let (right, right_count) = Self::decode(bytes, dimensions, child_depth)?;
+        let count = router_step::branch_count_sum(left_count, right_count)?;
+        Some((Self::Branch { direction, boundary, left: Box::new(left), right: Box::new(right) }, count))
+    }
+
     fn decode(bytes: &mut &[u8], dimensions: usize, depth: usize) -> Option<(Self, u64)> {
         use router_step::NodeHeader;
         let [tag] = take(bytes)?;
         match router_step::node_header(tag, depth) {
             NodeHeader::Leaf => {
                 let count = u64::from_be_bytes(take(bytes)?);
-                router_step::leaf_admitted(count, MIN_LEAF as u64).then_some((Self::Leaf { count }, count))
+                router_step::leaf_count(count, MIN_LEAF as u64).map(|count| (Self::Leaf { count }, count))
             }
             NodeHeader::Branch(child_depth) => {
-                let boundary = finite(bytes)?;
-                let direction = (0..dimensions).map(|_| finite(bytes)).collect::<Option<Vec<_>>>()?;
-                let norm = dot(&direction, &direction).sqrt();
-                if !router_step::split_admitted(
-                    norm == 0.0, norm > 2.0 + BOUND_SLACK, boundary.abs() > norm + BOUND_SLACK,
-                ) { return None; }
-                let (left, left_count) = Self::decode(bytes, dimensions, child_depth)?;
-                let (right, right_count) = Self::decode(bytes, dimensions, child_depth)?;
-                let count = router_step::branch_count_sum(left_count, right_count)?;
-                Some((Self::Branch { direction, boundary, left: Box::new(left), right: Box::new(right) }, count))
+                Self::decode_branch(bytes, dimensions, child_depth)
             }
             NodeHeader::Invalid => None,
         }
@@ -410,6 +429,11 @@ fn compare_vector(left: &[f64], right: &[f64]) -> Ordering {
 }
 
 fn dot(left: &[f64], right: &[f64]) -> f64 { left.iter().zip(right).map(|(left, right)| left * right).sum() }
+
+fn model_point(point: &[f32], dimensions: usize) -> Result<Vec<f64>> {
+    if !router_step::point_fits(point.len(), dimensions) { return Err(invalid_model()); }
+    normalized(point).ok_or_else(invalid_model)
+}
 
 fn normalized(point: &[f32]) -> Option<Vec<f64>> {
     let norm = point.iter().map(|&component| f64::from(component).powi(2)).sum::<f64>().sqrt();

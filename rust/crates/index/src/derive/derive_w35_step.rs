@@ -37,3 +37,27 @@ pub(super) fn holds_instant(from: i64, to: i64) -> bool {
 pub(super) fn delta_sides<T>(asserts: bool, row: T) -> (Option<T>, Option<T>) {
     if asserts { (None, Some(row)) } else { (Some(row), None) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if folded { i64::MAX } else { match expires { Some(t) => t, None => i64::MAX } },
+))]
+pub(super) fn slice_expiry(folded: bool, expires: Option<i64>) -> i64 {
+    match expires {
+        Some(t) if !folded => t,
+        _ => i64::MAX,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if lo < hi { put } else { None },
+))]
+pub(super) fn visible_put<T>(put: Option<T>, lo: i64, hi: i64) -> Option<T> {
+    if lo < hi { put } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_place != Some(false),
+))]
+pub(super) fn route_changes(same_place: Option<bool>) -> bool {
+    !matches!(same_place, Some(false))
+}

@@ -196,3 +196,18 @@ pub(super) fn touch_across(first: Touch, second: Touch) -> Touch {
         _ => Touch::Meets,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match answer {
+        Ok(cells) => if require_cells && cells@.len() == 0 { None } else { Some(cells) },
+        Err(_) => None,
+    },
+))]
+pub(super) fn usable_cover<T, E>(answer: Result<Vec<T>, E>, require_cells: bool) -> Option<Vec<T>> {
+    match answer {
+        Ok(cells) => {
+            if require_cells && !keeps_cover(Some(cells.len())) { None } else { Some(cells) }
+        }
+        Err(_) => None,
+    }
+}

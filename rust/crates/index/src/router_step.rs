@@ -214,3 +214,24 @@ fn decoding_spends_depth_only_on_branches_and_accepts_the_minimum_leaf() {
     assert!(split_admitted(false, false, false));
     assert!(!split_admitted(false, false, true));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> actual == declared,
+))]
+pub(super) fn point_fits(actual: usize, declared: usize) -> bool {
+    actual == declared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> candidate != probe,
+))]
+pub(super) fn neighbour(candidate: usize, probe: usize) -> bool {
+    candidate != probe
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if count >= minimum { Some(count) } else { None },
+))]
+pub(super) fn leaf_count(count: u64, minimum: u64) -> Option<u64> {
+    if leaf_admitted(count, minimum) { Some(count) } else { None }
+}

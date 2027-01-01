@@ -158,3 +158,10 @@ pub(super) fn with_range(total: u64, rows: i128) -> Result<u64, CountFault> {
 pub(super) fn with_entry(total: u64) -> Option<u64> {
     if total == u64::MAX { None } else { Some(total + 1) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if !accepted { Some(total) } else if total == u64::MAX { None } else { Some((total + 1) as u64) },
+))]
+pub(super) fn count_match(total: u64, accepted: bool) -> Option<u64> {
+    if accepted { with_entry(total) } else { Some(total) }
+}

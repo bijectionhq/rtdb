@@ -103,14 +103,12 @@ impl Frontier {
     /// A break skips the remainder of this sorted run. Every other run must still be admitted.
     pub fn offer(&mut self, entry: &SignedEntry) -> ControlFlow<()> {
         let full = occupancy_step::is_full(self.entries.len(), self.capacity.get());
-        if full
-            && self.entries.last_key_value().is_some_and(|(last, _)| entry.key > *last)
-        {
+        let beyond = self.entries.last_key_value().map(|(last, _)| entry.key > *last);
+        if occupancy_step::past_frontier(full, beyond) {
             return ControlFlow::Break(());
         }
-        if let Some((first, last)) = self.entries.get_mut(&entry.key) {
-            *first = (*first).min(entry.at);
-            *last = (*last).max(entry.at);
+        if let Some(extent) = self.entries.get_mut(&entry.key) {
+            *extent = occupancy_step::widened(*extent, entry.at);
         } else {
             if full {
                 self.entries.pop_last();

@@ -138,10 +138,9 @@ pub fn shape_cover(geometry: &Geometry) -> Vec<CellId> {
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let cover = PreparedGeometry::new(geometry.clone(), Preparation::Topology, &mut work)
         .and_then(|prepared| cells::cover(&Near { geometry: &prepared, reach_m: 0.0 }, MAX_SHAPE_CELLS, &mut work));
-    let kept = spatial_step::keeps_cover(cover.as_ref().ok().map(Vec::len));
-    let mut cover = match cover {
-        Ok(cover) if kept => cover,
-        Ok(_) | Err(_) => unread_cover(),
+    let mut cover = match spatial_step::usable_cover(cover, true) {
+        Some(cells) => cells,
+        None => unread_cover(),
     };
     cover.sort_unstable_by_key(|cell| cell.range().0);
     cover
@@ -254,28 +253,33 @@ pub fn point_leaves(region: PointRegion<'_>) -> Vec<LeafRange> {
         }
         PointRegion::Near { geometry, reach_m } => cells::cover(&Near { geometry, reach_m }, MAX_QUERY_CELLS, &mut work),
     };
-    match cover {
-        Ok(cells) => LeafRange::union(cells.into_iter().map(|cell| {
+    match spatial_step::usable_cover(cover, false) {
+        Some(cells) => LeafRange::union(cells.into_iter().map(|cell| {
             let (first, last) = cell.range();
             LeafRange { first, last }
         }).collect()),
-        Err(_) => vec![LeafRange::every()],
+        None => vec![LeafRange::every()],
     }
 }
 
 /// The query's closed boxes on either side of the antimeridian.
 struct BoxTarget(Vec<[f64; 4]>);
 
+impl BoxTarget {
+    fn piece(&self, bounds: [f64; 4], work: &mut GeometryWork) -> std::result::Result<Touch, GeometryRefusal> {
+        work.charge(self.0.len())?;
+        Ok(spatial_step::touch_of(
+            self.0.iter().any(|query| contains(query, &bounds)),
+            self.0.iter().any(|query| boxes_meet(query, &bounds)),
+        ))
+    }
+}
+
 impl CellTarget for BoxTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> std::result::Result<CellRelation, GeometryRefusal> {
         let [west, south, east, north] = cell.bounds();
         let mut piece = |west, east| -> std::result::Result<Touch, GeometryRefusal> {
-            work.charge(self.0.len())?;
-            let bounds = [west, south - PIECE_PAD_DEGREES, east, north + PIECE_PAD_DEGREES];
-            Ok(spatial_step::touch_of(
-                self.0.iter().any(|query| contains(query, &bounds)),
-                self.0.iter().any(|query| boxes_meet(query, &bounds)),
-            ))
+            self.piece([west, south - PIECE_PAD_DEGREES, east, north + PIECE_PAD_DEGREES], work)
         };
         let (west, east) = (west - PIECE_PAD_DEGREES, east + PIECE_PAD_DEGREES);
         if !(east - west < 360.0) { return piece(-180.0, 180.0).map(relation); }
