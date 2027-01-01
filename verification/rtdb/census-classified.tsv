@@ -31722,6 +31722,30 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	head	shell	Projects t
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	if_known	shell	Hands the read to unless_it_waits with a test for the unknown-erases code; unless_it_waits decides.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	label_column	shell	Looks the table up through lookup::at and projects the column name.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	now	shell	Passes the time of the head to read_pieces::clock, which answers where there is none.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	activating_definition	shell	Matches activation work to the first staged index.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_change_reads	shell	Deduplicates change ranges and registry reads at the original guard basis.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_submission_reads	shell	Requests row and unit marker keys for a submission.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	assigned_in_window	shell	Filters the assigned time through the submission window.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	cached_at	shell	Applies cache_at to the registry database, version and time.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	change_target	shell	Supplies lazy cache lookups to change_read_step.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	check_saved_answer	shell	Checks the answer floor before replaying the saved query.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	check_series_blocks	shell	Reads samples in blocks selected by is_asked.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	check_series_samples	shell	Checks visible samples in the edit extent through series_sample_visible_and_blocked.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	coverage_generation	shell	Reads the generation at the coverage basis.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	defined_guard	shell	Borrows the predicate and its current definition.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	guard_suffix	shell	Projects staged progress into guard_suffix.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	install_erased_rows	shell	Records unread cells and returns the rows still needing a full read.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	named_stage	shell	Finds the named live stage and applies staged_unique_index_eligible.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	needs_expiry_event	shell	Checks live rows against expiry_fold_row_matches.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_change_window	shell	Reads staged changes only for an available guard basis.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_definitions	shell	Decodes registry rows at the requested cut.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	registry_covers_guards	shell	Checks guard coverage against the cached registry.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	registry_definition	shell	Decodes the first visible definition event after masking.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	remember_changes	shell	Stores the completed change set under its place ranges and version.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	reusable_guard	shell	Routes unchanged guards through registry_covers.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	selected_predicate	shell	Projects selected data from a successful indexed guard.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	snapshot_definitions	shell	Checks the snapshot generation and publishes decoded definitions on a miss.
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	witness_error	shell	Applies propagate_witness to the typed witness error.
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_seat	shell	Checks the observed log before deriving the principal-bound key, passes both lifetime classes and complete words to matches_slot, and projects the typed refusal with the observed head
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the principal and submission to check_seat
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained	shell	supplies adapter and retirement evidence to comparable and requires check_adapter_receipt before exposing the stored fingerprint

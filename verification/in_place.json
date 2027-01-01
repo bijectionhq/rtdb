@@ -211190,6 +211190,10 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::cache_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::guard_suffix": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::propagate_witness": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor::view_step::registry_covers": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::image_result": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_matches": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::source_position": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
@@ -212059,6 +212063,34 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_cache_at_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::cache_at",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "    same_database && at >= latest && time >= newest\n",
+          "replace": "    same_database && at >= latest\n",
+          "defect": "Reuse definitions from a later system time."
+        },
+        "tx_guard_suffix_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::guard_suffix",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "    match staged { Some(through) => through, None => since }\n",
+          "replace": "    since\n",
+          "defect": "Ignore a checked prefix when selecting change keys."
+        },
+        "tx_propagate_witness_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::propagate_witness",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "    assigned && !invalid\n",
+          "replace": "    assigned\n",
+          "defect": "Propagate invalid witness evidence instead of classifying it."
+        },
+        "tx_registry_covers_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::registry_covers",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "    since >= latest\n",
+          "replace": "    since > latest\n",
+          "defect": "Force a registry scan at the covered boundary."
+        },
         "tx_image_result_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::image_result",
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",

@@ -158,3 +158,55 @@ pub fn staged_unique_index_eligible(already_defined: bool, is_ordered: bool) -> 
 pub fn definition_event_visible(same_cut: bool, is_after: bool) -> bool {
     same_cut || !is_after
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match staged { Some(through) => through, None => since },
+))]
+pub(crate) fn guard_suffix(since: u64, staged: Option<u64>) -> u64 {
+    match staged { Some(through) => through, None => since }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> latest <= since,
+))]
+pub(crate) fn registry_covers(since: u64, latest: u64) -> bool {
+    since >= latest
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && at >= latest && time >= newest),
+))]
+pub(crate) fn cache_at(same_database: bool, at: u64, latest: u64, time: i64, newest: i64) -> bool {
+    same_database && at >= latest && time >= newest
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (assigned && !invalid),
+))]
+pub(crate) fn propagate_witness(assigned: bool, invalid: bool) -> bool {
+    assigned && !invalid
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+
+    #[test]
+    fn registry_requires_the_same_database_and_both_bounds() {
+        assert!(cache_at(true, 5, 5, -2, -2));
+        assert!(!cache_at(true, 5, 5, -3, -2));
+        assert!(!cache_at(true, 4, 5, -2, -2));
+        assert!(!cache_at(false, 5, 5, -2, -2));
+        assert!(registry_covers(5, 5));
+        assert!(!registry_covers(4, 5));
+    }
+
+    #[test]
+    fn staged_guards_and_unopened_witnesses_keep_their_read_boundaries() {
+        assert_eq!(guard_suffix(3, None), 3);
+        assert_eq!(guard_suffix(3, Some(7)), 7);
+        assert!(propagate_witness(true, false));
+        assert!(!propagate_witness(false, false));
+        assert!(!propagate_witness(true, true));
+    }
+}

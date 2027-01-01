@@ -55,21 +55,58 @@ fn add_guard_read_keys<'a, S>(
     if guard.indexed_basis().is_some() { return; }
     let Some(predicate) = guard.predicate() else { return; };
     if let adapter::Guard::Unchanged { since, .. } = guard {
-        let after = if request.staged_unchanged.is_empty() {
-            *since
-        } else {
-            request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through)
-        };
-        if seen_changes.insert((&predicate.table, &predicate.partition_in, &predicate.partition_prefixes, after)) {
-            keys.extend(change_keys(predicate, after));
-        }
-        if seen_def_since.insert((&predicate.table, *since)) {
-            keys.insert(ReadKey::BatchTime { pos: *since });
-            let def_iid = lineage_keys.binary_iid(registry, &cells::definition_id(&predicate.table));
-            keys.insert(ReadKey::Since { table: registry.clone(), iid: def_iid, since: *since });
-        }
+        let after = guard_suffix(request, predicate, *since);
+        add_change_reads(lineage_keys, registry, predicate, *since, after, seen_changes, seen_def_since, keys);
     }
     add_guard_rows_keys(lineage_keys, class, request, guard, predicate, meta, keys);
+}
+
+fn add_change_reads<'a>(
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, registry: &TableRef, predicate: &'a Predicate, since: u64, after: u64,
+    seen_changes: &mut BTreeSet<(&'a TableName, &'a BTreeSet<Vec<u8>>, &'a BTreeSet<Vec<u8>>, u64)>,
+    seen_def_since: &mut BTreeSet<(&'a TableName, u64)>, keys: &mut BTreeSet<ReadKey>,
+) {
+    if seen_changes.insert((&predicate.table, &predicate.partition_in, &predicate.partition_prefixes, after)) {
+        keys.extend(change_keys(predicate, after));
+    }
+    if seen_def_since.insert((&predicate.table, since)) {
+        keys.insert(ReadKey::BatchTime { pos: since });
+        let iid = lineage_keys.binary_iid(registry, &cells::definition_id(&predicate.table));
+        keys.insert(ReadKey::Since { table: registry.clone(), iid, since });
+    }
+}
+
+fn guard_suffix<S>(request: &super::super::AdapterSubmissionOf<S>, predicate: &Predicate, since: u64) -> u64 {
+    if request.staged_unchanged.is_empty() { return since; }
+    view_step::guard_suffix(since, request.staged_unchanged.get(&(predicate.clone(), since)).map(|(through, _)| *through))
+}
+
+fn reusable_guard(guard: &adapter::Guard, latest: u64) -> bool {
+    match guard {
+        adapter::Guard::Unchanged { since, .. } => view_step::registry_covers(*since, latest),
+        adapter::Guard::Absent { .. } | adapter::Guard::Global { .. } => true,
+        adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) => false,
+    }
+}
+
+fn add_submission_reads(
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
+    submit: &adapter::Submit, time: Timestamp, keys: &mut BTreeSet<ReadKey>,
+) {
+    for (table, key) in submit.rows() {
+        let table = table.table_ref();
+        keys.insert(typed_row(lineage_keys, &class(&table), &table, &key, time));
+    }
+    for unit in submit.put_units() {
+        keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
+    }
+}
+
+fn registry_covers_guards(
+    submit: &adapter::Submit, meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>,
+) -> bool {
+    snapshot.and_then(|snap| crate::typed::derive::cached_registry_parts(meta, snap))
+        .is_some_and(|cached| submit.all_guards().all(|guard| reusable_guard(guard, cached.max_version)))
 }
 
 pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
@@ -77,26 +114,11 @@ pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
     meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = request.submit.borrow();
-    let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     let registry = cells::definitions();
-    let can_skip_registry_scan = snapshot
-        .and_then(|snap| crate::typed::derive::cached_registry_parts(meta, snap))
-        .is_some_and(|cached| {
-            submit.all_guards().all(|guard| match guard {
-                adapter::Guard::Unchanged { since, .. } => *since >= cached.max_version,
-                adapter::Guard::Absent { .. } | adapter::Guard::Global { .. } => true,
-                adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) => false,
-            })
-        });
-    if !can_skip_registry_scan {
+    if !registry_covers_guards(submit, meta, snapshot) {
         keys.insert(whole_table(&registry));
     }
-    for (table, key) in submit.rows() {
-        keys.insert(typed_row(&table.table_ref(), &key));
-    }
-    for unit in submit.put_units() {
-        keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
-    }
+    add_submission_reads(lineage_keys, class, submit, meta.head().system_time, keys);
     let mut seen_changes = BTreeSet::new();
     let mut seen_def_since = BTreeSet::new();
     for guard in submit.all_guards() {
@@ -363,7 +385,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(predecessor);
         }
         let Some(assigned) = assigned else { return Ok(predecessor) };
-        let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
+        let assigned = assigned_in_window(submit, assigned);
         Self::read_assigned_state(&mut predecessor, request, assigned, answer_replays)?;
         Ok(predecessor)
     }
@@ -410,27 +432,31 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<WitnessCheck> {
-        let result = match (assigned, request.answers.get(key)) {
-            (Some(_), Some(Ok(answer))) if request.answer_floor.passed(answer.witness().cut().basis.position()) => WitnessCheck::Invalid,
-            (Some(time), Some(Ok(answer))) => answer_changed(
-                self.view, &self.definitions, answer, request.visibility.read_scope(), time,
-                answer_replays.map(|replays| (replays, key)),
-            )?,
-            (Some(_), Some(Err(error))) if !error.has_detail(public::INVALID_READ_WITNESS) =>
-                return Err(error.clone()),
-            (_, Some(Err(error))) => WitnessCheck::unopened(error),
-            _ => WitnessCheck::Invalid,
-        };
-        Ok(result)
+        match request.answers.get(key) {
+            Some(Ok(answer)) => self.check_saved_answer(request, key, assigned, answer, answer_replays),
+            Some(Err(error)) => witness_error(error, assigned.is_some()),
+            None => Ok(WitnessCheck::Invalid),
+        }
+    }
+
+    fn check_saved_answer<S>(
+        &self, request: &super::super::AdapterSubmissionOf<S>, key: &(Vec<u8>, [u8; 32]),
+        assigned: Option<Timestamp>, answer: &QueryReplay,
+        answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
+    ) -> Result<WitnessCheck> {
+        let Some(time) = assigned else { return Ok(WitnessCheck::Invalid); };
+        if request.answer_floor.passed(answer.witness().cut().basis.position()) { return Ok(WitnessCheck::Invalid); }
+        answer_changed(
+            self.view, &self.definitions, answer, request.visibility.read_scope(), time,
+            answer_replays.map(|replays| (replays, key)),
+        )
     }
 
     fn read_witnessed_guard<S>(&mut self, request: &super::super::AdapterSubmissionOf<S>, sealed: &Vec<u8>) -> Result<()> {
         if self.witnesses.contains_key(sealed) { return Ok(()); }
         let result = match request.witnesses.get(sealed) {
             Some(Ok(witness)) => witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?,
-            Some(Err(error)) if !error.has_detail(public::INVALID_READ_WITNESS) =>
-                return Err(error.clone()),
-            Some(Err(error)) => WitnessCheck::unopened(error),
+            Some(Err(error)) => witness_error(error, true)?,
             None => WitnessCheck::Invalid,
         };
         self.witnesses.insert(sealed.clone(), result);
@@ -453,7 +479,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 self.view, &self.definitions, predicate, since, request.visibility.read_scope(),
             )?),
         };
-        Ok(selection.as_ref().ok().and_then(|selection| selection.data.clone()))
+        Ok(selected_predicate(selection))
     }
 
     fn read_predicate_guard<S>(
@@ -463,9 +489,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         assigned: Option<Timestamp>,
         ids: &mut BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
-        let Some(predicate) = guard.predicate() else { return Ok(()); };
         let definitions = self.definitions.clone();
-        let Some(def) = definitions.get(&predicate.table) else { return Ok(()); };
+        let Some((predicate, def)) = defined_guard(guard, &definitions) else { return Ok(()); };
         let resolved;
         let predicate = if let Some((indexed, since)) = guard.indexed_basis() {
             let Some(data) = self.resolve_indexed_predicate(request, def, indexed, since, assigned)? else { return Ok(()); };
@@ -531,32 +556,38 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         })
     }
 
+    fn change_target<'a>(
+        &self, def: &Defined, predicate: &Predicate, since: Version, prefix: Option<&'a (u64, [u8; 32])>,
+    ) -> view_step::ChangeRead<&'a (u64, [u8; 32])> {
+        view_step::change_read_step(
+            prefix, def.def.expires, || self.cached_place_change(predicate, since).is_some(), || self.can_share_changes(predicate),
+        )
+    }
+
+    fn remember_changes(&mut self, predicate: &Predicate, since: Version, result: std::result::Result<TableChanges, ChangeError>) {
+        let entries = self.place_changes.entry(predicate.table.clone()).or_default()
+            .entry(since).or_insert_with(|| Vec::with_capacity(1));
+        entries.push(PlaceChangeEntry {
+            partition_in: predicate.partition_in.clone(),
+            partition_prefixes: predicate.partition_prefixes.clone(),
+            result,
+        });
+    }
+
     fn read_unchanged_changes(
         &mut self, def: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
     ) -> Result<()> {
         use std::collections::btree_map::Entry;
         use view_step::ChangeRead;
-        let target = view_step::change_read_step(
-            prefix, def.def.expires, || self.cached_place_change(predicate, since).is_some(), || self.can_share_changes(predicate),
-        );
-        let read = |prefix| {
-            if view_step::unchanged_guard_available(since.0, self.head.cut.through.0) {
-                staged_place_changes(self.view, def, predicate, since, prefix, commit)
-            } else {
-                Ok(Err(ChangeError::Unavailable))
-            }
-        };
+        let target = self.change_target(def, predicate, since, prefix);
+        let view = self.view;
+        let through = self.head.cut.through;
+        let read = |prefix| read_change_window(view, def, predicate, since, through, prefix, commit);
         match target {
             ChangeRead::Reuse => {}
             ChangeRead::Places => {
                 let result = read(None)?;
-                let entries = self.place_changes.entry(predicate.table.clone()).or_default()
-                    .entry(since).or_insert_with(|| Vec::with_capacity(1));
-                entries.push(PlaceChangeEntry {
-                    partition_in: predicate.partition_in.clone(),
-                    partition_prefixes: predicate.partition_prefixes.clone(),
-                    result,
-                });
+                self.remember_changes(predicate, since, result);
             }
             ChangeRead::Predicate(held) => {
                 if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
@@ -592,17 +623,24 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     /// refused where a cell of it does not decode. A row that only an erase takes is read without such a cell.
     fn read_erased_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
         let view = self.view;
-        let mut whole = BTreeSet::new();
         let read = all_read(keys.into_iter().filter(|key| !self.rows.contains_key(key)).filter_map(|key| {
             let defined = self.definitions.get(&key.0)?;
             Some(erased_rows(view, defined, &key.1).map(|read| (key, read)))
         }))?;
+        let whole = self.install_erased_rows(read);
+        self.read_rows(whole, assigned)
+    }
+
+    fn install_erased_rows(
+        &mut self, read: Vec<((TableName, Vec<u8>), (Vec<typed::Row>, BTreeSet<String>))>,
+    ) -> BTreeSet<(TableName, Vec<u8>)> {
+        let mut whole = BTreeSet::new();
         for (key, (rows, lacks)) in read {
             if lacks.is_empty() { whole.insert(key); continue; }
             self.unread_cells.insert(key.clone(), lacks);
             self.rows.insert(key, rows);
         }
-        self.read_rows(whole, assigned)
+        whole
     }
 
     /// What the rows that `writes` erase at `at` leave counted wrong, because they do not tell a cell.
@@ -623,13 +661,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<(TableName, Vec<u8>, Vec<typed::Row>, Option<rtdb_index::projection::VersionId>)> {
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &id)?;
-        let expiry = if let Some(time) = assigned
-            && rtdb_typed_index::index_projection::expiry_fold_projections(def, time.0).next().is_some()
-            && rows.iter().any(|row| view_step::expiry_fold_row_matches(row.valid.contains(time.0), row.live_at(time.0)))
-        {
-            Some(expired_event(self.view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?.version)
-        } else {
-            None
+        let expiry = match assigned.filter(|time| needs_expiry_event(def, &rows, *time)) {
+            Some(time) => Some(expired_event(self.view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?.version),
+            None => None,
         };
         Ok((table, id, rows, expiry))
     }
@@ -706,6 +740,76 @@ impl ViewPredecessor<'_, '_> {
 
 }
 
+fn needs_expiry_event(def: &Defined, rows: &[typed::Row], time: Timestamp) -> bool {
+    rtdb_typed_index::index_projection::expiry_fold_projections(def, time.0).next().is_some()
+        && rows.iter().any(|row| view_step::expiry_fold_row_matches(row.valid.contains(time.0), row.live_at(time.0)))
+}
+
+fn read_change_window(
+    view: &View<'_>, def: &Defined, predicate: &Predicate, since: Version, through: Version,
+    prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
+) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    if view_step::unchanged_guard_available(since.0, through.0) {
+        staged_place_changes(view, def, predicate, since, prefix, commit)
+    } else {
+        Ok(Err(ChangeError::Unavailable))
+    }
+}
+
+fn selected_predicate(selection: &std::result::Result<IndexedGuardSelection, IndexedGuardError>) -> Option<Predicate> {
+    match selection {
+        Ok(selected) => selected.data.clone(),
+        Err(_selection_error) => None,
+    }
+}
+
+fn defined_guard<'a, 'd>(
+    guard: &'a adapter::Guard, definitions: &'d crate::typed::derive::DefinitionsMap,
+) -> Option<(&'a Predicate, &'d Defined)> {
+    let predicate = guard.predicate()?;
+    Some((predicate, definitions.get(&predicate.table)?))
+}
+
+fn assigned_in_window(submit: &adapter::Submit, time: Timestamp) -> Option<Timestamp> {
+    submit.within.is_none_or(|within| within.judge(time).is_ok()).then_some(time)
+}
+
+fn witness_error(error: &Anomaly, assigned: bool) -> Result<WitnessCheck> {
+    if view_step::propagate_witness(assigned, error.has_detail(public::INVALID_READ_WITNESS)) {
+        return Err(error.clone());
+    }
+    Ok(WitnessCheck::unopened(error))
+}
+
+fn check_series_blocks(
+    blocks: &rtdb_fold_persisted::persisted::timeseries_store::Blocks,
+    cut: rtdb_fold_persisted::persisted::timeseries_store::AdmittedCut, first: i64, last: i64,
+    admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
+) -> std::result::Result<(), Refusal> {
+    for block in blocks.iter().filter(|block| {
+        predecessor_w41_step::is_asked(block.created_at.0, cut.version().0, block.overlaps_time(first, last))
+    }) {
+        // The judge has no budget to refuse with: a refusal here would answer for the labels.
+        let samples = block.samples(|_| Ok(())).map_err(|_| Refusal::EvidenceUnavailable)?;
+        check_series_samples(&samples, first, last, |i| block.retractions.at(cut).hides(i), admits)?;
+    }
+    Ok(())
+}
+
+fn check_series_samples(
+    samples: &[rtdb_schema::instant::Sample], first: i64, last: i64,
+    hidden: impl Fn(u32) -> bool, admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
+) -> std::result::Result<(), Refusal> {
+    let start = samples.partition_point(|sample| sample.at_micros < first);
+    let end = samples.partition_point(|sample| sample.at_micros <= last);
+    for (i, sample) in samples.iter().enumerate().take(end).skip(start) {
+        if view_step::series_sample_visible_and_blocked(hidden(i as u32), admits(sample)) {
+            return Err(Refusal::ProtectedRowUnreadable);
+        }
+    }
+    Ok(())
+}
+
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn require_series_labels(
         &self, edit: &rtdb_series::instant::Edit, admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
@@ -716,19 +820,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let manifest = self.view.meta().instant_series();
         let cut = manifest.check_retained_version(self.head.cut.through).map_err(|_| Refusal::EvidenceUnavailable)?;
         let Some(store) = manifest.series_store(&key) else { return Ok(()); };
-        for block in store.blocks().iter().filter(|block| {
-            predecessor_w41_step::is_asked(block.created_at.0, cut.version().0, block.overlaps_time(first, last))
-        }) {
-            // The judge has no budget to refuse with: a refusal here would answer for the labels.
-            let samples = block.samples(|_| Ok(())).map_err(|_| Refusal::EvidenceUnavailable)?;
-            let start = samples.partition_point(|sample| sample.at_micros < first);
-            let end = samples.partition_point(|sample| sample.at_micros <= last);
-            for (i, sample) in samples.iter().enumerate().take(end).skip(start) {
-                if view_step::series_sample_visible_and_blocked(block.retractions.at(cut).hides(i as u32), admits(sample)) {
-                    return Err(Refusal::ProtectedRowUnreadable);
-                }
-            }
-        }
+        check_series_blocks(store.blocks(), cut, first, last, admits)?;
         Ok(())
     }
 
@@ -830,6 +922,16 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
 }
 
+fn named_stage<'a>(
+    defined: &'a Defined, condition: &adapter::UniqueCondition, time: Timestamp,
+) -> Option<&'a typed::StagedIndex> {
+    let stage = defined.live_staged(time.0).find(|stage| stage.index.name == condition.index)?;
+    view_step::staged_unique_index_eligible(
+        defined.def.index(&condition.index).is_some(),
+        matches!(stage.index.kind, rtdb_schema::model::IndexKind::Ordered { .. }),
+    ).then_some(stage)
+}
+
 fn collect_one_unique_condition_keys<'a>(
     view: &View<'_>,
     definitions: &crate::typed::derive::DefinitionsMap,
@@ -837,14 +939,8 @@ fn collect_one_unique_condition_keys<'a>(
     keys: &mut BTreeSet<(&'a TableName, [u8; 32], u64)>,
 ) {
     let Some(defined) = definitions.get(&condition.table) else { return };
-    let Some(staged) = defined.live_staged(view.cut.system_time.0).find(|stage| stage.index.name == condition.index) else { return };
-    if !view_step::staged_unique_index_eligible(
-        defined.def.index(&condition.index).is_some(),
-        matches!(staged.index.kind, rtdb_schema::model::IndexKind::Ordered { .. }),
-    ) {
-        return;
-    }
-    let generation = view.meta().definition_at_version(&condition.table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation);
+    let Some(staged) = named_stage(defined, condition, view.cut.system_time) else { return };
+    let generation = coverage_generation(view, &condition.table);
     keys.extend(
         rtdb_typed_index::index_projection::staged_projections(&defined.def, staged)
             .map(|projection| (&condition.table, projection.identity(), generation)),
@@ -866,17 +962,28 @@ fn collect_unique_condition_coverage_keys<'a>(
     }
 }
 
+fn activating_definition<'a>(
+    definitions: &'a crate::typed::derive::DefinitionsMap, submit: &adapter::Submit,
+) -> Result<Option<&'a Defined>> {
+    let Some(work) = submit.index_activation() else { return Ok(None); };
+    let Some(current) = definitions.get(&work.table) else { return Ok(None); };
+    let Some(first) = current.staged.first() else { return Ok(None); };
+    Ok((first.activation(&work.table)? == *work).then_some(current))
+}
+
+fn coverage_generation(view: &View<'_>, table: &TableName) -> u64 {
+    view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation)
+}
+
 /// Reads coverage at the decision basis for the new projections of either definition arm.
 fn definition_coverage(
     view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, submit: &adapter::Submit,
 ) -> Result<BTreeMap<(TableName, [u8; 32]), SectionCoverage>> {
     let mut keys = BTreeSet::new();
     collect_unique_condition_coverage_keys(view, definitions, submit, &mut keys);
-    if let Some(work) = submit.index_activation() && let Some(current) = definitions.get(&work.table)
-        && let Some(first) = current.staged.first() && first.activation(&work.table)? == *work
-    {
+    if let Some(current) = activating_definition(definitions, submit)? {
         let table = &current.def.table;
-        let generation = view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |def| def.generation);
+        let generation = coverage_generation(view, table);
         for stage in &current.staged {
             for projection in rtdb_typed_index::index_projection::staged_projections(&current.def, stage) {
                 keys.insert((table, projection.identity(), generation));
@@ -903,49 +1010,56 @@ struct CachedDefinitions(std::sync::OnceLock<(u64, crate::typed::derive::Definit
 /// back to the snapshot-local memo and full decode when needed.
 pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<crate::typed::derive::DefinitionsMap> {
     let registry = cells::definitions();
-    let can_cache = view_step::definitions_cache_eligible(view.cut == view.head.cut(), view.reads.cut() == view.head.cut());
-    let generation = view.meta().table(&registry).map_or(0, |definition| definition.generation);
-    if can_cache {
-        if let Some(cached) = crate::typed::derive::cached_registry(view.head) {
-            return Ok(cached.definitions);
-        }
-        let slot = view.head.snapshot().memo(CachedDefinitions::default);
-        let cached = slot.0.get();
-        if view_step::definitions_cache_hit(cached.is_some(), cached.map_or(0, |(g, _)| *g), generation)
-            && let Some((_, map)) = cached
-        {
-            return Ok(map.clone());
-        }
-        let rows = view.reads.range(&registry, &[], &[])?;
-        let (user, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
-        let stored = crate::typed::derive::store_cached_registry(
-            &view.head.meta,
-            view.head.snapshot(),
-            max_version,
-            max_system_time,
-            std::sync::Arc::new(user),
-        );
-        let _ = slot.0.set((generation, stored.definitions.clone()));
-        return Ok(stored.definitions);
+    if !view_step::definitions_cache_eligible(view.cut == view.head.cut(), view.reads.cut() == view.head.cut()) {
+        return read_definitions(view, view.cut, &registry);
     }
-    let rows = view.reads.range(&registry, &[], &[])?;
-    decode_definitions_from_rows(view, view.cut, &registry, rows)
+    if let Some(cached) = crate::typed::derive::cached_registry(view.head) {
+        return Ok(cached.definitions);
+    }
+    snapshot_definitions(view, &registry)
+}
+
+fn snapshot_definitions(view: &View<'_>, registry: &TableRef) -> Result<crate::typed::derive::DefinitionsMap> {
+    let generation = view.meta().table(registry).map_or(0, |definition| definition.generation);
+    let slot = view.head.snapshot().memo(CachedDefinitions::default);
+    if let Some((held, map)) = slot.0.get() && view_step::definitions_cache_hit(true, *held, generation) {
+        return Ok(map.clone());
+    }
+    let rows = view.reads.range(registry, &[], &[])?;
+    let (user, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, registry, rows)?;
+    let stored = crate::typed::derive::store_cached_registry(
+        &view.head.meta, view.head.snapshot(), max_version, max_system_time, std::sync::Arc::new(user),
+    );
+    slot.0.get_or_init(|| (generation, stored.definitions.clone()));
+    Ok(stored.definitions)
+}
+
+fn read_definitions(view: &View<'_>, cut: Cut, registry: &TableRef) -> Result<crate::typed::derive::DefinitionsMap> {
+    let rows = view.reads.range(registry, &[], &[])?;
+    decode_definitions_from_rows(view, cut, registry, rows)
         .map(|user| crate::typed::derive::DefinitionsMap::from_user(std::sync::Arc::new(user)))
 }
 
+fn cached_at(view: &View<'_>, cut: Cut) -> Option<crate::typed::derive::DefinitionsMap> {
+    let head = view.head.cut();
+    if view.reads.cut() != head { return None; }
+    let cached = crate::typed::derive::cached_registry(view.head)?;
+    view_step::cache_at(
+        cut.basis.database_id() == head.basis.database_id(), cut.basis.position(), cached.max_version,
+        cut.system_time.0, cached.max_system_time.0,
+    ).then_some(cached.definitions)
+}
+
 pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<crate::typed::derive::DefinitionsMap> {
-    let registry = cells::definitions();
-    if view.reads.cut() == view.head.cut()
-        && let Some(cached) = crate::typed::derive::cached_registry(view.head)
-        && cut.basis.database_id() == view.head.cut().basis.database_id()
-        && cut.basis.position() >= cached.max_version
-        && cut.system_time >= cached.max_system_time
-    {
-        return Ok(cached.definitions);
-    }
-    let rows = view.reads.range(&registry, &[], &[])?;
-    decode_definitions_from_rows(view, cut, &registry, rows)
-        .map(|user| crate::typed::derive::DefinitionsMap::from_user(std::sync::Arc::new(user)))
+    if let Some(definitions) = cached_at(view, cut) { return Ok(definitions); }
+    read_definitions(view, cut, &cells::definitions())
+}
+
+fn registry_definition(view: &View<'_>, cut: Cut, registry: &TableRef, events: &[StoredEvent]) -> Result<Option<Defined>> {
+    let history = unmasked(view, registry, events);
+    let event = history.iter().find(|event| view_step::definition_event_visible(cut == view.cut, event_after(event, cut)));
+    let Some(StoredOperation::Put(stored)) = event.map(|event| &event.operation) else { return Ok(None); };
+    cells::decode_definition(stored).map(Some)
 }
 
 fn decode_registry_rows_with_bounds(
@@ -962,10 +1076,7 @@ fn decode_registry_rows_with_bounds(
             max_version = rtdb_tx_derive::record_effect::newest_version(max_version, event);
             max_system_time = max_system_time.max(event.system_from);
         }
-        let history = unmasked(view, registry, events);
-        let Some(StoredOperation::Put(stored)) = history.iter()
-            .find(|event| view_step::definition_event_visible(cut == view.cut, event_after(event, cut))).map(|event| &event.operation) else { continue };
-        let defined = cells::decode_definition(stored)?;
+        let Some(defined) = registry_definition(view, cut, registry, events)? else { continue; };
         definitions.insert(defined.def.table.clone(), defined);
     }
     Ok((definitions, max_version, max_system_time))
