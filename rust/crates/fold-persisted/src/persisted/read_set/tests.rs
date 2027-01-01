@@ -673,6 +673,22 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
         reads.touched(1, &written).iter().all(|key| matches!(key, ReadKey::Receipt { .. })).then_some(!reads.receipts.is_empty())
     };
 
+    // The index has only the table mark. The full window can discharge an
+    // empty keys-only seek when neither 20 nor 30 enters its half-open span.
+    for (lo, hi, held, disjoint) in [
+        (21, 30, Vec::new(), true), (20, 30, Vec::new(), false),
+        (21, 31, Vec::new(), false), (21, 30, vec![vec![22]], false),
+    ] {
+        let mut keys = read_at(1);
+        keys.keys.entry(table.clone()).or_default().insert(SpanKey(vec![lo], vec![hi]), held);
+        assert!(!index.reads_disjoint_after(&keys, 1, None));
+        let indexed = keys.only_receipt_touched_indexed(
+            1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-fresh",
+        );
+        assert_eq!(indexed, disjoint.then_some(false));
+        assert_eq!(indexed, linear(&keys));
+    }
+
     // Disjoint point read + own receipt: both indexed and linear agree only receipt is touched.
     let mut disjoint = read_at(1);
     disjoint.points.entry(table.clone()).or_default().insert(Iid([99; 16]), Vec::new());

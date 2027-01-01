@@ -731,6 +731,8 @@ rule AdmitGuardedWrite {
     -- Generic guard admission evaluates Unchanged (against read.QueryClaim) and Absent at the exact order point.
     -- A session point covers its current generation, including an empty history, and a table claim covers every IID.
     -- A byte range covers a history if any retained key is inside its half-open bounds, including a former member.
+    -- An empty keys-only seek has no former member. The retained writes must exclude every insertion into its span.
+    -- Without the retained writes, or for a populated keys-only seek that kept no row ids, a table touch suffices.
     -- Redeclaration or table erasure invalidates the range even when no surviving key matches.
     -- After clearance and cut resolution, a covered version conflicts on a later write or either valid boundary in (cut time, grant time].
     -- Reusing a checked point requires an intact conflict window and no boundary in (snapshot time, grant time].

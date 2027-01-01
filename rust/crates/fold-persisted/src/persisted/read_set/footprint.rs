@@ -160,6 +160,13 @@ impl ReadFootprint {
         })
     }
 
+    /// A keys-only seek keeps no iids. An empty seek has no former member,
+    /// so the same key test as an empty range suffices. For a populated
+    /// seek even a keyless delete might name one of its rows.
+    fn meets_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[Vec<u8>]) -> bool {
+        if held.is_empty() { self.meets_range(table, lo, hi, &[]) } else { self.meets_table(table) }
+    }
+
     /// Whether the write wrote any row of `table`.
     pub(super) fn meets_table(&self, table: &TableRef) -> bool {
         self.meets(table, TableTouch::reaches_table)
@@ -272,10 +279,11 @@ impl FootprintIndex {
         if let Some(iid) = receipt_iid && self.receipt_iid_touched_after(iid, snapshot) {
             return false;
         }
-        !reads.ranges.keys().chain(reads.seeks.keys()).any(|table| self.table_touched_after(table, snapshot))
+        !reads.ranges.keys().chain(reads.seeks.keys()).chain(reads.keys.keys())
+            .any(|table| self.table_touched_after(table, snapshot))
     }
 
-    /// Whether a write above `snapshot` may have changed a read of `reads` that is no range, seek or receipt.
+    /// Whether a write above `snapshot` may have changed a read other than a range, seek, keys-only seek or receipt.
     fn touches_beside_ranges(&self, reads: &ReadSet, snapshot: u64) -> bool {
         self.everything.after(snapshot)
             || reads.batch_times.keys().any(|pos| step::is_above(*pos, snapshot))
@@ -283,11 +291,10 @@ impl FootprintIndex {
             || self.touches_rows(reads, snapshot)
     }
 
-    /// Whether a write above `snapshot` may have changed a count, a coverage or a run of keys.
+    /// Whether a write above `snapshot` may have changed a count or coverage.
     fn touches_tables(&self, reads: &ReadSet, snapshot: u64) -> bool {
         reads.counts.keys().any(|(table, range)| step::count_moves(range.valid_at().is_some(), self.table_touched_after(table, snapshot)))
             || reads.coverages.keys().any(|TableCovKey(table, _, _)| self.table_touched_after(table, snapshot))
-            || reads.keys.keys().any(|table| self.table_touched_after(table, snapshot))
     }
 
     /// Whether a write above `snapshot` may have changed a row that a read of one entity asks for.
@@ -438,6 +445,14 @@ impl ReadSet {
         if index.touches_beside_ranges(self, snapshot) || !self.receipts_match_only(anchor, namespace, key) {
             return None;
         }
+        if self.keys.iter().any(|(table, spans)| {
+            index.table_touched_after(table, snapshot)
+                && spans.iter().any(|(SpanKey(lo, hi), held)| {
+                    written.clone().into_iter().any(|write| write.meets_keys(table, lo, hi, held))
+                })
+        }) {
+            return None;
+        }
         if self.ranges.iter().chain(&self.seeks).any(|(table, spans)| {
             index.table_touched_after(table, snapshot)
                 && spans.iter().any(|(SpanKey(lo, hi), held)| {
@@ -510,8 +525,8 @@ impl ReadSet {
 
     fn touched_keys(&self, written: &[&ReadFootprint], touched: &mut BTreeSet<ReadKey>) {
         for (table, spans) in &self.keys {
-            if written.iter().any(|write| write.meets_table(table)) {
-                for SpanKey(lo, hi) in spans.keys() {
+            for (SpanKey(lo, hi), held) in spans {
+                if written.iter().any(|write| write.meets_keys(table, lo, hi, held)) {
                     touched.insert(ReadKey::Keys { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
                 }
             }

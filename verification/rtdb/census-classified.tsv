@@ -18117,6 +18117,7 @@ rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	forward_span	shel
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	from_staged	shell	Walks staged batches in order and collects selected, unmasked events in the holder chosen by none_of.
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	key	shell	takes the id bytes at the offset of a row
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	meets	shell	asks the touch of one table, and says yes for a write without rows
+rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	meets_keys	shell	asks meets_range about an empty keys-only seek and meets_table about a populated one
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	meets_range	shell	asks the touch for the keys of a range and for the rows that it holds
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	meets_row	shell	asks the touch of the table for one row
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	meets_table	shell	asks the touch whether it reaches the table
@@ -18138,7 +18139,7 @@ rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	stored_key	shell	
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	table_touched_after	shell	passes the marks of one table to reach::touched_after
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched	shell	gathers the touched keys of each kind of read
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_entities	shell	names the points and believed rows that a write meets
-rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_keys	shell	names the runs of keys whose table a write meets
+rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_keys	shell	names the runs of keys for which a retained write answers meets_keys
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_rows	shell	touches each row of a batch under the key that key_source names the place of
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_runs	shell	names the ranges and seeks that a write meets
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_since	shell	names the rows since a basis that a write meets
@@ -18147,7 +18148,7 @@ rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_times	she
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touched_views	shell	names the carriers and shown rows that a write meets
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touches_beside_ranges	shell	joins the marks of everything, times, tables and rows; is_above of footprint_step decides a time
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touches_rows	shell	asks the mark of each row that a read names
-rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touches_tables	shell	asks the mark of the table of each count, coverage and run of keys; count_moves of footprint_step decides a count
+rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	touches_tables	shell	asks the mark of the table of each count and coverage; count_moves of footprint_step decides a count
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	entities_ever	shell	projects each first identity from the shared historical scan
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	label_index_versions	shell	reserves label_bytes and scans selected versions with cancellation and a final completeness check
 rust/crates/fold-persisted/src/persisted/read_set/histories.rs	label_live	shell	decodes expiry only for a lifetime-aware read and asks expiry_live_at
