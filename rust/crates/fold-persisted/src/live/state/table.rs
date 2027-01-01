@@ -1,6 +1,7 @@
 
 use super::{*, masked_row::{MaskedRow, mask_changes_row, masked_row}, table_step, time_step::{may_follow, reached}};
 use crate::erasure::{arrow_unit_column_is_empty, compact_event_mask_indexed, page_event_mask_with_table, unit_mask_columns};
+use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::decoded_page::PutBounds;
 
 /// What a rewrite leaves of a put that an erase named.
@@ -1209,21 +1210,181 @@ impl LiveTable {
         enum MaskSlot {
             Keep(Arc<IndexBatch>),
             Rebuilt(Vec<PageEvent>),
+            RebuiltCompact {
+                events: Vec<StoredEvent>,
+                horizons: Option<Vec<Option<Timestamp>>>,
+                keyed_only: bool,
+            },
         }
+        let unit_cols = unit_mask_columns(erased, &self.table);
+        let has_closed = erased.has_closed_units();
         let mut slots = Vec::with_capacity(self.relation.len());
         let mut masked = false;
+        let mut any_put_lost_key = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
             if !self.batch_needs_masking(batch, erased, table_erased, put, is_receipts, memory)? {
                 slots.push(MaskSlot::Keep(Arc::clone(batch)));
                 continue;
             }
+            if batch.is_compact() {
+                let unit_col = unit_cols.first().and_then(|c| batch.compact_col_index(c));
+                let receipt_key_col = is_receipts
+                    .then(|| batch.compact_col_index(rtdb_fold_core::temporal::time_map::RECEIPT_KEY))
+                    .flatten();
+                let mut batch_masked = false;
+                let mut horizon_changed = false;
+                let mut keyed_only = false;
+                let mut any_horizon = false;
+                let mut events = Vec::with_capacity(batch.len());
+                let mut horizons = Vec::with_capacity(batch.len());
+                for (row, &header) in batch.headers().iter().enumerate() {
+                    let before_horizon = batch.compact_retry_horizon(row);
+                    let mut horizon = if is_receipts {
+                        crate::live::rows::compact_receipt_horizon_at(batch, row, receipt_key_col)?
+                    } else {
+                        None
+                    };
+                    if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put)
+                        && table_erased.is_some_and(|te| {
+                            let version = header.version();
+                            te.slot(header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some()
+                        })
+                        && let Some(id_cell) = batch.compact_cell(row, "_id")
+                    {
+                        let id_val = match id_cell {
+                            crate::live::CompactCellRef::Binary(b) => Some(Value::Binary(b.to_vec())),
+                            crate::live::CompactCellRef::Utf8(s) => Some(Value::Utf8(s.to_owned())),
+                            crate::live::CompactCellRef::I64(n) => Some(Value::I64(n)),
+                            crate::live::CompactCellRef::FixedSizeBinary(b) => Some(Value::FixedSizeBinary(b.to_vec())),
+                            _ => None,
+                        };
+                        if let Some(id_val) = id_val {
+                            let already_only_id = batch.put_types().len() == 1 && batch.put_types().contains_key("_id");
+                            batch_masked |= !already_only_id;
+                            keyed_only = true;
+                            horizon_changed |= is_receipts && horizon != before_horizon;
+                            any_horizon |= horizon.is_some();
+                            horizons.push(horizon);
+                            events.push(StoredEvent {
+                                position: header.position,
+                                origin: None,
+                                entity_key: None,
+                                iid: header.iid,
+                                system_from: header.system_from,
+                                commit_position: header.commit_position,
+                                valid_time: header.valid_time,
+                                operation: StoredOperation::Put(StructFields::from([("_id".into(), id_val)])),
+                                recency: None,
+                            });
+                            continue;
+                        }
+                    }
+                    let mask = masked_row(
+                        compact_event_mask_indexed(erased, table_erased, is_receipts, has_closed, unit_col, batch, row, header),
+                        false,
+                        false,
+                    );
+                    let (event, changed) = match mask {
+                        MaskedRow::Kept => (batch.read_event(row)?, false),
+                        MaskedRow::Erased => {
+                            horizon = None;
+                            any_put_lost_key = true;
+                            (
+                                StoredEvent {
+                                    position: header.position,
+                                    origin: None,
+                                    entity_key: None,
+                                    iid: header.iid,
+                                    system_from: header.system_from,
+                                    commit_position: header.commit_position,
+                                    valid_time: Interval::ALL,
+                                    operation: StoredOperation::Erase,
+                                    recency: None,
+                                },
+                                true,
+                            )
+                        }
+                        MaskedRow::Tombstone { redacted } => {
+                            tombstones.insert(VersionId {
+                                iid: header.iid.0,
+                                system_from: header.system_from.0,
+                                version: header.version().transaction_version().0,
+                                ordinal: header.ordinal(),
+                            });
+                            let op = if redacted { EventOp::Redacted } else { EventOp::Delete };
+                            if table_step::mask_clears_retry_horizon(op == EventOp::Delete, op == EventOp::Erase) {
+                                horizon = None;
+                            }
+                            any_put_lost_key = true;
+                            (
+                                StoredEvent {
+                                    position: header.position,
+                                    origin: None,
+                                    entity_key: None,
+                                    iid: header.iid,
+                                    system_from: header.system_from,
+                                    commit_position: header.commit_position,
+                                    valid_time: header.valid_time,
+                                    operation: if redacted { StoredOperation::Redacted } else { StoredOperation::DELETE },
+                                    recency: None,
+                                },
+                                true,
+                            )
+                        }
+                        MaskedRow::Stripped { changed } => {
+                            horizon = None;
+                            any_put_lost_key = true;
+                            (
+                                StoredEvent {
+                                    position: header.position,
+                                    origin: None,
+                                    entity_key: None,
+                                    iid: header.iid,
+                                    system_from: header.system_from,
+                                    commit_position: header.commit_position,
+                                    valid_time: header.valid_time,
+                                    operation: StoredOperation::DELETE,
+                                    recency: None,
+                                },
+                                changed,
+                            )
+                        }
+                    };
+                    batch_masked |= changed;
+                    horizon_changed |= is_receipts && horizon != before_horizon;
+                    any_horizon |= horizon.is_some();
+                    horizons.push(horizon);
+                    events.push(event);
+                }
+                if batch_masked {
+                    masked = true;
+                    slots.push(MaskSlot::RebuiltCompact {
+                        events,
+                        horizons: any_horizon.then_some(horizons),
+                        keyed_only,
+                    });
+                } else if horizon_changed {
+                    slots.push(MaskSlot::RebuiltCompact {
+                        events,
+                        horizons: any_horizon.then_some(horizons),
+                        keyed_only,
+                    });
+                } else {
+                    slots.push(MaskSlot::Keep(Arc::clone(batch)));
+                }
+                continue;
+            }
             let mut batch_masked = false;
             let mut horizon_changed = false;
             let mut batch_events = Vec::with_capacity(batch.len());
             for event in batch.view().page_events()? {
+                let before_op = event.op;
                 let before_horizon = event.retry_horizon;
                 let (event, changed) = self.mask_one_event(event, erased, table_erased, put, is_receipts, memory, &mut tombstones)?;
+                if before_op == EventOp::Put && event.op != EventOp::Put {
+                    any_put_lost_key = true;
+                }
                 batch_masked |= changed;
                 horizon_changed |= is_receipts && event.retry_horizon != before_horizon;
                 batch_events.push(event);
@@ -1241,6 +1402,7 @@ impl LiveTable {
         let any_keyed_only = slots.iter().any(|slot| match slot {
             MaskSlot::Keep(_) => false,
             MaskSlot::Rebuilt(events) => events.iter().any(PageEvent::is_keyed_only),
+            MaskSlot::RebuiltCompact { keyed_only, .. } => *keyed_only,
         });
         let types = Arc::new(match self.column_types.get("_id") {
             Some(id) if any_keyed_only =>
@@ -1263,13 +1425,40 @@ impl LiveTable {
                         new_batches.push(batch);
                     }
                 }
+                MaskSlot::RebuiltCompact { events, horizons, .. } => {
+                    if !events.is_empty() {
+                        let batch = IndexBatch::copy_stored_events_with_template(
+                            &events, &types, horizons.as_deref(), rebuilt_schema.as_ref(), memory,
+                        )?;
+                        if rebuilt_schema.is_none() {
+                            rebuilt_schema = Some(Arc::clone(batch.schema_ref()));
+                        }
+                        new_batches.push(batch);
+                    }
+                }
             }
         }
-        let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
-        rebuilt.column_types = types;
-        rebuilt.declared_columns = Arc::clone(&self.declared_columns);
-        rebuilt.last_system_time = self.last_system_time;
-        let rebuilt = rebuilt.append_batches(&new_batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;
+        let binary_keys = if !any_put_lost_key {
+            self.binary_keys.clone()
+        } else if self.binary_keys.is_some() {
+            let mut keys = BinaryKeys::default();
+            let refs: Vec<&IndexBatch> = new_batches.iter().map(Arc::as_ref).collect();
+            if keys.append_batches(&refs)? { Some(keys) } else { None }
+        } else {
+            None
+        };
+        let relation = self.relation.replacing_batches(new_batches);
+        let rebuilt = Self {
+            table: Arc::clone(&self.table),
+            relation,
+            row_count: self.row_count,
+            column_types: types,
+            declared_columns: Arc::clone(&self.declared_columns),
+            trie: self.trie.clone(),
+            binary_keys,
+            last_system_time: self.last_system_time,
+            located: LocatedLeaves::default(),
+        };
         Ok(Some((rebuilt, tombstones)))
     }
 

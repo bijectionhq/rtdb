@@ -60,18 +60,19 @@ pub use stored::KeyId;
 
 const KEY_ID_DOMAIN: &[u8] = b"rtdb.erased-unit.v1\0";
 const KEY_ID_CACHE_MAX_LEN: usize = 64;
-const KEY_ID_CACHE_SLOTS: usize = 16;
+const KEY_ID_CACHE_SLOTS: usize = 128;
 
 #[derive(Clone, Copy)]
 struct KeyIdCacheEntry {
-    len: u8,
+    /// Stored as `len + 1` so `0` marks an empty slot (allowing zero-length keys too).
+    len_plus_one: u8,
     bytes: [u8; KEY_ID_CACHE_MAX_LEN],
     digest: [u8; 32],
 }
 
 impl KeyIdCacheEntry {
     const EMPTY: Self = Self {
-        len: 0,
+        len_plus_one: 0,
         bytes: [0u8; KEY_ID_CACHE_MAX_LEN],
         digest: [0u8; 32],
     };
@@ -79,58 +80,51 @@ impl KeyIdCacheEntry {
 
 struct KeyIdCache {
     entries: [KeyIdCacheEntry; KEY_ID_CACHE_SLOTS],
-    len: usize,
 }
 
 impl KeyIdCache {
     const fn new() -> Self {
         Self {
             entries: [KeyIdCacheEntry::EMPTY; KEY_ID_CACHE_SLOTS],
-            len: 0,
         }
     }
 
+    #[inline]
+    fn slot(unit: &[u8]) -> usize {
+        let mut h: u64 = 0xcbf29ce484222325 ^ (unit.len() as u64);
+        let mut i = 0usize;
+        while i + 8 <= unit.len() {
+            let word = u64::from_ne_bytes([
+                unit[i], unit[i + 1], unit[i + 2], unit[i + 3],
+                unit[i + 4], unit[i + 5], unit[i + 6], unit[i + 7],
+            ]);
+            h = (h ^ word).wrapping_mul(0x100000001b3);
+            i += 8;
+        }
+        while i < unit.len() {
+            h = (h ^ u64::from(unit[i])).wrapping_mul(0x100000001b3);
+            i += 1;
+        }
+        ((h ^ (h >> 32)) as usize) & (KEY_ID_CACHE_SLOTS - 1)
+    }
+
+    #[inline]
     fn lookup_or_insert(&mut self, unit: &[u8]) -> [u8; 32] {
         let unit_len = unit.len();
-        for idx in 0..self.len {
-            if let Some(entry) = self.entries.get(idx)
-                && usize::from(entry.len) == unit_len
-                && entry.bytes.get(..unit_len) == Some(unit)
-            {
-                let digest = entry.digest;
-                if idx != 0 {
-                    self.entries.swap(idx, idx - 1);
-                }
-                return digest;
-            }
+        let wanted_tag = (unit_len as u8) + 1;
+        let idx = Self::slot(unit);
+        let slot = &mut self.entries[idx];
+        if slot.len_plus_one == wanted_tag && &slot.bytes[..unit_len] == unit {
+            return slot.digest;
         }
         let mut buf = [0u8; KEY_ID_DOMAIN.len() + KEY_ID_CACHE_MAX_LEN];
         let total = KEY_ID_DOMAIN.len() + unit_len;
-        if let Some(head) = buf.get_mut(..KEY_ID_DOMAIN.len()) {
-            head.copy_from_slice(KEY_ID_DOMAIN);
-        }
-        if let Some(tail) = buf.get_mut(KEY_ID_DOMAIN.len()..total) {
-            tail.copy_from_slice(unit);
-        }
-        let digest: [u8; 32] = Sha256::digest(buf.get(..total).unwrap_or(&[])).into();
-        let mut entry = KeyIdCacheEntry {
-            len: unit_len as u8,
-            bytes: [0u8; KEY_ID_CACHE_MAX_LEN],
-            digest,
-        };
-        if let Some(dst) = entry.bytes.get_mut(..unit_len) {
-            dst.copy_from_slice(unit);
-        }
-        let keep = self.len.min(KEY_ID_CACHE_SLOTS - 1);
-        if let Some(slice) = self.entries.get_mut(..keep + 1) {
-            slice.rotate_right(1);
-            if let Some(first) = slice.first_mut() {
-                *first = entry;
-            }
-        }
-        if self.len < KEY_ID_CACHE_SLOTS {
-            self.len += 1;
-        }
+        buf[..KEY_ID_DOMAIN.len()].copy_from_slice(KEY_ID_DOMAIN);
+        buf[KEY_ID_DOMAIN.len()..total].copy_from_slice(unit);
+        let digest: [u8; 32] = Sha256::digest(&buf[..total]).into();
+        slot.len_plus_one = wanted_tag;
+        slot.bytes[..unit_len].copy_from_slice(unit);
+        slot.digest = digest;
         digest
     }
 }

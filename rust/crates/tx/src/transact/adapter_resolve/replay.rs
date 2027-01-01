@@ -708,8 +708,11 @@ fn inherits_ttl(view: &HeadState, table: &TableRef, basis: Basis) -> bool {
 }
 
 fn plain_write(write: &adapter::Write) -> bool {
-    let adapter::Write::Put { table, row } = write else { return false; };
-    record_step::plain_put(rtdb_bounds::bound::is_bound_table(table), row.columns.keys().any(|k| k.starts_with('_')))
+    match write {
+        adapter::Write::Put { row, .. } => !row.columns.keys().any(|k| k.starts_with('_')),
+        adapter::Write::Delete { units, .. } => units.is_empty(),
+        _ => false,
+    }
 }
 
 fn valid_put(row: &typed::Row, valid: Interval) -> bool {
@@ -720,12 +723,25 @@ fn valid_put(row: &typed::Row, valid: Interval) -> bool {
 
 fn direct_row<'a>(
     actual: Option<&'a Effect>, view: &HeadState, basis: Basis, table: &TableName, row: &typed::Row,
+    bound: bool, from_commit: Interval,
 ) -> Option<(&'a TableRef, &'a StructFields<Value>)> {
     let Effect::Put { table: put, valid, cells } = actual? else { return None; };
     if !record_step::put_target(inherits_ttl(view, put, basis), put.schema == table.schema, put.table == table.name) {
         return None;
     }
-    valid_put(row, *valid).then_some((put, cells))
+    let valid_ok = if bound { *valid == from_commit } else { valid_put(row, *valid) };
+    valid_ok.then_some((put, cells))
+}
+
+fn direct_delete_interval(valid: &adapter::DeleteValidTime, from_commit: Interval) -> Option<Interval> {
+    match valid {
+        adapter::DeleteValidTime::FromCommit => Some(from_commit),
+        adapter::DeleteValidTime::All => Some(Interval::ALL),
+        adapter::DeleteValidTime::Interval(v) => {
+            let end = match v.to { Some(end) => end, None => i64::MAX };
+            Interval::from_micros(v.from, end).ok().filter(|interval| !interval.is_empty())
+        }
+    }
 }
 
 /// Any discrepancy sends the entire batch to the authoritative lowering path.
@@ -751,15 +767,70 @@ fn direct_rows<'a>(
     let snapshot = view.snapshot();
     let mut cached_table: Option<(&TableName, bool)> = None;
     let basis_bytes = cut.basis.to_bytes();
-    writes.iter().all(|write| {
-        let adapter::Write::Put { table, row } = write else { return false; };
-        let Some((put, stored)) = direct_row(rows.next(), view, cut.basis, table, row) else { return false; };
-        let placed = table_placement(&mut cached_table, table, || snapshot.placement(put).placed_by_key_place());
-        let index = PutIndex { view, basis: cut.basis, table, from_commit, row, placed, basis_bytes: &basis_bytes };
-        rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &[], |prefix| {
-            let Some(key) = same_row_put_direct(stored, row, prefix, &basis_bytes) else { return false; };
-            index.check(prefix, key, position, rows)
-        })
+    writes.iter().all(|write| match write {
+        adapter::Write::Put { table, row } => {
+            let bound = rtdb_bounds::bound::is_bound_table(table);
+            let Some((put, stored)) = direct_row(rows.next(), view, cut.basis, table, row, bound, from_commit) else {
+                return false;
+            };
+            rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &[], |prefix| {
+                let Some(key) = same_row_put_direct(stored, row, prefix, &basis_bytes) else { return false; };
+                if bound {
+                    return true;
+                }
+                let placed = table_placement(&mut cached_table, table, || snapshot.placement(put).placed_by_key_place());
+                let index = PutIndex { view, basis: cut.basis, table, from_commit, row, placed, basis_bytes: &basis_bytes };
+                index.check(prefix, key, position, rows)
+            })
+        }
+        adapter::Write::Delete { table, key, valid, units } if units.is_empty() => {
+            let Some(expected_valid) = direct_delete_interval(valid, from_commit) else { return false; };
+            let Some(Effect::Delete {
+                table: target,
+                id: EntityId::Binary(actual_key),
+                valid: actual_valid,
+                units: actual_units,
+            }) = rows.next() else {
+                return false;
+            };
+            if target.schema != table.schema
+                || target.table != table.name
+                || actual_key.as_slice() != key.as_slice()
+                || *actual_valid != expected_valid
+                || !actual_units.is_empty()
+            {
+                return false;
+            }
+            let class = snapshot.placement(target);
+            if class.column().is_some_and(|col| col != "_id") {
+                return false;
+            }
+            if rtdb_bounds::bound::is_bound_table(table) {
+                return true;
+            }
+            let placed = table_placement(&mut cached_table, table, || class.placed_by_key_place());
+            let Some((place, suffix)) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key) else {
+                return false;
+            };
+            let Some(Effect::Put { table: idx_table, valid: idx_valid, cells }) = rows.next() else {
+                return false;
+            };
+            rtdb_storage_encoding::row_key::with_row_key(place.as_ref(), &[], |prefix| {
+                let holds = |name: &str, expected: &[u8]| binary_cell(cells.get(name), expected);
+                record_step::index_entry_agrees(
+                    inherits_ttl(view, idx_table, cut.basis),
+                    table_matches_index(idx_table, table, Index::Changes) && *idx_valid == from_commit,
+                    cells.len(),
+                    record_step::index_cells(
+                        binary_parts(cells.get("_id"), &[prefix, &position.to_be_bytes(), suffix]),
+                        holds(SystemColumn::WrittenBasis.name(), &basis_bytes),
+                        holds(index::ROW_CELL, key),
+                    ),
+                    placed.then(|| holds(typed::KEY_PREFIX, place.as_ref())),
+                )
+            })
+        }
+        _ => false,
     })
 }
 

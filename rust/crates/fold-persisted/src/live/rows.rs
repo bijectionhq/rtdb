@@ -562,8 +562,28 @@ impl IndexBatch {
         template: Option<&arrow_schema::SchemaRef>,
         budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
+        Self::copy_encoded_events_with_template(events, put_fields, None, template, budget)
+    }
+
+    pub(crate) fn copy_stored_events_with_template(
+        events: &[StoredEvent],
+        put_fields: &Arc<StructFields<LogicalType>>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        template: Option<&arrow_schema::SchemaRef>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        Self::copy_encoded_events_with_template(events, put_fields, retry_horizons, template, budget)
+    }
+
+    fn copy_encoded_events_with_template<E: EncodedEvent>(
+        events: &[E],
+        put_fields: &Arc<StructFields<LogicalType>>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        template: Option<&arrow_schema::SchemaRef>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
         let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
-            events, Some(put_fields.as_ref()), true, None, template, budget,
+            events, Some(put_fields.as_ref()), true, retry_horizons, template, budget,
         )?;
         if put_fields.values().all(Self::is_direct_roundtrip_type) && !put_fields.is_empty() {
             if !rows_step::headers_match(headers.len(), funded.num_rows()) {
@@ -1674,6 +1694,22 @@ impl LiveRelation {
             batches, Arc::make_mut(&mut self.starts), &incoming, pack, packing(), batch_store(),
         );
         Some(end)
+    }
+
+    /// Replaces batches in place where each replacement has the exact same row count as the
+    /// existing batch at the same slot, preserving `starts` without rebuilding.
+    pub(super) fn replacing_batches(&self, replacements: Vec<Arc<IndexBatch>>) -> Self {
+        debug_assert_eq!(self.batches.held.len(), replacements.len());
+        let mut batches = Batches::default();
+        for ((start, old), new_batch) in self.batches.held.iter().zip(replacements) {
+            debug_assert_eq!(old.len(), new_batch.len());
+            batches.retained_bytes += batches.added_by(&new_batch);
+            batches.held.push_back((*start, new_batch));
+        }
+        Self {
+            batches,
+            starts: Arc::clone(&self.starts),
+        }
     }
 }
 

@@ -384,7 +384,8 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 
 /// The write of one index entry. An entry of a placed table names the place of its row.
 fn entry_put(index: TableRef, key: Vec<u8>, row: Vec<u8>, place: Vec<u8>, placed: bool) -> LoweredOp {
-    let mut cells = StructFields::with_capacity(step::posting_width(placed));
+    // Reserve the writer's `_id` and `_written_basis` alongside the index cells.
+    let mut cells = StructFields::with_capacity(step::posting_width(placed) + 2);
     if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
     cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
     LoweredOp::Put { table: index, id: EntityId::Binary(key), valid: None, cells }
