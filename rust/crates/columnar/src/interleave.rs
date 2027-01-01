@@ -55,7 +55,7 @@ pub(crate) fn undefined_cells(data_type: &DataType, rows: usize) -> Result<Array
 }
 
 fn copy_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
-    let layout = arrays.first().map(|array| array.data_type()).ok_or_else(|| invalid("Nothing to interleave"))?;
+    let layout = arrays.first().copied().map(|array| array.data_type()).ok_or_else(|| invalid("Nothing to interleave"))?;
     if arrays.iter().any(|array| array.data_type() != layout) {
         return Err(invalid("Selected Arrow layouts differ"));
     }
@@ -99,14 +99,7 @@ impl<'a> Selection<'a> {
             Self::Nullable(cells) => {
                 for cell in cells { validity.append(cell.is_some()); }
             }
-            Self::Ranges(ranges) => {
-                for &range in ranges.spans() {
-                    match range {
-                        CellRange::Source { start, end, .. } => validity.append_n_non_nulls(end - start),
-                        CellRange::Nulls(count) => validity.append_n_nulls(count),
-                    }
-                }
-            }
+            Self::Ranges(ranges) => append_ranges(&mut validity, ranges),
         }
         validity.finish()
     }
@@ -127,23 +120,56 @@ fn add(ranges: &mut CellRanges, range: CellRange) -> Result<()> {
     if ranges.push(range) { Ok(()) } else { Err(size_error()) }
 }
 
+fn append_validity(validity: &mut NullBufferBuilder, range: CellRange) {
+    match range {
+        CellRange::Source { start, end, .. } => validity.append_n_non_nulls(end - start),
+        CellRange::Nulls(count) => validity.append_n_nulls(count),
+    }
+}
+
+fn visit_masked(
+    source: usize, start: usize, end: usize, nulls: &NullBuffer,
+    visit: &mut impl FnMut(CellRange) -> Result<()>,
+) -> Result<()> {
+    let mut next = start;
+    for (first, last) in BitSliceIterator::new(nulls.validity(), nulls.offset() + start, end - start) {
+        let first = start + first;
+        visit_gap(next, first, visit)?;
+        next = start + last;
+        visit(CellRange::Source { source, start: first, end: next })?;
+    }
+    visit_gap(next, end, visit)
+}
+
+fn visit_gap(start: usize, end: usize, visit: &mut impl FnMut(CellRange) -> Result<()>) -> Result<()> {
+    let count = interleave_step::null_gap(start, end);
+    if count != 0 { visit(CellRange::Nulls(count))?; }
+    Ok(())
+}
+
+fn append_ranges(validity: &mut NullBufferBuilder, ranges: &CellRanges) {
+    for &range in ranges.spans() { append_validity(validity, range); }
+}
+
+fn range_mask<'a>(arrays: &[&'a dyn Array], source: usize, start: usize, end: usize) -> Result<Option<&'a NullBuffer>> {
+    let array = *arrays.get(source).ok_or_else(|| invalid("Missing range source"))?;
+    if !interleave_step::span_held(start, end, array.len()) {
+        return Err(invalid("Range lies outside its source"));
+    }
+    Ok(array.nulls().filter(|nulls| nulls.null_count() != 0))
+}
+
 impl CellRanges {
     fn visit_visible(&self, arrays: &[&dyn Array], mut visit: impl FnMut(CellRange) -> Result<()>) -> Result<()> {
         for &span in self.spans() {
-            if let CellRange::Source { source, start, end } = span
-                && let Some(nulls) = arrays[source].nulls().filter(|nulls| nulls.null_count() != 0) {
-                let mut next = start;
-                for (first, last) in BitSliceIterator::new(nulls.validity(), nulls.offset() + start, end - start) {
-                    let first = start + first;
-                    let skipped = interleave_step::null_gap(next, first);
-                    if skipped != 0 { visit(CellRange::Nulls(skipped))?; }
-                    next = start + last;
-                    visit(CellRange::Source { source, start: first, end: next })?;
+            match span {
+                CellRange::Source { source, start, end } => {
+                    match range_mask(arrays, source, start, end)? {
+                        Some(nulls) => visit_masked(source, start, end, nulls, &mut visit)?,
+                        None => visit(span)?,
+                    }
                 }
-                let tail = interleave_step::null_gap(next, end);
-                if tail != 0 { visit(CellRange::Nulls(tail))?; }
-            } else {
-                visit(span)?;
+                CellRange::Nulls(_) => visit(span)?,
             }
         }
         Ok(())
@@ -176,12 +202,22 @@ impl Padding {
     }
 }
 
+fn source_layout<'a>(arrays: &[&'a dyn Array]) -> Result<&'a DataType> {
+    arrays.first().copied().map(|array| array.data_type()).ok_or_else(|| invalid("Missing column layout"))
+}
+
 fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
-    match arrays[0].data_type() {
+    match source_layout(arrays)? {
         DataType::Union(fields, arrow_schema::UnionMode::Dense) => copy_dense_union(fields, arrays, cells, padding),
         DataType::Union(fields, arrow_schema::UnionMode::Sparse) => copy_sparse_union(fields, arrays, cells, padding),
         DataType::Struct(fields) => copy_struct(fields, arrays, cells, padding),
         DataType::Map(field, sorted) => copy_map(field, *sorted, arrays, cells, padding),
+        layout => copy_encoded_or_sequence(layout, arrays, cells, padding),
+    }
+}
+
+fn copy_encoded_or_sequence(layout: &DataType, arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    match layout {
         DataType::RunEndEncoded(ends, _) => copy_encoded(ends, arrays, cells, padding),
         DataType::Dictionary(..) => copy_dictionary(arrays, cells, padding),
         _ => copy_sequence_or_flat(arrays, cells, padding),
@@ -210,19 +246,30 @@ fn copy_struct(fields: &arrow_schema::Fields, arrays: &[&dyn Array], cells: Sele
     if arrays.iter().all(|array| array.null_count() == 0) {
         return copy(cells);
     }
+    copy_visible_struct(arrays, cells, copy)
+}
+
+fn copy_visible_struct(
+    arrays: &[&dyn Array], cells: Selection<'_>, copy: impl Fn(Selection<'_>) -> Result<ArrayRef>,
+) -> Result<ArrayRef> {
     match cells {
         Selection::Ranges(ranges) => {
             let mut visible = CellRanges::new();
             ranges.visit_visible(arrays, |span| add(&mut visible, span))?;
             copy(Selection::Ranges(&visible))
         }
-        _ if cells.iter().flatten().any(|(source, row)| arrays[source].is_null(row)) => {
+        _ if selection_has_null(arrays, cells) => {
             let visible = visible_cells(arrays, cells).collect::<Vec<_>>();
             copy(Selection::Nullable(&visible))
         }
         _ => copy(cells),
     }
 }
+
+fn selection_has_null(arrays: &[&dyn Array], cells: Selection<'_>) -> bool {
+    cells.iter().flatten().any(|(source, row)| arrays.get(source).is_some_and(|array| array.is_null(row)))
+}
+
 
 fn copy_map(field: &Arc<Field>, sorted: bool, arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
     use arrow_array::cast::AsArray;
@@ -248,13 +295,25 @@ fn copy_encoded(ends: &Field, arrays: &[&dyn Array], cells: Selection<'_>, paddi
 }
 
 fn copy_sequence_or_flat(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
-    use arrow_array::cast::AsArray;
-    match arrays[0].data_type() {
+    match source_layout(arrays)? {
         DataType::List(_) => copy_lists::<i32>(arrays, cells, padding),
         DataType::LargeList(_) => copy_lists::<i64>(arrays, cells, padding),
+        layout => copy_views_or_flat(layout, arrays, cells, padding),
+    }
+}
+
+fn copy_views_or_flat(layout: &DataType, arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    match layout {
         DataType::ListView(_) => copy_list_views::<i32>(arrays, cells, padding),
         DataType::LargeListView(_) => copy_list_views::<i64>(arrays, cells, padding),
         DataType::FixedSizeList(_, width) => copy_fixed_list(*width, arrays, cells, padding),
+        _ => copy_flat_storage(layout, arrays, cells),
+    }
+}
+
+fn copy_flat_storage(layout: &DataType, arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {
+    use arrow_array::cast::AsArray;
+    match layout {
         // The views of a selection point into the buffers of its sources, so the texts are written anew.
         DataType::Utf8View => Ok(Arc::new(copy_flat_cells(arrays, cells)?.as_string_view().iter().collect::<StringViewArray>())),
         DataType::BinaryView => Ok(Arc::new(copy_flat_cells(arrays, cells)?.as_binary_view().iter().collect::<BinaryViewArray>())),
@@ -306,20 +365,31 @@ fn copy_list_views<O: OffsetSizeTrait>(arrays: &[&dyn Array], cells: Selection<'
     for cell in visible_cells(arrays, cells) {
         validity.append(cell.is_some());
         offsets.push(O::from_usize(ranges.len()).ok_or_else(size_error)?);
-        let size = cell.map_or(0, |(source, row)| lists[source].value_size(row).as_usize());
+        let size = append_list_view(&lists, cell, &mut ranges)?;
         sizes.push(O::from_usize(size).ok_or_else(size_error)?);
-        if let Some((source, row)) = cell && size != 0 {
-            let start = lists[source].value_offset(row).as_usize();
-            add(&mut ranges, CellRange::Source { source, start, end: interleave_step::range_end(start, size).ok_or_else(size_error)? })?;
-        }
     }
     let values = lists.iter().map(|list| list.values().as_ref()).collect::<Vec<_>>();
     let values = copy_nested_cells(&values, Selection::Ranges(&ranges), padding)?;
-    let data = ArrayData::builder(arrays[0].data_type().clone()).len(cells.len()).nulls(validity.finish())
+    let data = ArrayData::builder(source_layout(arrays)?.clone()).len(cells.len()).nulls(validity.finish())
         .add_buffer(ScalarBuffer::from(offsets).into_inner()).add_buffer(ScalarBuffer::from(sizes).into_inner())
         .add_child_data(values.to_data()).build().map_err(invalid)?;
     Ok(make_array(data))
 }
+
+fn append_list_view<O: OffsetSizeTrait>(
+    lists: &[&arrow_array::GenericListViewArray<O>], cell: Cell, ranges: &mut CellRanges,
+) -> Result<usize> {
+    let Some((source, row)) = cell else { return Ok(0); };
+    let list = lists.get(source).ok_or_else(|| invalid("Missing list view source"))?;
+    let size = list.value_size(row).as_usize();
+    if size != 0 {
+        let start = list.value_offset(row).as_usize();
+        let end = interleave_step::range_end(start, size).ok_or_else(size_error)?;
+        add(ranges, CellRange::Source { source, start, end })?;
+    }
+    Ok(size)
+}
+
 
 /// Copies the cells with the entries that they name, and no others.
 fn copy_dictionary(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
@@ -457,16 +527,17 @@ fn picks_visible(arrays: &[&dyn Array], picks: &[Pick]) -> bool {
 
 fn range_layout_supported(layout: &DataType, len: usize) -> Result<bool> {
     let width = match layout {
-        DataType::Utf8 | DataType::Binary | DataType::LargeUtf8 | DataType::LargeBinary => None,
-        DataType::FixedSizeBinary(width) => Some(usize::try_from(*width).map_err(|_| size_error())?),
-        other => match other.primitive_width() {
-            Some(width) => Some(width),
-            None => return Ok(false),
-        },
+        DataType::Utf8 | DataType::Binary | DataType::LargeUtf8 | DataType::LargeBinary => return Ok(true),
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
+        other => return primitive_range_supported(other, len),
     };
-    if let Some(width) = width {
-        check_buffer_size(interleave_step::fixed_extent(len, width).ok_or_else(size_error)?)?;
-    }
+    check_buffer_size(interleave_step::fixed_extent(len, width).ok_or_else(size_error)?)?;
+    Ok(true)
+}
+
+fn primitive_range_supported(layout: &DataType, len: usize) -> Result<bool> {
+    let Some(width) = layout.primitive_width() else { return Ok(false); };
+    check_buffer_size(interleave_step::fixed_extent(len, width).ok_or_else(size_error)?)?;
     Ok(true)
 }
 
@@ -481,14 +552,9 @@ fn copy_flat_ranges(arrays: &[&dyn Array], ranges: &CellRanges) -> Result<Option
 }
 
 fn copy_supported_ranges(arrays: &[&dyn Array], ranges: &CellRanges) -> Result<ArrayRef> {
-    let layout = arrays[0].data_type();
-    let len = ranges.len();
+    let layout = source_layout(arrays)?;
     let data = arrays.iter().map(|array| array.to_data()).collect::<Vec<_>>();
-    let capacity = match layout {
-        DataType::Utf8 | DataType::Binary => byte_range_capacity::<i32>(arrays, &data, ranges)?,
-        DataType::LargeUtf8 | DataType::LargeBinary => byte_range_capacity::<i64>(arrays, &data, ranges)?,
-        _ => Capacities::Array(len),
-    };
+    let capacity = range_capacity(layout, arrays, &data, ranges)?;
     let padded = ranges.spans().iter().any(|span| matches!(span, CellRange::Nulls(_)));
     let mut output = MutableArrayData::with_capacities(data.iter().collect(), padded, capacity);
     // Extending through a source null would copy its hidden payload.
@@ -501,6 +567,15 @@ fn copy_supported_ranges(arrays: &[&dyn Array], ranges: &CellRanges) -> Result<A
     })?;
     Ok(make_array(output.freeze()))
 }
+
+fn range_capacity(layout: &DataType, arrays: &[&dyn Array], data: &[ArrayData], ranges: &CellRanges) -> Result<Capacities> {
+    match layout {
+        DataType::Utf8 | DataType::Binary => byte_range_capacity::<i32>(arrays, data, ranges),
+        DataType::LargeUtf8 | DataType::LargeBinary => byte_range_capacity::<i64>(arrays, data, ranges),
+        _ => Ok(Capacities::Array(ranges.len())),
+    }
+}
+
 
 fn copy_boolean_ranges(arrays: &[&dyn Array], ranges: &CellRanges) -> Result<ArrayRef> {
     use arrow_array::cast::AsArray;

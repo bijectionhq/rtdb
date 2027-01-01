@@ -220,3 +220,36 @@ pub(crate) fn all_named(named: &[bool]) -> bool {
     }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (length > inline),
+))]
+pub(crate) fn external_text(length: u32, inline: u32) -> bool {
+    length > inline
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!masked || parent == rows),
+))]
+pub(crate) fn parent_extent_valid(masked: bool, parent: usize, rows: usize) -> bool {
+    !masked || parent == rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!dense || flags == rows),
+))]
+pub(crate) fn leg_extent_valid(dense: bool, flags: usize, rows: usize) -> bool {
+    !dense || flags == rows
+}
+
+#[test]
+fn view_and_mask_boundaries() {
+    assert!(!external_text(12, 12));
+    assert!(external_text(13, 12));
+    assert!(parent_extent_valid(false, 0, 3));
+    assert!(!parent_extent_valid(true, 2, 3));
+    assert!(parent_extent_valid(true, 3, 3));
+    assert!(leg_extent_valid(false, 2, 3));
+    assert!(!leg_extent_valid(true, 2, 3));
+    assert!(leg_extent_valid(true, 3, 3));
+}

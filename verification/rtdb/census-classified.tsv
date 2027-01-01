@@ -8912,6 +8912,15 @@ rust/crates/columnar/src/hash.rs	says	shell	tells the walk of each kind of node 
 rust/crates/columnar/src/hash.rs	says_value	shell	tells the walk of each kind of value whether it is a leaf, a sequence or a sum
 rust/crates/columnar/src/hash.rs	value_members	shell	reads the number of child positions from the same containers indexed by of_value
 rust/crates/columnar/src/hash.rs	xxhash32	shell	word_round, byte_round and avalanche compute; walks the words and bytes after the stripes
+rust/crates/columnar/src/hash.rs	entry_child	shell	Borrow the map side chosen by the entry step.
+rust/crates/columnar/src/hash.rs	hash_payload	shell	Hash interval bytes or the scalar byte or number representation.
+rust/crates/columnar/src/hash.rs	member	shell	Resolve a hash walk member in its backing layout.
+rust/crates/columnar/src/hash.rs	open_present	shell	Open physical child columns or decode a present scalar.
+rust/crates/columnar/src/hash.rs	raw_clock	shell	Adapt time, duration and interval values to column storage.
+rust/crates/columnar/src/hash.rs	raw_payload	shell	Route decoded payloads to their physical scalar readers.
+rust/crates/columnar/src/hash.rs	run_member	shell	Borrow the opened single column or read its nested cell.
+rust/crates/columnar/src/hash.rs	says_leaf	shell	Read a scalar hash input or propagate its stored failure.
+rust/crates/columnar/src/hash.rs	says_scalar	shell	Hash a decoded scalar or the pair of timestamp bounds.
 rust/crates/columnar/src/iid.rs	build_iids	shell	writes the plain array or offers adjacent IID equality to RunEnds and appends exactly each run opener
 rust/crates/columnar/src/iid.rs	downcast	shell	Arrow downcast with the array type anomaly on mismatch
 rust/crates/columnar/src/iid.rs	get	shell	row_out_of_bounds checks the logical index before Arrow maps it to a plain or physical run cell
@@ -8970,6 +8979,20 @@ rust/crates/columnar/src/interleave.rs	visible_cells	shell	Arrow selection and c
 rust/crates/columnar/src/interleave.rs	visit_visible	shell	Delegates to interleave_step::null_gap
 rust/crates/columnar/src/interleave.rs	copy_valid_picks	shell	Reuses a whole_run slice or delegates visible picks to Arrow.
 rust/crates/columnar/src/interleave.rs	picked_slice	shell	Slices the source identified by picks::run_of when the caller's range predicate accepts it.
+rust/crates/columnar/src/interleave.rs	append_list_view	shell	Read list offsets and append the checked visible span.
+rust/crates/columnar/src/interleave.rs	append_ranges	shell	Append the validity of consecutive ranges.
+rust/crates/columnar/src/interleave.rs	append_validity	shell	Write one source or padding span into Arrow validity.
+rust/crates/columnar/src/interleave.rs	copy_encoded_or_sequence	shell	Dispatch encoded storage to the run or dictionary copier.
+rust/crates/columnar/src/interleave.rs	copy_flat_storage	shell	Rebuild borrowed string and binary views over copied cells.
+rust/crates/columnar/src/interleave.rs	copy_views_or_flat	shell	Dispatch list views and fixed lists by Arrow layout.
+rust/crates/columnar/src/interleave.rs	copy_visible_struct	shell	Provide the child copier with selections masked by parent nulls.
+rust/crates/columnar/src/interleave.rs	primitive_range_supported	shell	Validate the checked extent of a primitive range.
+rust/crates/columnar/src/interleave.rs	range_capacity	shell	Dispatch byte capacity by Arrow offset width.
+rust/crates/columnar/src/interleave.rs	range_mask	shell	Borrow a nonempty mask for a bounded source span.
+rust/crates/columnar/src/interleave.rs	selection_has_null	shell	Inspect selected parent validity bits.
+rust/crates/columnar/src/interleave.rs	source_layout	shell	Borrow the first source layout or report a missing source.
+rust/crates/columnar/src/interleave.rs	visit_gap	shell	Emit positive null gaps from the range calculation.
+rust/crates/columnar/src/interleave.rs	visit_masked	shell	Iterate bitmap runs and visit visible spans between gaps.
 rust/crates/columnar/src/ipc.rs	add_owners	shell	adds the owners that are not there yet
 rust/crates/columnar/src/ipc.rs	allocate_aligned	shell	allocates and fills blocks; ipc_step::request and charge_step decide which
 rust/crates/columnar/src/ipc.rs	assemble_funded_batch	shell	attributes each column of the batch
@@ -9278,6 +9301,20 @@ rust/crates/columnar/src/rows_only.rs	texts_hold_only	shell	under_null::offsets_
 rust/crates/columnar/src/rows_only.rs	values_hold_only	shell	one arm for each layout with a rule of its own
 rust/crates/columnar/src/rows_only.rs	views_hold_only	shell	rows_only_step::texts_are_whole decides; reads the views and their buffers
 rust/crates/columnar/src/rows_only.rs	with_columns	shell	builds the page from the columns
+rust/crates/columnar/src/rows_only.rs	all_entries_used	shell	Mark valid dictionary keys for the coverage check.
+rust/crates/columnar/src/rows_only.rs	cell_width	shell	Resolve physical byte widths for null slot inspection.
+rust/crates/columnar/src/rows_only.rs	dictionary_cells_clear	shell	Check masked keys before validating dictionary coverage.
+rust/crates/columnar/src/rows_only.rs	install_copy	shell	Replace the selected column in a lazily copied page.
+rust/crates/columnar/src/rows_only.rs	leg_clear	shell	Select dense or sliced sparse child storage under its mask.
+rust/crates/columnar/src/rows_only.rs	list_views_end	shell	Feed list view offsets and sizes into the verified cursor.
+rust/crates/columnar/src/rows_only.rs	outer_extent_clear	shell	Read outer text and item extents at the correct offset width.
+rust/crates/columnar/src/rows_only.rs	parent_mask	shell	Borrow a nontrivial parent bitmap after extent admission.
+rust/crates/columnar/src/rows_only.rs	sequence_values_hold_only	shell	Dispatch list and view checks by offset type.
+rust/crates/columnar/src/rows_only.rs	storage_bound	shell	Charge a scalar slice or the whole retained layout.
+rust/crates/columnar/src/rows_only.rs	unmasked_rows	shell	Dispatch unmasked Arrow storage to child or buffer checks.
+rust/crates/columnar/src/rows_only.rs	unmasked_struct	shell	Visit the unmasked struct children directly when Arrow exposes them.
+rust/crates/columnar/src/rows_only.rs	view_end	shell	Translate a view transition into a cursor, rejection or size error.
+rust/crates/columnar/src/rows_only.rs	with_clear_columns	shell	Rebuild the funded batch preserving the schema charge.
 rust/crates/columnar/src/scalar_layout.rs	scalar_layout	shell	asks is_flat of the scalar table for a layout that ColumnKind names
 rust/crates/columnar/src/schema.rs	arrow_interval	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	arrow_type	shell	translates column storage to Arrow types and attaches extension metadata

@@ -42996,7 +42996,13 @@
         "rtdb_columnar::cell_step::vector_kind": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::kernel::kernel_step::distinct_admitted": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::funded_step::missing_relayout_owner": "rust/crates/columnar/src/funded_step.rs",
-        "rtdb_columnar::gather_step::valid_gather": "rust/crates/columnar/src/gather_step.rs"
+        "rtdb_columnar::gather_step::valid_gather": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::rows_only::rows_only_step::external_text": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "rtdb_columnar::rows_only::rows_only_step::leg_extent_valid": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "rtdb_columnar::hash::vector_step::null_hash_cell": "rust/crates/columnar/src/hash/vector_step.rs",
+        "rtdb_columnar::rows_only::rows_only_step::parent_extent_valid": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "rtdb_columnar::interleave::interleave_step::span_held": "rust/crates/columnar/src/interleave/interleave_step.rs",
+        "rtdb_columnar::hash::vector_step::unknown_extension": "rust/crates/columnar/src/hash/vector_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -48226,6 +48232,48 @@
           "find": "    count > 0 && columns_fit && held\n",
           "replace": "    count > 0 && columns_fit\n",
           "defect": "Gather a row outside its source batch."
+        },
+        "columnar_external_text_mutant": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::external_text",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "    length > inline\n",
+          "replace": "    length >= inline\n",
+          "defect": "Treat the longest inline text as an external view."
+        },
+        "columnar_leg_extent_valid_mutant": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::leg_extent_valid",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "    !dense || flags == rows\n",
+          "replace": "    !dense || flags <= rows\n",
+          "defect": "Accept unused trailing children on a dense union leg."
+        },
+        "columnar_null_hash_cell_mutant": {
+          "function": "rtdb_columnar::hash::vector_step::null_hash_cell",
+          "file": "rust/crates/columnar/src/hash/vector_step.rs",
+          "find": "    missing || bottom\n",
+          "replace": "    missing && bottom\n",
+          "defect": "Hash null slots as stored values."
+        },
+        "columnar_parent_extent_valid_mutant": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::parent_extent_valid",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "    !masked || parent == rows\n",
+          "replace": "    !masked || parent <= rows\n",
+          "defect": "Accept a short parent mask."
+        },
+        "columnar_span_held_mutant": {
+          "function": "rtdb_columnar::interleave::interleave_step::span_held",
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "    start <= end && end <= len\n",
+          "replace": "    end <= len\n",
+          "defect": "Accept a reversed span before walking its validity bitmap."
+        },
+        "columnar_unknown_extension_mutant": {
+          "function": "rtdb_columnar::hash::vector_step::unknown_extension",
+          "file": "rust/crates/columnar/src/hash/vector_step.rs",
+          "find": "    named && !recognized\n",
+          "replace": "    !recognized\n",
+          "defect": "Force decoding even without extension metadata."
         }
       },
       "left_out": {

@@ -168,3 +168,27 @@ pub(super) fn needs_decoding(extended: bool, in_carrier: bool) -> bool {
 pub(super) fn is_unordered(list: bool, marked: bool) -> bool {
     list && marked
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named && !recognized),
+))]
+pub(crate) fn unknown_extension(named: bool, recognized: bool) -> bool {
+    named && !recognized
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (missing || bottom),
+))]
+pub(crate) fn null_hash_cell(missing: bool, bottom: bool) -> bool {
+    missing || bottom
+}
+
+#[test]
+fn hashing_distinguishes_missing_cells_and_unknown_extensions() {
+    assert!(!unknown_extension(false, false));
+    assert!(unknown_extension(true, false));
+    assert!(!unknown_extension(true, true));
+    assert!(null_hash_cell(true, false));
+    assert!(null_hash_cell(false, true));
+    assert!(!null_hash_cell(false, false));
+}

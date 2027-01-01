@@ -94,3 +94,17 @@ pub(crate) fn map_keys_valid(nulls: usize) -> bool {
 pub(crate) fn whole_run(start: usize, end: usize, length: usize) -> bool {
     start == 0 && end == length
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start <= end && end <= len),
+))]
+pub(crate) fn span_held(start: usize, end: usize, len: usize) -> bool {
+    start <= end && end <= len
+}
+
+#[test]
+fn validity_spans_must_be_ordered_and_bounded() {
+    assert!(span_held(2, 2, 2));
+    assert!(!span_held(2, 1, 2));
+    assert!(!span_held(1, 3, 2));
+}
