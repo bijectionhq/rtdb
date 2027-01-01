@@ -249,7 +249,10 @@ pub struct LineageErasures {
 /// borrowed snapshots and history projections. Warming a stamp cannot
 /// change the identity or equality of the masks.
 #[derive(Clone, Debug, Default)]
-struct ClosureStamp(std::sync::OnceLock<std::sync::Arc<ClosureEvidence>>);
+struct ClosureStamp {
+    admission: std::sync::OnceLock<[u8; 32]>,
+    evidence: std::sync::OnceLock<Arc<ClosureEvidence>>,
+}
 
 #[derive(Debug)]
 struct ClosureEvidence {
@@ -850,7 +853,7 @@ impl LineageErasures {
     }
 
     fn closure_evidence(&self) -> &ClosureEvidence {
-        self.closure_stamp.0.get_or_init(|| {
+        self.closure_stamp.evidence.get_or_init(|| {
             use sha2::{Digest, Sha256};
             let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/closure/v1\0");
             stamp.update(self.read_fingerprint());
@@ -877,6 +880,10 @@ impl LineageErasures {
 
     /// Commits to the erasure admission a paged read must retain across calls.
     pub fn read_fingerprint(&self) -> [u8; 32] {
+        *self.closure_stamp.admission.get_or_init(|| self.compute_read_fingerprint())
+    }
+
+    fn compute_read_fingerprint(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new_with_prefix(b"rtdb.read/erasure-admission/v1\0");
         let (present, own_pos) = mask_step::own_read_header(self.own_read_through);
@@ -1967,8 +1974,36 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn empty_mask_fingerprint_is_stable() {
-    let mut mask = LineageErasures::default();
+    let mask = LineageErasures::default();
     assert_eq!(mask.read_fingerprint(), [0x39, 0x9f, 0xa2, 0x0a, 0xc9, 0x54, 0x0b, 0xb2, 0x2c, 0x04, 0xee, 0xc6, 0x80, 0x52, 0xbb, 0x61, 0xb1, 0x90, 0x6a, 0x68, 0x81, 0xfd, 0x2d, 0x4b, 0x1a, 0xdf, 0x9e, 0x76, 0x09, 0x6f, 0xea, 0x2a]);
+}
+
+#[test]
+fn admission_is_cached_without_prefixes_and_refreshed_before_reopening_units() {
+    let mut masks = LineageErasures::default();
+    let issuer = [7; 16];
+    let unit = [9; 32];
+    masks.close_units([unit], Timestamp(40));
+    masks.issue_family(issuer, 1, Timestamp(90), [unit]);
+    let original = masks.read_fingerprint();
+    assert_eq!(masks.closure_stamp.admission.get(), Some(&original));
+    assert!(masks.closure_stamp.evidence.get().is_none());
+    let copy = masks.clone();
+    assert_eq!(copy.closure_stamp.admission.get(), Some(&original));
+    let open = masks.for_family_resolution_reads(|_| false);
+    assert_ne!(open.read_fingerprint(), original);
+    assert_eq!(open.read_fingerprint(), open.compute_read_fingerprint());
+
+    masks.read_through(issuer, Some(1));
+    assert_ne!(masks.read_fingerprint(), original);
+    masks.read_through(issuer, None);
+    assert_eq!(masks.read_fingerprint(), original);
+    let mut ledger = LineageErasures::default();
+    ledger.resolve(issuer, 1, Version(8));
+    masks.extend(&ledger);
+    assert_ne!(masks.read_fingerprint(), original);
+    assert_eq!(masks.read_fingerprint(), masks.compute_read_fingerprint());
+    assert_eq!(copy.read_fingerprint(), original);
 }
 
 #[cfg(test)]
@@ -1997,6 +2032,7 @@ fn a_warmed_closure_revision_follows_every_part_of_the_admission() {
     let mut revision = mask.closure_revision();
     let mut change = |mask: &LineageErasures| {
         let next = mask.closure_revision();
+        assert_eq!(mask.read_fingerprint(), mask.compute_read_fingerprint());
         assert_ne!(next, revision);
         let mut fresh = mask.clone();
         fresh.closure_stamp = ClosureStamp::default();
