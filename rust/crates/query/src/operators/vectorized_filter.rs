@@ -1058,23 +1058,12 @@ fn matched_pairs(
 }
 
 /// The present values of an `IN` list: walked while they are few, sorted and searched when they are many.
-enum Members<T> {
-    Few(Vec<T>),
-    Many(Vec<T>),
+enum Members<'a, T> {
+    Few(&'a [T]),
+    Many(&'a [T]),
 }
 
-impl<T: Ord> Members<T> {
-    /// The members that `read` finds a value in.
-    fn collect<'a>(members: &[FlatScalar<'a>], read: impl Fn(FlatScalar<'a>) -> Option<T>) -> Self {
-        let mut values = Vec::with_capacity(members.len());
-        values.extend(members.iter().copied().filter_map(read));
-        if step::few_members(values.len()) {
-            return Self::Few(values);
-        }
-        values.sort_unstable();
-        Self::Many(values)
-    }
-
+impl<T: Ord> Members<'_, T> {
     fn contains(&self, value: &T) -> bool {
         match self {
             Self::Few(values) => values.contains(value),
@@ -1121,80 +1110,105 @@ fn eval_in_set(
         });
         return Ok(if comparable { FundedTruth::constant(len, None, memory) } else { None });
     }
-    eval_members(col, values, negated, len, execution)
+    let Some(kind) = col.kind else { return Ok(None) };
+    let scan = MemberScan { listed: values, kind, execution, len, nulls: col.nulls, negated };
+    scan.matched_members(col.cells)
 }
 
-/// `IN` over a column that has cells, against a list that is not empty.
-fn eval_members(
-    col: FlatCol<'_>,
-    listed: &[ProgramNode],
+/// The list and the column share one comparison kind.
+/// Search keys borrow the program or its current bindings.
+struct MemberScan<'a> {
+    listed: &'a [ProgramNode],
+    kind: FlatKind,
+    execution: &'a ExpressionExecution,
+    len: usize,
+    nulls: Option<ArrowWindow<&'a NullBuffer>>,
     negated: bool,
-    len: usize,
-    execution: &ExpressionExecution,
-) -> Result<Option<FundedTruth>> {
-    // Both the tagged operands and the typed search keys borrow their payloads from the program or its bindings.
-    let bytes = listed.len().saturating_mul(2 * size_of::<FlatScalar<'_>>());
-    let Some(_scratch) = execution.context.memory().try_reserve(bytes) else {
-        return Ok(None);
-    };
-    let Some(members) = col.kind.and_then(|kind| flat_members(listed, kind, execution)) else {
-        return Ok(None);
-    };
-    let absent = members.iter().any(|member| member.is_null());
-    let bitmaps = step::member_bitmaps(absent, col.has_nulls());
-    let Some(reservation) = FundedTruth::charge(len, bitmaps, execution.context.memory()) else {
-        return Ok(None);
-    };
-
-    let Some(matched) = matched_members(col.cells, &members, len, execution)? else {
-        return Ok(None);
-    };
-    let rows = TruthRows::within(matched, presence([col.nulls, None]), absent, len);
-    Ok(Some(FundedTruth { rows: if negated { rows.negated() } else { rows }, reservation }))
 }
 
-/// The members in the kind of their column. `None` when one of them has another kind.
-fn flat_members<'a>(
-    listed: &'a [ProgramNode], kind: FlatKind, execution: &'a ExpressionExecution,
-) -> Option<Vec<FlatScalar<'a>>> {
-    let mut members = Vec::with_capacity(listed.len());
-    for node in listed {
-        members.push(FlatScalar::bind(node, execution).filter(|value| value.compares_with(Some(kind)))?);
+impl<'a> MemberScan<'a> {
+    /// Visits every present key and records a null separately.
+    /// An unsupported operand declines the entire kernel.
+    fn visit_members(&self, mut add: impl FnMut(FlatScalar<'a>) -> Option<()>) -> Option<bool> {
+        let mut absent = false;
+        for node in self.listed {
+            let member = FlatScalar::bind(node, self.execution)?;
+            if !member.compares_with(Some(self.kind)) { return None; }
+            if member.is_null() { absent = true; } else { add(member)?; }
+        }
+        Some(absent)
     }
-    Some(members)
-}
 
-/// The rows whose cell is a member. Every member that is not null has the column's kind, so each reading of the members
-/// drops the nulls alone.
-fn matched_members<'a>(
-    cells: Cells<'a>,
-    members: &[FlatScalar<'a>],
-    len: usize,
-    execution: &ExpressionExecution,
-) -> Result<Option<Vec<u64>>> {
-    match cells {
-        Cells::Absent => Ok(None),
-        Cells::Ticks(cells) => Members::collect(members, FlatScalar::ticks)
-            .scan(cells, execution, |cell| cell).map(Some),
-        Cells::Floats(cells) => Members::collect(members, |member| member.float().map(equality_bits))
-            .scan(cells, execution, equality_bits).map(Some),
-        Cells::Bools(cells) => {
-            let (on_true, on_false) = named_sides(members);
-            Ok(Some(chosen(bit_words(cells.values()), on_true, on_false)))
-        }
-        Cells::Text(cells) => {
-            let set = Members::collect(members, FlatScalar::text);
-            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()).map(Some)
-        }
-        Cells::Bytes(cells) => {
-            let set = Members::collect(members, FlatScalar::bytes);
-            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled()).map(Some)
+    fn eval_members(&self, absent: bool, scan: impl FnOnce() -> Result<Vec<u64>>) -> Result<Option<FundedTruth>> {
+        let bitmaps = step::member_bitmaps(absent, self.nulls.is_some());
+        let Some(reservation) = FundedTruth::charge(self.len, bitmaps, self.execution.context.memory()) else {
+            return Ok(None);
+        };
+        let rows = TruthRows::within(scan()?, presence([self.nulls, None]), absent, self.len);
+        Ok(Some(FundedTruth { rows: if self.negated { rows.negated() } else { rows }, reservation }))
+    }
+
+    /// Keep up to eight distinct keys inline.
+    /// Only the ninth needs a funded sort buffer.
+    fn collect<T: Copy + Default + Ord>(
+        &self, read: impl Fn(FlatScalar<'a>) -> Option<T>, scan: impl FnOnce(Members<'_, T>) -> Result<Vec<u64>>,
+    ) -> Result<Option<FundedTruth>> {
+        let mut inline = [T::default(); 8];
+        let mut used = 0usize;
+        let mut large: Option<(Vec<T>, Arc<MemoryReservation>)> = None;
+        let Some(absent) = self.visit_members(|member| {
+            let key = read(member)?;
+            if let Some((keys, _)) = &mut large {
+                keys.push(key);
+            } else if !inline.get(..used)?.contains(&key) {
+                if step::few_members(used + 1) {
+                    *inline.get_mut(used)? = key;
+                    used += 1;
+                } else {
+                    let bytes = self.listed.len().checked_mul(size_of::<T>())?;
+                    let charge = self.execution.context.memory().try_reserve(bytes)?;
+                    let mut keys = Vec::new();
+                    keys.try_reserve_exact(self.listed.len()).ok()?;
+                    keys.extend_from_slice(inline.get(..used)?);
+                    keys.push(key);
+                    large = Some((keys, charge));
+                }
+            }
+            Some(())
+        }) else { return Ok(None) };
+        let members = if let Some((keys, _)) = &mut large {
+            keys.sort_unstable();
+            keys.dedup();
+            Members::Many(keys.as_slice())
+        } else {
+            let Some(keys) = inline.get(..used) else { return Ok(None) };
+            Members::Few(keys)
+        };
+        self.eval_members(absent, || scan(members))
+    }
+
+    fn named_sides(&self, cells: ArrowWindow<&BooleanArray>) -> Result<Option<FundedTruth>> {
+        let mut sides = (false, false);
+        let Some(absent) = self.visit_members(|member| {
+            sides = step::member_sides(sides.0, sides.1, member.boolean()?);
+            Some(())
+        }) else { return Ok(None) };
+        self.eval_members(absent, || Ok(chosen(bit_words(cells.values()), sides.0, sides.1)))
+    }
+
+    fn matched_members(&self, cells: Cells<'a>) -> Result<Option<FundedTruth>> {
+        let execution = self.execution;
+        match cells {
+            Cells::Absent => Ok(None),
+            Cells::Ticks(cells) => self.collect(FlatScalar::ticks, |set| set.scan(cells, execution, |cell| cell)),
+            Cells::Floats(cells) => self.collect(|member| member.float().map(equality_bits), |set| set.scan(cells, execution, equality_bits)),
+            Cells::Bools(cells) => self.named_sides(cells),
+            Cells::Text(cells) => self.collect(FlatScalar::text, |set| {
+                rows_where(self.len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())
+            }),
+            Cells::Bytes(cells) => self.collect(FlatScalar::bytes, |set| {
+                rows_where(self.len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())
+            }),
         }
     }
-}
-
-/// Whether the booleans name true, and whether they name false.
-fn named_sides(members: &[FlatScalar<'_>]) -> (bool, bool) {
-    let booleans = members.iter().filter_map(|member| member.boolean());
-    booleans.fold((false, false), |(on_true, on_false), value| step::member_sides(on_true, on_false, value))
 }

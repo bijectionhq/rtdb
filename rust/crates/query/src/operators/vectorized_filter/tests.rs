@@ -195,6 +195,46 @@ fn a_checked_arrow_operand_is_read_only_for_rows_that_reach_it() {
 }
 
 #[test]
+fn eight_distinct_members_need_only_truth_words_and_the_ninth_funds_one_typed_buffer() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let (batch, schema) = page(
+        Arc::new(Int64Array::from(vec![Some(0), Some(7), Some(8), Some(9), None])), ScalarType::I64, memory,
+    );
+    for (count, negated) in [(8_i64, false), (9, true)] {
+        let mut values = (0..count).rev().map(|n| Expr::Literal(Value::I64(n))).collect::<Vec<_>>();
+        values.extend((0..32).map(|_| Expr::Literal(Value::I64(7))));
+        values.push(Expr::Literal(Value::Null));
+        let keys = if count == 8 { 0 } else { size_of::<i64>() * values.len() };
+        let expr = Expr::In { expr: Box::new(schema.fields()[0].expression()), values, negated };
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let expected = exec.expressions.eval_program_truth_fallback(&program, &batch).unwrap();
+        let before = memory.used_bytes();
+        for short in [1, 0] {
+            let bound = 2 * size_of::<u64>() + keys;
+            let pressure = memory.reserve(memory.limit_bytes() - before - bound + short).unwrap();
+            let actual = try_eval_truth_serial(&program, &batch, &exec.expressions).unwrap();
+            assert_eq!(actual.as_ref(), (short == 0).then_some(&expected));
+            drop(pressure);
+            assert_eq!(memory.used_bytes(), before);
+        }
+    }
+}
+
+#[test]
+fn boolean_members_keep_named_sides_and_unknown_separate() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let (batch, schema) = page(Arc::new(BooleanArray::from(vec![Some(false), None, Some(true)])), ScalarType::Bool, memory);
+    let mut values = vec![Expr::Literal(Value::Bool(true)); 64];
+    values.push(Expr::Literal(Value::Null));
+    let expr = Expr::In { expr: Box::new(schema.fields()[0].expression()), values, negated: true };
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let _pressure = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 2 * size_of::<u64>()).unwrap();
+    assert_eq!(try_eval_truth_serial(&program, &batch, &exec.expressions).unwrap().unwrap(), [None, None, Some(false)]);
+}
+
+#[test]
 fn contiguous_survivors_of_an_offset_morsel_keep_the_parent_buffers_and_charges() {
     let exec = TestExecution::new(TestOptions::default(), 1 << 20);
     let memory = &exec.context.memory;
