@@ -108453,11 +108453,11 @@
       }
     },
     "rust/crates/auth": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "d3fc672223b3c0733623f87b7c421d4fa09a087b8fe30eafd73691ec6655d87b",
-      "interface": "65309576a9d427e8c6f443c8841b4999785b675334928a3080c23aed68e5fb8e",
-      "proof_interface": "b74b247249fc91d7195c6db6380bd33287c2e0544cc5eb670428ee22fa004015",
+      "source": "b022f9a01ee981f009b08186910f5b2cd728b3c6cf64ebca0839f33abeb24712",
+      "interface": "9e6505f6b7ff813797656f45d2d33a8a1ca7aa012c58f6589cb17b11c13a478a",
+      "proof_interface": "930b015512955fca935c7331aa5a3aa99a0f86b924c0899b190195db6551a901",
       "modules": {
         "auth_step": {
           "body": "a5d11d9adad00fbff3c15579aefc24ecf759c5c3ab8223800f0e43eb643a603b",
@@ -109211,6 +109211,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -109233,6 +109234,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -110641,6 +110643,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -110665,6 +110668,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -110722,6 +110726,7 @@
           "date",
           "decimal_float_order",
           "decimal_order",
+          "decimal_prefix",
           "decimal_row",
           "decimals",
           "decode",
@@ -117219,11 +117224,11 @@
       }
     },
     "rust/crates/blob": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "356d37a8d03341d5ff59a413abeaca28ca659ae36425b285e0a6451339fa2d14",
-      "interface": "b458fcfadc2520917d8e7547fe81cd07ba24661de2f2a95fb60fb94d123611e0",
-      "proof_interface": "5b3032d062883b92acd5f904a6e10c208f9a6b0020b2279b70067519856f585d",
+      "source": "a73147edeb962e00e942b05ce3f9565b447c0bd0478520349f2d927a42f106f2",
+      "interface": "c5091b0cd484e235beb07e2afcaa3e56e114d01ede370f349d967b4726d55c64",
+      "proof_interface": "628dd57205e34b5777695e882adafa9b2895abcc2efcac54af20db6d42d99a5b",
       "modules": {
         "contract_step": {
           "body": "3c542c4f0d351286bfbe706b1205981b85ffe5fe4ef7d3e01dfce791518f0db9",
@@ -118533,6 +118538,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -118555,6 +118561,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -119757,6 +119764,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -119781,6 +119789,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "ZERO",
           "Zero",
           "a_longer_number_is_greater",
@@ -122881,11 +122890,11 @@
       }
     },
     "rust/crates/bounds": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0a61bce49d47487ea65a4fa3aac861e1d18f466b3a5bba8619b882eabbf4a58a",
-      "interface": "d344c4be3f0586915b1173d9a489217b9c289d02c78dfb1e6a01cf90d6af1eae",
-      "proof_interface": "6f30020e552b3094a72ab5c759f8d85259f436f241eda7cfac44ae1087d9b331",
+      "source": "f694e9b7d212f36e1567cd4cfa849d840c0fef6d41186a62ed5c308601fb1a08",
+      "interface": "3b2865dac3d89a76abfa1342026436f3d6047c2bb939ed1168ca20e484347425",
+      "proof_interface": "8accca182e6f380ab7f57b8a41cfc064eb2251a88c48369d09b13bee6c33a6c9",
       "modules": {
         "bound::account": {
           "body": "90a28bb4fe349113a8013660a12abc2a3b5517e7c1027c08905661a3f7bec90c",
@@ -124002,6 +124011,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -124024,6 +124034,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -125450,6 +125461,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -125474,6 +125486,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -354859,11 +354872,11 @@
       }
     },
     "rust/crates/cow-tree": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "077e11e2d3067bee66673db0f5abe5af07ae2cfe269c177cd27fb114724d4f49",
-      "interface": "16ba984a10177bd19635021aa426bb8c50ecc07588163b595fa58f13f34ae983",
-      "proof_interface": "7f24a5a13f6b158ba6b2aca925f223032abbdf91d6a4f328104d3e64a13f116b",
+      "source": "00246bceeaa5a5bd8723fed93c95e77ec1c52b88648282e6a9c3500be301207f",
+      "interface": "fe63d5a97e1722d7e9c7445b37c5015c6ccfee54d78e8436c036aeabf1a05a5b",
+      "proof_interface": "368a4ec44a3f354a1875c0c7b8e9b698014bbd95219a730ad2ad0de39275f8f7",
       "modules": {
         "cow_page::cow_page_step": {
           "body": "86415ae7cf5696b872eaa334a9045f8286bcd6cd730da8adf4a9f7f39fc9aca3",
@@ -355795,6 +355808,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -355817,6 +355831,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/columnar": [
@@ -358284,6 +358299,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -358308,6 +358324,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -716042,24 +716059,28 @@
       "_legacy_schema": 0
     },
     "rust/crates/fold-contract": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2909beb70fe79ff5e7e7b44355f16df55d1f2e88a176ff6151272b65122e2213",
-      "interface": "074978cb8bb79dbce09557d9b9188c8f9130277fbb1c7196b2d0987def5a10ea",
-      "proof_interface": "3dd9b07c7b0bc4b34177972609677763b6999fac3b4b3c751629dc42e0b75782",
+      "source": "4f556da2e0021bced135a0eaa327d34795d2340f3f7689129989340bd698cee5",
+      "interface": "54ea802e9f8b0a6a5fe8f9514a464abce549e766dd2df680b8b379076c79fddd",
+      "proof_interface": "be0179c6408e7f922f90a4ddada9bba526f53afeb75bfb2972706160a298a5a6",
       "modules": {
         "obligations::derive_step": {
-          "body": "58b967b6f12a27e775ee665a6593b6fbb3badd87f7e49d154611f9af28bc59aa",
-          "mod_interface": "687c7fd952075c2ba76244d7a55eb40cef510c0476309fabfc6a9d9b1e935d19",
+          "body": "488bc7d60d1db0d728e0a984496a139e0d108313b4891ba94a291a03ade5e17c",
+          "mod_interface": "43e8eb8224a6749c659cf3f49d077676ed01d5164a037b2523e13f1795a009b2",
           "fn_bodies": {
             "rust/crates/fold-contract/src/obligations/derive_step.rs::first_of": "18486666984860d88afea3a7e2c1108f6161c07e0ca5fa736770404688cb2120",
+            "rust/crates/fold-contract/src/obligations/derive_step.rs::owes": "28d7805eab35c390ce3c8677c90259bdba2d01a185700c72972286f191fb59b4",
+            "rust/crates/fold-contract/src/obligations/derive_step.rs::kept": "84abc4c258f966c8e302b311f1ccd9c22ee834b33cf5395860f3dfb065939ddb",
             "rust/crates/fold-contract/src/obligations/derive_step.rs::owed": "e0ed4616718adae4706dad3572b0052ec0eadc4dc01970601fcbc4293249c81f",
             "rust/crates/fold-contract/src/obligations/derive_step.rs::sooner": "ad2a423def63bbed788d84b7f39f21d1a3663df2677688fa81c062c01050b3ab"
           },
           "functions": {
             "rust/crates/fold-contract/src/obligations/derive_step.rs": {
-              "26": "rtdb_fold_contract::obligations::derive_step::owed",
-              "32": "rtdb_fold_contract::obligations::derive_step::sooner"
+              "57": "rtdb_fold_contract::obligations::derive_step::owes",
+              "71": "rtdb_fold_contract::obligations::derive_step::kept",
+              "80": "rtdb_fold_contract::obligations::derive_step::owed",
+              "86": "rtdb_fold_contract::obligations::derive_step::sooner"
             }
           }
         },
@@ -716081,8 +716102,10 @@
       },
       "functions": {
         "rust/crates/fold-contract/src/obligations/derive_step.rs": {
-          "26": "rtdb_fold_contract::obligations::derive_step::owed",
-          "32": "rtdb_fold_contract::obligations::derive_step::sooner"
+          "57": "rtdb_fold_contract::obligations::derive_step::owes",
+          "71": "rtdb_fold_contract::obligations::derive_step::kept",
+          "80": "rtdb_fold_contract::obligations::derive_step::owed",
+          "86": "rtdb_fold_contract::obligations::derive_step::sooner"
         },
         "rust/crates/fold-contract/src/obligations/disposal_step.rs": {
           "23": "rtdb_fold_contract::obligations::disposal_step::disposal_time",
@@ -716115,6 +716138,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -716137,6 +716161,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -718312,6 +718337,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -718336,6 +718362,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -759528,11 +759555,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1344b35fe0540bdaa1f573496ea51035ae545261c47770a51559fc18a7625e13",
-      "interface": "08c9fee9ad1124275ec5dafddc4e96d57ed8afd130f06f944ff89c41fcb40fbf",
-      "proof_interface": "e25b96020349b418057ef69c4d51daa4893ef637f44f11e7056bcae441e0143d",
+      "source": "1494b1e39363b138e8e5b83ce833eb7ffdd9b25be4ad103a6b573bda1bd42fc9",
+      "interface": "4ac2d6283532705863674f8f2d5d310030d0a769ec9835a713047f24087eb978",
+      "proof_interface": "59e514cf144b10cbf68053f2f9337815d3758525f6be42beb612ccf371de395d",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -766212,6 +766239,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -766234,6 +766262,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "untagged",
           "variant_tag"
         ],
@@ -768965,6 +768994,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -768989,6 +769019,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "ZERO",
           "Zero",
           "a_longer_number_is_greater",
@@ -775667,11 +775698,11 @@
       }
     },
     "rust/crates/frame-evidence": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "09e27ac00b5c8804f29dce037864c8d3b600874df827861afebf598ed08f7549",
-      "interface": "56a1136b4c19d8b09621ba935bfac230ac4359ad059003b5ceb928e6975fc027",
-      "proof_interface": "fffa6567f9610c964ef694725b3f204aa230a8dbe3ff9030e258a0c2675d3dcb",
+      "source": "fa1ef8cd76df99bd032e295ccc39e96d132c63a68c502a079eb0d6e3f4a5a8e4",
+      "interface": "dcaf17aacca3e6fb5ef58e49764425e178a57b5057d07cbb28fcd948ef1a3ca0",
+      "proof_interface": "f0e0117b425019343be70ad241c1173e0cfe1297115b52eb2ec25226c53a0333",
       "modules": {
         "audit::bound_step": {
           "body": "7344506a52b4dc8d7b31b388b3c7242e18e3f75291ae3734b9610fd84086db64",
@@ -777228,6 +777259,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -777250,6 +777282,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -779444,6 +779477,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -779468,6 +779502,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -813045,11 +813080,11 @@
       "controls": {}
     },
     "rust/crates/history": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9f988b393fb4bc1e5c3cfeb5644d939565a6989457da61537d994a98c56e033a",
-      "interface": "6c66f73bb25d7a9765eb9e007095ec74b11c6f77b9a408606a515d8a47ee0b35",
-      "proof_interface": "806b07fa112e6af3b311a298ea5771ffd58f0c50dc7882650e30a50aaf78879d",
+      "source": "bac96f47749b965c6124b3e32261e9f7138725ca7133a9a8f466760fc56f7e5f",
+      "interface": "d4bbbd307eaa78da9773b35d610e9c1dbf3da990a5157ee9013472f9f3a0cb97",
+      "proof_interface": "4267002e149508a3c4192456e95e43efae9c505d909307de5f2e2e886fa57724",
       "modules": {
         "admission::admission_step": {
           "body": "7fbe6296792013b4a0f1f8345cad6993d85acabc271cf825428f2be9cf02fc09",
@@ -815040,6 +815075,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -815062,6 +815098,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -816500,6 +816537,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -816524,6 +816562,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "ZERO",
           "Zero",
           "a_longer_number_is_greater",
@@ -978768,11 +978807,11 @@
       }
     },
     "rust/crates/index-witness": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "7ffa526d6ba796b2fd2cfe359594abdf5014258835379d566b95cc703ee1ba55",
-      "interface": "84962845fb511deb255af61f574509c43fff7097ab438fc9a123c2ae36f680fa",
-      "proof_interface": "8b7e737913675447ead92113645434dfb678d8fcb867da43de3d10daae97d21f",
+      "source": "6e0ca8efbcfc9588d9df2a0973cb9d23573b1d9e3d0f66b305a84423c63b4727",
+      "interface": "30d60aaa4d24e9d41b7f75ba7dbdd12fa2e671c7a22aa17ecf4339cd6a651296",
+      "proof_interface": "4c78f59c9ddd1edd0a0be8a1bd53e6400ae3b9f11d758cd241545e2be5ee9655",
       "modules": {
         "count": {
           "body": "4f0844c241b85ca53323e01523a00a55b538060d0d1c8767251e8995a590463f",
@@ -979115,6 +979154,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -979137,6 +979177,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -980560,6 +980601,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -980584,6 +980626,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -983559,11 +983602,11 @@
       }
     },
     "rust/crates/ipc": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "347f63b49851d60c46e5967ca017d6785d32ba377c48aedc1574ad2ba35e2e36",
-      "interface": "c974e705ce78fc3f25108a3e2ed2fbcb74615abf93952d043e9383e5ced59c2f",
-      "proof_interface": "bd05a189d42f0cf861db7c55fc0478ea901cb420e82e65236346d6bfc4318d81",
+      "source": "17030d09c0d2c663aa1e41bb748a7d7a95cd66c4c9a7b57145a83d39d6c01476",
+      "interface": "2b0416a54f0a468374d97573cca4d8e566ee8b2bdcc81f897438b6b1108e9ce4",
+      "proof_interface": "62cb1deb0f3a2ff8f3dca93aa1df7078fad90f628638fbae82dcbbc0a382d6f5",
       "modules": {
         "admission_step": {
           "body": "62ca30f6e8ef8a16ee34b4f34c861a7669ad95525b11090eab1e5ffbef1c9b5e",
@@ -985172,6 +985215,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -985194,6 +985238,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/columnar": [
@@ -987022,6 +987067,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -987046,6 +987092,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1003780,11 +1003827,11 @@
       }
     },
     "rust/crates/lang": {
-      "revision": "91856a2a85b3ce6a78bf4e92a04c760933faae9f",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a67476d0c35ab605d8dd0bf1866e6b8bdbeb922e6ff635eddea13641615c3a4b",
-      "interface": "6678b23e7cd0b0781ddf0655b0d39e3db8a691ba521a1c105b2c512a63954b83",
-      "proof_interface": "7f5ca56f22e4f2f1e14bdb8b21fed987cc266db0acbae486e003779a9ebfb0ad",
+      "source": "9c474d722ffbfa2d1f3cb5908972c6fe95dd316777b84c15bfaeed7c3afb7d95",
+      "interface": "d4955f5238bde586ad431aa13dc9a9df7b7c549cc480b26101c655b28797ebae",
+      "proof_interface": "681374d2579c6707a6b0d28efa2bf6e3f85b97a8644bbe3ebab023fd665ce24f",
       "modules": {
         "aggregate::spatial": {
           "body": "3f40a7e25427602a44fd7042c0cf12085a7d85caf97c047959ddc0783b678238",
@@ -1006899,6 +1006946,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1006921,6 +1006969,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/columnar": [
@@ -1008753,6 +1008802,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1008777,6 +1008827,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_nearest_quotient",
@@ -1119169,11 +1119220,11 @@
       }
     },
     "rust/crates/outbound": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "2cf6d5f84e7e7a02ae9daeba88cd6065b64706276ab44057e1a883bf78499a28",
-      "interface": "41db554a867523fc32e483eb5e3c68ece035cbd417c4e46cadd7a3ce176a4db8",
-      "proof_interface": "26cb7f44443ab1d7dd458598e9bb1cecadd996a9962ff9dda81a3939c0a738a6",
+      "source": "c71171d14cd1966611e5d4d65ee9e8cdddde4f85135216f821c453ffa7789efd",
+      "interface": "ff176de1629e2114a989f48bbdff29ff877bc8c4a009499bd49fae03344d7bdf",
+      "proof_interface": "42de22f1c72ee52b9ffec8a520102488dba5e127a769e980a25dc50944bd874c",
       "modules": {
         "errors::errors_w47_step": {
           "body": "24de897a9c57f3db164e503160a6a511215372d47a289b403eb0390dd6794424",
@@ -1119684,6 +1119735,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1119706,6 +1119758,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -1120958,6 +1121011,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1120982,6 +1121036,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1273591,11 +1273646,11 @@
       }
     },
     "rust/crates/read-token": {
-      "revision": "515eae03c4f8c00eee3dffc67d39ddb304b023a7",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "53a38de109d1f451ad8baa56602f56970e82111282e8562c72538b6ca0ed2d13",
-      "interface": "6405ba74c92a11332ae067204e859d3885158731ff623453a35ae129165251a0",
-      "proof_interface": "f2886de42aee611787aa9741f557b00ce94d946814e184f084775925d4d37475",
+      "source": "5fda5ead63d1b4eab59cf97277362ebcf9a79b7b17aa6c3e0027388d44bc80d8",
+      "interface": "eba311f868a2df33134662cab3f50707b7ea378e4262f3a818a5fee37e9921d5",
+      "proof_interface": "faa3c023681ddc104d6ff2508fbc901e9661f3e3c544bd63f1ff7fec1f3c1d9f",
       "modules": {
         "token_place": {
           "body": "87378a31172c5bb4955304787b6ad5c7fc22c73d2c9df97bb547f2c15f3575cf",
@@ -1273662,6 +1273717,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1273684,6 +1273740,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -1273944,6 +1274001,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1273968,6 +1274026,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1351328,11 +1351387,11 @@
       "controls": {}
     },
     "rust/crates/schema": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "01e60a3040fee8c47c20e24d172ecf844f221b8f9abd1f4227ec96e34043d51e",
-      "interface": "8460c53693eb51fa3fad31cb1b89a266390785c86c46a9592c0bb97b356d86c6",
-      "proof_interface": "161dca98acfcc57d35a7ab00c97592dbe9e621f38dac9b54eef6a0257a4946cf",
+      "source": "20fa28a39ebac06f8bcb6eac2ed9a189a7befc82a8fd92800b72b809efc7044e",
+      "interface": "8bc7e7441e6a7a34d424c22541e54bffe1e91bf9868e7f246285929599fdcc61",
+      "proof_interface": "658c4dc0b9f469fa36bb928d741c49ac12473d3c65684d4c754a7a327613585b",
       "modules": {
         "errors_step": {
           "body": "f7df9ad2e3823279058fd9e95fcd1ef1e7538ee14703ac7c54c3fd941a32e8d3",
@@ -1351637,6 +1351696,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1351659,6 +1351719,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -1353080,6 +1353141,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1353104,6 +1353166,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1358866,11 +1358929,11 @@
       }
     },
     "rust/crates/scratch": {
-      "revision": "91856a2a85b3ce6a78bf4e92a04c760933faae9f",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "ff63f3e38a6c97413f436eb41b8303e0e236ae78d7e20e0a34128d2f52d4fc13",
-      "interface": "03d07c28828a26acf42e4d27d94da9a032c9d686203d8675036ee85f2898282f",
-      "proof_interface": "14f3b5e2c34c7f713d5f3df7fba0018104852aa1fef1b5e108195204f9af8cce",
+      "source": "67d67c33fee6c87226df26813498dc1603e97f4c4e492a52a9794ac6ce453f4c",
+      "interface": "ea04fe749fbfbe13654dd21263bbad7f59598c1a76e45c3f63316e972d2bfb61",
+      "proof_interface": "81503c070f8067b879cb5c0974f36b3bb52b427dbb0ef4f6727e409120685b8c",
       "modules": {
         "scratch_step": {
           "body": "02c8c8851b9912b1536098f372ebf031a1bddcc4f44b4a115ea94379b283d327",
@@ -1358961,6 +1359024,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1358983,6 +1359047,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -1359243,6 +1359308,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1359267,6 +1359333,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1364995,11 +1365062,11 @@
       }
     },
     "rust/crates/series": {
-      "revision": "7f5cbc142e5f99e8b8e5a12c996c625c805126ed",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "346946940dd0813c8eaa499f4ca82309db7afe5bb9d1ea199cc3ba6abd0b6b91",
-      "interface": "b2a7f072904d99c13dabe93e1eea173251e4976f877bacc42f9cece3314e6097",
-      "proof_interface": "1667cf632fc1dd67f51a86cd56fb58b2908d2675e7588ab09d921b0e488fd78d",
+      "source": "e9e2c85f175288edf6562099c89e7aca8b0f96e55c62bda1b616403a5c7ecb60",
+      "interface": "43e331f71673e5a18981f373f69de78d717524ced5edc4212cfb7b28c51d8847",
+      "proof_interface": "01822da3470e8b6e4e038e88f7f99ea6fee0c536be841a00328ab60aae9f017b",
       "modules": {
         "bucket_step": {
           "body": "117801149baee4e275061eef5914a03068e2c4cb82a0881dfb62a5df184a7f6b",
@@ -1365829,6 +1365896,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1365851,6 +1365919,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -1367280,6 +1367349,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1367304,6 +1367374,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1446059,11 +1446130,11 @@
       }
     },
     "rust/crates/sql-syntax": {
-      "revision": "91856a2a85b3ce6a78bf4e92a04c760933faae9f",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "01313b0db98f346bf37cef5cfafa8d0ab69aa0382cbafee20f392a855ffb7300",
-      "interface": "eea39a09ea6395fc3ff449c7dfd8cdf8128770cc0112bf9f948d89c6711fc0cc",
-      "proof_interface": "f5a6e20df5ba9f14f0c828a53ad2d02192e04e6fa974db10c4bfa1d13577f3d8",
+      "source": "d77931092a9a5bf29d5700dd786d686ca1be9ef1918ded2b7dd0b6f9be01a0b9",
+      "interface": "5e6d0bb7be41878a55495c66e3cc11b8516f8d36578d33402c31a2b8ae9e5555",
+      "proof_interface": "565738e7b088c1cf883510bb1a493251bf66ce4013a2ee97fc6ed2230c47b406",
       "modules": {
         "ident::lexicon": {
           "body": "48c931287e7406508b0292e2b8ba31c9b0a97dd60cf9896df5204d067f13701f",
@@ -1446954,6 +1447025,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1446976,6 +1447048,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -1447688,6 +1447761,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1447712,6 +1447786,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1485116,15 +1485191,15 @@
       }
     },
     "rust/crates/telemetry": {
-      "revision": "91856a2a85b3ce6a78bf4e92a04c760933faae9f",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "07e8a127eac6ae566f92a649aee6b8e4c7191581e8f52a18157a28885cd51c04",
-      "interface": "2e481a509ccefee10aee7c1b4c9e3fb309288fe61b4ec44471f51820d7bd44cc",
-      "proof_interface": "391bdb80b66eb9d2e0e8d9f862a04219e0d856d4aa21519f73026edf230278f5",
+      "source": "50d2475bbb1229a2f5d21bba8d030258e5c6e82316f2c2ca8000873ce50d5873",
+      "interface": "535775354bfe91383a07015e05650f8fab64a5890a802516d758d4662703d520",
+      "proof_interface": "e3da2b527edfbda3e91145bd295e0142556a6e27d3fe13475abf8aecbcf20154",
       "modules": {
         "logging::logging_step": {
-          "body": "2d90feae43690e052a55f08bb5397484ed049b026ac109ebd2402e7e37ece99e",
-          "mod_interface": "f678582a50d88b64192e043f6053ace225811172fe5c4293c9fdfe9db75f23b4",
+          "body": "4c65125496f4fea559284c4163357df168c7911d90f27b09ef9c6ce23fa66711",
+          "mod_interface": "499d247ccdc0f9f7a0fae02268b409ba608e225a4338d21b92a89dae16242d84",
           "fn_bodies": {
             "rust/crates/telemetry/src/logging/logging_step.rs::letter": "3f28ee30286afb2d35aebfcf803ad76f7d9511bd3c97079ac9eecc8295518139",
             "rust/crates/telemetry/src/logging/logging_step.rs::above": "738b5113edd955df0fd0272f9fa02104c3229024a26b99d79bc04f29a24ae274",
@@ -1485141,7 +1485216,9 @@
             "rust/crates/telemetry/src/logging/logging_step.rs::holds_for": "e03af06b2abdfbcfe12d00e529b63ab7c6d0062eaedc000040520ab494f6bd12",
             "rust/crates/telemetry/src/logging/logging_step.rs::level_scope": "d96d32c88e2b39a0e69d5a88f3db993485c31dd4a8ff19d856700ec14c1de192",
             "rust/crates/telemetry/src/logging/logging_step.rs::target_form": "1b96e914bc07ac463559bab85e2be3d3de9e9a7fabac58eb67637aed22c8a0d2",
-            "rust/crates/telemetry/src/logging/logging_step.rs::logger_char": "835e64c82ab98dfca61560d1a7011c3b165a1f1475aa5af69651a4f5af417b1f"
+            "rust/crates/telemetry/src/logging/logging_step.rs::logger_char": "835e64c82ab98dfca61560d1a7011c3b165a1f1475aa5af69651a4f5af417b1f",
+            "rust/crates/telemetry/src/logging/logging_step.rs::level_filter": "cd64f7c132ff58def402e0fbedb62eb951d30d36a5175e6b6db9bd3cc1b8f2f5",
+            "rust/crates/telemetry/src/logging/logging_step.rs::template_uri": "a6d6b06e4d83ec8cf3ef83495dcaf50387d50566a1556f9cd80f14d048a05bc7"
           },
           "functions": {
             "rust/crates/telemetry/src/logging/logging_step.rs": {
@@ -1485154,13 +1485231,15 @@
               "147": "rtdb_telemetry::logging::logging_step::holds_for",
               "173": "rtdb_telemetry::logging::logging_step::level_scope",
               "189": "rtdb_telemetry::logging::logging_step::target_form",
-              "207": "rtdb_telemetry::logging::logging_step::logger_char"
+              "207": "rtdb_telemetry::logging::logging_step::logger_char",
+              "220": "rtdb_telemetry::logging::logging_step::level_filter",
+              "234": "rtdb_telemetry::logging::logging_step::template_uri"
             }
           }
         },
         "logging::template::template_step": {
-          "body": "09c4fbadf82fb8264b4a330e85c8b7a7a98887ae93424af6913cd76c43d58ccd",
-          "mod_interface": "f8c35e2369e5c8ef0309b0191c2fb2c22adf6a4dc6ed7af6ef5ed753cac724b9",
+          "body": "bc7c0f32ac1c9fa3b1be54dff18ff35ae107ac4430a03c1e1ab1d111f608d753",
+          "mod_interface": "6effda30ba4eed60e561aa253ffdffbec6c29bf23a6e627a8b7ef0fdc46ef2e2",
           "fn_bodies": {
             "rust/crates/telemetry/src/logging/template/template_step.rs::seconds_east": "274257161d53d18c46fc2345c778acbf3623f07533e7ab4ec03dadc1f09b535a",
             "rust/crates/telemetry/src/logging/template/template_step.rs::distance": "eaee7c7cf5dfc4e8e3829dd8b28f98b9265361d61e67c5d190c4a9832d3ae2b5",
@@ -1485180,7 +1485259,21 @@
             "rust/crates/telemetry/src/logging/template/template_step.rs::offset_shape": "289cd58661bcd06197c9f03bf772b8c7e5108d4e8cd15c5a580793582653c24c",
             "rust/crates/telemetry/src/logging/template/template_step.rs::quoted": "3b14f700f842273ddf78f2336dff52b3c460f886534126a96296665eaff3f82d",
             "rust/crates/telemetry/src/logging/template/template_step.rs::pattern_char": "e03562c0038f59ce517d553af765f4aea1a360fa49a9678061fca7ffad36e912",
-            "rust/crates/telemetry/src/logging/template/template_step.rs::regex_char": "e8e8f92b429cb0bc38abb69b063e99206a49a018b278154b0cfe092b5ec32f1d"
+            "rust/crates/telemetry/src/logging/template/template_step.rs::regex_char": "e8e8f92b429cb0bc38abb69b063e99206a49a018b278154b0cfe092b5ec32f1d",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::reader_for": "f2b770349e932d735a0129f1d36eaa181bf884768c873d2fa93d5bfa1b786837",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::epoch_unit": "bbb2fc807bf04e3989c02860878518134ca7c113a309bc9c46116bbe900d7932",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::accepts_mdc": "b44a2d14aa0a6e62210bb40ef052e0f042b3402acee7b91e3a4447466db8da13",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::timestamp_options": "0f37fa0a7e0423a65351b5b6df2bdba333384ed15511fe648c946fdfda6017b3",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::with_default": "22ab7b5fae5217f19577ffbf848b5b5c95f1814e4c7cc9f6f972af814352febb",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::token": "019798b823afe5b80afcbc9c2a6f1c133cc615f992096111e7985d31c800aeb9",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::escaped": "1d98be7a1cab7acd528e0a4aba9a1f6cb071fef6032d46cd0e76627b8cbb653f",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::borrowed_field": "c806d6227560fbc7c40d63a3585a2d8e1f79f69b525f94b06c47cae17fda4297",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::conversion": "37a3f782569539eecf1e9b6d29a9694af2ffbcad5039677ac4ff914ecf8ab6ad",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::date_output": "3d1795f13fdc7ef5cfa0e3692bd61f12731d1bd077450ccad9c99cb340250b71",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::severity_keyword": "3e12fed4e72c25b87ebc624b307632ac0cc92a044f3a54a73a24d6fb033e4d89",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::epoch_plan": "bb16dca4444a9d7e9c2a47fdcc0d74a05bc930d38c162a6aaa4bf13cd49622b2",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::counts": "d11fcd23a89d8a3746c6ef33741a3117eeb875f4df6a924f6372aa05e2fd664e",
+            "rust/crates/telemetry/src/logging/template/template_step.rs::bundle_entry": "1ff72f373e80d7d675f6dc04633e571cd7bc2f8f894ed0eacc91c6511c18b26e"
           },
           "functions": {
             "rust/crates/telemetry/src/logging/template/template_step.rs": {
@@ -1485198,7 +1485291,21 @@
               "279": "rtdb_telemetry::logging::template::template_step::offset_shape",
               "291": "rtdb_telemetry::logging::template::template_step::quoted",
               "305": "rtdb_telemetry::logging::template::template_step::pattern_char",
-              "316": "rtdb_telemetry::logging::template::template_step::regex_char"
+              "316": "rtdb_telemetry::logging::template::template_step::regex_char",
+              "354": "rtdb_telemetry::logging::template::template_step::reader_for",
+              "377": "rtdb_telemetry::logging::template::template_step::epoch_unit",
+              "387": "rtdb_telemetry::logging::template::template_step::accepts_mdc",
+              "397": "rtdb_telemetry::logging::template::template_step::timestamp_options",
+              "406": "rtdb_telemetry::logging::template::template_step::with_default",
+              "424": "rtdb_telemetry::logging::template::template_step::token",
+              "436": "rtdb_telemetry::logging::template::template_step::escaped",
+              "450": "rtdb_telemetry::logging::template::template_step::borrowed_field",
+              "470": "rtdb_telemetry::logging::template::template_step::conversion",
+              "504": "rtdb_telemetry::logging::template::template_step::date_output",
+              "533": "rtdb_telemetry::logging::template::template_step::severity_keyword",
+              "548": "rtdb_telemetry::logging::template::template_step::epoch_plan",
+              "564": "rtdb_telemetry::logging::template::template_step::counts",
+              "574": "rtdb_telemetry::logging::template::template_step::bundle_entry"
             }
           }
         },
@@ -1485948,7 +1486055,9 @@
           "147": "rtdb_telemetry::logging::logging_step::holds_for",
           "173": "rtdb_telemetry::logging::logging_step::level_scope",
           "189": "rtdb_telemetry::logging::logging_step::target_form",
-          "207": "rtdb_telemetry::logging::logging_step::logger_char"
+          "207": "rtdb_telemetry::logging::logging_step::logger_char",
+          "220": "rtdb_telemetry::logging::logging_step::level_filter",
+          "234": "rtdb_telemetry::logging::logging_step::template_uri"
         },
         "rust/crates/telemetry/src/logging/template/template_step.rs": {
           "132": "rtdb_telemetry::logging::template::template_step::offset_seconds",
@@ -1485965,7 +1486074,21 @@
           "279": "rtdb_telemetry::logging::template::template_step::offset_shape",
           "291": "rtdb_telemetry::logging::template::template_step::quoted",
           "305": "rtdb_telemetry::logging::template::template_step::pattern_char",
-          "316": "rtdb_telemetry::logging::template::template_step::regex_char"
+          "316": "rtdb_telemetry::logging::template::template_step::regex_char",
+          "354": "rtdb_telemetry::logging::template::template_step::reader_for",
+          "377": "rtdb_telemetry::logging::template::template_step::epoch_unit",
+          "387": "rtdb_telemetry::logging::template::template_step::accepts_mdc",
+          "397": "rtdb_telemetry::logging::template::template_step::timestamp_options",
+          "406": "rtdb_telemetry::logging::template::template_step::with_default",
+          "424": "rtdb_telemetry::logging::template::template_step::token",
+          "436": "rtdb_telemetry::logging::template::template_step::escaped",
+          "450": "rtdb_telemetry::logging::template::template_step::borrowed_field",
+          "470": "rtdb_telemetry::logging::template::template_step::conversion",
+          "504": "rtdb_telemetry::logging::template::template_step::date_output",
+          "533": "rtdb_telemetry::logging::template::template_step::severity_keyword",
+          "548": "rtdb_telemetry::logging::template::template_step::epoch_plan",
+          "564": "rtdb_telemetry::logging::template::template_step::counts",
+          "574": "rtdb_telemetry::logging::template::template_step::bundle_entry"
         },
         "rust/crates/telemetry/src/metric_export/cloudwatch_step.rs": {
           "27": "rtdb_telemetry::metric_export::cloudwatch::cloudwatch_step::publisher_bytes",
@@ -1486538,6 +1486661,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1486560,6 +1486684,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -1488071,6 +1488196,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1488095,6 +1488221,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1490137,6 +1490264,7 @@
           "sum_from_the_front",
           "summing",
           "sums_join",
+          "supplied",
           "supported",
           "supported_scalar",
           "survives_restore",
@@ -1492271,11 +1492399,11 @@
       }
     },
     "rust/crates/text-epochs": {
-      "revision": "03342dc9ab842396a9f886257796cead48426868",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "87a2e42ce72ece6d81df7689ba8ae46a20cf2dee730494ff18cdba8affbdb9e1",
-      "interface": "401081023b0290b03e16d3b4be4a2f9982d4d5bda76b1d880c4c8a29a18d9ca8",
-      "proof_interface": "edb01e6587341abd9b1593b4a464acc3a88ac1287d0477f0a35d2d300250d221",
+      "source": "ec5e7e8aafbc5f9653efa69cc87b51779a51b490eee595dfb31aefbe407884a6",
+      "interface": "8aae57a7c26c326460c10204b84fd85ea73b387bc1d30dfa1a1cb869c3c9b9f9",
+      "proof_interface": "1afc300570278bceecb973250ef3236d8a235b463409378999521e168b5c0bdd",
       "modules": {
         "corpus_step": {
           "body": "ec7427c3a508d4c7eeaf737b47f580bc38bb0ef937a94094dc8ad891ccfc2102",
@@ -1492583,6 +1492711,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1492605,6 +1492734,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -1494019,6 +1494149,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1494043,6 +1494174,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1504634,11 +1504766,11 @@
       }
     },
     "rust/crates/trust": {
-      "revision": "f0abe1fba3d06954adccd4b5e80ccdd467178f1c",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "d7657a149fd5ed48e0a94bcd18cfbfd8238f7d7941cb6c87ae835540c8ad95e8",
-      "interface": "61ed86c5a2dfbe011329ec45bc377dad5b21cb8a30f5951f45e3d3d2a5fd5b31",
-      "proof_interface": "493b18aad0f892a1726bf3aeef3f5576a17f128b4776e2d7c17cce4f4d8656a1",
+      "source": "e6548f4a122706dedc6f783a4171a88b7fbc9dada974f12734e8e4cce5172fc6",
+      "interface": "81de15643b97bcc80204844a1b99e8fad2990d23632d3c5685db4d6ef8351dd1",
+      "proof_interface": "e921259082a2dbfeae9403e10cae78d3aec6f2f7ff2de5326ffdb28a56e6a454",
       "modules": {
         "access::bits": {
           "body": "cecd7c6a02467748aecf5854e99bba995809124c5085fd8952045b430474ce70",
@@ -1505457,6 +1505589,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1505479,6 +1505612,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/crypto": [
@@ -1506385,6 +1506519,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1506409,6 +1506544,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1588224,11 +1588360,11 @@
       }
     },
     "rust/crates/typed-index": {
-      "revision": "91856a2a85b3ce6a78bf4e92a04c760933faae9f",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "aa4ab3540399e51dccd92e1fd874672fff0ae1cc940dfb72ab5a65a22b97ce00",
-      "interface": "6e24dc06dbe60fa09fe9677a7c3f7eea6a893b9b19dad0ffbd7ac8d520676671",
-      "proof_interface": "42ae6c9c76eed4f303b9e034d0855652609a1b1fd674a2988731925afd39c41d",
+      "source": "a071f9f3ed78ddae6bf4626c22b91d91d269a83bfc69a1a68f3f8513cd1f1ffc",
+      "interface": "6b0569894d2807dec1f889ef80ae4e8e2da103c1351aefe515482c2a17854d6e",
+      "proof_interface": "f779c1d76c8bd581bd12ca612bddba6ae5aa36cdb91edff2e1ade1a43c4603ae",
       "modules": {
         "index_projection::projection_step": {
           "body": "f79bd6a81219ead242923d7a81f9293afe1f3771d256f3d8ec3e5b735ad89c53",
@@ -1588364,6 +1588500,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1588386,6 +1588523,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/domain": [
@@ -1589816,6 +1589954,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1589840,6 +1589979,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
@@ -1593050,11 +1593190,11 @@
       "controls": {}
     },
     "rust/crates/unit-contract": {
-      "revision": "f0abe1fba3d06954adccd4b5e80ccdd467178f1c",
+      "revision": "db13e9607d37bdaae6bbbecc00d3de0a6c6a212e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "921c5b69a962655b588058dfb62678ecba3d9daf389a7f278066edda4442dd41",
-      "interface": "e7028336de6dea873e2e3df5c3d3c127522dab9fa3e8fc4a395c917e9a07812f",
-      "proof_interface": "ab841e11df03d1d67ee031ba21f0a5a0c42ec8c891905367918ef1a645f2a401",
+      "source": "131c88d3abc13af6ba6654908eb64251c994d64097d56b66dd54d1fd7d5a40c9",
+      "interface": "2137dca50341cb3292cc6376f22adc59e7fcde0bbff8a5f6b61816c92d6ea04c",
+      "proof_interface": "7fa2fef2ca28cdbd54caf49aa55eea958e392527f7a9cff6af5e130b9d592cc5",
       "modules": {
         "collection_kind_step": {
           "body": "a4efdab3caef870cad4c809f2b67cd0294e0b23e97f0bada3b50eea51f901d13",
@@ -1593676,6 +1593816,7 @@
           "Shape",
           "Shared",
           "Spacing",
+          "TagRefusal",
           "Tagged",
           "TaggedArms",
           "Takes",
@@ -1593698,6 +1593839,7 @@
           "tag_at",
           "tag_of",
           "tagged",
+          "take_tag",
           "variant_tag"
         ],
         "rust/crates/format-keys": [
@@ -1594056,6 +1594198,7 @@
           "Overflow",
           "PackedBits",
           "Parts",
+          "Payload",
           "Peekable",
           "Positive",
           "Product",
@@ -1594080,6 +1594223,7 @@
           "Varied",
           "WholePart",
           "Wide",
+          "Word",
           "Zero",
           "a_longer_number_is_greater",
           "a_number_is_short",
