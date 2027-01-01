@@ -22129,7 +22129,7 @@ rust/crates/index-witness/src/footprint.rs	text_candidates	shell	candidates of r
 rust/crates/index-witness/src/spans.rs	contains	shell	Skips bisection on an empty footprint and delegates membership to cover.
 rust/crates/index-witness/src/spans.rs	from	shell	Normalizes unseparated ranges with the cover merge after descending sort.
 rust/crates/index-witness/src/spans.rs	met_by	shell	Dispatches the write intersection search for nonempty inputs.
-rust/crates/index-witness/src/spans.rs	paired	shell	Clones the ranges in reverse order for the cover pairing pass.
+rust/crates/index-witness/src/spans.rs	pair_neighbours	shell	spans_step::has_pair guards the pass. Moves and reverses the ranges for cover::paired and stores its result.
 rust/crates/index-witness/src/spans.rs	sharing	shell	Adapts the two cover search indices to a bounded range iterator.
 rust/crates/index-witness/src/spans.rs	totalled	shell	Passes nonempty inputs to the checked write tally and keeps the total otherwise.
 rust/crates/index-witness/src/witness.rs	collect_destinations	shell	Copies projected places according to the section representation.
