@@ -95,16 +95,15 @@ pub(super) fn evidence_not_read(basis: Basis, piece: Piece, table: &TableName, n
 /// units of a receipt are what the receipt depends on, and no index has them. In every table the cell has to list its units, since a
 /// reader refuses a stored cell of another form.
 fn units_are_posted(effects: &[Effect]) -> Result<()> {
-    let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-    if effects.iter().all(|effect| is_posted(effect, &receipts)) { Ok(()) } else { Err(invalid_record()) }
+    if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }
 }
 
-fn is_posted(effect: &Effect, receipts: &rtdb_storage_encoding::id::TableRef) -> bool {
+fn is_posted(effect: &Effect) -> bool {
     use crate::erased_units::posting;
     match effect {
         Effect::Put { table, cells, .. } => posting::put_units(
             rtdb_storage_encoding::key_id::attached(cells.get(rtdb_schema::model::UNITS), |_| ()).map(|listed| listed.len()),
-            table == receipts, posts_units(table),
+            rtdb_fold_core::temporal::time_map::is_receipts_table(table), posts_units(table),
         ),
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>
             posting::delete_units(units.len(), posts_units(table)),
@@ -276,7 +275,11 @@ mod tests {
             table: table.clone(), valid: Interval::ALL, cells: StructFields::from([(UNITS.to_owned(), cell)]),
         }];
         let listed = Value::list(vec![Value::Binary(b"unit".to_vec())]);
-        for (table, takes) in [(&typed, true), (&receipts, true), (&untyped, false)] {
+        let same_name = TableRef::new("public", receipts.table.clone());
+        let [system] = put(&receipts, listed.clone());
+        let [ordinary] = put(&same_name, listed.clone());
+        assert!(units_are_posted(&[system, ordinary]).is_err());
+        for (table, takes) in [(&typed, true), (&receipts, true), (&untyped, false), (&same_name, false)] {
             assert_eq!(units_are_posted(&put(table, listed.clone())).is_ok(), takes, "{table}");
             assert!(units_are_posted(&put(table, Value::Null)).is_ok(), "{table}");
             for damaged in [Value::Binary(b"unit".to_vec()), Value::list(vec![Value::I64(1)])] {
