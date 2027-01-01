@@ -6,6 +6,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_nodes_step;
+use ended_nodes_step::Visit;
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -111,24 +112,29 @@ impl EndedNodes {
     /// Looks at one other node whose row is there, and works on its logs if it is gone for long enough and this node is named.
     async fn visit(&self, node: &NodeId, seen: &mut BTreeMap<String, Ended>) {
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        // An unread member record shows nothing, so the time starts again.
-        if !matches!(self.records.holds_lease(&self.pool, node, now).await, Ok(false)) {
+        if !ended_nodes_step::lease_ended(&self.records.holds_lease(&self.pool, node, now).await) {
             seen.remove(node.as_str());
             return;
         }
         let ended = seen.entry(node.as_str().to_owned()).or_insert_with(|| Ended {
             since: HeldSince::now(self.clock.as_ref()), logs: None, stuck: None, told: false, blocked: None,
         });
-        if !ended_nodes_step::has_lasted(ended.since.elapsed(self.clock.as_ref()).as_nanos(), GONE_AFTER.as_nanos()) {
-            return;
-        }
-        if !self.works_on(node, now) {
-            ended.logs = None;
-            ended.stuck = None;
-            return;
-        }
-        if self.settled(node, ended, ended_nodes_step::turn_of(now)).await {
+        if self.tend(node, ended, now).await {
             seen.remove(node.as_str());
+        }
+    }
+
+    /// Takes this node's turn at the logs of `node`. Whether they are settled and gone.
+    async fn tend(&self, node: &NodeId, ended: &mut Ended, now: i64) -> bool {
+        let gone = ended.since.elapsed(self.clock.as_ref()).as_nanos();
+        match ended_nodes_step::visit_step(gone, GONE_AFTER.as_nanos(), self.works_on(node, now)) {
+            Visit::Wait => false,
+            Visit::Yield => {
+                ended.logs = None;
+                ended.stuck = None;
+                false
+            }
+            Visit::Work => self.settled(node, ended, ended_nodes_step::turn_of(now)).await,
         }
     }
 
@@ -154,25 +160,38 @@ impl EndedNodes {
         &self, node: &NodeId, ended: &mut Ended, assignment: Assignment, result: Result<std::result::Result<(), Stays>>,
     ) -> bool {
         match result {
-            Ok(Ok(())) => {
+            Ok(end) => self.note_end(node, ended, end),
+            Err(error) => {
+                self.note_refusal(node, ended, assignment, &error);
+                false
+            }
+        }
+    }
+
+    fn note_end(&self, node: &NodeId, ended: &mut Ended, end: std::result::Result<(), Stays>) -> bool {
+        match end {
+            Ok(()) => {
                 tracing::info!(pool = %self.pool, node = %node.as_str(), "The served log of an ended node is settled and gone");
                 return true;
             }
             // Its database still writes the segment. That ends by itself.
-            Ok(Err(Stays::Waiting)) => ended.stuck = None,
-            Ok(Err(why)) => self.stays(node, ended, &format!("{why:?}")),
-            Err(error) if error.retry() == Retry::Never => {
-                ended.blocked = Some(assignment);
-                ended.logs = None;
-                tracing::error!(
-                    target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(),
-                    code = error.code.name, turn = assignment.turn, given_up = ?assignment.given_up,
-                    "Permanent refusal settling ended node logs. Inspect the retained row before reassignment"
-                );
-            }
-            Err(error) => self.stays(node, ended, error.code.name),
+            Err(Stays::Waiting) => ended.stuck = None,
+            Err(why) => self.stays(node, ended, &format!("{why:?}")),
         }
         false
+    }
+
+    fn note_refusal(&self, node: &NodeId, ended: &mut Ended, assignment: Assignment, error: &Anomaly) {
+        if error.retry() != Retry::Never {
+            return self.stays(node, ended, error.code.name);
+        }
+        ended.blocked = Some(assignment);
+        ended.logs = None;
+        tracing::error!(
+            target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(),
+            code = error.code.name, turn = assignment.turn, given_up = ?assignment.given_up,
+            "Permanent refusal settling ended node logs. Inspect the retained row before reassignment"
+        );
     }
 
     /// One way through the plan for `node`, which has ended.
@@ -182,62 +201,43 @@ impl EndedNodes {
         }
         let Some(claims) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
         let plan = lent(begin(given_up), None::<Anomaly>);
-        let Ok((end, failure)) = drive(plan, |(act, mut failure)| async move {
+        let Ok((end, failure)) = drive(plan, |(act, failure)| async move {
             let done = bijection_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, claims, act)).await;
-            let told = match done {
-                Some(Ok(told)) => told,
-                Some(Err(error)) => {
-                    tracing::warn!(node = %node.as_str(), ?act, code = error.code.name, "Ended node log step refused");
-                    let blocked = error.retry() == Retry::Never;
-                    failure = Some(ended_nodes_step::remember(failure, error, blocked));
-                    ended_nodes_step::answer(blocked, Told::Blocked, Told::Not)
-                }
-                None => {
-                    tracing::warn!(node = %node.as_str(), ?act, "No answer to ended node log step");
-                    Told::Not
-                }
-            };
-            Ok::<_, Infallible>((told, failure))
+            Ok::<_, Infallible>(step_told(node, act, done, failure))
         }).await;
         ended_nodes_step::settled(end, failure)
     }
 
     async fn carry_out(&self, node: &NodeId, claims: &Revocations, act: Act) -> Result<Told> {
-        let log = &self.logs.own.log;
         let db = rtdb_storage_encoding::coord::DatabaseId(claims.database().into_bytes());
         Ok(match act {
             Act::Look => self.look(db).await?,
-            // A delayed creation can never turn this reserved id into a served journal.
-            Act::Spend => match log.birth(db, root_digest(SPENT)).await {
-                Ok(()) => Told::Closed,
-                Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => Told::Not,
-                Err(error) => return Err(error.anomaly()),
-            },
-            Act::Settle => {
-                claims.open().await?;
-                claims.settle_owed().await?;
-                claims_told(claims.open_databases().len())
-            }
-            Act::Retire => {
-                self.logs.admin().retire_log(db).await.map_err(MutationError::anomaly)?;
-                Told::Released
-            }
+            Act::Spend => self.spend(db).await?,
+            Act::Settle => settle_claims(claims).await?,
+            Act::Retire => { self.logs.admin().retire_log(db).await.map_err(MutationError::anomaly)?; Told::Released }
             Act::Forget => self.forget(node).await?,
         })
     }
 
     async fn look(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<Told> {
-        let log = &self.logs.own.log;
-        let (journal, spent) = match log.state(db).await.map_err(StorageRefusal::anomaly)? {
-            None => (Journal::Unborn, false),
-            Some(State::Closed { .. }) => (Journal::Closed, false),
-            Some(State::Lost { .. }) => (Journal::Lost, false),
-            Some(State::Writing(_) | State::Parked { .. }) => {
-                let root = log.durable_root(db).await.map_err(StorageRefusal::anomaly)?;
-                (Journal::Standing, root.is_some_and(|root| root.matches(SPENT)))
-            }
-        };
+        let journal = journal_of(self.logs.own.log.state(db).await.map_err(StorageRefusal::anomaly)?.as_ref());
+        let spent = journal == Journal::Standing && self.is_spent(db).await?;
         looked(journal, spent).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())
+    }
+
+    /// Whether a journal that stands was born only to spend its id.
+    async fn is_spent(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<bool> {
+        let root = self.logs.own.log.durable_root(db).await.map_err(StorageRefusal::anomaly)?;
+        Ok(root.is_some_and(|root| root.matches(SPENT)))
+    }
+
+    /// Takes the id of a journal that is not there. A delayed creation can then never turn it into a served one.
+    async fn spend(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<Told> {
+        match self.logs.own.log.birth(db, root_digest(SPENT)).await {
+            Ok(()) => Ok(Told::Closed),
+            Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => Ok(Told::Not),
+            Err(error) => Err(error.anomaly()),
+        }
     }
 
     async fn forget(&self, node: &NodeId) -> Result<Told> {
@@ -258,5 +258,36 @@ impl EndedNodes {
             target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(), databases = ?open, why,
             "The served log of an ended node can't be settled, so reads that a declared loss took back may stay untold for these databases. If the keepers of the logs or the history of a database are gone for good, record it with rtdb ended-node-logs",
         );
+    }
+}
+
+fn journal_of(state: Option<&State>) -> Journal {
+    match state {
+        None => Journal::Unborn,
+        Some(State::Closed { .. }) => Journal::Closed,
+        Some(State::Lost { .. }) => Journal::Lost,
+        Some(State::Writing(_) | State::Parked { .. }) => Journal::Standing,
+    }
+}
+
+async fn settle_claims(claims: &Revocations) -> Result<Told> {
+    claims.open().await?;
+    claims.settle_owed().await?;
+    Ok(claims_told(claims.open_databases().len()))
+}
+
+/// What the plan is told of one act, and the failure that the pass keeps. `done` is `None` for an act without an answer in time.
+fn step_told(node: &NodeId, act: Act, done: Option<Result<Told>>, failure: Option<Anomaly>) -> (Told, Option<Anomaly>) {
+    match done {
+        Some(Ok(told)) => (told, failure),
+        Some(Err(error)) => {
+            tracing::warn!(node = %node.as_str(), ?act, code = error.code.name, "Ended node log step refused");
+            let blocked = error.retry() == Retry::Never;
+            (ended_nodes_step::answer(blocked, Told::Blocked, Told::Not), Some(ended_nodes_step::remember(failure, error, blocked)))
+        }
+        None => {
+            tracing::warn!(node = %node.as_str(), ?act, "No answer to ended node log step");
+            (Told::Not, failure)
+        }
     }
 }

@@ -34255,6 +34255,8 @@
         "keeper"
       ],
       "required": {
+        "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::lease_ended": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::visit_step": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::answer": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
@@ -34299,6 +34301,20 @@
         "rtdb_cell_custody::pools::pools_step::names_feed": "rust/crates/cell-custody/src/pools/pools_step.rs"
       },
       "controls": {
+        "cell_custody_l2_lease_ended": {
+          "function": "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::lease_ended",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+          "find": "        Ok(held) => !*held,\n        Err(_) => false,",
+          "replace": "        Ok(held) => !*held,\n        Err(_) => true,",
+          "defect": "An unread member record counts as an ended lease."
+        },
+        "cell_custody_l2_visit_step": {
+          "function": "rtdb_cell_custody::pools::ended_nodes::ended_nodes_step::visit_step",
+          "file": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+          "find": "    if !has_lasted(elapsed, least) {\n        Visit::Wait",
+          "replace": "    if !has_lasted(elapsed, least) {\n        Visit::Yield",
+          "defect": "A node that was not gone for long enough is let go of."
+        },
         "give_up_step_repeats_request": {
           "function": "rtdb_cell_custody::pools::give_up::GiveUp::step",
           "file": "rust/crates/cell-custody/src/pools/give_up.rs",

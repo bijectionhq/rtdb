@@ -45,6 +45,44 @@ pub(super) fn is_named(first: Option<bool>) -> bool {
     }
 }
 
+/// Whether a node was read to hold no lease. An unread member record shows nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match *held { Ok(held) => !held, Err(_) => false },
+))]
+pub(super) fn lease_ended<E>(held: &Result<bool, E>) -> bool {
+    match held {
+        Ok(held) => !*held,
+        Err(_) => false,
+    }
+}
+
+/// What this node does on one look at a node that holds no lease.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Visit {
+    /// The node was not seen gone for long enough.
+    Wait,
+    /// Another node works, so this one lets go of what it opened.
+    Yield,
+    Work,
+}
+
+/// Only a node that is gone for `least` and that this node is named for is worked on. Until then nothing is let go of.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Work <==> lasted(elapsed, least) && named,
+    out is Yield <==> lasted(elapsed, least) && !named,
+    out is Wait <==> !lasted(elapsed, least),
+))]
+pub(super) fn visit_step(elapsed: u128, least: u128, named: bool) -> Visit {
+    if !has_lasted(elapsed, least) {
+        Visit::Wait
+    } else if named {
+        Visit::Work
+    } else {
+        Visit::Yield
+    }
+}
+
 /// Whether an operator is told now.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> reported(told, elapsed, least)))]
 pub(super) fn tells_operator(told: bool, elapsed: u128, least: u128) -> bool {
@@ -106,7 +144,21 @@ pub(super) fn remains_blocked(held: i64, prior: Option<bool>, turn: i64, decisio
 
 #[cfg(test)]
 mod tests {
-    use super::remains_blocked;
+    use super::{Visit, lease_ended, remains_blocked, visit_step};
+
+    #[test]
+    fn only_a_lease_that_was_read_as_ended_counts() {
+        assert!(lease_ended(&Ok::<_, ()>(false)));
+        assert!(!lease_ended(&Ok::<_, ()>(true)));
+        assert!(!lease_ended(&Err(())));
+    }
+
+    #[test]
+    fn a_node_is_worked_on_only_when_it_is_gone_for_long_enough_by_the_named_one() {
+        assert_eq!([visit_step(9, 10, true), visit_step(9, 10, false)], [Visit::Wait; 2]);
+        assert_eq!(visit_step(10, 10, true), Visit::Work);
+        assert_eq!(visit_step(10, 10, false), Visit::Yield);
+    }
 
     #[test]
     fn only_a_new_turn_or_a_known_change_releases_a_refusal() {

@@ -38412,6 +38412,8 @@ rust/crates/budget/src/workspace.rs	checked_add_bytes	shell	thin workspace-accou
 rust/crates/budget/src/workspace.rs	default	shell	constructs a workspace with the operator byte limit
 rust/crates/budget/src/workspace.rs	exhausted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	unlimited	shell	Constructs the replay workspace with the maximum byte limit through Workspace::new.
+rust/crates/cell-custody/src/pools.rs	pool_feed	shell	constructs the pool feed over this custody and its clock
+rust/crates/cell-custody/src/pools.rs	admin	shell	borrows the admin port of the own log
 rust/crates/cell-custody/src/pools.rs	cell	shell	names its own cell as the registers do
 rust/crates/cell-custody/src/pools.rs	connect	shell	opens the log of its own scope and keeps the ports
 rust/crates/cell-custody/src/pools.rs	databases	shell	passes the page to the records of the pool
@@ -38423,17 +38425,25 @@ rust/crates/cell-custody/src/pools.rs	of	shell	pools_step::names_same decides be
 rust/crates/cell-custody/src/pools.rs	open_served	shell	records the journal of the node before it opens the claims, and builds the probe and the watch over them
 rust/crates/cell-custody/src/pools.rs	pool	shell	names its own pool as the registers do
 rust/crates/cell-custody/src/pools.rs	read_commits	shell	passes the page to the commit stream of one source
+rust/crates/cell-custody/src/pools/ended_nodes.rs	settle_claims	shell	opens the claims, settles those owed and counts the open databases; settle_node::claims_told decides
+rust/crates/cell-custody/src/pools/ended_nodes.rs	journal_of	shell	names each state of the log for settle_node::looked
+rust/crates/cell-custody/src/pools/ended_nodes.rs	spend	shell	births the log under the root that spends its id; a log that is already there leaves the act undone
+rust/crates/cell-custody/src/pools/ended_nodes.rs	is_spent	shell	compares the durable root with the one that spends an id
+rust/crates/cell-custody/src/pools/ended_nodes.rs	step_told	shell	ended_nodes_step::answer and remember decide what a refused act tells the plan; an unanswered one tells nothing
+rust/crates/cell-custody/src/pools/ended_nodes.rs	note_refusal	shell	records the assignment on a permanent refusal and reports every other one through stays
+rust/crates/cell-custody/src/pools/ended_nodes.rs	note_end	shell	reports settlement and clears the stuck time of a log that only waits
+rust/crates/cell-custody/src/pools/ended_nodes.rs	tend	shell	visit_step decides; lets go of the logs or settles them
 rust/crates/cell-custody/src/pools/ended_nodes.rs	accepts_assignment	shell	resets the permanent refusal and its reporting state only when ended_nodes_step::remains_blocked releases it
-rust/crates/cell-custody/src/pools/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; looked and claims_told of settle_node word what the log and the claims answer
+rust/crates/cell-custody/src/pools/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes, each through its own port call
 rust/crates/cell-custody/src/pools/ended_nodes.rs	forget	shell	deletes the row of the node
-rust/crates/cell-custody/src/pools/ended_nodes.rs	look	shell	reads the state of the journal, and the root of one that stands; settle_node::looked decides
-rust/crates/cell-custody/src/pools/ended_nodes.rs	note_outcome	shell	reports settlement and records the assignment on permanent refusal
+rust/crates/cell-custody/src/pools/ended_nodes.rs	look	shell	reads the state of the journal and, of one that stands, the root; settle_node::looked decides
+rust/crates/cell-custody/src/pools/ended_nodes.rs	note_outcome	shell	hands an end to note_end and a refusal to note_refusal
 rust/crates/cell-custody/src/pools/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
 rust/crates/cell-custody/src/pools/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
-rust/crates/cell-custody/src/pools/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
+rust/crates/cell-custody/src/pools/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and hands its end to ended_nodes_step::settled
 rust/crates/cell-custody/src/pools/ended_nodes.rs	settled	shell	reads the operator decision and settles only under an accepted assignment
 rust/crates/cell-custody/src/pools/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
-rust/crates/cell-custody/src/pools/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
+rust/crates/cell-custody/src/pools/ended_nodes.rs	visit	shell	lease_ended reads the lease; keeps the node since when it is gone and forgets it once its logs are settled
 rust/crates/cell-custody/src/pools/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
 rust/crates/cell-custody/src/pools/leaving.rs	ask	shell	asks another node and passes its word on
 rust/crates/cell-custody/src/pools/leaving.rs	carry_out	shell	carries out each request of the plan by its own method
