@@ -141,6 +141,55 @@ fn a_read_is_at_the_cut_that_it_names() {
 }
 
 #[test]
+fn borrowed_prefetch_preserves_the_cut_order_projection_and_observations() {
+    use rtdb_read::filter::{Column, Compare, Filter};
+    use rtdb_submit::submit::Guard;
+
+    let (_parent, session) = open();
+    let old = commit(&session, 1, vec![define(), put(1, "old"), put_of(2, "second", b"unit/second")]);
+    commit(&session, 2, vec![put(1, "new")]);
+    let point = |id| {
+        let mut ask = notes(ReadAt::Head).asks.remove(0);
+        ask.query.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) });
+        ask
+    };
+    let mut keys = point(2);
+    keys.query.shape = Shape::PrimaryRows {
+        project: Projection::Columns(Default::default()), after: None, limit: 1, include_system_from: false,
+    };
+    let asks = vec![point(2), point(3), point(1), keys, point(2)];
+    for at in [ReadAt::Exact(old), ReadAt::Head] {
+        for record in [false, true] {
+            let batch = ReadRequest { at, asks: asks.clone(), record, verify: Verify::Record, ..Default::default() };
+            let page = wait(session.read(&batch)).unwrap();
+            assert_eq!(page.answers.len(), asks.len());
+            assert_eq!(page.verified.as_ref().unwrap().cut(), page.cut);
+            assert!(Arc::ptr_eq(&page.answers[0].def, &page.answers[4].def));
+            for (answer, ask) in page.answers.iter().zip(&asks) {
+                let single = ReadRequest { at, asks: vec![ask.clone()], record, ..Default::default() };
+                let single = wait(session.read(&single)).unwrap();
+                assert_eq!(single.cut, page.cut);
+                assert_eq!(answer.answer, single.answers[0].answer);
+                assert_eq!(answer.def, single.answers[0].def);
+                assert_eq!(answer.observation.as_ref().map(|o| &o.recipe), single.answers[0].observation.as_ref().map(|o| &o.recipe));
+            }
+            assert!(matches!(&page.answers[1].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
+            assert!(matches!(&page.answers[3].answer, Answer::Rows { rows, resume: None } if rows.len() == 1 && rows[0].0.columns.is_empty()));
+        }
+    }
+
+    let batch = ReadRequest { asks, record: true, ..Default::default() };
+    let mut page = wait(session.read(&batch)).unwrap();
+    let absent = page.answers[1].observation.take().unwrap();
+    let mut insert = request(3, vec![put(3, "third")]);
+    insert.guards.push(Guard::Query(absent.clone()));
+    assert!(matches!(wait(session.submit(&insert)), Ok(Decision::Applied(_))));
+    let mut stale = request(4, vec![put(4, "fourth")]);
+    stale.guards.push(Guard::Query(absent));
+    assert!(matches!(wait(session.submit(&stale)), Ok(Decision::Refused { .. })));
+}
+
+#[test]
 fn a_read_that_expects_versions_observes_them_or_learns_which_moved() {
     let (_parent, session) = open();
     let defined = commit(&session, 1, vec![define()]);

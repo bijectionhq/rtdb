@@ -5,6 +5,7 @@ mod read_policy;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored_layout;
 mod ordered_rows;
+mod prefetch;
 mod strict_scan;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_page_step;
@@ -799,9 +800,9 @@ impl DurableSections<'_> {
         Ok(rows)
     }
 
-    fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
+    fn populate_table_zone_maps<'q>(&mut self, queries: impl Iterator<Item = &'q Query>, definitions: &BTreeMap<TableName, Defined>) {
         self.table_zone_maps.clear();
-        for predicate in queries.iter().flat_map(Query::predicates) {
+        for predicate in queries.flat_map(Query::predicates) {
             // A membership reads its registry at places and valid times the batch's own selections of that table do not
             // name, so none of them may prune it.
             for (_, membership) in predicate.memberships() {
@@ -960,7 +961,7 @@ impl OwnerSectionSource for DurableSections<'_> {
 /// shared evaluation.
 impl TypedReadView for DurableSections<'_> {
     fn admit(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
-        self.populate_table_zone_maps(queries, definitions);
+        self.populate_table_zone_maps(queries.iter(), definitions);
     }
 
     async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
@@ -1339,7 +1340,7 @@ fn primary_counts(events: &[ProjectedEvent<TypedPut>], live_at: Option<Timestamp
 impl DurableSections<'_> {
     async fn append_primary_range(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, live_at: Option<Timestamp>,
-        budget: &mut ReadBudget, window: &mut RowWindow, entries: Vec<(EntityId, Vec<ProjectedEvent<TypedPut>>)>,
+        budget: &mut ReadBudget, window: &mut impl PrimaryOutput, entries: Vec<(EntityId, Vec<ProjectedEvent<TypedPut>>)>,
     ) -> Result<bool> {
         for (id, events) in entries {
             let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
@@ -1355,8 +1356,22 @@ impl DurableSections<'_> {
     }
 }
 
-fn push_primary_row(window: &mut RowWindow, key: &[u8], version: VersionId, row: AdapterRow) -> Result<()> {
-    if row.0.key() != key {
+/// A storage key is admitted atomically with all its visible slices.
+trait PrimaryOutput: Send {
+    fn len(&self) -> usize;
+    fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()>;
+    fn truncate(&mut self, held: usize);
+}
+
+impl PrimaryOutput for RowWindow {
+    fn len(&self) -> usize { RowWindow::len(self) }
+    fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> { RowWindow::push(self, version, row) }
+    fn truncate(&mut self, held: usize) { RowWindow::truncate(self, held); }
+}
+
+fn push_primary_row(window: &mut impl PrimaryOutput, key: &[u8], version: VersionId, row: AdapterRow) -> Result<()> {
+    let id = &row.0.key;
+    if !rtdb_storage_encoding::row_key::with_row_key(&id.prefix, &id.suffix, |stored| stored == key) {
         return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
     }
     window.push(version, row)

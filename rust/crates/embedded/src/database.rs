@@ -2,12 +2,11 @@
 use std::{fmt, io, path::{Path, PathBuf}};
 
 use {crate::{decision_log::{Claim, CreateLog, DecisionLog, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
-use rtdb_read::query::Query;
 use rtdb_submit::submit::{Evidence, Refusal, Submit};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use crate::journal::contract::AnswerGuard;
 use crate::{
-    engine::{Engine, MAX_IMAGE_LIMIT, Page, ReadOptions},
+    engine::{Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, ReadQueries},
     local::{DEFAULT_IMAGE_LIMIT, Local, SweepFailure, Swept, WitnessedSubmission},
 };
 use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
@@ -389,7 +388,7 @@ impl Standalone {
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        &mut self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<Page, ReadRefusal>> {
         let Running { local, client } = self.resumed()?;

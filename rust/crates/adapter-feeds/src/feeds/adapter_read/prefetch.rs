@@ -1,0 +1,198 @@
+//! Borrowed row requests share one read owner, admission, registry and witness capture.
+
+use super::*;
+use rtdb_read::{query::{Answer, Shape}, query_witness::AnswerErasure};
+
+impl AdapterRows {
+    /// Read queries interleaved with client-side metadata. Only the operators that require
+    /// joint planning need a contiguous query array. The row operators take individual borrows.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_prefetch_at<'q>(
+        head: &CapturedHead, storage: &DatabaseFiles,
+        queries: impl ExactSizeIterator<Item = &'q Query> + Clone + Send + Sync,
+        cut: Cut, scope: &ScopeFilter, options: TypedReadOptions,
+        tokens: Option<&crate::read_tokens::ReadTokens>, work: &engine_read::ReadReport,
+    ) -> Result<Self> {
+        if queries.len() <= 1 {
+            let slice = queries.clone().next().map_or(&[][..], std::slice::from_ref);
+            return read_typed_at(head, storage, slice, cut, scope, options, tokens, work).await;
+        }
+        if work.enabled() || options.prefer_columnar || !queries.clone().all(independent) {
+            let batch: Vec<_> = queries.cloned().collect();
+            return read_typed_at(head, storage, &batch, cut, scope, options, tokens, work).await;
+        }
+        prefetch_rows(head, storage, queries, cut, scope, options, work).await
+            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Database)))
+    }
+}
+
+/// Scalar reads can share one scan, and families and memberships can share their discovery.
+/// A primary row window depends only on its own query and the admitted snapshot.
+fn independent(query: &Query) -> bool {
+    if query.section_after.is_some() || !query.predicate.partition_prefixes.is_empty() || query.predicate.has_membership() {
+        return false;
+    }
+    match &query.shape {
+        Shape::PrimaryRows { .. } => true,
+        Shape::Rows { order, .. } => read::primary_order(&query.predicate, order)
+            && !query.predicate.row_filter().is_some_and(rtdb_read::filter::Filter::has_spatial),
+        _ => false,
+    }
+}
+
+async fn prefetch_rows<'q>(
+    head: &CapturedHead, storage: &DatabaseFiles,
+    queries: impl ExactSizeIterator<Item = &'q Query> + Clone + Send + Sync,
+    cut: Cut, scope: &ScopeFilter, options: TypedReadOptions, work: &engine_read::ReadReport,
+) -> Result<AdapterRows> {
+    require_read_owner(head.fold(), cut.basis)?;
+    let head = &head.read_at(cut);
+    let mut names = BTreeSet::new();
+    for query in queries.clone() {
+        engine_read::TypedPages::plan(std::slice::from_ref(query)).with_max_page_bytes(options.max_page_bytes).check()?;
+        if !names.contains(&query.predicate.table) { names.insert(query.predicate.table.clone()); }
+    }
+    let mut admission = storage.read_budget()?;
+    let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
+    configure_read(&mut source, false, false, false, queries.len(), false, options.request_query_witnesses);
+    let incarnation = head.incarnation_at(cut.basis.position());
+    let current = head_incarnation(head);
+    for query in queries.clone() {
+        let name = &query.predicate.table;
+        if !definitions.contains_key(name) { return Err(unknown_table(name)); }
+    }
+    for query in queries.clone() {
+        let name = &query.predicate.table;
+        let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+        query.check(&defined.def).map_err(read::invalid_predicate)?;
+    }
+    // Schema defaults are charged once per distinct table by the joint planner.
+    let shared_defaults = names.len() < queries.len() && names.iter().any(|name| {
+        definitions.get(name).is_some_and(|defined| defined.def.columns.iter().any(|column| column.backfill.is_some()))
+    });
+    let answers = if shared_defaults {
+        let batch: Vec<_> = queries.clone().cloned().collect();
+        evaluate_batch(&mut source, &mut admission, &definitions, current, work, options, &batch, None).await?.result.answers
+    } else {
+        let mut answers = Vec::with_capacity(queries.len());
+        for query in queries.clone() {
+            let name = &query.predicate.table;
+            let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+            if options.max_page_bytes.is_none()
+                && let Some(answer) = source.prefetch_point(query, defined, &mut admission).await?
+            {
+                answers.push(answer);
+                continue;
+            }
+            source.table_zone_maps.clear();
+            let result = evaluate_batch(
+                &mut source, &mut admission, &definitions, current, work, options, std::slice::from_ref(query), None,
+            ).await?.result;
+            let [answer]: [TypedAnswer; 1] = result.answers.try_into()
+                .map_err(|_| broken_read("A row window must supply one answer"))?;
+            answers.push(answer);
+        }
+        answers
+    };
+    let mut query_dependencies = Vec::new();
+    if options.request_query_witnesses {
+        source.populate_table_zone_maps(queries.clone(), &definitions);
+        query_dependencies.reserve_exact(answers.len());
+        for (query, answer) in queries.zip(&answers) {
+            query_dependencies.push(QueryReplay::record(
+                &source, &mut admission, &definitions, cut, incarnation, scope, query, answer,
+            ).await?);
+        }
+    }
+    Ok(AdapterRows {
+        custody: None, witnessed_lo: head.witnessed_lo(), cut, incarnation, local_sections: true,
+        answers, columnar_answers: BTreeMap::new(), query_dependencies, fuse_records: BTreeMap::new(),
+        commit: None, work: Vec::new(), read_bindings: Vec::new(), scan: None, memory: Arc::new(admission),
+    })
+}
+
+/// One storage key in a table without valid time can contribute at most one slice.
+#[derive(Default)]
+struct Point(Option<(VersionId, AdapterRow)>);
+
+impl PrimaryOutput for Point {
+    fn len(&self) -> usize { usize::from(self.0.is_some()) }
+
+    fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
+        if self.0.is_some() {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A window of rows is not in the order of its page"));
+        }
+        self.0 = Some((version, row));
+        Ok(())
+    }
+
+    fn truncate(&mut self, held: usize) {
+        if held == 0 { self.0 = None; }
+    }
+}
+
+impl DurableSections<'_> {
+    /// Once the primary planner has proved this is a single physical key, the row can move straight
+    /// to its answer. The normal history walk still checks the key, mask, expiry and committed origin.
+    async fn prefetch_point(&self, query: &Query, def: &Defined, budget: &mut ReadBudget) -> Result<Option<TypedAnswer>> {
+        let predicate = &query.predicate;
+        let access = self.scope.access();
+        if access != RowAccess::All || def.def.valid_time() || def.def.instant_series()
+            || predicate.closed_partitions().is_none_or(|places| places.len() != 1)
+            || predicate.point_id().is_none()
+        {
+            return Ok(None);
+        }
+        let table = def.def.table.table_ref();
+        let placed = self.reads_point_cells(&table);
+        let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, def, placed, None, access) else { return Ok(None); };
+        let mut walk = plan.walk()?;
+        let Some((range, remaining)) = walk.current() else { return Ok(None); };
+        if !rtdb_format::key_bound::is_point(&range.keys.0, &range.keys.1) { return Ok(None); }
+
+        rtdb_effects::consume_budget().await;
+        let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
+        let zone = build_zone_map_query(self.head, &table, def, predicate, visibility, access, self.cut);
+        let valid = predicate.valid;
+        let live_at = Some(self.expiry_at.max(self.cut.system_time));
+        let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
+        let keys = byte_range(range.keys.clone())?;
+        let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
+        let mut allowance = RowWindowAllowance::new(walk.limit());
+        let found = self.range.seek_projected(
+            &table, &[seek], valid, shown_from(def, valid, self.cut), &counts, Some(&mut allowance),
+            pruning_restriction(&zone), None, budget, typed_put(def, visibility, access), put_bytes,
+        ).await?;
+        let entries = single_primary_range(found.entries)?;
+        let settled = found.exhausted || !entries.is_empty();
+        let mut point = Point::default();
+        let consumed = self.append_primary_range(def, &mut walk, live_at, budget, &mut point, entries).await?;
+        if !advance_primary(&mut walk, range, consumed, settled)? || walk.current().is_some() {
+            return Err(broken_read("A point seek did not settle its one key"));
+        }
+
+        let mut erasure = AnswerErasure::default();
+        let mut row_system_from = plan.include_system_from().then(Vec::new);
+        let mut rows = Vec::new();
+        if let Some((version, (row, origin))) = point.0
+            && plan.admits_slice(&range.keys.0, &row.key.prefix, &row.valid)
+        {
+            erasure.add_version(&table, version, &row.units, budget)?;
+            let tests = rtdb_read::filter::SpatialTests::new(predicate).map_err(read::invalid_predicate)?;
+            if tests.check(&row)? {
+                if let Some(times) = &mut row_system_from { times.push(Some(version.system_from)); }
+                rows = vec![(plan.project().apply(row), origin)];
+            }
+        }
+        let defaults = def.def.columns.iter().filter_map(|column| column.backfill.as_ref());
+        budget.charge(rtdb_budget::workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
+        Ok(Some(TypedAnswer {
+            def: self.registry.answer_schema(&def.def.table)?,
+            visibility_column: visibility.map(|v| v.column.clone()),
+            uncovered_fields: def.uncovered_fields.clone(),
+            answer: Answer::Rows { rows, resume: None },
+            section_footprint: None, series_digest: None, row_erasure: Some(erasure.into()),
+            count_contributors: None, row_system_from,
+        }))
+    }
+}

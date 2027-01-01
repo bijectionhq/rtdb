@@ -102,6 +102,23 @@ pub(crate) struct ReadOptions {
     pub witness: AnswerWitness,
 }
 
+/// A batch can live in a slice or in the query fields of a client's requests.
+/// Both traversals borrow the same queries in request order, including for witness sealing.
+pub(crate) trait ReadQueries: Sync {
+    fn queries(&self) -> impl ExactSizeIterator<Item = &Query> + Clone + Send + Sync;
+    fn contiguous(&self) -> Option<&[Query]>;
+}
+
+impl ReadQueries for [Query] {
+    fn queries(&self) -> impl ExactSizeIterator<Item = &Query> + Clone + Send + Sync { self.iter() }
+    fn contiguous(&self) -> Option<&[Query]> { Some(self) }
+}
+
+impl<const N: usize> ReadQueries for [Query; N] {
+    fn queries(&self) -> impl ExactSizeIterator<Item = &Query> + Clone + Send + Sync { self.iter() }
+    fn contiguous(&self) -> Option<&[Query]> { Some(self) }
+}
+
 pub(crate) struct Page {
     pub cut: TimedCut,
     pub result: ReadResult,
@@ -370,7 +387,7 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn read_with_options(
-        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        &self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
         clock: Option<WorkClock<'_>>,
     ) -> std::result::Result<Page, ReadRefusal> {
         let report = ReadReport::from(clock.is_some());
@@ -384,12 +401,12 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     async fn evaluate(
-        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        &self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, report: &ReadReport,
     ) -> Result<Page> {
         let version = Version(fold_step::table_check_version(at, self.cut().basis.position()));
         let cut = self.stamp(version).await?;
-        if crate::turn_step::empty_read(queries.len(), matches!(options.witness, AnswerWitness::Unasked), at.is_some()) {
+        if crate::turn_step::empty_read(queries.queries().len(), matches!(options.witness, AnswerWitness::Unasked), at.is_some()) {
             return Ok(Page::empty(cut));
         }
         self.evaluate_at(queries, cut, at.is_some(), scope, budget, options, now, report).await
@@ -397,7 +414,7 @@ impl Engine {
 
     #[allow(clippy::too_many_arguments)]
     async fn evaluate_at(
-        &self, queries: &[Query], cut: TimedCut, historical: bool, scope: &ScopeFilter, budget: usize, options: ReadOptions,
+        &self, queries: &(impl ReadQueries + ?Sized), cut: TimedCut, historical: bool, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, report: &ReadReport,
     ) -> Result<Page> {
         let head = self.capture(cut)?;
@@ -408,7 +425,11 @@ impl Engine {
         let settings = TypedReadOptions {
             request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
         };
-        let mut rows = read_typed_at(&head, &files, queries, cut, scope, settings, historical.then_some(tokens), report).await?;
+        let tokens = historical.then_some(tokens);
+        let mut rows = match queries.contiguous() {
+            Some(slice) => read_typed_at(&head, &files, slice, cut, scope, settings, tokens, report).await?,
+            None => AdapterRows::read_prefetch_at(&head, &files, queries.queries(), cut, scope, settings, tokens, report).await?,
+        };
         let (holds, query_dependencies) = match admission {
             Some(admission) => self.record_answers(&mut rows, admission, &head).await?,
             None => (Vec::new(), Vec::new()),
@@ -447,15 +468,15 @@ impl Engine {
     }
 
     async fn seal_answers(
-        &self, rows: &AdapterRows, queries: &[Query], seal: bool, cut: TimedCut, scope: &ScopeFilter, now: Timestamp,
+        &self, rows: &AdapterRows, queries: &(impl ReadQueries + ?Sized), seal: bool, cut: TimedCut, scope: &ScopeFilter, now: Timestamp,
     ) -> Result<Vec<Option<Vec<u8>>>> {
+        if !seal { return Ok(Vec::new()); }
         let tokens = &self.storage.tokens;
         let mut witnesses = Vec::with_capacity(rows.answers.len());
-        for (answer, query) in rows.answers.iter().zip(queries) {
-            let footprint = answer.read_footprint().and_then(|read| read.derived.clone());
-            let token = match (seal, footprint) {
-                (false, _) | (_, None) => None,
-                (_, Some(footprint)) => {
+        for (answer, query) in rows.answers.iter().zip(queries.queries()) {
+            let token = match answer.read_footprint().and_then(|read| read.derived.clone()) {
+                None => None,
+                Some(footprint) => {
                     let evidence = WitnessEvidence::new(cut, rows.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
                     tokens.seal_witness(&evidence).await?.map(|token| token.encode())
                 }

@@ -15,7 +15,6 @@ use crate::journal::contract::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_domain::row_ends::ShownEnd;
-use rtdb_read::query::Query;
 use rtdb_submit::submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key};
 use rtdb_schema::model::TableName;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
@@ -24,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkpoint::{Image, ImageBound};
 use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
-use crate::engine::{Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, basis_ahead, inline, invalid};
+use crate::engine::{Decision as Prepared, Engine, MAX_IMAGE_LIMIT, Page, ReadOptions, ReadQueries, basis_ahead, inline, invalid};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
 
@@ -555,7 +554,7 @@ impl Local {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn read_with_options(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        &mut self, queries: &(impl ReadQueries + ?Sized), at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<Page, ReadRefusal>> {
         let mut result = self.db.read_with_options(queries, at, scope, budget, options, now, clock).await;
