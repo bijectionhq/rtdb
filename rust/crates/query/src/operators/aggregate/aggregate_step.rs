@@ -165,6 +165,25 @@ pub(crate) fn dense_groups(int64: bool, nulls: usize) -> bool {
     int64 && nulls == 0
 }
 
+/// An aggregate without a filter takes every row; a filter takes only the rows that it selects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selected is None || selected == Some(true)),
+))]
+pub(super) fn row_kept(selected: Option<bool>) -> bool {
+    match selected {
+        Some(selected) => selected,
+        None => true,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_filter_that_rejects_the_row_drops_it() {
+    assert!(row_kept(None));
+    assert!(row_kept(Some(true)));
+    assert!(!row_kept(Some(false)));
+}
+
 /// Only these collections read ORDER BY columns alongside the aggregate argument.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (id is ArrayAgg || id is StCollect || id is StMakeLine),

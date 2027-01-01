@@ -559,7 +559,7 @@ fn parallel_targets<'a>(
 }
 
 fn kept(filter: Option<&PredicateSelection>, row: usize) -> bool {
-    filter.is_none_or(|selection| selection.contains(row))
+    aggregate_step::row_kept(filter.map(|selection| selection.contains(row)))
 }
 
 /// Record first arguments in a private bitmap. The filter remains valid for the next aggregate.

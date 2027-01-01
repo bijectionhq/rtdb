@@ -26657,6 +26657,7 @@ rust/crates/query/src/operators/aggregate.rs	group_positions	shell	Coordinates a
 rust/crates/query/src/operators/aggregate.rs	group_span	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	initial_admission	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	interpolate	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query/src/operators/aggregate.rs	kept	shell	Reads the row's bit from the optional filter selection and hands it to aggregate_step::row_kept, which decides.
 rust/crates/query/src/operators/aggregate.rs	key	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	len	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	logical_type	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step

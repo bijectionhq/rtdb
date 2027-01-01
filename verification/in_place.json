@@ -139014,6 +139014,7 @@
         "rtdb_query::operators::aggregate::aggregate_step::ordered_pair": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::ordinal_fits": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::result_capacities": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+        "rtdb_query::operators::aggregate::aggregate_step::row_kept": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::run_size": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::selected_total": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::spill_room": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
@@ -149559,6 +149560,12 @@
           "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
           "find": "    distinct && argument && !extremum\n",
           "replace": "    distinct && argument\n"
+        },
+        "query_aggregate_unfiltered_row_dropped": {
+          "function": "rtdb_query::operators::aggregate::aggregate_step::row_kept",
+          "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
         },
         "query_aggregate_first_row_allocates_bitmap": {
           "function": "rtdb_query::operators::aggregate::aggregate_step::uniform_destination",
