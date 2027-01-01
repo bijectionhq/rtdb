@@ -5,7 +5,7 @@
         "rust/crates/identity-aws/src/issuance.rs"
       ],
       "require": {
-        "every member issuance reads the current account and requires Open": "let\\ current\\ =\\ self\\.members\\.current\\(\\&account\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ !current\\.is_some_and\\(\\|record\\|\\ record\\.state\\ ==\\ CellAccountState::Open\\)\\ \\{"
+        "every member issuance reads the current account and requires Open": "if !crate::aws_step::member_account_admitted\\(home, self\\.account_open\\(home, account\\)\\.await\\?\\) \\{[\\s\\S]*?async fn account_open\\(&self, home: bool, account: &str\\) -> Result<bool> \\{\\s*if home \\{\\s*return Ok\\(false\\);\\s*\\}[\\s\\S]*?let current = self\\.members\\.current\\(&account\\)\\.await\\?;\\s*Ok\\(current\\.is_some_and\\(\\|record\\| record\\.state == CellAccountState::Open\\)\\)"
       }
     },
     {

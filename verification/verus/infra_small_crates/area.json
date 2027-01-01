@@ -71,7 +71,7 @@
     "proof::aws_step::operator_caller_admitted": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::task_node_len_valid": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::issuance_http_status": "rust/crates/identity-aws/src/aws_step.rs",
-    "proof::aws_step::cert_parts_present": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::cert_parts": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::function_url_valid": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::function_response_action": "rust/crates/identity-aws/src/aws_step.rs",
     "proof::aws_step::register_size_valid": "rust/crates/identity-aws/src/aws_step.rs",
@@ -803,18 +803,18 @@
       ]
     },
     "aws_cert_parts_allows_missing_chain": {
-      "defect": "Missing certificate chain is accepted as Complete.",
+      "defect": "An absent certificate chain is told as an absent leaf.",
       "mutate": [
         {
           "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    } else if !has_chain {\n        CertPartsCheck::MissingChain",
-          "replace": "    } else if !has_chain {\n        CertPartsCheck::Complete"
+          "find": "        (Some(_), None) => Err(MissingPart::Chain),",
+          "replace": "        (Some(_), None) => Err(MissingPart::Leaf),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "function": "cert_parts_present",
+          "function": "cert_parts",
           "category": "postcondition not satisfied"
         }
       ]

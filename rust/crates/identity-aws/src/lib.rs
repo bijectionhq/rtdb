@@ -129,6 +129,25 @@ fn build_ca_extensions(identity: &IssuableSubject) -> aws_sdk_acmpca::types::bui
     extensions
 }
 
+/// Asks once for the certificate. `None` while the CA still works on the request.
+async fn issued_certificate(
+    client: &aws_sdk_acmpca::Client, authority_arn: &str, certificate_arn: &str,
+) -> Result<Option<Certificate>> {
+    let reply = client.get_certificate()
+        .certificate_authority_arn(authority_arn)
+        .certificate_arn(certificate_arn)
+        .send().await;
+    let in_progress = reply.as_ref().is_err_and(|error| error.code() == Some("RequestInProgressException"));
+    aws_step::issued_or_pending(reply, in_progress)
+        .map_err(|error| unavailable(crate::errors::PRIVATE_CA, error))?
+        .map(|output| certificate_from_parts(output.certificate(), output.certificate_chain()))
+        .transpose()
+}
+
+async fn await_next_look(clock: &dyn Monotonic) {
+    clock.sleep(Duration::from_millis(250)).await;
+}
+
 async fn await_issued_certificate(
     client: &aws_sdk_acmpca::Client,
     authority_arn: &str,
@@ -136,19 +155,10 @@ async fn await_issued_certificate(
     clock: &dyn Monotonic,
 ) -> Result<Certificate> {
     for _ in 0..20 {
-        match client
-            .get_certificate()
-            .certificate_authority_arn(authority_arn)
-            .certificate_arn(certificate_arn)
-            .send()
-            .await
-        {
-            Ok(output) => return certificate_from_parts(output.certificate(), output.certificate_chain()),
-            Err(error) if error.code() == Some("RequestInProgressException") => {
-                clock.sleep(Duration::from_millis(250)).await;
-            }
-            Err(error) => return Err(unavailable(crate::errors::PRIVATE_CA, error)),
+        if let Some(certificate) = issued_certificate(client, authority_arn, certificate_arn).await? {
+            return Ok(certificate);
         }
+        await_next_look(clock).await;
     }
     Err(unavailable(crate::errors::PRIVATE_CA, "the certificate was not issued in time"))
 }
@@ -196,17 +206,15 @@ impl CertificateAuthority for PrivateCa {
 }
 
 fn certificate_from_parts(leaf: Option<&str>, chain: Option<&str>) -> Result<Certificate> {
-    use crate::aws_step::{CertPartsCheck, cert_parts_present};
-    let leaf = leaf.filter(|part| !part.trim().is_empty());
-    let chain = chain.filter(|part| !part.trim().is_empty());
-    match cert_parts_present(leaf.is_some(), chain.is_some()) {
-        CertPartsCheck::MissingLeaf => Err(unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate")),
-        CertPartsCheck::MissingChain => Err(unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain")),
-        CertPartsCheck::Complete => {
-            let leaf = leaf.ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate"))?;
-            let chain = chain.ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain"))?;
-            Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
-        }
+    let written = |part: &&str| !part.trim().is_empty();
+    let (leaf, chain) = aws_step::cert_parts(leaf.filter(written), chain.filter(written)).map_err(missing_part)?;
+    Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
+}
+
+fn missing_part(part: aws_step::MissingPart) -> Anomaly {
+    match part {
+        aws_step::MissingPart::Leaf => unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate"),
+        aws_step::MissingPart::Chain => unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain"),
     }
 }
 
@@ -296,6 +304,24 @@ impl IdentityPort for FunctionUrlPort {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ca_answer_names_the_part_it_lacks() {
+        use super::{certificate_from_parts, errors};
+        let code = |leaf, chain| certificate_from_parts(leaf, chain).unwrap_err().code;
+        assert_eq!(code(None, None), errors::PRIVATE_CA_MISSING_LEAF);
+        assert_eq!(code(Some(" \n"), Some("chain")), errors::PRIVATE_CA_MISSING_LEAF);
+        assert_eq!(code(Some("leaf"), Some(" ")), errors::PRIVATE_CA_MISSING_CHAIN);
+        assert_eq!(code(Some("leaf"), None), errors::PRIVATE_CA_MISSING_CHAIN);
+    }
+
+    #[test]
+    fn only_a_request_in_progress_is_looked_at_again() {
+        use super::aws_step::issued_or_pending;
+        assert_eq!(issued_or_pending::<_, u8>(Ok(7), false), Ok(Some(7)));
+        assert_eq!(issued_or_pending::<u8, _>(Err(1), true), Ok(None));
+        assert_eq!(issued_or_pending::<u8, _>(Err(1), false), Err(1));
+    }
+
     use super::*;
     use rtdb_identity_records::NodeSubject;
 

@@ -21365,23 +21365,31 @@ rust/crates/iam/src/witness.rs	document	shell	Binds facts or Terraform expressio
 rust/crates/iam/src/witness.rs	terraform_template	shell	Embeds the cell alphabet and symbolic witness document in the Terraform expression.
 rust/crates/identity-aws/src/accounts.rs	aws_account_id	shell	Uses accounts_w44_step::is_account_number before parsing the domain account ID.
 rust/crates/identity-aws/src/accounts.rs	current	shell	one read; decode_account decides what the bytes hold
+rust/crates/identity-aws/src/issuance.rs	forbidden	shell	constructs the typed ISSUANCE_REFUSED anomaly from the message
+rust/crates/identity-aws/src/issuance.rs	account_open	shell	reads the current record of a member account and none for the home account; member_account_admitted decides
+rust/crates/identity-aws/src/issuance.rs	operator_name	shell	strips the operator prefix of the cell and leaves out the words of pool tasks
+rust/crates/identity-aws/src/issuance.rs	member_pool_owner	shell	reads the account and the name that a member pool states, through aws_account_id
+rust/crates/identity-aws/src/issuance.rs	role_segments	shell	splits a role of three or four segments; task_role_kind decides what they admit
+rust/crates/identity-aws/src/issuance.rs	not_a_task_role	shell	constructs the refusal of a role that is no task role
 rust/crates/identity-aws/src/issuance.rs	attest	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/issuance.rs	caller_parts	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/issuance.rs	certificate	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/issuance.rs	check_pool_owner	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	check_pool_owner	shell	member_pool_owner_admitted decides from the owner that the pool states
 rust/crates/identity-aws/src/issuance.rs	decode	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/issuance.rs	from	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/issuance.rs	handle	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/issuance.rs	new	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/issuance.rs	parse_pool_role	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/issuance.rs	parse_task_role	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/issuance.rs	subject	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/issuance.rs	task_node	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	parse_task_role	shell	looks up the role word and its code in TASK_ROLES; task_role_kind decides
+rust/crates/identity-aws/src/issuance.rs	subject	shell	refuses in order on task_role_kind, the cell, member_pool_owner_admitted, task_node_len_valid and member_account_admitted
+rust/crates/identity-aws/src/issuance.rs	task_node	shell	parses the session as an id; task_node_len_valid keeps the plain form and the nil id is refused
 rust/crates/identity-aws/src/issuance.rs	try_attest_operator	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	missing_part	shell	maps each missing part to its typed unavailable code
+rust/crates/identity-aws/src/lib.rs	await_next_look	shell	sleeps between two looks at the requested certificate
+rust/crates/identity-aws/src/lib.rs	issued_certificate	shell	asks the CA once and maps its reply through issued_or_pending
 rust/crates/identity-aws/src/lib.rs	alternative_names	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/lib.rs	await_issued_certificate	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	await_issued_certificate	shell	asks for the certificate a bounded number of times and pauses after each look that gave none
 rust/crates/identity-aws/src/lib.rs	build_ca_extensions	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/lib.rs	certificate_from_parts	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	certificate_from_parts	shell	drops blank parts and joins what cert_parts admits
 rust/crates/identity-aws/src/lib.rs	issue	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	new	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	obtain	shell	passes the key to request; open callees: request (this file)
@@ -21391,14 +21399,22 @@ rust/crates/identity-aws/src/lib.rs	signed_post	shell	thin AWS SDK/IO shell dele
 rust/crates/identity-aws/src/lib.rs	signing_time	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	unavailable	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	verify	shell	Trust::verify decides
+rust/crates/identity-aws/src/network.rs	credentials_error	shell	constructs the typed AWS_CREDENTIALS anomaly from the message
+rust/crates/identity-aws/src/network.rs	profile_provider	shell	configures the named profile over the admitted STS and SSO origins
+rust/crates/identity-aws/src/network.rs	web_identity_provider	shell	requires a region and configures the exchange over the STS origin of that region
+rust/crates/identity-aws/src/network.rs	supplied_provider	shell	wraps the supplied key material in a static provider
+rust/crates/identity-aws/src/network.rs	selected_provider	shell	hands each credential source to the constructor of its provider
+rust/crates/identity-aws/src/network.rs	instance_source	shell	names the address family of the instance profile and refuses every unknown selection
+rust/crates/identity-aws/src/network.rs	web_identity_source	shell	reads the role, the token file and the session name of a web identity
+rust/crates/identity-aws/src/network.rs	supplied_source	shell	reads the supplied key material, where only the session token may be absent
 rust/crates/identity-aws/src/network.rs	acquire	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	acquire_imds	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	admits	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/network.rs	bind	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	bind	shell	binds the origin ceiling, constructs the selected provider and acquires its first credential
 rust/crates/identity-aws/src/network.rs	client	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	container	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	decode	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
-rust/crates/identity-aws/src/network.rs	decode_credential_source	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	decode_credential_source	shell	hands the selection to the reader of its source
 rust/crates/identity-aws/src/network.rs	decode_ecs_source	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	exchange_config	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/network.rs	fmt	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step

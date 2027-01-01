@@ -25,8 +25,8 @@
         "rust/crates/identity-aws/src/issuance.rs"
       ],
       "require": {
-        "only the home account can obtain the control certificate": "\\[\"rtdb\",\\ cell,\\ \"control\"\\]\\ if\\ home\\ =>",
-        "the issuer rejects another accounts pool namespace": "if\\ \\(home\\ \\&\\&\\ cell_account\\.is_some\\(\\)\\)\\ \\|\\|\\ \\(!home\\ \\&\\&\\ cell_account\\ !=\\ Some\\(account\\)\\)\\ \\{"
+        "only the home account can obtain the control certificate": "\\(CONTROL_POOL, 1, PoolRole::Control\\),[\\s\\S]*?if crate::aws_step::task_role_kind\\(parts\\.len\\(\\), prefix == \"rtdb\", home, reserved, code\\) == TaskRoleKind::Rejected \\{\\s*return Err\\(not_a_task_role\\(\\)\\);",
+        "the issuer rejects another accounts pool namespace": "let owner = member_pool_owner\\(pool\\);\\s*if !crate::aws_step::member_pool_owner_admitted\\(home, owner\\.is_some\\(\\), owner == Some\\(account\\)\\) \\{\\s*return Err\\("
       }
     }
   ]

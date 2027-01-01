@@ -123,29 +123,44 @@ pub fn issuance_http_status(ok: bool, is_forbidden: bool) -> u16 {
     }
 }
 
-/// Validation result for Private CA certificate leaf and chain parts.
+/// The part that a Private CA answer leaves out.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CertPartsCheck {
-    Complete,
-    MissingLeaf,
-    MissingChain,
+pub enum MissingPart {
+    Leaf,
+    Chain,
 }
 
-/// Requires both a non-empty leaf certificate and a non-empty issuer chain.
+/// Joins the leaf certificate with its issuer chain. Both are required, and a missing leaf is told first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (leaf, chain) {
+        (None, _) => Err::<(T, T), MissingPart>(MissingPart::Leaf),
+        (Some(_), None) => Err::<(T, T), MissingPart>(MissingPart::Chain),
+        (Some(leaf), Some(chain)) => Ok::<(T, T), MissingPart>((leaf, chain)),
+    },
+))]
+pub fn cert_parts<T>(leaf: Option<T>, chain: Option<T>) -> Result<(T, T), MissingPart> {
+    match (leaf, chain) {
+        (None, _) => Err(MissingPart::Leaf),
+        (Some(_), None) => Err(MissingPart::Chain),
+        (Some(leaf), Some(chain)) => Ok((leaf, chain)),
+    }
+}
+
+/// What one look at a requested certificate gives. Only a refusal that says the request is still in progress is no answer yet.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is MissingLeaf <==> !has_leaf,
-        out is MissingChain <==> (has_leaf && !has_chain),
-        out is Complete <==> (has_leaf && has_chain),
+        reply matches Ok(issued) ==> out == Ok::<Option<T>, E>(Some(issued)),
+        reply matches Err(refusal) ==> out == if in_progress {
+            Ok::<Option<T>, E>(None)
+        } else {
+            Err::<Option<T>, E>(refusal)
+        },
 ))]
-pub fn cert_parts_present(has_leaf: bool, has_chain: bool) -> CertPartsCheck {
-    if !has_leaf {
-        CertPartsCheck::MissingLeaf
-    } else if !has_chain {
-        CertPartsCheck::MissingChain
-    } else {
-        CertPartsCheck::Complete
+pub fn issued_or_pending<T, E>(reply: Result<T, E>, in_progress: bool) -> Result<Option<T>, E> {
+    match reply {
+        Ok(issued) => Ok(Some(issued)),
+        Err(refusal) => if in_progress { Ok(None) } else { Err(refusal) },
     }
 }
 

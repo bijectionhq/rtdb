@@ -1991,8 +1991,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             (
                 "every member issuance reads the current account and requires Open",
-                "let current = self.members.current(&account).await?;\n            if !current.is_some_and(|record| record.state == CellAccountState::Open) {",
-                "let current = self.members.current(&account).await?;\n            if current.is_none() {",
+                "Ok(current.is_some_and(|record| record.state == CellAccountState::Open))",
+                "Ok(current.is_some())",
             ),
             (
                 "the point read uses the home bucket owner and the supplied register key",
@@ -2421,13 +2421,13 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "only the home account can obtain the control certificate",
-                "[\"rtdb\", cell, \"control\"] if home =>",
-                "[\"rtdb\", cell, \"control\"] =>",
+                "prefix == \"rtdb\", home, reserved, code)",
+                "prefix == \"rtdb\", true, reserved, code)",
             ),
             (
                 "the issuer rejects another accounts pool namespace",
-                "if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {",
-                "if home && cell_account.is_some() {",
+                "member_pool_owner_admitted(home, owner.is_some(), owner == Some(account))",
+                "member_pool_owner_admitted(home, owner.is_some(), owner.is_some())",
             ),
         ):
             self.check_rejected_replacements("member-storage", law, original, (mutant,))

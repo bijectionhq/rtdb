@@ -9,7 +9,7 @@
 //! Each service client receives an [`AwsScope`] whose transport admits only the configured origins of that service in
 //! its region; credential exchanges receive only the metadata target or HTTPS origins their source needs.
 
-use std::{fmt, num::NonZeroUsize, path::PathBuf, sync::Arc, time::SystemTime};
+use std::{fmt, num::NonZeroUsize, path::{Path, PathBuf}, sync::Arc, time::SystemTime};
 
 use aws_config::{
     BehaviorVersion, Region, SdkConfig,
@@ -95,31 +95,50 @@ fn decode_ecs_source(
     Ok(CredentialSource::Container { relative_uri: required("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")? })
 }
 
+fn supplied_source(
+    value: &impl Fn(&str) -> Option<String>,
+    required: &impl Fn(&str) -> Result<String>,
+) -> Result<CredentialSource> {
+    Ok(CredentialSource::Supplied {
+        access_key_id: required("AWS_ACCESS_KEY_ID")?,
+        secret_access_key: required("AWS_SECRET_ACCESS_KEY")?,
+        session_token: value("AWS_SESSION_TOKEN"),
+    })
+}
+
+fn web_identity_source(
+    value: &impl Fn(&str) -> Option<String>,
+    required: &impl Fn(&str) -> Result<String>,
+) -> Result<CredentialSource> {
+    Ok(CredentialSource::WebIdentity {
+        role_arn: required("AWS_ROLE_ARN")?,
+        token_file: PathBuf::from(required("AWS_WEB_IDENTITY_TOKEN_FILE")?),
+        session_name: value_or_default(value, "AWS_ROLE_SESSION_NAME", "rtdb"),
+    })
+}
+
+/// The instance profile over the address family that `selected` names, which is the last selection there is.
+fn instance_source(selected: &str) -> Result<CredentialSource> {
+    match selected {
+        "ec2-ipv4" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv4)),
+        "ec2-ipv6" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv6)),
+        other => Err(credentials_error(format!(
+            "{CREDENTIALS} must be supplied, ecs, ec2-ipv4, ec2-ipv6, web-identity or profile, not {other:?}",
+        ))),
+    }
+}
+
 fn decode_credential_source(
     selected: &str,
     value: &impl Fn(&str) -> Option<String>,
     required: &impl Fn(&str) -> Result<String>,
 ) -> Result<CredentialSource> {
     match selected {
-        "supplied" => Ok(CredentialSource::Supplied {
-            access_key_id: required("AWS_ACCESS_KEY_ID")?,
-            secret_access_key: required("AWS_SECRET_ACCESS_KEY")?,
-            session_token: value("AWS_SESSION_TOKEN"),
-        }),
+        "supplied" => supplied_source(value, required),
         "ecs" => decode_ecs_source(value, required),
-        "ec2-ipv4" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv4)),
-        "ec2-ipv6" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv6)),
-        "web-identity" => Ok(CredentialSource::WebIdentity {
-            role_arn: required("AWS_ROLE_ARN")?,
-            token_file: PathBuf::from(required("AWS_WEB_IDENTITY_TOKEN_FILE")?),
-            session_name: value_or_default(value, "AWS_ROLE_SESSION_NAME", "rtdb"),
-        }),
-        "profile" => Ok(CredentialSource::Profile {
-            name: value_or_default(value, "AWS_PROFILE", "default"),
-        }),
-        other => Err(credentials_error(format!(
-            "{CREDENTIALS} must be supplied, ecs, ec2-ipv4, ec2-ipv6, web-identity or profile, not {other:?}",
-        ))),
+        "web-identity" => web_identity_source(value, required),
+        "profile" => Ok(CredentialSource::Profile { name: value_or_default(value, "AWS_PROFILE", "default") }),
+        other => instance_source(other),
     }
 }
 
@@ -204,6 +223,48 @@ impl AwsService<'_> {
     }
 }
 
+/// Constructs the provider of `source` on its own exchange scope.
+fn selected_provider(source: &CredentialSource, ceiling: &Ceiling, region: Option<&str>) -> Result<SharedCredentialsProvider> {
+    match source {
+        CredentialSource::Supplied { access_key_id, secret_access_key, session_token } =>
+            Ok(supplied_provider(access_key_id, secret_access_key, session_token.clone())),
+        CredentialSource::Container { relative_uri } => MetadataCredentials::container(ceiling, relative_uri).map(SharedCredentialsProvider::new),
+        CredentialSource::Instance(endpoint) => MetadataCredentials::instance(ceiling, *endpoint).map(SharedCredentialsProvider::new),
+        CredentialSource::WebIdentity { role_arn, token_file, session_name } =>
+            web_identity_provider(ceiling, region, role_arn, token_file, session_name),
+        CredentialSource::Profile { name } => profile_provider(ceiling, region, name),
+    }
+}
+
+fn supplied_provider(access_key_id: &str, secret_access_key: &str, session_token: Option<String>) -> SharedCredentialsProvider {
+    SharedCredentialsProvider::new(Credentials::new(access_key_id, secret_access_key, session_token, None, "rtdb-supplied"))
+}
+
+fn web_identity_provider(
+    ceiling: &Ceiling, region: Option<&str>, role_arn: &str, token_file: &Path, session_name: &str,
+) -> Result<SharedCredentialsProvider> {
+    let region = region.ok_or_else(|| credentials_error("Web identity credentials require AWS_REGION"))?;
+    let sts = format!("sts.{region}.");
+    let config = exchange_config(ceiling.client(|host| host.starts_with(&sts))?, Some(region));
+    Ok(SharedCredentialsProvider::new(WebIdentityTokenCredentialsProvider::builder()
+        .configure(&config)
+        .static_configuration(StaticConfiguration {
+            web_identity_token_file: token_file.to_owned(),
+            role_arn: role_arn.to_owned(),
+            session_name: session_name.to_owned(),
+        })
+        .build()))
+}
+
+/// A profile of network-free material needs no exchange origin. Its STS and SSO steps get only these.
+fn profile_provider(ceiling: &Ceiling, region: Option<&str>, name: &str) -> Result<SharedCredentialsProvider> {
+    let config = exchange_config(ceiling.scoped(profile_exchange, false)?, region);
+    Ok(SharedCredentialsProvider::new(ProfileFileCredentialsProvider::builder()
+        .configure(&config)
+        .profile_name(name)
+        .build()))
+}
+
 /// The process's bound AWS uses: the origin ceiling and its anchors, and one explicit credential provider that has
 /// already produced a credential.
 pub struct Aws {
@@ -220,41 +281,7 @@ impl Aws {
             .ok_or_else(|| credentials_error(format!("{CREDENTIALS} selects no AWS credential source")))?;
         let ceiling = Ceiling::new(settings, network, memory)?;
         let region = settings.region.clone();
-        let credentials = match source {
-            CredentialSource::Supplied { access_key_id, secret_access_key, session_token } => {
-                SharedCredentialsProvider::new(Credentials::new(
-                    access_key_id, secret_access_key, session_token.clone(), None, "rtdb-supplied",
-                ))
-            }
-            CredentialSource::Container { relative_uri } => {
-                SharedCredentialsProvider::new(MetadataCredentials::container(&ceiling, relative_uri)?)
-            }
-            CredentialSource::Instance(endpoint) => {
-                SharedCredentialsProvider::new(MetadataCredentials::instance(&ceiling, *endpoint)?)
-            }
-            CredentialSource::WebIdentity { role_arn, token_file, session_name } => {
-                let region = region.as_deref()
-                    .ok_or_else(|| credentials_error("Web identity credentials require AWS_REGION"))?;
-                let sts = format!("sts.{region}.");
-                let config = exchange_config(ceiling.client(|host| host.starts_with(&sts))?, Some(region));
-                SharedCredentialsProvider::new(WebIdentityTokenCredentialsProvider::builder()
-                    .configure(&config)
-                    .static_configuration(StaticConfiguration {
-                        web_identity_token_file: token_file.clone(),
-                        role_arn: role_arn.clone(),
-                        session_name: session_name.clone(),
-                    })
-                    .build())
-            }
-            CredentialSource::Profile { name } => {
-                // A profile of network-free material needs no exchange origin; its STS and SSO steps get only these.
-                let config = exchange_config(ceiling.scoped(profile_exchange, false)?, region.as_deref());
-                SharedCredentialsProvider::new(ProfileFileCredentialsProvider::builder()
-                    .configure(&config)
-                    .profile_name(name)
-                    .build())
-            }
-        };
+        let credentials = selected_provider(source, &ceiling, region.as_deref())?;
         credentials.provide_credentials().await
             .map_err(|error| credentials_error(format!("Initial AWS credential acquisition failed: {error}")))?;
         Ok(Self { ceiling, region, credentials })

@@ -112065,8 +112065,9 @@
     },
     "rust/crates/identity-aws": {
       "required": {
+        "rtdb_identity_aws::aws_step::issued_or_pending": "rust/crates/identity-aws/src/aws_step.rs",
         "rtdb_identity_aws::accounts::accounts_w44_step::is_account_number": "rust/crates/identity-aws/src/accounts_w44_step.rs",
-        "rtdb_identity_aws::aws_step::cert_parts_present": "rust/crates/identity-aws/src/aws_step.rs",
+        "rtdb_identity_aws::aws_step::cert_parts": "rust/crates/identity-aws/src/aws_step.rs",
         "rtdb_identity_aws::aws_step::container_uri_valid": "rust/crates/identity-aws/src/aws_step.rs",
         "rtdb_identity_aws::aws_step::ecs_source_admitted": "rust/crates/identity-aws/src/aws_step.rs",
         "rtdb_identity_aws::aws_step::function_response_action": "rust/crates/identity-aws/src/aws_step.rs",
@@ -112087,6 +112088,13 @@
         "rtdb_identity_aws::registers::registers_step::declared_len": "rust/crates/identity-aws/src/registers_step.rs"
       },
       "controls": {
+        "identity_aws_l2_issued_or_pending": {
+          "function": "rtdb_identity_aws::aws_step::issued_or_pending",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "        Err(refusal) => if in_progress { Ok(None) } else { Err(refusal) },",
+          "replace": "        Err(_) => Ok(None),",
+          "defect": "Every refusal of the CA counts as a request in progress."
+        },
         "a_role_name_has_no_underscore": {
           "function": "rtdb_identity_aws::aws_step::imds_role_char_valid",
           "file": "rust/crates/identity-aws/src/aws_step.rs",
@@ -112095,16 +112103,16 @@
           "defect": "A role name with an underscore is refused."
         },
         "aws_cert_parts_allows_missing_chain": {
-          "function": "rtdb_identity_aws::aws_step::cert_parts_present",
+          "function": "rtdb_identity_aws::aws_step::cert_parts",
           "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "    } else if !has_chain {\n        CertPartsCheck::MissingChain",
-          "replace": "    } else if !has_chain {\n        CertPartsCheck::Complete"
+          "find": "        (Some(_), None) => Err(MissingPart::Chain),",
+          "replace": "        (Some(_), None) => Err(MissingPart::Leaf),"
         },
         "a_missing_leaf_is_a_missing_chain": {
-          "function": "rtdb_identity_aws::aws_step::cert_parts_present",
+          "function": "rtdb_identity_aws::aws_step::cert_parts",
           "file": "rust/crates/identity-aws/src/aws_step.rs",
-          "find": "CertPartsCheck::MissingLeaf",
-          "replace": "CertPartsCheck::MissingChain",
+          "find": "        (None, _) => Err(MissingPart::Leaf),",
+          "replace": "        (None, _) => Err(MissingPart::Chain),",
           "defect": "Name the chain where the leaf is absent."
         },
         "aws_container_uri_allows_protocol_relative": {

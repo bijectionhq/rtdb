@@ -3,6 +3,7 @@ use std::sync::Arc;
 use base64::Engine;
 use rtdb_identity_records::issuer_records::accounts::CellAccountSource;
 use rtdb_domain::cell_account::{AccountId, CellAccountState};
+use crate::aws_step::TaskRoleKind;
 use rtdb_identity::{Certificate, issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation}};
 use rtdb_identity_records::{CONTROL_POOL, INGRESS_POOL, NodeSubject, PoolAddress, PoolRole};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}};
@@ -15,36 +16,58 @@ pub struct AwsAttestation {
     cell: String,
 }
 
-fn parse_pool_role(kind: &str) -> Result<PoolRole> {
-    match kind {
-        "node" | "worker" => Ok(PoolRole::Member),
-        "follower" => Ok(PoolRole::Follower),
-        "analytical" => Ok(PoolRole::AnalyticalReader),
-        _ => Err(forbidden("The caller's role is not an RTDB task role")),
+/// The last segment of each task role, the code that [`crate::aws_step::task_role_kind`] gives it, and the role it names.
+const TASK_ROLES: [(&str, u8, PoolRole); 6] = [
+    (CONTROL_POOL, 1, PoolRole::Control),
+    (INGRESS_POOL, 2, PoolRole::Ingress),
+    ("node", 3, PoolRole::Member),
+    ("worker", 3, PoolRole::Member),
+    ("follower", 4, PoolRole::Follower),
+    ("analytical", 5, PoolRole::AnalyticalReader),
+];
+
+fn not_a_task_role() -> Anomaly {
+    forbidden("The caller's role is not an RTDB task role")
+}
+
+/// The prefix, the cell, the pool and the kind that a role name states. A role of the cell's home names its pool as its kind.
+fn role_segments<'a>(parts: &[&'a str]) -> Option<(&'a str, &'a str, &'a str, &'a str)> {
+    match *parts {
+        [prefix, cell, kind] => Some((prefix, cell, kind, kind)),
+        [prefix, cell, pool, kind] => Some((prefix, cell, pool, kind)),
+        _ => None,
     }
 }
 
 fn parse_task_role(home: bool, role_name: &str) -> Result<(&str, &str, PoolRole)> {
     let parts: Vec<&str> = role_name.split('.').collect();
-    match parts.as_slice() {
-        ["rtdb", cell, "control"] if home => Ok((*cell, CONTROL_POOL, PoolRole::Control)),
-        ["rtdb", cell, "ingress"] if home => Ok((*cell, INGRESS_POOL, PoolRole::Ingress)),
-        ["rtdb", cell, pool, kind] if !matches!(*pool, CONTROL_POOL | INGRESS_POOL) => {
-            Ok((*cell, *pool, parse_pool_role(kind)?))
-        }
-        _ => Err(forbidden("The caller's role is not an RTDB task role")),
+    let (prefix, cell, pool, kind) = role_segments(&parts).ok_or_else(not_a_task_role)?;
+    let &(_, code, role) = TASK_ROLES.iter().find(|(word, ..)| *word == kind).ok_or_else(not_a_task_role)?;
+    let reserved = [CONTROL_POOL, INGRESS_POOL].contains(&pool);
+    if crate::aws_step::task_role_kind(parts.len(), prefix == "rtdb", home, reserved, code) == TaskRoleKind::Rejected {
+        return Err(not_a_task_role());
     }
+    Ok((cell, pool, role))
+}
+
+/// The account that a member pool's name, `m-<account>-<name>`, states.
+fn member_pool_owner(pool: &str) -> Option<&str> {
+    let (owner, name) = pool.strip_prefix("m-")?.split_once('-')?;
+    (crate::accounts::aws_account_id(owner).is_ok() && !name.is_empty()).then_some(owner)
 }
 
 fn check_pool_owner(home: bool, account: &str, pool: &str) -> Result<()> {
-    let cell_account = pool.strip_prefix("m-")
-        .and_then(|name| name.split_once('-'))
-        .filter(|(owner, name)| owner.len() == 12 && owner.bytes().all(|byte| byte.is_ascii_digit()) && !name.is_empty())
-        .map(|(owner, _)| owner);
-    if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {
+    let owner = member_pool_owner(pool);
+    if !crate::aws_step::member_pool_owner_admitted(home, owner.is_some(), owner == Some(account)) {
         return Err(forbidden("The caller's account does not own the pool namespace"));
     }
     Ok(())
+}
+
+/// The operator that a role of `cell` names. A pool may be called `operator`, and its tasks are not operators.
+fn operator_name<'a>(cell: &str, role: &'a str) -> Option<&'a str> {
+    role.strip_prefix(&format!("rtdb.{cell}.operator."))
+        .filter(|name| !matches!(*name, "node" | "worker" | "follower" | "analytical"))
 }
 
 impl AwsAttestation {
@@ -61,23 +84,24 @@ impl AwsAttestation {
         check_pool_owner(home, account, pool)?;
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         let node = NodeId::new(task_node(session)?)?;
-        if !home {
-            let account = crate::accounts::aws_account_id(account).map_err(|_| forbidden("Malformed caller account"))?;
-            let current = self.members.current(&account).await?;
-            if !current.is_some_and(|record| record.state == CellAccountState::Open) {
-                return Err(forbidden("The caller's account is outside the cell"));
-            }
+        if !crate::aws_step::member_account_admitted(home, self.account_open(home, account).await?) {
+            return Err(forbidden("The caller's account is outside the cell"));
         }
         NodeSubject::of_role(node, scope, role)
     }
 
-    fn try_attest_operator(&self, account: &str, role: &str, session: &str) -> Result<Option<IssuableSubject>> {
-        let Some(name) = role.strip_prefix(&format!("rtdb.{}.operator.", self.cell)) else {
-            return Ok(None);
-        };
-        if matches!(name, "node" | "worker" | "follower" | "analytical") {
-            return Ok(None);
+    /// Whether the cell's records hold `account` open. The home account needs no record, so none is read for it.
+    async fn account_open(&self, home: bool, account: &str) -> Result<bool> {
+        if home {
+            return Ok(false);
         }
+        let account = crate::accounts::aws_account_id(account).map_err(|_| forbidden("Malformed caller account"))?;
+        let current = self.members.current(&account).await?;
+        Ok(current.is_some_and(|record| record.state == CellAccountState::Open))
+    }
+
+    fn try_attest_operator(&self, account: &str, role: &str, session: &str) -> Result<Option<IssuableSubject>> {
+        let Some(name) = operator_name(&self.cell, role) else { return Ok(None) };
         if !crate::aws_step::operator_caller_admitted(
             account == self.account.as_str(),
             !session.is_empty(),
@@ -146,15 +170,14 @@ pub async fn handle(
     serde_json::json!({ "statusCode": status, "headers": { "content-type": "application/json" }, "body": body })
 }
 
-/// ECS task ids are 32 hex digits; the node id is that UUID.
+/// ECS task ids are 32 hex digits; the node id is that UUID. Of the forms that the parser takes, only that one is so long.
 fn task_node(session: &str) -> Result<Uuid> {
-    if !crate::aws_step::task_node_len_valid(session.len()) || !session.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(forbidden("The caller's session is not an ECS task"));
+    let refused = || forbidden("The caller's session is not an ECS task");
+    let id = Uuid::parse_str(session).map_err(|_| refused())?;
+    if !crate::aws_step::task_node_len_valid(session.len()) || id.is_nil() {
+        return Err(refused());
     }
-    match Uuid::parse_str(session) {
-        Ok(id) if !id.is_nil() => Ok(id),
-        Ok(_) | Err(_) => Err(forbidden("The caller's session is not an ECS task")),
-    }
+    Ok(id)
 }
 
 /// The request body: the CSR, base64 DER.
@@ -290,6 +313,37 @@ mod tests {
         assert!(issued_task(&issuance, &caller_in(account, "rtdb.cell-a.app.node")).await.is_err());
         assert!(issued_task(&issuance, &caller_in(account, "rtdb.cell-a.control")).await.is_err());
         assert!(issued_task(&issuance, &caller_in("444455556666", "rtdb.cell-a.m-444455556666-app.node")).await.is_err());
+    }
+
+    #[test]
+    fn only_a_home_role_of_three_segments_names_a_reserved_pool() {
+        assert_eq!(parse_task_role(true, "rtdb.cell-a.control").unwrap(), ("cell-a", CONTROL_POOL, PoolRole::Control));
+        assert_eq!(parse_task_role(true, "rtdb.cell-a.ingress").unwrap(), ("cell-a", INGRESS_POOL, PoolRole::Ingress));
+        for (home, role) in [
+            (false, "rtdb.cell-a.control"), (true, "other.cell-a.control"), (true, "rtdb.cell-a.node"),
+            (true, "rtdb.cell-a.pool-1.control"), (true, "rtdb.cell-a.control.node"), (true, "rtdb.cell-a"),
+        ] {
+            assert!(parse_task_role(home, role).is_err(), "{home} {role}");
+        }
+    }
+
+    #[test]
+    fn a_task_session_is_the_plain_form_of_an_id_that_is_not_nil() {
+        assert_eq!(task_node(TASK).unwrap(), Uuid::parse_str(TASK).unwrap());
+        for session in [
+            "01234567-89ab-cdef-0123-456789abcdef", "{01234567-89ab-cdef-0123-456789abcdef}", "0123456789abcdef",
+            "0123456789abcdef0123456789abcdeg", "00000000000000000000000000000000",
+        ] {
+            assert!(task_node(session).is_err(), "{session}");
+        }
+    }
+
+    #[test]
+    fn a_member_pool_states_a_twelve_digit_owner_and_a_name() {
+        assert_eq!(member_pool_owner("m-222233334444-app"), Some("222233334444"));
+        for pool in ["app", "m-222233334444", "m-222233334444-", "m-22223333444-app", "m-22223333444x-app"] {
+            assert_eq!(member_pool_owner(pool), None, "{pool}");
+        }
     }
 
     #[tokio::test]
