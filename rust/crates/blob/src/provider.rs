@@ -3,7 +3,7 @@
 mod provider_w47_step;
 
 use provider_w47_step::{AbortAction, Receipt};
-use std::{collections::BTreeSet, num::NonZeroUsize, ops::Range, sync::Arc};
+use std::{num::NonZeroUsize, ops::Range, sync::Arc};
 
 use async_trait::async_trait;
 use bijection_object_store::{Condition, MultipartUpload, ObjectStore, Objects, RegisterError};
@@ -51,13 +51,13 @@ async fn replace(store: &dyn Objects, key: &ObjectKey, tag: &Tag, bytes: Bytes) 
     }
 }
 
-pub(crate) fn page(
-    keys: impl Iterator<Item = ObjectKey>, after: Option<&ListContinuation>, limit: usize,
-) -> (Vec<ObjectKey>, Option<ListContinuation>) {
-    let mut keys = keys.filter(|key| provider_w47_step::after_cursor(after.map(|a| a.precedes(key.as_str()))));
-    let page: Vec<_> = keys.by_ref().take(provider_w47_step::page_size(limit)).collect();
-    let next = provider_w47_step::continuation(keys.next().is_some(), page.last())
-        .map(|key| ListContinuation::new(key.as_str()));
+pub(crate) fn page<T>(
+    entries: impl Iterator<Item = T>, after: Option<&ListContinuation>, limit: usize, key: impl Fn(&T) -> &ObjectKey,
+) -> (Vec<T>, Option<ListContinuation>) {
+    let mut entries = entries.filter(|entry| provider_w47_step::after_cursor(after.map(|a| a.precedes(key(entry).as_str()))));
+    let page: Vec<_> = entries.by_ref().take(provider_w47_step::page_size(limit)).collect();
+    let next = provider_w47_step::continuation(entries.next().is_some(), page.last())
+        .map(|last| ListContinuation::new(key(last).as_str()));
     (page, next)
 }
 
@@ -65,16 +65,18 @@ fn listed(name: &str) -> ProviderChild<'_> {
     if name.ends_with('/') { ProviderChild::Prefix(Some(name)) } else { ProviderChild::Object(Some(name)) }
 }
 
+/// The object store and the memory version map both supply keys in byte order.
+/// Descendants of a directory therefore project to one contiguous run of the same child name.
 pub(crate) fn children<'a>(
     keys: impl Iterator<Item = &'a ObjectKey>, prefix: &ObjectKey, request: ChildRequest,
 ) -> Result<ChildPage> {
     let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
     let (limit, after) = request.provider_page(max, prefix)?;
     let dir = format!("{prefix}/");
-    let names = keys.filter_map(|key| key.child_listing_name(prefix))
+    let mut last = None;
+    let mut names = keys.filter_map(|key| key.child_listing_name(prefix))
         .filter(|name| provider_w47_step::after_cursor(after.as_ref().map(|a| a.precedes(name))))
-        .collect::<BTreeSet<_>>();
-    let mut names = names.into_iter();
+        .filter(|&name| last.replace(name) != Some(name));
     let page: Vec<_> = names.by_ref().take(limit.get()).collect();
     let tail = match provider_w47_step::continuation(names.next().is_some(), page.last()) {
         Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(*last))),
@@ -219,9 +221,10 @@ impl Provider {
         let physical = ObjectKey::provider_directory_prefix(base.as_ref(), prefix)?.unwrap_or_default();
         self.run(ctx, 0, move |store| async move {
             let entries = store.list_prefix(&physical).await.map_err(|error| failure(&physical, error))?;
-            let mut keys = Vec::new();
+            let request = ObjectKey::new("inventory")?;
+            let mut keys = Vec::with_capacity(entries.len());
             for (name, _) in entries {
-                keys.extend(inventoried(name, base.as_ref(), &physical)?);
+                keys.extend(inventoried(name, base.as_ref(), &physical, &request)?);
             }
             Ok(keys)
         }).await
@@ -234,9 +237,9 @@ impl Provider {
     }
 }
 
-fn inventoried(name: String, base: Option<&ObjectKey>, physical: &str) -> Result<Option<ObjectKey>> {
+fn inventoried(name: String, base: Option<&ObjectKey>, physical: &str, request: &ObjectKey) -> Result<Option<ObjectKey>> {
     if !name.starts_with(physical) { return Err(Error::InvalidInventory { key: name }); }
-    ObjectKey::from_provider_listing(Some(&name), base, Some(physical), &ObjectKey::new("inventory")?)
+    ObjectKey::from_provider_listing(Some(&name), base, Some(physical), request)
 }
 
 fn ready_body(bytes: Bytes) -> Result<Bytes> {
@@ -409,7 +412,7 @@ impl BlobStore for Provider {
     }
 
     async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
-        let (keys, next) = page(self.inventory(prefix, ctx).await?.into_iter(), after, limit);
+        let (keys, next) = page(self.inventory(prefix, ctx).await?.into_iter(), after, limit, |key| key);
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys { entries.push(self.head(&key, ctx).await?); }
         Ok(ListPage { entries, next })
@@ -555,12 +558,35 @@ mod tests {
     #[test]
     fn zero_limit_still_advances_past_the_cursor() {
         let keys = ["a", "b", "c"].map(|name| ObjectKey::new(name).unwrap());
-        let (first, next) = page(keys.clone().into_iter(), Some(&ListContinuation::new("a")), 0);
+        let (first, next) = page(keys.clone().into_iter(), Some(&ListContinuation::new("a")), 0, |key| key);
         assert_eq!(first, [keys[1].clone()]);
         assert_eq!(next.as_ref().unwrap().as_str(), "b");
-        let (last, end) = page(keys.clone().into_iter(), next.as_ref(), 1);
+        let (last, end) = page(keys.clone().into_iter(), next.as_ref(), 1, |key| key);
         assert_eq!(last, [keys[2].clone()]);
         assert!(end.is_none());
+    }
+
+    #[test]
+    fn child_page_stops_after_the_first_distinct_name_beyond_its_limit() {
+        let prefix = ObjectKey::new("dir").unwrap();
+        let keys = ["dir/a/1", "dir/a/2", "dir/b", "dir/b/3", "dir/c"].map(|s| ObjectKey::new(s).unwrap());
+        let mut visited = 0;
+        let request = ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+        let first = children(keys.iter().inspect(|_| visited += 1), &prefix, request).unwrap();
+        assert_eq!(visited, 3);
+        assert_eq!(first.child_prefixes, ["a"]);
+        assert!(first.keys.is_empty());
+        assert!(matches!(first.tail, ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "dir/a/"));
+    }
+
+    #[test]
+    fn inventory_checks_the_full_mount_prefix_and_every_relative_key() {
+        let base = ObjectKey::new("base").unwrap();
+        let request = ObjectKey::new("inventory").unwrap();
+        let project = |name: &str| inventoried(name.to_owned(), Some(&base), "base/dir/", &request);
+        assert_eq!(project("base/dir/name").unwrap(), Some(ObjectKey::new("dir/name").unwrap()));
+        assert!(matches!(project("base/dir-other/name"), Err(Error::InvalidInventory { .. })));
+        assert!(matches!(project("base/dir/../name"), Err(Error::Remote { .. })));
     }
 
     #[test]

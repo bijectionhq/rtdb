@@ -5,7 +5,7 @@
 mod memory_step;
 use memory_step::{Completion, ConditionalRead, ForkRequest, Stage};
 
-use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, ops::{Bound::{Included, Unbounded}, Range}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bijection_object_store::Condition;
@@ -16,7 +16,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
-    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
     Durability, EraseOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds,
     ListContinuation, ListPage, Locality, NamespaceId, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
     RetentionHolds, RetirementHandle, StageExpiry, StagePayload, Tag, TaggedObject, UploadToken, VersionContinuation, VersionEntry,
@@ -94,6 +94,18 @@ impl State {
 
     fn owned(&self, key: &ObjectKey, creator: Creator) -> Option<&Version> {
         self.versions.get(key).filter(|v| v.creator.as_ref() == Some(&creator))
+    }
+
+    /// An exact key and its descendants are separate ranges: `a-` sorts between `a` and `a/`.
+    /// Seek to the cursor inclusively so the provider's page decision still handles equality.
+    fn inventory<'a>(&'a self, prefix: Option<&'a ObjectKey>, cursor: Option<&str>) -> impl Iterator<Item = &'a BlobMeta> + use<'a> {
+        let exact = prefix.filter(|key| cursor.is_none_or(|at| key.as_str() >= at)).and_then(|key| self.versions.get(key));
+        let directory = prefix.map(|key| format!("{key}/"));
+        let start = directory.as_deref().max(cursor).map_or(Unbounded, Included);
+        let descendants = self.versions.range::<str, _>((start, Unbounded))
+            .take_while(move |(key, _)| prefix.is_none_or(|p| key.is_under(p)))
+            .map(|(_, version)| version);
+        exact.into_iter().chain(descendants).map(|version| &version.meta)
     }
 }
 
@@ -302,15 +314,20 @@ impl BlobStore for MemoryBlobStore {
     async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
         if let Some(lease) = ctx.lease() { lease.check()?; }
         let state = self.state.read();
-        let keys = state.versions.keys().filter(|key| prefix.is_none_or(|p| key.is_under(p))).cloned();
-        let (page, next) = provider::page(keys, after, limit);
-        let entries = page.into_iter().map(|key| state.version(&key).map(|v| v.meta.clone())).collect::<Result<_>>()?;
+        let candidates = state.inventory(prefix, after.map(ListContinuation::as_str));
+        let (entries, next) = provider::page(candidates.cloned(), after, limit, |meta| &meta.key);
         Ok(ListPage { entries, next })
     }
 
     async fn list_children(&self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext) -> Result<ChildPage> {
         if let Some(lease) = ctx.lease() { lease.check()?; }
-        provider::children(self.state.read().versions.keys(), prefix, request)
+        let cursor = match &request.cursor {
+            Some(ChildCursor::Provider(token)) => Some(token.as_str()),
+            Some(ChildCursor::Local(_)) | None => None,
+        };
+        let state = self.state.read();
+        let keys = state.inventory(Some(prefix), cursor).map(|meta| &meta.key);
+        provider::children(keys, prefix, request)
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -614,6 +631,32 @@ mod tests {
                 if after.is_none() { break; }
             }
             assert_eq!(told, ["a", "b", "c"], "limit {limit}");
+        }
+    }
+
+    #[tokio::test]
+    async fn inventory_seeks_match_component_filtering_even_when_the_cursor_is_gone() {
+        let store = MemoryBlobStore::new("inventory");
+        let ctx = ReadContext::foreground();
+        let keys = ["a", "a-", "a/b", "a/b/x", "a/d", "a/é", "a0", "b/z", "é/y"]
+            .map(|s| ObjectKey::new(s).unwrap());
+        for key in keys.iter().rev() {
+            store.create(key, Bytes::new()).await.unwrap();
+        }
+        for prefix in [None, Some("a"), Some("a/b"), Some("b"), Some("é"), Some("absent")] {
+            let prefix = prefix.map(|s| ObjectKey::new(s).unwrap());
+            for after in [None, Some("a"), Some("a-"), Some("a/b"), Some("a/c"), Some("a/é"), Some("b/z")] {
+                let cursor = after.map(ListContinuation::new);
+                let expected = keys.iter().filter(|key| prefix.as_ref().is_none_or(|p| key.is_under(p)))
+                    .filter(|key| after.is_none_or(|at| key.as_str() > at)).collect::<Vec<_>>();
+                for limit in [0, 1, 3, usize::MAX] {
+                    let page = store.list_page(prefix.as_ref(), cursor.as_ref(), limit, &ctx).await.unwrap();
+                    let count = expected.len().min(limit.max(1));
+                    assert!(page.entries.iter().map(|entry| &entry.key).eq(expected.iter().copied().take(count)));
+                    let next = (count < expected.len()).then(|| expected[count - 1].as_str());
+                    assert_eq!(page.next.as_ref().map(ListContinuation::as_str), next);
+                }
+            }
         }
     }
 
