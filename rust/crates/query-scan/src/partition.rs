@@ -1048,7 +1048,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Option<(usize, Option<i64>)> {
         let PageSource::File { file: next_file, page, rows, .. } = entry.source else { return None };
         let keep = next_file == file && !loaded.contains_key(&next)
-            && !select_pages_from_iter(std::iter::once(&entry.summary), pruning, |_| entry.content_matches).is_empty();
+            && entry.summary.selected_alone(pruning, entry.content_matches);
         keep.then_some((page, rows))
     }
 
@@ -2761,6 +2761,38 @@ mod pruning_tests {
         assert_eq!(output.len, 2);
         assert_eq!(output.columns[0].value(0).unwrap(), Value::I64(1));
         assert_eq!(output.columns[0].value(1).unwrap(), Value::I64(2));
+    }
+
+    #[test]
+    fn read_ahead_obeys_single_page_pruning_and_keeps_the_published_prefix_bound() {
+        let trie = Arc::new(TrieKey::l0(Version(1)).unwrap());
+        let temporal = TemporalSummary {
+            min_valid_from: Timestamp(1), max_valid_to: Timestamp(5),
+            min_system_from: Timestamp(1), max_system_from: Timestamp(1),
+        };
+        let mut page = Page {
+            lower: Iid::MIN, upper: Iid::MAX, priority: 0, content_matches: false,
+            source: PageSource::File { file: 4, page: 7, rows: Some(23), trie, cap: None },
+            summary: PageSummary {
+                page_index: 0, temporal: Some(temporal), recency: Some(Timestamp::MAX),
+                iid_range: Some((Iid::MIN, Iid::MIN)), iid_filter: None,
+            },
+        };
+        let mut pruning = PruningOptions {
+            bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL },
+            projects_temporal_columns: true, clamp_valid_time: false, bypass_temporal_pruning: false, iid: None,
+        };
+        let ahead = |page: &Page, options| {
+            PartitionScan::<TestEval>::lookahead_entry_page(page, &BTreeMap::new(), 0, 4, options)
+        };
+        assert_eq!(ahead(&page, pruning), None);
+        page.content_matches = true;
+        assert_eq!(ahead(&page, pruning), Some((7, Some(23))));
+        page.content_matches = false;
+        page.summary.recency = None;
+        assert_eq!(ahead(&page, pruning), Some((7, Some(23))));
+        pruning.iid = Some(Iid::MAX);
+        assert_eq!(ahead(&page, pruning), None);
     }
 
     #[test]
