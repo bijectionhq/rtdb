@@ -543,18 +543,27 @@ async fn open_sort_limit(
     order_by: &[SortExpr], bounds: [Option<&Expr>; 2], runtime: Arc<EmittedRelation>, mut execution: Execution,
     pushdowns: Option<Arc<Pushdowns>>,
 ) -> Opened {
+    // Bounds determine scan demand, but an input opening failure takes precedence.
+    // Even an invalid bound requires admission, without reading any candidates.
     let [offset, fetch] = bounds;
-    let offset = row_limit(offset, &execution).await?.unwrap_or(0);
-    let count = row_limit(fetch, &execution).await?;
-    let empty = step::is_empty_limit(offset, count);
-    if empty {
+    let limits: Result<_> = async {
+        let offset = row_limit(offset, &execution).await?.unwrap_or(0);
+        let count = row_limit(fetch, &execution).await?;
+        Ok((offset, count))
+    }.await;
+    let admission_only = match &limits {
+        Ok((offset, count)) => step::is_empty_limit(*offset, *count),
+        Err(_) => true,
+    };
+    if admission_only {
         execution.context = execution.context.for_scan_admission();
     }
     let child = runtime.child(0)?;
     let preserve_distance = projects_distance(child.relation());
     let schema = child.schema().clone();
     let Some(input) = build_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
-    if empty {
+    let (offset, count) = limits?;
+    if admission_only {
         return Ok(Some(Box::new(BatchLimit::new(input.batches, offset, count, execution.context))));
     }
     sort_prefix(input, schema, order_by, preserve_distance, execution, offset, sort_prefix_len(offset, count)).map(Some)

@@ -468,6 +468,7 @@
 -- Before a bounded merge, restore the complete order including any hidden tie discriminator and apply each input's authority and residual.
 -- No limit on raw nominations substitutes for the visible prefix, and projection alone never certifies IID provenance.
 -- Opening retains input, offset and fetch error precedence and the sort prefix saturates at the signed row-count ceiling.
+-- A sort with an invalid bound admits its input without reading candidates, so an input opening error still wins.
 -- Each physical plan remains subject to memory admission, cancellation and deadline, independently of the visible row count.
 -- When parallel morsels fail, the lowest failing index wins among the reported causes.
 -- A worker that observes the shared abort cannot replace its cause with a cancellation.

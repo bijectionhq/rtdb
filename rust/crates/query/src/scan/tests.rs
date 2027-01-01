@@ -1927,15 +1927,19 @@ async fn columnar_sort_limit_opens_aggregate_input_before_evaluating_fetch() {
             field, function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![],
         }],
     }).unwrap());
-    let relation = Arc::new(Relation::new(schema, RelationNode::SortLimit {
-        input, order_by: vec![SortExpr { expr: key, descending: false, nulls_first: false }],
-        offset: None, fetch: Some(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) }),
-    }).unwrap());
-    let runtime = crate::operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
-    let row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.err().unwrap();
-    let columnar = crate::open_columns::build_columns(runtime, execution).await.err().unwrap();
-    assert_ne!(row.code.name, "rtdb.query/expected-number");
-    assert_eq!(columnar.code, row.code);
+    let aggregate = crate::operators::EmittedRelation::derive(Arc::clone(&input), execution.parameters.types(), &memory).unwrap();
+    let opening = semantic_pages(aggregate, execution.clone()).await.err().unwrap();
+    assert_ne!(opening.code.name, "rtdb.query/expected-number");
+    let invalid = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
+    for (offset, fetch) in [(None, Some(invalid.clone())), (Some(invalid), None)] {
+        let relation = Arc::new(Relation::new(schema.clone(), RelationNode::SortLimit {
+            input: Arc::clone(&input), order_by: vec![SortExpr { expr: key.clone(), descending: false, nulls_first: false }],
+            offset, fetch,
+        }).unwrap());
+        let runtime = crate::operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
+        let failure = crate::open_columns::build_columns(runtime, execution.clone()).await.err().unwrap();
+        assert_eq!(failure.code, opening.code);
+    }
 }
 
 #[tokio::test]
