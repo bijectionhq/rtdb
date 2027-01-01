@@ -97,19 +97,21 @@ struct TextFootprint {
 }
 
 impl TextFootprint {
-    /// Adds what a commit wrote to the statistics, and tells whether each sum fits. Sums that do not fit say nothing, so
-    /// their answer is read again.
-    fn fold(&self, statistics: &mut TextStatistics, written: &[Written<'_>]) -> bool {
+    /// Whether a total changed after all signs in the commit, or none if a sum did not fit.
+    fn fold(&self, statistics: &mut TextStatistics, written: &[Written<'_>]) -> Option<bool> {
         let mut fits = true;
+        let mut changed = false;
         let mut add = |total: &mut i128, ranges: &Spans, by| {
             let sum = ranges.totalled(*total, written, by);
-            *total = footprint_step::tallied(*total, sum);
+            let next = footprint_step::tallied(*total, sum);
+            changed |= next != *total;
+            *total = next;
             fits = footprint_step::still_fits(fits, sum);
         };
         add(&mut statistics.documents, &self.documents, Measure::Rows);
         add(&mut statistics.length, &self.documents, Measure::Length);
         for (ranges, frequency) in self.terms.iter().zip(&mut statistics.frequencies) { add(frequency, ranges, Measure::Rows); }
-        fits
+        fits.then_some(changed)
     }
 }
 
@@ -139,22 +141,24 @@ impl Matcher {
     /// This judges the signed point, successor and statistic questions only. Definition, erase, placement and family
     /// membership changes are the owner's channels: it judges them first and does not fold a commit one of them fired on.
     pub fn commit<'e>(&mut self, entries: impl IntoIterator<Item = &'e SignedEntry>) -> Effect {
+        let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) else {
+            let mut candidate = false;
+            // The input can run the owner's admission checks even after the first match.
+            for entry in entries {
+                if !candidate { candidate = self.footprint.contains_candidate(&entry.key); }
+            }
+            return if footprint_step::rechecks(candidate, false, true) { Effect::Recheck } else { Effect::Stable };
+        };
         let written: Vec<Written<'_>> = entries.into_iter().map(|entry| Written {
             key: &entry.key, new: entry.sign == Sign::Plus, rows: entry.summary.rows, length: entry.summary.length,
         }).collect();
-        let before = self.statistics.clone();
         let candidate = self.footprint.candidates.met_by(&written);
-        let fits = match (&self.footprint.text, &mut self.statistics) {
-            (Some(text), Some(statistics)) => text.fold(statistics, &written),
-            _ => true,
-        };
+        let changed = text.fold(statistics, &written);
         let drifted = match self.use_as {
-            Use::Unchanged => self.statistics != before,
-            Use::Live => footprint_step::left_band(
-                self.footprint.text.as_ref().zip(self.statistics.as_ref()).map(|(text, now)| text.stability.contains(now)),
-            ),
+            Use::Unchanged => changed == Some(true),
+            Use::Live => footprint_step::left_band(Some(text.stability.contains(statistics))),
         };
-        if footprint_step::rechecks(candidate, drifted, fits) { Effect::Recheck } else { Effect::Stable }
+        if footprint_step::rechecks(candidate, drifted, changed.is_some()) { Effect::Recheck } else { Effect::Stable }
     }
 }
 
@@ -193,6 +197,54 @@ mod tests {
         assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)]), Effect::Stable);
         assert_eq!(matcher.commit([&entry(b"b", Sign::Plus, 0)]), Effect::Recheck);
         assert_eq!(matcher.commit([&removed]), Effect::Recheck);
+    }
+
+    #[test]
+    fn key_only_commits_consume_every_admission_even_after_the_first_hit() {
+        let ranges = vec![(b"b".to_vec(), b"d".to_vec()), (b"x".to_vec(), Vec::new())];
+        let commits = [
+            entry(b"b", Sign::Minus, 0), entry(b"d", Sign::Plus, 0),
+            entry(b"x", Sign::Minus, 0), entry(b"z", Sign::Plus, 0),
+        ];
+        let footprint = Arc::new(Footprint::keys(ranges));
+        for use_as in [Use::Live, Use::Unchanged] {
+            let mut matcher = footprint.matcher(use_as);
+            for mask in 0u8..16 {
+                let mut visited = Vec::new();
+                let admitted = commits.iter().enumerate().filter_map(|(at, entry)| {
+                    visited.push(at);
+                    (mask & (1 << at) != 0).then_some(entry)
+                });
+                let expected = if mask & 0b1101 == 0 { Effect::Stable } else { Effect::Recheck };
+                assert_eq!(matcher.commit(admitted), expected);
+                assert_eq!(visited, [0, 1, 2, 3]);
+            }
+        }
+    }
+
+    #[test]
+    fn text_changes_compare_each_axis_after_cancellation_and_keep_fitting_totals_on_overflow() {
+        let mut totals = TextStatistics { documents: 10, length: 92, frequencies: vec![3, 5] };
+        let footprint = Footprint::text(
+            vec![prefix_range(b"d/".to_vec())],
+            vec![vec![prefix_range(b"a/".to_vec())], vec![prefix_range(b"b/".to_vec())]],
+            &[], false, TextStability::centered(totals.clone(), &[], 0),
+        );
+        let text = footprint.text.unwrap();
+        let plus = Written { key: b"b/new", new: true, rows: 1, length: 0 };
+        let minus = Written { key: b"b/old", new: false, ..plus };
+        let add_doc = Written { key: b"d/new", length: 4, ..plus };
+        let drop_doc = Written { key: b"d/old", length: 4, ..minus };
+        assert_eq!(text.fold(&mut totals, &[plus, add_doc, minus, drop_doc]), Some(false));
+        assert_eq!(text.fold(&mut totals, &[plus, add_doc, drop_doc]), Some(true));
+        assert_eq!(totals.frequencies, [3, 6]);
+        let longer = Written { length: 5, ..add_doc };
+        assert_eq!(text.fold(&mut totals, &[drop_doc, longer]), Some(true));
+        assert_eq!((totals.documents, totals.length), (10, 93));
+        totals.length = i128::MAX;
+        assert_eq!(text.fold(&mut totals, &[add_doc, minus]), None);
+        assert_eq!((totals.documents, totals.length), (11, i128::MAX));
+        assert_eq!(totals.frequencies, [3, 5]);
     }
 
     #[test]
