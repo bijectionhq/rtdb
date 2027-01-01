@@ -117737,7 +117737,8 @@
         "rtdb_lang::comparison_step::membership_truth": "rust/crates/lang/src/comparison_step.rs",
         "rtdb_lang::arithmetic_step::sign_bits_32": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::sign_bits_64": "rust/crates/lang/src/arithmetic_step.rs",
-        "rtdb_lang::string_step::list_escape": "rust/crates/lang/src/string_step.rs"
+        "rtdb_lang::string_step::list_escape": "rust/crates/lang/src/string_step.rs",
+        "rtdb_lang::calendar_fields::clock_quantum_nanos": "rust/crates/lang/src/calendar_fields.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121597,6 +121598,13 @@
           "find": "        34 | 92 => Escape::Slash,",
           "replace": "        34 => Escape::Slash,",
           "defect": "Leave a backslash unescaped inside a quoted list item."
+        },
+        "lang_clock_quantum_nanos_mutant": {
+          "function": "rtdb_lang::calendar_fields::clock_quantum_nanos",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "TemporalField::Minute => Some(60_000_000_000)",
+          "replace": "TemporalField::Minute => Some(60_000_000)",
+          "defect": "Minute loses three orders of magnitude."
         }
       }
     },

@@ -55,7 +55,7 @@ fn fraction_digits(ty: &LogicalType) -> i32 {
 /// source has them.
 fn seconds_type(args: &[LogicalType], whole: fn(i32) -> i32) -> Result<LogicalType> {
     let source = super::operand(args, 0)?;
-    if matches!(source, LogicalType::Null | LogicalType::Nothing) { return Ok(source.clone()); }
+    if crate::types::is_null_only(source) { return Ok(source.clone()); }
     let bare = match source {
         LogicalType::Maybe(inner) => inner.as_ref(),
         bare => bare,
@@ -109,13 +109,20 @@ fn date_bin_type(args: &[LogicalType]) -> Result<LogicalType> {
     let stride = bin_stride_type(&strip_maybe(super::operand(args, 0)?))
         .ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
     let origin = match args.get(2) { Some(ty) => strip_maybe(ty), None => tstz_ty() };
+    Ok(nullable_temporal(args, bin_output_type(origin, stride)?))
+}
+
+fn bin_output_type(origin: LogicalType, stride: TimeUnit) -> Result<LogicalType> {
     let (unit, timezone) = match origin {
         LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => (unit.max(stride), timezone),
         LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => (stride, None),
         _ => return Err(time_err("DATE_BIN origin must be a date or timestamp")),
     };
-    let result = LogicalType::Scalar(ScalarType::Timestamp { unit, timezone });
-    Ok(if args.iter().any(LogicalType::nullable) { result.maybe() } else { result })
+    Ok(LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }))
+}
+
+fn nullable_temporal(args: &[LogicalType], result: LogicalType) -> LogicalType {
+    if args.iter().any(LogicalType::nullable) { result.maybe() } else { result }
 }
 
 fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
@@ -124,7 +131,7 @@ fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
     });
     let ty = if nanos { ScalarType::Interval(IntervalUnit::MonthDayNano) } else { ScalarType::IntervalMonthDayMicro };
     let ty = LogicalType::Scalar(ty);
-    Ok(if args.iter().any(LogicalType::nullable) { ty.maybe() } else { ty })
+    Ok(nullable_temporal(args, ty))
 }
 
 fn tstz_ty() -> LogicalType {

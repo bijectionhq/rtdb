@@ -174,6 +174,12 @@ fn interval_month_field(field: Option<TemporalField>) -> Option<IntervalMonthFie
         Some(TemporalField::Millennium) => Some(IntervalMonthField::Millennium),
         Some(TemporalField::Century) => Some(IntervalMonthField::Century),
         Some(TemporalField::Decade) => Some(IntervalMonthField::Decade),
+        _ => within_year_field(field),
+    }
+}
+
+fn within_year_field(field: Option<TemporalField>) -> Option<IntervalMonthField> {
+    match field {
         Some(TemporalField::Year) => Some(IntervalMonthField::Year),
         Some(TemporalField::Quarter) => Some(IntervalMonthField::Quarter),
         Some(TemporalField::Month) => Some(IntervalMonthField::Month),
@@ -182,14 +188,9 @@ fn interval_month_field(field: Option<TemporalField>) -> Option<IntervalMonthFie
 }
 
 fn interval_clock_millis(field: Option<TemporalField>, precision: &str) -> Result<i64> {
-    match field {
-        Some(TemporalField::Hour) => Ok(3_600_000),
-        Some(TemporalField::Minute) => Ok(60_000),
-        Some(TemporalField::Second) => Ok(1_000),
-        Some(TemporalField::Millisecond) => Ok(1),
-        Some(TemporalField::Microsecond) => Ok(0),
-        _ => Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}"))),
-    }
+    field.and_then(crate::calendar_fields::clock_quantum_nanos)
+        .map(|nanos| nanos / 1_000_000)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}")))
 }
 
 fn rebuild_interval(template: &Value, months: i32, days: i32, clock: i64) -> Value {
@@ -220,14 +221,8 @@ fn truncate_interval(value: &Value, precision: &str) -> Result<Option<Value>> {
     if let Some(mf) = interval_month_field(field) {
         months = cut_field(months, temporal_step::interval_month_quantum(mf))?;
         (days, clock) = (0, 0);
-    } else if matches!(field, Some(TemporalField::Week)) {
-        days = cut_field(days, 7)?;
-        clock = 0;
-    } else if matches!(field, Some(TemporalField::Day)) {
-        clock = 0;
     } else {
-        let quantum = temporal_step::interval_clock_quantum(interval_clock_millis(field, precision)?, ticks_per_ms);
-        clock = cut_tick(clock, quantum, Cut::TowardZero).ok_or_else(overflow)?;
+        (days, clock) = truncate_day_time(field, precision, days, clock, ticks_per_ms)?;
     }
     Ok(Some(rebuild_interval(value, months, days, clock)))
 }
@@ -275,6 +270,13 @@ fn trunc_year_scale_field(field: TemporalField, year: i32, month: u32) -> Result
         F::Millennium => trunc_first_day(age_start(year, 1_000), 1).map(Some),
         F::Century => trunc_first_day(age_start(year, 100), 1).map(Some),
         F::Decade => trunc_first_day(decade_of(year) * 10, 1).map(Some),
+        _ => trunc_within_year(field, year, month),
+    }
+}
+
+fn trunc_within_year(field: TemporalField, year: i32, month: u32) -> Result<Option<CivilDateTime>> {
+    use TemporalField as F;
+    match field {
         F::Year => trunc_first_day(i64::from(year), 1).map(Some),
         F::Quarter => trunc_first_day(i64::from(year), quarter_start(month)).map(Some),
         F::Month => trunc_first_day(i64::from(year), month).map(Some),
@@ -294,41 +296,19 @@ fn trunc_calendar_field(field: Option<TemporalField>, local: CivilDateTime, sour
 }
 
 fn trunc_clock_field(field: Option<TemporalField>, local: CivilDateTime, precision: &str) -> Result<CivilDateTime> {
-    use TemporalField as F;
-    match field {
-        Some(F::Hour) => trunc_within_day(local, 3_600_000_000_000),
-        Some(F::Minute) => trunc_within_day(local, 60_000_000_000),
-        Some(F::Second) => trunc_within_day(local, 1_000_000_000),
-        Some(F::Millisecond) => trunc_within_day(local, 1_000_000),
-        Some(F::Microsecond) => trunc_within_day(local, 1_000),
-        _ => Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {precision}"))),
-    }
+    let quantum = field.and_then(crate::calendar_fields::clock_quantum_nanos)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {precision}")))?;
+    trunc_within_day(local, quantum)
 }
 
 fn rebuild_truncated_temporal(source: &Value, truncated: CivilDateTime, zone: ZoneId) -> Result<Value> {
     match source {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-            let unit = match source.logical_type() {
-                LogicalType::Scalar(ScalarType::DateMilli) => {
-                    truncated.date().epoch_day().checked_mul(86_400_000).ok_or_else(overflow)?;
-                    DateUnit::Millisecond
-                }
-                _ => {
-                    i32::try_from(truncated.date().epoch_day()).map_err(|_| overflow())?;
-                    DateUnit::Day
-                }
-            };
-            Ok(Value::calendar_date(truncated.date(), unit))
+            truncated_date(source, truncated)
         }
         Value::Timestamp { value, unit, timezone, .. } => {
             let per_sec = unit.units_per_second();
-            let (secs, nanos) = if timezone.is_some() {
-                let offset = zone.offset_at(value.div_euclid(per_sec))?;
-                let inst = zone.resolve_local(truncated, Some(offset))?;
-                (inst.seconds(), inst.nanos())
-            } else {
-                (truncated.epoch_second(), truncated.nano())
-            };
+            let (secs, nanos) = truncated_instant(truncated, zone, timezone.is_some(), value.div_euclid(per_sec))?;
             let ticks = secs.checked_mul(per_sec)
                 .and_then(|s| s.checked_add(i64::from(nanos) / (1_000_000_000 / per_sec)))
                 .ok_or_else(overflow)?;
@@ -345,13 +325,21 @@ pub(super) fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
     };
     let precision = precision.to_ascii_lowercase();
     if let Some(result) = truncate_interval(source, &precision)? { return Ok(result); }
-    let field = field_named(&precision);
+    truncate_source(args, source, ctx, &precision)
+}
+
+fn truncate_source(args: &[Value], source: &Value, ctx: &EvalContext<'_>, precision: &str) -> Result<Value> {
+    let field = field_named(precision);
     if let Some(result) = truncate_subsecond_timestamp(source, field)? { return Ok(result); }
+    truncate_civil(args, source, ctx, field, precision)
+}
+
+fn truncate_civil(args: &[Value], source: &Value, ctx: &EvalContext<'_>, field: Option<TemporalField>, precision: &str) -> Result<Value> {
     let zone = date_trunc_zone(args, source, ctx)?;
     let (local, _) = to_civil_datetime(source, zone)?;
     let truncated = match trunc_calendar_field(field, local, source)? {
         Some(dt) => dt,
-        None => trunc_clock_field(field, local, &precision)?,
+        None => trunc_clock_field(field, local, precision)?,
     };
     rebuild_truncated_temporal(source, truncated, zone)
 }
@@ -409,6 +397,10 @@ pub(super) fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Val
     };
     let default_origin = Value::instant(0, TimeUnit::Microsecond, "UTC");
     let origin = match args.get(2) { Some(o) => o, None => &default_origin };
+    bin_timestamp(stride, source, origin, ctx)
+}
+
+fn bin_timestamp(stride: &Value, source: &Value, origin: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
     let (source_unit, source_zone) = bin_coordinate(source)?;
     let (origin_unit, origin_zone) = bin_coordinate(origin)?;
     let localize = temporal_step::date_bin_localize_needed(source_zone.is_some(), origin_zone.is_some())
@@ -431,6 +423,10 @@ pub(super) fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> R
     let [stride, source, origin] = args else {
         return Err(time_err("Integer DATE_BIN expects a stride, source and origin"));
     };
+    bin_integer(stride, source, origin)
+}
+
+fn bin_integer(stride: &Value, source: &Value, origin: &Value) -> Result<Value> {
     let (Some(stride), Some(source), Some(origin)) = (integer(stride), integer(source), integer(origin)) else {
         return Err(time_err("Integer DATE_BIN requires integers"));
     };
@@ -470,6 +466,10 @@ pub(super) fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         [start] => { today = eval_current_date(&[], ctx)?; (&today, start) }
         _ => return Err(time_err("AGE expects 1 or 2 arguments")),
     };
+    age_between(end, start, ctx)
+}
+
+fn age_between(end: &Value, start: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
     let nanos = [end, start].into_iter().any(|v| matches!(v, Value::Timestamp { unit: TimeUnit::Nanosecond, .. }));
     let (end_dt, _) = to_civil_datetime(end, ctx.timezone)?;
     let (start_dt, _) = to_civil_datetime(start, ctx.timezone)?;
@@ -522,14 +522,14 @@ pub(super) fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
         [stride, from, to, origin] => (stride, from, to, Some(origin)),
         _ => return Err(time_err("RANGE_BINS expects a stride, two bounds and an optional origin")),
     };
+    build_range_bins(stride, from, to, origin, ctx)
+}
+
+fn build_range_bins(stride: &Value, from: &Value, to: &Value, origin: Option<&Value>, ctx: &EvalContext<'_>) -> Result<Value> {
     let stride = range_bin_stride_micros(stride)?;
     let from = range_bin_coordinate(from, ctx)?;
     let to = range_bin_coordinate(to, ctx)?;
-    let origin_nanos = match origin { Some(o) => range_bin_coordinate(o, ctx)?, None => 0 };
-    if origin_nanos % 1_000 != 0 {
-        return Err(time_err("RANGE_BINS requires an origin at a whole microsecond"));
-    }
-    let origin = temporal_step::range_bins_origin_micros(origin_nanos).ok_or_else(overflow)?;
+    let origin = range_origin(origin, ctx)?;
     rtdb_storage_encoding::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
 }
 
@@ -547,15 +547,7 @@ pub(super) fn eval_at_time_zone(args: &[Value], ctx: &EvalContext<'_>) -> Result
     let [ts, zone] = args else { return Err(time_err("AT TIME ZONE expects 2 arguments")); };
     if crate::kernel_step::strict_pair_null(is_null(ts), is_null(zone)) { return Ok(Value::Null); }
     let Value::Utf8(z) = zone else { return Err(time_err("AT TIME ZONE requires text zone")); };
-    let target = match ts {
-        Value::Timestamp { unit, timezone: Some(_), .. } => {
-            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
-        }
-        Value::Timestamp { unit, timezone: None, .. } => {
-            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.clone()), precision: None }
-        }
-        _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
-    };
+    let target = at_zone_target(ts, z)?;
     let zctx = crate::context::EvalContext { timezone: rtdb_storage_encoding::zone::ZoneId::parse(z)?, ..*ctx };
     crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
 }
@@ -585,5 +577,62 @@ fn a_bin_is_exact_to_the_nanosecond_whatever_the_unit_of_its_source() {
     for (source, start) in [(10, 9_000), (0, 0), (-1, -1_500)] {
         let bin = eval_date_bin(&[stride.clone(), Value::instant(source, TimeUnit::Microsecond, "UTC")], &ctx).unwrap();
         assert_eq!(bin, Value::instant(start, TimeUnit::Nanosecond, "UTC"));
+    }
+}
+
+fn at_zone_target(ts: &Value, z: &str) -> Result<crate::CastTarget> {
+    let target = match ts {
+        Value::Timestamp { unit, timezone: Some(_), .. } => {
+            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
+        }
+        Value::Timestamp { unit, timezone: None, .. } => {
+            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.to_owned()), precision: None }
+        }
+        _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
+    };
+    Ok(target)
+}
+
+fn range_origin(origin: Option<&Value>, ctx: &EvalContext<'_>) -> Result<i64> {
+    let origin_nanos = match origin { Some(o) => range_bin_coordinate(o, ctx)?, None => 0 };
+    if origin_nanos % 1_000 != 0 {
+        return Err(time_err("RANGE_BINS requires an origin at a whole microsecond"));
+    }
+    let origin = temporal_step::range_bins_origin_micros(origin_nanos).ok_or_else(overflow)?;
+    Ok(origin)
+}
+
+fn truncated_date(source: &Value, truncated: CivilDateTime) -> Result<Value> {
+    let unit = match source.logical_type() {
+        LogicalType::Scalar(ScalarType::DateMilli) => {
+            truncated.date().epoch_day().checked_mul(86_400_000).ok_or_else(overflow)?;
+            DateUnit::Millisecond
+        }
+        _ => {
+            i32::try_from(truncated.date().epoch_day()).map_err(|_| overflow())?;
+            DateUnit::Day
+        }
+    };
+    Ok(Value::calendar_date(truncated.date(), unit))
+}
+
+fn truncate_day_time(field: Option<TemporalField>, precision: &str, days: i32, clock: i64, ticks_per_ms: i64) -> Result<(i32, i64)> {
+    match field {
+        Some(TemporalField::Week) => Ok((cut_field(days, 7)?, 0)),
+        Some(TemporalField::Day) => Ok((days, 0)),
+        _ => {
+            let quantum = temporal_step::interval_clock_quantum(interval_clock_millis(field, precision)?, ticks_per_ms);
+            Ok((days, cut_tick(clock, quantum, Cut::TowardZero).ok_or_else(overflow)?))
+        }
+    }
+}
+
+fn truncated_instant(truncated: CivilDateTime, zone: ZoneId, zoned: bool, second: i64) -> Result<(i64, u32)> {
+    if zoned {
+        let offset = zone.offset_at(second)?;
+        let inst = zone.resolve_local(truncated, Some(offset))?;
+        Ok((inst.seconds(), inst.nanos()))
+    } else {
+        Ok((truncated.epoch_second(), truncated.nano()))
     }
 }

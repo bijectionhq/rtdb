@@ -22105,6 +22105,7 @@ rust/crates/lang/src/functions/string.rs	trim_def	shell	thin string scalar wrapp
 rust/crates/lang/src/functions/string.rs	utf8_nullable	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/temporal.rs	age_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	bin_and_age_defs	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal.rs	bin_output_type	shell	Project origin shape and preserve timestamp timezone.
 rust/crates/lang/src/functions/temporal.rs	bin_stride_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	clock_defs	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	clock_unit	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -22113,6 +22114,7 @@ rust/crates/lang/src/functions/temporal.rs	defs	shell	thin temporal scalar wrapp
 rust/crates/lang/src/functions/temporal.rs	epoch_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	extract_and_trunc_defs	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	fraction_digits	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal.rs	nullable_temporal	shell	Lift scalar result over nullable temporal operands.
 rust/crates/lang/src/functions/temporal.rs	range_bin_element_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	second_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	seconds_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -22169,12 +22171,21 @@ rust/crates/lang/src/regex.rs	replacement_parts	shell	Splits the template at lit
 rust/crates/lang/src/row_codes.rs	is_of_a_row	shell	Supplies the kind, code name and projected name list to failure_scope and checks for Row.
 rust/crates/lang/src/row_codes.rs	of_a_row	shell	Forwards successes and sends the original anomaly to place_failure with the result of failure_scope. The constant list projects names from the declared codes.
 rust/crates/lang/src/series.rs	advance_timestamp	shell	applies the selected calendar movement before clock_step checks direction and bounds
+rust/crates/lang/src/series.rs	append_integer	shell	Reserve, poll cancellation and pack counted series members.
 rust/crates/lang/src/series.rs	append_temporal	shell	reserves additional_slots and polls cancellation on check_due before each temporal append
 rust/crates/lang/src/series.rs	cardinality	shell	Wraps IntegerSeries::cardinality as a SQL INTEGER and maps null or temporal results of prepare to NULL or a type refusal.
+rust/crates/lang/src/series.rs	count_error	shell	Map count refusal to the SQL anomaly.
 rust/crates/lang/src/series.rs	element	shell	Projects the three scalar types into SeriesInput, calls member and wraps its element type or mismatch.
 rust/crates/lang/src/series.rs	emit	shell	emits the current calendar member and advances only when CalendarCursor requests a successor
+rust/crates/lang/src/series.rs	emit_date	shell	Apply cursor advance to a civil date before packing the emitted day.
+rust/crates/lang/src/series.rs	flag_type	shell	Project nullable boolean flag for typed_operands.
+rust/crates/lang/src/series.rs	initial_position	shell	Project validated endpoints into a funded calendar cursor position.
+rust/crates/lang/src/series.rs	integer_at	shell	Decode index and pack optional series lookup.
+rust/crates/lang/src/series.rs	interval_input	shell	Project storage interval unit for member resolution.
+rust/crates/lang/src/series.rs	join_series_strides	shell	Fold result legs over stride and inclusion type products.
 rust/crates/lang/src/series.rs	materialize	shell	Reserves the slots selected by series_step and appends successive members under check_due.
 rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to the fixed GENERATE_SERIES argument diagnostic.
+rust/crates/lang/src/series.rs	move_calendar	shell	Apply the calendar step using the supplied or UTC zone.
 rust/crates/lang/src/series.rs	next_value	shell	Materializes the point admitted by CalendarCursor::take and passes the zone or date operation to the calendar library, preserving clock_step refusals.
 rust/crates/lang/src/series.rs	nth	shell	Converts an integer operand to the subscript for IntegerSeries::lookup and wraps a missing cell as NULL.
 rust/crates/lang/src/series.rs	of	shell	Projects the fields of each interval value and uses millis_to_nanos for the day-time representation.
@@ -22182,9 +22193,12 @@ rust/crates/lang/src/series.rs	prepare	shell	Projects evaluated values into seri
 rust/crates/lang/src/series.rs	prepare_temporal	shell	Reserves scratch_total, materializes the date or timestamp shape from element and starts the cursor with the direction selected from the interval.
 rust/crates/lang/src/series.rs	reserve_slots	shell	charges reservation_bytes before reserving space for series members
 rust/crates/lang/src/series.rs	result_type	shell	Traverses the Cartesian product of the legs selected by operands and joins the results of series_type, propagating its first refusal.
+rust/crates/lang/src/series.rs	scalar_argument	shell	Project logical scalar operands for typed_operands.
+rust/crates/lang/src/series.rs	series_flag	shell	Project flag to the checked series route.
 rust/crates/lang/src/series.rs	series_input	shell	projects scalar metadata for the contracted member selection
 rust/crates/lang/src/series.rs	series_type	shell	Projects scalar and Boolean type legs into typed_operands, wraps an admitted element as a list and translates null and mismatch.
 rust/crates/lang/src/series.rs	series_value	shell	projects absent and signed inputs for series_route
+rust/crates/lang/src/series.rs	signed_operand	shell	Widen only signed integer storage variants for series_route.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
 rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use the same lift_rows path as scalar callbacks.
 rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
@@ -36715,10 +36729,15 @@ rust/crates/lang/src/functions/string/execution.rs	trim	shell	Unpack matching te
 rust/crates/lang/src/functions/string/execution.rs	trim_bytes	shell	Copy the byte interval selected by the trim bounds.
 rust/crates/lang/src/functions/string/execution.rs	trim_text	shell	Apply the declared trim side to Unicode scalar values.
 rust/crates/lang/src/functions/temporal.rs	normalize_timezone	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
+rust/crates/lang/src/functions/temporal/execution.rs	age_between	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
+rust/crates/lang/src/functions/temporal/execution.rs	at_zone_target	shell	Project timestamp zone presence to a cast target.
 rust/crates/lang/src/functions/temporal/execution.rs	bin_coordinate	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	bin_integer	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
 rust/crates/lang/src/functions/temporal/execution.rs	bin_stride_nanos	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	bin_stride_parts	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	bin_ticks	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	bin_timestamp	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
+rust/crates/lang/src/functions/temporal/execution.rs	build_range_bins	shell	Convert range operands in order and construct lazy bins.
 rust/crates/lang/src/functions/temporal/execution.rs	clock_precision	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	clock_ticks	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	clock_time	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -36748,6 +36767,7 @@ rust/crates/lang/src/functions/temporal/execution.rs	is_null	shell	thin temporal
 rust/crates/lang/src/functions/temporal/execution.rs	positive_stride	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	range_bin_coordinate	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	range_bin_stride_micros	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	range_origin	shell	Validate origin alignment before checked microsecond conversion.
 rust/crates/lang/src/functions/temporal/execution.rs	rebuild_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	rebuild_truncated_temporal	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	seconds_value	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -36758,10 +36778,17 @@ rust/crates/lang/src/functions/temporal/execution.rs	trunc_clock_field	shell	thi
 rust/crates/lang/src/functions/temporal/execution.rs	trunc_first_day	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	trunc_week_field	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal/execution.rs	trunc_within_day	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	trunc_within_year	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
 rust/crates/lang/src/functions/temporal/execution.rs	trunc_year_scale_field	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	truncate_civil	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
+rust/crates/lang/src/functions/temporal/execution.rs	truncate_day_time	shell	Adapt week, day or clock precision to field and tick cuts.
 rust/crates/lang/src/functions/temporal/execution.rs	truncate_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	truncate_source	shell	Try exact timestamp truncation before civil conversion.
 rust/crates/lang/src/functions/temporal/execution.rs	truncate_subsecond_timestamp	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	truncated_date	shell	Check date storage range before restoring its unit.
+rust/crates/lang/src/functions/temporal/execution.rs	truncated_instant	shell	Resolve local civil time with original offset on zoned timestamps.
 rust/crates/lang/src/functions/temporal/execution.rs	unpack_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
+rust/crates/lang/src/functions/temporal/execution.rs	within_year_field	shell	Adapt typed temporal inputs and restore outputs around calendar and binning steps.
 rust/crates/lang/src/functions/volatile_effects/execution.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/functions/volatile_effects/execution.rs	eval_random	shell	Reads one entropy draw and converts the numerator and power-of-two denominator from random_fraction to binary64.
 rust/crates/lang/src/kernel/execution.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.

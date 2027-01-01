@@ -362,3 +362,30 @@ mod tests {
         assert_eq!([19_800, -12_600, -1_800, 0].map(offset_parts), [(5, 30), (-3, -30), (0, -30), (0, 0)]);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (field is Hour) <==> (out == Some(3_600_000_000_000i64)),
+    (field is Minute) <==> (out == Some(60_000_000_000i64)),
+    (field is Second) <==> (out == Some(1_000_000_000i64)),
+    (field is Millisecond) <==> (out == Some(1_000_000i64)),
+    (field is Microsecond) <==> (out == Some(1_000i64)),
+    (out is Some) <==> (field is Hour || field is Minute || field is Second || field is Millisecond || field is Microsecond),
+))]
+pub(crate) fn clock_quantum_nanos(field: TemporalField) -> Option<i64> {
+    match field {
+        TemporalField::Hour => Some(3_600_000_000_000),
+        TemporalField::Minute => Some(60_000_000_000),
+        TemporalField::Second => Some(1_000_000_000),
+        TemporalField::Millisecond => Some(1_000_000),
+        TemporalField::Microsecond => Some(1_000),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn clock_precision_stops_at_microseconds() {
+    assert_eq!(clock_quantum_nanos(TemporalField::Microsecond), Some(1_000));
+    assert_eq!(clock_quantum_nanos(TemporalField::Hour), Some(3_600_000_000_000));
+    assert_eq!(clock_quantum_nanos(TemporalField::Day), None);
+}
