@@ -87,7 +87,11 @@
     "proof::commit::advances": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
-    "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
+    "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::ends_rise": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::written_by": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::written_once": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::rolled_without_gap": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
   },
   "controls": {
     "a_seal_forgets_its_segment": {

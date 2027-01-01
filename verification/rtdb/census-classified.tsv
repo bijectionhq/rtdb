@@ -29644,7 +29644,7 @@ rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error 
 rust/crates/recovery-proof/src/certificate.rs	check	shell	Checks the bucket and header, walks the certificate and object names under one prefix, rejects registrations and repeats, then checks the suffix.
 rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Maps header_step to the first failing certificate field.
 rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Passes the database and version match from Cut::is_at, both log positions and both times to image_cut_matches and maps a mismatch to a recovery fault.
-rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Folds advance_extent over the suffix from the base end and maps failure there or in suffix_reaches_cut to the corresponding certificate fault.
+rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Collects the extents of the suffix and maps the verdict of suffix over them to the certificate fault.
 rust/crates/recovery-proof/src/certificate.rs	describe	shell	Converts the plaintext length, checks object_size_nonzero and records the digest and supplied extent.
 rust/crates/recovery-proof/src/certificate.rs	from	shell	Passes the anomaly kind and missing-object detail to refusal_is_integrity and wraps the original anomaly in the selected refusal.
 rust/crates/recovery-proof/src/certificate.rs	verify	shell	Computes the plaintext length and digest and passes their matches against the inventory to object_plaintext_matches.

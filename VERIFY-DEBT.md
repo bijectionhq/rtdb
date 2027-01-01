@@ -15511,3 +15511,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   No test connects with a certificate: the tests open the in-memory cluster, which is told the access. That `LogWriter::connect` refuses a reader's certificate is Logkeeper's test `each_handle_connects_with_the_role_that_it_needs`.
   - [ ] `cargo test --locked -p rtdb-writer --test member_certificate`, `cargo test --locked -p rtdb-testkit --test log_boundary`, and the builds of `rtdb-log` with no feature, with `stream` and with `test-support`.
   - [ ] Cargo Verus for `rtdb-log` with the two new controls, Verus area `log_adapter_steps` with its four new controls, `lake build RTDB.Log.Adapter`, and link area `log_adapter` with its two new controls.
+- **proof(recovery-proof,frame-evidence): state coverage over a whole certificate and a whole chain of seals (by reading).**
+  `recovery_step::suffix` walks the extents that `CertificateBody` names, and `extent_holding` and `extents_apart` say that the base and the suffix hold each position through the signed cut once.
+  `commit::written_by`, `written_once` and `rolled_without_gap` say the same of the batches that an admitted chain of seals wrote, and of the segment that continues it.
+  Nothing was compiled, tested or proved. A text search found each of the ten new controls' edits once.
+  Both are statements about evidence that a reader checks. They do not join a fork's image to the records of its parent, nor the steps of the running service to `KeeperRun.Execution.next`; both stay open.
+  - [ ] `cargo test --locked -p rtdb-recovery-proof a_certificate_holds_every_position_through_its_cut_once`
+  - [ ] Cargo Verus for `rtdb-recovery-proof` and `rtdb-frame-evidence` with the ten new controls, Verus area `w12_aigabw_steps` and dependency area `packet_cover`.

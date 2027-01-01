@@ -54,6 +54,91 @@ pub open spec fn image_cut_matches_spec(
 ) -> bool {
     same_basis && position == through && time == certified_time
 }
+
+/// Where the first `n` extents end when each begins right after the one before it. `None` once one does not.
+pub open spec fn extent_end(base: u64, extents: Seq<(u64, u64)>, n: int) -> Option<u64>
+    decreases n,
+{
+    if n <= 0 {
+        Some(base)
+    } else {
+        match extent_end(base, extents, n - 1) {
+            Some(before) => advance_extent_spec(before, extents[n - 1].0, extents[n - 1].1),
+            None => None,
+        }
+    }
+}
+
+/// No later extent closes a gap.
+pub proof fn gap_stays(base: u64, extents: Seq<(u64, u64)>, n: int, m: int)
+    requires extent_end(base, extents, n) is None, n <= m,
+    ensures extent_end(base, extents, m) is None,
+    decreases m - n,
+{
+    if n < m {
+        gap_stays(base, extents, n, m - 1);
+    }
+}
+
+/// Each extent lies above the base and ends at or below the end of the walk.
+pub proof fn extent_within(base: u64, extents: Seq<(u64, u64)>, n: int, i: int)
+    requires 0 <= i < n, extent_end(base, extents, n) is Some,
+    ensures
+        base < extents[i].0,
+        extents[i].0 <= extents[i].1,
+        extents[i].1 <= extent_end(base, extents, n)->0,
+    decreases n,
+{
+    assert(extent_end(base, extents, n - 1) is Some);
+    if i < n - 1 {
+        extent_within(base, extents, n - 1, i);
+    } else if n > 1 {
+        extent_within(base, extents, n - 1, n - 2);
+    } else {
+        assert(extent_end(base, extents, 0) == Some(base));
+    }
+}
+
+/// The extent that holds a position above the base. So an image at the base and its suffix miss none through the cut.
+pub proof fn extent_holding(base: u64, extents: Seq<(u64, u64)>, n: int, position: u64) -> (at: int)
+    requires 0 <= n, extent_end(base, extents, n) is Some, base < position <= extent_end(base, extents, n)->0,
+    ensures 0 <= at < n, extents[at].0 <= position <= extents[at].1,
+    decreases n,
+{
+    if n == 0 {
+        0
+    } else {
+        assert(extent_end(base, extents, n - 1) is Some);
+        if position <= extent_end(base, extents, n - 1)->0 {
+            extent_holding(base, extents, n - 1, position)
+        } else {
+            n - 1
+        }
+    }
+}
+
+/// An extent ends before every later one begins, so no position is replayed twice.
+pub proof fn extents_apart(base: u64, extents: Seq<(u64, u64)>, n: int, i: int, j: int)
+    requires 0 <= i < j < n, extent_end(base, extents, n) is Some,
+    ensures extents[i].1 < extents[j].0,
+{
+    if extent_end(base, extents, j + 1) is None {
+        gap_stays(base, extents, j + 1, n);
+    }
+    assert(extent_end(base, extents, j) is Some);
+    extent_within(base, extents, j, i);
+}
+}
+
+/// What the extents of a certificate say of the cut that it signs.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Suffix {
+    /// An extent does not begin right after the one before it.
+    Gap,
+    /// The extents end at another position than the signed one.
+    Elsewhere,
+    Reaches,
 }
 
 /// A locator is unique within each listing. Only its identical certificate may occur in both.
@@ -217,6 +302,36 @@ pub(crate) fn suffix_reaches_cut(through: u64, certified: u64) -> bool {
     certified == through
 }
 
+/// Walks the suffix from the last position of the base image. `extent_holding` and `extents_apart` say what `Reaches` gives:
+/// the base and the suffix hold each position above the base through the signed cut, and each once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Reaches) == (extent_end(base, extents@, extents@.len() as int) == Some(certified)),
+    (out is Gap) == (extent_end(base, extents@, extents@.len() as int) is None),
+))]
+pub(crate) fn suffix(base: u64, extents: &[(u64, u64)], certified: u64) -> Suffix {
+    let mut through = base;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= extents@.len(),
+            extent_end(base, extents@, i as int) == Some(through),
+        decreases extents@.len() - i,
+    ))]
+    while i < extents.len() {
+        let extent = extents[i];
+        through = match advance_extent(through, extent.0, extent.1) {
+            Some(end) => end,
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { gap_stays(base, extents@, i as int + 1, extents@.len() as int); }
+                return Suffix::Gap;
+            }
+        };
+        i += 1;
+    }
+    if suffix_reaches_cut(through, certified) { Suffix::Reaches } else { Suffix::Elsewhere }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_suffix_extends_the_base_without_gaps_overlap_or_wraparound() {
@@ -229,6 +344,18 @@ fn a_suffix_extends_the_base_without_gaps_overlap_or_wraparound() {
     assert!(suffix_reaches_cut(11, 11));
     assert!(!suffix_reaches_cut(10, 11));
     assert!(!suffix_reaches_cut(12, 11));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_certificate_holds_every_position_through_its_cut_once() {
+    assert_eq!(suffix(7, &[], 7), Suffix::Reaches);
+    assert_eq!(suffix(7, &[], 8), Suffix::Elsewhere);
+    assert_eq!(suffix(7, &[(8, 9), (10, 12)], 12), Suffix::Reaches);
+    assert_eq!(suffix(7, &[(8, 9), (10, 12)], 11), Suffix::Elsewhere);
+    assert_eq!(suffix(7, &[(8, 9), (11, 12)], 12), Suffix::Gap);
+    assert_eq!(suffix(7, &[(8, 9), (9, 12)], 12), Suffix::Gap);
+    assert_eq!(suffix(7, &[(9, 9), (8, 12)], 12), Suffix::Gap);
 }
 
 /// The basis binds the database and logical version independently of the physical log position.

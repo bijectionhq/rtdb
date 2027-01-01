@@ -145,15 +145,13 @@ impl CertificateBody {
     }
 
     fn check_suffix_continuity(&self) -> Result<()> {
-        let mut through = self.base.last;
-        for extent in &self.suffix {
-            through = recovery_step::advance_extent(through, extent.first, extent.last)
-                .ok_or_else(|| fault("Recovery certificate does not cover a contiguous suffix"))?;
+        use recovery_step::Suffix;
+        let extents: Vec<_> = self.suffix.iter().map(|object| (object.first, object.last)).collect();
+        match recovery_step::suffix(self.base.last, &extents, self.through) {
+            Suffix::Gap => Err(fault("Recovery certificate does not cover a contiguous suffix")),
+            Suffix::Elsewhere => Err(fault("Recovery inventory does not reach the certified cut")),
+            Suffix::Reaches => Ok(()),
         }
-        if !recovery_step::suffix_reaches_cut(through, self.through) {
-            return Err(fault("Recovery inventory does not reach the certified cut"));
-        }
-        Ok(())
     }
 
     pub fn check_image_cut(&self, physical: Lsn, logical: TimedCut) -> Result<()> {

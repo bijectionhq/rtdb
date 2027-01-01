@@ -100,6 +100,81 @@ pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSe
         links[n - 1].endpoint();
     }
 }
+
+/// The batch of this seal wrote `position` in its segment.
+pub open spec fn wrote(link: VerifiedSeal, position: u64) -> bool {
+    link.value().previous_last.0 < position <= link.value().last.0
+}
+
+/// The end of a chain never moves back from one link to a later one.
+pub proof fn ends_rise(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, i: int, j: int)
+    requires linked(segment, seal, links), 0 <= i <= j <= links.len(),
+    ensures end_of(segment, seal, links, i).last.0 <= end_of(segment, seal, links, j).last.0,
+    decreases j,
+{
+    if i < j {
+        ends_rise(segment, seal, links, i, j - 1);
+        assert(extends(segment, seal, links, j - 1));
+        links[j - 1].endpoint();
+    }
+}
+
+/// The link whose batch wrote a position above the first seal. A chain that is admitted leaves no position of the
+/// segment unwritten: its batches are the appends of one writer, in order.
+pub proof fn written_by(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int, position: u64) -> (at: int)
+    requires
+        linked(segment, seal, links), 0 <= n <= links.len(),
+        seal.last.0 < position <= end_of(segment, seal, links, n).last.0,
+    ensures 0 <= at < n, wrote(links[at], position),
+    decreases n,
+{
+    if n == 0 {
+        0
+    } else {
+        assert(extends(segment, seal, links, n - 1));
+        links[n - 1].endpoint();
+        if position <= end_of(segment, seal, links, n - 1).last.0 {
+            written_by(segment, seal, links, n - 1, position)
+        } else {
+            n - 1
+        }
+    }
+}
+
+/// No later batch of an admitted chain writes a position again.
+pub proof fn written_once(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, i: int, j: int, position: u64)
+    requires linked(segment, seal, links), 0 <= i < j < links.len(), wrote(links[i], position),
+    ensures !wrote(links[j], position),
+{
+    links[i].endpoint();
+    assert(end_of(segment, seal, links, i + 1).last == links[i].value().last);
+    ends_rise(segment, seal, links, i + 1, j);
+    assert(extends(segment, seal, links, j));
+}
+
+/// A successor's segment begins where the chain ends. Each position from the first seal to the successor's commit was
+/// written by a link, or lies in the successor's segment and in no link.
+pub proof fn rolled_without_gap(
+    segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, next: Continuation, position: u64,
+)
+    requires
+        linked(segment, seal, links), continued(end_of(segment, seal, links, links.len() as int), next),
+        seal.last.0 < position <= next.seal.value().commit.0,
+    ensures
+        (position < next.base.0) == (exists|i: int| 0 <= i < links.len() && #[trigger] wrote(links[i], position)),
+{
+    let n = links.len() as int;
+    if position < next.base.0 {
+        let at = written_by(segment, seal, links, n, position);
+        assert(wrote(links[at], position));
+    } else {
+        assert forall|i: int| 0 <= i < n implies !#[trigger] wrote(links[i], position) by {
+            links[i].endpoint();
+            assert(end_of(segment, seal, links, i + 1).last == links[i].value().last);
+            ends_rise(segment, seal, links, i + 1, n);
+        }
+    }
+}
 }
 
 /// Whether signatures show `at` committed, for a batch that `seal` seals in `segment`. `None` when the links do not each

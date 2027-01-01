@@ -99606,7 +99606,11 @@
         "rtdb_frame_evidence::certificate::certificate_step::read_routes": "rust/crates/frame-evidence/src/certificate_step.rs",
         "rtdb_frame_evidence::writer_evidence::check::seal_checks": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::certificate::certificate_step::time_admitted": "rust/crates/frame-evidence/src/certificate_step.rs",
-        "rtdb_frame_evidence::frame_header::idle::rounds_step::vote_set": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs"
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::vote_set": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::ends_rise": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::written_by": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::written_once": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::rolled_without_gap": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
       },
       "areas_only": [
         "rust/crates/frame-evidence/src/frame_header/opening.rs",
@@ -102396,6 +102400,34 @@
           "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
           "find": "    valid_count && !wrong_nonce\n",
           "replace": "    valid_count\n"
+        },
+        "a_chain_rises_by_its_last_link_alone": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::ends_rise",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "        ends_rise(segment, seal, links, i, j - 1);\n",
+          "replace": "",
+          "defect": "Claim that a chain never moves back from its last link alone."
+        },
+        "a_position_is_written_by_the_link_before_its_own": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::written_by",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "        } else {\n            n - 1\n",
+          "replace": "        } else {\n            n - 2\n",
+          "defect": "Name the link before the one that wrote the position."
+        },
+        "a_later_link_may_start_below_an_earlier_end": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::written_once",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "    ends_rise(segment, seal, links, i + 1, j);\n",
+          "replace": "",
+          "defect": "Claim that two links write apart without the links between them."
+        },
+        "a_link_writes_the_first_position_of_the_successor": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::rolled_without_gap",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "(position < next.base.0) ==",
+          "replace": "(position <= next.base.0) ==",
+          "defect": "Claim that the replaced segment holds the first position of its successor."
         }
       },
       "left_out": {
@@ -165567,7 +165599,12 @@
         "rtdb_recovery_proof::recovery_step::erase_in_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::header_step": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::inventory_entry": "rust/crates/recovery-proof/src/recovery_step.rs",
-        "rtdb_recovery_proof::cell::cell_step::regional_prefix": "rust/crates/recovery-proof/src/cell/cell_step.rs"
+        "rtdb_recovery_proof::cell::cell_step::regional_prefix": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+        "rtdb_recovery_proof::recovery_step::suffix": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::extent_holding": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::gap_stays": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::extent_within": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::extents_apart": "rust/crates/recovery-proof/src/recovery_step.rs"
       },
       "controls": {
         "a_bucket_is_used_at_its_expiry": {
@@ -166336,6 +166373,48 @@
           "find": "depth >= 2 && literal\n}",
           "replace": "depth >= 1 && literal\n}",
           "defect": "Allows a single component grant."
+        },
+        "a_certificate_short_of_its_cut_is_whole": {
+          "function": "rtdb_recovery_proof::recovery_step::suffix",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "if suffix_reaches_cut(through, certified) { Suffix::Reaches }",
+          "replace": "if through <= certified { Suffix::Reaches }",
+          "defect": "Accept a certificate whose extents end before the signed cut."
+        },
+        "a_gap_in_a_certificate_reads_as_another_end": {
+          "function": "rtdb_recovery_proof::recovery_step::suffix",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "return Suffix::Gap;",
+          "replace": "return Suffix::Elsewhere;",
+          "defect": "Answer a missing extent as a suffix that ends elsewhere."
+        },
+        "a_position_is_held_by_the_extent_before_its_own": {
+          "function": "rtdb_recovery_proof::recovery_step::extent_holding",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "        } else {\n            n - 1\n",
+          "replace": "        } else {\n            n - 2\n",
+          "defect": "Name the extent before the one that holds the position."
+        },
+        "a_later_extent_closes_a_gap": {
+          "function": "rtdb_recovery_proof::recovery_step::gap_stays",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "        gap_stays(base, extents, n, m - 1);\n",
+          "replace": "",
+          "defect": "Claim that a gap stays without following the extents after it."
+        },
+        "the_first_extent_skips_a_position": {
+          "function": "rtdb_recovery_proof::recovery_step::extent_within",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "        base < extents[i].0,\n",
+          "replace": "        base + 1 < extents[i].0,\n",
+          "defect": "Claim that an unheld position lies between the base and the first extent."
+        },
+        "adjacent_extents_leave_a_position_between": {
+          "function": "rtdb_recovery_proof::recovery_step::extents_apart",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "ensures extents[i].1 < extents[j].0,",
+          "replace": "ensures extents[i].1 + 1 < extents[j].0,",
+          "defect": "Claim that two adjacent extents leave a position between them."
         }
       }
     },
