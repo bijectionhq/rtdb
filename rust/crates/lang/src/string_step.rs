@@ -353,3 +353,30 @@ fn binary_trim_keeps_interior_members_and_handles_an_empty_remainder() {
         assert_eq!(binary_trim_bounds(bytes, trim), (start, end.max(start)));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Escape { Plain, Slash, Unicode }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(action => ensures
+    action is Slash <==> (code == 34 || code == 92),
+    action is Unicode <==> code < 32,
+    action is Plain <==> (code >= 32 && code != 34 && code != 92),
+))]
+pub(crate) fn list_escape(code: u32) -> Escape {
+    match code {
+        34 | 92 => Escape::Slash,
+        0..=31 => Escape::Unicode,
+        _ => Escape::Plain,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn list_escape_distinguishes_control_characters_and_string_delimiters() {
+    assert_eq!(list_escape(31), Escape::Unicode);
+    assert_eq!(list_escape(32), Escape::Plain);
+    assert_eq!(list_escape(34), Escape::Slash);
+    assert_eq!(list_escape(92), Escape::Slash);
+    assert_eq!(list_escape(0x10ffff), Escape::Plain);
+}

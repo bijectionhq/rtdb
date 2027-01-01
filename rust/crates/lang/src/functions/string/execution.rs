@@ -83,6 +83,13 @@ fn append_str_extended(arg: &Value, out: &mut String, ctx: &EvalContext<'_>) -> 
         Value::F64(v) => out.push_str(&v.to_string()),
         Value::Keyword(k) => { out.push(':'); out.push_str(k.as_str()); }
         Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
+        other => append_str_object(other, out, ctx)?,
+    }
+    Ok(())
+}
+
+fn append_str_object(arg: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    match arg {
         Value::Uri(u) => out.push_str(u),
         Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
         | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
@@ -123,38 +130,49 @@ fn append_escaped_utf8_item(text: &str, out: &mut String, ctx: &EvalContext<'_>)
     ctx.reserve(bound)?;
     out.push('"');
     for character in text.chars() {
-        match character {
-            '"' | '\\' => { out.push('\\'); out.push(character); }
-            character if character <= '\u{001f}' => out.push_str(&format!("\\u{:04x}", u32::from(character))),
-            character => out.push(character),
-        }
+        append_escaped_char(character, out);
     }
+    out.push('"');
+    Ok(())
+}
+
+fn append_escaped_char(character: char, out: &mut String) {
+    use string_step::Escape;
+    match string_step::list_escape(u32::from(character)) {
+        Escape::Slash => { out.push('\\'); out.push(character); }
+        Escape::Unicode => out.push_str(&format!("\\u{:04x}", u32::from(character))),
+        Escape::Plain => out.push(character),
+    }
+}
+
+fn append_uri(text: &str, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    let uri = rtdb_storage_encoding::uri::UriParts::parse(text)?;
+    let bytes = string_step::str_list_uri_reserve_bytes(uri.ascii_allocation_bound()?)
+        .ok_or_else(crate::errors::overflow)?;
+    ctx.reserve(bytes)?;
+    out.push_str("#xt/uri \"");
+    out.push_str(&uri.to_ascii_string());
     out.push('"');
     Ok(())
 }
 
 fn append_list_item(value: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     match value {
-        Value::Uri(text) => {
-            let uri = rtdb_storage_encoding::uri::UriParts::parse(text)?;
-            let bytes = string_step::str_list_uri_reserve_bytes(uri.ascii_allocation_bound()?)
-                .ok_or_else(crate::errors::overflow)?;
-            ctx.reserve(bytes)?;
-            out.push_str("#xt/uri \"");
-            out.push_str(&uri.to_ascii_string());
-            out.push('"');
-        }
+        Value::Uri(text) => append_uri(text, out, ctx)?,
         Value::List(items) | Value::FixedSizeList(items) => append_str_list(items.view(), out, ctx)?,
         Value::Null | Value::Undefined => { ctx.reserve(3)?; out.push_str("nil"); }
         Value::Utf8(text) => append_escaped_utf8_item(text, out, ctx)?,
-        atom => {
-            let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else {
-                return Err(str_err("STR returns text"));
-            };
-            ctx.reserve(text.len())?;
-            out.push_str(&text);
-        }
+        atom => append_atom(atom, out, ctx)?,
     }
+    Ok(())
+}
+
+fn append_atom(atom: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else {
+        return Err(str_err("STR returns text"));
+    };
+    ctx.reserve(text.len())?;
+    out.push_str(&text);
     Ok(())
 }
 
@@ -164,6 +182,10 @@ fn append_str_list(view: rtdb_storage_encoding::list_value::ListView<'_>, out: &
         out.push_str(&text);
         return Ok(());
     }
+    append_items(view, out, ctx)
+}
+
+fn append_items(view: rtdb_storage_encoding::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     ctx.reserve(view.len().saturating_add(2))?;
     out.push('[');
     for (index, value) in view.iter().enumerate() {
@@ -188,21 +210,24 @@ pub(super) fn eval_octet_length(args: &[Value], _ctx: &EvalContext<'_>) -> Resul
     }
 }
 
+// A length past INTEGER goes to the row form, which refuses it.
+fn binary_length(value: &Value) -> Option<i32> {
+    match value {
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => i32::try_from(bytes.len()).ok(),
+        _ => None,
+    }
+}
+
 pub(super) fn octet_length_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
     let [input] = args else {
         return crate::lift::lift_elementwise_column(eval_octet_length, args, len, ty, ctx);
     };
-    // A length past INTEGER goes to the row form, which refuses it.
-    let bytes = |value: &Value| match value {
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => i32::try_from(bytes.len()).ok(),
-        _ => None,
-    };
-    if let Some(input) = ArrowInput::<BinaryArray, _>::new(*input, bytes) {
+    if let Some(input) = ArrowInput::<BinaryArray, _>::new(*input, binary_length) {
         return primitive_column::<Int32Type>(len, ctx, |row| {
             Ok(input.get(row, |array, row| array.value_length(row)))
         });
     }
-    if let Some(input) = ArrowInput::<FixedSizeBinaryArray, _>::new(*input, bytes) {
+    if let Some(input) = ArrowInput::<FixedSizeBinaryArray, _>::new(*input, binary_length) {
         return primitive_column::<Int32Type>(len, ctx, |row| {
             Ok(input.get(row, |array, _| array.value_length()))
         });
@@ -219,37 +244,48 @@ pub(super) fn concat_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, 
     };
     filled_column(len, ctx, |credit| {
         let mut output = FundedStringBuilder::new(credit);
-        'rows: for row in 0..len {
+        for row in 0..len {
             check_row(row, ctx)?;
-            let mut text = String::new();
-            for input in &inputs {
-                let Some(part) = input.get(row, StringArray::value) else {
-                    output.append_null()?;
-                    continue 'rows;
-                };
-                ctx.reserve(part.len())?;
-                text.push_str(part);
+            match concat_row(&inputs, row, ctx)? {
+                Some(text) => output.append_value(text)?,
+                None => output.append_null()?,
             }
-            output.append_value(text)?;
         }
         output.finish()
     })
 }
 
-pub(super) fn concat_binary_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
-    fn binary_input(operand: Operand<'_>) -> Option<ArrowInput<'_, BinaryArray, &[u8]>> {
-        ArrowInput::new(operand, |value| match value {
-            Value::Binary(bytes) => Some(bytes.as_slice()),
-            _ => None,
-        })
+fn concat_row<'a>(inputs: &[ArrowInput<'a, StringArray, &'a str>], row: usize, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    let mut text = String::new();
+    for input in inputs {
+        let Some(part) = input.get(row, StringArray::value) else { return Ok(None); };
+        ctx.reserve(part.len())?;
+        text.push_str(part);
     }
+    Ok(Some(text))
+}
 
+fn binary_input(operand: Operand<'_>) -> Option<ArrowInput<'_, BinaryArray, &[u8]>> {
+    ArrowInput::new(operand, |value| match value {
+        Value::Binary(bytes) => Some(bytes.as_slice()),
+        _ => None,
+    })
+}
+
+pub(super) fn concat_binary_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
     let [left, right] = args else {
         return crate::lift::lift_elementwise_column(eval_concat_binary, args, len, ty, ctx);
     };
     let (Some(left), Some(right)) = (binary_input(*left), binary_input(*right)) else {
         return crate::lift::lift_elementwise_column(eval_concat_binary, args, len, ty, ctx);
     };
+    concat_binary_inputs(left, right, len, ctx)
+}
+
+fn concat_binary_inputs<'a>(
+    left: ArrowInput<'a, BinaryArray, &'a [u8]>, right: ArrowInput<'a, BinaryArray, &'a [u8]>,
+    len: usize, ctx: &EvalContext<'_>,
+) -> Result<ChargedColumn> {
     filled_column(len, ctx, |credit| {
         let mut output = FundedBinaryBuilder::new(credit);
         for row in 0..len {
@@ -263,56 +299,48 @@ pub(super) fn concat_binary_column(args: &[Operand<'_>], len: usize, ty: &Logica
     })
 }
 
-pub(super) fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
-    }
+#[derive(Clone, Copy)]
+enum Trim { Both, Left, Right }
+
+fn trim_text(mode: Trim, text: &str, chars: &str) -> Value {
+    let set: Vec<char> = chars.chars().collect();
+    let trimmed = match mode {
+        Trim::Both => text.trim_matches(set.as_slice()),
+        Trim::Left => text.trim_start_matches(set.as_slice()),
+        Trim::Right => text.trim_end_matches(set.as_slice()),
+    };
+    Value::Utf8(trimmed.to_owned())
+}
+
+fn trim_bytes(mode: Trim, bytes: &[u8], chars: &[u8]) -> Value {
+    let (start, end) = match mode {
+        Trim::Both => string_step::binary_trim_bounds(bytes, chars),
+        Trim::Left => (string_step::trim_byte_start(bytes, chars), bytes.len()),
+        Trim::Right => (0, string_step::trim_byte_end(bytes, chars)),
+    };
+    Value::Binary(bytes.split_at(end).0.split_at(start).1.to_vec())
+}
+
+fn trim(args: &[Value], mode: Trim, message: &str) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
     match args {
-        [Value::Utf8(s), Value::Utf8(chars)] => {
-            let set: Vec<char> = chars.chars().collect();
-            Ok(Value::Utf8(s.trim_matches(set.as_slice()).to_owned()))
-        }
-        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let (start, end) = string_step::binary_trim_bounds(bytes, chars);
-            let trimmed = bytes.split_at(end).0.split_at(start).1;
-            Ok(Value::Binary(trimmed.to_vec()))
-        }
-        _ => Err(str_err("TRIM requires text arguments")),
+        [Value::Utf8(s), Value::Utf8(chars)] => Ok(trim_text(mode, s, chars)),
+        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] =>
+            Ok(trim_bytes(mode, bytes, chars)),
+        _ => Err(str_err(message)),
     }
+}
+
+pub(super) fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    trim(args, Trim::Both, "TRIM requires text arguments")
 }
 
 pub(super) fn eval_ltrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
-    }
-    match args {
-        [Value::Utf8(s), Value::Utf8(chars)] => {
-            let set: Vec<char> = chars.chars().collect();
-            Ok(Value::Utf8(s.trim_start_matches(set.as_slice()).to_owned()))
-        }
-        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = bytes.split_at(string_step::trim_byte_start(bytes, chars)).1;
-            Ok(Value::Binary(trimmed.to_vec()))
-        }
-        _ => Err(str_err("LTRIM requires text arguments")),
-    }
+    trim(args, Trim::Left, "LTRIM requires text arguments")
 }
 
 pub(super) fn eval_rtrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
-    }
-    match args {
-        [Value::Utf8(s), Value::Utf8(chars)] => {
-            let set: Vec<char> = chars.chars().collect();
-            Ok(Value::Utf8(s.trim_end_matches(set.as_slice()).to_owned()))
-        }
-        [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = bytes.split_at(string_step::trim_byte_end(bytes, chars)).0;
-            Ok(Value::Binary(trimmed.to_vec()))
-        }
-        _ => Err(str_err("RTRIM requires text arguments")),
-    }
+    trim(args, Trim::Right, "RTRIM requires text arguments")
 }
 
 pub(super) fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -323,7 +351,11 @@ pub(super) fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<V
     let length = args.get(2).map(|length| integer(length).ok_or_else(|| str_err("SUBSTRING length must be integer"))).transpose()?;
     let (skip, take) = places::window(start, length)
         .ok_or_else(|| Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"))?;
-    match args.first() {
+    substring(args.first(), skip, take)
+}
+
+fn substring(input: Option<&Value>, skip: usize, take: usize) -> Result<Value> {
+    match input {
         Some(Value::Utf8(text)) => Ok(Value::Utf8(text.chars().skip(skip).take(take).collect())),
         Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => {
             let (from, to) = string_step::binary_substring_bounds(bytes.len(), skip, take);
@@ -343,17 +375,17 @@ pub(super) fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Val
         return Err(str_err("OVERLAY requires (text, text, integer[, integer])"));
     };
     let start = integer(start_v).ok_or_else(|| str_err("OVERLAY start must be integer"))?;
-    let chars: Vec<char> = target.chars().collect();
-    let remove_len = match args.get(3) {
+    let remove_len = overlay_length(args.get(3), placing)?;
+    Ok(overlay_text(target, placing, string_step::overlay_effective_start(start), remove_len))
+}
+
+fn overlay_length(length: Option<&Value>, placing: &str) -> Result<i128> {
+    Ok(match length {
         Some(v) => string_step::overlay_effective_remove_len(
             integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?,
         ),
         None => placing.chars().count() as i128,
-    };
-    let (before, left_out) = places::overlaid(string_step::overlay_effective_start(start), remove_len);
-    let prefix: String = chars.iter().take(before).collect();
-    let suffix: String = chars.iter().skip(left_out).collect();
-    Ok(Value::Utf8(format!("{prefix}{placing}{suffix}")))
+    })
 }
 
 pub(super) fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -403,17 +435,25 @@ pub(super) fn eval_sql_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result
     let [Value::Utf8(target), Value::Utf8(placing), start, length] = args else {
         return Err(str_err("OVERLAY requires (text, text, integer, integer)"));
     };
+    sql_overlay_text(target, placing, start, length)
+}
+
+fn sql_overlay_text(target: &str, placing: &str, start: &Value, length: &Value) -> Result<Value> {
     let (Some(start), Some(length)) = (integer(start), integer(length)) else {
         return Err(str_err("OVERLAY start and length must be integers"));
     };
     if !string_step::sql_overlay_start_valid(start) {
         return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
     }
+    Ok(overlay_text(target, placing, start, length))
+}
+
+fn overlay_text(target: &str, placing: &str, start: i128, length: i128) -> Value {
     let (before, left_out) = places::overlaid(start, length);
     let mut output: String = target.chars().take(before).collect();
     output.push_str(placing);
     output.extend(target.chars().skip(left_out));
-    Ok(Value::Utf8(output))
+    Value::Utf8(output)
 }
 
 fn split_part_lookup<'a>(s: &'a str, delim: &str, n: i128) -> &'a str {
@@ -448,7 +488,11 @@ pub(super) fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result
     let Some(first) = args.first() else { return Err(str_err("PARSE_IDENT expects 1 or 2 arguments")); };
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
-    let strict = !matches!(args.get(1), Some(Value::Bool(false)));
+    qualified_names(s, args.get(1))
+}
+
+fn qualified_names(s: &str, option: Option<&Value>) -> Result<Value> {
+    let strict = !matches!(option, Some(Value::Bool(false)));
     // `quote_ident` writes an empty name as `""`, and `parse_qualified` reads it back. As an identifier it is refused.
     let names = rtdb_sql_syntax::ident::parse_qualified(s, strict)
         .filter(|names| names.iter().all(|name| !name.is_empty()))
@@ -469,17 +513,21 @@ fn append_formatted_arg(spec: FormatSpecifier, value: &Value, out: &mut String, 
     match string_step::format_null_action(spec, is_null(value)) {
         FormatNullAction::EmitNullKeyword => out.push_str("NULL"),
         FormatNullAction::EmitEmpty => {}
-        FormatNullAction::FormatValue => match spec {
-            FormatSpecifier::String => out.push_str(&format_text(value, ctx)?),
-            FormatSpecifier::Ident => out.push_str(&rtdb_sql_syntax::ident::quote_ident(&format_text(value, ctx)?)),
-            _ => {
-                out.push('\'');
-                out.push_str(&format_text(value, ctx)?.replace('\'', "''"));
-                out.push('\'');
-            }
-        },
+        FormatNullAction::FormatValue => append_format_text(spec, &format_text(value, ctx)?, out),
     }
     Ok(())
+}
+
+fn append_format_text(spec: FormatSpecifier, text: &str, out: &mut String) {
+    match spec {
+        FormatSpecifier::String => out.push_str(text),
+        FormatSpecifier::Ident => out.push_str(&rtdb_sql_syntax::ident::quote_ident(text)),
+        _ => {
+            out.push('\'');
+            out.push_str(&text.replace('\'', "''"));
+            out.push('\'');
+        }
+    }
 }
 
 fn eval_format_specifier(
@@ -506,8 +554,12 @@ pub(super) fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value
     let Some(first) = args.first() else { return Err(str_err("FORMAT expects at least 1 argument")); };
     if is_null(first) { return Ok(Value::Null); }
     let Value::Utf8(fmt_str) = first else { return Err(str_err("FORMAT requires text template")); };
+    render_template(fmt_str, args, ctx)
+}
+
+fn render_template(fmt_str: &str, args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut out = String::new();
-    let mut chars = fmt_str.chars().peekable();
+    let mut chars = fmt_str.chars();
     let mut arg_idx = 1usize;
     while let Some(ch) = chars.next() {
         if ch != '%' { out.push(ch); continue; }
@@ -534,12 +586,15 @@ fn parse_like_escape(arg: Option<&Value>) -> Result<Option<char>> {
 
 fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) { return Ok(Value::Null); }
-    let both_binary = matches!(args, [Value::Binary(_), Value::Binary(_)]);
-    if string_step::binary_like_eligible(both_binary, case_insensitive)
-        && let [Value::Binary(text), Value::Binary(pattern)] = args
-    {
-        return crate::regex::binary_like(text, pattern, ctx.allocation).map(Value::Bool);
+    if let [Value::Binary(text), Value::Binary(pattern)] = args {
+        if string_step::binary_like_eligible(true, case_insensitive) {
+            return crate::regex::binary_like(text, pattern, ctx.allocation).map(Value::Bool);
+        }
     }
+    text_like(args, case_insensitive, ctx)
+}
+
+fn text_like(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
         return Err(str_err("LIKE requires text operands"));
     };
@@ -565,13 +620,17 @@ pub(super) fn eval_like_regex(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
     let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
         return Err(str_err("LIKE_REGEX requires text operands"));
     };
-    let flags = match args.get(2) {
+    let flags = regex_flags(args.get(2))?;
+    let program = crate::regex::RegexProgram::compile(pat, flags, ctx.allocation)?;
+    Ok(Value::Bool(program.is_match(text)))
+}
+
+fn regex_flags(option: Option<&Value>) -> Result<&str> {
+    Ok(match option {
         Some(Value::Utf8(f)) => f.as_str(),
         None => "",
         _ => return Err(str_err("LIKE_REGEX flags must be text")),
-    };
-    let program = crate::regex::RegexProgram::compile(pat, flags, ctx.allocation)?;
-    Ok(Value::Bool(program.is_match(text)))
+    })
 }
 
 pub(super) fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -589,9 +648,14 @@ pub(super) fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Resu
 }
 
 fn split_to_array_values(text: &str, delim: Option<&str>, null_str: Option<&str>) -> Vec<Value> {
-    let field = |s: &str| if null_str == Some(s) { Value::Null } else { Value::Utf8(s.to_owned()) };
     let delim_str = match delim { Some(d) => d, None => "" };
-    match string_step::string_to_array_mode(delim.is_none(), text.is_empty(), delim_str.is_empty()) {
+    let mode = string_step::string_to_array_mode(delim.is_none(), text.is_empty(), delim_str.is_empty());
+    split_fields(text, delim_str, null_str, mode)
+}
+
+fn split_fields(text: &str, delim_str: &str, null_str: Option<&str>, mode: SplitArrayMode) -> Vec<Value> {
+    let field = |s: &str| if null_str == Some(s) { Value::Null } else { Value::Utf8(s.to_owned()) };
+    match mode {
         SplitArrayMode::Chars => text.chars().map(|c| field(c.encode_utf8(&mut [0; 4]))).collect(),
         SplitArrayMode::EmptyList => vec![],
         SplitArrayMode::WholeText => vec![field(text)],
