@@ -132,10 +132,7 @@ impl HeadSection {
     /// The front of `range` at `cut`, as an immutable section.
     pub fn front(&self, range: &KeyRange, cut: u64, reading: Reading) -> RangeFront<Section> {
         let mut front = Front::new(cut, reading);
-        match reading.direction {
-            ScanDirection::Forward => front.walk(self.entries_in(range)),
-            ScanDirection::Reverse => front.take(self.entries_in(range).collect::<Vec<_>>().into_iter()),
-        };
+        front.take(self.entries_in(range));
         front.copied()
     }
 }
@@ -207,6 +204,34 @@ mod tests {
             for kept in 1..5 {
                 let (live, stored) = (head.front(&WHOLE, 600, reading(direction, kept)), section.front(&WHOLE, 600, reading(direction, kept)));
                 assert_eq!((live.held, live.stop), (stored.held, stored.stop));
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_seeks_both_ends_before_taking_a_page() {
+        let mut entries = vec![entry("", 0, 0, Sign::Plus)];
+        for i in 0..200 {
+            let key = format!("{i:03}");
+            let mut first = entry(&key, 0, 0, Sign::Minus);
+            first.version = VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 };
+            entries.extend([first, entry(&key, 1, 1, Sign::Plus), entry(&key, 1, 3, Sign::Minus)]);
+        }
+        let section = Section::new(entries);
+        let head = HeadSection::default().applied(section.entries());
+        let bounds = ["", "000", "000\0", "056", "056a", "100", "199", "200", "z"];
+        for lo in bounds {
+            for hi in bounds {
+                let range = (lo.as_bytes().to_vec(), hi.as_bytes().to_vec());
+                let expected = section.entries().iter().filter(|e| rtdb_storage_encoding::index_key::KeySpan::of(&range).holds(&e.key));
+                assert!(head.entries_in(&range).eq(expected.clone()));
+                assert!(head.entries_in(&range).rev().eq(expected.rev()));
+                for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+                    let request = reading(direction, 2);
+                    let live = head.front(&range, 3, request);
+                    let stored = section.front(&range, 3, request);
+                    assert_eq!((live.held, live.stop), (stored.held, stored.stop), "{range:?} {direction:?}");
+                }
             }
         }
     }

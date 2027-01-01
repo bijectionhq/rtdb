@@ -514,10 +514,14 @@ impl Ord for OrderedEntry {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0.order().cmp(&other.0.order()) }
 }
 
-struct EntryOrderRef<'a>(&'a [u8], VersionId, u64, Sign);
+/// The first possible entry for a key, including a retraction at cut zero.
+struct EntryOrderRef<'a>(&'a [u8]);
 
 impl EntryOrderKey for EntryOrderRef<'_> {
-    fn key_parts(&self) -> (&[u8], VersionId, u64, Sign) { (self.0, self.1, self.2, self.3) }
+    fn key_parts(&self) -> (&[u8], VersionId, u64, Sign) {
+        let version = VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 };
+        (self.0, version, 0, Sign::Minus)
+    }
 }
 
 /// One live segment's head section of one index: its entries in key order, shared copy-on-write across snapshots.
@@ -568,18 +572,17 @@ impl HeadSection {
     pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.iter().map(|entry| entry.0.as_ref()) }
 
     /// The entries whose keys lie in `range`, in key order.
-    pub fn entries_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
-        let start = EntryOrderRef(
-            range.0.as_slice(),
-            VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 },
-            0,
-            Sign::Minus,
-        );
-        let lower: std::ops::Bound<&dyn EntryOrderKey> = std::ops::Bound::Included(&start);
-        let upper: std::ops::Bound<&dyn EntryOrderKey> = std::ops::Bound::Unbounded;
-        self.entries.range::<_, dyn EntryOrderKey>((lower, upper))
-            .take_while(move |entry| KeySpan::of(range).reaches(&entry.0.key))
-            .map(|entry| entry.0.as_ref())
+    pub fn entries_in<'a>(&'a self, range: &KeyRange) -> impl DoubleEndedIterator<Item = &'a SignedEntry> + use<'a> {
+        use std::ops::Bound;
+
+        let entries = KeySpan::of(range).is_open().then(|| {
+            let start = EntryOrderRef(&range.0);
+            let end = EntryOrderRef(&range.1);
+            let lower: Bound<&dyn EntryOrderKey> = Bound::Included(&start);
+            let upper: Bound<&dyn EntryOrderKey> = if range.1.is_empty() { Bound::Unbounded } else { Bound::Excluded(&end) };
+            self.entries.range::<_, dyn EntryOrderKey>((lower, upper))
+        });
+        entries.into_iter().flatten().map(|entry| entry.0.as_ref())
     }
 
     /// This section without the entries of versions its flush masks.
