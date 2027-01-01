@@ -320,18 +320,9 @@ impl<'a> ArrowPredicate<'a> {
         }))
     }
 
-    /// Three-valued SQL truth for every row in `batch`.
-    pub fn truth(
-        &self,
-        batch: &ColumnBatch,
-        execution: &ExpressionExecution,
-    ) -> Result<(Vec<Option<bool>>, Arc<MemoryReservation>)> {
-        execution.context.check_cancelled()?;
-        let reservation = execution.context.memory().reserve(
-            step::slot_bytes(batch.len, size_of::<Option<bool>>()).ok_or_else(size_error)?,
-        )?;
-        let truths = execution.eval_program_truth(&self.program, batch)?;
-        Ok((truths, reservation))
+    /// Only true rows pass a WHERE or ON predicate.
+    pub fn selection(&self, batch: &ColumnBatch, execution: &ExpressionExecution) -> Result<PredicateSelection> {
+        admitted_predicate_selection(batch, execution, &self.program)
     }
 }
 
@@ -825,8 +816,11 @@ mod tests {
             let ArrowPredicateAdmission::Bound(bound) = ArrowPredicate::bind(&predicate, &schema, &memory).unwrap() else {
                 panic!("an ample budget binds {predicate:?}");
             };
-            let (truths, _charge) = bound.truth(&batch, &execution).unwrap();
+            let truths = execution.eval_program_truth(&bound.program, &batch).unwrap();
             assert_eq!(truths, expected, "{predicate:?}");
+            let passed = bound.selection(&batch, &execution).unwrap();
+            let actual: [bool; 4] = std::array::from_fn(|row| passed.contains(row));
+            assert_eq!(actual, expected.map(|truth| truth == Some(true)), "{predicate:?}");
         }
     }
 

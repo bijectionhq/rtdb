@@ -5,7 +5,7 @@ use rtdb_columnar::gather::{GatherCustody, gather_column_rows, gather_rows, reta
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc, sync::atomic::{AtomicU8, Ordering}};
 
-use rtdb_columnar::{BatchWork, JoinPositions, ProbeRuns};
+use rtdb_columnar::{BatchWork, JoinPositions, PredicateSelection, ProbeRuns};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_plan::{BinaryOp, Expr, JoinKind, extends_side};
 use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, period_relation::{Period, contains_point}, value::Value}, rtdb_value::error::Result};
@@ -842,11 +842,9 @@ impl Spec {
         Ok(())
     }
 
-    fn eval_residual_truths(
-        &self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
-        candidates: &[ResidualCandidate],
-    ) -> Result<(Vec<Option<bool>>, Option<Arc<MemoryReservation>>)> {
-        if candidates.is_empty() { return Ok((Vec::new(), None)); }
+    fn residual_batch(
+        &self, table: &Table, probe: &ColumnBatch, residual: &Residual, candidates: &[ResidualCandidate],
+    ) -> Result<ColumnBatch> {
         let memory = self.work.memory();
         let bytes = batch_join_step::descriptor_bytes(residual.sides.len(), size_of::<Column>()).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(bytes)?;
@@ -861,18 +859,16 @@ impl Spec {
             lease.absorb(super::sole(&mut charge)?)?;
             columns.push(column);
         }
-        let pairs_batch = ColumnBatch::settled(columns, candidates.len(), reservation)?;
-        let (truths, charge) = kernel.truth(&pairs_batch, &self.execution)?;
-        Ok((truths, Some(charge)))
+        ColumnBatch::settled(columns, candidates.len(), reservation)
     }
 
     fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
         candidates: &[ResidualCandidate], matches: &mut InnerMatches) -> Result<()> {
-        let (truths, _truths) = self.eval_residual_truths(table, probe, residual, kernel, candidates)?;
-        for (candidate, truth) in candidates.iter().zip(truths) {
-            if truth == Some(true) { matches.push(candidate.probe, candidate.build, self.work.as_ref())?; }
-        }
-        Ok(())
+        if candidates.is_empty() { return Ok(()); }
+        let pairs = self.residual_batch(table, probe, residual, candidates)?;
+        let selection = kernel.selection(&pairs, &self.execution)?;
+        drop(pairs);
+        matches.select_candidates(candidates, &selection, self.work.as_ref())
     }
 
     async fn probe_membership(&self, table: &Table, probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
@@ -1416,6 +1412,23 @@ impl InnerMatches {
         if count_only { Self::Count(0) } else { Self::Empty }
     }
 
+    fn select_candidates(
+        &mut self, candidates: &[ResidualCandidate], selection: &PredicateSelection, work: &dyn BatchWork,
+    ) -> Result<()> {
+        work.check_cancelled()?;
+        selection.validate_len(candidates.len())?;
+        if let Self::Count(count) = self {
+            *count = sum_of(*count, selection.count()).ok_or_else(size_error)?;
+            return Ok(());
+        }
+        for (kept, index) in selection.mask().values().set_indices().enumerate() {
+            work.check_cancelled_at(kept)?;
+            let candidate = candidates.get(index).ok_or_else(|| super::broken("A residual predicate selected an absent pair"))?;
+            self.push(candidate.probe, candidate.build, work)?;
+        }
+        Ok(())
+    }
+
     fn push(&mut self, row: usize, (page, offset): (usize, usize), work: &dyn BatchWork) -> Result<()> {
         match self {
             Self::Count(count) => *count = sum_of(*count, 1).ok_or_else(size_error)?,
@@ -1650,6 +1663,35 @@ mod inner_match_tests {
             }
         }
         assert_eq!(work.memory().used_bytes(), before);
+    }
+
+    #[test]
+    fn residual_masks_keep_pair_order_and_count_only_their_true_lanes() {
+        let work = Work(MemoryBudget::new(1 << 20));
+        let pages = [page(&work, 100, 131)];
+        let probe = page(&work, 500, 33);
+        let candidates: Vec<_> = (0..131).map(|row| ResidualCandidate { build: (0, row), probe: row / 4 }).collect();
+        let kept = [0, 62, 63, 64, 65, 127, 128, 130];
+        let mask = PredicateSelection::from_bits((0..candidates.len()).map(|i| kept.contains(&i)), work.memory()).unwrap();
+        for count_only in [false, true] {
+            let mut matches = InnerMatches::new(count_only);
+            assert!(matches.select_candidates(&candidates[1..], &mask, &work).is_err());
+            matches.select_candidates(&candidates, &mask, &work).unwrap();
+            let output = matches.emit_inner_matches(&pages, &probe, [1, 1], false, &work).unwrap().unwrap();
+            assert_eq!(output.len, kept.len());
+            if count_only {
+                assert!(output.columns.is_empty());
+            } else {
+                for (index, row) in kept.into_iter().enumerate() {
+                    assert_eq!(output.columns[0].value(index).unwrap(), Value::I64(100 + row as i64));
+                    assert_eq!(output.columns[1].value(index).unwrap(), Value::I64(500 + (row / 4) as i64));
+                }
+            }
+        }
+        let mut full = InnerMatches::Count(usize::MAX);
+        assert!(full.select_candidates(&candidates, &mask, &work).is_err());
+        drop((mask, pages, probe));
+        assert_eq!(work.memory().used_bytes(), 0);
     }
 
     #[test]
