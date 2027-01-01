@@ -22,7 +22,7 @@ use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, Holds,
     IoRegion, ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, OpenedProvider,
-    ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, Tag, UploadToken,
+    ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, Tag, TaggedObject, UploadToken,
     Versioning, sha256,
 };
 use rtdb_unit_contract::{ObjectKey, StorageRoot, error::{Error, Result}};
@@ -133,6 +133,22 @@ impl FsBlobStore {
             cas_lock: Arc::clone(&self.cas_lock),
             custody: Custody::Ephemeral,
         })
+    }
+
+    /// Keep the file, the observation of its tag and any body read in the same admitted worker.
+    async fn observe_tagged<T: Send + 'static>(
+        &self, key: &ObjectKey, ctx: &ReadContext, read: impl FnOnce(TaggedFile<'_>) -> Result<T> + Send + 'static,
+    ) -> Result<Option<T>> {
+        let root = Arc::clone(&self.root);
+        let key = key.clone();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        let custody = self.custody;
+        let lock = Arc::clone(&self.cas_lock);
+        self.io.run(ctx, move || {
+            let path = root.join(key.as_str());
+            TaggedFile::open(&lock, custody, &key, &path, &worker)?.map(read).transpose()
+        }).await
     }
 }
 
@@ -494,6 +510,34 @@ fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u
     Ok(Bytes::from(buf))
 }
 
+struct TaggedFile<'a> {
+    file: File,
+    meta: BlobMeta,
+    path: &'a Path,
+    worker: &'a Weak<()>,
+}
+
+impl<'a> TaggedFile<'a> {
+    fn open(lock: &RootLock, custody: Custody, key: &ObjectKey, path: &'a Path, worker: &'a Weak<()>) -> Result<Option<Self>> {
+        // Windows opens the metadata stream by name. Exclude replacement until it belongs to this file.
+        #[cfg(windows)]
+        let mut guard = lock.lock(custody)?;
+        #[cfg(windows)]
+        let opened = guard.find(key, worker, Step::Before)?;
+        #[cfg(not(windows))]
+        let opened = lock.find(key, worker, custody)?;
+        let Some(file) = opened else { return Ok(None) };
+        let meta = object_metadata::read(&file, path, key)?;
+        require_read_caller(worker)?;
+        Ok(Some(Self { file, meta, path, worker }))
+    }
+
+    fn read(mut self) -> Result<(Bytes, Tag)> {
+        let bytes = read_all_interruptible(&mut self.file, self.path, self.worker)?;
+        Ok((bytes, self.meta.tag))
+    }
+}
+
 fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Result<Bytes> {
     let mut bytes = Vec::new();
     let mut chunk = [0; 16 * 1024];
@@ -730,8 +774,9 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let root = Arc::clone(&self.root);
         self.io.run(ctx, move || {
-            let file = lock.find(&key, &worker, custody)?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
-            object_metadata::read(&file, &root.join(key.as_str()), &key)
+            let path = root.join(key.as_str());
+            TaggedFile::open(&lock, custody, &key, &path, &worker)?
+                .map(|held| held.meta).ok_or_else(|| Error::MissingObject(key.to_string()))
         }).await
     }
 
@@ -740,23 +785,17 @@ impl BlobStore for FsBlobStore {
         key: &ObjectKey,
         ctx: &ReadContext,
     ) -> Result<Option<(Bytes, Tag)>> {
-        let root = Arc::clone(&self.root);
-        let key = key.clone();
-        let caller = Arc::new(());
-        let worker = Arc::downgrade(&caller);
-        let custody = self.custody;
-        let lock = self.cas_lock.clone();
-        self.io
-            .run(ctx, move || {
-                let path = root.join(key.as_str());
-                let Some(mut file) = lock.find(&key, &worker, custody)? else {
-                    return Ok(None);
-                };
-                let tag = object_metadata::read(&file, &path, &key)?.tag;
-                let bytes = read_all_interruptible(&mut file, &path, &worker)?;
-                Ok(Some((bytes, tag)))
-            })
-            .await
+        self.observe_tagged(key, ctx, |held| held.read()).await
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        let known = known.clone();
+        let observed = self.observe_tagged(key, ctx, move |held| {
+            if same_tag(&held.meta.tag.0, &known.0) { return Ok(TaggedObject::Unchanged); }
+            let (bytes, tag) = held.read()?;
+            Ok(TaggedObject::Changed(bytes, tag))
+        }).await?;
+        Ok(observed.unwrap_or(TaggedObject::Missing))
     }
 
     async fn list_page(
@@ -1054,6 +1093,31 @@ mod tests {
         assert!(matches!(read_step::<u8>(Ok(42)), ReadStep::Append(42)));
         assert!(matches!(read_step(Err((true, 1))), ReadStep::Interrupted));
         assert!(matches!(read_step(Err((false, 2))), ReadStep::Failed(2)));
+    }
+
+    #[test]
+    fn conditional_reads_open_a_body_only_for_a_different_generation() {
+        use rtdb_buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
+
+        let directory = tempfile::tempdir().unwrap();
+        let effects = DeterministicEffects::new(Seed(34), FaultPlan::empty()).unwrap();
+        let io = IoRegion::new(Arc::clone(effects.effects().monotonic()));
+        effects.block_on(async {
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), io, Arc::clone(effects.effects().entropy())).await.unwrap();
+            let key = ObjectKey::new("registers/state").unwrap();
+            let ctx = ReadContext::foreground();
+            let bytes = Bytes::from_static(b"same");
+            let CreateOutcome::Created(old) = store.create(&key, bytes.clone()).await.unwrap() else { panic!() };
+            let guard = BuggifyGuard::enter(34, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));
+            assert_eq!(store.get_if_changed(&key, &old, &ctx).await.unwrap(), TaggedObject::Unchanged);
+            let ReplaceOutcome::Replaced(new) = store.replace(&key, &old, bytes.clone()).await.unwrap() else { panic!() };
+            assert_eq!(store.get_if_changed(&key, &old, &ctx).await.unwrap(), TaggedObject::Changed(bytes, new.clone()));
+            assert_eq!(store.get_if_changed(&key, &new, &ctx).await.unwrap(), TaggedObject::Unchanged);
+            assert_eq!(BlobStore::delete_tagged(store.as_ref(), &key, &new).await.unwrap(), DeleteOutcome::Deleted);
+            assert_eq!(store.get_if_changed(&key, &new, &ctx).await.unwrap(), TaggedObject::Missing);
+            let report = guard.finish();
+            assert_eq!(report.sites.get("store_fs::interrupt_tagged_read").map(|stats| stats.fires), is_compiled().then_some(1));
+        });
     }
 
     #[test]
