@@ -854,14 +854,15 @@ pub(super) async fn live_relative_reads(
     Ok(shared)
 }
 
+/// Visit all authenticated names even if the caller needs only membership for a few of them.
 pub(super) async fn reach_catalogs_in(
     storage: &ErasureStorage,
     roots: &[DbRoot],
-    reachable: &mut BTreeSet<ObjectKey>,
+    reachable: &mut (impl Extend<ObjectKey> + Send),
 ) -> Result<()> {
     let cache = crate::storage::page_cache(storage.options());
     let mut names_cache = BTreeMap::new();
-    reach_catalogs_with_cache(storage, roots, &mut |key| { reachable.insert(key); }, &cache, &mut names_cache).await
+    reach_catalogs_with_cache(storage, roots, &mut |key| reachable.extend([key]), &cache, &mut names_cache).await
 }
 
 async fn reach_catalogs_with_cache(

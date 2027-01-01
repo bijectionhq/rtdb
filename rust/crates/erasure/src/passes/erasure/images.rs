@@ -288,23 +288,49 @@ fn by_erase_job(claims: &ClaimHolders) -> bool {
 }
 
 /// The objects that no record proves clean of the erase, each with what it holds where no kept root names it.
-fn unproven_objects(
-    asked: Asked, reflected_at: u64, audit_failed: bool, stored: &StoredImages, superseded: &BTreeSet<ObjectKey>,
-) -> Result<BTreeMap<ObjectKey, ImagesHeld>> {
+fn unproven_objects<'a>(
+    asked: Asked, reflected_at: u64, audit_failed: bool, stored: &'a StoredImages, superseded: &BTreeSet<ObjectKey>,
+) -> Result<BTreeMap<&'a ObjectKey, ImagesHeld>> {
     let mut unproven = BTreeMap::new();
     let by_jobs = stored.inherited.iter().flat_map(|claims| &claims.objects);
     for (key, claims) in stored.claims.objects.iter().chain(by_jobs) {
         let proven = clean(claims, reflected_at, asked.position, audit_failed);
-        if images_w34_step::holds_upload(holds_rows(key)?, proven) { unproven.insert(key.clone(), ImagesHeld::Upload); }
+        if images_w34_step::holds_upload(holds_rows(key)?, proven) { unproven.insert(key, ImagesHeld::Upload); }
     }
     add_unregistered(stored, superseded, &mut unproven);
     Ok(unproven)
 }
 
-fn add_unregistered(stored: &StoredImages, superseded: &BTreeSet<ObjectKey>, unproven: &mut BTreeMap<ObjectKey, ImagesHeld>) {
+fn add_unregistered<'a>(stored: &'a StoredImages, superseded: &BTreeSet<ObjectKey>, unproven: &mut BTreeMap<&'a ObjectKey, ImagesHeld>) {
     for page in &stored.pages {
         if step::unregistered(stored.claims.objects.contains_key(page), superseded.contains(page)) {
-            unproven.insert(page.clone(), ImagesHeld::Unregistered);
+            unproven.insert(page, ImagesHeld::Unregistered);
+        }
+    }
+}
+
+/// Exact membership for the names in question. Borrow the sorted keys from the stored images.
+/// A catalog can contain millions of unrelated names, none of which need to outlive their visit.
+struct UploadReach<'a>(Vec<(&'a ObjectKey, bool)>);
+
+impl<'a> UploadReach<'a> {
+    fn of(asked: &BTreeMap<&'a ObjectKey, ImagesHeld>) -> Self {
+        Self(asked.keys().map(|&key| (key, false)).collect())
+    }
+
+    fn position(&self, key: &ObjectKey) -> Option<usize> {
+        self.0.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok()
+    }
+
+    fn contains(&self, key: &ObjectKey) -> bool {
+        self.position(key).and_then(|at| self.0.get(at)).is_some_and(|(_, seen)| *seen)
+    }
+}
+
+impl Extend<ObjectKey> for UploadReach<'_> {
+    fn extend<T: IntoIterator<Item = ObjectKey>>(&mut self, keys: T) {
+        for key in keys {
+            if let Some(at) = self.position(&key) && let Some((_, seen)) = self.0.get_mut(at) { *seen = true; }
         }
     }
 }
@@ -907,10 +933,10 @@ impl Collector {
 
     /// What an object of `unproven` holds that none of `roots` names and that can still hold what the erase covers.
     async fn open_upload(
-        &self, roots: &BTreeSet<CatalogRoot>, unproven: BTreeMap<ObjectKey, ImagesHeld>,
+        &self, roots: &BTreeSet<CatalogRoot>, unproven: BTreeMap<&ObjectKey, ImagesHeld>,
     ) -> Result<Option<ImagesHeld>> {
         if unproven.is_empty() { return Ok(None); }
-        let mut reach = BTreeSet::new();
+        let mut reach = UploadReach::of(&unproven);
         let roots: Vec<_> = roots.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
         reach_catalogs_in(&self.storage, &roots, &mut reach).await?;
         for (key, held) in unproven {
@@ -1158,6 +1184,23 @@ mod tests {
     use rtdb_storage_encoding::coord::WriterEpoch;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
+
+    #[test]
+    fn upload_reach_keeps_exact_hits_only_for_the_borrowed_candidates() {
+        let key = |n: u64| ObjectKey::new(format!("~objects/ab/{n:016x}")).unwrap();
+        let asked = [key(4095), key(11), key(12), key(0), key(4096)];
+        let unproven = asked.iter().map(|name| (name, ImagesHeld::Upload)).collect();
+        let mut reach = UploadReach::of(&unproven);
+        assert!(asked.iter().all(|name| !reach.contains(name)));
+        reach.extend((0..4096).rev().filter(|n| n % 3 == 0).map(key));
+        reach.extend([key(0), key(12), key(4095)]);
+        assert_eq!(reach.0.len(), asked.len());
+        assert!(!reach.contains(&key(9)));
+        for (name, _) in unproven {
+            assert_eq!(reach.contains(name), [key(0), key(12), key(4095)].contains(name));
+            assert!(reach.0.iter().any(|(held, _)| std::ptr::eq(*held, name)));
+        }
+    }
 
     #[tokio::test]
     async fn a_disposed_member_waits_even_for_a_late_birth_root_in_its_own_directory() {
