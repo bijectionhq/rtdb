@@ -15,9 +15,9 @@ use crate::unread_cell::{judged_row, told};
 use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_format::batch::{EventBatch, EventSchema, owned_event_batch, owned_event_batch_ref, owned_event_batch_sharing};
-use rtdb_unit_store::decoded_page::{CachedEventPage, CachedHeaders};
-use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp, EventOrigin}};
+use rtdb_format::batch::{EventBatch, EventHeaderReader, EventSchema, owned_event_batch, owned_event_batch_ref, owned_event_batch_sharing};
+use rtdb_unit_store::decoded_page::{CachedEventPage, CachedPageSummary};
+use rtdb_storage_encoding::{id::{Iid, TableIids, TableRef}, time::{EventHeader, EventOp, EventOrigin}};
 use {rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -65,7 +65,52 @@ pub fn compact_receipt_horizon(batch: &IndexBatch, row: usize) -> Result<Option<
 pub(super) enum Headers {
     One([EventHeader; 1]),
     Many(Box<[EventHeader]>),
-    Page(Arc<CachedHeaders>),
+    Page {
+        summary: Arc<CachedPageSummary>,
+        materialized: OnceLock<Box<[EventHeader]>>,
+    },
+}
+
+/// Zero-allocation header access over either a live slice or a persisted Arrow event page.
+pub enum BatchHeaders<'a> {
+    Slice(&'a [EventHeader]),
+    Arrow(EventHeaderReader<'a>),
+}
+
+impl BatchHeaders<'_> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        match self { Self::Slice(slice) => slice.len(), Self::Arrow(reader) => reader.len() }
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    #[inline]
+    pub fn iid(&self, row: usize) -> Result<Iid> {
+        match self {
+            Self::Slice(slice) => slice.get(row).map(|h| h.iid)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Self::Arrow(reader) => reader.iid(row),
+        }
+    }
+
+    #[inline]
+    pub fn iid_u128(&self, row: usize) -> Result<u128> {
+        match self {
+            Self::Slice(slice) => slice.get(row).map(|h| u128::from_be_bytes(h.iid.0))
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Self::Arrow(reader) => reader.iid_u128(row),
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, row: usize) -> Result<EventHeader> {
+        match self {
+            Self::Slice(slice) => slice.get(row).copied()
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Self::Arrow(reader) => reader.get(row),
+        }
+    }
 }
 
 impl Headers {
@@ -76,11 +121,19 @@ impl Headers {
         }
     }
 
-    fn as_slice(&self) -> &[EventHeader] {
+    fn len(&self) -> usize {
         match self {
-            Self::One(one) => one,
-            Self::Many(many) => many,
-            Self::Page(page) => &page.rows,
+            Self::One(_) => 1,
+            Self::Many(many) => many.len(),
+            Self::Page { summary, .. } => summary.len,
+        }
+    }
+
+    fn system_times(&self) -> Option<(Timestamp, Timestamp)> {
+        match self {
+            Self::One(one) => header_times(one),
+            Self::Many(many) => header_times(many),
+            Self::Page { summary, .. } => summary.system_times,
         }
     }
 }
@@ -239,20 +292,25 @@ impl IndexBatch {
         use rtdb_storage_encoding::time::row_rank::precedes;
         let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
         let Some(original) = &page.events else { return Self::from_funded(funded, budget); };
-        let header_reservation = budget.reserve(Self::header_bytes(funded.num_rows())?)?;
+        let header_reservation = budget.reserve(std::mem::size_of::<CachedPageSummary>())?;
         let events = original.with_same_schema(funded.as_record_batch().clone())?;
-        let headers = match page.headers.get() {
-            Some(headers) => Arc::clone(headers),
+        let summary = match page.summary.get() {
+            Some(summary) => Arc::clone(summary),
             None => {
-                let mut rows = Vec::with_capacity(events.len());
+                let len = events.len();
                 let mut system_times = None;
                 let mut ordered = true;
                 let mut previous = None;
+                let mut first = None;
+                let mut last = None;
+                let mut puts = None;
                 let operations = events.operations()?;
-                let header_at = events.prepare_headers()?;
+                let reader = events.header_reader()?;
                 let mut consecutive_operations = true;
-                for at in 0..events.len() {
-                    let header = header_at(at)?;
+                for at in 0..len {
+                    let header = reader.get(at)?;
+                    if at == 0 { first = Some(header); }
+                    last = Some(header);
                     if at != 0 && consecutive_operations {
                         consecutive_operations = rows_step::operation_at_offset(
                             operations.type_id(at) == operations.type_id(0),
@@ -263,36 +321,39 @@ impl IndexBatch {
                     let rank = header.rank((0, 0, 0));
                     ordered = rows_step::extend_page_order(ordered, previous.is_some_and(|last| precedes(rank, last)));
                     previous = Some(rank);
-                    rows.push(header);
+                    super::PagePuts::summarize_put(&mut puts, at, header);
                 }
-                let decoded = CachedHeaders {
-                    rows: rows.into_boxed_slice(), system_times, ordered, consecutive_operations, puts: OnceLock::new(),
+                let puts = if ordered { puts.and_then(|accum| accum.finish()) } else { None };
+                let decoded = CachedPageSummary {
+                    len, system_times, ordered, consecutive_operations, first, last, puts,
                 };
-                Arc::clone(page.headers.get_or_init(|| Arc::new(decoded)))
+                Arc::clone(page.summary.get_or_init(|| Arc::new(decoded)))
             }
         };
-        Self::with_decoded_headers(funded, events, Headers::Page(headers), header_reservation)
+        Self::with_decoded_headers(
+            funded, events, Headers::Page { summary, materialized: OnceLock::new() }, header_reservation,
+        )
     }
 
     /// Whether a stored page has already been checked in IID and descending system-position order.
     pub fn known_ordered(&self) -> bool {
         rows_step::known_page_order(match &self.headers.0 {
-            Headers::Page(page) => Some(page.ordered),
+            Headers::Page { summary, .. } => Some(summary.ordered),
             Headers::One(_) | Headers::Many(_) => None,
         })
     }
 
     pub fn page_puts(&self) -> Option<super::PagePuts<'_>> {
         match &self.headers.0 {
-            Headers::Page(page) if self.known_ordered() => super::PagePuts::of(&page.rows, &page.puts),
-            Headers::Page(_) | Headers::One(_) | Headers::Many(_) => None,
+            Headers::Page { summary, .. } if self.known_ordered() => summary.puts.as_ref().map(super::PagePuts::from_cached),
+            Headers::Page { .. } | Headers::One(_) | Headers::Many(_) => None,
         }
     }
 
     /// True only when the events point at consecutive offsets of a single union leg.
     pub fn consecutive_operations(&self) -> bool {
         match &self.headers.0 {
-            Headers::Page(page) => page.consecutive_operations,
+            Headers::Page { summary, .. } => summary.consecutive_operations,
             Headers::One(_) | Headers::Many(_) => false,
         }
     }
@@ -367,15 +428,18 @@ impl IndexBatch {
     fn with_decoded_headers(
         funded: FundedBatch, events: EventBatch, headers: Headers, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {
-        if !rows_step::headers_match(headers.as_slice().len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
-        let schema = funded.schema();
-        let index = schema.index_of("op").map_err(invalid)?;
-        let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
-        events.seed_put_types(&put_types, &put_field_types);
-        let system_times = match &headers {
-            Headers::Page(page) => page.system_times,
-            _ => header_times(headers.as_slice()),
+        if !rows_step::headers_match(headers.len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
+        let (put_types, put_field_types) = match events.cached_put_types() {
+            Some(cached) => cached,
+            None => {
+                let schema = funded.schema();
+                let index = schema.index_of("op").map_err(invalid)?;
+                let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
+                events.seed_put_types_shared(&put_types, &put_field_types);
+                (put_types, put_field_types)
+            }
         };
+        let system_times = headers.system_times();
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self { storage: BatchStorage::Arrow(Box::new((funded, events))), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers, header_reservation) }))
     }
@@ -783,7 +847,7 @@ impl IndexBatch {
         )? else {
             return Ok(None);
         };
-        let system_times = header_times(headers.as_slice());
+        let system_times = headers.system_times();
         let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
         Ok(Some(Arc::new(Self {
             storage: BatchStorage::Compact(compact),
@@ -833,7 +897,7 @@ impl IndexBatch {
                         events, &prev.put_types, &prev.put_field_types, retry_horizons, event_schema, header_bytes, budget,
                     )?
                 {
-                    let system_times = header_times(headers.as_slice());
+                    let system_times = headers.system_times();
                     let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
                     return Ok(Arc::new(Self {
                         storage: BatchStorage::Compact(compact),
@@ -1025,16 +1089,71 @@ impl IndexBatch {
             }
         }
     }
-    pub fn headers(&self) -> &[EventHeader] { self.headers.0.as_slice() }
+    pub fn headers(&self) -> &[EventHeader] {
+        match &self.headers.0 {
+            Headers::One(one) => one,
+            Headers::Many(many) => many,
+            Headers::Page { materialized, .. } => materialized.get_or_init(|| {
+                let events = self.view();
+                match events.header_reader() {
+                    Ok(reader) => (0..reader.len()).filter_map(|i| reader.get(i).ok()).collect::<Vec<_>>().into_boxed_slice(),
+                    Err(_) => Box::new([]),
+                }
+            }),
+        }
+    }
+
+    pub fn header_reader(&self) -> Result<BatchHeaders<'_>> {
+        match &self.headers.0 {
+            Headers::One(one) => Ok(BatchHeaders::Slice(one)),
+            Headers::Many(many) => Ok(BatchHeaders::Slice(many)),
+            Headers::Page { .. } => self.view().header_reader().map(BatchHeaders::Arrow),
+        }
+    }
+
+    pub fn first_header(&self) -> Option<EventHeader> {
+        match &self.headers.0 {
+            Headers::One([one]) => Some(*one),
+            Headers::Many(many) => many.first().copied(),
+            Headers::Page { summary, .. } => summary.first,
+        }
+    }
+
+    pub fn last_header(&self) -> Option<EventHeader> {
+        match &self.headers.0 {
+            Headers::One([one]) => Some(*one),
+            Headers::Many(many) => many.last().copied(),
+            Headers::Page { summary, .. } => summary.last,
+        }
+    }
 
     pub fn header_charge(&self) -> usize {
-        Self::header_bytes(self.headers().len()).unwrap_or(0)
+        match &self.headers.0 {
+            Headers::Page { .. } => std::mem::size_of::<CachedPageSummary>(),
+            Headers::One(_) | Headers::Many(_) => Self::header_bytes(self.len()).unwrap_or(0),
+        }
     }
 
     pub fn system_times(&self) -> Option<(Timestamp, Timestamp)> { self.system_times }
 
+    pub fn iid_at(&self, row: usize) -> Result<Iid> {
+        match &self.headers.0 {
+            Headers::One(one) => one.get(row).map(|h| h.iid)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Headers::Many(many) => many.get(row).map(|h| h.iid)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Headers::Page { .. } => self.view().iid(row),
+        }
+    }
+
     pub fn header(&self, row: usize) -> Result<EventHeader> {
-        self.headers().get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
+        match &self.headers.0 {
+            Headers::One(one) => one.get(row).copied()
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Headers::Many(many) => many.get(row).copied()
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length")),
+            Headers::Page { .. } => self.view().header(row),
+        }
     }
 
     /// Compact puts carry neither entity keys nor origins. Check the row without expanding their documents.
@@ -1270,7 +1389,7 @@ impl IndexBatch {
         else {
             return Ok(None);
         };
-        let system_times = header_times(headers.as_slice());
+        let system_times = headers.system_times();
         let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
         Ok(Some(Arc::new(Self {
             storage: BatchStorage::Compact(filtered),
@@ -1322,7 +1441,7 @@ impl IndexBatch {
         else {
             return Ok(None);
         };
-        let system_times = header_times(headers.as_slice());
+        let system_times = headers.system_times();
         let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
         Ok(Some(Arc::new(Self {
             storage: BatchStorage::Compact(compact),
@@ -1350,8 +1469,8 @@ impl IndexBatch {
     pub fn arrow(&self) -> &RecordBatch { self.funded().as_record_batch() }
     /// The batch's header reservation, which carries the owning memory budget.
     pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { &self.headers.1 }
-    pub fn len(&self) -> usize { self.headers().len() }
-    pub fn is_empty(&self) -> bool { self.headers().is_empty() }
+    pub fn len(&self) -> usize { self.headers.0.len() }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
     pub fn put_types(&self) -> &StructFields<LogicalType> { &self.put_types }
     pub(crate) fn put_types_arc(&self) -> &Arc<StructFields<LogicalType>> { &self.put_types }
     pub fn put_field_types(&self) -> &[LogicalType] { &self.put_field_types }

@@ -367,13 +367,78 @@ pub struct PagePuts<'a> {
     pub strict_times: bool,
 }
 
+pub(in crate::live) struct PutBoundsAccum {
+    first_valid: Interval,
+    previous: EventHeader,
+    oldest: EventHeader,
+    newest: EventHeader,
+    span: Option<table_step::PutSpan>,
+    overlap: Option<Interval>,
+    strict_times: bool,
+}
+
+impl PutBoundsAccum {
+    pub(in crate::live) fn finish(self) -> Option<rtdb_unit_store::decoded_page::CachedPutBounds> {
+        let span = self.span?;
+        Some(rtdb_unit_store::decoded_page::CachedPutBounds {
+            oldest: self.oldest, newest: self.newest, through: span.through,
+            iid_count: span.iid_count, overlap: self.overlap, strict_times: self.strict_times,
+        })
+    }
+}
+
 impl<'a> PagePuts<'a> {
+    pub(in crate::live) fn from_cached(bounds: &'a rtdb_unit_store::decoded_page::CachedPutBounds) -> Self {
+        Self {
+            oldest: &bounds.oldest, newest: &bounds.newest,
+            through: bounds.through, iid_count: bounds.iid_count,
+            overlap: bounds.overlap, strict_times: bounds.strict_times,
+        }
+    }
+
     pub(in crate::live) fn of(headers: &'a [EventHeader], cache: &OnceLock<Option<PutBounds>>) -> Option<Self> {
         let bounds = cache.get_or_init(|| Self::bounds(headers)).as_ref()?;
         Some(Self {
             oldest: headers.get(bounds.oldest)?, newest: headers.get(bounds.newest)?,
             through: bounds.through, iid_count: bounds.iid_count, overlap: bounds.overlap, strict_times: bounds.strict_times,
         })
+    }
+
+    pub(in crate::live) fn summarize_put(
+        state: &mut Option<PutBoundsAccum>, index: usize, header: EventHeader,
+    ) {
+        let Some(accum) = state.as_mut() else {
+            if header.op != EventOp::Put { return; }
+            let position = header.position.and_then(|p| u64::try_from(p.transaction.0).ok()).unwrap_or(0);
+            let span = table_step::initial_put_span(header.system_from.0);
+            let Some(span) = table_step::extend_put_span(span, (index, header.system_from.0), position, true, std::cmp::Ordering::Equal) else { return; };
+            *state = Some(PutBoundsAccum {
+                first_valid: header.valid_time, previous: header, oldest: header, newest: header,
+                span: Some(span), overlap: None, strict_times: true,
+            });
+            return;
+        };
+        let Some(prev_span) = accum.span.take() else { return; };
+        let position = header.position.and_then(|p| u64::try_from(p.transaction.0).ok()).unwrap_or(0);
+        let Some(span) = table_step::extend_put_span(
+            prev_span, (index, header.system_from.0), position, header.op == EventOp::Put,
+            header.iid.cmp(&accum.previous.iid),
+        ) else {
+            return;
+        };
+        if span.oldest.0 == index { accum.oldest = header; }
+        if span.newest.0 == index { accum.newest = header; }
+        if header.valid_time != accum.first_valid {
+            let Some(inter) = accum.overlap.unwrap_or(accum.first_valid).intersection(header.valid_time) else {
+                return;
+            };
+            accum.overlap = Some(inter);
+        }
+        if header.iid == accum.previous.iid && header.system_from >= accum.previous.system_from {
+            accum.strict_times = false;
+        }
+        accum.span = Some(span);
+        accum.previous = header;
     }
 
     fn bounds(headers: &[EventHeader]) -> Option<PutBounds> {

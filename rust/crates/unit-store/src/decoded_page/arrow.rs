@@ -22,14 +22,31 @@ pub struct PutBounds {
     pub strict_times: bool,
 }
 
+/// Physical bounds of ordered puts whose valid intervals all intersect, with their boundary headers.
+#[derive(Debug, Clone)]
+pub struct CachedPutBounds {
+    pub oldest: EventHeader,
+    pub newest: EventHeader,
+    pub through: u64,
+    pub iid_count: usize,
+    /// Absent for identical intervals. Otherwise only a point in this
+    /// intersection can be settled from the first put of each IID.
+    pub overlap: Option<rtdb_value::time::Interval>,
+    /// Within an IID every older version starts strictly before its successor.
+    pub strict_times: bool,
+}
+
 /// Physical facts only. Each reader checks its own path, cut and masks.
+/// Individual headers stay in the Arrow columns of `CachedEventPage::batch`.
 #[derive(Debug)]
-pub struct CachedHeaders {
-    pub rows: Box<[EventHeader]>,
+pub struct CachedPageSummary {
+    pub len: usize,
     pub system_times: Option<(Timestamp, Timestamp)>,
     pub ordered: bool,
     pub consecutive_operations: bool,
-    pub puts: OnceLock<Option<PutBounds>>,
+    pub first: Option<EventHeader>,
+    pub last: Option<EventHeader>,
+    pub puts: Option<CachedPutBounds>,
 }
 
 /// A decoded event page.
@@ -37,8 +54,8 @@ pub struct CachedEventPage {
     pub batch: Arc<arrow_array::RecordBatch>,
     pub events: Option<Arc<EventBatch>>,
     pub iids_sorted: bool,
-    /// Funded at cache insertion, filled only for readers of the whole header column.
-    pub headers: OnceLock<Arc<CachedHeaders>>,
+    /// Funded at cache insertion, filled once on first scan/batch open.
+    pub summary: OnceLock<Arc<CachedPageSummary>>,
     /// `rtdb_columnar::page_holds_only_rows` of `batch`. A page that an erase read stays here for the next query.
     pub rows_only: bool,
 }

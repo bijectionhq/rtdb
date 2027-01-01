@@ -14,10 +14,12 @@ use super::{
 
 pub(super) struct PutRun<'a> {
     rows: &'a ActiveRows,
+    headers: rtdb_fold_persisted::live::BatchHeaders<'a>,
     priority: usize,
     place: usize,
     at: usize,
     end: usize,
+    next_iid: Option<u128>,
     winners: usize,
     history: bool,
     fragment: TemporalBounds,
@@ -42,35 +44,49 @@ impl ResolvedScanTask {
 }
 
 impl PutRun<'_> {
+    #[inline]
     fn every_row(&self) -> bool { self.winners == self.rows.len() }
 
-    fn first(&self) -> Option<&EventHeader> {
-        let index = partition_step::put_cursor(self.at, self.end)?;
-        self.rows.headers().get(index)
+    #[inline]
+    fn first_iid(&self) -> Option<u128> { self.next_iid }
+
+    #[inline]
+    fn load_iid(headers: &rtdb_fold_persisted::live::BatchHeaders<'_>, at: usize, end: usize) -> Result<Option<u128>> {
+        let Some(index) = partition_step::put_cursor(at, end) else { return Ok(None); };
+        headers.iid_u128(index).map(Some)
     }
 
+    #[inline]
     fn advance(&mut self) -> Result<usize> {
         let at = self.at;
         if self.every_row() {
             self.at = at.checked_add(1).ok_or_else(row_past_page)?;
         } else {
-            let header = self.first().ok_or_else(row_past_page)?;
-            self.at = self.rows.after_iid_index(at, u128::from_be_bytes(header.iid.0))?.unwrap_or(self.end);
+            let iid = self.next_iid.ok_or_else(row_past_page)?;
+            self.at = super::row_heads::later_row(at, self.headers.len(), iid, |pos| self.headers.iid_u128(pos))?
+                .unwrap_or(self.end);
         }
+        self.next_iid = Self::load_iid(&self.headers, self.at, self.end)?;
         Ok(at)
     }
 
     /// Only a shared IID needs the complete version, source and position comparison.
+    #[inline]
     fn take_first<'a>(left: &'a mut Self, right: &'a mut Self) -> Result<Option<(&'a mut Self, usize)>> {
-        let winner = match (left.first(), right.first()) {
+        let winner = match (left.first_iid(), right.first_iid()) {
             (None, None) => return Ok(None),
             (Some(_), None) => left,
             (None, Some(_)) => right,
-            (Some(a), Some(b)) => match partition_step::put_order(u128::from_be_bytes(a.iid.0), u128::from_be_bytes(b.iid.0)) {
+            (Some(a), Some(b)) => match partition_step::put_order(a, b) {
                 Some(true) => left,
                 Some(false) => right,
                 None => {
-                    let earlier = precedes(a.rank((left.priority, left.at, left.place)), b.rank((right.priority, right.at, right.place)));
+                    let left_h = left.headers.get(left.at)?;
+                    let right_h = right.headers.get(right.at)?;
+                    let earlier = precedes(
+                        left_h.rank((left.priority, left.at, left.place)),
+                        right_h.rank((right.priority, right.at, right.place)),
+                    );
                     let (winner, other) = if earlier { (left, right) } else { (right, left) };
                     other.advance()?;
                     winner
@@ -96,8 +112,8 @@ impl PutMerge<'_> {
         let Reverse((_, index)) = *first;
         let run = self.runs.get_mut(index).ok_or_else(row_past_page)?;
         let at = run.advance()?;
-        if let Some(next) = run.first() {
-            *first = Reverse((u128::from_be_bytes(next.iid.0), index));
+        if let Some(next) = run.first_iid() {
+            *first = Reverse((next, index));
         } else {
             PeekMut::pop(first);
         }
@@ -107,7 +123,7 @@ impl PutMerge<'_> {
     fn earlier(&self, best: (usize, usize), next: (usize, usize)) -> Result<(usize, usize)> {
         let rank = |(index, at): (usize, usize)| -> Result<_> {
             let run = self.runs.get(index).ok_or_else(row_past_page)?;
-            let header = run.rows.headers().get(at).ok_or_else(row_past_page)?;
+            let header = run.headers.get(at)?;
             Ok(header.rank((run.priority, at, run.place)))
         };
         Ok(if precedes(rank(next)?, rank(best)?) { next } else { best })
@@ -176,13 +192,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let Some(fragment) = self.visible_put_span(puts.newest, puts.through, puts.overlap, distinct || history)? else { return Ok(None); };
         let winners = if history { rows.len() } else { puts.iid_count };
         let upper = u128::from_be_bytes(upper.0);
-        let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
-        let end = if rows.headers().last().is_some_and(|last| !within(last)) {
-            rows.seek(at, |header| within(&header))?
+        let within = |iid: Iid| partition_step::within_put_bound(u128::from_be_bytes(iid.0), upper);
+        let end = if rows.last_header().is_some_and(|last| !within(last.iid)) {
+            rows.seek_iid(at, within)?
         } else { rows.len() };
         let one_time = partition_step::shared_system_time(puts.oldest.system_from.0, puts.newest.system_from.0);
         let row_valid_time = puts.overlap.is_some() && !self.read.scan.clamp_valid_time;
-        Ok(Some(PutRun { rows, priority, place, at, end, winners, history, fragment, one_time, row_valid_time, handles: Vec::new() }))
+        let headers = rows.header_reader()?;
+        let next_iid = PutRun::load_iid(&headers, at, end)?;
+        Ok(Some(PutRun { rows, headers, priority, place, at, end, next_iid, winners, history, fragment, one_time, row_valid_time, handles: Vec::new() }))
     }
 
     /// A cut inside an ordered put history still needs only the first admitted
@@ -201,7 +219,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let Some(puts) = rows.puts() else { return Ok(None); };
         let cut = read.bounds.system_time.upper();
         if !puts.strict_times || puts.newest.system_from < cut || puts.oldest.system_from >= cut
-            || rows.headers().last().is_none_or(|last| last.iid > upper)
+            || rows.last_header().is_none_or(|last| last.iid > upper)
             || self.visible_put_span(puts.oldest, puts.through, puts.overlap, false)?.is_none()
         { return Ok(None); }
 
@@ -211,10 +229,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let capacity = if count_only { 0 } else { limit };
         let Some((_, bytes)) = partition_step::put_reservation(0, capacity, size_of::<(u32, u32)>()) else { return Ok(None); };
         let Some(_work) = memory.try_reserve(bytes) else { return Ok(None); };
+        let headers = rows.header_reader()?;
         let mut positions = Vec::with_capacity(capacity);
         let (mut previous, mut count) = (None, 0);
-        for (at, header) in rows.headers().iter().enumerate() {
+        for at in 0..headers.len() {
             read.evaluator.check_cancelled_at(at)?;
+            let header = headers.get(at)?;
             if header.system_from >= cut || previous == Some(header.iid) { continue; }
             if read.policy.basis.is_some_and(|basis| matches!(
                 basis.admit(header.system_from, false, false), rtdb_fold_core::temporal::basis::Admission::Skip
@@ -329,20 +349,28 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         // Physical rows are relative to the admitted range. For a point cut, advance
         // once through the IID heads to translate winner ranks, skipping older versions.
-        let mut heads = active.headers().chunk_by(|a, b| a.iid == b.iid).scan(0usize, |at, group| {
-            let first = *at;
-            *at += group.len();
-            Some(first)
-        });
-        let mut next = 0;
+        let headers = active.header_reader()?;
+        let total = headers.len();
+        let mut cursor = 0usize;
+        let mut prev_iid: Option<Iid> = None;
+        let mut next = 0usize;
         let positions = selection.mask().values().set_indices().take(count).enumerate().map(|(at, row)| {
             evaluator.check_cancelled_at(at)?;
             if let PutWindow::Rows(first) = window {
                 return active.location(first.checked_add(row).ok_or_else(row_past_page)?);
             }
-            let advance = row.checked_sub(next).ok_or_else(row_past_page)?;
+            let mut advance = row.checked_sub(next).ok_or_else(row_past_page)?;
             next = row + 1;
-            active.location(heads.nth(advance).ok_or_else(row_past_page)?)
+            loop {
+                if cursor >= total { return Err(row_past_page()); }
+                let iid = headers.iid(cursor)?;
+                let pos = cursor;
+                cursor += 1;
+                if prev_iid == Some(iid) { continue; }
+                prev_iid = Some(iid);
+                if advance == 0 { return active.location(pos); }
+                advance -= 1;
+            }
         });
         self.gather_put_positions(active, count, positions).map(Some)
     }
@@ -426,14 +454,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             None => self.resolve_batch_source(run.rows, at, &mut run.handles, &mut task.batches)?.2,
         };
         let system_time = if run.one_time { run.fragment.system_time } else {
-            let headers = run.rows.headers();
-            let header = headers.get(at).ok_or_else(row_past_page)?;
-            let until = if run.history && let Some(previous) = at.checked_sub(1).and_then(|i| headers.get(i))
-                && previous.iid == header.iid { previous.system_from } else { run.fragment.system_time.upper() };
+            let header = run.headers.get(at)?;
+            let until = if run.history && let Some(prev_at) = at.checked_sub(1) {
+                let previous = run.headers.get(prev_at)?;
+                if previous.iid == header.iid { previous.system_from } else { run.fragment.system_time.upper() }
+            } else { run.fragment.system_time.upper() };
             rtdb_value::time::Interval::new(header.system_from, until)?
         };
         let valid_time = if run.row_valid_time {
-            run.rows.headers().get(at).ok_or_else(row_past_page)?.valid_time
+            run.headers.get(at)?.valid_time
         } else { run.fragment.valid_time };
         let group = task.groups.get_mut(run.place).ok_or_else(row_past_page)?;
         self.push_resolved_row(source, valid_time, system_time, group, &mut task.group_reservations)

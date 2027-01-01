@@ -150,7 +150,7 @@ impl PointPages {
 pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()> {
     let (lower, upper) = (u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0));
     let on_path = |header: &EventHeader| source_step::on_path(u128::from_be_bytes(header.iid.0), lower, upper);
-    if batch.known_ordered() && batch.headers().first().is_none_or(on_path) && batch.headers().last().is_none_or(on_path) {
+    if batch.known_ordered() && batch.first_header().is_none_or(|h| on_path(&h)) && batch.last_header().is_none_or(|h| on_path(&h)) {
         return Ok(());
     }
     let mut previous = None;

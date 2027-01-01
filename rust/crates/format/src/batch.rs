@@ -106,10 +106,65 @@ pub struct EventBatch {
     layout: EventLayout,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
+    /// Cached put struct field map, shared across pages with the same schema.
+    put_struct_types: std::sync::Arc<std::sync::OnceLock<Arc<StructFields<LogicalType>>>>,
     /// Ordered field logical types for the put leg, derived once from `put_type`.
     put_field_types: std::sync::Arc<std::sync::OnceLock<Arc<[LogicalType]>>>,
     /// Cached shared `EventPage` handle for this batch's `prepare_page_events` callers.
     event_page: std::sync::OnceLock<Arc<EventPage>>,
+}
+
+/// Pre-bound Arrow header column views for zero-allocation row-header and IID reads.
+pub struct EventHeaderReader<'a> {
+    batch: &'a EventBatch,
+    operations: &'a UnionArray,
+    valid_from: &'a ScalarBuffer<i64>,
+    valid_to: &'a ScalarBuffer<i64>,
+    system_from: &'a ScalarBuffer<i64>,
+    event_positions: Option<&'a FixedSizeBinaryArray>,
+    commits: Option<&'a UInt32Array>,
+    iids: IidView<'a>,
+}
+
+impl EventHeaderReader<'_> {
+    #[inline]
+    pub fn len(&self) -> usize { self.batch.len() }
+    #[inline]
+    pub fn is_empty(&self) -> bool { self.batch.is_empty() }
+
+    #[inline]
+    pub fn iid(&self, row: usize) -> Result<Iid> {
+        if !batch_step::row_in_bounds(row, self.batch.len()) { return Err(invalid("Event row exceeds batch length")); }
+        self.iids.get(row)
+    }
+
+    #[inline]
+    pub fn iid_u128(&self, row: usize) -> Result<u128> {
+        self.iid(row).map(|iid| u128::from_be_bytes(iid.0))
+    }
+
+    pub fn get(&self, row: usize) -> Result<EventHeader> {
+        if !batch_step::row_in_bounds(row, self.batch.len()) { return Err(invalid("Event row exceeds batch length")); }
+        let id = self.operations.type_id(row);
+        let op = (id >= 0 && id < self.batch.layout.leg_count)
+            .then(|| legs::leg(id, self.batch.layout.has_put))
+            .flatten()
+            .map(leg_op)
+            .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
+        let valid_time = Interval::new(timestamp_at(self.valid_from, row)?, timestamp_at(self.valid_to, row)?)?;
+        let position = EventBatch::decode_position(self.event_positions, row)?;
+        if op == EventOp::Redacted {
+            EventBatch::require_redacted_position(op, self.batch.origin(row)?, position, valid_time)?;
+        }
+        Ok(EventHeader {
+            position,
+            commit_position: self.commits.map_or(0, |positions| positions.value(row)),
+            iid: self.iids.get(row)?,
+            system_from: timestamp_at(self.system_from, row)?,
+            valid_time,
+            op,
+        })
+    }
 }
 
 fn leg_op(leg: Leg) -> EventOp {
@@ -152,7 +207,7 @@ fn optional_column_place(schema: &Schema, name: &str) -> usize {
 impl EventBatch {
     pub fn new(batch: RecordBatch) -> Result<Self> {
         let layout = EventLayout::of(batch.schema_ref())?;
-        Self::admit(batch, layout, Arc::default(), Arc::default())
+        Self::admit(batch, layout, Arc::default(), Arc::default(), Arc::default())
     }
 
     /// Checks the values of a page whose schema has `layout`.
@@ -160,13 +215,14 @@ impl EventBatch {
         batch: RecordBatch,
         layout: EventLayout,
         put_type: Arc<std::sync::OnceLock<LogicalType>>,
+        put_struct_types: Arc<std::sync::OnceLock<Arc<StructFields<LogicalType>>>>,
         put_field_types: Arc<std::sync::OnceLock<Arc<[LogicalType]>>>,
     ) -> Result<Self> {
         let schema = batch.schema();
         IidView::new(batch.column(layout.iid).as_ref())?;
         Self::validate_mixed_positions(&batch, &schema, layout)?;
         Self::validate_filled_columns(&batch, &schema, layout)?;
-        let view = Self { batch, layout, put_type, put_field_types, event_page: OnceLock::new() };
+        let view = Self { batch, layout, put_type, put_struct_types, put_field_types, event_page: OnceLock::new() };
         view.validate_delete_units()?;
         Ok(view)
     }
@@ -216,7 +272,15 @@ impl EventBatch {
     /// A page of `batch`, which takes the layout of this one where both have the same `SchemaRef`.
     pub fn with_same_schema(&self, batch: RecordBatch) -> Result<Self> {
         if !Arc::ptr_eq(self.batch.schema_ref(), batch.schema_ref()) { return Self::new(batch); }
-        Self::admit(batch, self.layout, Arc::clone(&self.put_type), Arc::clone(&self.put_field_types))
+        Self::admit(
+            batch, self.layout, Arc::clone(&self.put_type),
+            Arc::clone(&self.put_struct_types), Arc::clone(&self.put_field_types),
+        )
+    }
+
+    /// Returns cached put struct and field logical types when previously derived for this schema.
+    pub fn cached_put_types(&self) -> Option<(Arc<StructFields<LogicalType>>, Arc<[LogicalType]>)> {
+        Some((Arc::clone(self.put_struct_types.get()?), Arc::clone(self.put_field_types.get()?)))
     }
 
     /// Seeds cached put logical types when the caller already derived them from this batch's schema.
@@ -225,6 +289,7 @@ impl EventBatch {
         put_types: &StructFields<LogicalType>,
         put_field_types: &Arc<[LogicalType]>,
     ) {
+        let _ = self.put_field_types.set(Arc::clone(put_field_types));
         if !batch_step::needs_put_seed(self.layout.has_put, self.put_type.get().is_some()) {
             return;
         }
@@ -238,7 +303,16 @@ impl EventBatch {
         let base = LogicalType::Struct(put_types.clone());
         let logical = if put_field.is_nullable() { base.maybe() } else { base };
         let _ = self.put_type.set(logical);
-        let _ = self.put_field_types.set(Arc::clone(put_field_types));
+    }
+
+    /// As [`Self::seed_put_types`], also sharing the caller's `Arc<StructFields<LogicalType>>` map across schema-compatible pages.
+    pub fn seed_put_types_shared(
+        &self,
+        put_types: &Arc<StructFields<LogicalType>>,
+        put_field_types: &Arc<[LogicalType]>,
+    ) {
+        let _ = self.put_struct_types.set(Arc::clone(put_types));
+        self.seed_put_types(put_types, put_field_types);
     }
 
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
@@ -539,40 +613,27 @@ impl EventBatch {
     }
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
-        self.prepare_headers()?(row)
+        self.header_reader()?.get(row)
+    }
+
+    /// Bind the typed header columns once per page. Reading headers never touches the put document.
+    pub fn header_reader(&self) -> Result<EventHeaderReader<'_>> {
+        Ok(EventHeaderReader {
+            batch: self,
+            operations: self.operations()?,
+            valid_from: self.timestamp_values(self.layout.valid_from)?,
+            valid_to: self.timestamp_values(self.layout.valid_to)?,
+            system_from: self.timestamp_values(self.layout.system_from)?,
+            event_positions: self.fixed_column(self.layout.event_positions, "Event position array type changed")?,
+            commits: self.positions(),
+            iids: self.iids()?,
+        })
     }
 
     /// Bind the typed views once per page. Decoding the headers does not touch the put document.
     pub fn prepare_headers(&self) -> Result<impl Fn(usize) -> Result<EventHeader> + '_> {
-        let operations = self.operations()?;
-        let valid_from = self.timestamp_values(self.layout.valid_from)?;
-        let valid_to = self.timestamp_values(self.layout.valid_to)?;
-        let system_from = self.timestamp_values(self.layout.system_from)?;
-        let event_positions = self.fixed_column(self.layout.event_positions, "Event position array type changed")?;
-        let commits = self.positions();
-        let iids = self.iids()?;
-        Ok(move |row| {
-            if !batch_step::row_in_bounds(row, self.len()) { return Err(invalid("Event row exceeds batch length")); }
-            let id = operations.type_id(row);
-            let op = (id >= 0 && id < self.layout.leg_count)
-                .then(|| legs::leg(id, self.layout.has_put))
-                .flatten()
-                .map(leg_op)
-                .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
-            let valid_time = Interval::new(timestamp_at(valid_from, row)?, timestamp_at(valid_to, row)?)?;
-            let position = Self::decode_position(event_positions, row)?;
-            if op == EventOp::Redacted {
-                Self::require_redacted_position(op, self.origin(row)?, position, valid_time)?;
-            }
-            Ok(EventHeader {
-                position,
-                commit_position: commits.map_or(0, |positions| positions.value(row)),
-                iid: iids.get(row)?,
-                system_from: timestamp_at(system_from, row)?,
-                valid_time,
-                op,
-            })
-        })
+        let reader = self.header_reader()?;
+        Ok(move |row| reader.get(row))
     }
 
     fn require_redacted_position(

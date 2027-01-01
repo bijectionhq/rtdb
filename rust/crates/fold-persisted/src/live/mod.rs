@@ -18,7 +18,7 @@ mod section_mark;
 mod state;
 
 pub use boundary::Boundary;
-pub use rows::{CompactBinaryList, CompactCellRef, IndexBatch, LiveRelation, RowSource, receipt_horizon};
+pub use rows::{BatchHeaders, CompactBinaryList, CompactCellRef, IndexBatch, LiveRelation, RowSource, receipt_horizon};
 pub(crate) use rows::PutEvent;
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LivePutCounts, LivePutOrder, LiveTable, LocatedRows, PagePuts,

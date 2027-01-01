@@ -329,14 +329,27 @@ fn summary_bytes(count: usize) -> Result<usize> {
 enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
 struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
-    fn headers(&self) -> &[EventHeader] {
+    fn len(&self) -> usize {
         match self {
-            Self::Live { rows, .. } => rows.headers(),
-            Self::File(batch) => batch.headers(),
-            Self::Absent => &[],
+            Self::Live { rows, .. } => rows.headers().len(),
+            Self::File(batch) => batch.len(),
+            Self::Absent => 0,
         }
     }
-    fn len(&self) -> usize { self.headers().len() }
+    fn header_reader(&self) -> Result<rtdb_fold_persisted::live::BatchHeaders<'_>> {
+        match self {
+            Self::Live { rows, .. } => Ok(rtdb_fold_persisted::live::BatchHeaders::Slice(rows.headers())),
+            Self::File(batch) => batch.header_reader(),
+            Self::Absent => Ok(rtdb_fold_persisted::live::BatchHeaders::Slice(&[])),
+        }
+    }
+    fn last_header(&self) -> Option<EventHeader> {
+        match self {
+            Self::Live { rows, .. } => rows.headers().last().copied(),
+            Self::File(batch) => batch.last_header(),
+            Self::Absent => None,
+        }
+    }
     fn puts(&self) -> Option<PagePuts<'_>> {
         match self {
             Self::Live { rows, .. } => rows.puts(),
@@ -365,21 +378,17 @@ impl ActiveRows {
     fn header(&self, index: usize) -> Result<EventHeader> {
         match self { Self::Live { rows, .. } => rows.headers().get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
-    fn after_iid_index(&self, row: usize, id: u128) -> Result<Option<usize>> {
-        row_heads::later_row(row, self.len(), id, |at| self.header(at).map(|h| u128::from_be_bytes(h.iid.0)))
-    }
-
-    /// The first row of a later id at or below `upper`, where the page stands at `head`.
-    fn after_iid(&self, head: Head, upper: Iid) -> Result<Option<Head>> {
-        let (id, _, _, source, row, place) = head.rank;
-        let Some(next) = self.after_iid_index(row, id)? else { return Ok(None); };
-        let header = self.header(next)?;
-        Ok((header.iid <= upper).then(|| standing(header, (source, next, place))))
-    }
 
     /// The first row from `start` on that is not `before`.
     fn seek(&self, start: usize, before: impl Fn(EventHeader) -> bool) -> Result<usize> {
-        cut::try_partition_places(start, self.len(), |row| self.header(row).map(&before))
+        let reader = self.header_reader()?;
+        cut::try_partition_places(start, reader.len(), |row| reader.get(row).map(&before))
+    }
+
+    /// The first row from `start` on whose IID is not `before`.
+    fn seek_iid(&self, start: usize, before: impl Fn(Iid) -> bool) -> Result<usize> {
+        let reader = self.header_reader()?;
+        cut::try_partition_places(start, reader.len(), |row| reader.iid(row).map(&before))
     }
 }
 fn absent_row() -> Anomaly { invalid(crate::errors::ABSENT_PAGE, "A page the read law reads as absent holds no row") }
@@ -1565,7 +1574,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn initial_head(rows: &ActiveRows, lower: Iid, upper: Iid, priority: usize, group: usize) -> Result<Option<Head>> {
-        let low = rows.seek(0, |header| header.iid < lower)?;
+        let low = rows.seek_iid(0, |iid| iid < lower)?;
         if low >= rows.len() { return Ok(None); }
         let header = rows.header(low)?;
         Ok((header.iid <= upper).then(|| standing(header, (priority, low, group))))
@@ -1611,10 +1620,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn advance_head<'a>(
-        heads: &mut Vec<Head>, active: &[&'a ActiveRows], place: usize, ordinal: usize, priority: usize, upper: Iid,
+        heads: &mut Vec<Head>, active: &[&'a ActiveRows], readers: &[rtdb_fold_persisted::live::BatchHeaders<'_>],
+        place: usize, ordinal: usize, priority: usize, upper: Iid,
     ) -> Result<&'a ActiveRows> {
         let rows = *active.get(place).ok_or_else(row_past_page)?;
-        row_heads::take(heads, next_standing_head(rows, ordinal, priority, place, upper)?);
+        let reader = readers.get(place).ok_or_else(row_past_page)?;
+        row_heads::take(heads, next_standing_head(reader, ordinal, priority, place, upper)?);
         Ok(rows)
     }
 
@@ -1694,6 +1705,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(ResolvedScanTask::Groups(task));
         }
         let mut resolver = self.history_resolver()?;
+        let readers: Vec<_> = active.iter().map(|rows| rows.header_reader()).collect::<Result<_>>()?;
         let heads = heads.to_mut();
         let mut handles = vec![Vec::new(); active.len()];
         let join_filter_headers = self.join_filter_for(join_iids.is_some());
@@ -1703,8 +1715,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.read.evaluator.check_cancelled_at(visited)?;
             visited += 1;
             let (id, _, _, priority, ordinal, place) = head.rank;
-            let rows = Self::advance_head(heads, active, place, ordinal, priority, range_upper)?;
-            let after = |pending: Head| active.get(pending.rank.5).ok_or_else(row_past_page)?.after_iid(pending, range_upper);
+            let rows = Self::advance_head(heads, active, &readers, place, ordinal, priority, range_upper)?;
+            let after = |pending: Head| {
+                let reader = readers.get(pending.rank.5).ok_or_else(row_past_page)?;
+                after_iid_with_reader(reader, pending, range_upper)
+            };
             let admitted = admit_head_iid(scope, &mut join_iids, head.header.iid, join_filter_headers.is_some(), &mut rejected_iids);
             let cap = caps.get(place).ok_or_else(row_past_page)?;
             let Some(header) = self.visible_head(rows, ordinal, head.header, cap, admitted)? else { continue; };
@@ -1727,32 +1742,35 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
         let (mut batches, mut handles) = (Vec::new(), Vec::new());
-        let headers = rows.headers();
+        let headers = rows.header_reader()?;
+        let len = headers.len();
         let observation = self.join_filter_for(join_iids.is_some());
         let (mut steps, mut admitted, mut rejected) = (0, 0, 0);
         let limit = self.unfiltered_limit();
-        while let Some(&raw) = headers.get(at) {
-            if raw.iid > upper || group.len() >= limit { break; }
+        while at < len {
+            let iid = headers.iid(at)?;
+            if iid > upper || group.len() >= limit { break; }
             self.read.evaluator.check_cancelled_at(steps)?;
             steps += 1;
-            if let Some(probe) = &mut join_iids && !probe.holds(&raw.iid) {
+            if let Some(probe) = &mut join_iids && !probe.holds(&iid) {
                 let next = match probe.next_candidate() {
-                    Some(target) if target <= upper => rows.seek(at + 1, |header| header.iid < target)?,
+                    Some(target) if target <= upper => cut::try_partition_places(at + 1, len, |row| headers.iid(row).map(|id| id < target))?,
                     _ if observation.is_none() => break,
-                    _ => rows.seek(at + 1, |header| header.iid <= upper)?,
+                    _ => cut::try_partition_places(at + 1, len, |row| headers.iid(row).map(|id| id <= upper))?,
                 };
                 rejected += next - at;
                 at = next;
                 continue;
             }
+            let raw = headers.get(at)?;
             admitted += 1;
             let ordinal = at;
             at += 1;
             let Some(header) = self.visible_head(rows, ordinal, raw, cap, true)? else { continue; };
             let ControlFlow::Break(fragment) = point.resolve(header)? else { continue; };
-            let next = headers.get(at).map(|header| u128::from_be_bytes(header.iid.0));
+            let next = (at < len).then(|| headers.iid_u128(at)).transpose()?;
             if let Some(id) = partition_step::skip_versions(u128::from_be_bytes(raw.iid.0), next) {
-                at = rows.after_iid_index(at, id)?.unwrap_or(headers.len());
+                at = row_heads::later_row(at, len, id, |pos| headers.iid_u128(pos))?.unwrap_or(len);
             }
             let Some(fragment) = fragment else { continue; };
             let (batch, row, source) = self.resolve_batch_source(rows, ordinal, &mut handles, &mut batches)?;
@@ -2061,10 +2079,21 @@ fn missing_page_of(page: &Page) -> Option<rtdb_fold_core::erasure::MissingPage> 
     })
 }
 
-fn next_standing_head(rows: &ActiveRows, ordinal: usize, priority: usize, place: usize, range_upper: Iid) -> Result<Option<Head>> {
-    if ordinal + 1 >= rows.len() { return Ok(None); }
-    let header = rows.header(ordinal + 1)?;
+fn next_standing_head(
+    reader: &rtdb_fold_persisted::live::BatchHeaders<'_>, ordinal: usize, priority: usize, place: usize, range_upper: Iid,
+) -> Result<Option<Head>> {
+    if ordinal + 1 >= reader.len() { return Ok(None); }
+    let header = reader.get(ordinal + 1)?;
     Ok((header.iid <= range_upper).then(|| standing(header, (priority, ordinal + 1, place))))
+}
+
+fn after_iid_with_reader(
+    reader: &rtdb_fold_persisted::live::BatchHeaders<'_>, head: Head, upper: Iid,
+) -> Result<Option<Head>> {
+    let (id, _, _, source, row, place) = head.rank;
+    let Some(next) = row_heads::later_row(row, reader.len(), id, |at| reader.iid_u128(at))? else { return Ok(None); };
+    let header = reader.get(next)?;
+    Ok((header.iid <= upper).then(|| standing(header, (source, next, place))))
 }
 
 fn admit_head_iid(

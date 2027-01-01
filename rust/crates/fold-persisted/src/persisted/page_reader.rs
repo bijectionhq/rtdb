@@ -1127,14 +1127,13 @@ mod decoding {
             unique_batch_memory_size(batch), size_of::<ResidentPage>(), size_of::<EventBatch>(),
         )
         .saturating_add(size_of::<CachedEventPage>())
-        .saturating_add(size_of::<rtdb_unit_store::decoded_page::CachedHeaders>())
-        .saturating_add(batch.num_rows().saturating_mul(size_of::<rtdb_storage_encoding::time::EventHeader>()))
+        .saturating_add(size_of::<rtdb_unit_store::decoded_page::CachedPageSummary>())
     }
 
     fn build_cached_event_page(batch: arrow_array::RecordBatch, rows_only: bool) -> Arc<CachedEventPage> {
         let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
         let iids_sorted = events.as_deref().is_some_and(event_batch_iids_sorted);
-        Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, headers: OnceLock::new(), rows_only })
+        Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, summary: OnceLock::new(), rows_only })
     }
 }
 

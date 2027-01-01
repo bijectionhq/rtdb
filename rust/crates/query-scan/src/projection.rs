@@ -307,8 +307,8 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         // Opening the operation union here would materialize every compact document.
         for row in rows {
             let batch = sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?;
-            let header = batch.headers().get(row.source.1 as usize)
-                .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"))?;
+            let header = batch.header(row.source.1 as usize)
+                .map_err(|_| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"))?;
             if header.op != EventOp::Put {
                 return Err(invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"));
             }
