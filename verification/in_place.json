@@ -15002,6 +15002,7 @@
         "rtdb_auth::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::policy_or_denied": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::password::password_step::verification_kib": "rust/crates/auth/src/password/password_step.rs"
       },
       "controls": {
@@ -16141,6 +16142,13 @@
           "find": "None => 0,",
           "replace": "None => 1,",
           "defect": "Charge a KiB for parameters rejected before hashing."
+        },
+        "auth_configured_policy_is_denied": {
+          "function": "rtdb_auth::auth_step::policy_or_denied",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(policy) => policy,",
+          "replace": "Some(_) => denied,",
+          "defect": "Deny an account its configured policy."
         }
       }
     },

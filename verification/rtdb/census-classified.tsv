@@ -3411,6 +3411,7 @@ rust/crates/auth/src/lib.rs	configured_with_proof	shell	Hands the account with i
 rust/crates/auth/src/lib.rs	contains	shell	Canonicalizes the peer and passes matching address families to login_step::in_block at their native width.
 rust/crates/auth/src/lib.rs	digest_into	shell	Writes the SHA-256 library output directly into the zeroizing buffer.
 rust/crates/auth/src/lib.rs	every	shell	Builds the one rule of a form that names no user.
+rust/crates/auth/src/lib.rs	for_subject	shell	Looks up the subject in the configured policy map and clones the handle chosen by auth_step::policy_or_denied.
 rust/crates/auth/src/lib.rs	from_tls	shell	Maps the transport reported by the accept loop to the listener enum.
 rust/crates/auth/src/lib.rs	gives_trust	shell	Looks for a Trust rule.
 rust/crates/auth/src/lib.rs	has_one_account	shell	Projects the account source, user count and presence of Trust rules for one_password_account.
@@ -3469,7 +3470,7 @@ rust/crates/auth/src/oidc.rs	claims_deadline	shell	Applies claims_agree to signe
 rust/crates/auth/src/oidc.rs	client_credentials_form	shell	Passes borrowed credentials and fixed grant and scope fields to fields for ordering.
 rust/crates/auth/src/oidc.rs	client_for	shell	Borrows the configured client for password grants or the client identifier retained in the credentials grant.
 rust/crates/auth/src/oidc.rs	client_grant	shell	Reserves client_credentials_bytes and keeps the credentials for renewals.
-rust/crates/auth/src/oidc.rs	configured_policy	shell	Uses grant_subject to scope the grant lookup to this issuer and supplies the result to AccessPolicy::for_account.
+rust/crates/auth/src/oidc.rs	configured_policy	shell	Uses grant_subject to scope the grant lookup to this issuer and returns the shared policy supplied by AccountPolicies::for_subject.
 rust/crates/auth/src/oidc.rs	device	shell	Decodes the polling field through device_interval_secs and reserves device_memory_bytes for the retained text.
 rust/crates/auth/src/oidc.rs	device_code	shell	Posts the device request and checks its status with http_status_ok.
 rust/crates/auth/src/oidc.rs	discover_endpoints	shell	Fetches the discovery document and checks its status with http_status_ok.

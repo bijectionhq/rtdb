@@ -132,7 +132,8 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs"
+    "proof::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::policy_or_denied": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
     "definitions_answer_below_their_events": {
@@ -733,6 +734,23 @@
         {
           "file": "rust/crates/auth/src/token/token_step.rs",
           "function": "access_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_configured_policy_is_denied": {
+      "defect": "Deny an account its configured policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "Some(policy) => policy,",
+          "replace": "Some(_) => denied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "policy_or_denied",
           "category": "postcondition not satisfied"
         }
       ]

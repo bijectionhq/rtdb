@@ -280,7 +280,8 @@ impl AccountPolicies {
     }
 
     fn for_subject(&self, subject: Option<&str>) -> Arc<AccessPolicy> {
-        Arc::clone(subject.and_then(|name| self.by_subject.get(name)).unwrap_or(&self.denied))
+        let configured = subject.and_then(|name| self.by_subject.get(name));
+        Arc::clone(auth_step::policy_or_denied(configured, &self.denied))
     }
 }
 

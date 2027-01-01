@@ -335,6 +335,19 @@ pub fn embedded_owner(mode: AuthModeKind) -> bool {
     matches!(mode, AuthModeKind::InsecureLocalRoot)
 }
 
+/// An account with no configured policy has the denied one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        configured matches Some(policy) ==> out == policy,
+        configured is None ==> out == denied,
+))]
+pub(crate) fn policy_or_denied<'a, P>(configured: Option<&'a P>, denied: &'a P) -> &'a P {
+    match configured {
+        Some(policy) => policy,
+        None => denied,
+    }
+}
+
 /// A listed account named like the fixed root still has its own incarnation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
