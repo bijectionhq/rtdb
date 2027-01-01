@@ -10,7 +10,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use crate::{
     projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
     router::CommittedRouter,
-    section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice},
+    section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -143,10 +143,14 @@ pub fn signed<I: ProjectableImage>(
     let asserts = sign == Sign::Plus;
     let one = [Change { asserts, slice: ALL_TIME }];
     match holding(&target.projection) {
-        Holding::Slices => {
-            let changes: Vec<_> = slices.iter().map(|&slice| Change { asserts, slice }).collect();
-            write_changes(target, stamp, image, &changes, entries);
-        }
+        Holding::Slices => match slices {
+            [] => {}
+            &[slice] => write_changes(target, stamp, image, &[Change { asserts, slice }], entries),
+            _ => {
+                let changes: Vec<_> = slices.iter().map(|&slice| Change { asserts, slice }).collect();
+                write_changes(target, stamp, image, &changes, entries);
+            }
+        },
         policy @ (Holding::Present | Holding::Whole) => {
             if derive_step::emit_unsliced(policy == Holding::Present, whole) {
                 write_changes(target, stamp, image, &one, entries);
@@ -200,22 +204,43 @@ fn write_slices<I: ProjectableImage>(
     projection: &Projection, stamp: (u64, i64), image: &I, projected: &dyn RowImage, routing: &dyn VectorRouting,
     changes: &[Change], entries: &mut Vec<SignedEntry>,
 ) {
-    let derived = projection.derive(projected, routing);
+    const SLICE_BYTES: usize = 2 * size_of::<i64>();
+    let changes = changes.iter().filter(|change| derive_w35_step::holds_instant(change.slice.0, change.slice.1));
+    let mut remaining = changes.clone().count();
+    if remaining == 0 { return; }
+    let mut derived = projection.derive(projected, routing);
+    if derived.entries.is_empty() { return; }
     let version = projected.version();
     let folded = holding(projection) == Holding::Present;
     let expiry = derive_w35_step::slice_expiry(folded, image.expires());
+    let version_bytes = version.to_bytes();
+    let expiry_bytes = expiry.to_be_bytes();
+    for (key, payload, _) in &mut derived.entries {
+        key.reserve_exact(version_bytes.len() + SLICE_BYTES);
+        key.extend_from_slice(&version_bytes);
+        payload.reserve_exact(expiry_bytes.len());
+        payload.extend_from_slice(&expiry_bytes);
+    }
+
+    // Keep slice-major order. The last (usually only) slice takes the originals.
+    entries.reserve(remaining.saturating_mul(derived.entries.len()));
     for &Change { asserts, slice: (from, to) } in changes {
-        if !derive_w35_step::holds_instant(from, to) { continue; }
-        entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
-            let mut key = key.clone();
-            version.encode(&mut key);
+        let finish = |(mut key, payload, summary): (Vec<u8>, Vec<u8>, Summary)| {
             ValidSlice { from, to }.append(&mut key);
-            let mut payload = payload.clone();
-            payload.extend_from_slice(&expiry.to_be_bytes());
             SignedEntry {
                 key, version, at: stamp.0, time: stamp.1, sign: if asserts { Sign::Plus } else { Sign::Minus }, payload,
-                summary: summary.clone(),
+                summary,
             }
+        };
+        if remaining == 1 {
+            entries.extend(derived.entries.into_iter().map(finish));
+            return;
+        }
+        remaining -= 1;
+        entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
+            let mut copy = Vec::with_capacity(key.len().saturating_add(SLICE_BYTES));
+            copy.extend_from_slice(key);
+            finish((copy, payload.clone(), summary.clone()))
         }));
     }
 }
@@ -280,5 +305,72 @@ fn folded_expiry_uses_the_predecessor_end_even_inside_the_outer_span() {
     let slices = [(-8, -4), (1, 3), (6, 9)];
     for at in -10..=10 {
         assert_eq!(instant::contains_instant(&slices, at), slices.iter().any(|&(lo, hi)| lo <= at && at < hi));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projection::{SumColumn, VersionId};
+    use rtdb_storage_encoding::index_key::FieldValue;
+
+    struct Image;
+
+    impl RowImage for &Image {
+        fn place(&self) -> &[u8] { b"a\0b" }
+        fn id(&self) -> &[u8] { b"c\0d" }
+        fn version(&self) -> VersionId { VersionId { iid: [9; 16], system_from: -7, version: 3, ordinal: 5 } }
+        fn field(&self, column: &str) -> FieldValue<'_> {
+            match column {
+                "body" => FieldValue::Utf8("zinc blue blue"),
+                "value" => FieldValue::Int64(-42),
+                _ => FieldValue::Null,
+            }
+        }
+    }
+
+    impl ProjectableImage for Image {
+        type Backfill = ();
+        fn project<'a>(&'a self, _: &'a [()]) -> impl RowImage + 'a { self }
+        fn expires(&self) -> Option<i64> { Some(71) }
+    }
+
+    #[test]
+    fn signed_text_slices_preserve_order_keys_payloads_and_summaries() {
+        let target = IndexTarget::unrouted(TableRef::new("app", "docs"), 1, Projection {
+            kind: Kind::Text { column: "body".into(), analyzer: rtdb_text::Analyzer::Simple },
+            partitions: vec![], filters: vec!["value".into()], sums: vec![SumColumn::Int64("value".into())],
+            typed_recipe: None,
+        });
+        let changes = [
+            Change { asserts: false, slice: (-8, 10) },
+            Change { asserts: true, slice: (-8, -2) },
+            Change { asserts: false, slice: (6, 6) },
+            Change { asserts: true, slice: (4, 10) },
+            Change { asserts: true, slice: (8, 7) },
+        ];
+        let row = &Image;
+        let version = row.version();
+        let mut expected = Vec::new();
+        for change in changes {
+            let (from, to) = change.slice;
+            if from >= to { continue; }
+            for (mut key, mut payload, summary) in target.projection.derive(&row, &FlatRouting).entries {
+                version.encode(&mut key);
+                ValidSlice { from, to }.append(&mut key);
+                payload.extend_from_slice(&71i64.to_be_bytes());
+                let sign = if change.asserts { Sign::Plus } else { Sign::Minus };
+                expected.push(SignedEntry { key, version, at: 5, time: 12, sign, payload, summary });
+            }
+        }
+        assert_eq!(expected.len(), 9);
+        let mut entries = Vec::new();
+        write_changes(&target, (5, 12), row, &changes, &mut entries);
+        assert_eq!(entries, expected);
+        entries.clear();
+        signed(&target, (5, 12), row, Sign::Minus, &[(-8, 10)], false, &mut entries);
+        signed(&target, (5, 12), row, Sign::Plus, &[(-8, -2), (6, 6), (4, 10), (8, 7)], false, &mut entries);
+        signed(&target, (5, 12), row, Sign::Minus, &[(9, 9)], false, &mut entries);
+        assert_eq!(entries, expected);
     }
 }
