@@ -902,6 +902,31 @@ async fn reserve(
     settlement.reserve_objects(std::slice::from_ref(probe.object())).await.unwrap() && probe.close(store).await.unwrap()
 }
 
+#[test]
+fn probes_borrow_ordered_seals_and_keep_the_last_header_in_walk_order() {
+    use super::SealIndex;
+    use rtdb_keys::names::{LineageId, UnitSeal};
+
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n:04}", CHILD.simple())).unwrap();
+    let seal = |object| UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16], object };
+    let mut seals: Vec<_> = (1..=128).map(|i| (key(i * 2), seal(i))).collect();
+    let index = SealIndex::of(&seals);
+    assert!(matches!(index, SealIndex::Ordered(_)));
+    assert!(std::ptr::eq(index.get(&key(2)).unwrap(), &seals[0].1));
+    assert!(SealIndex::of(&[]).get(&key(2)).is_none());
+    for i in 0..=257 { assert_eq!(index.contains_key(&key(i)), i != 0 && i % 2 == 0); }
+    drop(index);
+    seals.reverse();
+    seals.push((key(8), seal(500)));
+    let index = SealIndex::of(&seals);
+    assert!(matches!(index, SealIndex::ByName(_)));
+    let expected: std::collections::BTreeMap<_, _> = seals.iter().cloned().collect();
+    for i in 0..=257 { assert_eq!(index.get(&key(i)), expected.get(&key(i))); }
+    assert!(std::ptr::eq(index.get(&key(8)).unwrap(), &seals.last().unwrap().1));
+    let repeated = [(key(2), seal(1)), (key(2), seal(3))];
+    assert_eq!(SealIndex::of(&repeated).get(&key(2)), Some(&seal(3)));
+}
+
 #[tokio::test]
 async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_seals() {
     use rtdb_keys::names::{LineageId, UnitSeal};

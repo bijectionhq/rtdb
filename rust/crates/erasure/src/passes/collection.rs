@@ -1667,9 +1667,44 @@ struct OrphanPass<'a> {
     withdrawn: Option<WithdrawnRoots>,
 }
 
+/// The ordinary settlement already has one seal per name in key order.
+/// A final retirement can supply headers in walk order, with the last observation of a name taking precedence.
+enum SealIndex<'a> {
+    Ordered(&'a [(ObjectKey, UnitSeal)]),
+    ByName(Vec<&'a (ObjectKey, UnitSeal)>),
+}
+
+impl<'a> SealIndex<'a> {
+    fn of(seals: &'a [(ObjectKey, UnitSeal)]) -> Self {
+        if seals.is_sorted_by(|a, b| a.0 < b.0) {
+            Self::Ordered(seals)
+        } else {
+            let mut by_name: Vec<_> = seals.iter().collect();
+            by_name.sort_by(|a, b| a.0.cmp(&b.0));
+            Self::ByName(by_name)
+        }
+    }
+
+    fn get(&self, key: &ObjectKey) -> Option<&UnitSeal> {
+        match self {
+            Self::Ordered(seals) => {
+                let at = seals.binary_search_by(|(name, _)| name.cmp(key)).ok()?;
+                seals.get(at).map(|(_, seal)| seal)
+            }
+            Self::ByName(seals) => {
+                let at = seals.partition_point(|entry| &entry.0 <= key).checked_sub(1)?;
+                let entry = seals.get(at)?;
+                (&entry.0 == key).then_some(&entry.1)
+            }
+        }
+    }
+
+    fn contains_key(&self, key: &ObjectKey) -> bool { self.get(key).is_some() }
+}
+
 struct ProbeWork<'a, 'claims> {
     claims: &'claims BTreeMap<ObjectKey, Vec<Claim>>,
-    seals_by_key: &'a BTreeMap<ObjectKey, UnitSeal>,
+    seals_by_key: &'a SealIndex<'a>,
     batch: &'a mut RetirementBatch<'claims>,
     deleted: &'a mut BTreeSet<ObjectKey>,
     lease_scope: LeaseScope,
@@ -3062,7 +3097,7 @@ impl Reclamation<'_> {
     ) -> Result<(usize, bool)> {
         let Settling { mut settlement, mut originals, seals, probed, mut left } = record;
         let at = settlement.as_ref().map(RetirementSettlement::at);
-        let seals_by_key: BTreeMap<ObjectKey, UnitSeal> = seals.iter().cloned().collect();
+        let seals_by_key = SealIndex::of(seals);
         let lease_scope = match at {
             Some(at) => LeaseScope::RetirementAt { at },
             None => LeaseScope::Unbounded,
@@ -3369,10 +3404,10 @@ impl Reclamation<'_> {
     async fn lost_since(
         &self, walked: &super::erasure::Replaced, seals: &[(ObjectKey, UnitSeal)], claims: &BTreeMap<ObjectKey, Vec<Claim>>,
     ) -> Result<bool> {
-        let sealed: BTreeSet<&ObjectKey> = seals.iter().map(|(key, _)| key).collect();
+        let sealed = SealIndex::of(seals);
         for key in &walked.objects {
             if !ring_step::lost_since_requires_probe(
-                rtdb_unit_contract::unit_name::is_unit(key), sealed.contains(key), claims.contains_key(key), walked.unfollowed.contains(key),
+                rtdb_unit_contract::unit_name::is_unit(key), sealed.contains_key(key), claims.contains_key(key), walked.unfollowed.contains(key),
             ) { continue; }
             if !super::erasure::removal_began(self.storage.store().as_ref(), key).await? { return Ok(true); }
         }
