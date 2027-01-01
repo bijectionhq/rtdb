@@ -1,7 +1,8 @@
-//! Prepared SQL over a captured live partition, including opening and draining the Arrow cursor.
+//! Prepared SQL over a captured partition, including opening and draining the Arrow cursor.
 //! Run with `cargo bench --locked -p rtdb-sql --bench query_speed`.
 //! Optional arguments after `--` are the row count, comma-separated cases and sample count.
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
+//! Use `--persisted` for Arrow files in an in-memory object store. Updates remain live above them.
 //! CPU measures the calling thread only. Wall time includes work the query awaits on other threads.
 use std::{collections::BTreeMap, hint::black_box, sync::Arc, time::Instant};
 
@@ -28,12 +29,13 @@ fn region(id: i64) -> Value {
     Value::Utf8(format!("region-{}", id % 10))
 }
 
-fn fixture(rows: i64, updates: bool, chunked: bool) -> Result<Arc<QueryContext>> {
+async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Result<Arc<QueryContext>> {
     let memory = MemoryBudget::new(2 << 30);
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys())?;
     let table = TableRef::new("public", "accounts");
     let replaced = if updates { rows / 10 } else { 0 };
     let chunk = if chunked { 1000 } else { rows };
+    let store = persisted.then(rtdb_unit_store::memory::writer);
     let inserts = (0..rows).step_by(chunk as usize).map(|start| start..start + chunk);
     let corrections = (replaced > 0).then_some(0..replaced);
     for (commit, ids) in inserts.chain(corrections).enumerate() {
@@ -60,10 +62,18 @@ fn fixture(rows: i64, updates: bool, chunked: bool) -> Result<Arc<QueryContext>>
             )?;
         }
         state.apply(&write.stage()?)?;
+        if version == rows / chunk && let Some(store) = &store {
+            rtdb_query::test_storage::persist(&state, store, rtdb_query::test_storage::Pages::Leaves, false).await;
+        }
     }
+    let clock = rtdb_effects::system::monotonic();
+    let pool = match store {
+        Some(store) => BufferPool::new(store, 256 << 20, clock),
+        None => BufferPool::in_memory(16 << 20, clock),
+    };
     let database = DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot()),
-        Arc::new(BufferPool::in_memory(16 << 20, rtdb_effects::system::monotonic())),
+        Arc::new(pool),
         rtdb_query::open_source,
     );
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
@@ -163,10 +173,11 @@ async fn main() -> Result<()> {
     }
     let updates = args.iter().any(|arg| arg == "--updates");
     let chunked = args.iter().any(|arg| arg == "--chunked");
-    args.retain(|arg| !matches!(arg.as_str(), "--bench" | "--updates" | "--chunked"));
+    let persisted = args.iter().any(|arg| arg == "--persisted");
+    args.retain(|arg| !matches!(arg.as_str(), "--bench" | "--updates" | "--chunked" | "--persisted"));
     let scale = args.first().map_or(100_000, |arg| arg.parse::<i64>().unwrap());
     assert!(matches!(scale, 10_000 | 100_000));
-    let context = fixture(scale, updates, chunked)?;
+    let context = fixture(scale, updates, chunked, persisted).await?;
     let effects = rtdb_effects::system::effects();
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
     let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
@@ -283,7 +294,7 @@ async fn main() -> Result<()> {
             .get(samples / 2)
             .map_or_else(|| "n/a".to_string(), |t| format!("{:10.1} us", t.as_secs_f64() * 1e6));
         println!(
-            "{scale:6} rows  updates={updates} chunked={chunked}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}",
+            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}",
             times[samples / 2].as_secs_f64() * 1e6,
             times[(samples * 95).div_ceil(100) - 1].as_secs_f64() * 1e6
         );

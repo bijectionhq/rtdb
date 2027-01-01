@@ -15,7 +15,7 @@ use {rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}, rtdb_sto
 use tokio_util::sync::CancellationToken;
 
 fn id(number: u8) -> Value { let mut bytes = [0; 16]; bytes[15] = number; Value::Uuid(bytes) }
-fn context() -> Arc<QueryContext> {
+fn join_tables() -> PartitionState {
     let memory = MemoryBudget::new(1 << 27);
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, memory).unwrap();
@@ -25,7 +25,13 @@ fn context() -> Arc<QueryContext> {
         }
     }
     state.apply(&tx.stage().unwrap()).unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    state
+}
+fn context() -> Arc<QueryContext> {
+    capture(join_tables(), BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()))
+}
+fn capture(state: PartitionState, pool: BufferPool) -> Arc<QueryContext> {
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(pool), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(2), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
@@ -66,6 +72,22 @@ async fn live_probe_gets_exact_iids_without_a_page_bloom() {
     let result = rows(&context, "SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id ORDER BY f.v").await.unwrap();
     assert_eq!(result, [BTreeMap::from([("v".into(), Value::Utf8("x".into())), ("w".into(), Value::Utf8("x".into()))]), BTreeMap::from([("v".into(), Value::Utf8("y".into())), ("w".into(), Value::Utf8("z".into()))])]);
     assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
+}
+
+#[tokio::test]
+async fn persisted_probe_keeps_the_page_bloom_through_a_rename() {
+    use rtdb_query::test_storage::{Pages, persist};
+    let state = join_tables();
+    let store = rtdb_unit_store::memory::writer();
+    persist(&state, &store, Pages::Leaves, true).await;
+    let context = capture(state, BufferPool::new(store, 1 << 24, rtdb_effects::system::monotonic()));
+    let sql = "SELECT f.v, b.x FROM foo f JOIN (SELECT w AS x FROM bar) b ON f.v = b.x";
+    let measured = rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap();
+    let filters = filters(scan(&measured, "bar"));
+    assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("w".into())));
+    assert_eq!(entry(&filters[0], "iids"), None);
+    assert!(matches!(entry(entry(&filters[0], "bloom_filter").unwrap(), "cardinality"), Some(Value::I64(n)) if *n > 0));
+    assert_eq!(rows(&context, sql).await.unwrap().len(), 2);
 }
 
 #[tokio::test]

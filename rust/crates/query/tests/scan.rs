@@ -11,7 +11,7 @@ use std::sync::Arc;
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{batch::build_event_batch, metadata::MetadataBuilder};
-use rtdb_query::test_storage::{fixture_metadata, persist_with_blooms, publish_fixture_trie};
+use rtdb_query::test_storage::{self, Pages, fixture_metadata, publish_fixture_trie};
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
@@ -766,7 +766,7 @@ async fn collect_rows(mut cursor: rtdb_query::QueryCursor) -> Result<Vec<Vec<Val
 }
 /// Flushes the live rows as one L0 trie per table, named through the frozen cut, and returns that trie's key.
 async fn persist(state: &PartitionState, store: &Arc<UnitStore>) -> TrieKey {
-    persist_with_blooms(state, store, false).await
+    test_storage::persist(state, store, Pages::Single, false).await
 }
 
 fn string_join(context: &QueryContext, value: &str) -> Arc<Relation> {
@@ -805,10 +805,10 @@ async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_supers
         let memory = MemoryBudget::new(1 << 27); let store = rtdb_unit_store::memory::writer();
         let mut first = tx(&state, &memory, 0, 1_000);
         first.put(table(), document(1, Value::Utf8(if newer_superseder { "match" } else { "absent" }.into())), Interval::ALL).unwrap();
-        state.apply(&first.stage().unwrap()).unwrap(); persist_with_blooms(&state, &store, true).await;
+        state.apply(&first.stage().unwrap()).unwrap(); test_storage::persist(&state, &store, Pages::Single, true).await;
         let mut second = tx(&state, &memory, 1, 2_000);
         second.put(table(), document(if newer_superseder { 1 } else { 2 }, Value::Utf8(if newer_superseder { "absent" } else { "match" }.into())), Interval::ALL).unwrap();
-        state.apply(&second.stage().unwrap()).unwrap(); persist_with_blooms(&state, &store, true).await;
+        state.apply(&second.stage().unwrap()).unwrap(); test_storage::persist(&state, &store, Pages::Single, true).await;
         let context = query_context(state.value().snapshot(), store, false);
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
         let context = traced(&context, tracer.clone());
@@ -1301,7 +1301,7 @@ async fn a_nonmatching_page_older_than_every_match_is_pruned() {
         let mut transaction = tx(&state, &budget, index as i64, system);
         transaction.put(table(), document(1, Value::I64(v)), Interval::from_micros(from, to).unwrap()).unwrap();
         state.apply(&transaction.stage().unwrap()).unwrap();
-        persist_with_blooms(&state, &store, true).await;
+        test_storage::persist(&state, &store, Pages::Single, true).await;
     }
     let context = query_context(state.value().snapshot(), store, false);
     let source = scan(&context, &["v", "_valid_from", "_valid_to"], TemporalFilter::All, at(1_000), None);

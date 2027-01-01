@@ -4,8 +4,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::PartitionState;
-use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder};
+use rtdb_fold_persisted::{PartitionState, live::LiveTable};
+use rtdb_format::{batch::build_event_batch, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, trie::StoredNode};
 use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_ipc::write_file;
 use rtdb_storage_encoding::coord::Version;
@@ -13,7 +13,43 @@ use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
-pub async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blooms: bool) -> TrieKey {
+#[derive(Clone, Copy)]
+pub enum Pages { Single, Leaves }
+
+impl Pages {
+    fn write(self, live: &LiveTable, metadata: &mut MetadataBuilder) -> Result<Vec<u8>> {
+        let memory = MemoryBudget::new(1 << 30);
+        if let Self::Single = self {
+            let events = live.ordered_events()?.iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>()?;
+            let batch = build_event_batch(&events, Some(live.column_types().clone()), None)?;
+            metadata.write_leaf(&batch)?;
+            return write_file(batch.schema().as_ref(), &[batch], &memory);
+        }
+        let pages = live.block_pages(&memory)?;
+        let mut offsets = Vec::new();
+        let mut batches = Vec::new();
+        for node in live.trie().stored_order() {
+            let offset = match node {
+                StoredNode::Branch(children) => {
+                    let children = children.map(|child| child.map(|at| *offsets.get(at).unwrap()));
+                    metadata.write_iid_branch(children)?
+                }
+                StoredNode::Leaf(leaf) => {
+                    let rows = leaf.sorted_rows(live)?;
+                    let batch = pages.copy(&rows)?;
+                    let offset = metadata.write_leaf(batch.as_record_batch())?;
+                    batches.push(batch);
+                    offset
+                }
+            };
+            offsets.push(offset);
+        }
+        let schema = batches.first().unwrap().as_record_batch().schema();
+        rtdb_ipc::write_file_pages(&schema, batches.iter().map(|batch| batch.as_record_batch()), &memory)
+    }
+}
+
+pub async fn persist(state: &PartitionState, store: &Arc<UnitStore>, pages: Pages, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_storage_encoding::coord::SpaceId;
@@ -27,12 +63,9 @@ pub async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>,
     let mut trie_catalog = snapshot.trie_catalog().clone();
     let mut table_stats = BTreeMap::new();
     for (table, live) in frozen.tables() {
-        let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
-        let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, blooms, seed);
-        metadata.write_leaf(&batch).unwrap();
+        let bytes = pages.write(live, &mut metadata).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let bytes = write_file(batch.schema().as_ref(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let metadata = fixture_metadata(&bytes, metadata);
         let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics)).await;
         let live_tries = trie_catalog.iter_tries(table).cloned().chain([trie]);
