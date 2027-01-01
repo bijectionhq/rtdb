@@ -245,6 +245,23 @@
         }
       ]
     },
+    "a_refused_encoding_is_unexplained": {
+      "defect": "The error of a deferred body is promised not to be the one its encoder gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "call_ensures(encode, (&self.decision(), &parts), Err(error))",
+          "replace": "!call_ensures(encode, (&self.decision(), &parts), Err(error))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "materialized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "deferral_is_hidden": {
       "defect": "A deferred body reports itself encoded, so its digest is never published.",
       "mutate": [

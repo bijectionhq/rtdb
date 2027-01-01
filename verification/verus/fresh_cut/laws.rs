@@ -83,6 +83,28 @@ fn a_prefix_that_holds_the_read_holds_every_earlier_commit(
     }
 }
 
+/// FRESH-CUT-2: a prefix that holds a read confirmed with no round has applied every commit acknowledged before the read was
+/// invoked, and the whole log that the writer opened over, acknowledged or not. The premises are those of
+/// `RTDB.Read.HeadLease.held_lease_covers`: the writer applied what it opened over, and while its lease held, at `judged`,
+/// each acknowledged position was one it opened over (`RTDB.Writer.Safety.acks_survive_takeover`) or one it applied. They
+/// are asked only under the lease of this database.
+fn a_leased_answer_holds_every_earlier_commit(
+    led: Option<LedNow>, database: DatabaseId, applied: u64, later: u64, opened: Ghost<u64>,
+    acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>, judged: Ghost<int>,
+) -> (answers: bool)
+    requires
+        opened@ <= applied,
+        invoked@ <= judged@,
+        (led matches Some(held) && held.owner_of() == database) ==> forall|at: int, position: u64|
+            at <= judged@ && #[trigger] acknowledged@(at, position) ==> position <= opened@ || position <= applied,
+    ensures answers ==> covers_acks(acknowledged@, invoked@, later) && opened@ <= later,
+{
+    match leased(led, database, applied) {
+        Some(read) => read.held_by(database, later),
+        None => false,
+    }
+}
+
 /// FRESH-CUT-5: a round that callers join while a refresh runs starts only once that refresh is over, goes to one of them,
 /// and asks for all that they asked for.
 fn a_promoted_round_serves_all_its_joiners(first: bool, second: bool) {

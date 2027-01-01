@@ -87,7 +87,8 @@ impl<T, D, B> Decided<T, D, B> {
                     && call_ensures(encode, (&self.decision(), &parts), Ok(next.body().unwrap())),
                 None => next.body() == self.body(),
             },
-            Err(_) => self.deferred() is Some,
+            Err(error) => self.deferred() matches Some(parts)
+                && call_ensures(encode, (&self.decision(), &parts), Err(error)),
         },
     ))]
     pub(super) fn materialized<E, Encode: FnOnce(&T, &D) -> Result<B, E>>(self, encode: Encode) -> Result<Self, E> {

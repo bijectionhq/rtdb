@@ -225760,6 +225760,13 @@
           "replace": "_ => Ok(Self { decision, body: Body::Sealed }),",
           "defect": "Drops an existing encoded body during materialization."
         },
+        "replay_refused_encoding_unexplained": {
+          "function": "rtdb_tx::replay::decided::Decided::materialized",
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "call_ensures(encode, (&self.decision(), &parts), Err(error))",
+          "replace": "!call_ensures(encode, (&self.decision(), &parts), Err(error))",
+          "defect": "Promises that a refused encoding is not the one its encoder gave."
+        },
         "replay_seal_deferred_body": {
           "function": "rtdb_tx::replay::decided::Decided::seal",
           "file": "rust/crates/tx/src/replay/decided.rs",
