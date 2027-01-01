@@ -265,17 +265,7 @@ impl Value {
 
     /// Whether [`Self::owned_entity_id`] would return `Ok`, without allocating.
     pub fn is_owned_entity_id(&self) -> bool {
-        matches!(
-            self,
-            Self::Binary(_)
-                | Self::Utf8(_)
-                | Self::Keyword(_)
-                | Self::Uuid(_)
-                | Self::I8(_)
-                | Self::I16(_)
-                | Self::I32(_)
-                | Self::I64(_)
-        )
+        value_w44_step::names_owned_id(self.held())
     }
 
     pub fn logical_type(&self) -> LogicalType {
@@ -350,6 +340,19 @@ pub use rtdb_value::float_order::cmp_f64 as float_order;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_an_owned_id_exactly_when_it_reads_as_one() {
+        for value in [
+            Value::Undefined, Value::Null, Value::Bool(true), Value::I8(-1), Value::I16(-1), Value::I32(-1), Value::I64(-1),
+            Value::U8(1), Value::U16(1), Value::U32(1), Value::U64(1), Value::F16(0), Value::F32(0.0), Value::F64(0.0),
+            Value::Utf8("a".into()), Value::Uri("a:b".into()), Value::Keyword(crate::id::Keyword::from_name("a")),
+            Value::Uuid([7; 16]), Value::Binary(vec![1]), Value::FixedSizeBinary(vec![1]), Value::DateDay(1), Value::DateMilli(0),
+            Value::Oid(1), Value::RegClass(1), Value::RegProc(1), Value::IntervalYearMonth(1), Value::List(Vec::new().into()),
+        ] {
+            assert_eq!(value.is_owned_entity_id(), value.owned_entity_id().is_ok(), "{value:?}");
+        }
+    }
 
     #[test]
     fn logical_types_preserve_scalar_widths_and_parameters() {

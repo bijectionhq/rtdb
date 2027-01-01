@@ -177257,6 +177257,7 @@
         "rtdb_storage_encoding::list_value_step::list_pack_kind": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::observed_numeric_range_valid": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::packed_element_kind": "rust/crates/storage-encoding/src/list_value_step.rs",
+        "rtdb_storage_encoding::list_value_step::packs_binary_slices": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::numeric_push_step": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
         "rtdb_storage_encoding::list_value_step::retained_bytes_add": "rust/crates/storage-encoding/src/list_value_step.rs",
@@ -177984,6 +177985,7 @@
         "rtdb_storage_encoding::value::value_step::text_base": "rust/crates/storage-encoding/src/value/value_step.rs",
         "rtdb_storage_encoding::value::value_step::utc_day": "rust/crates/storage-encoding/src/value/value_step.rs",
         "rtdb_storage_encoding::value::value_w44_step::integer_type": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
+        "rtdb_storage_encoding::value::value_w44_step::names_owned_id": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
         "rtdb_storage_encoding::value::value_w44_step::plain_scalar": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
         "rtdb_storage_encoding::walks::each": "rust/crates/storage-encoding/src/walks.rs",
         "rtdb_storage_encoding::walks::find": "rust/crates/storage-encoding/src/walks.rs",
@@ -178377,6 +178379,27 @@
           "find": "Component::Server => matches!(byte, b'@' | b'[' | b']' | b'%'),",
           "replace": "Component::Server => matches!(byte, b'@' | b'[' | b']'),",
           "defect": "A percent sign in a server starts an escape."
+        },
+        "storage_list_two_slices_are_packed": {
+          "function": "rtdb_storage_encoding::list_value_step::packs_binary_slices",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
+          "find": "    count > 2\n}",
+          "replace": "    count >= 2\n}",
+          "defect": "Pack a list of two byte strings into a column."
+        },
+        "storage_value_null_names_a_row": {
+          "function": "rtdb_storage_encoding::value::value_w44_step::names_owned_id",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
+          "find": "Held::Signed { .. } | Held::Binary(_) => true,",
+          "replace": "Held::Signed { .. } | Held::Binary(_) | Held::Null => true,",
+          "defect": "Take a null as a row ID."
+        },
+        "storage_value_bytes_name_no_row": {
+          "function": "rtdb_storage_encoding::value::value_w44_step::names_owned_id",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
+          "find": "Held::Uuid(_) | Held::Signed { .. } | Held::Binary(_) => true,\n        Held::Undefined",
+          "replace": "Held::Uuid(_) | Held::Signed { .. } => true,\n        Held::Binary(_) | Held::Undefined",
+          "defect": "Refuse a row ID of bytes."
         },
         "a_span_of_months_has_the_type_of_days": {
           "function": "rtdb_storage_encoding::value::value_w44_step::plain_scalar",

@@ -302,6 +302,22 @@ mod derived_tests {
 }
 
 #[cfg(test)]
+mod handle_tests {
+    use super::EntityId;
+
+    #[test]
+    fn an_owned_handle_reads_as_the_borrowed_one_does() {
+        let uuid: Vec<u8> = std::iter::once(3).chain([7; 16]).collect();
+        for handle in [
+            b"\x00text".to_vec(), vec![0], vec![0, 0xff], b"\x01name".to_vec(), vec![1, 0xff], vec![2, 0x80, 0, 0, 0, 0, 0, 0, 5],
+            vec![2, 0x80], uuid, vec![3, 7], vec![4], vec![4, 0xff, 0], vec![5, 1], Vec::new(),
+        ] {
+            assert_eq!(EntityId::into_from_handle_bytes(handle.clone()), EntityId::from_handle_bytes(&handle));
+        }
+    }
+}
+
+#[cfg(test)]
 mod placement_tests {
     use super::*;
 

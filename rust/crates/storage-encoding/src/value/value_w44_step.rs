@@ -1,4 +1,4 @@
-//! Logical types determined by a value head alone, without members or an owned zone name.
+//! What a value head alone determines, without members or an owned zone name: its logical type, and whether it names a row.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -114,4 +114,20 @@ pub(super) fn plain_scalar(head: Held<'_>) -> Option<S> {
         Held::Undefined | Held::Null | Held::Timestamp { .. } | Held::TimestampTzRange { .. }
         | Held::List(_) | Held::FixedSizeList(_) | Held::Set(_) | Held::Map { .. } | Held::Struct(_) => return None,
     })
+}
+
+/// Whether a value of this head is an owned row ID: text, a keyword, a UUID, a signed integer or bytes of any length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> head is Utf8 || head is Keyword || head is Uuid || head is Signed || head is Binary,
+))]
+pub(super) fn names_owned_id(head: Held<'_>) -> bool {
+    match head {
+        Held::Utf8(_) | Held::Keyword(_) | Held::Uuid(_) | Held::Signed { .. } | Held::Binary(_) => true,
+        Held::Undefined | Held::Null | Held::Bool(_) | Held::Unsigned { .. } | Held::Float { .. } | Held::Uri(_)
+        | Held::FixedSizeBinary(_) | Held::Decimal { .. } | Held::Date { .. } | Held::DateDay(_) | Held::DateMilli(_)
+        | Held::Time { .. } | Held::Timestamp { .. } | Held::Duration { .. } | Held::IntervalYearMonth(_)
+        | Held::IntervalDayTime { .. } | Held::IntervalMonthDayNano { .. } | Held::IntervalMonthDayMicro { .. }
+        | Held::Oid(_) | Held::RegClass(_) | Held::RegProc(_) | Held::TimestampTzRange { .. }
+        | Held::List(_) | Held::FixedSizeList(_) | Held::Set(_) | Held::Map { .. } | Held::Struct(_) => false,
+    }
 }

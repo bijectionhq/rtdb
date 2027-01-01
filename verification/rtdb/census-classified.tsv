@@ -28843,6 +28843,7 @@ rust/crates/storage-encoding/src/id.rs	hll_hash	shell	certified: low_word takes 
 rust/crates/storage-encoding/src/id.rs	iid	shell	certified: of_row decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	iid_at	shell	forwards the requested place and entity to TableIids::at
 rust/crates/storage-encoding/src/id.rs	iid_for_handle	shell	forwards the unchanged tag and payload to TableIids::of_handle
+rust/crates/storage-encoding/src/id.rs	into_from_handle_bytes	shell	certified: split decides the kind; drops the tag from the owned buffer of a binary or text handle and passes the other kinds to from_handle_bytes
 rust/crates/storage-encoding/src/id.rs	of	shell	TableIids forwards the tag and payload from handle_parts, and RowIids uses placing::locality to select the home, placed or missing result
 rust/crates/storage-encoding/src/id.rs	of_handle	shell	binds the table reference and passes the typed handle to LineageKeying::table_iid
 rust/crates/storage-encoding/src/id.rs	parse	shell	certified: keyword_spelled, at_most_once and part_spelled decide; splits the text
@@ -28905,6 +28906,7 @@ rust/crates/storage-encoding/src/list_value.rs	float_component	shell	Supplies th
 rust/crates/storage-encoding/src/list_value.rs	float_slice	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	fmt	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	from	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/storage-encoding/src/list_value.rs	from_binary_slices	shell	list_value_step::packs_binary_slices decides the storage; copies the byte strings into a vector or an Arrow column
 rust/crates/storage-encoding/src/list_value.rs	from_entity_id_arrow	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	from_float_union	shell	Wraps the Arrow union in shared storage only when supports_float_union admits it.
 rust/crates/storage-encoding/src/list_value.rs	from_numeric_arrow	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -29420,6 +29422,7 @@ rust/crates/storage-encoding/src/value.rs	has_calendar_object	shell	walks the me
 rust/crates/storage-encoding/src/value.rs	heap_bytes	shell	value_step::inline_bytes, member_bytes and pair_bytes sum the members
 rust/crates/storage-encoding/src/value.rs	identify	shell	same_value::identify writes the flattened value
 rust/crates/storage-encoding/src/value.rs	is_null	shell	names one variant
+rust/crates/storage-encoding/src/value.rs	is_owned_entity_id	shell	value_w44_step::names_owned_id decides over the head of the value
 rust/crates/storage-encoding/src/value.rs	is_same	shell	same_value::same decides over the flattened values
 rust/crates/storage-encoding/src/cell.rs	judge_local	shell	the calendar decides over a local time; names the refusal
 rust/crates/storage-encoding/src/value.rs	leaf_type	shell	Copies the owned timestamp zone and uses value_w44_step::plain_scalar for the scalar or null head.

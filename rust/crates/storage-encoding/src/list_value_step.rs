@@ -242,3 +242,11 @@ pub fn list_pack_kind(
         ListPackKind::GenericValues
     }
 }
+
+/// Whether a list of `count` byte strings is packed into one Arrow column. Two or fewer stay separate values.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count > 2usize),
+))]
+pub fn packs_binary_slices(count: usize) -> bool {
+    count > 2
+}

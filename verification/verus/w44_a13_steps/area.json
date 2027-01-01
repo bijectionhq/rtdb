@@ -13,6 +13,7 @@
   "required_functions": {
     "proof::value_w44_step::integer_type": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
     "proof::value_w44_step::plain_scalar": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
+    "proof::value_w44_step::names_owned_id": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
     "proof::laws::signedness_survives_projection": "verification/verus/w44_a13_steps/laws.rs",
     "proof::laws::calendar_and_physical_types_agree": "verification/verus/w44_a13_steps/laws.rs",
     "proof::laws::decimal_payload_does_not_set_precision": "verification/verus/w44_a13_steps/laws.rs"

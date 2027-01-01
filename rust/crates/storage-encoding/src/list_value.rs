@@ -337,35 +337,21 @@ impl ListValue {
         Ok(builder.finish())
     }
 
-    /// Builds a non-null list of binary byte slices directly into packed Arrow storage
-    /// when Arrow is enabled, avoiding per-element `Vec<u8>` allocations and `Value` boxing.
+    /// Builds a non-null list of binary byte slices. A list that [`list_value_step::packs_binary_slices`] admits goes
+    /// directly into packed Arrow storage, without a `Vec<u8>` and a boxed `Value` for each element.
     pub fn from_binary_slices<'a>(items: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Self {
+        static BINARY_ITEM: std::sync::OnceLock<Arc<Field>> = std::sync::OnceLock::new();
         let count = items.len();
-        if count == 0 {
-            return Self(Storage::Values(Vec::new()));
-        }
-        if count <= 2 {
+        if !list_value_step::packs_binary_slices(count) {
             return Self(Storage::Values(items.map(|item| Value::Binary(item.to_vec())).collect()));
         }
-        #[cfg(feature = "arrow")]
-        {
-            static BINARY_ITEM: std::sync::OnceLock<Arc<Field>> = std::sync::OnceLock::new();
-            let total_bytes: usize = items.clone().map(<[u8]>::len).sum();
-            let mut builder = arrow_array::builder::BinaryBuilder::with_capacity(count, total_bytes);
-            for item in items {
-                builder.append_value(item);
-            }
-            let field = Arc::clone(BINARY_ITEM.get_or_init(|| Arc::new(Field::new("item", DataType::Binary, false))));
-            return Self(Storage::Scalars(ScalarList {
-                field,
-                array: Arc::new(builder.finish()),
-                scalar: Some(ScalarType::Binary),
-            }));
+        let total_bytes: usize = items.clone().map(<[u8]>::len).sum();
+        let mut builder = arrow_array::builder::BinaryBuilder::with_capacity(count, total_bytes);
+        for item in items {
+            builder.append_value(item);
         }
-        #[cfg(not(feature = "arrow"))]
-        {
-            Self(Storage::Values(items.map(|item| Value::Binary(item.to_vec())).collect()))
-        }
+        let field = Arc::clone(BINARY_ITEM.get_or_init(|| Arc::new(Field::new("item", DataType::Binary, false))));
+        Self(Storage::Scalars(ScalarList { field, array: Arc::new(builder.finish()), scalar: Some(ScalarType::Binary) }))
     }
 
     pub fn from_f32(values: Float32Array) -> Self { Self(Storage::F32(Arc::new(values))) }
@@ -818,6 +804,17 @@ fn packed_list_serialization_retains_the_value_tags_and_float_bits() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_strings_read_back_in_order_on_both_sides_of_the_packing_bound() {
+        let items: [&[u8]; 4] = [b"a", b"", b"ccc", b"dd"];
+        for count in 0..=items.len() {
+            let list = ListValue::from_binary_slices(items.iter().copied().take(count));
+            assert_eq!(matches!(list.0, Storage::Scalars(_)), count > 2);
+            let expected: Vec<_> = items.iter().take(count).map(|item| Value::Binary(item.to_vec())).collect();
+            assert_eq!(list.into_values(), expected);
+        }
+    }
 
     #[test]
     fn only_plain_dense_unions_with_a_float_use_float_storage() {

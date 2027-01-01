@@ -72,6 +72,7 @@
     "proof::list_value_step::retained_bytes_add": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::retained_inline_bytes": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::scalar_slice_all_null": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::packs_binary_slices": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::time_bins_range_nonempty": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::time_bins_unit": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::time_bins_width_valid": "rust/crates/storage-encoding/src/list_value_step.rs",
