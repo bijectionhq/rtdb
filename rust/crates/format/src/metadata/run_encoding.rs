@@ -100,17 +100,20 @@ impl<'a> Encoding<'a> {
         let rows = usize::try_from(rows).map_err(invalid)?;
         put_u32(&mut self.bytes, rows)?;
         if !self.leaves.take(page) { return Err(invalid(NOT_ONE_LEAF)); }
-        match leaf_block(page, columns, source)? {
-            Some(block) => self.block(rows, block),
-            None => Ok(()),
-        }
-    }
-
-    fn block(&mut self, rows: usize, block: &'a [u8]) -> Result<()> {
+        let (block, digest) = match source {
+            Source::Pages => {
+                let block = columns.physical_iids()?.as_flattened();
+                (block, frame_digest([block]))
+            }
+            Source::Slots(point, original) => {
+                let Some(block) = point.iid_block(page)? else { return Ok(()); };
+                block.original_block(original)?
+            }
+        };
         if !step::rows_fill(rows, block.len()) {
             return Err(invalid("Physical IID block differs from the leaf row count"));
         }
-        self.bytes.extend_from_slice(&frame_digest([block]));
+        self.bytes.extend_from_slice(&digest);
         self.blocks.push(block);
         Ok(())
     }
@@ -126,14 +129,6 @@ impl<'a> Encoding<'a> {
     }
 }
 
-/// The ids of the rows of a leaf. `None` where the file that is rewritten holds no block of them.
-fn leaf_block<'a>(page: usize, columns: &'a LeafColumns, source: Source<'a>) -> Result<Option<&'a [u8]>> {
-    match source {
-        Source::Pages => Ok(Some(columns.physical_iids()?.as_flattened())),
-        Source::Slots(point, original) => point.iid_block(page)?.map(|block| block.original_bytes(original)).transpose(),
-    }
-}
-
 fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
     bytes.extend_from_slice(&u32::try_from(value).map_err(invalid)?.to_le_bytes());
     Ok(())
@@ -141,3 +136,51 @@ fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
 
 const NOT_ONE_PARENT: &str = "Run index child must precede its parent and have one parent";
 const NOT_ONE_LEAF: &str = "Run index leaf must name a page of the file that has no other leaf";
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_storage_encoding::id::{Iid, StatsSeed};
+    use rtdb_value::time::Interval;
+    use crate::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, metadata::{MetadataBuilder, MetadataFile}};
+    use super::*;
+
+    fn two_pages(memory: &Arc<MemoryBudget>) -> (MetadataFile, PageDirectory) {
+        let event = |iid| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
+        };
+        let left = build_event_batch(&[event(Iid::MIN), event(Iid::MIN)], None, None).unwrap();
+        let right = build_event_batch(&[event(Iid::MAX)], None, None).unwrap();
+        let mut builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[4; 32]));
+        let a = builder.write_leaf(&left).unwrap();
+        let b = builder.write_leaf(&right).unwrap();
+        builder.write_iid_branch([Some(a), None, None, Some(b)]).unwrap();
+        let data = rtdb_ipc::write_file(&left.schema(), &[left, right], memory).unwrap();
+        (builder.finish(1).unwrap().0, PageDirectory::capture_bytes(&data, memory).unwrap())
+    }
+
+    #[test]
+    fn an_overlay_borrows_each_verified_block_and_preserves_its_committed_digest() {
+        let memory = MemoryBudget::new(1 << 24);
+        let (file, pages) = two_pages(&memory);
+        let (index, publication) = file.write_run_index(&pages, Vec::new(), &memory).unwrap();
+        let prefix = &index[..publication.prefix_length as usize];
+        let bound = PointDirectory::allocation_bound(prefix).unwrap();
+        let point = PointDirectory::decode(prefix, memory.reserve(bound).unwrap()).unwrap();
+        let (written, blocks) = PointDirectory::encode(file.nodes(), &pages, Source::Slots(&point, &index)).unwrap();
+        assert_eq!(written, prefix);
+        assert_eq!(blocks.len(), 2);
+        for (page, bytes) in blocks.into_iter().enumerate() {
+            let range = point.iid_block(page).unwrap().unwrap().range();
+            let (start, end) = (range.start as usize, range.end as usize);
+            assert!(std::ptr::eq(bytes, &index[start..end]));
+            let mut damaged = index.clone();
+            damaged[end - 1] ^= 1;
+            for input in [damaged.as_slice(), &index[..end - 1]] {
+                assert!(PointDirectory::encode(file.nodes(), &pages, Source::Slots(&point, input)).is_err());
+            }
+        }
+    }
+}

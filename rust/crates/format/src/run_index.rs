@@ -110,11 +110,12 @@ impl IidBlock {
         Ok(Membership(keys))
     }
 
-    pub(crate) fn original_bytes<'a>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
+    /// An overlay can carry the digest forward only with the original block that passes verification.
+    pub(crate) fn original_block<'a>(&self, bytes: &'a [u8]) -> Result<(&'a [u8], [u8; FRAME_DIGEST_LEN])> {
         let block = step::block_place(self.range.start, self.range.end, bytes.len())
             .and_then(|(start, end)| bytes.get(start..end)).ok_or_else(|| damaged("Missing original physical IID block"))?;
         self.verify(block)?;
-        Ok(block)
+        Ok((block, self.digest))
     }
 }
 
