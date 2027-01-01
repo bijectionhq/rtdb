@@ -36918,6 +36918,7 @@ rust/crates/tx-derive/src/typed/derive.rs	add_typed_indexes	shell	thin typed ind
 rust/crates/tx-derive/src/typed/derive.rs	apply_written_definitions	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	aside_of	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	asserted	shell	Folds taking_event over the verified timeline and keeps each asserted_version until it is settled.
+rust/crates/tx-derive/src/typed/derive.rs	at	shell	Borrows the requested IndexBatch row as an Arrow event or a compact row with its header, propagating accessor errors.
 rust/crates/tx-derive/src/typed/derive.rs	author_forgot	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	author_text_non_join_edit	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	author_text_target	shell	Forgets a name that author_forgot names, then hands the target to author_text_places.
@@ -36940,6 +36941,7 @@ rust/crates/tx-derive/src/typed/derive.rs	columnar_image	shell	thin typed index 
 rust/crates/tx-derive/src/typed/derive.rs	columnar_occupancy	shell	Reads the key, units and position of a columnar put; derive_step::occupancy_position decides where no position is given.
 rust/crates/tx-derive/src/typed/derive.rs	declared_text_names	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	declares_text	shell	Observes text variants in active and live staged indexes for maintains_text.
+rust/crates/tx-derive/src/typed/derive.rs	definition	shell	Reads DEFINITION_CELL through the matching storage accessor and passes its bytes to decode_definition_bytes_shared.
 rust/crates/tx-derive/src/typed/derive.rs	definitions	shell	Decodes the newest_put of each registry row and applies the definitions that the write stages.
 rust/crates/tx-derive/src/typed/derive.rs	derive	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	derive_author_text_epochs	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36964,6 +36966,7 @@ rust/crates/tx-derive/src/typed/derive.rs	forget_dropped_text_statistics	shell	t
 rust/crates/tx-derive/src/typed/derive.rs	forget_name_left_behind	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	forgotten_for_correction	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	get	shell	looks the name up in the map that the view holds
+rust/crates/tx-derive/src/typed/derive.rs	header	shell	Returns the Arrow event header or the header already read for the compact row.
 rust/crates/tx-derive/src/typed/derive.rs	history	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	image	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	index_name	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36971,6 +36974,7 @@ rust/crates/tx-derive/src/typed/derive.rs	is_put_at_place	shell	thin typed index
 rust/crates/tx-derive/src/typed/derive.rs	keep_authored_text_name	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	keep_only_name	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	key_terms	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	label	shell	Borrows the requested column through event_scope_label for Arrow or compact_binary for a compact row.
 rust/crates/tx-derive/src/typed/derive.rs	labelled_corpus_deltas	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	ledger_definitions_base	shell	collects the intrinsic ledger tables under their names, once
 rust/crates/tx-derive/src/typed/derive.rs	live_event_refs	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
