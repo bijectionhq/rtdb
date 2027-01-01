@@ -71,7 +71,7 @@ impl OwnedSchema {
 
 /// Once IPC has finished, only the output allocation and its ownership descriptors travel with the message.
 fn encoded_bytes(output: Vec<u8>, mut charge: Arc<MemoryReservation>) -> Result<Bytes, Status> {
-    let retained = add(output.capacity(), add(size_of::<FlightData>(), 256)?)?;
+    let retained = allocation(arrow_step::encoded_space(output.capacity(), size_of::<FlightData>()))?;
     rtdb_ipc::funded::sole_grant(&mut charge).map_err(status)?.settle_to(retained).map_err(status)?;
     Ok(Bytes::from_owner(RetainedBytes { bytes: output, _reservation: charge }))
 }
@@ -313,6 +313,14 @@ mod tests {
     use rtdb_storage_encoding::value::Value;
     use rtdb_tx_contract::values::SqlArguments;
     use arrow_schema::Field;
+
+    #[test]
+    fn encoded_space_includes_envelope_and_owner_until_overflow() {
+        assert_eq!(arrow_step::encoded_space(0, 32), Some(288));
+        assert_eq!(arrow_step::encoded_space(usize::MAX - 288, 32), Some(usize::MAX));
+        assert_eq!(arrow_step::encoded_space(usize::MAX - 287, 32), None);
+        assert_eq!(arrow_step::encoded_space(0, usize::MAX), None);
+    }
 
     #[test]
     fn only_plain_flat_fields_can_use_top_level_validity() {

@@ -20844,6 +20844,7 @@ rust/crates/geometry/src/spatial_read.rs	prepare_geometry	shell	Passes reservati
 rust/crates/grpc/src/flight/arrow.rs	add	shell	maps checked Flight addition to the allocation status
 rust/crates/grpc/src/flight/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
 rust/crates/grpc/src/flight/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error
+rust/crates/grpc/src/flight/arrow.rs	as_ref	shell	Borrows the retained buffer through its AsRef implementation while the owner holds the reservation.
 rust/crates/grpc/src/flight/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/flight/arrow.rs	borrowed	shell	dispatches the exact_flat result to borrowed IPC or clones the funded batch for owned conformance
 rust/crates/grpc/src/flight/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
@@ -20852,7 +20853,9 @@ rust/crates/grpc/src/flight/arrow.rs	decode	shell	passes the frame to the decode
 rust/crates/grpc/src/flight/arrow.rs	empty	shell	builds an empty schema with the base charge
 rust/crates/grpc/src/flight/arrow.rs	empty_batch	shell	passes the call to the decoder
 rust/crates/grpc/src/flight/arrow.rs	encode	shell	Dispatches exact_flat pages to flat_record or the IPC encoder and conforms other pages under the answer budget.
-rust/crates/grpc/src/flight/arrow.rs	exact_flat	shell	compares Arrow schemas for matching_record and filters the candidate by applying flat_field to each field and column pair
+rust/crates/grpc/src/flight/arrow.rs	encoded_bytes	shell	Supplies Vec capacity and FlightData size to encoded_space, settles the sole grant and attaches it to the output owner.
+rust/crates/grpc/src/flight/arrow.rs	exact_flat	shell	Passes Arrow schema equality to matching_record and filters the candidate through flat_columns.
+rust/crates/grpc/src/flight/arrow.rs	flat_columns	shell	Pairs Arrow fields with columns and passes dictionary or run-end encoding, nesting, nullability and null counts to flat_field for every pair.
 rust/crates/grpc/src/flight/arrow.rs	flight_data	shell	wraps encoded bytes in the Flight envelope
 rust/crates/grpc/src/flight/arrow.rs	mul	shell	maps checked Flight multiplication to the allocation status
 rust/crates/grpc/src/flight/arrow.rs	new	shell	constructs IPC adapters or attaches funding according to the schema ownership decision

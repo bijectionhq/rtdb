@@ -80,6 +80,16 @@ pub(crate) fn stream_space(expanded: usize, schema: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(capacity + envelope + 256),
+))]
+pub(super) fn encoded_space(capacity: usize, envelope: usize) -> Option<usize> {
+    match sum(envelope, 256) {
+        Some(overhead) => sum(capacity, overhead),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (columns > 0),
 ))]
 pub(crate) fn writes_parameters(columns: usize) -> bool {
