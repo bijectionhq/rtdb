@@ -26,6 +26,7 @@ use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrection
 use rtdb_fold_persisted::expiry_entries::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
 use rtdb_fold_persisted::expiry_entries::RowAddress;
+use rtdb_storage_encoding::index_key::split_ordered_component_cow;
 use rtdb_storage_encoding::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use {
@@ -940,29 +941,53 @@ fn table_index_targets<'d>(
     Ok(indexes)
 }
 
+/// The evolving images and, only for an expiring table, the ends before its first edit.
+struct RowDerivation {
+    held: Vec<Asserted<Image>>,
+    before: Option<RowEnds>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn derive_table_batch(
     defined: &Defined, table: &TableRef, generation: u64, at: u64, time: i64,
     batch: &rtdb_fold_persisted::live::IndexBatch, histories: &dyn RowHistories,
-    snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>, epoch_eligible: bool, track_expiry: bool,
+    snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>, collect_labels: bool, track_expiry: bool,
     indexes: &[IndexTarget<'_, ColumnDef>], delta: &mut IndexDelta,
     automatic_expiries: &mut Option<ExpiryChanges<'_>>,
 ) -> Result<BTreeMap<VersionId, TextLabel>> {
     add_occupancies(defined, table, at, batch, delta)?;
-    for target in indexes { delta.entry(target.key.clone()).or_default(); }
-    let erasures = snapshot.lineage_erasures();
-    let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
-    let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
-    let mut labels = BTreeMap::new();
-    if derive_step::derives_images(indexes.len(), track_expiry) {
-        for row in 0..batch.len() {
-            let header = batch.header(row)?;
-            let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
-            let put = staged_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, &mut labels)?;
-            rtdb_index::derive::derive_event(held, event_derive_span(&header), put, Some((at, time)), indexes, delta);
+    if !derive_step::derives_images(indexes.len(), track_expiry) { return Ok(BTreeMap::new()); }
+    let (mut single, mut rows, mut labels) = (None, BTreeMap::new(), BTreeMap::new());
+    for (row, &header) in batch.headers().iter().enumerate() {
+        let mut load = || -> Result<RowDerivation> {
+            let history = histories.believed(table, header.iid, Timestamp::MIN)?;
+            if collect_labels {
+                labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)));
+            }
+            let held = asserted(defined, table, generation, history, snapshot.lineage_erasures())?;
+            Ok(RowDerivation { before: track_expiry.then(|| RowEnds::of(&held)), held })
+        };
+        let current = if batch.len() == 1 {
+            &mut single.insert((header.iid, load()?)).1
+        } else {
+            match rows.entry(header.iid) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(load()?),
+            }
+        };
+        let put = staged_put_image(defined, batch, row, header, collect_labels, visibility, snapshot, &mut labels)?;
+        rtdb_index::derive::derive_event(&mut current.held, event_derive_span(&header), put, Some((at, time)), indexes, delta);
+    }
+    // A target that received no sign still publishes an empty section.
+    for target in indexes {
+        if !delta.contains_key(&target.key) { delta.insert(target.key.clone(), Vec::new()); }
+    }
+    if track_expiry && let Some(changes) = automatic_expiries {
+        for (iid, row) in single.into_iter().chain(rows) {
+            let before = row.before.ok_or_else(crate::errors::invalid_record)?;
+            changes.move_row(table, iid, &before, &RowEnds::of(&row.held));
         }
     }
-    record_row_expiries(table, &rows, &mut stood, track_expiry, automatic_expiries)?;
     Ok(labels)
 }
 
@@ -1003,27 +1028,6 @@ fn staged_put_image(
         derive_compact_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, labels)
     } else {
         derive_put_image(defined, &batch.view().borrow_event(row)?, epoch_eligible, visibility, snapshot, labels)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn load_row_held<'r>(
-    rows: &'r mut BTreeMap<Iid, Vec<Asserted<Image>>>, stood: &mut BTreeMap<Iid, RowEnds>,
-    labels: &mut BTreeMap<VersionId, TextLabel>, defined: &Defined, table: &TableRef, generation: u64,
-    iid: Iid, histories: &dyn RowHistories, snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>,
-    epoch_eligible: bool, track_expiry: bool, erasures: &LineageErasures,
-) -> Result<&'r mut Vec<Asserted<Image>>> {
-    match rows.entry(iid) {
-        std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
-        std::collections::btree_map::Entry::Vacant(entry) => {
-            let history = histories.believed(table, iid, Timestamp::MIN)?;
-            if epoch_eligible {
-                labels.extend(source_labels(history, visibility, snapshot));
-            }
-            let held = asserted(defined, table, generation, history, erasures)?;
-            if track_expiry { stood.insert(iid, RowEnds::of(&held)); }
-            Ok(entry.insert(held))
-        }
     }
 }
 
@@ -1074,19 +1078,6 @@ fn event_derive_span(header: &rtdb_storage_encoding::time::EventHeader) -> (i64,
         EventOp::Erase => (i64::MIN, i64::MAX),
         _ => (header.valid_time.lower().0, header.valid_time.upper().0),
     }
-}
-
-fn record_row_expiries(
-    table: &TableRef, rows: &BTreeMap<Iid, Vec<Asserted<Image>>>, stood: &mut BTreeMap<Iid, RowEnds>,
-    track_expiry: bool, automatic_expiries: &mut Option<ExpiryChanges<'_>>,
-) -> Result<()> {
-    if track_expiry && let Some(changes) = automatic_expiries {
-        for (iid, held) in rows {
-            let before = stood.remove(iid).ok_or_else(crate::errors::invalid_record)?;
-            changes.move_row(table, *iid, &before, &RowEnds::of(held));
-        }
-    }
-    Ok(())
 }
 
 fn replay_only_seeds(
@@ -1176,9 +1167,8 @@ fn derive_table_text_epochs(
     text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
     consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
 ) -> Result<()> {
-    let text_targets: Vec<_> = indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
     if replay.is_some() {
-        derive_replay_text_epochs(&text_targets, meta, visibility, replay, text_erase, consumed, unnamed)
+        derive_replay_text_epochs(indexes, meta, visibility, replay, text_erase, consumed, unnamed)
     } else {
         derive_author_text_epochs(
             defined, table, indexes, at, time, delta, labels, base, meta, visibility,
@@ -1188,13 +1178,14 @@ fn derive_table_text_epochs(
 }
 
 fn derive_replay_text_epochs(
-    text_targets: &[&IndexTarget<'_, ColumnDef>],
+    indexes: &[IndexTarget<'_, ColumnDef>],
     meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
     replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
 ) -> Result<()> {
     let visibility_column = visibility.map(|held| held.column.as_str());
+    let text_targets = indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. }));
     let Some(recorded) = replay else { return Ok(()) };
     for target in text_targets {
         let only_seeds = replay_only_seeds(recorded, &target.key);
@@ -1340,14 +1331,15 @@ fn derive_one_typed_table(
     let Some(batch) = staged_batch(write, table) else { return Ok(()); };
     let generation = generation_of(meta, table);
     let epoch_eligible = !defined.def.valid_time();
-    let visibility = meta.visibility(table).cloned();
     let track_expiry = derive_step::expiry_tracking_enabled(defined.def.expires, automatic_expiries.is_some());
     let indexes = table_index_targets(defined, table, generation, time, routers)?;
+    let publishes_text = epoch_eligible && indexes.iter().any(|target| matches!(target.projection.kind, Kind::Text { .. }));
+    let visibility = if publishes_text { meta.visibility(table).cloned() } else { None };
     let labels = derive_table_batch(
         defined, table, generation, at, time, batch, histories, base.snapshot(), visibility.as_ref(),
-        epoch_eligible, track_expiry, &indexes, delta, automatic_expiries,
+        publishes_text && replay.is_none(), track_expiry, &indexes, delta, automatic_expiries,
     )?;
-    if epoch_eligible {
+    if publishes_text {
         derive_table_text_epochs(
             defined, table, &indexes, at, time, delta, &labels, base, meta, visibility.as_ref(),
             retiring_places, replay, text_erase, text_publication, histories, consumed, unnamed,
@@ -1403,10 +1395,10 @@ pub fn derive_write(
     mut text_publication: TextPublication<'_>,
     mut automatic_expiries: Option<ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
-    let typed = written_typed_tables(write);
+    let mut typed = written_typed_tables(write).peekable();
     let (mut delta, mut consumed, mut unnamed) = (IndexDelta::new(), BTreeSet::new(), BTreeSet::new());
     let replay = replay_projections(&text_publication);
-    if typed.is_empty() {
+    if typed.peek().is_none() {
         return finish_empty_typed_write(write, histories, base, meta, replay, automatic_expiries).map(|()| delta);
     }
     let retiring_places = retiring_places_of(&text_publication);
@@ -1424,8 +1416,8 @@ pub fn derive_write(
     Ok(delta)
 }
 
-fn written_typed_tables(write: &StagedWrite) -> Vec<&TableRef> {
-    write.tables().keys().filter(|table| rtdb_schema::model::typed_table(&table.schema, &table.table)).collect()
+fn written_typed_tables(write: &StagedWrite) -> impl Iterator<Item = &TableRef> {
+    write.tables().keys().filter(|table| rtdb_schema::model::typed_table(&table.schema, &table.table))
 }
 
 /// Refuses a record that carries statistics which no index of this build took.
@@ -1741,7 +1733,7 @@ fn load_base_place_rows<'a>(
 
 fn is_put_at_place(event: &StoredEvent, place: &[u8]) -> bool {
     let Some(Stored::Binary(key)) = stored_put(event).and_then(|cells| cells.get(ID)) else { return false };
-    rtdb_storage_encoding::row_key::split_key(key).is_some_and(|(here, _)| here == place)
+    split_ordered_component_cow(key).is_some_and(|(here, _)| here.as_ref() == place)
 }
 
 fn place_after_erase<'a>(
@@ -1830,24 +1822,35 @@ fn registry_from_pages<'a>(events: impl Iterator<Item = Result<EventRef<'a>>>) -
 fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Option<SignedEntry>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let Some(Stored::Binary(key)) = stored.get(ID) else { return Err(malformed_put()); };
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
-    let units = stored_units(stored)?;
-    let at = applied_at
-        .or_else(|| derive_step::occupancy_position(cells::written_position(stored), header_transaction(&event.header())))
-        .ok_or_else(malformed_put)?;
-    Ok(Some(occupancy::posting(&place, version_of(event), at, event.valid_time.lower().0, units)))
-}
-
-fn stored_units(stored: &rtdb_storage_encoding::ordered::StructFields<Stored>) -> Result<Vec<KeyId>> {
+    let (place, _) = split_ordered_component_cow(key).ok_or_else(malformed_put)?;
     let units = match stored.get(rtdb_schema::model::UNITS) {
-        None => return Ok(Vec::new()),
-        Some(Stored::List(units)) => units,
+        None => None,
+        Some(Stored::List(units)) => Some(units.view()),
         Some(_) => return Err(malformed_put()),
     };
-    units.iter().map(|unit| match unit.as_ref() {
-        Stored::Binary(unit) => Ok(KeyId::of(unit)),
-        _ => Err(malformed_put()),
-    }).collect()
+    let at = applied_at
+        .or_else(|| derive_step::occupancy_position(cells::written_position(stored), header_transaction(&event.header())));
+    let units = units.into_iter().flat_map(|units| (0..units.len()).map(move |i| units.binary(i).ok_or_else(malformed_put)));
+    occupancy_with_units(&place, version_of(event), at, event.valid_time.lower().0, units).map(Some)
+}
+
+/// Stream every digest into the posting, refusing the entire posting at the first unreadable unit.
+fn occupancy_with_units<'a>(
+    place: &[u8], version: VersionId, at: Option<u64>, valid_from: i64,
+    units: impl Iterator<Item = Result<&'a [u8]>>,
+) -> Result<SignedEntry> {
+    let Some(at) = at else {
+        // A bad unit takes precedence over a missing position.
+        for unit in units { unit?; }
+        return Err(malformed_put());
+    };
+    let mut status = Ok(());
+    let digests = units.map_while(|unit| match unit {
+        Ok(bytes) => Some(KeyId::of(bytes)),
+        Err(error) => { status = Err(error); None }
+    });
+    let posting = occupancy::posting(place, version, at, valid_from, digests);
+    status.map(|()| posting)
 }
 
 fn malformed_put() -> Anomaly {
@@ -1882,24 +1885,22 @@ fn compact_occupancy(
 ) -> Result<SignedEntry> {
     let header = batch.header(row)?;
     let key = batch.compact_binary_id(row).ok_or_else(malformed_put)?;
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
-    let units = cells::compact_units(batch, row, malformed_put)?
-        .map(|units| units.iter().map(KeyId::of).collect::<Vec<_>>());
+    let (place, _) = split_ordered_component_cow(key).ok_or_else(malformed_put)?;
+    let units = cells::compact_units(batch, row, malformed_put)?;
     let at = at
         .or_else(|| derive_step::occupancy_position(cells::compact_written_position(batch, row), header_transaction(&header)))
         .ok_or_else(malformed_put)?;
-    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units.into_iter().flatten()))
+    let digests = units.iter().flat_map(|units| units.iter().map(KeyId::of));
+    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, digests))
 }
 
 fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) -> Result<SignedEntry> {
     let header = event.header();
     let key = cells::event_binary(event, ID).ok_or_else(malformed_put)?;
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(malformed_put)?;
-    let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(KeyId::of)).collect::<Result<Vec<_>>>()?;
-    let at = at
-        .or_else(|| derive_step::occupancy_position(cells::event_written_position(event), header_transaction(&header)))
-        .ok_or_else(malformed_put)?;
-    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
+    let (place, _) = split_ordered_component_cow(key).ok_or_else(malformed_put)?;
+    let units = cells::event_units(event, &defined.def.table)?;
+    let at = at.or_else(|| derive_step::occupancy_position(cells::event_written_position(event), header_transaction(&header)));
+    occupancy_with_units(&place, header.version().into(), at, header.valid_time.lower().0, units)
 }
 
 fn derive_fork_events<'a>(
@@ -2255,6 +2256,71 @@ mod tests {
         let applied = columnar_occupancy(&defined, &event, Some(1)).unwrap();
         assert_eq!(occupancy::valid_from(&applied).unwrap(), 17);
         assert_eq!(occupancy_section(&[stored]).unwrap().entries(), &[applied]);
+    }
+
+    #[test]
+    fn a_bad_unit_refuses_the_whole_posting_before_position_validation() {
+        let version = version_of(&put(1, 1, &row(b"id", b"part")));
+        for at in [Some(1), None] {
+            let units = [Ok(b"u".as_slice()), Err(crate::errors::invalid_record()), Ok(b"v".as_slice())];
+            let error = occupancy_with_units(b"p", version, at, 0, units.into_iter()).unwrap_err();
+            assert_eq!(error.code, crate::errors::invalid_record().code);
+        }
+    }
+
+    #[test]
+    fn ordered_batches_keep_all_postings_and_only_the_final_deadline() -> Result<()> {
+        struct Empty(std::cell::Cell<usize>);
+        impl RowHistories for Empty {
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> {
+                self.0.set(self.0.get() + 1);
+                Ok(&[])
+            }
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { unreachable!() }
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { unreachable!() }
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> { unreachable!() }
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<&[StoredEvent]>> { unreachable!() }
+        }
+        let store = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let mut defined = parts();
+        defined.def.expires = true;
+        let table = defined.def.table.table_ref();
+        let targets = table_index_targets(&defined, &table, 0, 30, &[])?;
+        let mut first = row(b"a", b"old");
+        first.key.prefix = b"p\0q".to_vec();
+        first.units = [b"u".to_vec(), b"v".to_vec()].into();
+        first.expires = Some(60);
+        let mut last = first.clone();
+        last.columns.insert("part".into(), Value::Binary(b"new".to_vec()));
+        last.expires = Some(90);
+        let mut second = put(1, 3, &last);
+        second.position.as_mut().unwrap().ordinal = 1;
+        let deadline = |time| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: first.key() }, time);
+        for (events, expected) in [
+            (vec![put(1, 3, &first)], Some(60)),
+            (vec![put(1, 3, &first), second], Some(90)),
+            (vec![event(1, 3, StoredOperation::DELETE)], None),
+        ] {
+            let histories = Empty(std::cell::Cell::new(0));
+            let (mut delta, mut changes) = (IndexDelta::new(), BTreeMap::new());
+            let labels = derive_table_batch(
+                &defined, &table, 0, 3, 30, &test_page(&events), &histories, head.snapshot(), None,
+                false, true, &targets, &mut delta, &mut Some(ExpiryChanges::beside(&mut changes, &[])),
+            )?;
+            assert!(labels.is_empty());
+            assert_eq!(histories.0.get(), 1);
+            assert_eq!(changes, expected.into_iter().map(|time| (deadline(time), true)).collect::<BTreeMap<_, _>>());
+            let postings = delta.remove(&occupancy::key(table.clone())).unwrap();
+            let retained = events.iter().filter_map(|event| occupancy_posting(event, None).transpose()).collect::<Result<Vec<_>>>()?;
+            assert_eq!(postings, retained);
+            assert_eq!(delta, derive_rows(&defined, 0, Timestamp(30), events)?);
+        }
+        Ok(())
     }
 
     #[test]
