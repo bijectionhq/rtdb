@@ -633,7 +633,8 @@ fn rooted_claims_borrow_contiguous_groups_and_keep_interleaved_owners_in_listing
     let object = ObjectKey::new(format!("~objects/{}/rooted", CHILD.simple())).unwrap();
     let seal = UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16], object: 1 };
     let other = UnitSeal { keyring: [2; 16], ..seal };
-    let seals = [(object.clone(), seal)].into();
+    let seals = [(&object, seal)].into();
+    let held = Rooted::assumed(object.clone());
     assert!(matches!(by_seal(None, &[]), (Cow::Borrowed([]), Cow::Borrowed([]))));
     for mask in 0..256_u64 {
         let claims: Vec<_> = (0..8_u64).map(|i| {
@@ -659,7 +660,8 @@ fn rooted_claims_borrow_contiguous_groups_and_keep_interleaved_owners_in_listing
         }
         drop(batch);
         let owners = BTreeMap::from([(object.clone(), claims)]);
-        let (_, found, writers) = Reclamation::writer_claims(Rooted::assumed(object.clone()), &owners, &seals).unwrap();
+        let (rooted, found, writers) = Reclamation::writer_claims(&held, &owners, &seals).unwrap();
+        assert!(std::ptr::eq(rooted, &held));
         assert_eq!(found, Some(seal));
         let expected = owners[&object].iter().filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }));
         assert!(writers.iter().eq(expected));
@@ -1812,9 +1814,36 @@ fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
     let page = ObjectKey::new(format!("catalog/{}/page", CHILD.simple())).unwrap();
     let foreign = rtdb_fold_persisted::durable_roots::root_key(DATABASE, rtdb_storage_encoding::coord::Lsn(2), 1, [2; 32], b"foreign").unwrap();
     let root = |at: u64| rtdb_fold_persisted::durable_roots::root_key(CHILD, rtdb_storage_encoding::coord::Lsn(at), 1, [1; 32], b"root").unwrap();
-    let mut keys = vec![page.clone(), root(1), foreign.clone(), root(2)];
+    let (a, b) = (root(1), root(2));
+    let mut keys = vec![&page, &a, &foreign, &b];
     super::roots_first(CHILD, &mut keys);
-    assert_eq!(keys, [root(1), root(2), page, foreign]);
+    assert_eq!(keys, [&a, &b, &page, &foreign]);
+}
+
+#[tokio::test]
+async fn sweeps_borrow_inventory_names_exclude_all_damaged_copies_and_keep_settlement_order() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let object = |name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
+    let (a, b, missing, damaged) = (object("a"), object("b"), object("missing"), object("damaged"));
+    for key in [&a, &b, &damaged] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"bytes")).await; }
+    let (first, second) = (store.seal_of(&a).await.unwrap(), store.seal_of(&b).await.unwrap());
+    cell.raw.overwrite(&damaged, Bytes::from_static(b"damaged")).await;
+    let pass = cell.reclamation();
+    let patches = std::collections::BTreeSet::from([b.clone()]);
+    let mut listed = vec![&damaged, &b, &missing, &a, &damaged, &b];
+    let settlement: Vec<_> = listed.iter().copied().cloned().collect();
+    assert_eq!(pass.seals_of(&settlement).await.unwrap(), [(b.clone(), second), (a.clone(), first), (b.clone(), second)]);
+    let work = pass.begin_sweep(CHILD, &mut listed, &patches, false).await.unwrap();
+    assert_eq!(listed, [&b, &missing, &a, &b]);
+    assert!(work.kept);
+    assert!(std::ptr::eq(work.patches, &patches));
+    assert_eq!(work.seals.len(), 2);
+    assert!(std::ptr::eq(*work.seals.get_key_value(&a).unwrap().0, &a));
+    assert_eq!(work.seals.get(&b), Some(&second));
+    assert_eq!(cell.incidents.count(rtdb_reclaim::physical::OBJECT_UNSETTLED_TOTAL), 1);
+    let probes = Reclamation::probe_chunk(&store, &listed).await.unwrap();
+    assert!(probes.iter().map(|(key, _)| *key).eq(listed));
 }
 
 #[tokio::test]

@@ -398,9 +398,15 @@ struct Swept {
     incidents: Vec<super::erasure::ErasureIncident>,
 }
 
-struct SweepWork {
-    patches: BTreeSet<ObjectKey>,
-    seals: BTreeMap<ObjectKey, UnitSeal>,
+enum HeaderSeal {
+    Sealed(UnitSeal),
+    MissingOrPlain,
+    Damaged,
+}
+
+struct SweepWork<'a> {
+    patches: &'a BTreeSet<ObjectKey>,
+    seals: BTreeMap<&'a ObjectKey, UnitSeal>,
     batch: RetirementBatch<'static>,
     count: usize,
     kept: bool,
@@ -2971,26 +2977,25 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    async fn transfer_writers(&self, db: Uuid, mut rooted: Vec<Rooted>, claims: &BTreeMap<ObjectKey, Vec<Claim>>) -> Result<()> {
+    async fn transfer_writers(&self, db: Uuid, rooted: Vec<Rooted>, claims: &BTreeMap<ObjectKey, Vec<Claim>>) -> Result<()> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let keys: Vec<_> = rooted.iter().map(|held| held.object().clone()).collect();
-        let (seals, damaged) = self.read_seals(&keys).await?;
-        let seals: BTreeMap<ObjectKey, UnitSeal> = seals.into_iter().collect();
+        let (seals, damaged) = self.read_seals(rooted.iter().map(Rooted::object)).await?;
         // Only a seal shows that the keyring covers the object, so the claim of a damaged one stays.
-        self.report_unsettled(db, &damaged);
-        rooted.retain(|held| !damaged.contains(held.object()));
-        let writer_claims: Vec<_> = rooted.into_iter()
+        self.report_unsettled(db, damaged.iter().copied());
+        let writer_claims: Vec<_> = rooted.iter()
+            .filter(|held| !damaged.contains(held.object()))
             .map(|held| Self::writer_claims(held, claims, &seals))
             .collect::<Result<_>>()?;
+        drop((seals, damaged));
         let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
-            .map(|(held, seal, writer)| (held, *seal, writer.as_ref()))
+            .map(|(held, seal, writer)| (*held, *seal, writer.as_ref()))
             .collect();
         self.release_rooted(&collection, db, &batch).await
     }
 
-    fn writer_claims<'a>(
-        held: Rooted, claims: &'a BTreeMap<ObjectKey, Vec<Claim>>, seals: &BTreeMap<ObjectKey, UnitSeal>,
-    ) -> Result<(Rooted, Option<UnitSeal>, Cow<'a, [Claim]>)> {
+    fn writer_claims<'r, 'a>(
+        held: &'r Rooted, claims: &'a BTreeMap<ObjectKey, Vec<Claim>>, seals: &BTreeMap<&ObjectKey, UnitSeal>,
+    ) -> Result<(&'r Rooted, Option<UnitSeal>, Cow<'a, [Claim]>)> {
         let key = held.object();
         let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
             format!("The rooted object {key} has no listed claims")))?;
@@ -3481,29 +3486,37 @@ impl Reclamation<'_> {
     }
 
     /// The seals of those of `keys` stored and sealed under a keyring, for a caller that knows the damaged ones already.
-    async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> { Ok(self.read_seals(keys).await?.0) }
+    async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+        let mut seals = Vec::new();
+        for key in keys {
+            if let HeaderSeal::Sealed(seal) = self.record_seal(key).await? { seals.push((key.clone(), seal)); }
+        }
+        Ok(seals)
+    }
 
     /// The seals of those of `keys` stored and sealed under a keyring, and those of `keys` whose stored header does not
     /// decode. No pass deletes one of these, because nothing says which keyring entry to puncture.
-    async fn read_seals(&self, keys: &[ObjectKey]) -> Result<(Vec<(ObjectKey, UnitSeal)>, BTreeSet<ObjectKey>)> {
-        let (mut seals, mut damaged) = (Vec::new(), BTreeSet::new());
+    async fn read_seals<'a>(
+        &self, keys: impl Iterator<Item = &'a ObjectKey> + Send,
+    ) -> Result<(BTreeMap<&'a ObjectKey, UnitSeal>, BTreeSet<&'a ObjectKey>)> {
+        let (mut seals, mut damaged) = (BTreeMap::new(), BTreeSet::new());
         for key in keys {
-            let read = self.seal_of(key).await;
-            Self::record_seal(key, read, &mut seals, &mut damaged)?;
+            match self.record_seal(key).await? {
+                HeaderSeal::Sealed(seal) => { seals.insert(key, seal); }
+                HeaderSeal::MissingOrPlain => {}
+                HeaderSeal::Damaged => { damaged.insert(key); }
+            }
         }
         Ok((seals, damaged))
     }
 
-    fn record_seal(
-        key: &ObjectKey, read: Result<Option<UnitSeal>>, seals: &mut Vec<(ObjectKey, UnitSeal)>, damaged: &mut BTreeSet<ObjectKey>,
-    ) -> Result<()> {
-        match read {
-            Ok(Some(seal)) => seals.push((key.clone(), seal)),
-            Ok(None) => {}
-            Err(error) if is_damaged(&error) => { damaged.insert(key.clone()); }
-            Err(error) => return Err(error),
+    async fn record_seal(&self, key: &ObjectKey) -> Result<HeaderSeal> {
+        match self.seal_of(key).await {
+            Ok(Some(seal)) => Ok(HeaderSeal::Sealed(seal)),
+            Ok(None) => Ok(HeaderSeal::MissingOrPlain),
+            Err(error) if is_damaged(&error) => Ok(HeaderSeal::Damaged),
+            Err(error) => Err(error),
         }
-        Ok(())
     }
 
     /// Tells an operator of each of `objects`, which this pass had to delete and could not.
@@ -5174,16 +5187,21 @@ impl Reclamation<'_> {
         outstanding: BTreeMap<ObjectKey, Vec<Claim>>, linked: bool, mut ledger_kept: bool,
     ) -> Result<Swept> {
         if let Some(wait) = self.outstanding_send(db_id, &outstanding)? { return Ok(wait); }
+        drop(outstanding);
         let mut listed = inventory.objects_and_claims;
-        let mut patches = BTreeSet::new();
+        let after_objects = listed.len();
+        let mut unread = BTreeSet::new();
         if !linked {
             // This only selects the patches, which are asked again after their probe.
             let after_mark = self.unread_patches(family, db_id, inventory.ledger).await?;
             ledger_kept |= after_mark.read;
-            patches = after_mark.unread;
-            listed.extend(patches.iter().cloned());
+            unread = after_mark.unread;
             if !ledger_kept { listed.extend(inventory.progress); }
         }
+        // Keep patches between objects and progress while borrowing their names from the membership set.
+        let (objects, progress) = listed.split_at(after_objects);
+        let patches = &unread;
+        let mut listed: Vec<_> = objects.iter().chain(patches).chain(progress).collect();
         // A root object goes before the files it names, here as in every other deletion: a crash leaves no listed root
         // whose files are missing. One that stays without a proof that a live database reads it keeps every file.
         roots_first(db_id, &mut listed);
@@ -5201,8 +5219,8 @@ impl Reclamation<'_> {
         Ok(None)
     }
 
-    async fn sweep_listed(
-        &self, family: &mut Reachability<'_>, db_id: Uuid, mut listed: Vec<ObjectKey>, patches: BTreeSet<ObjectKey>, ledger_kept: bool,
+    async fn sweep_listed<'a>(
+        &self, family: &mut Reachability<'_>, db_id: Uuid, mut listed: Vec<&'a ObjectKey>, patches: &'a BTreeSet<ObjectKey>, ledger_kept: bool,
     ) -> Result<Swept> {
         let mut work = self.begin_sweep(db_id, &mut listed, patches, ledger_kept).await?;
         for together in listed.chunks(PROBED_TOGETHER) {
@@ -5216,20 +5234,19 @@ impl Reclamation<'_> {
         self.finish_sweep(family, db_id, work).await
     }
 
-    async fn begin_sweep(
-        &self, db_id: Uuid, listed: &mut Vec<ObjectKey>, patches: BTreeSet<ObjectKey>, ledger_kept: bool,
-    ) -> Result<SweepWork> {
-        let (seals, damaged) = self.read_seals(listed).await?;
-        let seals: BTreeMap<ObjectKey, UnitSeal> = seals.into_iter().collect();
-        self.report_unsettled(db_id, &damaged);
-        listed.retain(|key| !damaged.contains(key));
+    async fn begin_sweep<'a>(
+        &self, db_id: Uuid, listed: &mut Vec<&'a ObjectKey>, patches: &'a BTreeSet<ObjectKey>, ledger_kept: bool,
+    ) -> Result<SweepWork<'a>> {
+        let (seals, damaged) = self.read_seals(listed.iter().copied()).await?;
+        self.report_unsettled(db_id, damaged.iter().copied());
+        listed.retain(|key| !damaged.contains(*key));
         Ok(SweepWork {
             patches, seals, batch: RetirementBatch::new(db_id), count: 0, root_remains: false, reached: Vec::new(),
             kept: collection_step::begins_kept(ledger_kept, damaged.len()),
         })
     }
 
-    async fn finish_sweep(&self, family: &mut Reachability<'_>, db_id: Uuid, work: SweepWork) -> Result<Swept> {
+    async fn finish_sweep(&self, family: &mut Reachability<'_>, db_id: Uuid, work: SweepWork<'_>) -> Result<Swept> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
         let SweepWork { batch, kept, count, reached, .. } = work;
         self.puncture_retired(family, batch).await?;
@@ -5240,7 +5257,7 @@ impl Reclamation<'_> {
     }
 
     async fn sweep_chunk(
-        &self, family: &mut Reachability<'_>, db_id: Uuid, together: &[ObjectKey], work: &mut SweepWork,
+        &self, family: &mut Reachability<'_>, db_id: Uuid, together: &[&ObjectKey], work: &mut SweepWork<'_>,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -5262,8 +5279,9 @@ impl Reclamation<'_> {
     }
 
     async fn probe_chunk<'a>(
-        store: &UnitStore, together: &'a [ObjectKey],
+        store: &UnitStore, chunk: &[&'a ObjectKey],
     ) -> Result<Vec<(&'a ObjectKey, Option<RetirementProbe>)>> {
+        let together = chunk.iter().copied();
         let mut probed = Vec::with_capacity(together.len());
         for key in together {
             let probe = if rtdb_unit_contract::unit_name::KeyFamily::of(key)?.requires_close() {
@@ -5278,7 +5296,7 @@ impl Reclamation<'_> {
 
     async fn sweep_key(
         &self, family: &mut Reachability<'_>, db_id: Uuid, key: &ObjectKey, probe: Option<RetirementProbe>,
-        claimed: bool, no_claims: &Listing<Claims>, ended: &Dated<bool>, work: &mut SweepWork,
+        claimed: bool, no_claims: &Listing<Claims>, ended: &Dated<bool>, work: &mut SweepWork<'_>,
     ) -> Result<()> {
         let is_root = durable_roots::root_key_position(db_id, key).is_some();
         if pass_step::claim_blocks_sweep(probe.is_some(), claimed) {
@@ -5293,7 +5311,7 @@ impl Reclamation<'_> {
 
     async fn sweep_reach(
         &self, family: &mut Reachability<'_>, db_id: Uuid, key: &ObjectKey, no_claims: &Listing<Claims>, is_root: bool,
-        work: &mut SweepWork,
+        work: &mut SweepWork<'_>,
     ) -> Result<Option<rtdb_reclaim::Unneeded>> {
         let decision = match family.decide(db_id, key, None, no_claims, true, ReachReaders::Any).await {
             Ok(decision) => decision,
@@ -5309,7 +5327,7 @@ impl Reclamation<'_> {
     }
 
     fn sweep_decision(
-        decision: RemovalDecision, key: &ObjectKey, is_root: bool, work: &mut SweepWork,
+        decision: RemovalDecision, key: &ObjectKey, is_root: bool, work: &mut SweepWork<'_>,
     ) -> Option<rtdb_reclaim::Unneeded> {
         let unneeded = match decision {
             RemovalDecision::Delete(unneeded) if pass_step::may_delete_before_roots(is_root, work.root_remains) => unneeded,
@@ -5328,7 +5346,7 @@ impl Reclamation<'_> {
     }
 
     async fn sweep_readers(
-        &self, family: &mut Reachability<'_>, db_id: Uuid, key: &ObjectKey, mut unneeded: rtdb_reclaim::Unneeded, work: &mut SweepWork,
+        &self, family: &mut Reachability<'_>, db_id: Uuid, key: &ObjectKey, mut unneeded: rtdb_reclaim::Unneeded, work: &mut SweepWork<'_>,
     ) -> Result<Option<rtdb_reclaim::Unneeded>> {
         // The decision walks from this database. A fork beside a declared loss is no member of that walk, and the
         // walk above that asked it came before the probe.
@@ -5360,7 +5378,7 @@ impl Reclamation<'_> {
 
     async fn close_disposed(
         &self, family: &mut Reachability<'_>, key: &ObjectKey, probe: Option<RetirementProbe>, ended: &Dated<bool>,
-        unneeded: rtdb_reclaim::Unneeded, is_root: bool, work: &mut SweepWork,
+        unneeded: rtdb_reclaim::Unneeded, is_root: bool, work: &mut SweepWork<'_>,
     ) -> Result<()> {
         let seal = work.seals.get(key).copied();
         let ungated = if let Some(probe) = probe {
@@ -5924,7 +5942,7 @@ async fn candidate_size(store: &UnitStore, key: &ObjectKey) -> Option<u64> {
 }
 
 /// Orders a disposed `db`'s objects for deletion: its root objects, then what they name.
-fn roots_first(db: Uuid, keys: &mut [ObjectKey]) {
+fn roots_first(db: Uuid, keys: &mut [&ObjectKey]) {
     keys.sort_by_key(|key| durable_roots::root_key_position(db, key).is_none());
 }
 
