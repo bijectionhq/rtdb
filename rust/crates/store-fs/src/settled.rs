@@ -661,3 +661,90 @@ pub(crate) fn path_pair<T>(split: Option<(T, T)>, single: (T, T)) -> (T, T) {
 pub(crate) fn optional_directory(root: bool, missing: bool) -> bool {
     missing && !root
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum Prefix<T> {
+    Descend,
+    Done(Option<T>),
+    Reject,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    observed is None ==> out == Prefix::Done(None),
+    observed matches Some((kind, file, directory)) ==> {
+        &&& last ==> out == Prefix::Done(Some(kind))
+        &&& !last && file ==> out == Prefix::Done(None)
+        &&& !last && !file && directory ==> out is Descend
+        &&& !last && !file && !directory ==> out is Reject
+    },
+))]
+pub(crate) fn prefix_step<T>(observed: Option<(T, bool, bool)>, last: bool) -> Prefix<T> {
+    let Some((kind, file, directory)) = observed else { return Prefix::Done(None) };
+    match inventory_path_step(last, file, directory) {
+        InventoryPathStep::Found => Prefix::Done(Some(kind)),
+        InventoryPathStep::Absent => Prefix::Done(None),
+        InventoryPathStep::Descend => Prefix::Descend,
+        InventoryPathStep::Invalid => Prefix::Reject,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if matches_digest { Some(meta) } else { None },
+))]
+pub(crate) fn accepted_payload<T>(meta: T, matches_digest: bool) -> Option<T> {
+    if matches_digest { Some(meta) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if created { Some(tag) } else { None },
+))]
+pub(crate) fn created_tag<T>(created: bool, tag: T) -> Option<T> {
+    if created { Some(tag) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum PublicationStep<T> { Conflict, Durable(T), Ephemeral }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Conflict <==> !current,
+    out is Ephemeral <==> current && staged is None,
+    current && staged matches Some(file) ==> out == PublicationStep::Durable(file),
+))]
+pub(crate) fn publish_stage<T>(current: bool, staged: Option<T>) -> PublicationStep<T> {
+    if !current { return PublicationStep::Conflict; }
+    match staged {
+        Some(file) => PublicationStep::Durable(file),
+        None => PublicationStep::Ephemeral,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if regular && valid { Some(name) } else { None },
+))]
+pub(crate) fn child_name<T>(regular: bool, valid: bool, name: T) -> Option<T> {
+    if regular && valid { Some(name) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !prior && !interrupted && certified,
+))]
+pub(crate) fn child_end(interrupted: bool, certified: bool, prior: bool) -> bool {
+    child_listing_ended(child_interrupted(prior, interrupted), certified)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match step {
+        ReadStep::End => out == Ok(None),
+        ReadStep::Interrupted => out == Ok(Some(0usize)),
+        ReadStep::Append(n) => out == Ok(Some(n)),
+        ReadStep::Failed(error) => out == Err(error),
+    },
+))]
+pub(crate) fn read_progress<E>(step: ReadStep<E>) -> Result<Option<usize>, E> {
+    match step {
+        ReadStep::End => Ok(None),
+        ReadStep::Interrupted => Ok(Some(0)),
+        ReadStep::Append(n) => Ok(Some(n)),
+        ReadStep::Failed(error) => Err(error),
+    }
+}

@@ -31,14 +31,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    directory_io::require_read_caller,
+    directory_io::{optional_path, require_read_caller},
     durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file},
     names::{Custody, RootGuard, RootLock},
     object_metadata,
     settled::{
-        InventoryPathStep, InventoryVisit, ReadStep, Step, TagState, Unsettled, checked_range_len,
-        child_cursor_matches, child_interrupted, child_listing_ended, child_page_limit, fork_candidate,
-        inventory_path_step, inventory_visit, is_hidden_inventory_name, read_capacity,
+        self, InventoryVisit, Prefix, PublicationStep, Step, TagState, Unsettled, checked_range_len,
+        child_cursor_matches, child_interrupted, child_page_limit, fork_candidate,
+        inventory_visit, is_hidden_inventory_name, read_capacity,
         read_step, same_tag, tag_state, transfer_split,
     },
 };
@@ -144,13 +144,13 @@ fn drawn(entropy: &dyn Entropy) -> Result<Uuid> {
 async fn canonical_root(config: &FsConfig, io: &IoRegion) -> Result<PathBuf> {
     let path = config.root.clone();
     let canonical = io.run(&ReadContext::foreground(), move || {
-        match fs::metadata(&path) {
-            Ok(meta) if meta.is_dir() => fs::canonicalize(&path).map_err(|error| Error::io(&path, error)),
-            Ok(_) => Err(Error::probe_refused("store-fs", format!("storage root {} is not a directory", path.display()))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound =>
-                Err(Error::probe_refused("store-fs", format!("storage root {} does not exist", path.display()))),
-            Err(error) => Err(Error::io(&path, error)),
+        let meta = optional_path(&path, fs::metadata(&path))?.ok_or_else(||
+            Error::probe_refused("store-fs", format!("storage root {} does not exist", path.display()))
+        )?;
+        if !meta.is_dir() {
+            return Err(Error::probe_refused("store-fs", format!("storage root {} is not a directory", path.display())));
         }
+        fs::canonicalize(&path).map_err(|error| Error::io(&path, error))
     }).await?;
     Ok(canonical)
 }
@@ -307,16 +307,12 @@ fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs
     while let Some(component) = components.next() {
         let directory = path.clone();
         path.push(component);
-        let kind = match fs::symlink_metadata(&path) {
-            Ok(meta) => meta.file_type(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((directory, None)),
-            Err(error) => return Err(Error::io(&path, error)),
-        };
-        match inventory_path_step(components.peek().is_none(), kind.is_file(), kind.is_dir()) {
-            InventoryPathStep::Found => return Ok((directory, Some(kind))),
-            InventoryPathStep::Absent => return Ok((directory, None)),
-            InventoryPathStep::Descend => {}
-            InventoryPathStep::Invalid => return Err(Error::InvalidKey(prefix.to_string())),
+        let observed = optional_path(&path, fs::symlink_metadata(&path))?
+            .map(|meta| (meta.file_type(), meta.is_file(), meta.is_dir()));
+        match settled::prefix_step(observed, components.peek().is_none()) {
+            Prefix::Done(kind) => return Ok((directory, kind)),
+            Prefix::Descend => {}
+            Prefix::Reject => return Err(Error::InvalidKey(prefix.to_string())),
         }
     }
     Ok((path, None))
@@ -348,12 +344,8 @@ impl Inventory<'_> {
         // A replacement changes the directory entry. Keep each enumeration stable
         // through readdir, then release before recursing or acquiring the metadata lock.
         let mut guard = self.cas_lock.lock(self.custody)?;
-        let children = match fs::read_dir(&path) {
-            Ok(children) => children,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return guard.settle(&path, Unsettled::new((), false, Step::Before));
-            }
-            Err(error) => return Err(Error::io(&path, error)),
+        let Some(children) = optional_path(&path, fs::read_dir(&path))? else {
+            return guard.settle(&path, Unsettled::new((), false, Step::Before));
         };
         let ordered = self.read_directory_entries(&path, key, children)?;
         let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;
@@ -369,16 +361,7 @@ impl Inventory<'_> {
         for entry in children {
             require_read_caller(self.caller)?;
             let entry = entry.map_err(|error| Error::io(path, error))?;
-            let name = entry.file_name();
-            let name = name.to_str().ok_or_else(|| Error::InvalidKey(entry.path().display().to_string()))?;
-            if is_hidden_inventory_name(
-                name.starts_with('.'),
-                key.is_none(),
-                name == rtdb_storage_encoding::object::path::KEY_HOME_PREFIX,
-            ) {
-                continue;
-            }
-            let name = key.map_or_else(|| name.to_owned(), |parent| format!("{parent}/{name}"));
+            let Some(name) = inventory_name(&entry, key)? else { continue };
             let kind = entry.file_type().map_err(|error| Error::io(entry.path(), error))?;
             ordered.push((if kind.is_dir() { format!("{name}/") } else { name }, kind));
         }
@@ -387,24 +370,48 @@ impl Inventory<'_> {
 
     fn visit_ordered_entries(&mut self, ordered: impl IntoIterator<Item = (String, fs::FileType)>) -> Result<()> {
         for (name, kind) in ordered {
-            let (at_or_before, contains_cursor) = self.after.map_or((false, false), |after| {
-                (name.as_str() <= after, after.starts_with(&name))
-            });
-            match inventory_visit(
-                self.entries.len(), self.bound, at_or_before, contains_cursor, kind.is_dir(), kind.is_file(),
-            ) {
-                InventoryVisit::Stop => break,
-                InventoryVisit::Skip => continue,
-                InventoryVisit::Directory => {
-                    let child = ObjectKey::new(name.trim_end_matches('/'))?;
-                    self.directory(Some(&child))?;
-                }
-                InventoryVisit::Object => self.object(ObjectKey::new(name)?)?,
-                InventoryVisit::Invalid => return Err(Error::InvalidKey(name)),
-            }
+            let action = self.visit_action(&name, kind);
+            if !self.visit_one(action, name)? { break; }
         }
         Ok(())
     }
+
+    fn visit_action(&self, name: &str, kind: fs::FileType) -> InventoryVisit {
+        let (at_or_before, contains_cursor) = self.after.map_or((false, false), |after| {
+            (name <= after, after.starts_with(name))
+        });
+        inventory_visit(self.entries.len(), self.bound, at_or_before, contains_cursor, kind.is_dir(), kind.is_file())
+    }
+
+    fn visit_one(&mut self, action: InventoryVisit, name: String) -> Result<bool> {
+        match action {
+            InventoryVisit::Stop => return Ok(false),
+            InventoryVisit::Skip => {}
+            InventoryVisit::Directory => self.directory(Some(&ObjectKey::new(name.trim_end_matches('/'))?))?,
+            InventoryVisit::Object => self.object(ObjectKey::new(name)?)?,
+            InventoryVisit::Invalid => return Err(Error::InvalidKey(name)),
+        }
+        Ok(true)
+    }
+
+    fn list_prefix(&mut self, prefix: ObjectKey) -> Result<()> {
+        let (directory, kind) = inventory_kind(self.root, &prefix)?;
+        match kind.map(|kind| (kind.is_dir(), kind.is_file(), kind)) {
+            Some((true, _, _)) => self.directory(Some(&prefix)),
+            Some((false, true, kind)) => self.visit_ordered_entries([(prefix.to_string(), kind)]),
+            Some((false, false, _)) => Err(Error::InvalidKey(prefix.to_string())),
+            None => self.cas_lock.lock(self.custody)?.settle(&directory, Unsettled::new((), false, Step::Before)),
+        }
+    }
+}
+
+fn inventory_name(entry: &fs::DirEntry, key: Option<&ObjectKey>) -> Result<Option<String>> {
+    let name = entry.file_name();
+    let name = name.to_str().ok_or_else(|| Error::InvalidKey(entry.path().display().to_string()))?;
+    if is_hidden_inventory_name(name.starts_with('.'), key.is_none(), name == rtdb_storage_encoding::object::path::KEY_HOME_PREFIX) {
+        return Ok(None);
+    }
+    Ok(Some(key.map_or_else(|| name.to_owned(), |parent| format!("{parent}/{name}"))))
 }
 
 fn decode_token(token: &UploadToken, expected_ns: &NamespaceId) -> Result<Uuid> {
@@ -429,6 +436,30 @@ fn check_matching_tag(guard: &mut RootGuard<'_>, key: &ObjectKey, tag: &Tag, ste
         Err(error) => return Err(error),
     };
     Ok(tag_state(observed))
+}
+
+fn stage_replacement<'a>(
+    custody: Custody, root: &'a Path, apple_sync: AppleSync, dest: &Path, generation: Uuid, bytes: &Bytes,
+) -> Result<Option<Staged<Publication<'a>>>> {
+    match custody {
+        Custody::Durable => {
+            let objects = Publication { root, apple_sync };
+            prepare_stage(objects, dest, root, generation, StagePayload(bytes.clone())).map(Some)
+        }
+        Custody::Ephemeral => Ok(None),
+    }
+}
+
+fn publish_replacement(
+    guard: &mut RootGuard<'_>, action: PublicationStep<Staged<Publication<'_>>>, dest: &Path,
+    key: &ObjectKey, generation: Uuid, bytes: &Bytes,
+) -> Result<ReplaceOutcome> {
+    match action {
+        PublicationStep::Conflict => return Ok(ReplaceOutcome::Conflict),
+        PublicationStep::Durable(staged) => guard.replace(key, staged.file)?,
+        PublicationStep::Ephemeral => write_ephemeral_replacement(dest, key, generation, bytes)?,
+    }
+    Ok(ReplaceOutcome::Replaced(object_metadata::tag(generation)))
 }
 
 fn write_ephemeral_replacement(dest: &Path, key: &ObjectKey, generation: Uuid, bytes: &Bytes) -> Result<()> {
@@ -474,12 +505,9 @@ fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Re
         } else {
             file.read(&mut chunk)
         };
-        match read_step(read.map_err(|error| (error.kind() == std::io::ErrorKind::Interrupted, error))) {
-            ReadStep::End => break,
-            ReadStep::Append(size) => bytes.extend(chunk.iter().take(size)),
-            ReadStep::Interrupted => continue,
-            ReadStep::Failed(error) => return Err(Error::io(path, error)),
-        }
+        let step = read_step(read.map_err(|error| (error.kind() == std::io::ErrorKind::Interrupted, error)));
+        let Some(size) = settled::read_progress(step).map_err(|error| Error::io(path, error))? else { break };
+        bytes.extend(chunk.iter().take(size));
     }
     require_read_caller(worker)?;
     Ok(Bytes::from(bytes))
@@ -500,39 +528,39 @@ fn open_child_cursor(
 fn parse_child_entry(
     entries: &crate::member_directory::Directory, entry: crate::member_directory::Entry, prefix: &ObjectKey,
 ) -> Option<ObjectKey> {
-    if !entries.is_regular(&entry).is_ok_and(|regular| regular) {
-        return None;
-    }
+    let regular = matches!(entries.is_regular(&entry), Ok(true));
     let name = entry.name();
     let name = name.to_str()?;
-    if !ObjectKey::valid_component(name) {
-        return None;
-    }
+    let name = settled::child_name(regular, ObjectKey::valid_component(name), name)?;
     ObjectKey::new(format!("{}/{}", prefix.as_str(), name)).ok()
+}
+
+fn record_child(page: &mut ChildPage, child: Option<ObjectKey>) {
+    match child {
+        Some(key) => page.keys.push(key),
+        None => page.unreadable += 1,
+    }
+}
+
+fn child_tail(missing: bool, certified: bool, prior: bool) -> ChildTail {
+    if settled::child_end(missing, certified, prior) { ChildTail::End } else { ChildTail::Unknown }
 }
 
 fn collect_child_page(
     root: &Path, prefix: ObjectKey, namespace: NamespaceId, limit: usize, worker: &Weak<()>,
     mut entries: crate::member_directory::Directory, prior_interruption: bool,
 ) -> Result<ChildPage> {
-    let mut page = ChildPage {
-        keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown,
-    };
+    let mut page = empty_children(ChildTail::Unknown);
     for _ in 0..limit {
         require_read_caller(worker)?;
         match entries.next(worker) {
             Ok(Some(entry)) => {
                 require_read_caller(worker)?;
-                match parse_child_entry(&entries, entry, &prefix) {
-                    Some(child) => page.keys.push(child),
-                    None => page.unreadable += 1,
-                }
+                record_child(&mut page, parse_child_entry(&entries, entry, &prefix));
             }
             Ok(None) => {
-                let interrupted = child_interrupted(prior_interruption, page.missing_names);
-                if child_listing_ended(interrupted, entries.certifies_complete(root, &prefix, worker)) {
-                    page.tail = ChildTail::End;
-                }
+                let certified = entries.certifies_complete(root, &prefix, worker);
+                page.tail = child_tail(page.missing_names, certified, prior_interruption);
                 return Ok(page);
             }
             Err(_read_error) => page.missing_names = true,
@@ -552,6 +580,41 @@ fn open_staged_for_complete(root: &Path, key: &ObjectKey, generation: Uuid, appl
             Error::io(&staged, error)
         }
     })
+}
+
+fn check_fork_payload(file: &mut File, path: &Path, key: &ObjectKey, expected: ExpectedObject, meta: BlobMeta) -> Result<Option<BlobMeta>> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|error| Error::io(path, error))?;
+    let valid = expected.check(key, sha256(&bytes), bytes.len() as u64).is_ok();
+    Ok(settled::accepted_payload(meta, valid))
+}
+
+fn create_outcome(created: bool, tag: Tag) -> CreateOutcome {
+    match settled::created_tag(created, tag) {
+        Some(tag) => CreateOutcome::Created(tag),
+        None => CreateOutcome::Occupied,
+    }
+}
+
+fn read_object(mut file: File, path: &Path, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    let length = file.metadata().map_err(|error| Error::io(path, error))?.len();
+    match range {
+        None => read_whole_file(&mut file, path, length),
+        Some(range) => read_file_range(&mut file, path, key, range, length),
+    }
+}
+
+fn missing_children() -> ChildPage {
+    let tail = if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+        ChildTail::End
+    } else {
+        ChildTail::Unknown
+    };
+    empty_children(tail)
+}
+
+fn empty_children(tail: ChildTail) -> ChildPage {
+    ChildPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail }
 }
 
 #[async_trait]
@@ -587,7 +650,7 @@ impl BlobStore for FsBlobStore {
                     link_unsynced(staged.path(), &dest)?
                 }
             };
-            Ok(if created { CreateOutcome::Created(object_metadata::tag(generation)) } else { CreateOutcome::Occupied })
+            Ok(create_outcome(created, object_metadata::tag(generation)))
         }).await
     }
 
@@ -606,22 +669,11 @@ impl BlobStore for FsBlobStore {
             #[cfg(test)]
             let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
             let dest = root.join(key.as_str());
-            let durable = match custody {
-                Custody::Durable => {
-                    let objects = Publication { root: &root, apple_sync };
-                    Some(prepare_stage(objects, &dest, &root, generation, StagePayload(bytes.clone()))?)
-                }
-                Custody::Ephemeral => None,
-            };
+            let durable = stage_replacement(custody, &root, apple_sync, &dest, generation, &bytes)?;
             let mut guard = lock.lock(custody)?;
-            if check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching().is_none() {
-                return Ok(ReplaceOutcome::Conflict);
-            }
-            match durable {
-                Some(staged) => guard.replace(&key, staged.file)?,
-                None => write_ephemeral_replacement(&dest, &key, generation, &bytes)?,
-            }
-            Ok(ReplaceOutcome::Replaced(object_metadata::tag(generation)))
+            let current = check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching().is_some();
+            let action = settled::publish_stage(current, durable);
+            publish_replacement(&mut guard, action, &dest, &key, generation, &bytes)
         }).await
     }
 
@@ -663,13 +715,9 @@ impl BlobStore for FsBlobStore {
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let mut file = lock.find(&key, &worker, custody)?
+                let file = lock.find(&key, &worker, custody)?
                     .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-                let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
-                match range {
-                    None => read_whole_file(&mut file, &path, length),
-                    Some(range) => read_file_range(&mut file, &path, &key, range, length),
-                }
+                read_object(file, &path, &key, range)
             })
             .await
     }
@@ -733,15 +781,7 @@ impl BlobStore for FsBlobStore {
             };
             match prefix {
                 None => inventory.directory(None)?,
-                Some(prefix) => {
-                    let (directory, kind) = inventory_kind(&root, &prefix)?;
-                    match kind {
-                        Some(kind) if kind.is_dir() => inventory.directory(Some(&prefix))?,
-                        Some(kind) if kind.is_file() => inventory.visit_ordered_entries([(prefix.to_string(), kind)])?,
-                        Some(_) => return Err(Error::InvalidKey(prefix.to_string())),
-                        None => lock.lock(custody)?.settle(&directory, Unsettled::new((), false, Step::Before))?,
-                    }
-                }
+                Some(prefix) => inventory.list_prefix(prefix)?,
             }
             let page = Page::cut(inventory.entries, size);
             let next = page.resume().map(|last| ListContinuation::new(last.key.as_str()));
@@ -770,17 +810,7 @@ impl BlobStore for FsBlobStore {
                 Some(held) => held,
                 None => match crate::member_directory::Directory::open(&root, &prefix, &worker)? {
                     Some(entries) => (entries, false),
-                    None => {
-                        let tail = if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
-                            ChildTail::End
-                        } else {
-                            ChildTail::Unknown
-                        };
-                        let page = ChildPage {
-                            keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail,
-                        };
-                        return settled(page, false);
-                    }
+                    None => return settled(missing_children(), false),
                 },
             };
             let page = collect_child_page(&root, prefix, namespace, limit, &worker, entries, interrupted)?;
@@ -836,7 +866,7 @@ impl BlobStore for FsBlobStore {
                 .map_err(|error| Error::io(&staged, error))?;
             let created = guard.create(&key, synced)?;
             abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
-            Ok(if created { CreateOutcome::Created(tag) } else { CreateOutcome::Occupied })
+            Ok(create_outcome(created, tag))
         }).await
     }
 
@@ -869,12 +899,8 @@ impl BlobStore for FsBlobStore {
             let completed = check_matching_tag(&mut guard, &key, &tag, Step::Before)?.matching();
             if completed.is_some() {
                 let staged = stage_path(&root, generation);
-                match fs::metadata(&staged) {
-                    Ok(_) => {
-                        abort_stage(&root, generation, apple_sync)?;
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(error) => return Err(Error::io(&staged, error)),
+                if optional_path(&staged, fs::metadata(&staged))?.is_some() {
+                    abort_stage(&root, generation, apple_sync)?;
                 }
             }
             Ok(completed)
@@ -954,12 +980,7 @@ impl BlobStore for FsBlobStore {
                 if !fork_candidate(&meta.tag.0, &object_metadata::tag(stage_id).0, expected.length, meta.size) {
                     return Ok(None);
                 }
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).map_err(|error| Error::io(&path, error))?;
-                if expected.check(&key, sha256(&bytes), bytes.len() as u64).is_err() {
-                    return Ok(None);
-                }
-                Ok(Some(meta))
+                check_fork_payload(&mut file, &path, &key, expected, meta)
             })
             .await.map(|observed| token.reply(expected, observed))
     }
@@ -1028,6 +1049,7 @@ mod tests {
 
     #[test]
     fn interrupted_reads_and_io_failures_are_distinct_from_eof() {
+        use crate::settled::ReadStep;
         assert!(matches!(read_step::<u8>(Ok(0)), ReadStep::End));
         assert!(matches!(read_step::<u8>(Ok(42)), ReadStep::Append(42)));
         assert!(matches!(read_step(Err((true, 1))), ReadStep::Interrupted));
