@@ -1718,27 +1718,31 @@ impl SubmitJudge {
         Self::classify_receipt(retained, fingerprint)
     }
 
-    fn classify_receipt<R>(
+    fn receipt_state<R>(
         retained: Option<RetainedReceipt<R>>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
-    ) -> Result<Option<R>, Refusal> {
-        let receipt_state = match retained {
+    ) -> Result<judge_step::ReceiptState<R>, Refusal> {
+        Ok(match retained {
             None => judge_step::ReceiptState::Absent,
-            Some(RetainedReceipt::Redacted { position }) => { judge_step::ReceiptState::Redacted { position: position.0 } }
+            Some(RetainedReceipt::Redacted { position }) => judge_step::ReceiptState::Redacted { position: position.0 },
             Some(RetainedReceipt::Expired) => judge_step::ReceiptState::Expired,
-            Some(RetainedReceipt::Comparable { fingerprint: original, recorded, }) => judge_step::ReceiptState::Comparable {
+            Some(RetainedReceipt::Comparable { fingerprint: original, recorded }) => judge_step::ReceiptState::Comparable {
                 retained: Some(original),
                 requested: fingerprint()?,
                 recorded,
             },
-        };
-        match judge_step::decide_receipt(receipt_state) {
-            judge_step::ReceiptStep::Proceed => Ok(None),
-            judge_step::ReceiptStep::Replay(recorded) => Ok(Some(recorded)),
-            judge_step::ReceiptStep::RetryUnverifiable { position } => {
-                Err(Refusal::RetryUnverifiable { position: Version(position) })
-            }
-            judge_step::ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),
-            judge_step::ReceiptStep::KeyConflict => Err(Refusal::KeyConflict),
+        })
+    }
+
+    fn classify_receipt<R>(
+        retained: Option<RetainedReceipt<R>>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
+    ) -> Result<Option<R>, Refusal> {
+        use judge_step::ReceiptStep;
+        match judge_step::decide_receipt(Self::receipt_state(retained, fingerprint)?) {
+            ReceiptStep::Proceed => Ok(None),
+            ReceiptStep::Replay(recorded) => Ok(Some(recorded)),
+            ReceiptStep::RetryUnverifiable { position } => Err(Refusal::RetryUnverifiable { position: Version(position) }),
+            ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),
+            ReceiptStep::KeyConflict => Err(Refusal::KeyConflict),
         }
     }
 

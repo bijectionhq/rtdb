@@ -6803,6 +6803,7 @@ rust/crates/cell/src/observed.rs	left	shell	Passes standing and log absence to l
 rust/crates/cell/src/observed.rs	life	shell	Translates Standing::is_ended to the corresponding HeadLife.
 rust/crates/cell/src/observed.rs	of	shell	Maps the location from locate_log to the corresponding log state and preserves its payload.
 rust/crates/cell/src/observed.rs	parked_end	shell	Passes the parked cut to StandingRecord::parked_at.
+rust/crates/cell/src/observed.rs	log_position	shell	Projects each log place and its stored position into the input of position_source.
 rust/crates/cell/src/observed.rs	position	shell	Projects the terminal position and log state for position_source and reads the keeper tip only on AskTip.
 rust/crates/cell/src/observed.rs	reached	shell	Projects the observed cut and revision into the head bounded by standing_bound.
 rust/crates/cell/src/observed.rs	read	shell	Reads standing before log state and submits the observed bound to require_at.
@@ -36490,6 +36491,7 @@ rust/crates/query/src/judge.rs	check_unique	shell	thin judge shell over verified
 rust/crates/query/src/judge.rs	check_window	shell	Maps the side from judge_step::judge_within at the assigned time to OutsideWindow.
 rust/crates/query/src/judge.rs	classify_guard_result	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	classify_receipt	shell	names the state of the receipt; decide_receipt decides
+rust/crates/query/src/judge.rs	receipt_state	shell	Projects retained receipt facts for decide_receipt, asking for the fingerprint only for comparable receipts.
 rust/crates/query/src/judge.rs	clear	shell	Passes written-key coverage to DecisionScope::clear and checks read permission for membership dependencies.
 rust/crates/query/src/judge.rs	closing_units	shell	Collects the units of every erase in the arm.
 rust/crates/query/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules

@@ -34,6 +34,17 @@ pub enum LogPlace {
 }
 
 impl LogPlace {
+    fn log_position(&self) -> observation_step::LogPosition {
+        use observation_step::LogPosition;
+        match self {
+            Self::Writing(_) => LogPosition::Writing,
+            Self::Parked { through, .. } => LogPosition::Parked(through.0),
+            Self::Over { through } => LogPosition::Over(through.0),
+            Self::Returning => LogPosition::Returning,
+            Self::Absent => LogPosition::Absent,
+        }
+    }
+
     /// `home` says whether this pool or another one has the database since its last move ended.
     fn of(state: Option<State>, home: Option<bool>) -> Self {
         use observation_step::Location;
@@ -121,19 +132,12 @@ impl Observed {
 
     /// The last position of the database. It asks the keepers only while a writer has the log.
     pub async fn position(&self, log: &ScopedLog) -> Result<Lsn> {
-        use observation_step::{LogPosition, Position};
+        use observation_step::Position;
         let end = match &self.standing {
             Standing::Ended(decision) => Some(end_position(decision)),
             Standing::Live { .. } => None,
         };
-        let local = match &self.log {
-            LogPlace::Writing(_) => LogPosition::Writing,
-            LogPlace::Parked { through, .. } => LogPosition::Parked(through.0),
-            LogPlace::Over { through } => LogPosition::Over(through.0),
-            LogPlace::Returning => LogPosition::Returning,
-            LogPlace::Absent => LogPosition::Absent,
-        };
-        match observation_step::position_source(end, local) {
+        match observation_step::position_source(end, self.log.log_position()) {
             Position::Known(at) => Ok(Lsn(at)),
             Position::AskTip => log.log.tip(DatabaseId::from(self.db.0)).await.map_err(StorageRefusal::anomaly),
             Position::Missing => Err(StorageRefusal::NotFound.anomaly()),
