@@ -131,6 +131,13 @@ impl BatchValue {
         }
     }
 
+    fn read_ref(&self, row: usize) -> Result<std::borrow::Cow<'_, Value>> {
+        match self {
+            Self::Scalar(value) => Ok(std::borrow::Cow::Borrowed(value)),
+            Self::Array(vector) => vector.read(row).map(std::borrow::Cow::Owned),
+        }
+    }
+
     fn present(&self, len: usize) -> arrow_buffer::BooleanBuffer {
         match self {
             Self::Scalar(value) => {

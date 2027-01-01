@@ -158,6 +158,72 @@ mod tests {
     }
 
     #[test]
+    fn nested_candidate_masks_use_operand_positions_for_sparse_branches() {
+        let effects = DeterministicEffects::new(Seed(19), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = field.data_type.maybe();
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let int = |i| Expr::Literal(Value::I64(i));
+        let between = Expr::Between {
+            operand: Box::new(x.clone()), low: Box::new(int(7)), high: Box::new(int(3)),
+            symmetric: true, order: rtdb_storage_encoding::order::PredicateOrder::Shared,
+        };
+        let listed = Expr::In {
+            expr: Box::new(x.clone()), values: vec![int(3), int(6), int(7)], negated: false,
+        };
+        let pick = Expr::SimpleCase {
+            operand: Box::new(x.clone()),
+            branches: vec![(int(3), int(30)), (int(6), int(60))],
+            otherwise: Box::new(x.clone()),
+        };
+        let expr = Expr::Case {
+            branches: vec![(Expr::binary(BinaryOp::And, between, listed), pick)],
+            otherwise: Box::new(Expr::Coalesce(vec![
+                Expr::call(rtdb_lang::ScalarId::Nullif, vec![x, int(5)]).unwrap(),
+                int(-1),
+            ])),
+        };
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let values = (0..145).map(|row| match row % 10 { 0 => Value::Null, n => Value::I64(n) }).collect();
+        let batch = batch_with_i64(values, &budget);
+        let expected = (0..145).map(|row| Value::I64(match row % 10 {
+            0 | 5 => -1, 3 => 30, 6 => 60, n => n,
+        }));
+        assert!(run.eval_values(&batch, &ctx).unwrap().into_iter().eq(expected));
+    }
+
+    #[test]
+    fn a_whole_branch_skips_unreached_errors_and_keeps_nonmatching_nullif() {
+        let effects = DeterministicEffects::new(Seed(20), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+        let x = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64));
+        let int = |i| Expr::Literal(Value::I64(i));
+        let fail = Expr::binary(BinaryOp::Divide, int(1), int(0));
+        let expr = Expr::Case {
+            branches: vec![(Expr::binary(BinaryOp::Lt, x.clone(), int(0)), fail.clone())],
+            otherwise: Box::new(Expr::Coalesce(vec![
+                Expr::call(rtdb_lang::ScalarId::Nullif, vec![x, int(-1)]).unwrap(),
+                fail,
+            ])),
+        };
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let values = (0..95).map(Value::I64).collect::<Vec<_>>();
+        let batch = batch_with_i64(values.clone(), &budget);
+        assert_eq!(run.eval_values(&batch, &ctx).unwrap(), values);
+    }
+
+    #[test]
     fn untaken_conditional_branch_with_div_zero_never_raises_and_is_not_folded() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();

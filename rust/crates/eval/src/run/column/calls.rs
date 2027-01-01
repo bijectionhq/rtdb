@@ -98,8 +98,15 @@ impl ProgramRun<'_> {
         let demand = left.present(mask.len());
         let compared = self.compare_candidate(selection::Candidate::Equal, &left, right, batch, mask, &demand, ctx)?;
         let keep = selection::lift_bits(&demand, &!&selection::tested_bits(&compared, Definite::IsTrue))?;
-        let picked = left.pick(&selection::places(&keep), ctx)?;
-        merge_vectors(mask.len(), ty, vec![SelectedPiece::new(&keep, picked, ctx)?], ctx)
+        let count = keep.count_set_bits();
+        if count == 0 {
+            return Ok(BatchValue::Scalar(Value::Null));
+        }
+        if column_step::demand_covers_all_rows(count, mask.len()) {
+            return Ok(left);
+        }
+        let picked = SelectedPiece::picked(&keep, left, ctx)?;
+        merge_vectors(mask.len(), ty, vec![picked], ctx)
     }
 
     /// Evaluates the first `end` arguments that select a payload, for the errors that they raise.
@@ -202,7 +209,7 @@ fn finite_rows(input: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<
         if run_step::cancellation_check_due(row) {
             ctx.check_cancelled()?;
         }
-        finite.append(rtdb_storage_encoding::numeric::number(&input.read(row)?).is_some_and(f64::is_finite));
+        finite.append(rtdb_storage_encoding::numeric::number(input.read_ref(row)?.as_ref()).is_some_and(f64::is_finite));
     }
     Ok(finite.finish())
 }

@@ -70,8 +70,12 @@ pub(super) fn filtered_mask<'a>(
         count,
         size_of::<usize>(),
     )?)?;
+    let rows = match mask {
+        RowMask::All(_) => RowMask::Indices(places(bits)),
+        RowMask::One(_) | RowMask::Indices(_) => mask.at(places(bits)),
+    };
     Ok(ActiveRows {
-        rows: std::borrow::Cow::Owned(mask.at(places(bits))),
+        rows: std::borrow::Cow::Owned(rows),
         _charge: Some(charge),
     })
 }
@@ -98,6 +102,15 @@ impl SelectedPiece {
             value,
             _charge: charge,
         })
+    }
+
+    /// Gather a value that still covers the original page using the positions kept for the merge.
+    pub(super) fn picked(bits: &BooleanBuffer, value: BatchValue, ctx: &EvalContext<'_>) -> Result<Self> {
+        let mut piece = Self::new(bits, value, ctx)?;
+        if let BatchValue::Array(vector) = &piece.value {
+            piece.value = BatchValue::Array(vector.pick(&piece.positions, ctx)?);
+        }
+        Ok(piece)
     }
 }
 
@@ -273,7 +286,7 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
         let mut remaining = BooleanBuffer::new_set(mask.len());
-        let mut pieces = Vec::with_capacity(items.len());
+        let mut pieces = Vec::new();
         for item in items {
             if step::none_ask(remaining.count_set_bits()) {
                 break;
@@ -281,11 +294,24 @@ impl ProgramRun<'_> {
             let active = filtered_mask(mask, &remaining, ctx)?;
             let value = self.eval_vector(item, batch, &active, ctx)?;
             let present = value.present(active.len());
+            let count = present.count_set_bits();
+            if step::none_ask(count) {
+                continue;
+            }
+            if step::whole_page(count, mask.len()) {
+                return Ok(value);
+            }
+            if step::whole_page(count, active.len()) {
+                pieces.push(SelectedPiece::new(&remaining, value, ctx)?);
+                break;
+            }
             let taken = lift_bits(&remaining, &present)?;
             remaining = &remaining & &!&taken;
-            if !step::none_ask(taken.count_set_bits()) {
-                pieces.push(SelectedPiece::new(&taken, value.pick(&places(&present), ctx)?, ctx)?);
-            }
+            pieces.push(if step::whole_page(active.len(), mask.len()) {
+                SelectedPiece::picked(&taken, value, ctx)?
+            } else {
+                SelectedPiece::new(&taken, value.pick(&places(&present), ctx)?, ctx)?
+            });
         }
         merge_vectors(mask.len(), ty, pieces, ctx)
     }
@@ -500,15 +526,21 @@ impl ProgramRun<'_> {
             |operand| operand.present(len),
         );
         let mut otherwise_rows = !&remaining;
-        let mut pieces = Vec::with_capacity(branches.len() + 1);
+        let mut pieces = Vec::new();
         for (test, value) in branches {
             if step::none_ask(remaining.count_set_bits()) {
                 break;
             }
             let decisions = self.branch_truths(operand, test, batch, mask, &remaining, ctx)?;
             let taken = lift_bits(&remaining, &tested_bits(&decisions, Definite::IsTrue))?;
+            if step::whole_page(taken.count_set_bits(), len) {
+                return self.eval_vector(value, batch, mask, ctx);
+            }
             remaining = &remaining & &!&taken;
             self.take_branch(&mut pieces, &taken, value, batch, mask, ctx)?;
+        }
+        if pieces.is_empty() && !mask.is_empty() {
+            return self.eval_vector(otherwise, batch, mask, ctx);
         }
         otherwise_rows = &otherwise_rows | &remaining;
         self.take_branch(&mut pieces, &otherwise_rows, otherwise, batch, mask, ctx)?;
@@ -537,10 +569,10 @@ impl ProgramRun<'_> {
         asking: &BooleanBuffer,
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
-        let active = filtered_mask(mask, asking, ctx)?;
         if let Some(operand) = operand {
             return self.compare_candidate(Candidate::Equal, operand, test, batch, mask, asking, ctx);
         }
+        let active = filtered_mask(mask, asking, ctx)?;
         let test = self.eval_vector(test, batch, &active, ctx)?;
         case_truth(&test, active.len(), ctx)
     }
@@ -561,15 +593,25 @@ impl ProgramRun<'_> {
             return Ok(BooleanArray::new_null(0));
         }
         let rhs = self.eval_vector(rhs, batch, &active, ctx)?;
-        let left = lhs.pick(&places(demand), ctx)?;
-        if let Some(result) = compare_arrow(test.operator(), &left, &rhs, active.len(), ctx)? {
+        let picked;
+        let left = if matches!(lhs, BatchValue::Scalar(_)) || step::whole_page(active.len(), mask.len()) {
+            lhs
+        } else {
+            // Only a whole input page numbers its operand positions like the batch.
+            picked = match (mask, &*active) {
+                (RowMask::All(_), RowMask::Indices(rows)) => lhs.pick(rows, ctx)?,
+                _ => lhs.pick(&places(demand), ctx)?,
+            };
+            &picked
+        };
+        if let Some(result) = compare_arrow(test.operator(), left, &rhs, active.len(), ctx)? {
             return result.boolean(
                 active.len(),
                 ctx,
                 "Comparison must return a boolean",
             );
         }
-        compare_rows(test, &left, &rhs, active.len(), ctx)
+        compare_rows(test, left, &rhs, active.len(), ctx)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -604,7 +646,7 @@ fn compare_rows(test: Candidate, left: &BatchValue, right: &BatchValue, len: usi
         if step::looks_up(row) {
             ctx.check_cancelled()?;
         }
-        builder.append_option(test.holds(&left.read(row)?, &right.read(row)?, ctx)?);
+        builder.append_option(test.holds(left.read_ref(row)?.as_ref(), right.read_ref(row)?.as_ref(), ctx)?);
     }
     Ok(builder.finish())
 }
@@ -622,7 +664,7 @@ fn case_value_truths(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> R
         if step::looks_up(row) {
             ctx.check_cancelled()?;
         }
-        builder.append(truth::tested(truth_of(&value.read(row)?), Definite::IsTrue));
+        builder.append(truth::tested(truth_of(value.read_ref(row)?.as_ref()), Definite::IsTrue));
     }
     Ok(BooleanArray::new(builder.finish(), None))
 }
@@ -663,16 +705,22 @@ pub(super) fn negation(array: &BooleanArray) -> BooleanArray {
 fn words(bits: &BooleanBuffer) -> Vec<u64> { packed_words(bits).collect() }
 
 /// The set rows in order: the order in which an operand is evaluated for them.
-pub(super) fn places(bits: &BooleanBuffer) -> Vec<usize> { demand::places(&words(bits), bits.len(), bits.count_set_bits()) }
+fn places(bits: &BooleanBuffer) -> Vec<usize> { demand::places(&words(bits), bits.len(), bits.count_set_bits()) }
 
 /// The rows of `active` whose own decision is set. `decided` has one decision for each of them, in order.
 pub(super) fn lift_bits(active: &BooleanBuffer, decided: &BooleanBuffer) -> Result<BooleanBuffer> {
+    if active.len() == decided.len() && step::whole_page(active.count_set_bits(), active.len()) {
+        return Ok(decided.clone());
+    }
     let rows = demand::lift(&words(active), active.len(), &words(decided), decided.len()).ok_or_else(row_missing)?;
     Ok(BooleanBuffer::new(Buffer::from_vec(rows), 0, active.len()))
 }
 
 /// The truth of each row of `active`, which `values` holds in order, and unknown for every other row.
 fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> Result<BooleanArray> {
+    if active.len() == values.len() && step::whole_page(active.count_set_bits(), active.len()) {
+        return Ok(values.clone());
+    }
     let (value, known): (Vec<_>, Vec<_>) = truth_words(values).unzip();
     let value = step::true_words(&value, &known);
     let active_rows = words(active);
@@ -694,6 +742,32 @@ fn kleene(left: &BooleanArray, right: &BooleanArray, and: bool) -> BooleanArray 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_demand_shares_sliced_storage_and_sparse_demand_checks_cardinality() {
+        let values = BooleanArray::from(vec![Some(false), None, Some(true), Some(false)]).slice(1, 3);
+        let full = BooleanBuffer::new_set(3);
+        let lifted = lift_bits(&full, values.values()).unwrap();
+        let expanded = expand_boolean(&full, &values).unwrap();
+        assert_eq!(lifted.values().as_ptr(), values.values().values().as_ptr());
+        assert_eq!(lifted.offset(), values.values().offset());
+        assert_eq!(expanded.values().values().as_ptr(), values.values().values().as_ptr());
+        assert_eq!(expanded.iter().collect::<Vec<_>>(), [None, Some(true), Some(false)]);
+        let sparse = [false, true, true].into_iter().collect::<BooleanBuffer>();
+        let short = values.slice(1, 1);
+        assert!(lift_bits(&sparse, short.values()).is_err());
+        assert!(expand_boolean(&sparse, &short).is_err());
+        let sparse = expand_boolean(&sparse, &values.slice(1, 2)).unwrap();
+        assert_eq!(sparse.iter().collect::<Vec<_>>(), [None, Some(true), Some(false)]);
+    }
+
+    #[test]
+    fn a_broadcast_operand_borrows_one_payload_at_every_position() {
+        let scalar = BatchValue::Scalar(Value::Utf8("borrowed".into()));
+        let left = scalar.read_ref(0).unwrap();
+        let right = scalar.read_ref(1024).unwrap();
+        assert!(std::ptr::eq(left.as_ref(), right.as_ref()));
+    }
 
     #[test]
     fn sliced_truth_words_match_scalar_logic_with_hidden_true_bits() {
