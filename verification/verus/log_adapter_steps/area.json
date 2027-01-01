@@ -1,9 +1,10 @@
 {
-  "summary": "Which scope, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits.",
+  "summary": "Which scope, certificate, read, proof, frame, batch, packet, generation segment, park and append the log adapter admits.",
   "caller_sources": [
     "rust/crates/log/src/frame.rs",
     "rust/crates/log/src/lib.rs",
     "rust/crates/log/src/packet.rs",
+    "rust/crates/log/src/port.rs",
     "rust/crates/log/src/proof.rs",
     "rust/crates/log/src/writer.rs"
   ],
@@ -33,7 +34,10 @@
     "proof::adapter_step::packet_offset": "rust/crates/log/src/adapter_step.rs",
     "proof::adapter_step::packet_size": "rust/crates/log/src/adapter_step.rs",
     "proof::adapter_step::payload_fits": "rust/crates/log/src/adapter_step.rs",
-    "proof::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs"
+    "proof::adapter_step::segment_bytes": "rust/crates/log/src/adapter_step.rs",
+    "proof::laws::only_a_writers_certificate_changes_a_hosted_log": "verification/verus/log_adapter_steps/laws.rs",
+    "proof::adapter_step::certified": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::may_change": "rust/crates/log/src/adapter_step.rs"
   },
   "controls": {
     "log_opening_wrong_slot": {
@@ -355,6 +359,74 @@
         {
           "file": "rust/crates/log/src/adapter_step.rs",
           "function": "segment_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_every_certificate_is_a_members": {
+      "defect": "A follower's certificate makes its process a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "-> Standing {\n    if states_writer { Standing::Member } else { Standing::Reader }\n}\n\n/// Whether",
+          "replace": "-> Standing {\n    if states_writer { Standing::Member } else { Standing::Member }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "certified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_reader_changes_a_log": {
+      "defect": "A process without the writer's access births, takes over and ends logs.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "        Standing::InProcess | Standing::Member => true,\n        Standing::Reader => false,",
+          "replace": "        Standing::InProcess | Standing::Member => true,\n        Standing::Reader => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "may_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_member_changes_nothing": {
+      "defect": "The port refuses the changes of a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "        Standing::InProcess | Standing::Member => true,\n        Standing::Reader => false,",
+          "replace": "        Standing::InProcess => true,\n        Standing::Member | Standing::Reader => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "may_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_certificate_law_ignores_the_certificate": {
+      "defect": "The law takes every certificate as a writer's.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "find": "may_change(certified(states_writer))",
+          "replace": "may_change(certified(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "function": "only_a_writers_certificate_changes_a_hosted_log",
           "category": "postcondition not satisfied"
         }
       ]

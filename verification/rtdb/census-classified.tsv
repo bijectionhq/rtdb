@@ -35043,11 +35043,12 @@ rust/crates/log/src/lib.rs	admin	shell	hands out the administrative handle of th
 rust/crates/log/src/lib.rs	adopt	shell	one adopt call; wraps the writer
 rust/crates/log/src/lib.rs	bind	shell	Keeps the backend beside the reader that it hands out.
 rust/crates/log/src/lib.rs	birth	shell	one birth call at the database's log
+rust/crates/log/src/lib.rs	certified	shell	serves_scope and certified of the verified adapter_step decide from both references and the access of the certificate
+rust/crates/log/src/lib.rs	client	shell	one connection; maps its error
 rust/crates/log/src/lib.rs	commits	shell	opens the feed of the source
-rust/crates/log/src/lib.rs	connect	shell	one connection; Adapter::hosted checks the scope
+rust/crates/log/src/lib.rs	connect	shell	Logkeeper connects a writer only under a certificate with the writer's access; the outcome is the one input of Adapter::certified, which also checks the scope
 rust/crates/log/src/lib.rs	connection_error	shell	maps each connection error to one refusal
 rust/crates/log/src/lib.rs	durable_root	shell	one read of the installed root
-rust/crates/log/src/lib.rs	hosted	shell	serves_scope of the verified adapter_step decides from the cluster and owner of both references
 rust/crates/log/src/lib.rs	open_writer	shell	one open call; wraps the writer
 rust/crates/log/src/lib.rs	public_window	shell	TimeWindow::from_bound decides; none is an invalid answer
 rust/crates/log/src/lib.rs	read	shell	readable of the verified adapter_step decides; then one range read whose records Frame::decode judges
@@ -35070,6 +35071,7 @@ rust/crates/log/src/packet.rs	frame	shell	looks up the index returned by packet_
 rust/crates/log/src/packet.rs	frame_opening	shell	packet_offset and opening_payload select the payload and slot, then the batch supplies the tags in order
 rust/crates/log/src/packet.rs	new	shell	reads the first database and passes frame agreement and count to packet_last
 rust/crates/log/src/packet.rs	verify	shell	asks the log to verify the complete batch and checks its answer with packet_cursor
+rust/crates/log/src/port.rs	changing	shell	may_change of the verified adapter_step decides; a refusal sends nothing
 rust/crates/log/src/proof.rs	evidence	shell	usable_proof of the verified adapter_step decides; then copies the kind and bytes
 rust/crates/log/src/proof.rs	matches	shell	compares the held digest with that of the image
 rust/crates/log/src/proof.rs	portable	shell	copies the proof's kind and bytes

@@ -140,7 +140,7 @@ impl TimedCluster {
             .filter(|member| keepers.state(member.keeper, generation.segment()).is_some()).take(2).collect();
         if destroyed.len() != 2 { return Err(StorageRefusal::IntegrityFault.anomaly()); }
         let admin = log.admin();
-        let stores = StoreAdmin(admin.0.admin()).with_operator(self.operator.clone()).map_err(StorageRefusal::anomaly)?;
+        let stores = StoreAdmin(admin.0.changing().map_err(MutationError::anomaly)?.admin()).with_operator(self.operator.clone()).map_err(StorageRefusal::anomaly)?;
         for member in &destroyed {
             keepers.stop(member.keeper);
             stores.declare_store_destroyed(&self.scope.pool.domain, SourceId(member.keeper.0), StoreId(member.store.0))

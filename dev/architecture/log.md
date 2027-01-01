@@ -6,6 +6,10 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 
 The passive [adapter](../../rust/crates/log/src/lib.rs) binds a hosted or embedded Logkeeper backend to RTDB's `RtdbLog` interface.
 A hosted binding checks the cluster and owner against the requested scope.
+It gives the right to change a log only under a certificate that states the writer's access, which only a member of the pool is issued (X-23).
+`ClusterConnection::connect` learns the role from Logkeeper, which connects a `LogWriter` under no other certificate.
+The [port](../../rust/crates/log/src/port.rs) then refuses every birth, takeover, adoption, trim and end of a log with `rtdb/log-scope` and sends nothing, and the reader of such a process has Logkeeper's read-only ports.
+`Adapter::bind` is for a log that runs in the process itself, which has no keepers and no certificate.
 Logkeeper owns the head and annex registers, segment lifecycle, writer takeover, ordering, rotation and settlement.
 Its client policies supply the grants for both register prefixes.
 The adapter projects a backend phase to `Writing`, `Parked`, `Closed` or `Lost` and returns bounded time through `TimeOracle`.

@@ -40,6 +40,44 @@ def admission (database epoch generation : Bool) : Decision :=
     if generation then .sent else .rolled
   else .refused
 
+/-- What the holder of a log port is to the keepers behind it. A log in the process itself has no keeper. -/
+inductive Standing where
+  | inProcess
+  | member
+  | reader
+  deriving DecidableEq
+
+def standingOf (statesWriter : Bool) : Standing :=
+  if statesWriter then .member else .reader
+
+def mayChange : Standing → Bool
+  | .inProcess | .member => true
+  | .reader => false
+
+/-- The roles that a certificate of a cell can state, as `PoolRole` of `rtdb-identity-records`. -/
+inductive Role where
+  | member
+  | follower
+  | analyticalReader
+  | control
+  | ingress
+  deriving DecidableEq
+
+/-- Whether the certificate issued for a role states the writer's access. The Verus area `pool_role` proves it of
+`pool_role::access`. No link joins that function to this definition. -/
+def statesWriter : Role → Bool
+  | .member => true
+  | .follower | .analyticalReader | .control | .ingress => false
+
+/-- One request at a hosted port: the role of the process's certificate, and whether the request changes a log. -/
+structure PortRequest where
+  holder : Role
+  changes : Bool
+
+/-- The port sends what only reads, and a change only under the standing that the certificate gives. -/
+def sends (request : PortRequest) : Bool :=
+  !request.changes || mayChange (standingOf (statesWriter request.holder))
+
 def packetLast (start count : Nat) (single : Bool) (result : Option Nat) : Prop :=
   if single = true ∧ count > 0 then batchPosition start (count - 1) result
   else result = none
@@ -76,6 +114,27 @@ theorem sent_iff (database epoch generation : Bool) :
 theorem rolled_iff (database epoch generation : Bool) :
     admission database epoch generation = .rolled ↔ joinsBatch database epoch ∧ generation = false := by
   cases database <;> cases epoch <;> cases generation <;> simp [admission, joinsBatch]
+
+theorem hosted_change_iff (writer : Bool) : mayChange (standingOf writer) = true ↔ writer = true := by
+  cases writer <;> simp [mayChange, standingOf]
+
+/-- X-23 at the port: a change that leaves it is a member's. -/
+theorem sent_change_is_a_members {request : PortRequest}
+    (sent : sends request = true) (change : request.changes = true) : request.holder = .member := by
+  obtain ⟨holder, changes⟩ := request
+  cases holder <;> simp_all [sends, mayChange, standingOf, statesWriter]
+
+/-- No member is refused, and nobody is refused a read. -/
+theorem refused_iff (request : PortRequest) :
+    sends request = false ↔ request.changes = true ∧ request.holder ≠ .member := by
+  obtain ⟨holder, changes⟩ := request
+  cases holder <;> cases changes <;> simp [sends, mayChange, standingOf, statesWriter]
+
+/-- Every change among the requests that a hosted port sent, in any order and from any processes, is a member's. -/
+theorem sent_changes_are_members (requests : List PortRequest) :
+    ∀ request ∈ requests.filter sends, request.changes = true → request.holder = .member := by
+  intro request held change
+  exact sent_change_is_a_members (List.mem_filter.mp held).2 change
 
 theorem packet_last_slot {start count last : Nat} {single : Bool}
     (packet : packetLast start count single (some last)) :

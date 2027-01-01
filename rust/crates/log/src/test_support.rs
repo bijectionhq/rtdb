@@ -6,16 +6,25 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use logkeeper::{Log, LogBackend, Precondition, Refusal, WriteError};
 use logkeeper_testkit::{Node, TestCluster};
+use rtdb_domain::placement::Scope;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
 use uuid::Uuid;
 
-use crate::{Adapter, AppendBatch, AppendOutcome, DurableRoot, Frame, RtdbLog};
+use crate::{Adapter, AppendBatch, AppendOutcome, DurableRoot, Frame, RtdbLog, StorageRefusal};
 
 pub mod cluster;
 pub mod timed;
 
 pub fn memory_log() -> Adapter {
     Adapter::bind(TestCluster::builder().build().log(Node(0)))
+}
+
+impl Adapter {
+    /// The logs of `scope` for a client of in-memory keepers, which hold it for a member of the pool.
+    pub fn hosted(client: Log, scope: &Scope) -> Result<Self, StorageRefusal> {
+        let reader = client.reader();
+        Self::certified(client, reader, scope, true)
+    }
 }
 
 /// A fresh log whose node cannot reach any replica.

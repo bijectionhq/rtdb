@@ -118864,7 +118864,9 @@
         "rtdb_log::proof::cursor::DurableRoot::digest": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::LogCursor::database": "rust/crates/log/src/proof/cursor.rs",
         "rtdb_log::proof::cursor::LogCursor::next": "rust/crates/log/src/proof/cursor.rs",
-        "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
+        "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs",
+        "rtdb_log::adapter_step::certified": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::may_change": "rust/crates/log/src/adapter_step.rs"
       },
       "controls": {
         "a_changed_object_reads_as_fenced": {
@@ -119286,6 +119288,20 @@
           "find": "pub fn next(&self) -> Option<Lsn> { self.through().next() }",
           "replace": "pub fn next(&self) -> Option<Lsn> { None }",
           "defect": "A cursor before the last position has no next one."
+        },
+        "certificate_states_the_writer_always": {
+          "function": "rtdb_log::adapter_step::certified",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "certificate_standing(states_writer)",
+          "replace": "certificate_standing(true)",
+          "defect": "Take every certificate as one that states the writer's access."
+        },
+        "a_reader_changes_as_a_member": {
+          "function": "rtdb_log::adapter_step::may_change",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "change_allowed(standing)",
+          "replace": "change_allowed(Standing::Member)",
+          "defect": "Judge every change as a member's."
         }
       }
     },

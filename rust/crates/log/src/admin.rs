@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 use rtdb_domain::names::{CellName, DomainName};
 use rtdb_storage_encoding::coord::DatabaseId;
 
-use crate::{DurableRoot, LogCursor, LostCut, MutationError, StorageRefusal, log_address, proof::portable};
+use crate::{DurableRoot, LogCursor, LostCut, MutationError, StorageRefusal, log_address, port::Port, proof::portable};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct SourceId(pub u128);
@@ -63,25 +63,26 @@ impl logkeeper::StoreDestructionAuthority for Authority {
     }
 }
 
+/// Trims and ends logs, which only a member of the pool may do (X-23).
 #[derive(Clone)]
-pub struct Admin(pub(crate) Arc<dyn logkeeper::LogBackend>);
+pub struct Admin(pub(crate) Port);
 
 impl Admin {
     /// The caller must persist the image before handing over its digest.
     pub async fn trim(&self, cursor: &LogCursor, digest: [u8; 32]) -> Result<DurableRoot, MutationError> {
-        self.0.trim(&cursor.0, digest).await.map(Into::into).map_err(Into::into)
+        self.0.changing()?.trim(&cursor.0, digest).await.map(Into::into).map_err(Into::into)
     }
 
     pub async fn retire_log(&self, database: DatabaseId) -> Result<(), MutationError> {
-        self.0.retire_log(log_address::log_id(database.uuid())).await.map_err(Into::into)
+        self.0.changing()?.retire_log(log_address::log_id(database.uuid())).await.map_err(Into::into)
     }
 
     pub async fn erase_scope(&self, domain: &DomainName) -> Result<(), MutationError> {
-        self.0.erase_scope(&log_address::scope_id(domain)).await.map_err(Into::into)
+        self.0.changing()?.erase_scope(&log_address::scope_id(domain)).await.map_err(Into::into)
     }
 
     pub async fn declare_loss(&self, database: DatabaseId) -> Result<LostCut, MutationError> {
-        let lost = self.0.declare_loss(log_address::log_id(database.uuid())).await?;
+        let lost = self.0.changing()?.declare_loss(log_address::log_id(database.uuid())).await?;
         Ok(LostCut { cursor: LogCursor(lost.through_cursor), proof: portable(lost.proof) })
     }
 }

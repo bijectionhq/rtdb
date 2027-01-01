@@ -61,6 +61,19 @@ theorem link_append_decision (database epoch generation : Bool) :
   cases database <;> cases epoch <;> cases generation <;>
     simp [append_decision, decisionOf, Adapter.admission]
 
+def standingOf : Adapter.Standing → Standing
+  | .inProcess => .InProcess
+  | .member => .Member
+  | .reader => .Reader
+
+theorem link_certificate_standing (writer : Bool) :
+    certificate_standing writer = standingOf (Adapter.standingOf writer) := by
+  cases writer <;> simp [certificate_standing, standingOf, Adapter.standingOf]
+
+theorem link_change_allowed (standing : Adapter.Standing) :
+    change_allowed (standingOf standing) = Adapter.mayChange standing := by
+  cases standing <;> simp [change_allowed, standingOf, Adapter.mayChange]
+
 theorem link_packet_end (start count : Nat) (single : Bool) (result : Option Nat) :
     packet_end start count single result ↔ Adapter.packetLast start count single result := by
   unfold Adapter.packetLast
@@ -98,6 +111,8 @@ theorem link_payload_held (bytes remaining : Nat) :
 #print axioms link_batch_slot
 #print axioms link_park_allowed
 #print axioms link_append_decision
+#print axioms link_certificate_standing
+#print axioms link_change_allowed
 #print axioms link_packet_end
 #print axioms link_packet_confirmed
 #print axioms link_packet_slot

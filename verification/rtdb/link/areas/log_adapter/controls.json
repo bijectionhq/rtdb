@@ -117,5 +117,19 @@
     "find": "bytes <= remaining",
     "replace": "bytes < remaining",
     "theorem": "link_payload_held"
+  },
+  {
+    "name": "certify_every_role_as_member",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "{\n    if states_writer { Standing::Member } else { Standing::Reader }\n}\n\n// lean-link",
+    "replace": "{\n    if states_writer { Standing::Member } else { Standing::Member }\n}\n\n// lean-link",
+    "theorem": "link_certificate_standing"
+  },
+  {
+    "name": "let_a_reader_change_a_log",
+    "file": "rust/crates/log/src/adapter_step.rs",
+    "find": "        Standing::Member => true,\n        Standing::Reader => false,",
+    "replace": "        Standing::Member => true,\n        Standing::Reader => true,",
+    "theorem": "link_change_allowed"
   }
 ]

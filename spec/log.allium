@@ -3,6 +3,10 @@
 -- One cell selects a cluster, one storage domain selects a scope, one pool selects an owner group and one database selects a log.
 -- The database number is the big-endian value of its UUID.
 -- A client for another cluster or owner cannot be installed for this pool.
+-- A hosted port changes a log only for a process whose certificate states the writer's access, which only a member of the pool is issued (X-23).
+-- It refuses every other birth, takeover, adoption, trim, retirement, scope erasure and loss declaration as unauthorized, and sends nothing.
+-- An append and a park need the writer that a takeover or an adoption gave.
+-- An embedded log has no keepers and no certificate, and the process itself holds it.
 -- The backend owns ordering, authority, durability, membership and evidence verification.
 -- RTDB owns the frame encoding, decision projection and policy for acting on verified results.
 -- A call does no background work in the RTDB adapter.

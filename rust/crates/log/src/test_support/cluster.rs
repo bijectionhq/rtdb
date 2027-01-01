@@ -105,9 +105,12 @@ impl MemoryCluster {
 
     pub fn open(&self, scope: &Scope, node: MemoryNode) -> Result<Adapter, OpenError> {
         let mut opened = self.opened.lock().unwrap();
-        let log = Adapter::hosted(self.client(scope, node)?, scope).map_err(OpenError::Refused)?;
+        let states_writer = matches!(node.access, Access::Writer);
+        let client = self.client(scope, node)?;
+        let reader = client.reader();
+        let log = Adapter::certified(client, reader, scope, states_writer).map_err(OpenError::Refused)?;
         opened.retain(|client| client.strong_count() > 0);
-        opened.push(Arc::downgrade(&log.backend));
+        opened.push(log.port.downgrade());
         Ok(log)
     }
 

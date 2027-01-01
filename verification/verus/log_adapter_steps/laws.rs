@@ -1,6 +1,6 @@
 //! What the rules of the log adapter say together.
 
-use crate::adapter_step::{admission, batch_position, readable, Admission};
+use crate::adapter_step::{admission, batch_position, certified, may_change, readable, Admission};
 use vstd::prelude::*;
 
 verus! {
@@ -22,6 +22,13 @@ fn a_foreign_batch_never_rolls(same_epoch: bool, same_generation: bool) -> (out:
     ensures out is Refused,
 {
     admission(false, same_epoch, same_generation)
+}
+
+/// Behind keepers, a request that changes a log leaves only under a certificate that states the writer's access (X-23).
+fn only_a_writers_certificate_changes_a_hosted_log(states_writer: bool) -> (out: bool)
+    ensures out <==> states_writer,
+{
+    may_change(certified(states_writer))
 }
 
 }

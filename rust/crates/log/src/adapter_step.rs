@@ -20,8 +20,35 @@ pub(crate) enum Admission {
     Sent,
 }
 
+/// What the holder of a log port is to the keepers behind it (X-23).
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// lean-link: log_adapter
+pub(crate) enum Standing {
+    /// The log runs in this process, which alone holds it. No keeper reads a certificate.
+    InProcess,
+    /// The certificate states the writer's access, which only a pool's member is issued.
+    Member,
+    /// A certificate of any other role.
+    Reader,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: log_adapter = RTDB.Log.Adapter.standingOf
+pub(crate) open spec fn certificate_standing(states_writer: bool) -> Standing {
+    if states_writer { Standing::Member } else { Standing::Reader }
+}
+
+// lean-link: log_adapter = RTDB.Log.Adapter.mayChange
+pub(crate) open spec fn change_allowed(standing: Standing) -> bool {
+    match standing {
+        Standing::InProcess => true,
+        Standing::Member => true,
+        Standing::Reader => false,
+    }
+}
 
 // lean-link: log_adapter = RTDB.Log.Adapter.servesScope
 pub open spec fn scope_allowed(cluster: bool, owner: bool) -> bool {
@@ -114,6 +141,21 @@ pub open spec fn payload_held(bytes: usize, remaining: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> scope_allowed(same_cluster, same_owner)))]
 pub(crate) fn serves_scope(same_cluster: bool, same_owner: bool) -> bool {
     same_cluster && same_owner
+}
+
+/// What a certificate makes of its holder, by whether it states the writer's access.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == certificate_standing(states_writer)))]
+pub(crate) fn certified(states_writer: bool) -> Standing {
+    if states_writer { Standing::Member } else { Standing::Reader }
+}
+
+/// Whether a request that changes a log may leave the port.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> change_allowed(standing)))]
+pub(crate) fn may_change(standing: Standing) -> bool {
+    match standing {
+        Standing::InProcess | Standing::Member => true,
+        Standing::Reader => false,
+    }
 }
 
 /// Positions start at one, and a read names at least one.
