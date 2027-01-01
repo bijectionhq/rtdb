@@ -979,7 +979,7 @@ impl ColumnBatch {
 }
 
 enum BatchReadCheck<'a> {
-    Arrow { array: &'a dyn Array, check: CellReadCheck<'a> },
+    Arrow { array: &'a dyn Array, rows: Range<usize>, check: CellReadCheck<'a> },
     Selected {
         column: &'a SelectedColumn,
         probe: Option<JoinProbeRows<'a>>,
@@ -991,7 +991,7 @@ enum BatchReadCheck<'a> {
 impl BatchReadCheck<'_> {
     fn validate(&mut self, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         match self {
-            Self::Arrow { array, check } => check.validate(*array, row),
+            Self::Arrow { array, rows, check } => check.validate(*array, row_below(rows, row).ok_or_else(row_error)?),
             Self::Selected { column, probe, checks, .. } => {
                 let column = *column;
                 let cell = match probe {
@@ -2525,23 +2525,26 @@ fn filter_one_column(
 }
 
 fn prepare_column_read_check<'a>(column: &'a Column, batch_len: usize, memory: &Arc<MemoryBudget>) -> Result<Option<BatchReadCheck<'a>>> {
-    match column {
-        Column::Arrow { array, field, logical } => {
-            let check = admit_cell_read(field, array.as_ref(), logical.as_ref(), 0, memory)?;
-            if array.len() >= batch_len && !check.requires_cell_validation() { return Ok(None); }
-            Ok(Some(BatchReadCheck::Arrow { array: array.as_ref(), check }))
-        }
+    let (array, field, logical, rows) = match column {
+        Column::Arrow { array, field, logical } => (array, field, logical, 0..batch_len),
         Column::Selected(column) => {
-            let bytes = column.sources.len().checked_mul(size_of::<Option<CellReadCheck<'_>>>()).ok_or_else(size_error)?;
-            let reservation = memory.reserve(bytes)?;
-            let mut check = BatchReadCheck::Selected {
-                column, probe: column.cells.join_probe_rows(0..column.cells.len()),
-                checks: std::iter::repeat_with(|| None).take(column.sources.len()).collect(), _reservation: reservation,
+            let Some((source, rows)) = column.cells.contiguous(0..batch_len).filter(|(_, rows)| rows.len() == batch_len) else {
+                let bytes = column.sources.len().checked_mul(size_of::<Option<CellReadCheck<'_>>>()).ok_or_else(size_error)?;
+                let reservation = memory.reserve(bytes)?;
+                let mut check = BatchReadCheck::Selected {
+                    column, probe: column.cells.join_probe_rows(0..column.cells.len()),
+                    checks: std::iter::repeat_with(|| None).take(column.sources.len()).collect(), _reservation: reservation,
+                };
+                check.validate(0, memory)?;
+                return Ok(Some(check));
             };
-            check.validate(0, memory)?;
-            Ok(Some(check))
+            let Some((array, field, logical, _)) = column.sources.get(source).ok_or_else(row_error)? else { return Ok(None); };
+            (array, field, logical, rows)
         }
-    }
+    };
+    let check = admit_cell_read(field, array.as_ref(), logical.as_ref(), rows.start, memory)?;
+    if array.len() >= rows.end && !check.requires_cell_validation() { return Ok(None); }
+    Ok(Some(BatchReadCheck::Arrow { array: array.as_ref(), rows, check }))
 }
 
 type ListValueLeg = (ArrayRef, Arc<ArrowField>, Arc<MemoryReservation>);
@@ -2955,6 +2958,29 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn contiguous_read_checks_use_the_physical_window_and_keep_value_dependent_checks() {
+        let memory = MemoryBudget::new(0);
+        let selected = |scalar, cells| {
+            let logical = LogicalType::Scalar(scalar);
+            let field = Arc::new(crate::to_field("v", &logical).unwrap());
+            let array: ArrayRef = Arc::new(arrow_array::StringArray::from(vec!["%", "https://example.com", "%"]));
+            Column::Selected(SelectedColumn { sources: Arc::new(vec![Some((array, field, Some(logical), None))]), cells })
+        };
+        for cells in [SelectedRows::Span(1..3), SelectedRows::Picks(Arc::new(vec![(0, 1), (0, 2)]))] {
+            let plain = selected(ScalarType::Utf8, cells.clone());
+            assert!(prepare_column_read_check(&plain, 2, &memory).unwrap().is_none());
+            let uri = selected(ScalarType::Uri, cells);
+            let mut check = prepare_column_read_check(&uri, 2, &memory).unwrap().unwrap();
+            assert_eq!(check.validate(1, &memory).unwrap_err().code, uri.validate_readable_cell(1, &memory).unwrap_err().code);
+        }
+        let short = selected(ScalarType::Utf8, SelectedRows::Span(2..4));
+        let mut check = prepare_column_read_check(&short, 2, &memory).unwrap().unwrap();
+        assert_eq!(check.validate(1, &memory).unwrap_err().code, short.validate_readable_cell(1, &memory).unwrap_err().code);
+        let absent = Column::Selected(SelectedColumn { sources: Arc::new(vec![None]), cells: SelectedRows::Span(0..2) });
+        assert!(prepare_column_read_check(&absent, 2, &memory).unwrap().is_none());
+    }
 
     #[test]
     fn truncating_a_page_releases_only_the_removed_trailing_owners() {
