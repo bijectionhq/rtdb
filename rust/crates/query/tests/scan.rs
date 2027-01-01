@@ -880,6 +880,57 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
 }
 
 #[tokio::test]
+async fn persisted_join_iid_pushdown_uses_point_read_over_home_tries() {
+    use rtdb_plan::{JoinKind, RelationNode, Schema};
+
+    let state = PartitionState::empty(TrieConfig::new(4, 4).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let memory = MemoryBudget::new(1 << 27);
+    let store = rtdb_unit_store::memory::writer();
+    let mut write = tx(&state, &memory, 0, 100);
+    for id in 1..=64 {
+        write.put(table(), document(id, Value::I64(id * 10)), Interval::ALL).unwrap();
+    }
+    state.apply(&write.stage().unwrap()).unwrap();
+    test_storage::persist(&state, &store, Pages::Indexed, false).await;
+
+    let context = query_context(state.value().snapshot(), store, false);
+    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(32, true, true).unwrap();
+    let context = traced(&context, tracer.clone());
+    let probe = scan(&context, &["_id", "v"], TemporalFilter::Default, TemporalFilter::Default, None);
+    let field = Field {
+        id: ColumnId(100),
+        name: "key".into(),
+        qualifier: None,
+        qualified_only: false,
+        unnamed: false,
+        data_type: LogicalType::Scalar(ScalarType::I64),
+    };
+    let condition = Expr::binary(BinaryOp::Eq, probe.schema().fields()[0].expression(), field.expression());
+    let build = Arc::new(Relation::new(Schema::new(vec![field]).unwrap(), RelationNode::Values {
+        rows: [3i64, 1, 999].into_iter().map(|key| vec![Expr::Literal(Value::I64(key))]).collect(),
+    }).unwrap());
+    let join = Arc::new(Relation::join(probe, build, JoinKind::Semi, Some(condition)).unwrap());
+    let mut rows = collect(join, Arc::clone(&context)).await.unwrap();
+    rows.sort_by_key(|row| match row.as_slice() {
+        [Value::I64(id), Value::I64(_)] => *id,
+        _ => panic!("Expected (_id, v) row"),
+    });
+    assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(3), Value::I64(30)]]);
+
+    tracer.close();
+    let mut scan_span = None;
+    while let Some(span) = receiver.next().await {
+        if span.name == "query.cursor.scan.public.docs" { scan_span = Some(span); }
+    }
+    let scan_span = scan_span.unwrap();
+    let attributes: BTreeMap<_, _> = scan_span.attributes().collect();
+    assert_eq!(attributes["cursor.join_filter.admitted_iids"], "3");
+    let pages_used: u64 = attributes["scan_pages_used"].parse().unwrap();
+    assert!(pages_used <= 2, "expected point read to visit at most 2 pages, got {pages_used}");
+    support::assert_spill_released(|| context.spill_bytes()).await;
+}
+
+#[tokio::test]
 async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 27);

@@ -823,6 +823,16 @@ impl Snapshot {
         snapshot_step::canonical_iids_eligible(has_tries, all_canonical)
     }
 
+    /// Whether every row of `table` in this snapshot is keyed by its home `TableIids`:
+    /// live segments are verified directly, and persisted tries inherit the table's `PlacementClass::Home` keying.
+    pub fn has_home_entity_iids(&self, table: &TableRef) -> bool {
+        if *self.placement(table) != rtdb_storage_encoding::id::PlacementClass::Home {
+            return false;
+        }
+        let iids = self.iids(table);
+        self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids))
+    }
+
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {
         let mut declarations = StructFields::new();
         for source in self.column_declarations(table) {

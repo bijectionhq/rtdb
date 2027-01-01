@@ -251,7 +251,7 @@ impl Pushdowns {
     pub fn sorted_iid_probe(&self, schema: &[Field], canonical_entity_iids: bool, lower: Iid) -> Option<SelectionWalk<'_>> {
         self.iid_candidates(schema, canonical_entity_iids).map(|iids| SelectionWalk::from(iids, &lower))
     }
-    fn iid_candidates(&self, schema: &[Field], canonical_entity_iids: bool) -> Option<&[Iid]> {
+    pub(crate) fn iid_candidates(&self, schema: &[Field], canonical_entity_iids: bool) -> Option<&[Iid]> {
         self.iid_filter(schema, canonical_entity_iids).filter(|iids| !iids.is_empty())
     }
     fn iid_filter(&self, schema: &[Field], canonical_entity_iids: bool) -> Option<&[Iid]> {

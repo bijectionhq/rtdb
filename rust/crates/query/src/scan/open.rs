@@ -104,7 +104,7 @@ impl ScanFilters {
     fn bind_filters(scan: &Scan, execution: &Execution, database: &crate::DatabaseSnapshot, pushdowns: Option<&Pushdowns>) -> Result<Self> {
         let canonical_entity_iids = scan.access.points().is_none()
             && pushdowns.is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
-            && database.snapshots().all(|snapshot| snapshot.has_canonical_entity_iids(&scan.table.name.table));
+            && database.snapshots().all(|snapshot| snapshot.has_home_entity_iids(&scan.table.name.table));
         let observation = execution.scan_observation();
         let join_filter = pushdowns
             .and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids, scan.access.points().is_some()))
@@ -316,7 +316,7 @@ impl ScanAssembly {
         let bounds = input.bounds;
         let (path, opened) = if accelerate {
             let selector = AccessPathSelection { gatherer, database };
-            open_point_path(&selector, bounds).await?
+            open_point_path(&selector, bounds, input.filters.canonical_entity_iids, input.confined).await?
         } else {
             let path = AccessPathSelection::primary_path(scan);
             (path, OpenedPartition::Primary)
@@ -573,13 +573,26 @@ enum OpenedPartition {
 }
 
 async fn open_point_path(
-    selector: &AccessPathSelection<'_>, bounds: TemporalBounds,
+    selector: &AccessPathSelection<'_>,
+    bounds: TemporalBounds,
+    canonical_entity_iids: bool,
+    confined: Option<(Iid, Iid)>,
 ) -> Result<(ScanPath, OpenedPartition)> {
     let gatherer = selector.gatherer;
     let scan = gatherer.scan;
     if let Some(keys) = selector.points(bounds) {
         let read = PointRead { gatherer, database: selector.database };
         match read.read(bounds, keys).await? {
+            PointOutcome::Declined => {}
+            PointOutcome::Empty => return Ok((ScanPath::Points, OpenedPartition::Empty)),
+            PointOutcome::Batch(batch) => return Ok((ScanPath::Points, OpenedPartition::Rows(batch))),
+        }
+    } else if let Some((keys, _charge)) = selector.pushed_points(bounds, canonical_entity_iids, confined)? {
+        if keys.is_empty() {
+            return Ok((ScanPath::Points, OpenedPartition::Empty));
+        }
+        let read = PointRead { gatherer, database: selector.database };
+        match read.read(bounds, &keys).await? {
             PointOutcome::Declined => {}
             PointOutcome::Empty => return Ok((ScanPath::Points, OpenedPartition::Empty)),
             PointOutcome::Batch(batch) => return Ok((ScanPath::Points, OpenedPartition::Rows(batch))),
