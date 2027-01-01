@@ -2490,46 +2490,7 @@ pub(super) fn matching_pages<'a>(pages: &'a [KeyedPage], looks: Looks<'a>) -> im
     })
 }
 
-fn collect_sorted_plain_iids(
-    trie: &CatalogTrie,
-    events: &EventBatch,
-    values: &arrow_array::FixedSizeBinaryArray,
-    targets: &[Iid],
-    start: usize,
-    admitted: &impl Fn(EventHeader) -> bool,
-) -> Result<Option<Vec<(usize, usize, EventHeader)>>> {
-    use arrow_array::Array as _;
-    let (offset, len) = (values.offset(), values.len());
-    let raw = values.value_data().get(offset * 16..(offset + len) * 16).ok_or_else(miss)?;
-    let (keys, tail) = raw.as_chunks::<16>();
-    if !reader_step::plain_iid_chunk_valid(true, tail.is_empty()) { return Ok(None); }
-    let mut held = Vec::with_capacity(targets.len());
-    for (rel_idx, row) in rtdb_format::matching_iid_rows(keys, targets) {
-        if let Some(header) = trie.clip_header(events.header(row)?) && admitted(header) {
-            held.push((start + rel_idx, row, header));
-        }
-    }
-    Ok(Some(held))
-}
-
-fn collect_generic_matching_rows(
-    trie: &CatalogTrie,
-    events: &EventBatch,
-    page_iids: rtdb_columnar::IidView<'_>,
-    targets: &[Iid],
-    start: usize,
-    admitted: &impl Fn(EventHeader) -> bool,
-) -> Result<Vec<(usize, usize, EventHeader)>> {
-    let mut held = Vec::with_capacity(targets.len());
-    for (rel_idx, row) in page_ids::matching_rows(events.len(), |row| page_iids.get(row), targets)? {
-        let Some(header) = trie.clip_header(events.header(row)?) else { continue; };
-        if !admitted(header) { continue; }
-        held.push((start + rel_idx, row, header));
-    }
-    Ok(held)
-}
-
-/// Merge the sorted IID column with the selection, decoding headers only for matches.
+/// Bind the page's typed columns once and decode only matching headers, in physical row order.
 pub(super) fn collect_matching_page_rows(
     trie: &CatalogTrie,
     events: &EventBatch,
@@ -2541,14 +2502,22 @@ pub(super) fn collect_matching_page_rows(
     let (start, end) = page_ids::selected_on(iids, bounds);
     let targets = iids.get(start..end).ok_or_else(miss)?;
     if targets.is_empty() || events.is_empty() { return Ok(Vec::new()); }
-    let page_iids = events.iids()?;
-    if reader_step::plain_iid_chunk_valid(iids_sorted, true)
-        && let rtdb_columnar::IidView::Plain(values) = page_iids
-        && let Some(held) = collect_sorted_plain_iids(trie, events, values, targets, start, admitted)?
+    let headers = events.header_reader()?;
+    let mut held = Vec::with_capacity(targets.len().min(headers.len()));
+    let keep = |(target, row): (usize, usize)| -> Result<()> {
+        if let Some(header) = trie.clip_header(headers.get(row)?) && admitted(header) {
+            held.push((start + target, row, header));
+        }
+        Ok(())
+    };
+    if let Some(keys) = headers.plain_iids()
+        && reader_step::plain_iid_chunk_valid(iids_sorted, keys.len() == headers.len())
     {
-        return Ok(held);
+        rtdb_format::matching_iid_rows(keys, targets).try_for_each(keep)?;
+    } else {
+        page_ids::matching_rows(headers.len(), |row| headers.iid(row), targets)?.into_iter().try_for_each(keep)?;
     }
-    collect_generic_matching_rows(trie, events, page_iids, targets, start, admitted)
+    Ok(held)
 }
 
 #[derive(Clone, Copy)]

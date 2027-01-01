@@ -80,6 +80,53 @@ fn page_cursor_preserves_unbounded_overlapping_and_regressing_pages() {
 }
 
 #[test]
+fn history_probes_keep_original_indices_and_clipped_versions_on_sliced_and_run_end_pages() {
+    use rtdb_catalog::{ForkCap, proto::publication};
+    use rtdb_format::batch::build_event_batch;
+    use rtdb_format_keys::table_keys::TrieKey;
+    use rtdb_storage_encoding::{logical::RunEndWidth, object::PhysicalObjectName, position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
+
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+        length: Some(8), sha256: Some(vec![1; 32]), ..Default::default()
+    });
+    let trie = CatalogTrie::published(&publication::File {
+        trie_key: Some(TrieKey::l0(Version(3)).unwrap().to_string()),
+        data: object(1), metadata: object(2), ..Default::default()
+    }).unwrap().with_fork_cap(Some(ForkCap {
+        at: 4, position: 2, system_time: Timestamp(2), valid_time: Some(Timestamp(55)),
+    }));
+    let iid = |id| Iid([id; 16]);
+    let probes = [0, 2, 3, 4, 7].map(iid);
+    let fields = StructFields::from([("_id".into(), Value::Binary(Vec::new()).logical_type())]);
+    let mut rows = [(0, 1), (1, 1), (2, 2), (2, 1), (3, 1), (4, 3), (4, 1), (5, 1), (7, 1)]
+        .map(|(id, at)| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: u64::from(id) }),
+            origin: None, entity_key: None, iid: iid(id), system_from: Timestamp(at), commit_position: 0,
+            valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![id]))])),
+        });
+    for (ordered, expected) in [(true, [(1, 1, 2), (1, 2, 1), (3, 5, 1)]), (false, [(3, 1, 1), (1, 4, 1), (1, 5, 2)])] {
+        if !ordered { rows.reverse(); }
+        for encoding in [None, Some(RunEndWidth::I16)] {
+            let batch = build_event_batch(&rows, Some(fields.clone()), encoding).unwrap();
+            let events = EventBatch::new(batch.slice(1, 7)).unwrap();
+            let held = collect_matching_page_rows(
+                &trie, &events, ordered && encoding.is_none(), &probes, Some((iid(2), iid(4))), &|h| h.iid != iid(3),
+            ).unwrap();
+            let visits = held.iter().map(|(probe, row, header)| {
+                assert_eq!(header.iid, probes[*probe]);
+                assert_eq!(header.valid_time.upper(), Timestamp(56));
+                (*probe, *row, header.system_from.0)
+            }).collect::<Vec<_>>();
+            assert_eq!(visits, expected);
+        }
+    }
+}
+
+#[test]
 fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() {
     let files = [
         (Some(12), 19, vec![12, 19], None),
