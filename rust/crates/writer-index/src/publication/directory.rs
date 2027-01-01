@@ -602,15 +602,20 @@ fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Ti
 }
 
 fn custody_edits(address: &[u8], previous: &BTreeSet<KeyId>, next: &BTreeSet<KeyId>) -> Vec<Edit> {
-    let removed = previous.difference(next).map(|unit| {
-        let key = custody_key(*unit, address);
-        (key.clone(), Edit::Delete(key))
-    });
-    let inserted = next.difference(previous).map(|unit| {
-        let key = custody_key(*unit, address);
-        (key.clone(), Edit::Put(Row { key, value: Vec::new() }))
-    });
-    removed.chain(inserted).collect::<BTreeMap<_, _>>().into_values().collect()
+    // The fixed-width unit digest leads every key, so merging in KeyId order gives the tree's edit order.
+    let insert = |unit: &KeyId| Edit::Put(Row { key: custody_key(*unit, address), value: Vec::new() });
+    let mut edits = Vec::with_capacity(previous.len().abs_diff(next.len()));
+    let mut incoming = next.iter().peekable();
+    for unit in previous {
+        while let Some(added) = incoming.next_if(|&new| new < unit) {
+            edits.push(insert(added));
+        }
+        if incoming.next_if_eq(&unit).is_none() {
+            edits.push(Edit::Delete(custody_key(*unit, address)));
+        }
+    }
+    edits.extend(incoming.map(insert));
+    edits
 }
 
 fn admitted_lease(lease: Option<publication::StageLease>) -> Result<Timestamp> {
@@ -759,6 +764,30 @@ mod tests {
 
     /// What the lease of a part adds to its charge.
     const LEASE_BYTES: u64 = 9;
+
+    #[test]
+    fn custody_edits_are_the_ordered_difference_even_when_the_sets_interleave() {
+        let address = [0xff, 0, 0x80];
+        let units = [0, 1, 0x80, 0xff].map(|byte| KeyId([byte; 32]));
+        let set = |mask: u8| units.iter().enumerate()
+            .filter_map(|(i, unit)| (mask & (1 << i) != 0).then_some(*unit))
+            .collect::<BTreeSet<_>>();
+        for before in 0..16 {
+            for after in 0..16 {
+                let (old, new) = (set(before), set(after));
+                let actual = custody_edits(&address, &old, &new).into_iter().map(|edit| match edit {
+                    Edit::Delete(key) => (key, false),
+                    Edit::Put(row) => {
+                        assert!(row.value.is_empty());
+                        (row.key, true)
+                    }
+                }).collect::<Vec<_>>();
+                let expected = old.symmetric_difference(&new)
+                    .map(|unit| (custody_key(*unit, &address), new.contains(unit))).collect::<Vec<_>>();
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     #[test]
     fn a_custody_interval_selects_one_unit_and_keeps_the_whole_address() {
