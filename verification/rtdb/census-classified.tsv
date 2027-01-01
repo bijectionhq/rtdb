@@ -22312,6 +22312,7 @@ rust/crates/index-section/src/section.rs	directory	shell	thin section orchestrat
 rust/crates/index-section/src/section.rs	edit	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	encode	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	encode_directory	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	encode_entries	shell	Reserves the output buffers and streams entries in iterator order. BlockFrame and RestartPlan delegate to block_frame_next and restart_fires. Records each restart offset before encode_entry uses encoded_shared_prefix, then appends the directory.
 rust/crates/index-section/src/section.rs	encode_entry	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries_bitemporal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
