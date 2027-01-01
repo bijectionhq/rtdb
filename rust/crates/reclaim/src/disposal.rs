@@ -151,22 +151,26 @@ impl DisposalEvidence {
 /// A recorded loss has already cleared the successor gate, so its original successor is no longer needed.
 fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<Uuid>> {
     match admission {
-        DisposalAdmission::Pending(ending) => match ending.kind() {
-            EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
-            EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(Some(successor)),
-            EndingKind::Unborn => kernel_step::EndingStep::Unborn,
-            EndingKind::UnsealedFork => kernel_step::EndingStep::UnsealedFork {
-                end_position: ending.end_position(), inherited_cut: BIRTH_POSITION,
-            },
-        },
-        DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending) => match ending {
-            RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
-            RecordedEnding::UnsealedFork { end } => kernel_step::EndingStep::UnsealedFork {
-                end_position: *end, inherited_cut: BIRTH_POSITION,
-            },
-            RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
-            RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
-        },
+        DisposalAdmission::Pending(ending) => pending_ending(*ending),
+        DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending) => recorded_ending(*ending),
+    }
+}
+
+fn pending_ending(ending: CheckedEnding) -> kernel_step::EndingStep<Option<Uuid>> {
+    match ending.kind() {
+        EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
+        EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(Some(successor)),
+        EndingKind::Unborn => kernel_step::EndingStep::Unborn,
+        EndingKind::UnsealedFork => step::fork_ending(ending.end_position(), BIRTH_POSITION),
+    }
+}
+
+fn recorded_ending(ending: RecordedEnding) -> kernel_step::EndingStep<Option<Uuid>> {
+    match ending {
+        RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
+        RecordedEnding::UnsealedFork { end } => step::fork_ending(end, BIRTH_POSITION),
+        RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
+        RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
     }
 }
 
@@ -211,22 +215,7 @@ fn pending_hold(observed: &DisposalObservation, tombstone_present: bool) -> Opti
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let db = evidence.database;
     let observed = &evidence.observation;
-    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned(_));
-    let held = pending_hold(observed, tombstone_present);
-    let facts = kernel_step::DisposalFacts {
-        ending: ending_step(&observed.admission),
-        held,
-        successor_rooted_or_ended: observed.successor_rooted_or_ended,
-        coverage_known: observed.coverage == Coverage::Known,
-        has_root_objects: observed.has_root_objects,
-        has_root_register: observed.has_root_register,
-        has_final_retirement: matches!(observed.admission, DisposalAdmission::Retired(_)),
-        tombstone_present,
-        lineage_holds: observed.lineage.has_lineage_holds(),
-        inventory_empty: observed.inventory_empty,
-        issued_instance: observed.issued_instance,
-        unread: observed.unread.facts(),
-    };
+    let facts = disposal_facts(observed);
     let step = match CondemnedSeries::decide(db.into(), facts) {
         Ok(condemned) => return DisposalVerdict::Gone(condemned),
         Err(step) => step,
@@ -238,30 +227,49 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     remaining_verdict(db, observed.lineage.parent, step)
 }
 
+fn disposal_facts(observed: &DisposalObservation) -> kernel_step::DisposalFacts<Timestamp, Option<Uuid>> {
+    let (has_final_retirement, tombstone_present) = step::admission_flags(
+        matches!(observed.admission, DisposalAdmission::Retired(_)),
+        matches!(observed.admission, DisposalAdmission::Tombstoned(_)),
+    );
+    let held = pending_hold(observed, tombstone_present);
+    kernel_step::DisposalFacts {
+        ending: ending_step(&observed.admission),
+        held,
+        successor_rooted_or_ended: observed.successor_rooted_or_ended,
+        coverage_known: observed.coverage == Coverage::Known,
+        has_root_objects: observed.has_root_objects,
+        has_root_register: observed.has_root_register,
+        has_final_retirement,
+        tombstone_present,
+        lineage_holds: observed.lineage.has_lineage_holds(),
+        inventory_empty: observed.inventory_empty,
+        issued_instance: observed.issued_instance,
+        unread: observed.unread.facts(),
+    }
+}
+
 fn remaining_verdict(
     db: Uuid, parent: Option<Uuid>, step: kernel_step::Disposal<Timestamp, Option<Uuid>>,
 ) -> DisposalVerdict {
-    match step {
-        kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
-        kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
-            DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
-        }
-        kernel_step::Disposal::AwaitCoverage
-        // A recorded loss has retired, and the authorities above take an admitted incident and a condemned series.
-        // Without one of them nothing is certified, so the database stays.
-        | kernel_step::Disposal::AwaitSuccessor(None)
-        | kernel_step::Disposal::RecordUnread
-        | kernel_step::Disposal::Gone => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
-        kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
-        kernel_step::Disposal::AwaitHoldInstance => DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
-        kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
+    use self::step::Residual;
+    match step::residual(
+        step,
+        DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
+        DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
+        DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
+        DisposalVerdict::Sweep,
+    ) {
+        Residual::Fixed(verdict) => verdict,
+        Residual::Held(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
+        Residual::Successor(successor) => DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor }),
+        Residual::Retire { include_root_objects, tombstone_names_parent } => {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
                 include_root_objects,
                 parent_for_tombstone: disposal_w50_step::tombstone_parent(tombstone_names_parent, parent),
             })
         }
-        kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
     }
 }
 
@@ -269,6 +277,13 @@ fn remaining_verdict(
 mod tests {
     use super::*;
     use crate::admission::{OwedVerdict, owed_verdict};
+
+    #[test]
+    fn residuals_cannot_reconstitute_an_unread_or_destruction_authority() {
+        for verdict in [kernel_step::Disposal::Gone, kernel_step::Disposal::RecordUnread, kernel_step::Disposal::AwaitSuccessor(None)] {
+            assert_eq!(remaining_verdict(Uuid::nil(), None, verdict), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+        }
+    }
 
     #[test]
     fn a_mark_closes_over_an_owed_erase_only_once_it_is_impossible_and_on_record() {

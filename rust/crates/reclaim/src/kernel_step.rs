@@ -1332,6 +1332,35 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     Disposal::Gone
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if !rooted && epoch != 0 { ClaimStep::Held } else { ClaimStep::WriterEpoch(epoch) },
+))]
+pub(crate) fn writer_claim(epoch: u64, rooted: bool) -> ClaimStep {
+    if rooted || epoch == 0 { ClaimStep::WriterEpoch(epoch) } else { ClaimStep::Held }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < ordered@.len(),
+    ensures *out == ordered@[index as int],
+))]
+pub(crate) fn ranked_at<T>(ordered: &[T], index: usize) -> &T {
+    &ordered[index]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.basis == (evidence matches Some((true, _))),
+        out.materialized_birth == (evidence matches Some((_, true))),
+))]
+pub(crate) fn replacement_mark(evidence: Option<(bool, bool)>) -> Replacement {
+    match evidence {
+        Some((basis, materialized_birth)) => Replacement { basis, materialized_birth },
+        None => Replacement { basis: false, materialized_birth: false },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

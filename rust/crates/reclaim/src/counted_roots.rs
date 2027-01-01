@@ -31,3 +31,15 @@ pub fn counted(excluded: bool, only_living: bool, disposed: bool) -> Counted {
         Counted::All
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match scope { Counted::All => Some(all), Counted::ForkPins => pins, Counted::Nothing => None },
+))]
+pub(crate) fn selected_roots<T>(scope: Counted, all: T, pins: Option<T>) -> Option<T> {
+    match scope {
+        Counted::All => Some(all),
+        Counted::ForkPins => pins,
+        Counted::Nothing => None,
+    }
+}

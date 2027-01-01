@@ -105,3 +105,10 @@ pub(crate) fn union_plan(held: usize, added: usize) -> Union {
     else if larger_incoming(held, added) { Union::IntoAdded }
     else { Union::IntoHeld }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if source is Roots { roots } else { births },
+))]
+pub(crate) fn inventory_for<T>(source: Source, roots: T, births: T) -> T {
+    match source { Source::Roots => roots, Source::Births => births }
+}

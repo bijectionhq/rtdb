@@ -92,10 +92,7 @@ impl ColdManifestInventory {
     }
 
     fn project_source(&self, source: step::Source, evidence: &mut ReachEvidence) -> Result<(), MissingColdEvidence> {
-        let inventory = match source {
-            step::Source::Roots => &self.root_manifests,
-            step::Source::Births => &self.birth_manifests,
-        };
+        let inventory = step::inventory_for(source, &self.root_manifests, &self.birth_manifests);
         for (root, manifests) in inventory {
             for key in manifests {
                 let objects = self.objects_of(key)?.iter().cloned();

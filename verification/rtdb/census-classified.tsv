@@ -26397,28 +26397,36 @@ rust/crates/reclaim/src/cold_erasure.rs	reach_with_cold	shell	asks reach over th
 rust/crates/reclaim/src/cold_erasure.rs	register_birth_manifest	shell	adds a manifest to the set of its birth
 rust/crates/reclaim/src/cold_erasure.rs	register_objects	shell	applies union_plan to the registered and incoming object sets
 rust/crates/reclaim/src/cold_erasure.rs	register_root_manifest	shell	adds a manifest to the set of its root
+rust/crates/reclaim/src/condemned.rs	space	shell	Projects the condemned database into its catalog space.
+rust/crates/reclaim/src/disposal.rs	disposal_facts	shell	Binds admission_flags and pending_hold to the observed disposal fields.
 rust/crates/reclaim/src/disposal.rs	disposal_verdict	shell	projects the fresh evidence and passes it through the condemned series and unread admission authorities
-rust/crates/reclaim/src/disposal.rs	ending_step	shell	maps each checked or recorded ending to that of the verified kernel_step; the reclaim-kernel-step shell law fixes its text
+rust/crates/reclaim/src/disposal.rs	ending_step	shell	Routes pending or recorded evidence to its ending projection.
+rust/crates/reclaim/src/disposal.rs	pending_ending	shell	Copies the checked successor or projects the checked fork end through fork_ending.
 rust/crates/reclaim/src/disposal.rs	pending_hold	shell	asks retention_hold_active only for a pending ending and repeats the same observation under fault injection
 rust/crates/reclaim/src/disposal.rs	read	shell	observes the disposal once
-rust/crates/reclaim/src/disposal.rs	remaining_verdict	shell	translates the residual kernel verdict and uses tombstone_parent for the retirement plan
+rust/crates/reclaim/src/disposal.rs	recorded_ending	shell	Projects durable endings without a pending successor through the same fork rule.
+rust/crates/reclaim/src/disposal.rs	remaining_verdict	shell	Wraps residual payloads and binds the retirement parent with tombstone_parent.
 rust/crates/reclaim/src/disposal.rs	retention_hold_active	shell	retention_hold_step of the verified kernel_step decides; the reclaim-kernel-step shell law fixes its text
 rust/crates/reclaim/src/disposal.rs	unknown	shell	states that nothing is known, by which an uncovered range keeps its database
 rust/crates/reclaim/src/due.rs	due_items	shell	collects the items; due_step::undisposed says whether a disposal is owed
 rust/crates/reclaim/src/due.rs	push_disposal	shell	copies the retention time of a dropped ending into the item
-rust/crates/reclaim/src/due.rs	push_erases	shell	keeps the least deadline of each issuer in an ordered map and pushes one erase for each
+rust/crates/reclaim/src/due.rs	push_erases	shell	Folds earliest_due for each issuer and emits the map in issuer order.
 rust/crates/reclaim/src/evidence.rs	holds_before	shell	ends_before decides for each live root
 rust/crates/reclaim/src/evidence.rs	unsealed_fork	shell	Passes the child's end and log birth position to skips_coverage_step and constructs the checked fork only on acceptance.
 rust/crates/reclaim/src/history.rs	check_history_floor	shell	Looks up selected tables, folds below_history_floor through greatest_refused, and passes the result or table presence without a map to history_verdict.
+rust/crates/reclaim/src/outside.rs	advance	shell	Consumes one pending visit or relist before requesting the next outside round.
 rust/crates/reclaim/src/outside.rs	decide	shell	Words the verified cut of an object as its puncture plan.
 rust/crates/reclaim/src/outside.rs	follow	shell	Records the reading of a visited database, or its relisted births, in the readings.
 rust/crates/reclaim/src/outside.rs	inside	shell	Finds an open birth that the erase does not cover and passes it to noted.
 rust/crates/reclaim/src/outside.rs	is_inside	shell	Looks a visited database up among those that the erase covers.
 rust/crates/reclaim/src/outside.rs	may_puncture	shell	Looks an object up among those that an outside database reaches.
 rust/crates/reclaim/src/outside.rs	new	shell	Starts a walk with the readings of the covered databases.
-rust/crates/reclaim/src/outside.rs	outside	shell	Projects what was found to noted and takes the objects that it reads out of the walk.
-rust/crates/reclaim/src/outside.rs	step	shell	Takes the next unread database, relisted birth or verified round of the readings.
+rust/crates/reclaim/src/outside.rs	observation	shell	Projects outside membership into the Found vocabulary.
+rust/crates/reclaim/src/outside.rs	outside	shell	Applies outside_word before merging objects from a reader.
+rust/crates/reclaim/src/outside.rs	round	shell	Propagates a changing reading or applies outside_round to the next round.
+rust/crates/reclaim/src/outside.rs	step	shell	Drives advance until the walk yields a request or exhausts wanted objects.
 rust/crates/reclaim/src/outside.rs	unsettled	shell	Ends a walk with the first database that its round still asks for.
+rust/crates/reclaim/src/outside.rs	visit	shell	Wraps the visit_allowed answer with the owned walk.
 rust/crates/reclaim/src/physical.rs	classify_deadline_incident	shell	maps the public verdict to the finding and supplies the registered incident tags
 rust/crates/reclaim/src/physical.rs	judge_deadline	shell	converts witness timestamps to bounds and translates the landing finding to a deadline verdict
 rust/crates/reclaim/src/physical.rs	metric	shell	dispatches the generated incident variants to their registered metric names
@@ -26427,15 +26435,17 @@ rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_birth	shell	inserts the m
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_root	shell	inserts the manifest and referenced objects into current evidence
 rust/crates/reclaim/src/reach.rs	birth_may_share	shell	passes birth catalog membership and gaps to the walk verdict
 rust/crates/reclaim/src/reach.rs	counted	shell	projects the reader scope and passes its predicates to counted_roots
-rust/crates/reclaim/src/reach.rs	follow_births	shell	interns both directions of the birth graph and propagates missing catalog evidence
+rust/crates/reclaim/src/reach.rs	follow_births	shell	Interns parent then children and forwards catalog probes to follow_edge.
+rust/crates/reclaim/src/reach.rs	follows	shell	Looks up catalog sharing only for unvisited members and forwards the result to follow_edge.
 rust/crates/reclaim/src/reach.rs	kept_answered_by_owner	shell	checks each kept key against the owner answer set
 rust/crates/reclaim/src/reach.rs	member_id	shell	applies the assigned id to the member vector and map
 rust/crates/reclaim/src/reach.rs	reach	shell	resolves interned ids through member_index and checks reading order after a readerless walk
 rust/crates/reclaim/src/reach.rs	roots_reach	shell	looks up root objects and propagates missing evidence
 rust/crates/reclaim/src/reach.rs	since	shell	reduces root and birth observation places to the earliest reading
-rust/crates/reclaim/src/reach.rs	visit_member	shell	checks the counted roots and records both catalogued and uncatalogued relatives for the walk
+rust/crates/reclaim/src/reach.rs	visit_member	shell	Looks up selected_roots and records the outgoing edges of nonreaders.
 rust/crates/reclaim/src/reach.rs	word	shell	projects the member sets into the reading order vocabulary
-rust/crates/reclaim/src/readings.rs	again	shell	projects onward results back to unique member names in index order
+rust/crates/reclaim/src/reading_order.rs	of	shell	Copies the two observation intervals into a reading.
+rust/crates/reclaim/src/readings.rs	again	shell	Maps retry_work indices to distinct names and restores the work kind with named_retry.
 rust/crates/reclaim/src/readings.rs	contains	shell	asks visited about the stored reading
 rust/crates/reclaim/src/readings.rs	next_round	shell	Passes repeated list or read work to repeat_round and stores the returned count or reports the named database.
 rust/crates/reclaim/src/readings.rs	of	shell	inserts each starting database through place
@@ -26444,7 +26454,7 @@ rust/crates/reclaim/src/readings.rs	reading	shell	looks up the member index and 
 rust/crates/reclaim/src/readings.rs	record	shell	stores the reading and inserts the oriented birth edges selected by birth
 rust/crates/reclaim/src/readings.rs	relist	shell	refreshes catalog timestamps on the existing reading before recording relatives
 rust/crates/reclaim/src/readings.rs	unread	shell	pops pending slots until pending returns an unread member
-rust/crates/reclaim/src/removal.rs	claim_collectable	shell	projects the locked claimant variants for claim_collectable_step
+rust/crates/reclaim/src/removal.rs	claim_collectable	shell	Projects writer and erase evidence through writer_claim, writer_bound and erase_active.
 rust/crates/reclaim/src/removal.rs	decide_abandoned	shell	forwards the dated database end to the abandonment gate
 rust/crates/reclaim/src/removal.rs	decide_late_birth	shell	passes disposal completion through birth_unsettled into Unneeded::decide
 rust/crates/reclaim/src/removal.rs	decide_object_removal	shell	asks needs_reach once for both the walk and its evidence date before Unneeded::decide
@@ -26452,7 +26462,12 @@ rust/crates/reclaim/src/removal.rs	decide_object_removal_from_reach	shell	projec
 rust/crates/reclaim/src/removal.rs	decide_retired_erase	shell	passes the retirement evidence through erase_unsettled into Unneeded::decide
 rust/crates/reclaim/src/removal.rs	decide_swap_discard	shell	passes swap_claimed and the earliest reading to Unneeded::decide
 rust/crates/reclaim/src/removal.rs	keep_reason	shell	translates a kernel retention verdict to the public reason
-rust/crates/reclaim/src/removal.rs	rank_root_objects	shell	passes register membership through published and supplies the ordered projections to rank_roots
+rust/crates/reclaim/src/removal.rs	object_claimed	shell	Collects claim results and passes listing order to ordered_claim.
+rust/crates/reclaim/src/removal.rs	publication_bound	shell	Takes the least position accepted by eligible_bound.
+rust/crates/reclaim/src/removal.rs	rank_root_objects	shell	Supplies ordered root projections through ranked_at to rank_roots.
+rust/crates/reclaim/src/removal.rs	ranked_object	shell	Projects replacement coordinate and object matches into replacement_mark.
+rust/crates/reclaim/src/removal.rs	removal_answer	shell	Wraps Unneeded authority or the kernel retention reason.
+rust/crates/reclaim/src/removal.rs	root_holds	shell	Looks up register, fork, birth and claim membership for one ranked root.
 rust/crates/reclaim/src/removal.rs	superseded_damaged	shell	projects a damaged root at the first readable publication bound for ranking
 rust/crates/reclaim/src/removal.rs	superseded_roots	shell	joins kernel deletion keys to their listed coordinates
 rust/crates/reclaim/src/removal.rs	unneeded	shell	passes the post-probe register, claim and lineage holds to Unneeded::decide

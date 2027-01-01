@@ -18,11 +18,11 @@ use rtdb_unit_contract::key::ObjectKey;
 use uuid::Uuid;
 
 use crate::{
-    counted_roots::{Counted, counted},
+    counted_roots::{Counted, counted, selected_roots},
     evidence::{BirthReference, CatalogRoot},
     kernel_step,
     reading_order::{Again, Reading, Word},
-    readings::{Readings, Relatives},
+    readings::{Readings, Relative, Relatives},
     reach_walk::{self, Met},
 };
 
@@ -169,7 +169,7 @@ pub fn reach(
     }
     match seen.readings.again() {
         Again::Settled => Ok(None),
-        Again::Visit(due) | Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
+        Again::Visit(due) | Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(step::missing_member(due.first().copied(), start))),
     }
 }
 
@@ -181,12 +181,9 @@ fn visit_member(
     let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
     let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
     let all_roots: &BTreeSet<CatalogRoot> = read_roots;
-    let roots = match readers.counted(member, evidence.disposed.contains(&member)) {
-        Counted::ForkPins => evidence.fork_pins.get(&member),
-        Counted::Nothing => None,
-        Counted::All => Some(all_roots),
-    };
-    if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
+    let scope = readers.counted(member, evidence.disposed.contains(&member));
+    let roots = selected_roots(scope, all_roots, evidence.fork_pins.get(&member));
+    if roots.map_or(Ok(false), |set| evidence.roots_reach(set, key))? {
         return Ok((seen, Met::Reader(member)));
     }
     let (mut relatives, mut successors) = follow_births(evidence, &mut seen, member, visited, key, outgoing)?;
@@ -205,21 +202,25 @@ fn follow_births(
     // A successor that was visited is named all the same, because the order holds between it and this member too.
     let mut relatives = Relatives::default();
     let mut successors = Vec::new();
-    if let Some(incoming) = evidence.incoming_birth.get(&member) {
-        let parent = member_id(&mut seen.members, &mut seen.ids, incoming.database);
-        if kernel_step::is_visited(visited, parent) || evidence.birth_may_share(incoming.root, key)? {
-            relatives.parent = Some(incoming.database);
-            successors.push(parent);
-        }
-    }
-    for child in outgoing.iter() {
-        let id = member_id(&mut seen.members, &mut seen.ids, child.database);
-        if kernel_step::is_visited(visited, id) || evidence.birth_may_share(child.root, key)? {
-            relatives.children.push(child.database);
+    let incoming = evidence.incoming_birth.get(&member).map(|edge| (edge, Relative::Parent));
+    let children = outgoing.iter().map(|edge| (edge, Relative::Child));
+    for (edge, direction) in incoming.into_iter().chain(children) {
+        let id = member_id(&mut seen.members, &mut seen.ids, edge.database);
+        if follows(evidence, visited, id, edge.root, key)? {
+            match direction {
+                Relative::Parent => relatives.parent = Some(edge.database),
+                Relative::Child => relatives.children.push(edge.database),
+            }
             successors.push(id);
         }
     }
     Ok((relatives, successors))
+}
+
+fn follows(evidence: &ReachEvidence, visited: &[u64], id: u64, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
+    let known = kernel_step::is_visited(visited, id);
+    let sharing = (!known).then(|| evidence.birth_may_share(root, key));
+    step::follow_edge(sharing)
 }
 
 /// What the visits of a walk know together.
@@ -266,6 +267,14 @@ mod tests {
 
     fn key(name: &str) -> ObjectKey {
         ObjectKey::new(name).unwrap()
+    }
+
+    #[test]
+    fn only_a_visited_relative_can_skip_its_missing_birth_catalog() {
+        let evidence = ReachEvidence::default();
+        let object = key("shared");
+        assert_eq!(follows(&evidence, &[7], 7, BIRTH, &object), Ok(true));
+        assert_eq!(follows(&evidence, &[7], 8, BIRTH, &object), Err(MissingEvidence::BirthHistoricalObjects(BIRTH)));
     }
 
     #[test]

@@ -52,6 +52,22 @@ fn keep_reason(step: kernel_step::Removal<Uuid>) -> KeepReason {
     }
 }
 
+fn removal_answer(answer: Result<Unneeded, kernel_step::Removal<Uuid>>) -> RemovalDecision {
+    match answer {
+        Ok(unneeded) => RemovalDecision::Delete(unneeded),
+        Err(step) => RemovalDecision::Keep(keep_reason(step)),
+    }
+}
+
+// Only roots read after the listing can witness the transfer of a claim to a root.
+fn object_claimed(key: &ObjectKey, roots: &Dated<RootSet>, claims: &Listing<Claims>, ended: bool) -> bool {
+    let ordered = roots.since().follows(claims.answered());
+    let all = claims.by_object.get(key).map(|entries| {
+        entries.iter().all(|claim| claim_collectable(claim, roots, claims, ended))
+    });
+    removal_step::ordered_claim(ordered, all)
+}
+
 /// Decides whether one retired or orphaned candidate object of `database` may be deleted.
 ///
 /// Only [`Coverage::Known`]-unreachable objects may be deleted: any uncertified generation range
@@ -74,22 +90,15 @@ pub fn decide_object_removal(
     // Reach is asked only once coverage is known and the retirement settled, so a kept object needs no evidence.
     let reached = if walk { reach(reach_evidence, database, key, readers)? } else { None };
     let unrooted_tail = claims.unrooted_tail.contains(key);
-    // A claim is released only once a root holds its object. Roots read first could miss both.
-    let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
-        .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
+    let live_claim = object_claimed(key, roots, claims, ended);
     let since = roots.since().earliest(claims.since());
     // Where reach was not asked, the object is kept and no place is needed.
-    let since = if walk {
-        since.earliest(reach_evidence.since().ok_or(MissingEvidence::MemberRoots(database))?)
-    } else {
-        since
-    };
-    Ok(match Unneeded::decide(
+    let date = walk.then(|| reach_evidence.since()).flatten();
+    let bound = removal_step::walk_date(walk, date, since).ok_or(MissingEvidence::MemberRoots(database))?;
+    let since = since.earliest(bound);
+    Ok(removal_answer(Unneeded::decide(
         database.into(), key.clone(), coverage_known, unsettled, reached, unrooted_tail, live_claim, since,
-    ) {
-        Ok(unneeded) => RemovalDecision::Delete(unneeded),
-        Err(step) => RemovalDecision::Keep(keep_reason(step)),
-    })
+    )))
 }
 
 /// Decides whether one candidate object may be deleted given an already-verified reachability result `reached`
@@ -109,21 +118,12 @@ pub fn decide_object_removal_from_reach(
     let unsettled = removal_step::retirement_pending(retirement_at.map(|at| roots.holds_before(database, at)));
     let coverage_known = removal_step::walk_coverage(coverage == Coverage::Known, unsettled, reached.is_some());
     let unrooted_tail = claims.unrooted_tail.contains(key);
-    // Only roots read after the listing can witness the transfer of a claim to a root.
-    let ordered_release = roots.since().follows(claims.answered()).then(|| {
-        removal_step::claims_released(claims.by_object.get(key).map(|object_claims| {
-            object_claims.iter().all(|claim| claim_collectable(claim, roots, claims, ended))
-        }))
-    });
-    let live_claim = removal_step::live_claim(ordered_release);
+    let live_claim = object_claimed(key, roots, claims, ended);
     let since = roots.since().earliest(claims.since());
-    match Unneeded::decide(
+    removal_answer(Unneeded::decide(
         database.into(), key.clone(), coverage_known, unsettled, removal_step::walk_reader(reached.map(|walk| **walk)), unrooted_tail, live_claim,
         reached.map_or(since, |walk| since.earliest(walk.since())),
-    ) {
-        Ok(unneeded) => RemovalDecision::Delete(unneeded),
-        Err(step) => RemovalDecision::Keep(keep_reason(step)),
-    }
+    ))
 }
 
 /// Decides whether an upload of a failed swap can go. `alone` says that the attempt's own claim is the only one on the
@@ -168,20 +168,17 @@ pub fn claim_collectable(
     claims: &Claims,
     ended: bool,
 ) -> bool {
-    // Only a writer that was seated on the log registers its epoch, so a registered epoch fences every earlier one.
-    let mut fenced_below = roots.registered_epoch;
-    let claimant = match claim.claimant {
-        // It can be the only copy of commits that the log lost, and nobody has declared the loss yet.
-        ClaimantKind::WriterEpoch { epoch, rooted: false, .. } if epoch != 0 => kernel_step::ClaimStep::Held,
-        ClaimantKind::WriterEpoch { epoch, fence, .. } => {
-            // The birth of a fork, epoch zero, waits for a root of the child itself.
-            if let Some(fence) = fence && epoch != 0 { fenced_below = fenced_below.max(fence.below()); }
-            kernel_step::ClaimStep::WriterEpoch(epoch)
-        }
+    let registered = roots.registered_epoch;
+    let (claimant, fenced_below) = match claim.claimant {
+        ClaimantKind::WriterEpoch { epoch, fence, rooted } => (
+            kernel_step::writer_claim(epoch, rooted),
+            removal_step::writer_bound(epoch, registered, fence.map(|limit| limit.below())),
+        ),
         ClaimantKind::EraseJob { issuer, position, lapsed } => {
-            kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }
+            let active = removal_step::erase_active(lapsed, claims.active_erases.contains(&(issuer, position)));
+            (kernel_step::ClaimStep::EraseJob { active }, registered)
         }
-        ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,
+        ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => (kernel_step::ClaimStep::Held, registered),
     };
     kernel_step::claim_collectable_step(ended, claimant, fenced_below, !roots.published.is_empty())
 }
@@ -218,54 +215,50 @@ pub struct RetainedRootReplacement {
 /// Own-root keep reasons (`NewestRoot`, `PreviousRoot`, `AboveNewestRoot`) are computed over the listed root
 /// objects against the register's publications alone, and are never withheld here: a database's end releases its own
 /// roots only through disposal, after its terminal retention hold (Pass D §3.5, N16).
-#[allow(clippy::indexing_slicing, reason = "`rank_roots` asks its projections only below `ordered.len()`.")]
 pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecision)> {
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
 
-    let is_published = |i: usize| {
-        removal_w50_step::published(ordered[i].coord().map(|coord| input.roots.published.contains(&coord)))
-    };
-
+    let at = |i| kernel_step::ranked_at(&ordered, i);
     let floor = kernel_step::RestoreFloor {
         version: input.restorable_version.0,
         time: input.restorable_time.map(|t| t.0),
         pin: input.pin_floor.map(|t| t.0),
         hold: input.scoped_hold_floor.map(|t| t.0),
     };
-    let point_at = |i: usize| {
-        let info = &ordered[i];
-        kernel_step::RootPoint {
-            birth_or_empty: info.is_birth_or_empty,
-            version: info.version_frontier.map(|version| version.0),
-            time: info.system_time_through.map(|t| t.0),
-        }
-    };
-    let inspect = |i: usize| {
-        let info = &ordered[i];
-        let coord = info.coord();
-        kernel_step::RootHolds {
-            registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
-            fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
-            birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
-            claimed: input.claimed_keys.contains(&info.key),
-        }
-    };
-    let object_at = |i: usize| {
-        let info = &ordered[i];
-        let mark = input.replacement.as_ref().map_or(
-            kernel_step::Replacement { basis: false, materialized_birth: false },
-            |replacement| kernel_step::Replacement {
-                basis: info.coord() == Some(replacement.basis),
-                materialized_birth: replacement.materialized_birth.as_ref() == Some(&info.key),
-            },
-        );
-        (info.key.clone(), info.through.0, mark)
-    };
     kernel_step::rank_roots(
         ordered.len(), floor,
-        is_published, point_at, inspect, object_at,
+        |i| removal_w50_step::published(at(i).coord().map(|coord| input.roots.published.contains(&coord))),
+        |i| root_point(at(i)),
+        |i| root_holds(input, at(i)),
+        |i| ranked_object(input, at(i)),
     )
+}
+
+fn root_point(info: &RootObjectInfo) -> kernel_step::RootPoint {
+    kernel_step::RootPoint {
+        birth_or_empty: info.is_birth_or_empty,
+        version: info.version_frontier.map(|version| version.0),
+        time: info.system_time_through.map(|t| t.0),
+    }
+}
+
+fn root_holds(input: &RootRankingInput, info: &RootObjectInfo) -> kernel_step::RootHolds {
+    let coord = info.coord();
+    kernel_step::RootHolds {
+        registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
+        fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
+        birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
+        claimed: input.claimed_keys.contains(&info.key),
+    }
+}
+
+fn ranked_object(input: &RootRankingInput, info: &RootObjectInfo) -> (ObjectKey, u64, kernel_step::Replacement) {
+    let evidence = input.replacement.as_ref().map(|replacement| (
+        info.coord() == Some(replacement.basis),
+        replacement.materialized_birth.as_ref() == Some(&info.key),
+    ));
+    (info.key.clone(), info.through.0, kernel_step::replacement_mark(evidence))
 }
 
 /// A root object that the ranking gives up. It permits nothing yet: the ranking read its protections before the
@@ -287,6 +280,13 @@ pub fn superseded_roots(input: &RootRankingInput) -> Vec<Superseded> {
         .collect()
 }
 
+fn publication_bound(input: &RootRankingInput, through: u64) -> Option<&RootObjectInfo> {
+    input.listed.iter().filter(|info| {
+        let published = info.coord().map(|root| input.roots.published.contains(&root));
+        removal_step::eligible_bound(info.through.0, through, published)
+    }).min_by_key(|info| info.through)
+}
+
 /// Whether the root object at `key`, which does not open, is given up. `named` is the root its name records, `None` for a
 /// birth root. The object says nothing of itself. A later root holds everything an earlier one did, so the version and time
 /// of the first published root at or past it that opens bound its own. It is ranked at that bound, under every
@@ -296,9 +296,7 @@ pub fn superseded_roots(input: &RootRankingInput) -> Vec<Superseded> {
 pub fn superseded_damaged(input: &RootRankingInput, key: ObjectKey, named: Option<(u64, [u8; 32])>) -> Option<Superseded> {
     let (through, later) = match named {
         None => (0, None),
-        Some((through, _)) => (through, Some(input.listed.iter()
-            .filter(|info| info.through.0 >= through && info.coord().is_some_and(|root| input.roots.published.contains(&root)))
-            .min_by_key(|info| info.through)?)),
+        Some((through, _)) => (through, Some(publication_bound(input, through)?)),
     };
     let info = RootObjectInfo {
         key: key.clone(),
@@ -325,9 +323,11 @@ impl Superseded {
         lineage: &Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>,
     ) -> Option<Unneeded> {
         let (edges, births) = &***lineage;
-        let pinned = self.coordinate.filter(|root| edges.contains(root) || births.contains(root));
+        let edge = self.coordinate.is_some_and(|root| edges.contains(&root));
+        let birth = self.coordinate.is_some_and(|root| births.contains(&root));
+        let pinned = removal_step::lineage_pin(self.coordinate, edge, birth);
         // A claim is released only once the register holds its root. A register read first could miss both.
-        let live_claim = ***claimed || !register_kept.since().follows(claimed.answered());
+        let live_claim = removal_step::probe_claim(***claimed, register_kept.since().follows(claimed.answered()));
         let since = register_kept.since().earliest(claimed.since()).earliest(lineage.since());
         Unneeded::decide(self.database.into(), self.object, true, !**register_kept, pinned, false, live_claim, since).ok()
     }
@@ -1064,6 +1064,9 @@ mod tests {
         assert!(!claim_collectable(&claim(u64::MAX, last), &roots, &claims, false));
         assert!(claim_collectable(&claim(4, None), &roots, &claims, false), "a later writer registered its roots");
         assert!(claim_collectable(&claim(0, None), &roots, &claims, false));
+        let no_epoch = RootSet { published: roots.published.clone(), ..RootSet::default() };
+        assert!(!claim_collectable(&claim_of(0, parked, false), &no_epoch, &claims, false));
+        assert!(claim_collectable(&claim_of(0, parked, false), &roots, &claims, false));
         let unrooted_fork = RootSet { registered_epoch: 1, live: BTreeSet::from([(DB, 7, [1; 32])]), ..RootSet::default() };
         assert!(!claim_collectable(&claim(0, parked), &unrooted_fork, &claims, false), "no fence frees the genesis of an unrooted fork");
     }

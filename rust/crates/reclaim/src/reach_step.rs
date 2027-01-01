@@ -96,3 +96,17 @@ pub(crate) fn new_member<T>(known: Option<u64>, member: T) -> Option<T> {
 pub(crate) fn assignment<T>(known: Option<u64>, next: usize, member: T) -> (u64, Option<T>) {
     (member_number(known, next), new_member(known, member))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match probe { None => Ok(true), Some(answer) => answer },
+))]
+pub(crate) fn follow_edge<E>(probe: Option<Result<bool, E>>) -> Result<bool, E> {
+    match probe { Some(answer) => answer, None => Ok(true) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match first { Some(member) => member, None => start },
+))]
+pub(crate) fn missing_member<T>(first: Option<T>, start: T) -> T {
+    match first { Some(member) => member, None => start }
+}

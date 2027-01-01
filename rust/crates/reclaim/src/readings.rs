@@ -4,6 +4,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod readings_step;
 
+pub(crate) use readings_step::Relative;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::Dated;
@@ -93,11 +95,11 @@ impl Readings {
         }
         if let Some(parent) = relatives.parent {
             let owner = self.place(parent);
-            self.births.insert(readings_step::birth(id, owner, readings_step::Relative::Parent));
+            self.births.insert(readings_step::birth(id, owner, Relative::Parent));
         }
         for child in relatives.children {
             let child = self.place(child);
-            self.births.insert(readings_step::birth(id, child, readings_step::Relative::Child));
+            self.births.insert(readings_step::birth(id, child, Relative::Child));
         }
     }
 
@@ -125,11 +127,9 @@ impl Readings {
         let members = |due: Vec<usize>| {
             due.into_iter().collect::<BTreeSet<_>>().into_iter().filter_map(|id| self.members.get(id).copied()).collect()
         };
-        match reading_order::onward(&self.readings, &named) {
-            Again::Settled => Again::Settled,
-            Again::Visit(due) => Again::Visit(members(due)),
-            Again::List(due) => Again::List(members(due)),
-            Again::Read(due) => Again::Read(members(due)),
+        match reading_order::retry_work(reading_order::onward(&self.readings, &named)) {
+            None => Again::Settled,
+            Some((kind, due)) => reading_order::named_retry(kind, members(due)),
         }
     }
 }

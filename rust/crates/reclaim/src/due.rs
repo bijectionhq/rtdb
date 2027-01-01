@@ -49,12 +49,10 @@ fn push_erases(evidence: &DueEvidence, items: &mut Vec<DueItem>) {
     for &(issuer, deadline) in &evidence.owed_erases {
         earliest_by_issuer
             .entry(issuer)
-            .and_modify(|existing| *existing = (*existing).min(deadline))
+            .and_modify(|existing| *existing = Timestamp(due_step::earliest_due(existing.0, deadline.0)))
             .or_insert(deadline);
     }
-    for (issuer, due) in earliest_by_issuer {
-        items.push(DueItem::Erase { issuer, due });
-    }
+    items.extend(earliest_by_issuer.into_iter().map(|(issuer, due)| DueItem::Erase { issuer, due }));
 }
 
 /// Only a drop holds its database until a stated time.

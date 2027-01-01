@@ -240,3 +240,40 @@ fn again(readings: &[Reading], named: &[Named]) -> Again<usize> {
     }
     if due.len() > 0 { Again::Read(due) } else { Again::Settled }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum Retry { Visit, List, Read }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match round {
+        Again::Settled => None,
+        Again::Visit(ids) => Some((Retry::Visit, ids)),
+        Again::List(ids) => Some((Retry::List, ids)),
+        Again::Read(ids) => Some((Retry::Read, ids)),
+    },
+))]
+pub(crate) fn retry_work<T>(round: Again<T>) -> Option<(Retry, Vec<T>)> {
+    match round {
+        Again::Settled => None,
+        Again::Visit(ids) => Some((Retry::Visit, ids)),
+        Again::List(ids) => Some((Retry::List, ids)),
+        Again::Read(ids) => Some((Retry::Read, ids)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match kind {
+        Retry::Visit => Again::Visit(members),
+        Retry::List => Again::List(members),
+        Retry::Read => Again::Read(members),
+    },
+))]
+pub(crate) fn named_retry<T>(kind: Retry, members: Vec<T>) -> Again<T> {
+    match kind {
+        Retry::List => Again::List(members),
+        Retry::Read => Again::Read(members),
+        Retry::Visit => Again::Visit(members),
+    }
+}

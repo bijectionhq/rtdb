@@ -7,7 +7,7 @@
 //! Verus area `outside_readers`.
 #![allow(unexpected_cfgs)]
 
-use crate::reading_order::Word;
+use crate::reading_order::{Again, Word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -63,4 +63,35 @@ pub(crate) fn cut(outside: bool, whole: bool, pages: bool) -> Cut {
     if outside { return Cut::Nothing; }
     if whole { return Cut::Whole; }
     if pages { Cut::Pages } else { Cut::Nothing }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> read < limit,
+))]
+pub(crate) fn visit_allowed(read: usize, limit: usize) -> bool {
+    read < limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match round {
+        Again::Settled => Ok(None),
+        Again::List(owners) => Ok(Some(owners)),
+        Again::Visit(due) | Again::Read(due) => Err(due),
+    },
+))]
+pub(crate) fn outside_round<T>(round: Again<T>) -> Result<Option<Vec<T>>, Vec<T>> {
+    match round {
+        Again::Visit(due) | Again::Read(due) => Err(due),
+        Again::List(owners) => Ok(Some(owners)),
+        Again::Settled => Ok(None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Err) == is_open(found),
+        out matches Err(child) ==> child == database,
+        out matches Ok(word) ==> !(word is Rootless) && ((word is Rooted) == (found is Reads)),
+))]
+pub(crate) fn outside_word<T>(found: Found, database: T) -> Result<Word, T> {
+    match noted(found) { Some(word) => Ok(word), None => Err(database) }
 }

@@ -23,3 +23,10 @@ pub(super) open spec fn owed<T>(ending: Option<T>, remaining: bool) -> Option<T>
 pub(super) fn undisposed<T: Copy>(ending: Option<T>, remaining: bool) -> Option<T> {
     if remaining { ending } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= held, out <= incoming, out == held || out == incoming,
+))]
+pub(crate) fn earliest_due(held: i64, incoming: i64) -> i64 {
+    if held <= incoming { held } else { incoming }
+}

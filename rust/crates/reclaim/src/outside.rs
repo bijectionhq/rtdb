@@ -4,13 +4,13 @@
 //! [`PunctureScope`], so no caller can skip a database that it reached, and one whose birth is open ends the walk without
 //! a scope. The order in which its answers hold is the one of every walk ([`crate::reading_order::onward`]).
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::ControlFlow};
 
 use rtdb_blob::Dated;
 use rtdb_unit_contract::key::ObjectKey;
 use uuid::Uuid;
 
-use crate::{outside_step::{Cut, Found, cut, noted}, reading_order::{Again, Reading, Word}, readings::{Readings, Relatives, StillChanging}};
+use crate::{outside_step::{self, Cut, Found, cut, noted}, reading_order::{Reading, Word}, readings::{Readings, Relatives, StillChanging}};
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
@@ -105,30 +105,65 @@ impl OutsideWalk {
 
     pub fn step(mut self) -> OutsideStep {
         while !self.wanted.is_empty() {
-            if let Some(database) = self.readings.unread() {
-                if self.readings.len() >= self.limit { return OutsideStep::TooMany; }
-                return OutsideStep::Visit(Visit { walk: self, database });
-            }
-            if let Some(database) = self.relist.pop() {
-                return OutsideStep::Relist(Visited { walk: self, database, answer: None });
-            }
-            match self.readings.next_round() {
-                Ok(Again::Settled) => break,
-                Ok(Again::List(owners)) => self.relist = owners,
-                Err(changing) => return OutsideStep::StillChanging(changing),
-                // Everyone unread is visited first, and a database without a root ends the walk. A round that still asks for
-                // one proves no scope.
-                Ok(Again::Visit(due) | Again::Read(due)) => return unsettled(&due),
+            match self.advance() {
+                ControlFlow::Continue(walk) => self = walk,
+                ControlFlow::Break(stop) => return stop,
             }
         }
         // Once every object has an outside reader, none may be punctured, whoever else reads it.
+        self.done()
+    }
+
+    fn done(self) -> OutsideStep {
         OutsideStep::Done(PunctureScope { outside_reached: self.reached })
+    }
+
+    fn advance(mut self) -> ControlFlow<OutsideStep, Self> {
+        if let Some(database) = self.readings.unread() {
+            return ControlFlow::Break(self.visit(database));
+        }
+        if let Some(database) = self.relist.pop() {
+            return ControlFlow::Break(OutsideStep::Relist(Visited { walk: self, database, answer: None }));
+        }
+        self.round()
+    }
+
+    fn round(mut self) -> ControlFlow<OutsideStep, Self> {
+        let work = self.readings.next_round().map_err(OutsideStep::StillChanging)
+            .and_then(|round| outside_step::outside_round(round).map_err(|due| unsettled(&due)));
+        match work {
+            Ok(Some(owners)) => {
+                self.relist = owners;
+                ControlFlow::Continue(self)
+            }
+            Ok(None) => ControlFlow::Break(self.done()),
+            Err(stop) => ControlFlow::Break(stop),
+        }
+    }
+
+    fn visit(self, database: Uuid) -> OutsideStep {
+        if outside_step::visit_allowed(self.readings.len(), self.limit) {
+            OutsideStep::Visit(Visit { walk: self, database })
+        } else {
+            OutsideStep::TooMany
+        }
     }
 }
 
 /// The end of a walk whose round still asks for one of `due`.
 fn unsettled(due: &[Uuid]) -> OutsideStep {
     due.first().map_or(OutsideStep::TooMany, |&database| OutsideStep::StillChanging(StillChanging { database }))
+}
+
+impl OutsideMember {
+    fn observation(&self) -> Found {
+        match self {
+            Self::Reads(_) => Found::Reads,
+            Self::Unborn => Found::Unborn,
+            Self::Ended => Found::Ended,
+            Self::ReadsNothing => Found::ReadsNothing,
+        }
+    }
 }
 
 impl Visit {
@@ -151,14 +186,8 @@ impl Visit {
     /// Takes what was found of a database that the erase does not cover. One that reads nothing can have been disposed, so it
     /// counts as ended too.
     pub fn outside(mut self, found: Dated<OutsideMember>) -> Result<Visited, BirthUnderWay> {
-        let Some(word) = noted(match &*found {
-            OutsideMember::Reads(_) => Found::Reads,
-            OutsideMember::Unborn => Found::Unborn,
-            OutsideMember::Ended => Found::Ended,
-            OutsideMember::ReadsNothing => Found::ReadsNothing,
-        }) else {
-            return Err(BirthUnderWay { child: self.database });
-        };
+        let word = outside_step::outside_word(found.observation(), self.database)
+            .map_err(|child| BirthUnderWay { child })?;
         let answer = found.clone().map(|_| word);
         if let OutsideMember::Reads(objects) = found.into_value() {
             self.walk.wanted.retain(|object| !objects.contains(object));

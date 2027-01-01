@@ -150311,6 +150311,29 @@
     },
     "rust/crates/reclaim": {
       "required": {
+        "rtdb_reclaim::disposal::disposal_step::admission_flags": "rust/crates/reclaim/src/disposal_step.rs",
+        "rtdb_reclaim::due::due_step::earliest_due": "rust/crates/reclaim/src/due/due_step.rs",
+        "rtdb_reclaim::removal::removal_step::eligible_bound": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::removal::removal_step::erase_active": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::reach::reach_step::follow_edge": "rust/crates/reclaim/src/reach_step.rs",
+        "rtdb_reclaim::disposal::disposal_step::fork_ending": "rust/crates/reclaim/src/disposal_step.rs",
+        "rtdb_reclaim::cold_erasure::cold_erasure_step::inventory_for": "rust/crates/reclaim/src/cold_erasure_step.rs",
+        "rtdb_reclaim::removal::removal_step::lineage_pin": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::reach::reach_step::missing_member": "rust/crates/reclaim/src/reach_step.rs",
+        "rtdb_reclaim::reading_order::named_retry": "rust/crates/reclaim/src/reading_order.rs",
+        "rtdb_reclaim::removal::removal_step::ordered_claim": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::outside_step::outside_round": "rust/crates/reclaim/src/outside_step.rs",
+        "rtdb_reclaim::outside_step::outside_word": "rust/crates/reclaim/src/outside_step.rs",
+        "rtdb_reclaim::removal::removal_step::probe_claim": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::kernel_step::ranked_at": "rust/crates/reclaim/src/kernel_step.rs",
+        "rtdb_reclaim::kernel_step::replacement_mark": "rust/crates/reclaim/src/kernel_step.rs",
+        "rtdb_reclaim::disposal::disposal_step::residual": "rust/crates/reclaim/src/disposal_step.rs",
+        "rtdb_reclaim::reading_order::retry_work": "rust/crates/reclaim/src/reading_order.rs",
+        "rtdb_reclaim::counted_roots::selected_roots": "rust/crates/reclaim/src/counted_roots.rs",
+        "rtdb_reclaim::outside_step::visit_allowed": "rust/crates/reclaim/src/outside_step.rs",
+        "rtdb_reclaim::removal::removal_step::walk_date": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::removal::removal_step::writer_bound": "rust/crates/reclaim/src/removal_step.rs",
+        "rtdb_reclaim::kernel_step::writer_claim": "rust/crates/reclaim/src/kernel_step.rs",
         "rtdb_reclaim::readings::readings_step::repeat_round": "rust/crates/reclaim/src/readings_step.rs",
         "rtdb_reclaim::admission::admission_step::admit_close": "rust/crates/reclaim/src/admission_step.rs",
         "rtdb_reclaim::admission::admission_step::admit_unread": "rust/crates/reclaim/src/admission_step.rs",
@@ -150460,6 +150483,144 @@
         "rtdb_reclaim::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs"
       },
       "controls": {
+        "reclaim_l2_admission_flags": {
+          "function": "rtdb_reclaim::disposal::disposal_step::admission_flags",
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "(retired && !tombstoned, tombstoned)",
+          "replace": "(retired && !tombstoned, retired)"
+        },
+        "reclaim_l2_earliest_due": {
+          "function": "rtdb_reclaim::due::due_step::earliest_due",
+          "file": "rust/crates/reclaim/src/due/due_step.rs",
+          "find": "if held <= incoming { held }",
+          "replace": "if held <= incoming { incoming }"
+        },
+        "reclaim_l2_eligible_bound": {
+          "function": "rtdb_reclaim::removal::removal_step::eligible_bound",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "position >= damaged && matches!",
+          "replace": "position > damaged && matches!"
+        },
+        "reclaim_l2_erase_active": {
+          "function": "rtdb_reclaim::removal::removal_step::erase_active",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "    !lapsed && listed",
+          "replace": "    listed"
+        },
+        "reclaim_l2_follow_edge": {
+          "function": "rtdb_reclaim::reach::reach_step::follow_edge",
+          "file": "rust/crates/reclaim/src/reach_step.rs",
+          "find": "None => Ok(true) }",
+          "replace": "None => Ok(false) }"
+        },
+        "reclaim_l2_fork_ending": {
+          "function": "rtdb_reclaim::disposal::disposal_step::fork_ending",
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "inherited_cut: birth }\n}",
+          "replace": "inherited_cut: end }\n}"
+        },
+        "reclaim_l2_inventory_for": {
+          "function": "rtdb_reclaim::cold_erasure::cold_erasure_step::inventory_for",
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "Source::Roots => roots, Source::Births => births",
+          "replace": "Source::Roots => births, Source::Births => roots"
+        },
+        "reclaim_l2_lineage_pin": {
+          "function": "rtdb_reclaim::removal::removal_step::lineage_pin",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "if birth || edge { coordinate }",
+          "replace": "if birth && edge { coordinate }"
+        },
+        "reclaim_l2_missing_member": {
+          "function": "rtdb_reclaim::reach::reach_step::missing_member",
+          "file": "rust/crates/reclaim/src/reach_step.rs",
+          "find": "Some(member) => member, None => start }\n}",
+          "replace": "Some(member) => start, None => start }\n}"
+        },
+        "reclaim_l2_named_retry": {
+          "function": "rtdb_reclaim::reading_order::named_retry",
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "Retry::Visit => Again::Visit(members),\n    }",
+          "replace": "Retry::Visit => Again::Read(members),\n    }"
+        },
+        "reclaim_l2_ordered_claim": {
+          "function": "rtdb_reclaim::removal::removal_step::ordered_claim",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "if ordered { Some(claims_released(all)) } else { None }",
+          "replace": "if ordered { Some(claims_released(all)) } else { Some(true) }"
+        },
+        "reclaim_l2_outside_round": {
+          "function": "rtdb_reclaim::outside_step::outside_round",
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "find": "Again::Visit(due) | Again::Read(due) => Err(due),\n        Again::List",
+          "replace": "Again::Visit(due) | Again::Read(due) => Ok(None),\n        Again::List"
+        },
+        "reclaim_l2_outside_word": {
+          "function": "rtdb_reclaim::outside_step::outside_word",
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "find": "None => Err(database)",
+          "replace": "None => Ok(Word::Ended)"
+        },
+        "reclaim_l2_probe_claim": {
+          "function": "rtdb_reclaim::removal::removal_step::probe_claim",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "    claimed || !ordered",
+          "replace": "    claimed && !ordered"
+        },
+        "reclaim_l2_ranked_at": {
+          "function": "rtdb_reclaim::kernel_step::ranked_at",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    &ordered[index]\n}",
+          "replace": "    &ordered[0]\n}"
+        },
+        "reclaim_l2_replacement_mark": {
+          "function": "rtdb_reclaim::kernel_step::replacement_mark",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "None => Replacement { basis: false, materialized_birth: false },",
+          "replace": "None => Replacement { basis: true, materialized_birth: false },"
+        },
+        "reclaim_l2_residual": {
+          "function": "rtdb_reclaim::disposal::disposal_step::residual",
+          "file": "rust/crates/reclaim/src/disposal_step.rs",
+          "find": "Disposal::RecordUnread | Disposal::Gone =>\n            Residual::Fixed(uncertified),",
+          "replace": "Disposal::RecordUnread | Disposal::Gone =>\n            Residual::Fixed(sweep),"
+        },
+        "reclaim_l2_retry_work": {
+          "function": "rtdb_reclaim::reading_order::retry_work",
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "Again::Read(ids) => Some((Retry::Read, ids)),\n    }\n}",
+          "replace": "Again::Read(ids) => None,\n    }\n}"
+        },
+        "reclaim_l2_selected_roots": {
+          "function": "rtdb_reclaim::counted_roots::selected_roots",
+          "file": "rust/crates/reclaim/src/counted_roots.rs",
+          "find": "        Counted::ForkPins => pins,",
+          "replace": "        Counted::ForkPins => None,"
+        },
+        "reclaim_l2_visit_allowed": {
+          "function": "rtdb_reclaim::outside_step::visit_allowed",
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "find": "    read < limit\n}",
+          "replace": "    read <= limit\n}"
+        },
+        "reclaim_l2_walk_date": {
+          "function": "rtdb_reclaim::removal::removal_step::walk_date",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "if required { date } else { Some(base) }\n}",
+          "replace": "if required { Some(base) } else { Some(base) }\n}"
+        },
+        "reclaim_l2_writer_bound": {
+          "function": "rtdb_reclaim::removal::removal_step::writer_bound",
+          "file": "rust/crates/reclaim/src/removal_step.rs",
+          "find": "Some(limit) if epoch != 0 && limit > registered",
+          "replace": "Some(limit) if limit > registered"
+        },
+        "reclaim_l2_writer_claim": {
+          "function": "rtdb_reclaim::kernel_step::writer_claim",
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if rooted || epoch == 0 { ClaimStep::WriterEpoch(epoch) }",
+          "replace": "if rooted && epoch == 0 { ClaimStep::WriterEpoch(epoch) }"
+        },
         "repeat_keeps_budget": {
           "function": "rtdb_reclaim::readings::readings_step::repeat_round",
           "file": "rust/crates/reclaim/src/readings_step.rs",
