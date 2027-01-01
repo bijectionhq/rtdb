@@ -1056,27 +1056,9 @@ impl IndexBatch {
             ),
         }).collect();
         let level = relation::joined_level(&parts)?;
-        let mut packed = match Self::join_compact_run(run, budget) {
-            Some(packed) => packed,
-            None => Self::concat_rows_of(run.iter().copied(), budget).ok()?,
-        };
+        let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
         Arc::get_mut(&mut packed)?.packing_level = level;
         Some(packed)
-    }
-
-    /// The concatenation of a run of compact batches of one schema, written from their cells in one pass. Concatenating
-    /// them as Arrow would first build a batch for each.
-    fn join_compact_run(run: &[&Self], budget: &Arc<MemoryBudget>) -> Option<Arc<Self>> {
-        let first = run.first()?;
-        let BatchStorage::Compact(compact) = &first.storage else { return None };
-        let rows = run.iter().flat_map(|batch| (0..batch.len()).map(|row| batch.compact_event(row)))
-            .collect::<Option<Vec<_>>>()?;
-        let horizons = compact.schema().is_plain_positioned_put(true)
-            .then(|| rows.iter().map(rtdb_format::event::EncodedEvent::retry_horizon).collect::<Vec<_>>());
-        let (funded, _, _) = rtdb_format::batch::owned_event_batch_sharing_with_headers(
-            &rows, &first.put_types, true, horizons.as_deref(), Some(compact.schema()), None, budget,
-        ).ok()?;
-        Self::from_funded_rows_of(funded, run.iter().copied(), budget).ok()
     }
 
     pub(super) fn concat_rows_of<'a>(

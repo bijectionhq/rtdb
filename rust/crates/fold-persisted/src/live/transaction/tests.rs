@@ -492,12 +492,26 @@ fn a_run_of_compact_batches_joins_to_their_concatenation() {
         assert!(run.iter().all(|batch| batch.is_compact()));
         let run: Vec<&IndexBatch> = run.iter().map(Arc::as_ref).collect();
         let packed = IndexBatch::try_join_live_run(&run).unwrap();
-        let expected = IndexBatch::concat_rows_of(run.iter().copied(), &memory).unwrap();
+        assert!(packed.is_compact());
+        let events: Vec<_> = (1..=8).map(event).collect();
+        let deadlines: Vec<_> = (1..=8).map(|at| (at % 2 == 0).then_some(Timestamp(100 + at))).collect();
+        let expected = IndexBatch::copy_events_with_template(
+            &events, &declared, Some(&template), horizons.then_some(&deadlines[..]), &memory,
+        ).unwrap();
+        assert!(!expected.is_compact());
+        let direct = IndexBatch::copy_events_with_template(
+            &events[..4], &declared, Some(&template), horizons.then_some(&deadlines[..4]), &memory,
+        ).unwrap();
+        let joined = IndexBatch::try_join_live_run(&run[..4]).unwrap();
+        assert!(direct.is_compact() && joined.is_compact());
+        assert_eq!(joined.retained_bytes(), direct.retained_bytes());
+        assert_eq!(joined.arrow_reservation().bytes(), direct.arrow_reservation().bytes());
         assert_eq!(packed.arrow(), expected.arrow());
         assert_eq!(packed.headers(), expected.headers());
         assert!(identical_types(packed.put_types(), expected.put_types()));
         for (row, at) in (1..=8).enumerate() {
             assert_eq!(packed.view().read_event(row).unwrap(), event(at));
+            assert_eq!(packed.view().retry_horizon(row), if horizons { deadlines[row] } else { None });
         }
     }
 }

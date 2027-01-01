@@ -128,6 +128,8 @@
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.
+-- Joining compatible compact puts in the live index preserves row order and each row's retry horizon without building Arrow columns.
+-- A joined compact batch funds the same event columns, payload and optional retry horizons as a direct batch of those rows.
 -- The sole fence between writers of one database is log.SingleWriterEpochAtOrderPoint.
 -- Whether the process may write at all is the cell's write fence (control-plane.allium StoreAdmission), judged at each send and before each acknowledgement.
 -- A new reservation starts at the latest possible time of its fresh pool sample, bounded below by the writer's retained floor.

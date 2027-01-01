@@ -1900,6 +1900,7 @@ rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_cell	shell	Looks up
 rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_columns	shell	Resolves requested names in projection order and decodes the available fields.
 rust/crates/fold-persisted/src/live/rows/compact.rs	read_put_document	shell	Populates an ordered document by decoding the schema fields in ordinal order.
 rust/crates/fold-persisted/src/live/rows/compact.rs	recency	shell	Implements the required EncodedEvent accessor for rows admitted by compact_event without recency.
+rust/crates/fold-persisted/src/live/rows/compact.rs	reserve	shell	Supplies the event, horizon and arena sizes to compact_charge and concat_reservation, reserves the peak and settles the combined charge.
 rust/crates/fold-persisted/src/live/rows/compact.rs	reserve_event_read	shell	Supplies projected field count and physical type sizes to compact_charge and requests the resulting budget lease.
 rust/crates/fold-persisted/src/live/rows/compact.rs	row_ref	shell	Pairs a checked header lookup with the optional retry horizon and borrows the schema and compact owner.
 rust/crates/fold-persisted/src/live/rows/compact.rs	try_concat	shell	Checks physical schema agreement, uses concat_rows, concat_cells and concat_reservation to size the funded buffers, and copies cells and horizons with rebased offsets.
@@ -17200,7 +17201,6 @@ rust/crates/fold-persisted/src/live/rows.rs	is_direct_roundtrip_type	shell	lists
 rust/crates/fold-persisted/src/live/rows.rs	is_empty	shell	delegates emptiness to the held event batch or persistent vector
 rust/crates/fold-persisted/src/live/rows.rs	is_simple_binary_list	shell	takes a list or set of binary items, null or not
 rust/crates/fold-persisted/src/live/rows.rs	is_simple_scalar	shell	lists the scalar types that Arrow gives back unchanged
-rust/crates/fold-persisted/src/live/rows.rs	join_compact_run	shell	collects the compact rows of a run and delegates one funded batch build
 rust/crates/fold-persisted/src/live/rows.rs	len	shell	2 functions of this name, each: gives back what `len` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	logical_put_types	shell	Decodes the first logical struct or empty fields from the selected Arrow field without physical children.
 rust/crates/fold-persisted/src/live/rows.rs	new	shell	gives back what `from_funded`, `admit_raw` answer for its own arguments and fields

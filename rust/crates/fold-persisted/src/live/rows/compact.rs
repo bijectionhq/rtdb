@@ -126,6 +126,30 @@ pub(super) struct CompactPuts {
 }
 
 impl CompactPuts {
+    /// Initial writes and later joins reserve the same storage for the
+    /// same cells. Include the event columns and optional retry horizons
+    /// so materialization can use the existing reservation.
+    fn reserve(
+        rows: usize, columns: usize, bytes: usize, list_items: usize, has_retry_horizons: bool,
+        header_bytes: usize, budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Arc<MemoryReservation>, usize)>> {
+        let events = rows_step::compact_charge(64, rows, 128);
+        let horizons = if has_retry_horizons { rows_step::compact_charge(16, rows, 16) } else { 0 };
+        let arenas = rows_step::compact_charge(bytes, list_items, 8);
+        let per_column = rows_step::compact_charge(32, rows, 16);
+        let slab_upper = rows_step::compact_charge(arenas, columns, per_column)
+            .saturating_add(events).saturating_add(horizons);
+        let Some(bound) = event_charges_bound(rows) else { return Ok(None); };
+        let Some((peak, settled)) = rows_step::concat_reservation(slab_upper, bound, bytes, header_bytes) else {
+            return Ok(None);
+        };
+        let mut reservation = budget.reserve(peak)?;
+        Arc::get_mut(&mut reservation)
+            .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
+            .settle_to(settled)?;
+        Ok(Some((reservation, slab_upper)))
+    }
+
     /// Attempts to encode `events` into a [`CompactPuts`] backing sharing `schema`.
     /// Reserves a single combined `MemoryReservation` covering `header_bytes + slab_upper`.
     /// Returns `Ok(None)` when the batch falls outside the compact fast path.
@@ -243,25 +267,9 @@ impl CompactPuts {
             }
         }
 
-        // Conservative upper bound on the Arrow EventSlab size (headers + aligned offsets + payloads + bitmaps + optional retry horizons).
-        let slab_upper = rows.saturating_mul(128)
-            .saturating_add(if has_retry_horizons { rows.saturating_mul(16).saturating_add(16) } else { 0 })
-            .saturating_add(total_bytes)
-            .saturating_add(total_list_items.saturating_mul(8))
-            .saturating_add(num_cols.saturating_mul(rows.saturating_mul(16).saturating_add(32)))
-            .saturating_add(64);
-        let Some(bound) = event_charges_bound(rows) else { return Ok(None); };
-        if !rows_step::compact_fits(slab_upper, bound, total_bytes) {
-            return Ok(None);
-        }
-        let Some(peak) = bound.checked_add(header_bytes) else { return Ok(None); };
-        let Some(settled) = slab_upper.checked_add(header_bytes) else { return Ok(None); };
-
-        // Enforce the exact admission peak bound in ONE single MemoryReservation covering both headers and slab.
-        let mut reservation = budget.reserve(peak)?;
-        Arc::get_mut(&mut reservation)
-            .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
-            .settle_to(settled)?;
+        let Some((reservation, slab_upper)) = Self::reserve(
+            rows, num_cols, total_bytes, total_list_items, has_retry_horizons, header_bytes, budget,
+        )? else { return Ok(None); };
 
         let headers = if let [event] = events {
             Headers::One([event.header()])
@@ -454,18 +462,9 @@ impl CompactPuts {
             return Ok(None);
         };
 
-        let arenas = rows_step::compact_charge(total_bytes, total_list_items, 8);
-        let per_column = rows_step::compact_charge(32, total_rows, 16);
-        let slab_upper = rows_step::compact_charge(arenas, num_cols, per_column).saturating_add(64);
-        let Some(bound) = event_charges_bound(total_rows) else { return Ok(None); };
-        let Some((peak, settled)) = rows_step::concat_reservation(slab_upper, bound, total_bytes, header_bytes) else {
-            return Ok(None);
-        };
-
-        let mut reservation = budget.reserve(peak)?;
-        Arc::get_mut(&mut reservation)
-            .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
-            .settle_to(settled)?;
+        let Some((reservation, slab_upper)) = Self::reserve(
+            total_rows, num_cols, total_bytes, total_list_items, has_retry_horizons, header_bytes, budget,
+        )? else { return Ok(None); };
 
         let mut all_headers = Vec::with_capacity(total_rows);
         let mut all_cells = Vec::with_capacity(total_cells);
