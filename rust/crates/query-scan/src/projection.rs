@@ -2,16 +2,16 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 
-use crate::invalid;
+use crate::{compact::{self, CompactField}, invalid};
 use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
+use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LiveTable, LocatedRows};
 use rtdb_plan::Field;
-use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, materialize_cells, nested_layout, times};
+use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, StoredVector, materialize_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_storage_encoding::time::{EventOp, EventPosition};
@@ -50,9 +50,32 @@ impl<'a> PutLeg<'a> {
     }
 }
 
+enum PutSource<'a> {
+    Arrow(PutLeg<'a>),
+    Compact(&'a IndexBatch),
+}
+
+impl PutSource<'_> {
+    fn len(&self) -> usize {
+        match self { Self::Arrow(leg) => leg.put.len(), Self::Compact(batch) => batch.len() }
+    }
+
+    /// A compact batch already owns the reservation for its complete Arrow view.
+    /// When a new array would exceed the query budget, lend from that view instead.
+    fn use_reserved_view(&mut self) -> Result<()> {
+        if let Self::Compact(batch) = self {
+            let batch = *batch;
+            let put = batch.view().put_document()?.filter(|put| put.len() == batch.len())
+                .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Compact batch lost its put layout"))?;
+            *self = Self::Arrow(PutLeg { batch, put, custody: None });
+        }
+        Ok(())
+    }
+}
+
 enum PutCells<'a> {
-    Span(PutLeg<'a>, Range<usize>),
-    Picks { sources: Vec<PutLeg<'a>>, cells: Arc<Vec<(usize, usize)>> },
+    Span(PutSource<'a>, Range<usize>),
+    Picks { sources: Vec<PutSource<'a>>, cells: Arc<Vec<(usize, usize)>> },
 }
 
 /// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
@@ -61,35 +84,46 @@ pub fn gather(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], 
     gather_with_funded_columns(rows, sources_in, columns, memory, |position| Ok(derived(position)?.map(|column| (column, None))))
 }
 
-struct BatchLegs<'a> {
-    batch: &'a IndexBatch,
-    op: &'a UnionArray,
-    first: Option<(i8, usize)>,
-    others: Vec<(i8, usize)>,
+enum BatchLegs<'a> {
+    Compact { source: usize, len: usize },
+    Arrow {
+        batch: &'a IndexBatch,
+        op: &'a UnionArray,
+        first: Option<(i8, usize)>,
+        others: Vec<(i8, usize)>,
+    },
 }
 type FundedColumn = (Column, Option<Arc<MemoryReservation>>);
 
 fn resolve_cell<'a>(
-    batch: &mut BatchLegs<'a>, sources: &mut Vec<PutLeg<'a>>, position: usize,
+    batch: &mut BatchLegs<'a>, sources: &mut Vec<PutSource<'a>>, position: usize,
 ) -> Result<(usize, usize)> {
-    let op = batch.op;
+    let (batch, op, first, others) = match batch {
+        BatchLegs::Compact { source, len } => {
+            if !projection_step::within_batch(position, *len) {
+                return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
+            }
+            return Ok((*source, position));
+        }
+        BatchLegs::Arrow { batch, op, first, others } => (*batch, *op, first, others),
+    };
     if !projection_step::within_batch(position, op.len()) {
         return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
     }
     let leg = op.type_id(position);
-    let source = match projection_step::cached_leg(batch.first.as_slice(), leg)
-        .or_else(|| projection_step::cached_leg(&batch.others, leg)) {
+    let source = match projection_step::cached_leg(first.as_slice(), leg)
+        .or_else(|| projection_step::cached_leg(others, leg)) {
         Some(source) => source,
         None => {
             let source = sources.len();
-            sources.push(PutLeg::from_leg(batch.batch, op, leg)?);
-            if batch.first.is_none() { batch.first = Some((leg, source)); }
-            else { batch.others.push((leg, source)); }
+            sources.push(PutSource::Arrow(PutLeg::from_leg(batch, op, leg)?));
+            if first.is_none() { *first = Some((leg, source)); }
+            else { others.push((leg, source)); }
             source
         }
     };
     let offset = op.value_offset(position);
-    if !projection_step::within_put(offset, sources.get(source).map(|source| source.put.len())) {
+    if !projection_step::within_put(offset, sources.get(source).map(PutSource::len)) {
         return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"));
     }
     Ok((source, offset))
@@ -112,7 +146,7 @@ fn iid_span<'a>(rows: &[ResolvedRow<(u32, u32)>], batches: &'a [Arc<IndexBatch>]
     let (handle, start) = rows.first()?.source;
     let batch = batches.get(handle as usize)?;
     let start = start as usize;
-    let end = projection_step::iid_end(batch.is_compact(), start, rows.len(), batch.len())?;
+    let end = projection_step::iid_end(batch.resident_view().is_none(), start, rows.len(), batch.len())?;
     rows.iter().zip(start..end).all(|(row, position)| projection_step::iid_at(row.source, handle, position))
         .then_some((batch.as_ref(), start..end))
 }
@@ -203,7 +237,14 @@ fn resolve_locations<'a>(
             None => {
                 let batch = source(handle as usize).ok_or_else(no_batch)?;
                 let slot = batches.len();
-                batches.push(BatchLegs { batch, op: batch.view().operations()?, first: None, others: Vec::new() });
+                batches.push(match batch.resident_view() {
+                    Some(view) => BatchLegs::Arrow { batch, op: view.operations()?, first: None, others: Vec::new() },
+                    None => {
+                        let source = sources.len();
+                        sources.push(PutSource::Compact(batch));
+                        BatchLegs::Compact { source, len: batch.len() }
+                    }
+                });
                 *known = Some(slot);
                 slot
             }
@@ -280,7 +321,7 @@ pub(crate) fn gather_file_puts(
     let start = op.value_offset(0);
     let end = projection_step::file_put_end(start, winners, source.put.len())
         .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"))?;
-    let mut cells = PutCells::Span(source, start..end);
+    let mut cells = PutCells::Span(PutSource::Arrow(source), start..end);
     gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 
@@ -294,7 +335,7 @@ pub(crate) fn gather_live_puts(
     if !projection_step::live_projection(relation.len(), winners, stored_only(columns)) {
         return Ok(None);
     }
-    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<PutLeg<'_>>();
+    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<PutSource<'_>>();
     let base = projection_step::reserve_bytes(relation.len(), source_bytes, 0).ok_or_else(size_error)?;
     let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
     let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
@@ -325,33 +366,106 @@ fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
 
 fn stored(cells: &mut PutCells<'_>, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     match cells {
-        PutCells::Span(source, rows) => lend_rows(source, rows, name, memory),
-        PutCells::Picks { sources, cells } => gather_picks(sources, cells, name, memory),
+        PutCells::Span(source, rows) => {
+            if let PutSource::Compact(batch) = source {
+                match compact_rows(batch, rows.clone(), name, memory) {
+                    Ok(Some(vector)) => return Ok(owned_column(vector)),
+                    Ok(None) => return Ok(absent_column(rows.len(), name)),
+                    Err(error) if error.is_memory_exhausted() => source.use_reserved_view()?,
+                    Err(error) => return Err(error),
+                }
+            }
+            let PutSource::Arrow(leg) = source else { return Err(no_batch()) };
+            lend_rows(leg, rows, name, memory)
+        }
+        PutCells::Picks { sources, cells } => {
+            match gather_picks(sources, cells, name, memory) {
+                Err(error) if error.is_memory_exhausted() && sources.iter().any(|s| matches!(s, PutSource::Compact(_))) => {
+                    for source in &mut *sources { source.use_reserved_view()?; }
+                    gather_picks(sources, cells, name, memory)
+                }
+                result => result,
+            }
+        }
     }
 }
 
+fn absent_column(len: usize, name: &str) -> FundedColumn {
+    (Column::Arrow {
+        array: Arc::new(arrow_array::NullArray::new(len)), field: Arc::new(ArrowField::new(name, DataType::Null, true)),
+        logical: Some(LogicalType::Null),
+    }, None)
+}
+
+fn owned_column((array, field, logical, charge): StoredVector) -> FundedColumn {
+    (Column::Arrow { array, field, logical }, charge)
+}
+
+fn compact_vector<'a>(
+    name: &str, logical: &LogicalType, cells: impl ExactSizeIterator<Item = Result<CompactCellRef<'a>>>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<StoredVector> {
+    let field = Arc::new(rtdb_columnar::to_field(name, logical)?);
+    let built = compact::build(&field, cells, memory)?;
+    let array = built.array();
+    let headers = projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+    let bytes = projection_step::retained(headers, field.size(), logical.retained_bytes()?).ok_or_else(size_error)?;
+    let charge = memory.reserve_with_backing(bytes, built.owners().iter().map(|owner| Arc::clone(owner.reservation())))?;
+    Ok((Arc::clone(array), field, Some(logical.clone()), Some(charge)))
+}
+
+fn compact_rows(
+    batch: &IndexBatch, rows: Range<usize>, name: &str, memory: &Arc<MemoryBudget>,
+) -> Result<Option<StoredVector>> {
+    let input = CompactField::bind(batch, name).ok_or_else(no_batch)?;
+    let Some(logical) = input.logical() else { return Ok(None) };
+    compact_vector(name, logical, rows.map(|row| input.cell(row)), memory).map(Some)
+}
+
+/// Packed live runs often share one schema. Write only the winning rows, once, even
+/// when they alternate between runs or return to an earlier offset for another version.
+fn compact_picks(
+    sources: &[PutSource<'_>], cells: &[(usize, usize)], name: &str, memory: &Arc<MemoryBudget>,
+) -> Result<Option<FundedColumn>> {
+    let Some(PutSource::Compact(first)) = sources.first() else { return Ok(None) };
+    let logical = first.put_types().get(name);
+    let bytes = projection_step::reserve_bytes(sources.len(), size_of::<CompactField<'_>>(), 0).ok_or_else(size_error)?;
+    let _scratch = memory.reserve(bytes)?;
+    let mut inputs = Vec::with_capacity(sources.len());
+    for source in sources {
+        let PutSource::Compact(batch) = source else { return Ok(None) };
+        let input = CompactField::bind(batch, name).ok_or_else(no_batch)?;
+        if input.logical() != logical { return Ok(None); }
+        inputs.push(input);
+    }
+    let Some(logical) = logical else { return Ok(Some(absent_column(cells.len(), name))) };
+    let values = cells.iter().map(|&(source, row)| inputs.get(source).ok_or_else(no_batch)?.cell(row));
+    compact_vector(name, logical, values, memory).map(owned_column).map(Some)
+}
+
 fn gather_picks(
-    sources: &mut [PutLeg<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>,
+    sources: &mut [PutSource<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
-    let mut children: Vec<_> = sources.iter().map(|source| {
-        let (array, field, logical) = stored_child(source, name)?;
-        Some((array, field, logical, None))
-    }).collect();
+    if let Some(column) = compact_picks(sources, cells, name, memory)? { return Ok(column); }
+    let mut children = Vec::with_capacity(sources.len());
+    for source in sources.iter() {
+        children.push(match source {
+            PutSource::Arrow(leg) => stored_child(leg, name).map(|(array, field, logical)| (array, field, logical, None)),
+            PutSource::Compact(batch) => compact_rows(batch, 0..batch.len(), name, memory)?,
+        });
+    }
     if let Some(column) = materialize_cells(&children, cells, name)? {
         return Ok((column, None));
     }
     for (child, source) in children.iter_mut().zip(sources) {
-        if let Some((_, _, _, owner)) = child { *owner = Some(source.retain(memory)?); }
+        if let (Some((_, _, _, owner)), PutSource::Arrow(leg)) = (child, source) { *owner = Some(leg.retain(memory)?); }
     }
     Ok((Column::Selected(SelectedColumn::new(children, Arc::clone(cells))), None))
 }
 
 fn lend_rows(source: &mut PutLeg<'_>, rows: &Range<usize>, name: &str, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     let Some((array, field, logical)) = stored_child(source, name) else {
-        return Ok((Column::Arrow {
-            array: Arc::new(arrow_array::NullArray::new(rows.len())), field: Arc::new(ArrowField::new(name, DataType::Null, true)),
-            logical: Some(LogicalType::Null),
-        }, None));
+        return Ok(absent_column(rows.len(), name));
     };
     if !projection_step::can_slice(0, rows.end, array.len()) {
         return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its child column"));
@@ -431,6 +545,77 @@ mod tests {
         assert_eq!(projection_step::sole_owner(&owners), None);
     }
 
+    fn compact_field(batch: &IndexBatch, index: usize, name: &str) -> Field {
+        Field { id: rtdb_plan::ColumnId(index as u32), name: name.into(), qualifier: None,
+            qualified_only: false, unnamed: false, data_type: batch.put_types().get(name).cloned().unwrap_or(LogicalType::Null) }
+    }
+
+    fn resolved(source: (u32, u32)) -> ResolvedRow<(u32, u32)> {
+        use rtdb_value::time::Interval;
+        ResolvedRow { source, valid_time: Interval::ALL, system_time: Interval::ALL }
+    }
+
+    #[test]
+    fn compact_spans_and_repeated_picks_match_the_full_put_decoder() {
+        let storage = MemoryBudget::new(1 << 22);
+        let memory = MemoryBudget::new(1 << 20);
+        let sources = [compact::fixture(&storage), compact::fixture(&storage)];
+        let fields = sources[0].put_types().keys().map(String::as_str).chain(["missing"])
+            .enumerate().map(|(i, name)| compact_field(&sources[0], i, name)).collect::<Vec<_>>();
+        let span = [(0, 0), (0, 1), (0, 2)].map(resolved);
+        let picks = [(0, 2), (1, 0), (0, 1), (1, 0)].map(resolved);
+        let dense = gather(&span, &sources, &fields, &memory, |_| Ok(None)).unwrap();
+        let sparse = gather(&picks, &sources, &fields, &memory, |_| Ok(None)).unwrap();
+        assert!(sources.iter().all(|batch| batch.resident_view().is_none()));
+        assert!(gather(&[resolved((0, 3))], &sources, &fields, &memory, |_| Ok(None)).is_err());
+        let document = sources[0].view().put_document().unwrap().unwrap();
+        for (i, input) in document.columns().iter().enumerate() {
+            let Column::Arrow { array, field, logical } = &dense.columns[i] else { panic!("Expected a dense column") };
+            assert_eq!(field, &document.fields()[i]);
+            assert_eq!(logical.as_ref(), sources[0].put_field_type(i));
+            assert_eq!(array.to_data(), input.to_data(), "{}", field.name());
+        }
+        let mixed = gather(&picks, &sources, &fields, &memory, |_| Ok(None)).unwrap();
+        assert!(sources[1].resident_view().is_none());
+        let expected = (0..3).map(|i| sources[0].view().read_put_document(i).unwrap()).collect::<Vec<_>>();
+        drop(sources);
+        for (output, rows) in [(&dense, span.as_slice()), (&sparse, picks.as_slice()), (&mixed, picks.as_slice())] {
+            assert_eq!(output.len, rows.len());
+            for (at, row) in rows.iter().enumerate() {
+                for (column, field) in output.columns.iter().zip(&fields) {
+                    let value = expected[row.source.1 as usize].get(&field.name).unwrap_or(&Value::Null);
+                    assert_eq!(&column.value(at).unwrap(), value, "{}", field.name);
+                }
+            }
+        }
+        drop((dense, sparse, mixed));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn narrow_compact_projection_owns_only_selected_bytes_and_can_lend_under_pressure() {
+        let storage = MemoryBudget::new(1 << 22);
+        let memory = MemoryBudget::new(4096);
+        let sources = [compact::fixture(&storage)];
+        let span = [(0, 0), (0, 1), (0, 2)].map(resolved);
+        let query = |name| gather(&span, &sources, &[compact_field(&sources[0], 0, name)], &memory, |_| Ok(None)).unwrap();
+        let narrow = query("text");
+        assert!(sources[0].resident_view().is_none());
+        assert_eq!(narrow.columns[0].value(0).unwrap(), Value::Utf8("café".into()));
+        drop(narrow);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let wide = query("payload");
+        let document = sources[0].resident_view().unwrap().put_document().unwrap().unwrap();
+        let input = document.column_by_name("payload").unwrap();
+        assert!(matches!(&wide.columns[0], Column::Arrow { array, .. } if Arc::ptr_eq(array, input)));
+        let warm = query("text");
+        let input = document.column_by_name("text").unwrap();
+        assert!(matches!(&warm.columns[0], Column::Arrow { array, .. } if Arc::ptr_eq(array, input)));
+        drop((warm, wide));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     #[test]
     fn a_funded_gather_keeps_the_original_charge_through_replay() {
         let memory = MemoryBudget::new(1 << 20);
@@ -508,6 +693,7 @@ mod tests {
                 PutCells::Span(source, _) => source,
                 PutCells::Picks { sources, .. } => &sources[0],
             };
+            let PutSource::Arrow(leg) = leg else { panic!("Expected an Arrow put leg") };
             assert!(std::ptr::eq(leg.put, put));
             assert!(leg.custody.is_none());
             assert_eq!(Arc::strong_count(put.column(0)), owners);
@@ -564,7 +750,7 @@ mod tests {
         let (copied, _) = stored(&mut picks, "v", &memory).unwrap();
         let PutCells::Picks { sources, .. } = &picks else { panic!("expected sparse rows") };
         assert_eq!(sources.len(), 2);
-        assert!(sources.iter().all(|source| source.custody.is_none()));
+        assert!(sources.iter().all(|source| matches!(source, PutSource::Arrow(leg) if leg.custody.is_none())));
         drop(picks);
         drop(inputs);
         drop(source);

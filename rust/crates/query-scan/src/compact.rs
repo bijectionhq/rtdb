@@ -1,7 +1,17 @@
 //! Borrowed fields of a live batch whose puts have no Arrow arrays yet.
 
+use std::sync::Arc;
+
+use arrow_schema::{DataType, Field, TimeUnit};
+use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use rtdb_columnar::{
+    FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
+    FundedFixedSizeBinaryBuilder, FundedFloat64Builder, FundedInt64Builder,
+    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder,
+};
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch};
-use rtdb_value::error::Result;
+use rtdb_storage_encoding::logical::LogicalType;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::invalid;
 
@@ -17,6 +27,10 @@ impl<'a> CompactField<'a> {
         batch.is_compact().then(|| Self { batch, position: batch.put_types().get_index_of(name) })
     }
 
+    pub(crate) fn logical(self) -> Option<&'a LogicalType> {
+        self.batch.put_field_type(self.position?)
+    }
+
     pub(crate) fn cell(self, row: usize) -> Result<CompactCellRef<'a>> {
         if row >= self.batch.len() {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
@@ -27,13 +41,64 @@ impl<'a> CompactField<'a> {
     }
 }
 
+fn wrong_type() -> Anomaly { invalid(crate::errors::EVENT_SCHEMA, "Compact cell differs from its stored Arrow field") }
+
+/// Fill one final array in selection order, borrowing the backing bytes until they enter the output.
+pub(crate) fn build<'a>(
+    field: &Field, cells: impl ExactSizeIterator<Item = Result<CompactCellRef<'a>>>, memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let credit = Credit::with_chunk(memory, 0);
+    let rows = cells.len();
+    macro_rules! scalar {
+        ($builder:expr, $cell:pat => $value:expr) => {{
+            let mut output = $builder;
+            for cell in cells {
+                match cell? {
+                    $cell => output.append_value($value)?,
+                    CompactCellRef::Null if field.is_nullable() => output.append_null()?,
+                    _ => return Err(wrong_type()),
+                }
+            }
+            output.finish()
+        }};
+    }
+    match field.data_type() {
+        DataType::Boolean => scalar!(FundedBooleanBuilder::with_capacity(&credit, rows)?, CompactCellRef::Bool(x) => x),
+        DataType::Int64 => scalar!(FundedInt64Builder::with_capacity(&credit, rows)?, CompactCellRef::I64(x) => x),
+        DataType::Float64 => scalar!(FundedFloat64Builder::with_capacity(&credit, rows)?, CompactCellRef::F64(x) => x),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => scalar!(
+            FundedTimestampMicrosecondBuilder::with_capacity(&credit, rows)?.with_data_type(field.data_type().clone()),
+            CompactCellRef::Timestamp { value, .. } => value
+        ),
+        DataType::Binary => scalar!(FundedBinaryBuilder::with_capacity(&credit, rows, 0)?, CompactCellRef::Binary(x) => x),
+        DataType::Utf8 => scalar!(FundedStringBuilder::with_capacity(&credit, rows, 0)?, CompactCellRef::Utf8(x) => x),
+        DataType::FixedSizeBinary(width) => scalar!(
+            FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width)?, CompactCellRef::FixedSizeBinary(x) => x
+        ),
+        DataType::List(item) if item.data_type() == &DataType::Binary => {
+            let mut output = FundedList32Builder::new(&credit, Arc::clone(item), FundedBinaryBuilder::new(&credit));
+            for cell in cells {
+                match cell? {
+                    CompactCellRef::Null if field.is_nullable() => { output.append_null()?; continue; }
+                    CompactCellRef::BinaryList(items) | CompactCellRef::BinarySet(items) => {
+                        for item in items.iter() { output.values().append_value(item)?; }
+                    }
+                    _ => return Err(wrong_type()),
+                }
+                output.append(true)?;
+            }
+            output.finish()
+        }
+        _ => Err(wrong_type()),
+    }
+}
+
 #[cfg(test)]
-pub(crate) fn fixture(memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> std::sync::Arc<IndexBatch> {
-    use std::sync::Arc;
+pub(crate) fn fixture(memory: &Arc<MemoryBudget>) -> Arc<IndexBatch> {
     use rtdb_domain::liveness::EXPIRES;
     use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
     use rtdb_storage_encoding::{
-        id::TableRef, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields,
+        id::TableRef, logical::{ListKind, ScalarType, TimeUnit}, ordered::StructFields,
         position::{TransactionKey, TxId}, value::Value,
     };
     use rtdb_value::{time::Interval, timestamp::Timestamp};
@@ -48,6 +113,7 @@ pub(crate) fn fixture(memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>
         ("key".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(3)).maybe()),
         (EXPIRES.into(), LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe()),
         ("items".into(), LogicalType::List { kind: ListKind::List, element: Box::new(binary.clone()) }.maybe()),
+        ("tags".into(), LogicalType::List { kind: ListKind::Set, element: Box::new(binary.clone()) }.maybe()),
         ("payload".into(), binary),
     ]);
     let stage = |time| {
@@ -55,6 +121,8 @@ pub(crate) fn fixture(memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>
         let mut write = TransactionBuffer::new(state.snapshot(), key, Arc::clone(memory)).unwrap();
         for id in 1..=3u8 {
             let present = |value| if id == 2 { Value::Null } else { value };
+            let tags = (0..id * 4).map(|i| Value::Binary(vec![3 - i % 3]));
+            let tags = if time == 0 { Value::set(tags.collect()) } else { Value::list(tags.collect()) };
             let document = StructFields::from([
                 ("_id".into(), Value::I64(i64::from(id))),
                 ("text".into(), present(Value::Utf8(if id == 1 { "café".into() } else { "cane".into() }))),
@@ -63,6 +131,7 @@ pub(crate) fn fixture(memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>
                 ("key".into(), present(Value::FixedSizeBinary(vec![id; 3]))),
                 (EXPIRES.into(), present(Value::instant(100 + i64::from(id), TimeUnit::Microsecond, "UTC"))),
                 ("items".into(), present(Value::list(vec![Value::Binary(vec![id]), Value::Binary(vec![])]))),
+                ("tags".into(), present(tags)),
                 ("payload".into(), Value::Binary(vec![id; 8192])),
             ]);
             write.put_ref(&table, document, Interval::ALL).unwrap();
