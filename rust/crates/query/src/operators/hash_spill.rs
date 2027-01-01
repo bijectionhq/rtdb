@@ -205,29 +205,32 @@ impl HashWriter {
         for hash in &mut hashes { *hash = step::mixed(*hash); }
         for (index, positions) in self.split.deal(0, &hashes).into_iter().enumerate() {
             if positions.is_empty() { continue; }
-            work.check_cancelled()?;
-            self.append_part(index, window, &hashes, &positions, fields, work).await?;
+            #[allow(clippy::indexing_slicing, reason = "The split names only rows with a hash.")]
+            let keys = positions.iter().map(|&(_, row)| hashes[row]);
+            self.append_part(index, keys, || {
+                gather_rows(&[window], &positions, fields, GatherCustody::Compact, work.memory())
+            }, work).await?;
         }
         Ok(())
     }
 
-    /// Keeps the rows of `window` at `positions` in the part `index`, and writes the parts that are full.
-    #[allow(clippy::indexing_slicing, reason = "Each split here has `PARTITIONS` parts, and `hashes` has one for each row.")]
+    /// Make room before acquiring the next page of this part.
+    #[allow(clippy::indexing_slicing, reason = "Each split here has `PARTITIONS` parts.")]
     async fn append_part(
-        &mut self, index: usize, window: &ColumnBatch, hashes: &[u32], positions: &[(usize, usize)], fields: &[usize],
+        &mut self, index: usize, hashes: impl ExactSizeIterator<Item = u32> + Send, select: impl FnOnce() -> Result<ColumnBatch> + Send,
         work: &(dyn KeyWork + Send),
     ) -> Result<()> {
+        work.check_cancelled()?;
         let memory = work.memory();
+        let rows = hashes.len();
         let inventory = &mut self.manifest.partitions[index];
-        for &(_, row) in positions {
-            inventory.hashes = inventory.hashes.with(hashes[row]);
-        }
-        if self.fills[index].with(positions.len(), 0).is_none() {
+        inventory.hashes = hashes.fold(inventory.hashes, Hashes::with);
+        if self.fills[index].with(rows, 0).is_none() {
             self.flush(index, work).await?;
         }
-        let selected = gather_rows(&[window], positions, fields, GatherCustody::Compact, memory)?;
+        let selected = select()?;
         let bytes = batch_cost(&selected, memory)?;
-        let fill = self.fills[index].with(positions.len(), bytes)
+        let fill = self.fills[index].with(rows, bytes)
             .ok_or_else(|| super::broken("A part of a hash spill has more rows than a frame"))?;
         try_reserve(&mut self.pages[index], 1)?;
         self.pages[index].push(selected);

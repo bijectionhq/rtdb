@@ -146,6 +146,17 @@ impl SpillSchema {
         }).await
     }
 
+    async fn write_indexed_part(
+        &self, selected: ColumnBatch, writer: &mut SpillWriter, context: &dyn JoinWork,
+        offsets: &mut Vec<SpillPosition>, reservation: &mut Arc<MemoryReservation>,
+    ) -> Result<()> {
+        let at = writer.position()?;
+        self.write_part(selected, writer, context).await?;
+        super::sole(reservation)?.extend(4 * size_of::<SpillPosition>())?;
+        offsets.push(at);
+        Ok(())
+    }
+
     async fn read(&self, reader: &mut SpillReader, at: Option<SpillPosition>) -> Result<Option<ColumnBatch>> {
         let physical = Arc::clone(&self.physical);
         let width = self.logical.len();
@@ -329,11 +340,7 @@ impl SpilledBlocks {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
-                let at = writer.position()?;
-                self.schema.write_part(selected, &mut writer, context).await?;
-                let lease = super::sole(&mut reservation)?;
-                lease.extend(4 * size_of::<SpillPosition>())?;
-                offsets.push(at);
+                self.schema.write_indexed_part(selected, &mut writer, context, offsets, &mut reservation).await?;
             }
         }
         Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total).await?).await?, offsets, split, schema: self.schema, _reservation: reservation })
