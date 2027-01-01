@@ -49,6 +49,7 @@ prost-types.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-format.workspace = true
 tempfile.workspace = true
 
