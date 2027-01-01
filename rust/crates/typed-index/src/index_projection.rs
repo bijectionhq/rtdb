@@ -167,14 +167,15 @@ fn resolved_sums(def: &TableDef, sums: &[String]) -> bool {
     sums.iter().all(|name| def.column(name).is_some_and(|c| total_step::sum_type(&c.ty).is_some()))
 }
 
+fn declared_section<'a>(def: &TableDef, index: &'a IndexDef, generation: u64) -> Option<(&'a str, Projection, SectionKey)> {
+    let projection = projection(def, index, &[])?;
+    let key = SectionKey { table: def.table.table_ref(), identity: projection.identity(), generation };
+    Some((index.name.as_str(), projection, key))
+}
+
 /// Every maintained index of `def`, by name, with its section key under the table's `generation`.
 pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
-    let table = def.table.table_ref();
-    def.indexes.iter().filter_map(move |index| {
-        let projection = projection(def, index, &[])?;
-        let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-        Some((index.name.as_str(), projection, key))
-    })
+    def.indexes.iter().filter_map(move |index| declared_section(def, index, generation))
 }
 
 fn projections<'a>(def: &'a TableDef, index: &'a IndexDef) -> impl Iterator<Item = Projection> + 'a {
@@ -269,7 +270,8 @@ pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
 pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<SectionKey> {
-    section_keys(def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key)
+    def.indexes.iter().filter(|index| index.name == name)
+        .find_map(|index| declared_section(def, index, generation)).map(|(.., key)| key)
 }
 
 /// The address range of a Total group in both signed sections and the durable residue ledger.
@@ -341,6 +343,33 @@ mod tests {
     use std::collections::BTreeMap;
     use rtdb_schema::model::F64;
     use rtdb_storage_encoding::index_key::OrderedField;
+
+    #[test]
+    fn a_named_section_is_the_first_resolved_declaration_of_that_name() {
+        let ordered = |n| IndexDef {
+            name: format!("by_{n}"), kind: IndexKind::Ordered { columns: vec![format!("c{n}")] },
+        };
+        let mut def = TableDef {
+            table: rtdb_schema::model::TableName::new("app", "metrics").unwrap(),
+            columns: (0..64).map(|n| ColumnDef {
+                name: format!("c{n}"), ty: ColumnType::Int64, nullable: true, backfill: None,
+            }).collect(),
+            indexes: (2..64).map(ordered).collect(), valid_mode: true.into(), expires: true,
+            primary_key: vec!["_id".into()], partition_by: None,
+        };
+        def.indexes.insert(0, IndexDef { name: "by_63".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec!["absent".into()], keeps_erased: false, overflow: Default::default(),
+            on_expire: OnExpire::Drop, bound: None,
+        } });
+        def.indexes.push(IndexDef { name: "by_63".into(), ..ordered(0) });
+        for generation in [0, u64::MAX] {
+            for name in ["by_2", "by_23", "by_63", "absent"] {
+                let expected = section_keys(&def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key);
+                assert_eq!(section_key(&def, name, generation), expected);
+            }
+            assert_eq!(section_key(&def, "by_63", generation).unwrap().identity, projection(&def, &ordered(63), &[]).unwrap().identity());
+        }
+    }
 
     #[test]
     fn sample_payload_survives_signed_storage_with_and_without_valid_slices() {
