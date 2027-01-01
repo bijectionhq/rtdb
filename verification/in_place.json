@@ -127510,6 +127510,20 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::decorrelate_step::captured_key": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::collection_shape": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::liftable_projection": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::literal_unnest": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::mixed_list_legs": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::outer_parameter": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::plain_copy": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::right_key": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::singleton_equality": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::staged_expression": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::total_pair": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::unnest_argument": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::unnest_projection": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::unnest_result_type": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::expr_step::between_stack": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::first_missing": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::expr_step::nullable_pair": "rust/crates/plan/src/expr_step.rs",
@@ -128034,6 +128048,104 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_captured_key_mutant": {
+          "function": "rtdb_plan::decorrelate_step::captured_key",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    index == parameter && signed_64 && column\n}",
+          "replace": "    signed_64 && column\n}",
+          "defect": "Use a different captured parameter as the literal key."
+        },
+        "plan_collection_shape_mutant": {
+          "function": "rtdb_plan::decorrelate_step::collection_shape",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    same_type && ordered_by_keys\n}",
+          "replace": "    same_type || ordered_by_keys\n}",
+          "defect": "Allow a collector whose declared result type does not match."
+        },
+        "plan_liftable_projection_mutant": {
+          "function": "rtdb_plan::decorrelate_step::liftable_projection",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if numbers_rows { None } else { Some(projection) }",
+          "replace": "    if !numbers_rows { None } else { Some(projection) }",
+          "defect": "Lift row numbering across a change in cardinality."
+        },
+        "plan_literal_unnest_mutant": {
+          "function": "rtdb_plan::decorrelate_step::literal_unnest",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if plain { Some(source) } else { None }",
+          "replace": "    if !plain { Some(source) } else { None }",
+          "defect": "Accept a nonliteral cell as a plain UNNEST input."
+        },
+        "plan_mixed_list_legs_mutant": {
+          "function": "rtdb_plan::decorrelate_step::mixed_list_legs",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    has_list && all_supported\n}",
+          "replace": "    all_supported\n}",
+          "defect": "Treat a union of scalars as a list input."
+        },
+        "plan_outer_parameter_mutant": {
+          "function": "rtdb_plan::decorrelate_step::outer_parameter",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    captured && (!truth_test || boolean_or_null)",
+          "replace": "    captured && (truth_test || boolean_or_null)",
+          "defect": "Accept a truth test on a non-Boolean capture."
+        },
+        "plan_plain_copy_mutant": {
+          "function": "rtdb_plan::decorrelate_step::plain_copy",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    same_output && same_input\n}",
+          "replace": "    same_output || same_input\n}",
+          "defect": "Accept a copy that changes the column type."
+        },
+        "plan_right_key_mutant": {
+          "function": "rtdb_plan::decorrelate_step::right_key",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    if forward { Some(second) } else if reverse { Some(first) }",
+          "replace": "    if forward { Some(first) } else if reverse { Some(second) }",
+          "defect": "Keep the left key instead of the right key."
+        },
+        "plan_singleton_equality_mutant": {
+          "function": "rtdb_plan::decorrelate_step::singleton_equality",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    crosses && !(left_nullable && right_nullable)",
+          "replace": "    crosses && !(left_nullable || right_nullable)",
+          "defect": "Require both keys to be non-null instead of at least one."
+        },
+        "plan_staged_expression_mutant": {
+          "function": "rtdb_plan::decorrelate_step::staged_expression",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "        Some(value) if available => value,",
+          "replace": "        Some(value) if !available => value,",
+          "defect": "Inline a staged expression whose columns are unavailable."
+        },
+        "plan_total_pair_mutant": {
+          "function": "rtdb_plan::decorrelate_step::total_pair",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "if first { second() } else { false }",
+          "replace": "if first { second() } else { true }",
+          "defect": "Permit an unsafe first operand."
+        },
+        "plan_unnest_argument_mutant": {
+          "function": "rtdb_plan::decorrelate_step::unnest_argument",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    fits && same_input && if slot == list_slot",
+          "replace": "    fits && same_input && if slot != list_slot",
+          "defect": "Check a list capture as an ordinary scalar."
+        },
+        "plan_unnest_projection_mutant": {
+          "function": "rtdb_plan::decorrelate_step::unnest_projection",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "    !numbered && !guarded\n}",
+          "replace": "    !numbered || !guarded\n}",
+          "defect": "Admit an unguarded row number above an unnest."
+        },
+        "plan_unnest_result_type_mutant": {
+          "function": "rtdb_plan::decorrelate_step::unnest_result_type",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "if outer { nullable(ty) } else { ty }",
+          "replace": "if outer { ty } else { ty }",
+          "defect": "Forget to widen the output of an outer unnest."
+        },
         "plan_between_stack_mutant": {
           "function": "rtdb_plan::expr_step::between_stack",
           "file": "rust/crates/plan/src/expr_step.rs",

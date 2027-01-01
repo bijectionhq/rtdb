@@ -319,3 +319,139 @@ fn a_missing_group_produces_the_empty_result_of_the_projected_collector() {
     assert_eq!(empty(AggregateOp::ArrayAgg, false, false, false, 18), None);
     assert_eq!(empty(AggregateOp::Count, false, false, false, 17), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_output && same_input),
+))]
+pub(crate) fn plain_copy(same_output: bool, same_input: bool) -> bool {
+    same_output && same_input
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (index == parameter && signed_64 && column),
+))]
+pub(crate) fn captured_key(index: usize, parameter: usize, signed_64: bool, column: bool) -> bool {
+    index == parameter && signed_64 && column
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((!left_nullable || !right_nullable)
+        && ((left_preserved && right_supplied) || (right_preserved && left_supplied))),
+))]
+pub(crate) fn singleton_equality(
+    left_nullable: bool, right_nullable: bool, left_preserved: bool, right_supplied: bool,
+    right_preserved: bool, left_supplied: bool,
+) -> bool {
+    let crosses = (left_preserved && right_supplied) || (right_preserved && left_supplied);
+    crosses && !(left_nullable && right_nullable)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_type && ordered_by_keys),
+))]
+pub(crate) fn collection_shape(same_type: bool, ordered_by_keys: bool) -> bool {
+    same_type && ordered_by_keys
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if numbers_rows { None } else { Some(projection) },
+))]
+pub(crate) fn liftable_projection<T>(projection: T, numbers_rows: bool) -> Option<T> {
+    if numbers_rows { None } else { Some(projection) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (fits && same_input && if slot == list_slot { same_list } else { scalar }),
+))]
+pub(crate) fn unnest_argument(
+    slot: usize, list_slot: usize, fits: bool, same_input: bool, same_list: bool, scalar: bool,
+) -> bool {
+    fits && same_input && if slot == list_slot { same_list } else { scalar }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((!truth_test || boolean_or_null) && captured),
+))]
+pub(crate) fn outer_parameter(truth_test: bool, boolean_or_null: bool, captured: bool) -> bool {
+    captured && (!truth_test || boolean_or_null)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (has_list && all_supported),
+))]
+pub(crate) fn mixed_list_legs(has_list: bool, all_supported: bool) -> bool {
+    has_list && all_supported
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if plain { Some(source) } else { None },
+))]
+pub(crate) fn literal_unnest<T>(plain: bool, source: T) -> Option<T> {
+    if plain { Some(source) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first ==> call_requires(second, ()),
+    ensures
+        !first ==> !out,
+        first ==> call_ensures(second, (), out),
+))]
+pub(crate) fn total_pair<F: FnOnce() -> bool>(first: bool, second: F) -> bool {
+    if first { second() } else { false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if forward { Some(second) } else if reverse { Some(first) } else { None },
+))]
+pub(crate) fn right_key<T>(first: T, second: T, forward: bool, reverse: bool) -> Option<T> {
+    if forward { Some(second) } else if reverse { Some(first) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if available { match replacement { Some(value) => value, None => original } } else { original },
+))]
+pub(crate) fn staged_expression<T>(available: bool, replacement: Option<T>, original: T) -> T {
+    match replacement {
+        Some(value) if available => value,
+        Some(_) | None => original,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!numbered && !guarded),
+))]
+pub(crate) fn unnest_projection(numbered: bool, guarded: bool) -> bool {
+    !numbered && !guarded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires outer ==> call_requires(nullable, (ty,)),
+    ensures
+        !outer ==> out == ty,
+        outer ==> call_ensures(nullable, (ty,), out),
+))]
+pub(crate) fn unnest_result_type<T, F: FnOnce(T) -> T>(outer: bool, ty: T, nullable: F) -> T {
+    if outer { nullable(ty) } else { ty }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn singleton_keys_cross_schemas_and_have_a_non_nullable_side() {
+    assert!(singleton_equality(false, true, true, true, false, false));
+    assert!(singleton_equality(true, false, false, false, true, true));
+    assert!(!singleton_equality(true, true, true, true, false, false));
+    assert!(!singleton_equality(false, false, true, false, true, false));
+    assert_eq!(right_key(1, 2, false, true), Some(1));
+    assert_eq!(right_key(1, 2, true, true), Some(2));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn list_capture_needs_an_exact_type_and_other_slots_need_scalars() {
+    assert!(unnest_argument(2, 2, true, true, true, false));
+    assert!(!unnest_argument(2, 2, true, true, false, true));
+    assert!(!unnest_argument(1, 2, true, true, true, false));
+    assert!(unnest_argument(1, 2, true, true, false, true));
+    assert!(!unnest_argument(1, 2, false, true, false, true));
+    assert!(!unnest_argument(1, 2, true, false, false, true));
+}

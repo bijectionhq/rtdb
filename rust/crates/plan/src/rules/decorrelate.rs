@@ -341,7 +341,7 @@ fn inline_projected_list(expressions: &[NamedExpr], inner: &[NamedExpr]) -> Opti
 }
 
 fn inline_extended_list(expressions: &[NamedExpr], inner: &mut Vec<NamedExpr>) -> Option<()> {
-    if expressions.iter().any(|named| numbers_rows(&named.expr)) { return None; }
+    let expressions = unnumbered(expressions)?;
     let mut added = Vec::with_capacity(expressions.len());
     for named in expressions {
         if inner.iter().any(|existing| existing.field.id == named.field.id) { return None; }
@@ -379,8 +379,11 @@ fn i64_column(schema: &Schema, expr: &Expr) -> bool {
 }
 
 fn plain_projection(input: &Relation, expressions: &[NamedExpr]) -> bool {
-    expressions.iter().all(|named| matches!(&named.expr, Expr::Column { id, data_type }
-        if *data_type == named.field.data_type && input.schema().get(*id).is_some_and(|f| f.data_type == *data_type)))
+    expressions.iter().all(|named| {
+        let Expr::Column { id, data_type } = &named.expr else { return false };
+        let same_input = input.schema().get(*id).is_some_and(|field| field.data_type == *data_type);
+        decorrelate_step::plain_copy(*data_type == named.field.data_type, same_input)
+    })
 }
 
 fn small_literal_cell_valid(expr: &Expr, field: &Field) -> bool {
@@ -431,8 +434,9 @@ fn match_i64_eq_parameter(base: &Schema, parameter: usize, left: &Expr, right: &
     [(left, right), (right, left)].into_iter().find_map(|(column, bound)| {
         let Expr::Parameter { index, data_type } = bound else { return None };
         let Expr::Column { id, .. } = column else { return None };
-        (*index == parameter && *plain_type(data_type) == LogicalType::Scalar(ScalarType::I64)
-            && i64_column(base, column)).then(|| base.get(*id).cloned()).flatten()
+        let signed = *plain_type(data_type) == LogicalType::Scalar(ScalarType::I64);
+        if !decorrelate_step::captured_key(*index, parameter, signed, i64_column(base, column)) { return None; }
+        base.get(*id).cloned()
     })
 }
 
@@ -465,11 +469,11 @@ fn ascending(field: &Field) -> SortExpr {
 fn singleton_condition_valid(condition: &Option<Expr>, preserved: &Schema, supplied: &Schema) -> bool {
     match condition {
         None | Some(Expr::Literal(Value::Bool(true))) => true,
-        Some(Expr::Binary { op: BinaryOp::Eq, left, right }) => {
-            let non_null_side = !left.data_type().nullable() || !right.data_type().nullable();
-            non_null_side && (i64_column(preserved, left) && i64_column(supplied, right)
-                || i64_column(preserved, right) && i64_column(supplied, left))
-        }
+        Some(Expr::Binary { op: BinaryOp::Eq, left, right }) => decorrelate_step::singleton_equality(
+            left.data_type().nullable(), right.data_type().nullable(),
+            i64_column(preserved, left), i64_column(supplied, right),
+            i64_column(preserved, right), i64_column(supplied, left),
+        ),
         _ => false,
     }
 }
@@ -552,14 +556,14 @@ fn match_keyed_collection_agg<'a>(
     let (outputs, aggregate) = peel_projections(dependent)?;
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return None };
     let ([aggregate], [projected]) = (aggregates.as_slice(), outputs.as_slice()) else { return None };
-    let Some(Expr::Column { id: argument, .. }) = &aggregate.argument else { return None };
-    let Expr::Column { id, .. } = &projected.expr else { return None };
+    let argument = aggregate.argument.as_ref()?.direct_column_id()?;
+    let id = projected.expr.direct_column_id()?;
     let empty = decorrelate_step::keyed_collection_empty(
         &aggregate.function, groups.is_empty(), aggregate.order_by.is_empty(),
         aggregate.filter.is_some(), aggregate.distinct, id.0, aggregate.field.id.0,
     )?;
     small_literal_rows(input)?;
-    Some((source, aggregate, projected.clone(), *argument, empty))
+    Some((source, aggregate, projected.clone(), argument, empty))
 }
 
 fn collection_list_type(base: &Relation, aggregate: &AggregateExpr, argument: ColumnId, empty: EmptyCollection) -> Option<(LogicalType, LogicalType)> {
@@ -569,7 +573,8 @@ fn collection_list_type(base: &Relation, aggregate: &AggregateExpr, argument: Co
         EmptyCollection::Null => list_type.clone().maybe(),
         EmptyCollection::EmptyList => list_type.clone(),
     };
-    if aggregate.field.data_type != declared || aggregate.order_by.iter().any(|order| !i64_column(base.schema(), &order.expr)) {
+    let ordered_by_keys = aggregate.order_by.iter().all(|order| i64_column(base.schema(), &order.expr));
+    if !decorrelate_step::collection_shape(aggregate.field.data_type == declared, ordered_by_keys) {
         return None;
     }
     Some((list_type, declared))
@@ -735,7 +740,10 @@ fn ungrouped_aggregate(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewr
     plan.map(|plan| apply.answered_by(plan)).transpose().map(Option::flatten)
 }
 
-type ColumnTableLayer<'a> = (Option<&'a Expr>, Option<&'a [NamedExpr]>);
+enum ColumnTableLayer<'a> {
+    Filter(&'a Expr),
+    Projection(&'a [NamedExpr]),
+}
 
 fn match_column_table_leaf<'a>(current: &'a Relation) -> Option<(&'a Expr, &'a Field, Option<&'a Field>)> {
     match current.node() {
@@ -754,10 +762,9 @@ fn peel_column_table_layers<'a>(
     let mut layers = Vec::new();
     loop {
         match current.node() {
-            RelationNode::Filter { input: child, predicate } => { layers.push((Some(predicate), None)); current = child; }
+            RelationNode::Filter { input: child, predicate } => { layers.push(ColumnTableLayer::Filter(predicate)); current = child; }
             RelationNode::Project { input: child, expressions } | RelationNode::Rename { input: child, expressions, .. } | RelationNode::Extend { input: child, expressions } => {
-                if expressions.iter().any(|named| numbers_rows(&named.expr)) { return None; }
-                layers.push((None, Some(expressions.as_slice())));
+                layers.push(ColumnTableLayer::Projection(unnumbered(expressions)?));
                 current = child;
             }
             _ => break,
@@ -772,12 +779,10 @@ fn apply_outer_table_layers(
 ) -> Option<(Tests, Vec<NamedExpr>)> {
     let mut filters = Tests::default();
     let mut computed: Vec<NamedExpr> = Vec::new();
-    for (predicate, expressions) in layers.into_iter().rev() {
-        if let Some(predicate) = predicate {
-            filters = filters.then(Tests::of(inline(predicate.clone(), &computed)?));
-        }
-        if let Some(expressions) = expressions {
-            append_lifted_computed(expressions, base_ids, &mut computed)?;
+    for layer in layers.into_iter().rev() {
+        match layer {
+            ColumnTableLayer::Filter(predicate) => filters = filters.then(Tests::of(inline(predicate.clone(), &computed)?)),
+            ColumnTableLayer::Projection(expressions) => append_lifted_computed(expressions, base_ids, &mut computed)?,
         }
     }
     Some((filters, computed))
@@ -790,7 +795,7 @@ fn computed_entry_allowed(named: &NamedExpr, base_ids: &BTreeSet<ColumnId>, comp
 fn append_lifted_computed(expressions: &[NamedExpr], base_ids: &BTreeSet<ColumnId>, computed: &mut Vec<NamedExpr>) -> Option<()> {
     let mut added = Vec::new();
     for named in expressions {
-        if matches!(&named.expr, Expr::Column { id, .. } if *id == named.field.id) { continue; }
+        if named.expr.direct_column_id() == Some(named.field.id) { continue; }
         if !computed_entry_allowed(named, base_ids, computed) { return None; }
         added.push(NamedExpr { field: named.field.clone(), expr: inline(named.expr.clone(), computed)? });
     }
@@ -876,8 +881,7 @@ fn scalar_single_prepare(
 /// The single join rejects an input row that more than one row of E matches, as the apply's cardinality check does.
 fn scalar_single(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
     let Applied { input, dependent, ref correlation, output, .. } = *apply;
-    let Some(output) = output else { return Ok(None) };
-    let [source] = dependent.schema().fields() else { return Ok(None) };
+    let (Some(output), [source]) = (output, dependent.schema().fields()) else { return Ok(None) };
     let Some((right, matched, conditions, computed)) = scalar_single_prepare(input, dependent, correlation, source.id, ids)? else { return Ok(None) };
     let Some(joined_plan) = apply_shapes::joined(ApplyKind::Scalar, Arc::clone(input), right, conditions.condition()) else { return Ok(None) };
     let joined = build_join(joined_plan)?;
@@ -1040,16 +1044,11 @@ fn column_table(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
 fn unnested_project(
     input: &Arc<Relation>, table: &Arc<Relation>, expressions: &[NamedExpr], correlation: &Correlation<'_>, outer: bool, ids: &mut Ids,
 ) -> Result<Option<Arc<Relation>>> {
-    if expressions.iter().any(|named| numbers_rows(&named.expr)
-        || apply_shapes::is_guarded(outer, matches!(&named.expr, Expr::Column { .. })))
-    {
-        return Ok(None);
-    }
+    if !expressions.iter().all(|named| unnest_projection_allowed(named, outer)) { return Ok(None); }
     let Some(unnested) = unnested(input, table, correlation, outer, ids)? else { return Ok(None) };
     let expressions = carried_fields(input)
         .chain(expressions.iter().map(|named| {
-            let mut field = named.field.clone();
-            if outer { field.data_type = field.data_type.maybe(); }
+            let field = unnest_field(&named.field, outer);
             NamedExpr { field, expr: refresh_types(correlation.substitute(named.expr.clone()), unnested.schema()) }
         })).collect();
     Ok(Some(Arc::new(unnested.project(expressions)?)))
@@ -1060,11 +1059,8 @@ fn unnested(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Corr
         return unnest(input, expr, element, ordinality, outer, correlation, ids);
     }
     match dependent.node() {
-        RelationNode::Filter { .. } if outer => filtered_left_unnest(input, dependent, correlation, ids),
-        RelationNode::Filter { input: table, predicate } => {
-            let Some(unnested) = unnested(input, table, correlation, false, ids)? else { return Ok(None) };
-            Ok(Some(Arc::new(unnested.filter(correlation.substitute(predicate.clone()))?)))
-        }
+        RelationNode::Filter { input: table, predicate } =>
+            filtered_unnest(input, dependent, table, predicate, correlation, outer, ids),
         RelationNode::Project { input: table, expressions } | RelationNode::Rename { input: table, expressions, .. } =>
             unnested_project(input, table, expressions, correlation, outer, ids),
         _ => Ok(None),
@@ -1081,38 +1077,51 @@ fn joined_field(joined: &Relation, id: ColumnId) -> Result<&Field> {
         format!("A join lost column {} of its input", id.0)))
 }
 
-fn filtered_left_unnest(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn filtered_left_unnest(
+    input: &Arc<Relation>, dependent: &Arc<Relation>, filtered: &Relation, predicate: &Expr,
+    correlation: &Correlation<'_>, ids: &mut Ids,
+) -> Result<Option<Arc<Relation>>> {
     let Some((list, element, ordinality, _)) = filtered_left_unnest_source(input, dependent, correlation.arguments)
         else { return Ok(None); };
-    let RelationNode::Filter { input: filtered, predicate } = dependent.node() else { return Ok(None); };
-    let Some(input_kind) = unnest_input(input) else { return Ok(None); };
-    let mode = decorrelate_step::filtered_left_unnest_mode(
-        matches!(input_kind, UnnestInput::PlainLiterals),
+    let Some(mode) = left_unnest_mode(input, filtered, predicate, list, correlation) else { return Ok(None) };
+    match mode {
+        LeftUnnestMode::InlineCase => {
+            let list = Expr::Case {
+                branches: vec![(correlation.substitute(predicate.clone()), list.expression())],
+                otherwise: Box::new(Expr::Literal(Value::Null)),
+            };
+            unnest_rows(Arc::clone(input), list, element, ordinality, true, ids).map(Some)
+        }
+        LeftUnnestMode::LeftUnnestApply => left_unnest_apply(input, dependent, correlation).map(Some),
+    }
+}
+
+fn left_unnest_mode(
+    input: &Relation, filtered: &Relation, predicate: &Expr, list: &Field, correlation: &Correlation<'_>,
+) -> Option<LeftUnnestMode> {
+    Some(decorrelate_step::filtered_left_unnest_mode(
+        matches!(unnest_input(input)?, UnnestInput::PlainLiterals),
         matches!(filtered.node(), RelationNode::Filter { .. }),
         plain_unnest_list(&list.data_type),
         total_outer_predicate(predicate, correlation),
-    );
-    if mode == LeftUnnestMode::InlineCase {
-        let list = Expr::Case {
-            branches: vec![(correlation.substitute(predicate.clone()), list.expression())],
-            otherwise: Box::new(Expr::Literal(Value::Null)),
-        };
-        return unnest_rows(Arc::clone(input), list, element, ordinality, true, ids).map(Some);
-    }
+    ))
+}
+
+fn left_unnest_apply(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>) -> Result<Arc<Relation>> {
     let kind = ApplyKind::LeftUnnest;
     let schema = kind.result_schema(input.schema(), dependent.schema(), None)?;
-    Ok(Some(Arc::new(Relation::new(schema, RelationNode::Apply {
+    Ok(Arc::new(Relation::new(schema, RelationNode::Apply {
         input: Arc::clone(input), dependent: Arc::clone(dependent),
         arguments: correlation.arguments.to_vec(), kind, output: None,
-    })?)))
+    })?))
 }
 
 fn unnest_arguments_valid(input: &Schema, arguments: &[(usize, Expr)], list_slot: usize, list_type: &LogicalType) -> bool {
     arguments.iter().all(|(slot, argument)| {
         let Expr::Column { id, data_type: ty } = argument else { return false; };
-        slot.checked_add(1).is_some_and(|width| std::alloc::Layout::array::<LogicalType>(width).is_ok())
-            && input.get(*id).is_some_and(|field| field.data_type == *ty)
-            && if *slot == list_slot { ty == list_type } else { plain_unnest_scalar(ty) }
+        let fits = slot.checked_add(1).is_some_and(|width| std::alloc::Layout::array::<LogicalType>(width).is_ok());
+        let same_input = input.get(*id).is_some_and(|field| field.data_type == *ty);
+        decorrelate_step::unnest_argument(*slot, list_slot, fits, same_input, ty == list_type, plain_unnest_scalar(ty))
     })
 }
 
@@ -1123,7 +1132,7 @@ fn substitute_total_unnest_predicates(
     let translated = predicates.into_iter().rev().map(|predicate| {
         let mut captures_valid = true;
         predicate.visit(&mut |expr| if let Expr::Parameter { index, data_type } = expr {
-            captures_valid &= arguments.iter().any(|(slot, argument)| slot == index && argument.data_type() == *data_type);
+            captures_valid &= captures(arguments, *index, data_type);
         });
         if !captures_valid { return None; }
         let predicate = correlation.substitute(predicate.clone());
@@ -1159,13 +1168,9 @@ pub fn filtered_left_unnest_source<'a>(
     let (predicates, table) = peel_filter_chain(dependent);
     if predicates.is_empty() { return None; }
     let (index, data_type, element, ordinality) = unnest_source_param(table)?;
-    let (_, Expr::Column { id, .. }) = arguments.iter().find(|(slot, _)| *slot == index)? else { return None; };
-    if !unnest_list_and_element_valid(data_type, element, input.schema(), table.schema())
-        || !unnest_arguments_valid(input.schema(), arguments, index, data_type)
-    {
-        return None;
-    }
-    let list = input.schema().get(*id)?;
+    let id = arguments.iter().find(|(slot, _)| *slot == index)?.1.direct_column_id()?;
+    validate_unnest_source(input.schema(), table.schema(), data_type, element, arguments, index)?;
+    let list = input.schema().get(id)?;
     let Ok(schema) = input.schema().concat(table.schema()) else { return None };
     Some((list, element, ordinality, substitute_total_unnest_predicates(predicates, arguments, &schema)?))
 }
@@ -1183,13 +1188,11 @@ fn unnest_scalar_legs(ty: &LogicalType) -> bool {
 }
 
 fn mixed_unnest_list(ty: &LogicalType) -> bool {
-    fn variable_list(ty: &LogicalType) -> bool {
-        matches!(ty, LogicalType::List { kind: ListKind::List, element } if unnest_scalar_legs(element))
-    }
     match ty {
         LogicalType::Maybe(inner) => variable_list(inner),
-        LogicalType::Union(legs) => legs.iter().any(variable_list)
-            && legs.iter().all(|leg| variable_list(leg) || plain_unnest_scalar(leg)),
+        LogicalType::Union(legs) => decorrelate_step::mixed_list_legs(
+            legs.iter().any(variable_list), legs.iter().all(supported_unnest_leg),
+        ),
         ty => variable_list(ty),
     }
 }
@@ -1236,16 +1239,16 @@ fn total_unnest_predicate(predicate: &Expr, schema: &Schema) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match predicate {
         Expr::Unary { op, expr } => total_unnest_unary(op, expr, schema),
         Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } =>
-            total_unnest_predicate(left, schema) && total_unnest_predicate(right, schema),
+            decorrelate_step::total_pair(total_unnest_predicate(left, schema), || total_unnest_predicate(right, schema)),
         Expr::Binary { op, left, right } => total_unnest_comparison(op, left, right, schema),
-        _ => unnest_scalar_operand(predicate, schema) && is_boolean_or_null(&predicate.data_type()),
+        _ => decorrelate_step::total_pair(unnest_scalar_operand(predicate, schema), || is_boolean_or_null(&predicate.data_type())),
     })
 }
 
 fn outer_param_test_valid(op: &UnaryOp, expr: &Expr, correlation: &Correlation<'_>) -> bool {
     let Expr::Parameter { index, data_type } = expr else { return false; };
-    if matches!(op, UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown) && !is_boolean_or_null(data_type) { return false; }
-    correlation.arguments.iter().any(|(slot, argument)| slot == index && argument.data_type() == *data_type)
+    let truth = matches!(op, UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown);
+    decorrelate_step::outer_parameter(truth, is_boolean_or_null(data_type), captures(correlation.arguments, *index, data_type))
 }
 
 fn total_outer_predicate(predicate: &Expr, correlation: &Correlation<'_>) -> bool {
@@ -1255,7 +1258,7 @@ fn total_outer_predicate(predicate: &Expr, correlation: &Correlation<'_>) -> boo
             outer_param_test_valid(op, expr.as_ref(), correlation),
         Expr::Unary { op: UnaryOp::Not, expr } => total_outer_predicate(expr, correlation),
         Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } =>
-            total_outer_predicate(left, correlation) && total_outer_predicate(right, correlation),
+            decorrelate_step::total_pair(total_outer_predicate(left, correlation), || total_outer_predicate(right, correlation)),
         _ => false,
     })
 }
@@ -1273,8 +1276,8 @@ fn unwrap_unnest_projection(mut input: &Relation) -> &Relation {
 
 fn unnest_input(input: &Relation) -> Option<UnnestInput> {
     match unwrap_unnest_projection(input).node() {
-        RelationNode::Values { rows } => rows.iter().flatten().all(plain_unnest_cell).then_some(UnnestInput::PlainLiterals),
-        RelationNode::LiteralPages { pages } => pages.iter().flatten().flatten().all(plain_unnest_cell).then_some(UnnestInput::PlainLiterals),
+        RelationNode::Values { rows } => literal_unnest_input(rows.iter().flatten()),
+        RelationNode::LiteralPages { pages } => literal_unnest_input(pages.iter().flatten().flatten()),
         RelationNode::ArrowLiteralPages { .. } | RelationNode::Scan(_) => Some(UnnestInput::Arrow),
         _ => None,
     }
@@ -1288,8 +1291,7 @@ fn plain_unnest_cell(expr: &Expr) -> bool {
     match expr {
         Expr::Literal(Value::List(items)) => plain_unnest_list_type_ok(&expr.data_type(), items.len()),
         Expr::Literal(value) => plain_unnest_scalar(&value.logical_type()),
-        Expr::List(items) => plain_unnest_list_type_ok(&expr.data_type(), items.len())
-            && items.iter().all(|item| matches!(item, Expr::Literal(value) if plain_unnest_scalar(&value.logical_type()))),
+        Expr::List(items) => plain_list_items(expr, items),
         Expr::Cast { plan, .. } => plain_unnest_scalar(plan.result_type()),
         _ => false,
     }
@@ -1305,12 +1307,12 @@ fn unnest(input: &Arc<Relation>, expr: &Expr, element: &Field, ordinality: Optio
 }
 
 fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Option<&Field>, outer: bool, ids: &mut Ids) -> Result<Arc<Relation>> {
-    let element = if outer { Field { data_type: element.data_type.clone().maybe(), ..element.clone() } } else { element.clone() };
+    let element = unnest_field(element, outer);
     // An unnest numbers its elements as 32-bit integers, and a row-numbered table as 64-bit ones.
     let position = match ordinality {
         Some(_) => {
             let ty = LogicalType::Scalar(ScalarType::I32);
-            Some(hidden(ids.next()?, "_ordinal", if outer { ty.maybe() } else { ty }))
+            Some(hidden(ids.next()?, "_ordinal", unnest_type(ty, outer)))
         }
         None => None,
     };
@@ -1319,9 +1321,8 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
         input, expr, element, ordinality: position.clone(), outer,
     })?);
     let (Some(ordinality), Some(position)) = (ordinality, position) else { return Ok(unnested) };
-    let target = if outer { ordinality.data_type.clone().maybe() } else { ordinality.data_type.clone() };
-    let field = Field { data_type: target.clone(), ..ordinality.clone() };
-    let cast = Expr::cast_target(position.expression(), CastTarget::fixed(target));
+    let field = unnest_field(ordinality, outer);
+    let cast = Expr::cast_target(position.expression(), CastTarget::fixed(field.data_type.clone()));
     Ok(Arc::new(unnested.extend(vec![NamedExpr { field, expr: cast }])?))
 }
 
@@ -1379,9 +1380,9 @@ fn push_right_filters(right: Arc<Relation>, conditions: &mut Tests) -> Result<Ar
 
 fn right_side_equi_key<'a>(test: &'a Expr, left: &Schema, right: &Schema) -> Option<&'a Expr> {
     let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = test else { return None };
-    if belongs_to(first, left) && belongs_to(second, right) { Some(second.as_ref()) }
-    else if belongs_to(first, right) && belongs_to(second, left) { Some(first.as_ref()) }
-    else { None }
+    let forward = belongs_to(first, left) && belongs_to(second, right);
+    let reverse = belongs_to(first, right) && belongs_to(second, left);
+    decorrelate_step::right_key(first.as_ref(), second.as_ref(), forward, reverse)
 }
 
 /// Drops right-side rows whose equi-join key is null before a left or single join, and pushes right-only conjuncts below
@@ -1448,10 +1449,13 @@ fn finish(relation: Arc<Relation>, conjuncts: Vec<Expr>) -> Result<Arc<Relation>
 
 /// Whether the conjunct keeps the rows whose mark is true (`Some(false)`) or false (`Some(true)`), and nothing else.
 fn tests_mark(conjunct: &Expr, mark: ColumnId) -> Option<bool> {
-    let is_mark = |expression: &Expr| matches!(expression, Expr::Column { id, .. } if *id == mark);
-    let plain_or_true = is_mark(conjunct) || matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, expr } if is_mark(expr.as_ref()));
-    let not_or_false = matches!(conjunct, Expr::Unary { op: UnaryOp::Not | UnaryOp::IsFalse, expr } if is_mark(expr.as_ref()));
-    decorrelate_step::mark_test_polarity(plain_or_true, not_or_false)
+    let same = |expr: &Expr| expr.direct_column_id() == Some(mark);
+    let (positive, negative) = match conjunct {
+        Expr::Unary { op: UnaryOp::IsTrue, expr } => (same(expr), false),
+        Expr::Unary { op: UnaryOp::Not | UnaryOp::IsFalse, expr } => (false, same(expr)),
+        other => (same(other), false),
+    };
+    decorrelate_step::mark_test_polarity(positive, negative)
 }
 
 /// `σ mark (R A_exists (σp E)) = R ⋉p E`, and `σ ¬mark` the anti-join, where E reads no parameter bound from R.
@@ -1510,7 +1514,7 @@ fn lift(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Needed)
 }
 
 fn lift_filter(input: &Arc<Relation>, predicate: &Expr, correlation: &Correlation<'_>, needed: Needed) -> Result<Option<Lifted>> {
-    if correlation.in_expression(predicate) && guards_fallible_unnest(input, predicate) { return Ok(None); }
+    if decorrelate_step::total_pair(correlation.in_expression(predicate), || guards_fallible_unnest(input, predicate)) { return Ok(None); }
     let Some(mut lifted) = lift(input, correlation, row_need::beneath_selection(needed))? else { return Ok(None) };
     let Some(predicate) = inline(predicate.clone(), &lifted.computed) else { return Ok(None) };
     lifted.filters = lifted.filters.then(Tests::of(predicate));
@@ -1739,8 +1743,9 @@ fn kinds(data_type: &LogicalType) -> Kinds {
 fn staged_unnest_expr<'a>(input: &'a Relation, expr: &'a Expr, columns: &[ColumnId]) -> &'a Expr {
     let (Expr::Column { id, .. }, RelationNode::Extend { input: base, expressions } | RelationNode::Project { input: base, expressions }) = (expr, input.node())
         else { return expr; };
-    if !columns.iter().all(|column| base.schema().get(*column).is_some()) { return expr; }
-    expressions.iter().find(|named| named.field.id == *id).map_or(expr, |named| &named.expr)
+    let available = columns.iter().all(|column| base.schema().get(*column).is_some());
+    let replacement = expressions.iter().find(|named| named.field.id == *id).map(|named| &named.expr);
+    decorrelate_step::staged_expression(available, replacement, expr)
 }
 
 /// Whether `predicate` would push below an uncorrelated `Unnest` in `relation` whose staged list expression can fail
@@ -1801,4 +1806,63 @@ fn inline(mut expression: Expr, computed: &[NamedExpr]) -> Option<Expr> {
         }
     });
     Some(expression)
+}
+
+fn unnumbered(expressions: &[NamedExpr]) -> Option<&[NamedExpr]> {
+    decorrelate_step::liftable_projection(expressions, expressions.iter().any(|named| numbers_rows(&named.expr)))
+}
+
+fn captures(arguments: &[(usize, Expr)], index: usize, ty: &LogicalType) -> bool {
+    arguments.iter().any(|(slot, argument)| *slot == index && argument.data_type() == *ty)
+}
+
+fn variable_list(ty: &LogicalType) -> bool {
+    matches!(ty, LogicalType::List { kind: ListKind::List, element } if unnest_scalar_legs(element))
+}
+
+fn supported_unnest_leg(ty: &LogicalType) -> bool {
+    variable_list(ty) || plain_unnest_scalar(ty)
+}
+
+fn literal_unnest_input<'a>(mut cells: impl Iterator<Item = &'a Expr>) -> Option<UnnestInput> {
+    decorrelate_step::literal_unnest(cells.all(plain_unnest_cell), UnnestInput::PlainLiterals)
+}
+
+fn literal_scalar(item: &Expr) -> bool {
+    matches!(item, Expr::Literal(value) if plain_unnest_scalar(&value.logical_type()))
+}
+
+fn plain_list_items(expr: &Expr, items: &[Expr]) -> bool {
+    decorrelate_step::total_pair(plain_unnest_list_type_ok(&expr.data_type(), items.len()), || items.iter().all(literal_scalar))
+}
+
+fn unnest_projection_allowed(named: &NamedExpr, outer: bool) -> bool {
+    let guarded = apply_shapes::is_guarded(outer, named.expr.direct_column_id().is_some());
+    decorrelate_step::unnest_projection(numbers_rows(&named.expr), guarded)
+}
+
+fn unnest_type(ty: LogicalType, outer: bool) -> LogicalType {
+    decorrelate_step::unnest_result_type(outer, ty, LogicalType::maybe)
+}
+
+fn unnest_field(field: &Field, outer: bool) -> Field {
+    let mut field = field.clone();
+    field.data_type = unnest_type(field.data_type, outer);
+    field
+}
+
+fn validate_unnest_source(
+    input: &Schema, table: &Schema, data_type: &LogicalType, element: &Field, arguments: &[(usize, Expr)], index: usize,
+) -> Option<()> {
+    decorrelate_step::total_pair(unnest_list_and_element_valid(data_type, element, input, table),
+        || unnest_arguments_valid(input, arguments, index, data_type)).then_some(())
+}
+
+fn filtered_unnest(
+    input: &Arc<Relation>, dependent: &Arc<Relation>, table: &Arc<Relation>, predicate: &Expr,
+    correlation: &Correlation<'_>, outer: bool, ids: &mut Ids,
+) -> Result<Option<Arc<Relation>>> {
+    if outer { return filtered_left_unnest(input, dependent, table, predicate, correlation, ids); }
+    let Some(unnested) = unnested(input, table, correlation, false, ids)? else { return Ok(None) };
+    Ok(Some(Arc::new(unnested.filter(correlation.substitute(predicate.clone()))?)))
 }
