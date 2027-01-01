@@ -113,3 +113,50 @@ pub(super) fn receipt_status<T, E>(lookup: Result<Option<T>, E>) -> Result<bool,
     }
 }
 
+
+/// A root frame can witness the cut epoch without contributing a suffix record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if at_cut { Some(epoch) } else { prior }),
+        out.1 == (if in_suffix { Some(frame) } else { None }),
+))]
+pub(super) fn frame_step<E, F>(
+    prior: Option<E>, at_cut: bool, epoch: E, in_suffix: bool, frame: F,
+) -> (Option<E>, Option<F>) {
+    let witness = tenure_of(prior, at_cut, epoch);
+    (witness, if in_suffix { Some(frame) } else { None })
+}
+
+/// Only an exhausted walk closes the set. A failed page or file invalidates the image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match item {
+        None => out == Ok(None),
+        Some(Ok(object)) => out == Ok(Some(object)),
+        Some(Err(error)) => out == Err(error),
+    },
+))]
+pub(super) fn next_object<T, E>(item: Option<Result<T, E>>) -> Result<Option<T>, E> {
+    match item {
+        None => Ok(None),
+        Some(Ok(object)) => Ok(Some(object)),
+        Some(Err(error)) => Err(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (family@ == catalog@),
+))]
+pub(super) fn catalog_section(family: &str, catalog: &str) -> bool {
+    family == catalog
+}
+
+#[cfg(test)]
+#[test]
+fn export_distinguishes_witnesses_publications_and_failed_walks() {
+    assert_eq!(frame_step(None, true, 5, false, 1), (Some(5), None));
+    assert_eq!(frame_step(Some(5), false, 6, true, 2), (Some(5), Some(2)));
+    assert_eq!(next_object::<u8, u8>(None), Ok(None));
+    assert_eq!(next_object::<u8, u8>(Some(Err(7))), Err(7));
+    assert_eq!(next_object::<u8, u8>(Some(Ok(3))), Ok(Some(3)));
+    assert!(catalog_section("catalog", "catalog"));
+    assert!(!catalog_section("catalog_extra", "catalog"));
+}

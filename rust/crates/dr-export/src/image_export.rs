@@ -118,19 +118,25 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         Ok(root)
     }
 
-    /// Exports `database` at exactly `at` from durable state. The records come through a reader of the export's own.
-    pub async fn export_image(&self, log: &dyn RtdbLog, database: Uuid, at: ExportCut) -> Result<ExportedHistory> {
+    async fn committed_root(
+        &self, log: &dyn RtdbLog, database: Uuid, position: Lsn,
+    ) -> Result<rtdb_fold_persisted::durable_roots::RootRef> {
         // The reader below serves the records above an older root, or refuses.
         let root = self.replay_root(
-            log, database, at.position, "The database has no root at or below the recovery cut",
+            log, database, position, "The database has no root at or below the recovery cut",
             "The recovery cut lies below the database's first root of its own",
         ).await?;
-        let publish = &root.root_publish;
         let committed = log.tip(database.into()).await.map_err(StorageRefusal::anomaly)?;
-        if !export_step::is_committed(committed.0, at.position.0) {
+        if !export_step::is_committed(committed.0, position.0) {
             return Err(uncommitted());
         }
+        Ok(root)
+    }
 
+    /// Exports `database` at exactly `at` from durable state. The records come through a reader of the export's own.
+    pub async fn export_image(&self, log: &dyn RtdbLog, database: Uuid, at: ExportCut) -> Result<ExportedHistory> {
+        let root = self.committed_root(log, database, at.position).await?;
+        let publish = &root.root_publish;
         // The scan always reaches the record at the cut, even when the root covers it, to read its writer epoch.
         let mut records = Vec::new();
         let mut published = Published::default();
@@ -141,10 +147,9 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         let mut scan = self.scan(database, publish.through, at.position).await?;
         while let Some((lsn, frame)) = scan.next().await? {
             let part = contribution(publish.through.0, lsn.0, at.position.0);
-            cut_epoch = export_step::tenure_of(cut_epoch, part.epoch, frame.epoch);
-            if !part.suffix {
-                continue;
-            }
+            let (epoch, suffix) = export_step::frame_step(cut_epoch, part.epoch, frame.epoch, part.suffix, frame);
+            cut_epoch = epoch;
+            let Some(frame) = suffix else { continue; };
             let OpenedRecord { sections, system_time, image } = self.source.open_record(lsn, &frame).await?;
             collect_publications(&sections, &mut published, &mut roots)?;
             // An untimed frame (a beacon) keeps the time the cut already reached.
@@ -254,10 +259,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         for (through, digest) in roots {
             let root = ObjectRef { name: root_name(database_id(database), through), digest };
             let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec);
-            futures::pin_mut!(pages);
-            while let Some(key) = pages.next().await {
-                keys.insert(key?);
-            }
+            include_pages(pages, &mut keys).await?;
             let catalog = BoundedCatalog::install(
                 root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec,
             ).await?;
@@ -267,12 +269,7 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
         }
         self.include_manifests(manifests, &mut keys).await?;
         let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.storage.head_codec);
-        futures::pin_mut!(files);
-        while let Some(descriptor) = files.next().await {
-            for name in descriptor?.object_names() {
-                keys.insert(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
-            }
-        }
+        include_files(files, &mut keys).await?;
         self.read_units(keys).await
     }
 
@@ -298,11 +295,51 @@ impl<'a, S: ReplaySource> Exporter<'a, S> {
     }
 }
 
+async fn include_pages(
+    pages: impl futures::Stream<Item = Result<ObjectKey>>, keys: &mut BTreeSet<ObjectKey>,
+) -> Result<()> {
+    futures::pin_mut!(pages);
+    while let Some(key) = export_step::next_object(pages.next().await)? {
+        keys.insert(key);
+    }
+    Ok(())
+}
+
+async fn include_files(
+    files: impl futures::Stream<Item = Result<std::sync::Arc<rtdb_catalog::proto::publication::File>>>,
+    keys: &mut BTreeSet<ObjectKey>,
+) -> Result<()> {
+    futures::pin_mut!(files);
+    while let Some(descriptor) = export_step::next_object(files.next().await)? {
+        include_names(descriptor.object_names(), keys)?;
+    }
+    Ok(())
+}
+
+fn include_names(
+    names: impl Iterator<Item = rtdb_storage_encoding::object::ObjectName>, keys: &mut BTreeSet<ObjectKey>,
+) -> Result<()> {
+    for name in names {
+        keys.insert(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
+    }
+    Ok(())
+}
+
 /// What the catalog publications of a suffix name: the objects of their files, and the cold manifests they install.
 #[derive(Default)]
 struct Published {
     files: BTreeSet<ObjectKey>,
     manifests: BTreeMap<ObjectKey, rtdb_catalog::ColdManifestSummary>,
+}
+
+impl Published {
+    fn include_record(&mut self, record: rtdb_catalog::PublishRecord) -> Result<()> {
+        include_names(record.object_names(), &mut self.files)?;
+        if let Some(summary) = record.installed_manifest() {
+            self.manifests.insert(summary.manifest_key.clone(), summary.clone());
+        }
+        Ok(())
+    }
 }
 
 /// The files, cold manifests and catalog roots that replay may open from one record.
@@ -315,15 +352,8 @@ fn collect_publications(
         roots.insert((root.through, root.root));
     }
     for section in sections.sections() {
-        if section.family() != <CatalogPublish as Schema>::NAME {
-            continue;
-        }
-        let record = section.decode::<CatalogPublish>()?.0;
-        for name in record.object_names() {
-            published.files.insert(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
-        }
-        if let Some(summary) = record.installed_manifest() {
-            published.manifests.insert(summary.manifest_key.clone(), summary.clone());
+        if export_step::catalog_section(section.family(), <CatalogPublish as Schema>::NAME) {
+            published.include_record(section.decode::<CatalogPublish>()?.0)?;
         }
     }
     Ok(())

@@ -57708,6 +57708,9 @@
     },
     "rust/crates/dr-export": {
       "required": {
+        "rtdb_dr_export::image_export::export_step::catalog_section": "rust/crates/dr-export/src/image_export/export_step.rs",
+        "rtdb_dr_export::image_export::export_step::next_object": "rust/crates/dr-export/src/image_export/export_step.rs",
+        "rtdb_dr_export::image_export::export_step::frame_step": "rust/crates/dr-export/src/image_export/export_step.rs",
         "rtdb_dr_export::image_export::cut_step::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
         "rtdb_dr_export::image_export::cut_step::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
         "rtdb_dr_export::image_export::export_step::replay_base_step": "rust/crates/dr-export/src/image_export/export_step.rs",
@@ -57722,6 +57725,24 @@
         "rtdb_dr_export::image_export::export_step::time_after": "rust/crates/dr-export/src/image_export/export_step.rs"
       },
       "controls": {
+        "dr_corrupt_catalog_section": {
+          "function": "rtdb_dr_export::image_export::export_step::catalog_section",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "family == catalog",
+          "replace": "family != catalog"
+        },
+        "dr_corrupt_next_object": {
+          "function": "rtdb_dr_export::image_export::export_step::next_object",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_error)) => Ok(None),"
+        },
+        "dr_corrupt_frame_step": {
+          "function": "rtdb_dr_export::image_export::export_step::frame_step",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
+          "find": "(witness, if in_suffix { Some(frame) } else { None })",
+          "replace": "(witness, if at_cut { Some(frame) } else { None })"
+        },
         "missing_replay_damage": {
           "function": "rtdb_dr_export::image_export::export_step::replay_base_step",
           "file": "rust/crates/dr-export/src/image_export/export_step.rs",
