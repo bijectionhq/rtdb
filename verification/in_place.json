@@ -8705,7 +8705,26 @@
         "rtdb_adapter_services::verbs::lifecycle::receipt_step::marker_agrees": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_services::verbs::data::reply_step::surviving": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
         "rtdb_adapter_services::verbs::data::reply_step::feed_frontier": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
-        "rtdb_adapter_services::verbs::data::reply_step::refusal_cut": "rust/crates/adapter-services/src/verbs/data/reply_step.rs"
+        "rtdb_adapter_services::verbs::data::reply_step::refusal_cut": "rust/crates/adapter-services/src/verbs/data/reply_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::fault_failure": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::incorrect_failure": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::disclosure": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::reason_or_internal": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::handoff_anomaly": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::protocol::status::status_step::status_body": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::acts_as_custodian": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::reservation": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::database_suspension": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::installed_at": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::import_cap": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::replayed_restore": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::hosted_step::pending_seal": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::pool_binding": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::operator_realm": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::freeze_kind": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::limit_class": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::lost_parent": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::admin_detail": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -13548,6 +13567,139 @@
           "find": "Some((valid, same)) => is_of_database(valid, same)",
           "replace": "Some((valid, _)) => valid",
           "defect": "Ignore the requested database."
+        },
+        "adapter_fault_failure": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::fault_failure",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "if internal && !detailed",
+          "replace": "if internal || !detailed",
+          "defect": "Treat detailed faults as bare internal errors."
+        },
+        "adapter_incorrect_failure": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::incorrect_failure",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "if predicate { RequestFailure::InvalidPredicate }",
+          "replace": "if !predicate { RequestFailure::InvalidPredicate }",
+          "defect": "Misclassify predicates."
+        },
+        "adapter_disclosure": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::disclosure",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "InvalidRequestOnly => Disclosure::Redact",
+          "replace": "InvalidRequestOnly => Disclosure::Named(Fallback::Invalid)",
+          "defect": "Disclose arbitrary subscription details."
+        },
+        "adapter_reason_or_internal": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::reason_or_internal",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "    match reason { Some(r) => r, None => internal }",
+          "replace": "    internal",
+          "defect": "Drop the named reason."
+        },
+        "adapter_handoff_anomaly": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::handoff_anomaly",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "if after_handoff_uses_anomaly(anomaly.is_some(), left_open)",
+          "replace": "if anomaly.is_some()",
+          "defect": "Override an open refusal."
+        },
+        "adapter_status_body": {
+          "function": "rtdb_adapter_services::protocol::status::status_step::status_body",
+          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
+          "find": "ResourceExhausted => StatusBody::Exhausted",
+          "replace": "ResourceExhausted => StatusBody::Invalid",
+          "defect": "Classify exhaustion as a malformed request."
+        },
+        "adapter_acts_as_custodian": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::acts_as_custodian",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "restricted && matches!(member, Some(true))",
+          "replace": "matches!(member, Some(true))",
+          "defect": "Grant custodianship on an unrestricted binding."
+        },
+        "adapter_reservation": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::reservation",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "if !owned { return Reservation::Unavailable; }",
+          "replace": "if owned { return Reservation::Unavailable; }",
+          "defect": "Invert reservation ownership."
+        },
+        "adapter_database_suspension": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::database_suspension",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if scoped { None } else { Some(request) }",
+          "replace": "    Some(request)",
+          "defect": "Permit a scoped database suspension."
+        },
+        "adapter_installed_at": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::installed_at",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if local { Ok(database) } else { Err(route) }",
+          "replace": "    Ok(database)",
+          "defect": "Ignore a foreign route."
+        },
+        "adapter_import_cap": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::import_cap",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    matches!(comparison, Some((true, true)))",
+          "replace": "    matches!(comparison, Some((true, _)))",
+          "defect": "Ignore the import cap time."
+        },
+        "adapter_replayed_restore": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::replayed_restore",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    match outcome { Some(value) => Ok(value), None => Err(missing) }",
+          "replace": "    Err(missing)",
+          "defect": "Discard a recorded restore."
+        },
+        "adapter_pending_seal": {
+          "function": "rtdb_adapter_services::cell::lifecycle::hosted_step::pending_seal",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if pending { Ok(()) } else { Err(error) }",
+          "replace": "    Ok(())",
+          "defect": "Treat every read error as pending evidence."
+        },
+        "adapter_pool_binding": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::pool_binding",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "Some((_, false)) => PoolBinding::Denied",
+          "replace": "Some((_, false)) => PoolBinding::CheckOperator",
+          "defect": "Allow a foreign role to try operator authorization."
+        },
+        "adapter_operator_realm": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::operator_realm",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    match realm { Ok(value) => Some(value), Err(_) => None }",
+          "replace": "    None",
+          "defect": "Discard the configured operator realm."
+        },
+        "adapter_freeze_kind": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::freeze_kind",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    if acquired { frozen } else { existing }",
+          "replace": "    existing",
+          "defect": "Lose the acquired freeze."
+        },
+        "adapter_limit_class": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::limit_class",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "Ok(class) if names_limit(kind) => Some(class)",
+          "replace": "Ok(class) => Some(class)",
+          "defect": "Accept the unspecified limit."
+        },
+        "adapter_lost_parent": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::lost_parent",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    undone || retired || basis_retired",
+          "replace": "    undone || retired",
+          "defect": "Ignore a retired fork basis."
+        },
+        "adapter_admin_detail": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::admin_detail",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "    match specific { Some(detail) => Some(detail), None => general }",
+          "replace": "    general",
+          "defect": "Discard specific administrative refusals."
         }
       },
       "left_out": {

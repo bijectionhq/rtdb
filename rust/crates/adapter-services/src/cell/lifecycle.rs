@@ -157,33 +157,28 @@ impl std::fmt::Debug for PoolLifecycle {
 impl PoolLifecycle {
     /// Binds the capability or configured control operator admitted on this listener.
     pub fn bind(&self, principal: &rtdb_auth::Principal) -> Option<BoundLifecycle> {
-        if let Some(capability) = principal.role_session() {
-            if capability.pool().as_str() != self.pool.as_str() {
-                return None;
+        use lifecycle_step::PoolBinding;
+        let role = principal.role_session().map(|session| (session, session.pool().as_str() == self.pool.as_str()));
+        let (creator, caller, capability) = match lifecycle_step::pool_binding(role) {
+            PoolBinding::Denied => return None,
+            PoolBinding::Role(session) => {
+                let creator = principal.stable_actor(session.cell())?;
+                let actor = rtdb_trust::actor::lifecycle_principal(session.subject_key(), &creator);
+                (creator, CallerScope::Pool { principal: actor, pool: self.pool.clone() }, Some(session.clone()))
             }
-            let creator = principal.stable_actor(capability.cell())?;
-            let principal = rtdb_trust::actor::lifecycle_principal(capability.subject_key(), &creator);
-            return Some(BoundLifecycle {
-                api: Arc::clone(&self.api),
-                caller: CallerScope::Pool { principal, pool: self.pool.clone() },
-                capability: Some(capability.clone()),
-                creator,
-                wall: Arc::clone(&self.wall),
-            });
-        }
-        if principal.authorize_control("*").is_ok() {
-            let realm = self.api.administrator_realm().ok()?;
-            let creator = principal.stable_actor(&realm)?;
-            let principal = rtdb_trust::actor::administrator_principal(&creator);
-            return Some(BoundLifecycle {
-                api: Arc::clone(&self.api),
-                caller: CallerScope::Pool { principal, pool: self.pool.clone() },
-                capability: None,
-                creator,
-                wall: Arc::clone(&self.wall),
-            });
-        }
-        None
+            PoolBinding::CheckOperator => {
+                let creator = self.operator_identity(principal)?;
+                let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(&creator), pool: self.pool.clone() };
+                (creator, caller, None)
+            }
+        };
+        Some(BoundLifecycle { api: Arc::clone(&self.api), caller, capability, creator, wall: Arc::clone(&self.wall) })
+    }
+
+    fn operator_identity(&self, principal: &rtdb_auth::Principal) -> Option<rtdb_domain::tenant::PrincipalIdentity> {
+        if principal.authorize_control("*").is_err() { return None; }
+        let realm = lifecycle_step::operator_realm(self.api.administrator_realm())?;
+        principal.stable_actor(&realm)
     }
 }
 
@@ -288,7 +283,7 @@ impl DatabaseLifecycle for PoolLifecycle {
                 birth: Some(admin::named_database::Birth::Forked(proof)),
                 name, basis: None, database_id: forked.0.as_bytes().to_vec(),
             }),
-            Err(refused) if matches!(refused.reason(), Reason::Undone(_) | Reason::CutRetired(_) | Reason::BasisRetired(_)) =>
+            Err(refused) if parent_gone(refused.reason()) =>
                 Err(Anomaly::from_code(Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained).code(), "The parent cut is gone")),
             answer => Err(unmade(Call::ForkDatabase, answer)),
         }
@@ -364,11 +359,7 @@ impl PoolLifecycle {
             && lifecycle_step::holds_writer(epoch, identity.writer_epoch)
         {
             let receipt = hosted::render_suspension_receipt(identity, fence, head.fence_seal(), &self.pool, self.api.desk().cell())?;
-            let freeze = if acquired == Some(&receipt) {
-                admin::suspension::Freeze::Frozen(receipt.encode_to_vec())
-            } else {
-                admin::suspension::Freeze::AlreadySuspended(receipt.encode_to_vec())
-            };
+            let freeze = freeze_receipt(&receipt, acquired == Some(&receipt));
             return suspension(receipt, Some(freeze)).map(Some);
         }
         if lifecycle_step::writer_ended(view.standing.is_ended(), epoch, view.standing.retired_through()) {
@@ -406,6 +397,18 @@ impl in_place::Orders for AccountOrders<'_> {
     async fn order(&self, step: Request) -> Ordered<Done> { self.api.dispatch_as(&self.caller, Some(self.actor), None, self.acts, step).await }
 
     async fn serving(&self, database: rtdb_cell_registers::records::Db) -> Reply<proto::ServingScope> { self.api.serving(&self.caller, database).await }
+}
+
+fn freeze_receipt(receipt: &proto::SuspensionReceipt, acquired: bool) -> admin::suspension::Freeze {
+    use admin::suspension::Freeze;
+    let kind = lifecycle_step::freeze_kind::<fn(Vec<u8>) -> Freeze>(acquired, Freeze::Frozen, Freeze::AlreadySuspended);
+    kind(receipt.encode_to_vec())
+}
+
+fn parent_gone(reason: &Reason) -> bool {
+    lifecycle_step::lost_parent(
+        matches!(reason, Reason::Undone(_)), matches!(reason, Reason::CutRetired(_)), matches!(reason, Reason::BasisRetired(_)),
+    )
 }
 
 /// The anomaly of an order under the caller's own retry key that has no answer of its kind. It says what is known of every
@@ -472,11 +475,17 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
 
 /// What the name or the id of the request binds instead.
 fn binding_refusal(reason: &Reason) -> Option<Anomaly> {
+    let specific = match reason {
+        Reason::BirthEndedUnborn(_) => Some(Anomaly::from_code(public::BIRTH_ENDED_UNBORN.code(), "The reserved birth ended unborn")),
+        Reason::NameTaken(taken) => Some(Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name)).with_taken_name(&taken.name)),
+        Reason::KeyConflict(_) => Some(Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for under another name")),
+        _ => None,
+    };
+    lifecycle_step::admin_detail(specific, location_refusal(reason))
+}
+
+fn location_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
-        Reason::BirthEndedUnborn(_) => Anomaly::from_code(public::BIRTH_ENDED_UNBORN.code(), "The reserved birth ended unborn"),
-        Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
-            .with_taken_name(&taken.name),
-        Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for under another name"),
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
         Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::DATABASE_GONE, "The database that the name or the id names no longer exists"),
         _ => return None,
@@ -495,11 +504,17 @@ fn founder_refusal(reason: &Reason) -> Option<Anomaly> {
 
 /// What this node, its pool or its key may not do.
 fn grant_refusal(reason: &Reason) -> Option<Anomaly> {
+    let specific = match reason {
+        Reason::Unauthorized(_) => Some(Anomaly::from_code(crate::protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request")),
+        Reason::Forbidden(_) => Some(Anomaly::from_code(crate::protocol::errors::DATABASE_FORBIDDEN, "The database id is taken, or the database is in a pool this node may not administer")),
+        Reason::Unsupported(unsupported) => Some(Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature)).with_context("feature", unsupported.feature.clone().into())),
+        _ => None,
+    };
+    lifecycle_step::admin_detail(specific, resource_refusal(reason))
+}
+
+fn resource_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
-        Reason::Unauthorized(_) => Anomaly::from_code(crate::protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
-        Reason::Forbidden(_) => Anomaly::from_code(crate::protocol::errors::DATABASE_FORBIDDEN, "The database id is taken, or the database is in a pool this node may not administer"),
-        Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
-            .with_context("feature", unsupported.feature.clone().into()),
         Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),
         Reason::ReplicationDiffers(_) => Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS,
             "Another replication policy than that of the pool's node wrote the log of the database"),
@@ -518,7 +533,7 @@ fn request_refusal(reason: &Reason) -> Option<Anomaly> {
 }
 
 fn limit_refusal(kind: i32) -> Anomaly {
-    let class = proto::refusal::LimitKind::try_from(kind).ok().filter(|_| lifecycle_step::names_limit(kind));
+    let class = lifecycle_step::limit_class(kind, proto::refusal::LimitKind::try_from(kind));
     let Some(class) = class else { return Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool omitted the limit class") };
     let code = rtdb_wire::error_codec::table::refused_limit_of(kind).map_or(crate::protocol::errors::LIMIT_EXCEEDED,
         |native| Kind::Incorrect(IncorrectKind::LimitExceeded(native)).code());
@@ -528,10 +543,18 @@ fn limit_refusal(kind: i32) -> Anomaly {
 /// What holds the pool up for now.
 fn busy_refusal(reason: &Reason) -> Option<Anomaly> {
     let busy = |kind| Anomaly::from_code(kind, "The pool is busy");
+    let specific = match reason {
+        Reason::Busy(refusal) => Some(busy(Kind::Busy(BusyKind::Busy).code()).with_busy_code(refusal.code.clone())),
+        Reason::SpanBusy(_) => Some(busy(public::SPAN_BUSY.code())),
+        Reason::StagingExhausted(_) => Some(busy(public::STAGING_EXHAUSTED.code())),
+        _ => None,
+    };
+    lifecycle_step::admin_detail(specific, erasure_refusal(reason))
+}
+
+fn erasure_refusal(reason: &Reason) -> Option<Anomaly> {
+    let busy = |kind| Anomaly::from_code(kind, "The pool is busy");
     Some(match reason {
-        Reason::Busy(refusal) => busy(Kind::Busy(BusyKind::Busy).code()).with_busy_code(refusal.code.clone()),
-        Reason::SpanBusy(_) => busy(public::SPAN_BUSY.code()),
-        Reason::StagingExhausted(_) => busy(public::STAGING_EXHAUSTED.code()),
         Reason::ErasureBehind(_) => busy(public::ERASURE_BEHIND.code()),
         Reason::EraseStagingHeld(_) => busy(public::ERASE_STAGING_HELD.code()),
         Reason::ErasureFenced(_) => busy(public::ERASURE_FENCED.code()),

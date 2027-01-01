@@ -62,7 +62,7 @@
       ],
       "require": {
         "the subscription filter relays only an invalid request detail": "fn invalid_request_only\\([^{]*\\{\\s*match named \\{\\s*Some\\(cured @ Reason::InvalidRequest\\(_\\)\\) => cured,\\s*_ => redacted,\\s*\\}",
-        "subscription rejection routes the named reason through the redaction filter": "(?s)match refusal_route\\(site, request_failure\\(error\\)\\) \\{\\s*RefusalRoute::StaleCursor => Reason::RankedContinuationStale\\(Empty \\{\\}\\),\\s*RefusalRoute::Internal => Reason::Internal\\(Empty \\{\\}\\),\\s*RefusalRoute::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),\\s*RefusalRoute::InvalidRequestOnly => reason::invalid_request_only\\(\\s*super::anomaly_refusal\\(error\\), Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\),",
+        "subscription rejection routes the named reason through the redaction filter": "(?s)match disclosure\\(refusal_route\\(site, request_failure\\(error\\)\\)\\) \\{\\s*Disclosure::Stale => Reason::RankedContinuationStale\\(Empty \\{\\}\\),\\s*Disclosure::Internal => Reason::Internal\\(Empty \\{\\}\\),\\s*Disclosure::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),\\s*Disclosure::Redact => reason::invalid_request_only\\(\\s*super::anomaly_refusal\\(error\\), Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\),",
         "a submit whose key stays open says so from one constructor": "pub\\(crate\\) fn unsettled_submit\\(reason: Reason, appended_nothing: bool\\) -> super::SubmitResult \\{\\s*super::SubmitResult::Refused \\{\\s*recorded_at: None, reason, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,"
       }
     },

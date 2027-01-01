@@ -225,3 +225,116 @@ pub fn grpc_code_reason_group(code_num: i32) -> GrpcReasonGroup {
 pub fn ends_submit_missing_reason(has_reason: bool) -> bool {
     !has_reason
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Internal <==> internal && !detailed,
+    out is Other <==> !internal || detailed,
+))]
+pub(super) fn fault_failure<M>(internal: bool, detailed: bool) -> RequestFailure<M> {
+    if internal && !detailed { RequestFailure::Internal } else { RequestFailure::Other }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is InvalidPredicate <==> predicate,
+    out is Incorrect <==> !predicate,
+))]
+pub(super) fn incorrect_failure<M>(predicate: bool) -> RequestFailure<M> {
+    if predicate { RequestFailure::InvalidPredicate } else { RequestFailure::Incorrect }
+}
+
+/// Only a named route may publish an arbitrary anomaly detail.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Disclosure<M> {
+    Stale,
+    Internal,
+    Forbidden,
+    Redact,
+    Named(Fallback<M>),
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Fallback<M> { Absent(M), Forbidden, Invalid, Unavailable }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match route {
+        RefusalRoute::StaleCursor => out is Stale,
+        RefusalRoute::Internal => out is Internal,
+        RefusalRoute::Forbidden => out is Forbidden,
+        RefusalRoute::InvalidRequestOnly => out is Redact,
+        RefusalRoute::NamedOrAbsent(m) => out == Disclosure::Named(Fallback::Absent(m)),
+        RefusalRoute::NamedOrForbidden => out == Disclosure::<M>::Named(Fallback::Forbidden),
+        RefusalRoute::NamedOrInvalid => out == Disclosure::<M>::Named(Fallback::Invalid),
+        RefusalRoute::NamedOrUnavailable => out == Disclosure::<M>::Named(Fallback::Unavailable),
+    },
+))]
+pub(super) fn disclosure<M>(route: RefusalRoute<M>) -> Disclosure<M> {
+    match route {
+        RefusalRoute::StaleCursor => Disclosure::Stale,
+        RefusalRoute::Internal => Disclosure::Internal,
+        RefusalRoute::Forbidden => Disclosure::Forbidden,
+        RefusalRoute::InvalidRequestOnly => Disclosure::Redact,
+        RefusalRoute::NamedOrAbsent(m) => Disclosure::Named(Fallback::Absent(m)),
+        RefusalRoute::NamedOrForbidden => Disclosure::Named(Fallback::Forbidden),
+        RefusalRoute::NamedOrInvalid => Disclosure::Named(Fallback::Invalid),
+        RefusalRoute::NamedOrUnavailable => Disclosure::Named(Fallback::Unavailable),
+    }
+}
+
+/// A missing detail on an already selected source is internal, never a new choice of source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reason { Some(r) => r, None => internal },
+))]
+pub(super) fn reason_or_internal<T>(reason: Option<T>, internal: T) -> T {
+    match reason { Some(r) => r, None => internal }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if left_open { None } else { anomaly },
+))]
+pub(super) fn handoff_anomaly<T>(anomaly: Option<T>, left_open: bool) -> Option<T> {
+    if after_handoff_uses_anomaly(anomaly.is_some(), left_open) { anomaly } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum BareStatus { Forbidden, Unavailable, Cancelled, Internal }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum StatusBody { Unauthorized, Invalid, Unsupported, Exhausted, Bare(BareStatus) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match group {
+        GrpcReasonGroup::Unauthorized => out is Unauthorized,
+        GrpcReasonGroup::InvalidRequest => out is Invalid,
+        GrpcReasonGroup::Unsupported => out is Unsupported,
+        GrpcReasonGroup::ResourceExhausted => out is Exhausted,
+        GrpcReasonGroup::Forbidden => out == StatusBody::Bare(BareStatus::Forbidden),
+        GrpcReasonGroup::Unavailable => out == StatusBody::Bare(BareStatus::Unavailable),
+        GrpcReasonGroup::Cancelled => out == StatusBody::Bare(BareStatus::Cancelled),
+        GrpcReasonGroup::Internal => out == StatusBody::Bare(BareStatus::Internal),
+    },
+))]
+pub(super) fn status_body(group: GrpcReasonGroup) -> StatusBody {
+    match group {
+        GrpcReasonGroup::Unauthorized => StatusBody::Unauthorized,
+        GrpcReasonGroup::InvalidRequest => StatusBody::Invalid,
+        GrpcReasonGroup::Unsupported => StatusBody::Unsupported,
+        GrpcReasonGroup::ResourceExhausted => StatusBody::Exhausted,
+        GrpcReasonGroup::Forbidden => StatusBody::Bare(BareStatus::Forbidden),
+        GrpcReasonGroup::Unavailable => StatusBody::Bare(BareStatus::Unavailable),
+        GrpcReasonGroup::Cancelled => StatusBody::Bare(BareStatus::Cancelled),
+        GrpcReasonGroup::Internal => StatusBody::Bare(BareStatus::Internal),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn subscription_redaction_and_open_effects_survive_normalization() {
+    let bad = incorrect_failure::<()>(true);
+    let route = refusal_route(RefusalSite::Subscription, bad);
+    assert!(matches!(disclosure(route), Disclosure::Redact));
+    assert!(matches!(fault_failure::<()>(true, true), RequestFailure::Other));
+    assert_eq!(handoff_anomaly(Some(7), true), None);
+    assert_eq!(handoff_anomaly(Some(7), false), Some(7));
+    assert_eq!(reason_or_internal(None, 3), 3);
+    assert!(matches!(status_body(GrpcReasonGroup::ResourceExhausted), StatusBody::Exhausted));
+}

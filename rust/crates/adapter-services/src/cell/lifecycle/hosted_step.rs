@@ -318,3 +318,77 @@ fn quarantine_masks_each_live_service_state() {
     }
     assert_eq!(database_state(None, 6, 5), 6);
 }
+
+/// Membership alone is insufficient for unrestricted attachments.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (restricted && member == Some(true)),
+))]
+pub(super) fn acts_as_custodian(restricted: bool, member: Option<bool>) -> bool {
+    restricted && matches!(member, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Reservation { Created, AlreadyBorn, Unavailable }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Created <==> owned && same,
+    out is AlreadyBorn <==> owned && !same,
+    out is Unavailable <==> !owned,
+))]
+pub(super) fn reservation(owned: bool, same: bool) -> Reservation {
+    if !owned { return Reservation::Unavailable; }
+    if same { Reservation::Created } else { Reservation::AlreadyBorn }
+}
+
+/// A database-wide suspension is available only without a scoped capability.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if scoped { None } else { Some(request) },
+))]
+pub(super) fn database_suspension<T>(scoped: bool, request: T) -> Option<T> {
+    if scoped { None } else { Some(request) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if local { Ok::<T, R>(database) } else { Err::<T, R>(route) },
+))]
+pub(super) fn installed_at<T, R>(local: bool, database: T, route: R) -> Result<T, R> {
+    if local { Ok(database) } else { Err(route) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> comparison == Some((true, true)),
+))]
+pub(super) fn import_cap(comparison: Option<(bool, bool)>) -> bool {
+    matches!(comparison, Some((true, true)))
+}
+
+/// A replay with no recorded order cannot start a fresh restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match outcome {
+        Some(value) => out == Ok::<T, E>(value),
+        None => out == Err::<T, E>(missing),
+    },
+))]
+pub(super) fn replayed_restore<T, E>(outcome: Option<T>, missing: E) -> Result<T, E> {
+    match outcome { Some(value) => Ok(value), None => Err(missing) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if pending { Ok::<(), E>(()) } else { Err::<(), E>(error) },
+))]
+pub(super) fn pending_seal<E>(pending: bool, error: E) -> Result<(), E> {
+    if pending { Ok(()) } else { Err(error) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_scoped_caller_cannot_suspend_a_database_or_claim_another_reservation() {
+    assert_eq!(database_suspension(true, 7), None);
+    assert!(!acts_as_custodian(false, Some(true)));
+    assert!(matches!(reservation(false, true), Reservation::Unavailable));
+    assert!(matches!(reservation(true, false), Reservation::AlreadyBorn));
+    assert_eq!(installed_at(false, 7, 9), Err(9));
+    assert!(!import_cap(Some((true, false))));
+    assert_eq!(replayed_restore(None::<u8>, 8), Err(8));
+    assert_eq!(pending_seal(false, 7), Err(7));
+}

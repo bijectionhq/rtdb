@@ -5,7 +5,7 @@
 //! Every `tonic::Status` constructed in `adapter-server` flows through [`status_with_metadata`], carrying
 //! an encoded `Refusal` in its binary details.
 
-use rtdb_value::error::public;
+use rtdb_value::error::{FaultKind, public};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_query::sections::read::{ReadReport};
@@ -40,39 +40,40 @@ pub use order::Refused;
 pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;
 pub(super) use status_step::{RefusalSite, exchange_append};
+use status_step::{Disclosure, Fallback, RequestFailure, disclosure, refusal_route};
 
 fn request_failure(error: &Anomaly) -> status_step::RequestFailure<rtdb_value::error::NotFoundKind> {
-    use rtdb_value::error::FaultKind;
-    use status_step::RequestFailure;
-
     match error.kind {
         Kind::NotFound(missing) => RequestFailure::Missing(missing),
-        Kind::Fault(FaultKind::Internal) if error.code.detail.is_none() => RequestFailure::Internal,
+        Kind::Fault(fault) => status_step::fault_failure(fault == FaultKind::Internal, error.code.detail.is_some()),
         Kind::Forbidden(_) => RequestFailure::Forbidden,
-        Kind::Incorrect(_) if error.has_detail(public::INVALID_PREDICATE) => RequestFailure::InvalidPredicate,
-        Kind::Incorrect(_) => RequestFailure::Incorrect,
+        Kind::Incorrect(_) => status_step::incorrect_failure(error.has_detail(public::INVALID_PREDICATE)),
         Kind::Unsupported(_) | Kind::Conflict(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)
-        | Kind::Fault(_) | Kind::Route(_) => RequestFailure::Other,
+        | Kind::Route(_) => RequestFailure::Other,
     }
 }
 
-fn named_or(error: &Anomaly, fallback: impl FnOnce() -> Reason) -> Reason {
-    super::anomaly_refusal(error).unwrap_or_else(fallback)
+fn named_or(error: &Anomaly, fallback: status_step::Fallback<rtdb_value::error::NotFoundKind>) -> Reason {
+    match super::anomaly_refusal(error) {
+        Some(reason) => reason,
+        None => match fallback {
+            Fallback::Absent(missing) => rtdb_adapter_api::status::absent_reason(missing, error.code.detail),
+            Fallback::Forbidden => Reason::Forbidden(Empty {}),
+            Fallback::Invalid => Reason::InvalidRequest(Default::default()),
+            Fallback::Unavailable => super::lifecycle::unavailable(),
+        },
+    }
 }
 
 pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
-    use status_step::{RefusalRoute, refusal_route};
-    match refusal_route(site, request_failure(error)) {
-        RefusalRoute::StaleCursor => Reason::RankedContinuationStale(Empty {}),
-        RefusalRoute::Internal => Reason::Internal(Empty {}),
-        RefusalRoute::Forbidden => Reason::Forbidden(Empty {}),
-        RefusalRoute::InvalidRequestOnly => reason::invalid_request_only(
+    match disclosure(refusal_route(site, request_failure(error))) {
+        Disclosure::Stale => Reason::RankedContinuationStale(Empty {}),
+        Disclosure::Internal => Reason::Internal(Empty {}),
+        Disclosure::Forbidden => Reason::Forbidden(Empty {}),
+        Disclosure::Redact => reason::invalid_request_only(
             super::anomaly_refusal(error), Reason::InvalidRequest(Default::default()),
         ),
-        RefusalRoute::NamedOrAbsent(missing) => named_or(error, || rtdb_adapter_api::status::absent_reason(missing, error.code.detail)),
-        RefusalRoute::NamedOrForbidden => named_or(error, || Reason::Forbidden(Empty {})),
-        RefusalRoute::NamedOrInvalid => named_or(error, || Reason::InvalidRequest(Default::default())),
-        RefusalRoute::NamedOrUnavailable => named_or(error, super::lifecycle::unavailable),
+        Disclosure::Named(fallback) => named_or(error, fallback),
     }
 }
 
@@ -262,8 +263,10 @@ fn with_refusal(error: Status, effect: RefusalEffect) -> (Status, Refusal) {
         return (error, refusal);
     }
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
-    let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));
-    let effect = anomaly.as_ref().map_or(effect, |anomaly| anomaly_effect(anomaly, effect));
+    let (reason, effect) = match anomaly {
+        Some(anomaly) => (reason_for_anomaly(&anomaly), anomaly_effect(&anomaly, effect)),
+        None => (reason_for_code(error.code()), effect),
+    };
     let refusal = Refusal::new(reason, effect);
     let status = status_with_metadata(
         error.code(),
@@ -317,8 +320,8 @@ pub(crate) fn write_of(path: &str) -> WriteState {
 
 fn after_handoff_reason(refusal: Option<Refusal>, anomaly: Option<&Anomaly>, code: Code) -> Reason {
     match status_step::after_handoff_reason_source(refusal.is_some(), anomaly.is_some()) {
-        status_step::ReasonSource::FromRefusal => refusal.and_then(|r| r.reason()).unwrap_or(Reason::Internal(Empty {})),
-        status_step::ReasonSource::FromAnomaly => anomaly.map_or(Reason::Internal(Empty {}), reason_for_anomaly),
+        status_step::ReasonSource::FromRefusal => status_step::reason_or_internal(refusal.and_then(|r| r.reason()), Reason::Internal(Empty {})),
+        status_step::ReasonSource::FromAnomaly => status_step::reason_or_internal(anomaly.map(reason_for_anomaly), Reason::Internal(Empty {})),
         status_step::ReasonSource::FromCode => reason_for_code(code),
     }
 }
@@ -333,24 +336,31 @@ pub fn status_after_handoff(verb: Verb, error: Status) -> Status {
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
     let left_open = refusal.as_ref().is_some_and(|refusal| refusal.effect() == Effect::MayHaveApplied);
     let reason = after_handoff_reason(refusal, anomaly.as_ref(), error.code());
-    let effect = if status_step::after_handoff_uses_anomaly(anomaly.is_some(), left_open) && let Some(anomaly) = anomaly {
-        effect_behind(verb, &reason, true, anomaly.prior_use_unknown())
-    } else {
-        effect_for(verb, &reason, true)
+    let effect = match status_step::handoff_anomaly(anomaly, left_open) {
+        Some(anomaly) => effect_behind(verb, &reason, true, anomaly.prior_use_unknown()),
+        None => effect_for(verb, &reason, true),
     };
     status_with_metadata(error.code(), error.message().to_owned(), Refusal::new(reason, effect), error.metadata().clone())
 }
 
 fn reason_for_group(group: status_step::GrpcReasonGroup) -> Reason {
-    match group {
-        status_step::GrpcReasonGroup::Unauthorized => Reason::Unauthorized(Default::default()),
-        status_step::GrpcReasonGroup::Forbidden => Reason::Forbidden(Empty {}),
-        status_step::GrpcReasonGroup::InvalidRequest => Reason::InvalidRequest(Default::default()),
-        status_step::GrpcReasonGroup::Unsupported => Reason::Unsupported(Unsupported { feature: "adapter.command".into() }),
-        status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),
-        status_step::GrpcReasonGroup::Unavailable => Reason::Unavailable(Empty {}),
-        status_step::GrpcReasonGroup::Cancelled => Reason::Cancelled(Empty {}),
-        status_step::GrpcReasonGroup::Internal => Reason::Internal(Empty {}),
+    use status_step::StatusBody;
+    match status_step::status_body(group) {
+        StatusBody::Unauthorized => Reason::Unauthorized(Default::default()),
+        StatusBody::Invalid => Reason::InvalidRequest(Default::default()),
+        StatusBody::Unsupported => Reason::Unsupported(Unsupported { feature: "adapter.command".into() }),
+        StatusBody::Exhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),
+        StatusBody::Bare(status) => bare_reason(status),
+    }
+}
+
+fn bare_reason(status: status_step::BareStatus) -> Reason {
+    use status_step::BareStatus;
+    match status {
+        BareStatus::Forbidden => Reason::Forbidden(Empty {}),
+        BareStatus::Unavailable => Reason::Unavailable(Empty {}),
+        BareStatus::Cancelled => Reason::Cancelled(Empty {}),
+        BareStatus::Internal => Reason::Internal(Empty {}),
     }
 }
 
