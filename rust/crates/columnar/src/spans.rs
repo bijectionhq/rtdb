@@ -111,17 +111,18 @@ fn span_layout<'a>(
             in_null_run = true;
             continue;
         };
-        let Some(((array, field, logical, _), _)) = span_source(batch, position, rows) else {
-            return None;
-        };
-        let same = *layout.get_or_insert((field, logical)) == (field, logical);
-        if !step::compatible_layout(array.data_type() == field.data_type(), same) {
-            return None;
-        }
+        check_span(batch, position, rows, &mut layout)?;
         vectors += 1;
         in_null_run = false;
     }
     Some((step::run_count(vectors, null_runs), vectors, layout.and_then(|(_, logical)| logical.as_ref())))
+}
+
+fn check_span<'a>(batch: &'a ColumnBatch, position: usize, rows: Range<usize>,
+    layout: &mut Option<(&'a Arc<ArrowField>, &'a Option<LogicalType>)>) -> Option<()> {
+    let ((array, field, logical, _), _) = span_source(batch, position, rows)?;
+    let same = *layout.get_or_insert((field, logical)) == (field, logical);
+    step::compatible_layout(array.data_type() == field.data_type(), same).then_some(())
 }
 
 fn span_parts(span: ColumnSpan<'_>, position: usize) -> Result<(usize, Option<usize>, Option<StoredVector>)> {
@@ -156,12 +157,7 @@ pub fn lend_column_spans<'a>(
         context.check_cancelled_at(row)?;
     }
 
-    let logical_bytes = logical.map_or(Ok(0), LogicalType::retained_bytes)?;
-    let (run_bytes, total) = crate::charge_step::span_charges(
-        count, vectors, RowRuns::<Option<usize>>::RUN_BYTES, size_of::<Option<StoredVector>>(), logical_bytes,
-    ).ok_or_else(size_error)?;
-    let mut charge = context.memory().reserve(total)?;
-    let reservation = sole_charge(&mut charge)?.split_off(run_bytes)?;
+    let (charge, reservation) = reserve_runs(count, vectors, logical, context.memory())?;
     let mut runs: RowRuns<Option<usize>> = RowRuns::with_capacity(count);
     let mut sources = Vec::with_capacity(count);
     for span in spans {
@@ -171,4 +167,15 @@ pub fn lend_column_spans<'a>(
     let expansion = RowExpansion::NullableSpans(Arc::new(NullableSpans { runs, reservation }));
     let cells = SelectedRows::Expanded { expansion, rows: 0..end, input: None };
     Ok(Some((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), charge)))
+}
+
+fn reserve_runs(count: usize, vectors: usize, logical: Option<&LogicalType>, memory: &Arc<MemoryBudget>)
+    -> Result<(Arc<MemoryReservation>, Arc<MemoryReservation>)> {
+    let logical_bytes = logical.map_or(Ok(0), LogicalType::retained_bytes)?;
+    let (run_bytes, total) = crate::charge_step::span_charges(
+        count, vectors, RowRuns::<Option<usize>>::RUN_BYTES, size_of::<Option<StoredVector>>(), logical_bytes,
+    ).ok_or_else(size_error)?;
+    let mut charge = memory.reserve(total)?;
+    let reservation = sole_charge(&mut charge)?.split_off(run_bytes)?;
+    Ok((charge, reservation))
 }

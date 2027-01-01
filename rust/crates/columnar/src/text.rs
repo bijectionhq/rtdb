@@ -15,13 +15,14 @@ pub fn text_cell<'a>(logical: &LogicalType, field: &Field, array: &'a dyn Array,
     if !cell_step::cell_layout_valid(array.data_type() == field.data_type(), row, array.len()) {
         return Err(invalid("Text cell is outside its Arrow layout"));
     }
-    let logical = match logical {
-        LogicalType::Maybe(inner) => inner.as_ref(),
-        ty => ty,
-    };
+    let logical = crate::nonnull(logical);
     if let Some(held) = crate::parts::held(field, array, row).map_err(|_| invalid("Text cell has no union leg or run"))? {
         return text_cell(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
+    plain_text(logical, array, row)
+}
+
+fn plain_text<'a>(logical: &LogicalType, array: &'a dyn Array, row: usize) -> Result<TextCell<'a>> {
     if cell_step::cell_is_null_value(matches!(logical, LogicalType::Null | LogicalType::Nothing), array.is_null(row)) {
         return Ok(TextCell::Missing);
     }

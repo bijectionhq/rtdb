@@ -42735,7 +42735,9 @@
         "rtdb_columnar::batch_step::needs_retype": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_matches": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_target": "rust/crates/columnar/src/batch_step.rs",
-        "rtdb_columnar::batch_step::scalar_pick": "rust/crates/columnar/src/batch_step.rs"
+        "rtdb_columnar::batch_step::scalar_pick": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::layout::layout_step::inspect_nested": "rust/crates/columnar/src/layout_step.rs",
+        "rtdb_columnar::cell_step::vector_kind": "rust/crates/columnar/src/cell_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47930,6 +47932,20 @@
           "find": "    present || nullable\n",
           "replace": "    present\n",
           "defect": "Decline a permitted null pick."
+        },
+        "columnar_inspect_nested_mutant": {
+          "function": "rtdb_columnar::layout::layout_step::inspect_nested",
+          "file": "rust/crates/columnar/src/layout_step.rs",
+          "find": "    !direct && !numeric\n",
+          "replace": "    !direct\n",
+          "defect": "Probe nested layouts after numeric admission."
+        },
+        "columnar_vector_kind_mutant": {
+          "function": "rtdb_columnar::cell_step::vector_kind",
+          "file": "rust/crates/columnar/src/cell_step.rs",
+          "find": "    variable || fixed\n",
+          "replace": "    variable\n",
+          "defect": "Reject fixed size vector selections."
         }
       },
       "left_out": {

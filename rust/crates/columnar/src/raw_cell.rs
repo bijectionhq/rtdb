@@ -163,15 +163,17 @@ primitive_columns! {
 
 fn other_rows(kind: ColumnKind, array: &dyn Array) -> Result<Option<Rows<'_>>> {
     Ok(Some(match kind {
-        ColumnKind::Boolean => {
-            let array = cast::<BooleanArray>(array)?;
-            Rows::Bool(bits(array.values())?, valid(array.nulls())?)
-        }
+        ColumnKind::Boolean => boolean_rows(array)?,
         ColumnKind::Utf8 => Rows::Text(cast(array)?),
         ColumnKind::Binary => Rows::Bytes(cast(array)?),
         ColumnKind::FixedSizeBinary(_) => Rows::Fixed(cast(array)?),
         _ => return Ok(None),
     }))
+}
+
+fn boolean_rows(array: &dyn Array) -> Result<Rows<'_>> {
+    let array = cast::<BooleanArray>(array)?;
+    Ok(Rows::Bool(bits(array.values())?, valid(array.nulls())?))
 }
 
 #[inline]
@@ -252,8 +254,14 @@ impl<'a> Raw<'a> {
             Self::F16(value) => Some(value.to_f64()),
             Self::F32(value) => Some(f64::from(value)),
             Self::F64(value) => Some(value),
+            other => other.scaled_number(kind, scale),
+        }
+    }
+
+    fn scaled_number(self, kind: ColumnKind, scale: i32) -> Option<f64> {
+        match self {
             Self::Coefficient { bytes, width } => {
-                let (_, digits) = bytes.split_at(step::digits_start(bytes.len(), width));
+                let digits = bytes.get(step::digits_start(bytes.len(), width)..)?;
                 Some(rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(digits, scale))
             }
             Self::Count32(_) | Self::Count64(_) => self.seconds(kind),
@@ -263,10 +271,16 @@ impl<'a> Raw<'a> {
 
     fn seconds(self, kind: ColumnKind) -> Option<f64> {
         let days = |days: i64| days.wrapping_mul(86_400) as f64;
-        let seconds = |ticks: f64, unit: TimeUnit| ticks / scalar_unit(unit).units_per_second() as f64;
         Some(match (self, kind) {
             (Self::Count32(count), ColumnKind::Date32) => days(i64::from(count)),
             (Self::Count64(millis), ColumnKind::Date64) => days(millis.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY)),
+            _ => return self.tick_seconds(kind),
+        })
+    }
+
+    fn tick_seconds(self, kind: ColumnKind) -> Option<f64> {
+        let seconds = |ticks: f64, unit: TimeUnit| ticks / scalar_unit(unit).units_per_second() as f64;
+        Some(match (self, kind) {
             (Self::Count32(ticks), ColumnKind::Time32(unit)) => seconds(f64::from(ticks), unit),
             (Self::Count64(ticks), ColumnKind::Time64(unit) | ColumnKind::Timestamp { unit, .. } | ColumnKind::Duration(unit)) =>
                 seconds(ticks as f64, unit),

@@ -8175,6 +8175,14 @@ rust/crates/columnar/src/cell.rs	timestamp_micros	shell	thin columnar Arrow cell
 rust/crates/columnar/src/cell.rs	unannotated	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
 rust/crates/columnar/src/cell.rs	undefined	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
 rust/crates/columnar/src/cell.rs	utf8	shell	thin columnar Arrow cell wrapper delegating pure layout, null/undefined, span-selection, and byte-accounting steps to cell_step/parts
+rust/crates/columnar/src/cell.rs	child_type_bytes	shell	Folds child metadata charges over struct fields or validated items.
+rust/crates/columnar/src/cell.rs	float_view	shell	Downcasts admitted physical float and dense union arrays.
+rust/crates/columnar/src/cell.rs	lendable_scalar	shell	Projects ScalarList supported tags for plain list lending.
+rust/crates/columnar/src/cell.rs	physical_sequence	shell	Reads checked child ranges for present Arrow sequences.
+rust/crates/columnar/src/cell.rs	plain_present	shell	Checks the physical cell through cell_is_unannotated_present.
+rust/crates/columnar/src/cell.rs	present_payload	shell	Dispatches payload sizing for present scalars and containers.
+rust/crates/columnar/src/cell.rs	read_dense_legs	shell	Resolves dense tags and records null evidence with cell_is_null_value.
+rust/crates/columnar/src/cell.rs	vector_range	shell	Applies vector_kind before exposing the selected item range.
 rust/crates/columnar/src/cells.rs	arrow_micros	shell	Projects Arrow timestamp unit and zone for the shared admission step
 rust/crates/columnar/src/cells.rs	bounds	shell	Looks up the Arrow row and forwards it or returns a null cell
 rust/crates/columnar/src/cells.rs	bounds_arrow	shell	Applies row, pair and endpoint gates before reading a nonnull period
@@ -8880,6 +8888,9 @@ rust/crates/columnar/src/iid.rs	new	shell	Dispatches the declared Arrow represen
 rust/crates/columnar/src/iid.rs	pack_runs	shell	maps run_end16, run_end32 or run_end64 over every end before constructing the corresponding Arrow RunArray
 rust/crates/columnar/src/iid.rs	run_overflow	shell	constructs the fixed run-end overflow anomaly
 rust/crates/columnar/src/iid.rs	validate_values	shell	iid_values decides the physical width and null count from Arrow
+rust/crates/columnar/src/iid.rs	build_runs	shell	Appends one IID per run selected by RunEnds.
+rust/crates/columnar/src/iid.rs	run_view	shell	Downcasts the run end width and validates IID storage.
+rust/crates/columnar/src/iid.rs	value_bytes	shell	Reads a checked logical position from plain or run encoded IID values.
 rust/crates/columnar/src/interleave.rs	add	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	byte_range_capacity	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	cells	shell	Arrow selection and child copying around interleave_step range checks
@@ -9004,6 +9015,11 @@ rust/crates/columnar/src/layout.rs	nested_layout	shell	maps the nested column cl
 rust/crates/columnar/src/layout.rs	primitive_numeric	shell	visits nullable and union children and classifies scalar families with numeric_scalar
 rust/crates/columnar/src/layout.rs	readable_leg	shell	decodes a leg and supplies its canonical name comparison to the layout step
 rust/crates/columnar/src/layout.rs	readable_numeric_union	shell	checks Arrow support and visits each dense union leg
+rust/crates/columnar/src/layout.rs	interleave_container	shell	Visits struct columns or delegates sequence admission.
+rust/crates/columnar/src/layout.rs	interleave_fixed_or_map	shell	Checks interleaving support for fixed children and map entries.
+rust/crates/columnar/src/layout.rs	nested_lendable	shell	Projects list child evidence for nested_list.
+rust/crates/columnar/src/layout.rs	numeric_legs	shell	Checks primitive_numeric on each logical leg.
+rust/crates/columnar/src/layout.rs	numeric_scalar_type	shell	Projects signed and float tags for numeric_scalar.
 rust/crates/columnar/src/lib.rs	arrow_error	shell	Projects the Arrow offset, then formats the anomaly with the code and offset selected by batch_work_step::arrow_failure.
 rust/crates/columnar/src/lib.rs	check_cancelled	shell	Forwards the cancellation query through Arc to the underlying BatchWork.
 rust/crates/columnar/src/lib.rs	check_cancelled_at	shell	Invokes the cancellation port only at the block boundaries selected by batch_work_step::check_due.
@@ -9039,6 +9055,7 @@ rust/crates/columnar/src/parts.rs	texts	shell	takes Arrow arrays apart and maps 
 rust/crates/columnar/src/parts.rs	union_row	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	valid	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	width	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
+rust/crates/columnar/src/parts.rs	leg_named	shell	Compares the canonical logical leg name to the selected physical field.
 rust/crates/columnar/src/probe_rows.rs	full_capacity	shell	forwards the probe run vector's observed full capacity from RowRuns
 rust/crates/columnar/src/probe_rows.rs	reserve_to	shell	forwards the charged join capacity to RowRuns::reserve_to
 rust/crates/columnar/src/raw_cell.rs	as_bytes	shell	borrows bytes only from byte-like raw values
@@ -9059,6 +9076,9 @@ rust/crates/columnar/src/raw_cell.rs	text	shell	checks Arrow offsets before taki
 rust/crates/columnar/src/raw_cell.rs	unsigned	shell	widens only unsigned integer variants
 rust/crates/columnar/src/raw_cell.rs	visit	shell	forwards the row sequence and callback to the selected reader
 rust/crates/columnar/src/raw_cell.rs	visit_rows	shell	selects the page reader once before iteration
+rust/crates/columnar/src/raw_cell.rs	boolean_rows	shell	Validates value bits and the null bitmap before opening Boolean rows.
+rust/crates/columnar/src/raw_cell.rs	scaled_number	shell	Reads decimal digits through digits_start or delegates to time and integer conversions.
+rust/crates/columnar/src/raw_cell.rs	tick_seconds	shell	Uses the storage time unit to scale non-date ticks.
 rust/crates/columnar/src/read_allocation.rs	add	shell	ByteSum decides
 rust/crates/columnar/src/read_allocation.rs	cast	shell	refuses an array of another type
 rust/crates/columnar/src/read_allocation.rs	cell_bytes	shell	takes the width of a copied cell beside its place, or the size of a read value
@@ -9287,10 +9307,13 @@ rust/crates/columnar/src/spans.rs	lend_column_spans	shell	reserves the measured 
 rust/crates/columnar/src/spans.rs	span_layout	shell	checks Arrow layout equality and counts the source vectors and distinct null runs
 rust/crates/columnar/src/spans.rs	span_parts	shell	clones source handles for a contiguous span or describes a null run
 rust/crates/columnar/src/spans.rs	span_source	shell	borrows the contiguous Arrow range and selects its retained owner through source_owner
+rust/crates/columnar/src/spans.rs	check_span	shell	Supplies source type equality and field layout evidence to compatible_layout.
+rust/crates/columnar/src/spans.rs	reserve_runs	shell	Reserves span_charges and splits the run table allocation.
 rust/crates/columnar/src/text.rs	binary_cell	shell	borrows the selected Arrow bytes after ordinary_binary checks the field and extension
 rust/crates/columnar/src/text.rs	selected_cell	shell	checks cell_layout_valid at each indirection and follows parts::held to the non-null Arrow slot
 rust/crates/columnar/src/text.rs	text_cell	shell	follows the admitted union leg or run and borrows UTF-8 after cell_is_null_value excludes missing rows
 rust/crates/columnar/src/text.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/columnar/src/text.rs	plain_text	shell	Applies cell_is_null_value before borrowing a plain UTF8 value.
 rust/crates/columnar/src/unnest_runs.rs	full_capacity	shell	forwards the unnest run vector's observed full capacity from RowRuns
 rust/crates/columnar/src/unnest_runs.rs	reserve_to	shell	forwards the charged unnest capacity to RowRuns::reserve_to
 rust/crates/columnar/src/unnest_runs.rs	runs	shell	iterates RowRuns::count in order and pairs each borrowed piece with RowRuns::length

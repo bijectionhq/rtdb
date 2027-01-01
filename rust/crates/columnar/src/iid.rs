@@ -23,25 +23,29 @@ impl<'a> IidView<'a> {
                 validate_values(values)?;
                 Ok(Self::Plain(values))
             }
-            DataType::RunEndEncoded(ends, _) => match ends.data_type() {
-                DataType::Int16 => {
-                    let runs = downcast::<RunArray<Int16Type>>(array)?;
-                    validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
-                    Ok(Self::Run16(runs))
-                }
-                DataType::Int32 => {
-                    let runs = downcast::<RunArray<Int32Type>>(array)?;
-                    validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
-                    Ok(Self::Run32(runs))
-                }
-                DataType::Int64 => {
-                    let runs = downcast::<RunArray<Int64Type>>(array)?;
-                    validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
-                    Ok(Self::Run64(runs))
-                }
-                _ => Err(Anomaly::from_code(crate::errors::IID_RUN_WIDTH, "IID run ends must be i16, i32, or i64")),
-            },
+            DataType::RunEndEncoded(ends, _) => Self::run_view(array, ends.data_type()),
             _ => Err(Anomaly::from_code(crate::errors::IID_LAYOUT, "IID values must use fixed-size binary(16)")),
+        }
+    }
+
+    fn run_view(array: &'a dyn Array, ends: &DataType) -> Result<Self> {
+        match ends {
+            DataType::Int16 => {
+                let runs = downcast::<RunArray<Int16Type>>(array)?;
+                validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
+                Ok(Self::Run16(runs))
+            }
+            DataType::Int32 => {
+                let runs = downcast::<RunArray<Int32Type>>(array)?;
+                validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
+                Ok(Self::Run32(runs))
+            }
+            DataType::Int64 => {
+                let runs = downcast::<RunArray<Int64Type>>(array)?;
+                validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
+                Ok(Self::Run64(runs))
+            }
+            _ => Err(Anomaly::from_code(crate::errors::IID_RUN_WIDTH, "IID run ends must be i16, i32, or i64")),
         }
     }
 
@@ -55,15 +59,19 @@ impl<'a> IidView<'a> {
         if crate::values_step::row_out_of_bounds(index, self.len()) {
             return Err(Anomaly::from_code(crate::errors::IID_INDEX, "IID row index exceeds array length"));
         }
-        let bytes = match self {
+        let bytes = self.value_bytes(index)?;
+        let mut iid = [0; 16];
+        iid.copy_from_slice(bytes);
+        Ok(Iid(iid))
+    }
+
+    fn value_bytes(&self, index: usize) -> Result<&[u8]> {
+        Ok(match self {
             Self::Plain(a) => a.value(index),
             Self::Run16(a) => downcast::<FixedSizeBinaryArray>(a.values().as_ref())?.value(a.get_physical_index(index)),
             Self::Run32(a) => downcast::<FixedSizeBinaryArray>(a.values().as_ref())?.value(a.get_physical_index(index)),
             Self::Run64(a) => downcast::<FixedSizeBinaryArray>(a.values().as_ref())?.value(a.get_physical_index(index)),
-        };
-        let mut iid = [0; 16];
-        iid.copy_from_slice(bytes);
-        Ok(Iid(iid))
+        })
     }
 }
 
@@ -96,6 +104,10 @@ pub fn build_iids(iids: &[Iid], encoding: Option<RunEndWidth>) -> Result<ArrayRe
         for iid in iids { builder.append_value(iid.0).map_err(super::arrow_error)?; }
         return Ok(Arc::new(builder.finish()));
     };
+    build_runs(iids, width, builder)
+}
+
+fn build_runs(iids: &[Iid], width: RunEndWidth, mut builder: FixedSizeBinaryBuilder) -> Result<ArrayRef> {
     let mut runs = RunEnds::new();
     let mut previous = None;
     for iid in iids {

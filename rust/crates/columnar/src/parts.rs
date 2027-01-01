@@ -36,11 +36,18 @@ pub(crate) fn held_type<'a>(
     use rtdb_storage_encoding::logical::LogicalType;
     let (run, leg) = match logical {
         LogicalType::RunEndEncoded { value, .. } => (Some(value.as_ref()), None),
-        LogicalType::Union(legs) =>
-            (None, legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *held.field.name()))),
+        LogicalType::Union(legs) => (None, leg_named(legs, held.field)),
         _ => (None, None),
     };
-    parts_step::stated_type(run, leg, held.leg.is_some()).map_or_else(|| crate::schema::from_field(held.field).map(std::borrow::Cow::Owned), |named| Ok(std::borrow::Cow::Borrowed(named)))
+    match parts_step::stated_type(run, leg, held.leg.is_some()) {
+        Some(named) => Ok(std::borrow::Cow::Borrowed(named)),
+        None => crate::schema::from_field(held.field).map(std::borrow::Cow::Owned),
+    }
+}
+
+fn leg_named<'a>(legs: &'a rtdb_storage_encoding::ordered::OrderedSet<rtdb_storage_encoding::logical::LogicalType>, field: &Field)
+    -> Option<&'a rtdb_storage_encoding::logical::LogicalType> {
+    legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *field.name()))
 }
 
 /// The rows of a column of fixed width.

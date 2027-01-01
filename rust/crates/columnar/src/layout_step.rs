@@ -75,3 +75,10 @@ pub(crate) fn nested_list(metadata: usize, lendable: bool) -> bool {
 pub(crate) fn capture_child(direct: bool, numeric: bool, nested: bool) -> bool {
     direct || nested || numeric
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!direct && !numeric),
+))]
+pub(crate) fn inspect_nested(direct: bool, numeric: bool) -> bool {
+    !direct && !numeric
+}

@@ -188,3 +188,17 @@ pub fn span_selection_bounds(
 pub fn leaf_leg_matches(same_field_ptr: bool, leg_null: bool, candidate_null: bool) -> bool {
     same_field_ptr && leg_null == candidate_null
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (variable || fixed),
+))]
+pub(crate) fn vector_kind(variable: bool, fixed: bool) -> bool {
+    variable || fixed
+}
+
+#[test]
+fn vector_span_admits_only_plain_and_fixed_lists() {
+    assert!(vector_kind(true, false));
+    assert!(vector_kind(false, true));
+    assert!(!vector_kind(false, false));
+}

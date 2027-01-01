@@ -8,17 +8,22 @@ use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{is_number, s
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {
-    field.metadata().is_empty() && match field.data_type() {
+    if !field.metadata().is_empty() { return false; }
+    match field.data_type() {
         DataType::Null => field.is_nullable(),
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
         | DataType::Float16 | DataType::Float32 | DataType::Float64 => true,
-        _ => matches!(rtdb_storage_encoding::scalar_list::ScalarList::supported_type(field), Some(
-            rtdb_storage_encoding::logical::ScalarType::Bool | rtdb_storage_encoding::logical::ScalarType::Utf8
-            | rtdb_storage_encoding::logical::ScalarType::Binary | rtdb_storage_encoding::logical::ScalarType::FixedSizeBinary(_)
-            | rtdb_storage_encoding::logical::ScalarType::Time { .. } | rtdb_storage_encoding::logical::ScalarType::Timestamp { .. }
-            | rtdb_storage_encoding::logical::ScalarType::Duration(_)
-        )),
+        _ => lendable_scalar(field),
     }
+}
+
+fn lendable_scalar(field: &Field) -> bool {
+    matches!(rtdb_storage_encoding::scalar_list::ScalarList::supported_type(field), Some(
+        rtdb_storage_encoding::logical::ScalarType::Bool | rtdb_storage_encoding::logical::ScalarType::Utf8
+        | rtdb_storage_encoding::logical::ScalarType::Binary | rtdb_storage_encoding::logical::ScalarType::FixedSizeBinary(_)
+        | rtdb_storage_encoding::logical::ScalarType::Time { .. } | rtdb_storage_encoding::logical::ScalarType::Timestamp { .. }
+        | rtdb_storage_encoding::logical::ScalarType::Duration(_)
+    ))
 }
 
 #[derive(Clone, Copy)]
@@ -40,14 +45,16 @@ impl<'a> ArrowCell<'a> {
 
     /// The value of a cell that is no null and whose column has no extension name.
     fn unannotated(self) -> Option<(ColumnKind, Raw<'a>)> {
-        let Self { field, array, row } = self.physical().ok()?;
-        if !cell_step::cell_is_unannotated_present(
+        let Self { array, row, .. } = self.plain_present()?;
+        raw_cell::read(array, row).ok()?
+    }
+
+    fn plain_present(self) -> Option<Self> {
+        let cell @ Self { field, array, row } = self.physical().ok()?;
+        cell_step::cell_is_unannotated_present(
             field.metadata().contains_key(crate::EXTENSION_NAME_KEY),
             array.is_null(row),
-        ) {
-            return None;
-        }
-        raw_cell::read(array, row).ok()?
+        ).then_some(cell)
     }
 
     pub fn int64(self) -> Option<i64> {
@@ -93,16 +100,20 @@ impl<'a> ArrowCell<'a> {
 
     /// Bounds the metadata allocated by `observed_type` without charging the selected payload bytes.
     pub fn observed_type_bytes(self) -> Result<usize> {
-        fn add_child(bytes: usize, child: ArrowCell<'_>) -> Result<usize> {
-            rtdb_storage_encoding::byte_sum::ByteSum::of(bytes).plus(child.observed_type_bytes()?).bytes_or(layout)
-        }
-
         let cell = self.physical()?;
         if let Some((field, array, range)) = cell.sequence_range()
             && let Some(legs) = LeafLegs::observe(field, array, range)
         {
             return legs?.observed_type_bytes(cell.field.size());
         }
+        cell.child_type_bytes()
+    }
+
+    fn child_type_bytes(self) -> Result<usize> {
+        fn add_child(bytes: usize, child: ArrowCell<'_>) -> Result<usize> {
+            rtdb_storage_encoding::byte_sum::ByteSum::of(bytes).plus(child.observed_type_bytes()?).bytes_or(layout)
+        }
+        let cell = self;
         let bytes = cell_step::cell_type_overhead_bytes(cell.field.size()).ok_or_else(layout)?;
         if let Some(mut children) = cell.structure() {
             children.try_fold(bytes, add_child)
@@ -254,7 +265,11 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn sequence_range(self) -> Option<(&'a Field, &'a dyn Array, std::ops::Range<usize>)> {
-        let Self { field, array, row } = self.physical().ok()?;
+        self.physical().ok()?.physical_sequence()
+    }
+
+    fn physical_sequence(self) -> Option<(&'a Field, &'a dyn Array, std::ops::Range<usize>)> {
+        let Self { field, array, row } = self;
         if array.is_null(row) {
             return None;
         }
@@ -271,8 +286,7 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_storage_encoding::numeric_list::NumericSpan<'a>> {
-        if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
-        let (field, array, range) = self.sequence_range()?;
+        let (field, array, range) = self.vector_range()?;
         let (start, end) = cell_step::span_selection_bounds(
             range.start,
             range.len(),
@@ -286,19 +300,27 @@ impl<'a> ArrowCell<'a> {
     /// Borrows a floating-point list's child array and the positions used by this cell.
     /// Supports Float32, Float64, and dense unions of those widths with optional nulls.
     pub fn float_list_span(self) -> Option<(rtdb_storage_encoding::list_value::ListView<'a>, std::ops::Range<usize>)> {
+        let (field, array, range) = self.vector_range()?;
+        if !field.metadata().is_empty() { return None; }
+        Some((Self::float_view(field, array)?, range))
+    }
+
+    fn vector_range(self) -> Option<(&'a Field, &'a dyn Array, std::ops::Range<usize>)> {
+        let kind = self.sequence_kind()?;
+        if !cell_step::vector_kind(kind == ListKind::List, matches!(kind, ListKind::FixedSizeList(_))) { return None; }
+        self.sequence_range()
+    }
+
+    fn float_view(field: &Field, array: &'a dyn Array) -> Option<rtdb_storage_encoding::list_value::ListView<'a>> {
         use arrow_array::{Float32Array, Float64Array, UnionArray};
         use rtdb_storage_encoding::list_value::{ListValue, ListView};
-
-        if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
-        let (field, array, range) = self.sequence_range()?;
-        if !field.metadata().is_empty() { return None; }
         let values = match field.data_type() {
             DataType::Float32 => ListView::F32(array.as_any().downcast_ref::<Float32Array>()?),
             DataType::Float64 => ListView::F64(array.as_any().downcast_ref::<Float64Array>()?),
             ty if ListValue::supports_float_union(ty) => ListView::Union(array.as_any().downcast_ref::<UnionArray>()?),
             _ => return None,
         };
-        Some((values, range))
+        Some(values)
     }
 
     /// Counts the selected physical payload using only the active children.
@@ -307,15 +329,18 @@ impl<'a> ArrowCell<'a> {
         if cell.is_null()? {
             return Ok(0);
         }
-        let Self { field, array, row } = cell;
-        match field.data_type() {
-            DataType::Struct(_) => cell.struct_payload_bytes(),
-            DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => cell.sequence_payload_bytes(),
+        cell.present_payload()
+    }
+
+    fn present_payload(self) -> Result<usize> {
+        match self.field.data_type() {
+            DataType::Struct(_) => self.struct_payload_bytes(),
+            DataType::List(_) | DataType::FixedSizeList(..) | DataType::Map(..) => self.sequence_payload_bytes(),
             DataType::Timestamp(_, timezone) => {
-                let tz_len = timezone.as_ref().map_or(0, |zone| zone.len());
+                let tz_len = match timezone { Some(zone) => zone.len(), None => 0 };
                 cell_step::timestamp_payload_bytes(tz_len).ok_or_else(layout)
             }
-            _ => scalar_payload_bytes(array, row),
+            _ => scalar_payload_bytes(self.array, self.row),
         }
     }
 
@@ -348,16 +373,10 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn structure(self) -> Option<impl ExactSizeIterator<Item = Self> + 'a> {
-        let Self { field, array, row } = self.physical().ok()?;
+        let Self { field, array, row } = self.plain_present()?;
         let DataType::Struct(fields) = field.data_type() else {
             return None;
         };
-        if !cell_step::cell_is_unannotated_present(
-            field.metadata().contains_key(crate::EXTENSION_NAME_KEY),
-            array.is_null(row),
-        ) {
-            return None;
-        }
         let structure = array.as_any().downcast_ref::<StructArray>()?;
         Some(
             fields
@@ -429,17 +448,21 @@ impl<'a> LeafLegs<'a> {
         if !fields.iter().all(|(_, field)| leaf(field)) {
             return None;
         }
+        Some(Self::read_dense_legs(fields, values, range))
+    }
+
+    fn read_dense_legs(fields: &'a arrow_schema::UnionFields, values: &'a dyn Array, range: std::ops::Range<usize>) -> Result<Self> {
         let mut legs = Self { seen: Vec::new() };
         for row in range {
-            let Ok(leg) = crate::parts::leg(fields, values, row) else { return Some(Err(layout())); };
-            if leg.array.data_type() != leg.field.data_type() { return Some(Err(layout())); }
+            let leg = crate::parts::leg(fields, values, row).map_err(|_| layout())?;
+            if leg.array.data_type() != leg.field.data_type() { return Err(layout()); }
             let is_null = cell_step::cell_is_null_value(
                 leg.field.data_type() == &DataType::Null,
                 leg.array.is_null(leg.row),
             );
             legs.add(leg.field, is_null);
         }
-        Some(Ok(legs))
+        Ok(legs)
     }
 
     fn observe_scalar_leaf(field: &'a Field, values: &'a dyn Array, range: std::ops::Range<usize>) -> Self {
