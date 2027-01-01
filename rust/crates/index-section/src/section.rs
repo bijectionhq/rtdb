@@ -913,11 +913,20 @@ impl Section {
     /// at or before `horizon`, the system time below which no reader takes a cut; above it both stay, so every retained
     /// cut reads as before. A version asserted or retracted twice is a fault.
     pub fn merge(sections: impl IntoIterator<Item = Section>, horizon: i64) -> Result<Section> {
-        let mut entries = MergedRuns::new(sections.into_iter().map(|section| section.into_entries().into_iter()), ScanDirection::Forward)
-            .peekable();
+        let together = |a: &SignedEntry, b: &SignedEntry| section_step::same_run(a.key == b.key, a.version == b.version);
+        let mut sections = sections.into_iter().filter(|section| !section.is_empty()).peekable();
+        let Some(first) = sections.next() else { return Ok(Self::default()) };
+        // A whole sorted run without adjacent matches has no pair to judge and no outside entries to retain.
+        if sections.peek().is_none() && first.holds_whole_run()
+            && first.entries().array_windows::<2>().all(|[a, b]| !together(a, b))
+        {
+            return Ok(first);
+        }
+        let runs = std::iter::once(first).chain(sections).map(|section| section.into_entries().into_iter());
+        let mut entries = MergedRuns::new(runs, ScanDirection::Forward).peekable();
         let mut kept = Vec::new();
         while let Some(first) = entries.next() {
-            let same_version = |entry: &SignedEntry| section_step::same_run(entry.key == first.key, entry.version == first.version);
+            let same_version = |entry: &SignedEntry| together(entry, &first);
             let Some(second) = entries.next_if(same_version) else {
                 kept.push(first);
                 continue;
@@ -3016,6 +3025,43 @@ mod tests {
             Section::merge(sections.into_iter().chain([duplicate]), 40).unwrap_err().code,
             crate::errors::DUPLICATE_INDEX_ENTRY,
         );
+    }
+
+    #[test]
+    fn compaction_reuses_a_whole_unpaired_run_and_detaches_a_window() {
+        let section = Section::new(vec![
+            entry(b"a", 1, 1, Sign::Plus, 0), entry(b"a", 2, 2, Sign::Minus, 0), entry(b"b", 2, 2, Sign::Plus, 0),
+        ]);
+        let zone = section.zone_map(&[7; 32]);
+        let merged = Section::merge([Section::default(), section.clone(), Section::default()], i64::MAX).unwrap();
+        assert!(Arc::ptr_eq(&merged.data, &section.data));
+        assert_eq!(merged.zone_map(&[7; 32]), zone);
+        let range = prefix_range(b"a".to_vec());
+        let clipped = Section::merge([section.view(&range)], i64::MIN).unwrap();
+        assert!(clipped.holds_whole_run());
+        assert_eq!(clipped.entries(), section.in_range(&range));
+        assert!(!Arc::ptr_eq(&clipped.data, &section.data));
+        assert!(Section::merge([Section::default()], 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_pair_inside_one_run_still_checks_the_horizon_and_both_signs_for_duplicates() {
+        let plus = entry(b"a", 1, 1, Sign::Plus, 0);
+        let minus = entry(b"a", 1, 2, Sign::Minus, 0);
+        let pair = Section::new(vec![plus.clone(), minus.clone()]);
+        assert_eq!(Section::merge([pair.clone()], 19).unwrap(), pair);
+        assert!(Section::merge([pair], 20).unwrap().is_empty());
+        for repeated in [&plus, &minus] {
+            for entries in [
+                vec![repeated.clone(), repeated.clone()],
+                vec![plus.clone(), minus.clone(), repeated.clone()],
+            ] {
+                assert_eq!(
+                    Section::merge([Section::new(entries)], i64::MAX).unwrap_err().code,
+                    crate::errors::DUPLICATE_INDEX_ENTRY,
+                );
+            }
+        }
     }
 
     #[test]
