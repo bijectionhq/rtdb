@@ -143,8 +143,26 @@ fn count_range_of(range: Option<proto::CountRange>) -> Result<CountRange> {
     })
 }
 
+fn expectation(expect: &Version) -> proto::guard::version::Expect {
+    use proto::guard::version::Expect;
+    match expect {
+        Version::Absent => Expect::Absent(proto::Empty {}),
+        Version::Present => Expect::Present(proto::Empty {}),
+        Version::Written(basis) => Expect::Written(cut(*basis)),
+    }
+}
+
+fn expectation_of(expect: proto::guard::version::Expect) -> Result<Version> {
+    use proto::guard::version::Expect;
+    Ok(match expect {
+        Expect::Absent(_) => Version::Absent,
+        Expect::Present(_) => Version::Present,
+        Expect::Written(basis) => Version::Written(cut_of(Some(basis))?),
+    })
+}
+
 fn guard(guard: &Guard) -> proto::Guard {
-    use proto::guard::{CountAtMost, Kind, Version as ProtoVersion, version::Expect};
+    use proto::guard::{CountAtMost, Kind, Version as ProtoVersion};
     proto::Guard {
         kind: Some(match guard {
             Guard::Unchanged(claim) => Kind::Unchanged(claim.as_bytes().to_vec()),
@@ -152,11 +170,7 @@ fn guard(guard: &Guard) -> proto::Guard {
                 table: Some(table_ref(table)),
                 id: Some(entity_id(id)),
                 valid_at: Some(said_limits::valid_at_message(valid_at.map(|time| time.0))),
-                expect: Some(match expect {
-                    Version::Absent => Expect::Absent(proto::Empty {}),
-                    Version::Present => Expect::Present(proto::Empty {}),
-                    Version::Written(basis) => Expect::Written(cut(*basis)),
-                }),
+                expect: Some(expectation(expect)),
             }),
             Guard::CountAtMost { range, when } => Kind::CountAtMost(CountAtMost {
                 range: Some(count_range(range)),
@@ -166,29 +180,28 @@ fn guard(guard: &Guard) -> proto::Guard {
     }
 }
 
+fn count_side_of(when: Option<i32>) -> Result<When> {
+    let when = required(when, "a count guard's side")?;
+    match request_step::read_choice(when, proto::When::Before as i32, proto::When::After as i32) {
+        Some(false) => Ok(When::Before),
+        Some(true) => Ok(When::After),
+        None => Err(invalid("A tx outcome record names no guard side")),
+    }
+}
+
 fn guard_of(guard: proto::Guard) -> Result<Guard> {
-    use proto::guard::{Kind, version::Expect};
+    use proto::guard::Kind;
     Ok(match required(guard.kind, "a guard's kind")? {
         Kind::Unchanged(claim) => Guard::Unchanged(Claim::from_bytes(claim)),
         Kind::Version(version) => Guard::Version {
             table: table_of(version.table)?,
             id: entity_id_of(version.id)?,
             valid_at: required(said_limits::valid_at(version.valid_at), "a version guard's valid time")?.map(Timestamp),
-            expect: match required(version.expect, "a version guard's expectation")? {
-                Expect::Absent(_) => Version::Absent,
-                Expect::Present(_) => Version::Present,
-                Expect::Written(basis) => Version::Written(cut_of(Some(basis))?),
-            },
+            expect: expectation_of(required(version.expect, "a version guard's expectation")?)?,
         },
         Kind::CountAtMost(count) => Guard::CountAtMost {
             range: count_range_of(count.range)?,
-            when: match request_step::read_choice(
-                required(count.when, "a count guard's side")?, proto::When::Before as i32, proto::When::After as i32,
-            ) {
-                Some(false) => When::Before,
-                Some(true) => When::After,
-                None => return Err(invalid("A tx outcome record names no guard side")),
-            },
+            when: count_side_of(count.when)?,
         },
     })
 }
@@ -564,13 +577,21 @@ impl<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>> GuardedW
     /// row, cell and value.
     fn cells_open(&self) -> bool {
         let Some(room) = super::nesting::Room::at(6) else { return false };
-        self.then.rows.iter().chain(&self.otherwise.rows).all(|effect| match effect {
-            RowEffect::Put { rows, .. } => rows.iter().flat_map(|row| row.cells.values()).all(|cell| match cell {
-                Cell::Value(value) => super::nests_within(value, room),
-                Cell::TxTime | Cell::TxBasis => true,
-            }),
-            RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. } | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
-        })
+        self.then.rows.iter().chain(&self.otherwise.rows).all(|effect| effect_opens(effect, room))
+    }
+}
+
+fn effect_opens(effect: &RowEffect, room: super::nesting::Room) -> bool {
+    match effect {
+        RowEffect::Put { rows, .. } => rows.iter().flat_map(|row| row.cells.values()).all(|cell| cell_opens(cell, room)),
+        RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. } | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
+    }
+}
+
+fn cell_opens(cell: &Cell, room: super::nesting::Room) -> bool {
+    match cell {
+        Cell::Value(value) => super::nests_within(value, room),
+        Cell::TxTime | Cell::TxBasis => true,
     }
 }
 

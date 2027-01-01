@@ -214,9 +214,8 @@ impl SubmitFrame {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        use proto::submit_frame::Outcome;
         let mut frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
-        let timed_refusal = matches!(&frame.outcome, Some(Outcome::Refused(_)));
+        let timed_refusal = is_time_refusal(frame.outcome.as_ref());
         let order = OrderFields::take(&mut frame).open(timed_refusal).ok_or_else(invalid_frame)?;
         let retry_key = rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&present(frame.retry_key)?)
             .map_err(|_| invalid_frame())?;
@@ -227,7 +226,7 @@ impl SubmitFrame {
         if !frame_step::companions_stand(metadata_digest.is_some(), is_applied(&outcome)) { return Err(invalid_frame()); }
         let reclaimed_bounds = frame.reclaimed_bounds.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>()?;
         if !frame_step::bounds_stand(reclaimed_bounds.len(), denies_bound(&outcome)) { return Err(invalid_frame()); }
-        let opened = Self {
+        Self {
             log,
             order,
             principal: digest(frame.principal)?,
@@ -237,8 +236,12 @@ impl SubmitFrame {
             metadata_digest,
             outcome,
             reclaimed_bounds,
-        };
-        if opened.states_order() { Ok(opened) } else { Err(invalid_frame()) }
+        }.stating_order()
+    }
+
+    /// Refuses a frame that does not say why it is ordered, or says so beside an effect that does.
+    fn stating_order(self) -> Result<Self> {
+        if self.states_order() { Ok(self) } else { Err(invalid_frame()) }
     }
 
     /// Whether the frame says why it is ordered exactly where it has no effect that says it.
@@ -247,18 +250,27 @@ impl SubmitFrame {
     }
 }
 
+fn is_time_refusal(outcome: Option<&proto::submit_frame::Outcome>) -> bool {
+    matches!(outcome, Some(proto::submit_frame::Outcome::Refused(_)))
+}
+
 fn is_applied(outcome: &BatchOutcome) -> bool { matches!(outcome, BatchOutcome::Writes { .. }) }
 
 /// A refusal as its message states it. Only one of the time or of a bound has a place in the order.
 fn wire_refusal(cause: &Refusal) -> Result<proto::submit_frame::Outcome> {
     use proto::submit_frame::Outcome;
-    Ok(match cause {
-        Refusal::OutsideWindow(WindowSide::Early) => Outcome::Refused(proto::TimeRefusal::OutsideEarly as i32),
-        Refusal::OutsideWindow(WindowSide::Late) => Outcome::Refused(proto::TimeRefusal::OutsideLate as i32),
-        Refusal::ClockExhausted => Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32),
-        cause if cause.bound_denial().is_some() => Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?),
-        _ => return Err(invalid_frame()),
-    })
+    if let Some(refusal) = time_refusal(cause) { return Ok(Outcome::Refused(refusal as i32)); }
+    if cause.bound_denial().is_none() { return Err(invalid_frame()); }
+    Ok(Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?))
+}
+
+fn time_refusal(cause: &Refusal) -> Option<proto::TimeRefusal> {
+    match cause {
+        Refusal::OutsideWindow(WindowSide::Early) => Some(proto::TimeRefusal::OutsideEarly),
+        Refusal::OutsideWindow(WindowSide::Late) => Some(proto::TimeRefusal::OutsideLate),
+        Refusal::ClockExhausted => Some(proto::TimeRefusal::ClockExhausted),
+        _ => None,
+    }
 }
 
 fn denies_bound(outcome: &BatchOutcome) -> bool {

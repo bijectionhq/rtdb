@@ -72,25 +72,32 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
     column_type_said(&required(ty, "a column type")?).map_err(invalid)
 }
 
+fn total_limit(bound: Option<&rtdb_schema::model::TotalBound>) -> Limit {
+    match bound {
+        None => Limit::Unbounded(proto::Empty {}),
+        Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
+            sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
+        }),
+    }
+}
+
 fn index_def_kind(kind: &IndexKind) -> proto::typed_index_def::Kind {
     use proto::typed_index_def::{Kind, Ordered, Total};
     match kind {
         IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
         IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
-            group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
-            limit: Some(match bound {
-                None => Limit::Unbounded(proto::Empty {}),
-                Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
-                    sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
-                }),
-            }),
-            overflow: Some(self::overflow(*overflow)),
-            on_expire: Some(self::on_expire(*on_expire)),
+            group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased), limit: Some(total_limit(bound.as_ref())),
+            overflow: Some(self::overflow(*overflow)), on_expire: Some(self::on_expire(*on_expire)),
         }),
         IndexKind::Text { column, .. } => Kind::Text(column.clone()),
         IndexKind::Vector { column, router: RouterScheme::LearnedPerPartition, .. } => Kind::Vector(column.clone()),
         IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
     }
+}
+
+/// The analyzer as a definition states it: not where it is the default.
+fn stated_analyzer(analyzer: rtdb_schema::model::TextAnalyzer) -> Option<String> {
+    if analyzer == Default::default() { None } else { Some(analyzer.into()) }
 }
 
 fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
@@ -101,7 +108,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
     };
     match &index.kind {
         IndexKind::Text { analyzer, filter_fields, .. } => {
-            wire.text_analyzer = (*analyzer != Default::default()).then(|| (*analyzer).into());
+            wire.text_analyzer = stated_analyzer(*analyzer);
             wire.text_filter_fields = filter_fields.clone();
         }
         IndexKind::Vector { filter_fields, recall, model, .. } => {
@@ -136,11 +143,14 @@ fn index_kind_flags(kind: &proto::typed_index_def::Kind) -> (bool, bool, bool) {
     (matches!(kind, Kind::Text(_)), matches!(kind, Kind::Vector(_)), matches!(kind, Kind::Spatial(_)))
 }
 
+fn lacks_vector_options(index: &proto::TypedIndexDef) -> bool {
+    index.vector_filter_fields.is_empty() && index.vector_recall.is_none() && index.vector_model.is_none()
+}
+
 fn check_index_def_options(kind: &proto::typed_index_def::Kind, index: &proto::TypedIndexDef) -> Result<()> {
     let (is_text, is_vector, is_spatial) = index_kind_flags(kind);
-    let vector_opts_empty = index.vector_filter_fields.is_empty() && index.vector_recall.is_none() && index.vector_model.is_none();
     match typed_step::index_options_consistent(
-        is_text, index.text_filter_fields.is_empty(), is_vector, vector_opts_empty,
+        is_text, index.text_filter_fields.is_empty(), is_vector, lacks_vector_options(index),
         is_spatial, index.spatial_filter_fields.is_empty(),
     ) {
         IndexOptionsVerdict::Valid => Ok(()),
@@ -366,22 +376,21 @@ fn encode_leaf_filter(node: &Filter) -> Option<proto::filter::Kind> {
     })
 }
 
-fn filter(node: &Filter) -> proto::Filter {
+fn encode_compound_filter(node: &Filter) -> Option<proto::filter::Kind> {
     use proto::filter::{Filters, Kind};
-    let kind = match encode_leaf_filter(node) {
-        Some(kind) => kind,
-        None => match node {
-            Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
-            Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
-            Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
-            Filter::KeyIn { union, residual } => Kind::KeyIn(proto::filter::KeyIn {
-                sources: union.selectors().map(encode_key_source).collect(),
-                residual: residual.as_deref().map(|operand| filter(operand).into()),
-            }.into()),
-            _ => return proto::Filter { kind: None },
-        },
-    };
-    proto::Filter { kind: Some(kind) }
+    Some(match node {
+        Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
+        Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
+        Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
+        Filter::KeyIn { union, residual } => Kind::KeyIn(proto::filter::KeyIn {
+            sources: union.selectors().map(encode_key_source).collect(), residual: residual.as_deref().map(|operand| filter(operand).into()),
+        }.into()),
+        _ => return None,
+    })
+}
+
+fn filter(node: &Filter) -> proto::Filter {
+    proto::Filter { kind: encode_leaf_filter(node).or_else(|| encode_compound_filter(node)) }
 }
 
 fn index_scan(membership: &IndexedMembership) -> proto::filter::IndexScan {
@@ -455,6 +464,21 @@ fn residual_of(residual: Option<impl Into<Box<proto::Filter>>>) -> Result<Option
     residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()
 }
 
+fn interval_source_of(ranges: proto::filter::key_in::Ranges) -> Result<KeySource> {
+    let query = required(ranges.query, "an index scan")?;
+    if !typed_step::interval_registry_valid(query.group.len(), query.ordered_selector.is_some()) {
+        return Err(invalid("An interval scan supplies its bounds once"));
+    }
+    let intervals = ranges.intervals.into_iter().map(|interval| {
+        let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
+        Ok(MembershipInterval { output_prefix: interval.output_prefix, lower, upper })
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(KeySource::IndexedIntervals {
+        registry: membership_registry_of(query)?,
+        intervals: MembershipIntervalSet::new(intervals).ok_or_else(|| invalid("Expected ordered disjoint intervals"))?,
+    })
+}
+
 fn decode_key_source(source: proto::filter::key_in::Source) -> Result<KeySource> {
     use proto::filter::key_in::source::Input;
     match required(source.input, "an IN source")? {
@@ -463,20 +487,7 @@ fn decode_key_source(source: proto::filter::key_in::Source) -> Result<KeySource>
             output_prefix: scan.output_prefix,
             membership: indexed_membership_of(required(scan.query, "an index scan")?)?,
         }),
-        Input::Ranges(ranges) => {
-            let query = required(ranges.query, "an index scan")?;
-            if !typed_step::interval_registry_valid(query.group.len(), query.ordered_selector.is_some()) {
-                return Err(invalid("An interval scan supplies its bounds once"));
-            }
-            let intervals = ranges.intervals.into_iter().map(|interval| {
-                let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
-                Ok(MembershipInterval { output_prefix: interval.output_prefix, lower, upper })
-            }).collect::<Result<Vec<_>>>()?;
-            Ok(KeySource::IndexedIntervals {
-                registry: membership_registry_of(query)?,
-                intervals: MembershipIntervalSet::new(intervals).ok_or_else(|| invalid("Expected ordered disjoint intervals"))?,
-            })
-        }
+        Input::Ranges(ranges) => interval_source_of(ranges),
     }
 }
 
@@ -551,6 +562,22 @@ fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
     })
 }
 
+fn global_record(record: &rtdb_submit::submit::GlobalRef) -> proto::expected_global::Record {
+    use {proto::expected_global::Record, rtdb_submit::submit::GlobalRef};
+    match record {
+        GlobalRef::Definition(definition) => Record::Definition(table(definition)),
+        GlobalRef::Named(key) => Record::Named(key.clone()),
+    }
+}
+
+fn global_record_of(record: proto::expected_global::Record) -> Result<rtdb_submit::submit::GlobalRef> {
+    use {proto::expected_global::Record, rtdb_submit::submit::GlobalRef};
+    match record {
+        Record::Definition(table) => table_name_of(Some(table)).map(GlobalRef::Definition),
+        Record::Named(key) => valid_global_key(key).map(GlobalRef::Named),
+    }
+}
+
 pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
     use proto::typed_guard::{Kind, Unchanged};
     proto::TypedGuard {
@@ -564,11 +591,7 @@ pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
                 token: Some(witness.sealed.clone()), recipe: Some(witness.recipe.clone()),
             }),
             Guard::Global { record, generation } => Kind::Global(proto::ExpectedGlobal {
-                record: Some(match record {
-                    rtdb_submit::submit::GlobalRef::Definition(definition) =>
-                        proto::expected_global::Record::Definition(table(definition)),
-                    rtdb_submit::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
-                }),
+                record: Some(global_record(record)),
                 generation: Some(generation.0),
             }),
         }),
@@ -587,12 +610,7 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
             sealed: required(witness.token, "a query token")?, recipe: required(witness.recipe, "a query recipe")?,
         }),
         Kind::Global(wire) => Guard::Global {
-            record: match required(wire.record, "a global reference")? {
-                proto::expected_global::Record::Definition(table) =>
-                    rtdb_submit::submit::GlobalRef::Definition(table_name_of(Some(table))?),
-                proto::expected_global::Record::Named(key) =>
-                    rtdb_submit::submit::GlobalRef::Named(valid_global_key(key)?),
-            },
+            record: global_record_of(required(wire.record, "a global reference")?)?,
             generation: Version(required(wire.generation, "a global generation")?),
         },
     })
@@ -1138,16 +1156,18 @@ fn decode_define_write(define: proto::write::Define) -> Result<Write> {
     Ok(Write::Define { def, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields })
 }
 
+fn retracted_interval_of(wire: proto::TypedValidTime) -> Result<DeleteValidTime> {
+    let valid = valid_time_of(Some(wire))?;
+    let to = match valid.to { Some(to) => to, None => i64::MAX };
+    if !typed_step::retract_interval_nonempty(valid.from, to) { return Err(invalid("A retract interval must be nonempty")); }
+    Ok(DeleteValidTime::Interval(valid))
+}
+
 fn decode_delete_write(delete: proto::write::Delete) -> Result<Write> {
     let valid = match required(delete.valid, "the valid time that a delete ends")? {
         Valid::All(_) => DeleteValidTime::All,
         Valid::FromCommit(_) => DeleteValidTime::FromCommit,
-        Valid::ValidInterval(wire) => {
-            let valid = valid_time_of(Some(wire))?;
-            let to = match valid.to { Some(to) => to, None => i64::MAX };
-            if !typed_step::retract_interval_nonempty(valid.from, to) { return Err(invalid("A retract interval must be nonempty")); }
-            DeleteValidTime::Interval(valid)
-        }
+        Valid::ValidInterval(wire) => retracted_interval_of(wire)?,
     };
     Ok(Write::Delete {
         table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,

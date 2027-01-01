@@ -416,20 +416,21 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
     }
 }
 
+/// `submit`, cloned only where a guard holds a literal union to resolve.
+fn with_resolved_unions(submit: &rtdb_submit::submit::Submit) -> std::borrow::Cow<'_, rtdb_submit::submit::Submit> {
+    let mut predicates = submit.guards.iter().filter_map(|guard| guard.predicate());
+    if !predicates.any(|predicate| predicate.literal_union().is_some()) { return std::borrow::Cow::Borrowed(submit); }
+    let mut owned = submit.clone();
+    owned.resolve_literal_unions();
+    std::borrow::Cow::Owned(owned)
+}
+
 impl<'a, Work, Replay> GuardedWrite<Work, Replay, std::borrow::Cow<'a, rtdb_submit::submit::Submit>> {
     /// Borrows `submit` without cloning unless a guard contains a literal-union membership that must be resolved.
     pub fn adapter_borrowed(
         principal: [u8; 32], submit: &'a rtdb_submit::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Self {
-        let needs_resolution = submit.guards.iter().filter_map(|guard| guard.predicate())
-            .any(|predicate| predicate.literal_union().is_some());
-        let submit = if needs_resolution {
-            let mut owned = submit.clone();
-            owned.resolve_literal_unions();
-            std::borrow::Cow::Owned(owned)
-        } else {
-            std::borrow::Cow::Borrowed(submit)
-        };
+        let submit = with_resolved_unions(submit);
         Self {
             key: rtdb_submit::submit::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),

@@ -110,26 +110,30 @@ fn table_kind(cause: &Refusal) -> Result<Kind> {
     })
 }
 
+/// What is told of the bound that a group reached, and the empty message where nothing may be.
+fn capacity_exceeded(disclosure: Option<&CapacityDisclosure>) -> CapacityExceeded {
+    let Some(disclosure) = disclosure else { return CapacityExceeded::default() };
+    CapacityExceeded {
+        table: Some(crate::family::words::table(&disclosure.table)),
+        index: Some(disclosure.index.clone()),
+        scope: disclosure.scope.iter().map(typed::value).collect(),
+        full: Some(disclosure.full),
+        contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
+        first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
+            mutation_index: Some(crossing.mutation_index),
+            headroom: Some(crossing.headroom),
+        }),
+        exact_bound: Some(disclosure.exact_bound),
+    }
+}
+
 fn index_kind(cause: &Refusal) -> Result<Kind> {
     use crate::family::words::table;
     Ok(match *cause {
         Refusal::Duplicate { table: ref name, ref index, mutation } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
             table: Some(table(name)), index: Some(index.clone()), mutation: optional_ordinal(mutation),
         }),
-        Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(
-            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {
-                table: Some(table(&disclosure.table)),
-                index: Some(disclosure.index.clone()),
-                scope: disclosure.scope.iter().map(typed::value).collect(),
-                full: Some(disclosure.full),
-                contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
-                first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
-                    mutation_index: Some(crossing.mutation_index),
-                    headroom: Some(crossing.headroom),
-                }),
-                exact_bound: Some(disclosure.exact_bound),
-            }),
-        ),
+        Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(capacity_exceeded(capacity.disclosure.as_ref())),
         _ => return Err(unrecorded()),
     })
 }

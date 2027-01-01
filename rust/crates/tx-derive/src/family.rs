@@ -141,7 +141,7 @@ pub fn interval(valid: Interval) -> proto::ValidInterval {
 pub fn interval_of(valid: Option<proto::ValidInterval>) -> Result<Interval> {
     let valid = required(valid, "a valid-time interval")?;
     let (lower, upper) = bounds(valid.lower, valid.upper, "an interval")?;
-    Interval::new(Timestamp(lower), Timestamp(upper)).map_err(|error| invalid(error.message.unwrap_or_default()))
+    Interval::new(Timestamp(lower), Timestamp(upper)).map_err(unreadable)
 }
 
 pub fn cut(basis: Cut) -> proto::Cut {
@@ -346,7 +346,7 @@ fn date_of(date: proto::DateValue) -> Result<CalendarDate> {
         "A tx outcome record names no date unit",
     )?;
     let day = CivilDate::from_epoch_day(required(date.epoch_day, "a date's epoch day")?)
-        .map_err(|error| invalid(error.message.unwrap_or_default()))?;
+        .map_err(unreadable)?;
     Ok(CalendarDate::new(day, if millisecond { DateUnit::Millisecond } else { DateUnit::Day }))
 }
 
@@ -355,6 +355,9 @@ fn period_of(range: proto::TimestampTzRange) -> Result<Period> {
     Period::new(Some(lower), Some(upper))
         .ok_or_else(|| invalid("A tx outcome record holds a range that does not start before it ends"))
 }
+
+/// The refusal of a stored value, in the words of the type that it does not make.
+fn unreadable(error: Anomaly) -> Anomaly { invalid(error.message.unwrap_or_default()) }
 
 /// The value [`value_of`] carried.
 pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
@@ -366,7 +369,7 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             bit_width: narrow(family_step::u8_of(required(time.bit_width, "a time's bit width")?), "time bit width")?,
         },
         Kind::Timestamp(timestamp) => Value::timestamp(required(timestamp.value, "a timestamp's value")?, time_unit_of(timestamp.unit)?, timestamp.timezone)
-            .map_err(|error| invalid(error.message.unwrap_or_default()))?,
+            .map_err(unreadable)?,
         Kind::Duration(duration) => Value::Duration {
             value: required(duration.value, "a duration's value")?, unit: time_unit_of(duration.unit)?,
         },
