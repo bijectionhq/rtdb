@@ -22301,8 +22301,22 @@ rust/crates/keys/src/keyrings.rs	named_ordinals	shell	Groups
 rust/crates/keys/src/keyrings.rs	publication_parts	shell	Collects
 rust/crates/keys/src/keyrings/custody.rs	path	shell	Formats the lineage, origin and group into the custody storage path.
 rust/crates/keys/src/keyrings/ggm.rs	split_node	shell	Retains the sibling and descends in the order selected by split_bits.
+rust/crates/keys/src/keyrings/keyring.rs	claim_message	shell	Distinguishes
+rust/crates/keys/src/keyrings/keyring.rs	close_once	shell	Executes
+rust/crates/keys/src/keyrings/keyring.rs	closure_base	shell	Keeps
+rust/crates/keys/src/keyrings/keyring.rs	compare_payload	shell	Compares
+rust/crates/keys/src/keyrings/keyring.rs	create_and_seal	shell	Seals
+rust/crates/keys/src/keyrings/keyring.rs	empty_base	shell	Offers
+rust/crates/keys/src/keyrings/keyring.rs	generation	shell	Projects
+rust/crates/keys/src/keyrings/keyring.rs	guarded_change	shell	Pairs
+rust/crates/keys/src/keyrings/keyring.rs	message	shell	Formats
+rust/crates/keys/src/keyrings/keyring.rs	occupied_name	shell	Renders
 rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	Encodes all sixteen identifier bytes as the keyring name.
+rust/crates/keys/src/keyrings/keyring.rs	open_for_closure	shell	Opens
+rust/crates/keys/src/keyrings/keyring.rs	open_names	shell	Collects
 rust/crates/keys/src/keyrings/keyring.rs	path	shell	Formats the lineage and keyring name beneath the keyrings prefix.
+rust/crates/keys/src/keyrings/keyring.rs	resolve_family_failure	shell	Uses
+rust/crates/keys/src/keyrings/keyring.rs	update_once	shell	Checks
 rust/crates/keys/src/keyrings/keyring/format.rs	malformed_run	shell	Renders each rejection of stored::read as a typed corrupt keyring.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_names	shell	Decodes each object ordinal, checks the leaf bound and reads its name.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_subtree	shell	Reads a fixed header and passes it to subtree_fields, preserving a short read.
@@ -22479,22 +22493,22 @@ rust/crates/keys/src/keyrings/ggm.rs	puncture	shell	Rebuilds the cover from cut,
 rust/crates/keys/src/keyrings/ggm.rs	seed_at_depth12	shell	fills the prefix cache lazily along the bucket path
 rust/crates/keys/src/keyrings/ggm.rs	split	shell	partitions names using the proved child boundary and visits both subtrees
 rust/crates/keys/src/keyrings/ggm.rs	without	shell	collects and sorts named and free spans for the tiling check
-rust/crates/keys/src/keyrings/keyring.rs	acknowledged	shell	compares only a live payload and applies the landed decision with its exact next base and send outcome under page-successors
+rust/crates/keys/src/keyrings/keyring.rs	acknowledged	shell	Applies
 rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	Forwards the leaf and its arguments to rotation::add_successor
 rust/crates/keys/src/keyrings/keyring.rs	back_off	shell	sleeps for the wait that jitter draws
 rust/crates/keys/src/keyrings/keyring.rs	bind	shell	ring_step::bind decides
-rust/crates/keys/src/keyrings/keyring.rs	check_base	shell	Projects the mutation generation and delegates retirement, closure, exhaustion and doubt to swap_closed and base_step under page-successors.
-rust/crates/keys/src/keyrings/keyring.rs	close_from	shell	offers the floor on each latest copy; commit_step::swap_closed and wait_before_retry decide
+rust/crates/keys/src/keyrings/keyring.rs	check_base	shell	Uses
+rust/crates/keys/src/keyrings/keyring.rs	close_from	shell	Drives
 rust/crates/keys/src/keyrings/keyring.rs	close_swaps	shell	reads the copy to close, or none under a tombstone, and hands it to close_from
 rust/crates/keys/src/keyrings/keyring.rs	closed_through	shell	reads the closed bound of one stored keyring
 rust/crates/keys/src/keyrings/keyring.rs	closing	shell	swap_closed decides; copies the keyring with a higher floor
-rust/crates/keys/src/keyrings/keyring.rs	condemn	shell	gives each name its evidence, unread where none was shown; RingEnded::decide decides
-rust/crates/keys/src/keyrings/keyring.rs	confirm_swaps	shell	passes the closure to confirm_closure of the key home
+rust/crates/keys/src/keyrings/keyring.rs	condemn	shell	Projects
+rust/crates/keys/src/keyrings/keyring.rs	confirm_swaps	shell	Checks
 rust/crates/keys/src/keyrings/keyring.rs	create	shell	offers one keyring; ring_step::created decides
 rust/crates/keys/src/keyrings/keyring.rs	edited_payload	shell	Opens the base keyring, applies the caller edit and seals only when the keyring changed under page-successors.
 rust/crates/keys/src/keyrings/keyring.rs	family_gone	shell	asks both regions for the tombstone of a punctured family key
 rust/crates/keys/src/keyrings/keyring.rs	gone_whole	shell	asks each puncture whether it contains the object
-rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	reads the settled keyring and lists its names and the subset still open
+rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	Reads
 rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	Forwards the leaf and its arguments to rotation::is_punctured
 rust/crates/keys/src/keyrings/keyring.rs	jitter	shell	draws two bytes; keyring_step::wait_bound and wait_millis decide the wait
 rust/crates/keys/src/keyrings/keyring.rs	keep	shell	words an error as unsettled while a send has no answer; MutationSends decides
@@ -22502,7 +22516,7 @@ rust/crates/keys/src/keyrings/keyring.rs	name_object	shell	refuses by keyring_st
 rust/crates/keys/src/keyrings/keyring.rs	names	shell	reads the names of an inventory
 rust/crates/keys/src/keyrings/keyring.rs	new	shell	draws a seed, or refuses a name by keyring_step::names_keyring
 rust/crates/keys/src/keyrings/keyring.rs	object_name	shell	one lookup of a name
-rust/crates/keys/src/keyrings/keyring.rs	offer_floor	shell	commits the raised copy, or keeps the one that stands, and names what both regions then hold
+rust/crates/keys/src/keyrings/keyring.rs	offer_floor	shell	Offers
 rust/crates/keys/src/keyrings/keyring.rs	open	shell	refuses the fence, fetches the lineage key and passes both to format::open
 rust/crates/keys/src/keyrings/keyring.rs	opens	shell	one lookup of a name in an inventory
 rust/crates/keys/src/keyrings/keyring.rs	ordinal_for	shell	edit_step::ordinal_among decides
@@ -22512,19 +22526,19 @@ rust/crates/keys/src/keyrings/keyring.rs	puncture_unnamed	shell	passes each subt
 rust/crates/keys/src/keyrings/keyring.rs	read	shell	reads one keyring and opens it; open callees: stored (this file), open (this file)
 rust/crates/keys/src/keyrings/keyring.rs	read_primary	shell	reads one keyring of the primary region and opens it; open callees: open (this file)
 rust/crates/keys/src/keyrings/keyring.rs	read_to_lease	shell	reads one keyring and opens it with the lease of its family key
-rust/crates/keys/src/keyrings/keyring.rs	refusal	shell	table from each reason to keep a keyring to its text
+rust/crates/keys/src/keyrings/keyring.rs	refusal	shell	Renders
 rust/crates/keys/src/keyrings/keyring.rs	replace_successors	shell	Forwards the leaf and its arguments to rotation::replace_successors
 rust/crates/keys/src/keyrings/keyring.rs	require_intact	shell	refuses where keyring_step::punctures says so of any puncture
 rust/crates/keys/src/keyrings/keyring.rs	resolve_update	shell	Enforces unanswered's readback ruling and settles only on an exact payload match under page-successors.
-rust/crates/keys/src/keyrings/keyring.rs	retire	shell	passes the retirement of one keyring to commit of the key home
+rust/crates/keys/src/keyrings/keyring.rs	retire	shell	Retires
 rust/crates/keys/src/keyrings/keyring.rs	seal	shell	fetches the lineage key and passes it to format::seal
 rust/crates/keys/src/keyrings/keyring.rs	sealed_floor	shell	seals the copy with the raised floor, if closing made one
-rust/crates/keys/src/keyrings/keyring.rs	sealed_without_seeds	shell	seals an empty keyring, or none where the family key is gone
-rust/crates/keys/src/keyrings/keyring.rs	send_update	shell	Constructs the guarded swap or keep request, records send outcomes through acknowledged and delegates unanswered sends to resolve_update under page-successors.
+rust/crates/keys/src/keyrings/keyring.rs	sealed_without_seeds	shell	Seals
+rust/crates/keys/src/keyrings/keyring.rs	send_update	shell	Sends
 rust/crates/keys/src/keyrings/keyring.rs	settle	shell	commits the kept revision and maps held_state to the settlement result
 rust/crates/keys/src/keyrings/keyring.rs	successor_for	shell	Forwards the leaf and its arguments to rotation::successor_for
 rust/crates/keys/src/keyrings/keyring.rs	successors	shell	rotation::successors decides
-rust/crates/keys/src/keyrings/keyring.rs	update	shell	Drives the compare-and-swap loop through check_base, edited_payload, send_update and wait_before_retry under page-successors.
+rust/crates/keys/src/keyrings/keyring.rs	update	shell	Drives
 rust/crates/keys/src/keyrings/keyring.rs	update_in_step	shell	applies one change and settles a recovery region that is behind
 rust/crates/keys/src/keyrings/keyring/format.rs	aad	shell	Concatenates the format word and path for authenticated data
 rust/crates/keys/src/keyrings/keyring/format.rs	corrupt	shell	Constructs the typed keyring corruption error

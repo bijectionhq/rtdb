@@ -117314,7 +117314,11 @@
         "rtdb_keys::keyrings::ring_step::reservation": "rust/crates/keys/src/keyrings/ring_step.rs",
         "rtdb_keys::keyrings::keyrings_step::same_coverage": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::unit::unit_step::page_source": "rust/crates/keys/src/unit/unit_step.rs",
-        "rtdb_keys::keyrings::ggm::ggm_step::split_bits": "rust/crates/keys/src/keyrings/ggm_step.rs"
+        "rtdb_keys::keyrings::ggm::ggm_step::split_bits": "rust/crates/keys/src/keyrings/ggm_step.rs",
+        "rtdb_keys::keyrings::keyring::commit_step::evidence": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+        "rtdb_keys::keyrings::keyring::commit_step::family_failure": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+        "rtdb_keys::keyrings::keyring::commit_step::floor_step": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+        "rtdb_keys::keyrings::ring_step::retirement_base": "rust/crates/keys/src/keyrings/ring_step.rs"
       },
       "controls": {
         "keys_ggm_split_leaves_no_half": {
@@ -118934,6 +118938,34 @@
           "find": "(sibling_bit(bit), bit)",
           "replace": "(bit, sibling_bit(bit))",
           "defect": "Retain the half to be removed."
+        },
+        "keys_evidence": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::evidence",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "Some(value) => value,\n        None => unread,",
+          "replace": "Some(value) => unread,\n        None => unread,",
+          "defect": "Drop supplied evidence."
+        },
+        "keys_family_failure": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::family_failure",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "if gone { Ok(None) } else { Err(error) }",
+          "replace": "if !gone { Ok(None) } else { Err(error) }",
+          "defect": "Treat an unconfirmed family as retired."
+        },
+        "keys_floor_step": {
+          "function": "rtdb_keys::keyrings::keyring::commit_step::floor_step",
+          "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
+          "find": "else if wait_before_retry(attempt, limit) { FloorStep::Retry }",
+          "replace": "else if wait_before_retry(attempt, limit) { FloorStep::Busy }",
+          "defect": "Stop with a comparison still available."
+        },
+        "keys_retirement_base": {
+          "function": "rtdb_keys::keyrings::ring_step::retirement_base",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "Compared::Live(true, base) => Ok(Some(base)),",
+          "replace": "Compared::Live(true, base) => Ok(None),",
+          "defect": "Finish without retiring the created empty base."
         }
       }
     },

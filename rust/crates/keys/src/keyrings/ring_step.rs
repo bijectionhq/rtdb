@@ -151,3 +151,18 @@ pub(super) fn reservation(ordinal: u16, binding: Bind) -> Result<u16, Rejected> 
         Bind::Taken => Err(Rejected::Taken),
     }
 }
+
+/// Only the creator may retire the empty base. A competing live creation invalidates the inventory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(None) <==> held is Retired,
+        out is Err <==> held is Absent || (held matches Compared::Live(false, _)),
+        held matches Compared::Live(true, base) ==> out == Ok(Some(base)),
+))]
+pub(super) fn retirement_base<T>(held: Compared<T>) -> Result<Option<T>, ()> {
+    match held {
+        Compared::Retired => Ok(None),
+        Compared::Live(true, base) => Ok(Some(base)),
+        Compared::Absent | Compared::Live(false, _) => Err(()),
+    }
+}

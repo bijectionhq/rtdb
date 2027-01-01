@@ -105,3 +105,42 @@ pub(super) enum Unanswered {
 pub(super) fn unanswered(writes: bool, swap: bool) -> Unanswered {
     if writes || swap { Unanswered::ReadBack } else { Unanswered::Unsettled }
 }
+
+/// A missing proof of deletion must keep a named object unread.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        shown matches Some(value) ==> out == value,
+        shown is None ==> out == unread,
+))]
+pub(super) fn evidence<T>(shown: Option<T>, unread: T) -> T {
+    match shown {
+        Some(value) => value,
+        None => unread,
+    }
+}
+
+/// A failed open rules out a keyring only after both regions confirm family retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        gone ==> out == Ok(None),
+        !gone ==> out == Err(error),
+))]
+pub(super) fn family_failure<T, E>(gone: bool, error: E) -> Result<Option<T>, E> {
+    if gone { Ok(None) } else { Err(error) }
+}
+
+/// Stop immediately on a covering floor. Otherwise only a remaining comparison permits another send.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(super) enum FloorStep { Closed, Retry, Busy }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Closed <==> through <= floor,
+        out is Retry <==> floor < through && attempt + 1 < limit,
+        out is Busy <==> floor < through && attempt + 1 >= limit,
+))]
+pub(super) fn floor_step(through: u64, floor: u64, attempt: u32, limit: u32) -> FloorStep {
+    if swap_closed(Some(through), floor) { FloorStep::Closed }
+    else if wait_before_retry(attempt, limit) { FloorStep::Retry }
+    else { FloorStep::Busy }
+}
