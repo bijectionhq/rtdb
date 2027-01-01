@@ -111,29 +111,22 @@ impl TableSlug {
     pub fn data_key(&self, trie: &TrieKey) -> String { self.data_key_with_format(trie, DataFormat::ArrowIpc) }
 
     pub fn data_key_with_format(&self, trie: &TrieKey, format: DataFormat) -> String {
-        format!("{}/data/{trie}.{}", self.table_prefix(), format.extension())
+        format!("tables/{}/data/{trie}.{}", self.0, format.extension())
     }
 
-    pub fn metadata_key(&self, trie: &TrieKey) -> String { format!("{}/meta/{trie}.arrow", self.table_prefix()) }
+    pub fn metadata_key(&self, trie: &TrieKey) -> String { format!("tables/{}/meta/{trie}.arrow", self.0) }
 
     /// Every artefact derived from one trie lives under this prefix, so collecting the trie can list and delete them all.
-    pub fn artefact_prefix(&self, trie: &TrieKey) -> String { self.owner_prefix(&ArtefactOwner::Trie(trie.clone())) }
+    pub fn artefact_prefix(&self, trie: &TrieKey) -> String { format!("tables/{}/artefacts/{trie}", self.0) }
 
-    fn owner_prefix(&self, owner: &ArtefactOwner) -> String {
-        match owner {
-            ArtefactOwner::Pack(_) => format!("{}/{owner}", self.packs_prefix()),
-            _ => format!("{}/artefacts/{owner}", self.table_prefix()),
-        }
-    }
-
-    pub fn packs_prefix(&self) -> String { format!("{}/artefacts/packs", self.table_prefix()) }
+    pub fn packs_prefix(&self) -> String { format!("tables/{}/artefacts/packs", self.0) }
 
     /// Every artefact of the table, under each of its tries' and partition groups' prefixes.
-    pub fn artefacts_prefix(&self) -> String { format!("{}/artefacts", self.table_prefix()) }
+    pub fn artefacts_prefix(&self) -> String { format!("tables/{}/artefacts", self.0) }
 
     /// The owner, kind, artefact id and version an artefact key was made from, or `None` for a key `owner_artefact_key` does not make.
     pub fn parse_artefact_key(&self, key: &str) -> Option<(ArtefactOwner, String, ArtefactId, i64)> {
-        let rest = key.strip_prefix(&self.artefacts_prefix())?.strip_prefix('/')?;
+        let rest = key.strip_prefix("tables/")?.strip_prefix(self.as_str())?.strip_prefix("/artefacts/")?;
         let (packed, name) = rest.strip_prefix("packs/").map_or((false, rest), |name| (true, name));
         let read = table_name::read_artefact(name.as_bytes())?;
         let owner = ArtefactOwner::of_named(read.owner)?;
@@ -144,20 +137,24 @@ impl TableSlug {
     }
 
     pub fn artefact_key(&self, trie: &TrieKey, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
-        self.owner_artefact_key(&ArtefactOwner::Trie(trie.clone()), kind, id, definition_version)
+        self.named_artefact_key(Owner::Trie(trie.place()), kind, id, definition_version)
     }
 
     pub fn owner_artefact_key(&self, owner: &ArtefactOwner, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
+        self.named_artefact_key(owner.named(), kind, id, definition_version)
+    }
+
+    fn named_artefact_key(&self, owner: Owner, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
         for component in [kind, id.encoding.as_str()] {
             if !path_component(component) { return Err(invalid_storage_key(component)); }
         }
         let name = table_name::write_artefact(
-            &owner.named(), kind.as_bytes(), id.ordinal, id.encoding.as_bytes(), definition_version,
+            &owner, kind.as_bytes(), id.ordinal, id.encoding.as_bytes(), definition_version,
         );
         let name = spelled(name).map_err(|_| invalid_storage_key(kind))?;
         Ok(match owner {
-            ArtefactOwner::Pack(_) => format!("{}/{name}", self.packs_prefix()),
-            _ => format!("{}/{name}", self.artefacts_prefix()),
+            Owner::Pack(_) => format!("tables/{}/artefacts/packs/{name}", self.0),
+            Owner::Trie(_) | Owner::Group(_) => format!("tables/{}/artefacts/{name}", self.0),
         })
     }
 
@@ -533,6 +530,30 @@ mod catalog_retirement_tests {
     }
 
     #[test]
+    fn table_paths_preserve_slug_boundaries_and_pack_routing() {
+        let slug = TableSlug::recorded("café").unwrap();
+        let trie: TrieKey = "l02-rc-p1-b05-s02-e03".parse().unwrap();
+        assert_eq!(slug.table_prefix(), "tables/café");
+        assert_eq!(slug.artefacts_prefix(), "tables/café/artefacts");
+        assert_eq!(slug.packs_prefix(), "tables/café/artefacts/packs");
+        assert_eq!(slug.metadata_key(&trie), "tables/café/meta/l02-rc-p1-b05-s02-e03.arrow");
+        assert_eq!(slug.data_key(&trie), "tables/café/data/l02-rc-p1-b05-s02-e03.arrow");
+        let id = ArtefactId::new(1, "raw");
+        let direct = slug.artefact_key(&trie, "test", &id, -1).unwrap();
+        assert_eq!(direct, format!("{}/test/1~raw-v-1.bin", slug.artefact_prefix(&trie)));
+        let group = trie.part_group().unwrap();
+        let pack = ArtefactPack::new(group.members()).unwrap();
+        for owner in [ArtefactOwner::Trie(trie), ArtefactOwner::Group(group), ArtefactOwner::Pack(pack)] {
+            let key = slug.owner_artefact_key(&owner, "test", &id, -1).unwrap();
+            let prefix = if matches!(owner, ArtefactOwner::Pack(_)) { slug.packs_prefix() } else { slug.artefacts_prefix() };
+            assert_eq!(key, format!("{prefix}/{owner}/test/1~raw-v-1.bin"));
+            assert_eq!(slug.parse_artefact_key(&key), Some((owner, "test".into(), id.clone(), -1)));
+            assert!(slug.parse_artefact_key(&key.replace("café", "caféx")).is_none());
+            assert!(slug.parse_artefact_key(&key.replace("/artefacts/", "/artefact/")).is_none());
+        }
+    }
+
+    #[test]
     fn data_format_keys_name_their_format() {
         let slug = TableSlug::for_oid(16_384);
         let l2: TrieKey = "l02-r20260501-p03-b110".parse().unwrap();
@@ -643,8 +664,8 @@ pub fn derived_object_key(
     format: FormatGeneration,
 ) -> String {
     format!(
-        "{}/artefacts/{owner}/{kind}/{}/{build}.{format}",
-        slug.table_prefix(),
+        "tables/{}/artefacts/{owner}/{kind}/{}/{build}.{format}",
+        slug.as_str(),
         origin.key_segment(),
     )
 }
