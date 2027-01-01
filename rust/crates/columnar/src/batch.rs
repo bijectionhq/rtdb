@@ -4,6 +4,7 @@ use arrow_array::{
     Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, StructArray, UnionArray,
 };
 use arrow_schema::{DataType, Field as ArrowField};
+use arrow_select::filter::FilterBuilder;
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::memory::{cover_built, sole_charge};
@@ -2445,9 +2446,34 @@ impl ColumnBatch {
             return self.slice(rows.start, rows.len(), memory);
         }
         let reservation = self.reserve_filter_output(selected, span.is_some(), memory)?;
-        let predicate = arrow_select::filter::FilterBuilder::new(selection.mask()).build();
-        let columns = self.columns.into_iter().map(|column| filter_one_column(column, &predicate, selection, span.as_ref())).collect::<Result<Vec<_>>>()?;
+        let scratch = self.filter_index_scratch(selected, memory);
+        let builder = FilterBuilder::new(selection.mask());
+        let builder = if scratch.is_some() { builder.optimize() } else { builder };
+        let predicate = builder.build();
+        let columns = self.columns.into_iter().map(|column| {
+            filter_one_column(column, &predicate, selection, span.as_ref())
+        }).collect::<Result<Vec<_>>>()?;
+        drop((predicate, scratch));
         Self::settled(columns, selected, reservation)
+    }
+
+    /// Arrow can share a materialized selection across arrays.
+    /// Its other strategy walks the same mask lazily and needs no index storage.
+    fn filter_index_scratch(&self, selected: usize, memory: &Arc<MemoryBudget>) -> Option<Arc<MemoryReservation>> {
+        if selected == 0 || selected == self.len { return None; }
+        let mut arrays = self.columns.iter().filter_map(|column| match column {
+            Column::Arrow { array, .. } => Some(array),
+            Column::Selected(_) => None,
+        });
+        let first = arrays.next()?;
+        if arrays.next().is_none() && !FilterBuilder::is_optimize_beneficial(first.data_type()) { return None; }
+
+        // Arrow 60 allocates either exactly one index per survivor or a growing vector of (start, end) runs.
+        // Each run needs a survivor and consecutive runs need a gap. Cover old and doubled storage during growth.
+        let runs = selected.min(self.len.checked_sub(selected)?.checked_add(1)?);
+        let indices = batch_step::column_batch_capacity_bytes(selected, size_of::<usize>())?;
+        let slices = batch_step::column_batch_capacity_bytes(runs, 3 * size_of::<(usize, usize)>())?;
+        memory.try_reserve(indices.max(slices))
     }
 
     fn reserve_filter_output(&self, selected: usize, has_span: bool, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
@@ -2961,6 +2987,42 @@ mod row_roundtrip_tests {
         assert!(batch.project(&[0, 0], &destination).err().unwrap().is_memory_exhausted());
         assert_eq!(memory.used_bytes(), 0);
         assert_eq!(destination.used_bytes(), 0);
+    }
+
+    #[test]
+    fn wide_filters_reuse_positions_when_funded_and_stream_the_same_sliced_mask_otherwise() {
+        let source = MemoryBudget::new(1 << 20);
+        let len = 512;
+        for dense in [false, true] {
+            let keep = |row: usize| (row % 67 == 0) != dense;
+            let bits = std::iter::repeat_n(true, 5).chain((0..len).map(keep)).collect::<arrow_buffer::BooleanBuffer>();
+            let mask = PredicateSelection::settled(bits.slice(5, len), source.reserve(1024).unwrap()).unwrap();
+            for tight in [true, false] {
+                let columns = (0..4).map(|index| {
+                    let values = (0..len).map(|row| (row % 7 != 0).then_some((row + index) as i64));
+                    Column::Arrow {
+                        array: Arc::new(values.collect::<arrow_array::Int64Array>()),
+                        field: Arc::new(ArrowField::new(format!("v{index}"), DataType::Int64, true)),
+                        logical: Some(LogicalType::Scalar(ScalarType::I64).maybe()),
+                    }
+                }).collect();
+                let batch = ColumnBatch::settled(columns, len, source.reserve(1 << 16).unwrap()).unwrap();
+                let bytes = batch.reservation.bytes();
+                let memory = MemoryBudget::new(if tight { bytes } else { 1 << 20 });
+                let filtered = batch.select_predicate(&mask, &memory).unwrap();
+                assert_eq!(memory.peak_bytes() > bytes, !tight);
+                assert_eq!(filtered.len, mask.count());
+                for (offset, row) in (0..len).filter(|&row| keep(row)).enumerate() {
+                    for (index, column) in filtered.columns.iter().enumerate() {
+                        let expected = if row % 7 == 0 { Value::Null } else { Value::I64((row + index) as i64) };
+                        assert_eq!(column.value(offset).unwrap(), expected);
+                    }
+                }
+                drop(filtered);
+                assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+        assert_eq!(source.used_bytes(), 0);
     }
 
     #[test]
