@@ -124,6 +124,23 @@ pub fn derived_objects(file: &publication::File, incidents: &dyn rtdb_observe::I
     }).collect()
 }
 
+/// Membership for both the lost-page check and the rewrite, over the same original page numbers.
+pub(super) enum ReachedPages<'a> {
+    Selected(&'a BTreeSet<u32>),
+    Whole(std::ops::Range<u32>),
+    Untouched,
+}
+
+impl ReachedPages<'_> {
+    pub(super) fn contains(&self, page: &u32) -> bool {
+        match self {
+            Self::Selected(pages) => pages.contains(page),
+            Self::Whole(pages) => pages.contains(page),
+            Self::Untouched => false,
+        }
+    }
+}
+
 /// One file as a member of the erase job's subtree reads it, reached by the erase.
 pub(super) struct FileView<'a> {
     pub(super) descriptor: &'a publication::File,
@@ -139,7 +156,7 @@ pub(super) struct FileView<'a> {
     /// The pages of `original` it reads from patch pages.
     pub(super) overlay: &'a BTreeMap<u32, PatchPage>,
     /// The pages of `original` the erase reached.
-    pub(super) reached: &'a BTreeSet<u32>,
+    pub(super) reached: ReachedPages<'a>,
     pub(super) table: &'a TableRef,
     pub(super) seed: StatsSeed,
     /// The scopes the reading member follows a successor of, nearest first.

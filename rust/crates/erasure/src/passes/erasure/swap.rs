@@ -37,7 +37,7 @@ use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
     fold::{Followers, fold_file},
-    patch::{FileView, Patcher, PublishedDependencies, WrittenPatch},
+    patch::{FileView, Patcher, PublishedDependencies, ReachedPages, WrittenPatch},
     plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
     posting_wait::PostingWait,
 };
@@ -1098,7 +1098,7 @@ impl<'a> EraseSwap<'a> {
         }
         let site = FileView {
             descriptor, trie, view, metadata, original: &original, seal, header: &header,
-            overlay, reached: &reached_pages, table, seed: *seed, follows,
+            overlay, reached: reached_pages, table, seed: *seed, follows,
         };
         written.push(patcher.patch_file(
             &site, file_subjects, erased.closed_units, source, retracted, routers, sealing.as_ref(), (issuer, erased.position), leaves,
@@ -1106,11 +1106,11 @@ impl<'a> EraseSwap<'a> {
         Ok(())
     }
 
-    fn reached_pages(data: Option<&Reach>, count: u32) -> BTreeSet<u32> {
+    fn reached_pages(data: Option<&Reach>, count: u32) -> ReachedPages<'_> {
         match data {
-            Some(Reach::Pages(pages)) => pages.clone(),
-            Some(Reach::Whole) => (0..count).collect(),
-            Some(Reach::Untouched) | None => BTreeSet::new(),
+            Some(Reach::Pages(pages)) => ReachedPages::Selected(pages.as_ref()),
+            Some(Reach::Whole) => ReachedPages::Whole(0..count),
+            Some(Reach::Untouched) | None => ReachedPages::Untouched,
         }
     }
 
@@ -1684,6 +1684,25 @@ fn rand_landing(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16]> {
     let mut landing = [0; 16];
     entropy.fill_bytes(&mut landing).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(landing)
+}
+
+#[test]
+fn patch_membership_borrows_sparse_routes_and_bounds_whole_files_by_the_header() {
+    let pages = Arc::new(BTreeSet::from([0, 8, 11]));
+    let reach = Reach::pages(Arc::clone(&pages));
+    let selected = EraseSwap::reached_pages(Some(&reach), 12);
+    assert!(matches!(&selected, ReachedPages::Selected(held) if std::ptr::eq(*held, pages.as_ref())));
+    for page in 0..=12 {
+        assert_eq!(selected.contains(&page), pages.contains(&page));
+    }
+    let whole = Reach::Whole;
+    let all = EraseSwap::reached_pages(Some(&whole), u32::MAX);
+    assert!(all.contains(&0));
+    assert!(all.contains(&(u32::MAX - 1)));
+    assert!(!all.contains(&u32::MAX));
+    assert!(!EraseSwap::reached_pages(Some(&Reach::Whole), 0).contains(&0));
+    assert!(!EraseSwap::reached_pages(Some(&Reach::Untouched), 1).contains(&0));
+    assert!(!EraseSwap::reached_pages(None, 1).contains(&0));
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@
 //! statistics, write history and other derived files) or over a whole table (its sketch page) is reached whole.
 //! Catalog pages and roots are value-free and are never reached.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_storage_encoding::object::published_object_key;
@@ -52,19 +52,19 @@ pub enum PageKind {
 pub enum Reach {
     Untouched,
     /// The pages an erased version reached, as the object's page index routes them.
-    Pages(BTreeSet<u32>),
+    Pages(Arc<BTreeSet<u32>>),
     /// The object as a whole, with no page named.
     Whole,
 }
 
 impl Reach {
     /// `pages` of an object, untouched where there are none.
-    pub fn pages(pages: BTreeSet<u32>) -> Self {
+    pub fn pages(pages: Arc<BTreeSet<u32>>) -> Self {
         if footprint_step::is_touched(footprint_step::of_pages(pages.len())) { Self::Pages(pages) } else { Self::Untouched }
     }
 
     /// The pages that a data file's index routes an erase to, or the whole object where it has no pages to name.
-    fn routed(sealed: bool, pages: Option<BTreeSet<u32>>) -> Self {
+    fn routed(sealed: bool, pages: Option<Arc<BTreeSet<u32>>>) -> Self {
         if !footprint_step::names_pages(sealed, pages.is_some()) { return Self::Whole; }
         Self::pages(pages.unwrap_or_default())
     }
@@ -79,8 +79,8 @@ impl Reach {
         }
     }
 
-    fn into_pages(self) -> BTreeSet<u32> {
-        match self { Self::Pages(pages) => pages, Self::Untouched | Self::Whole => BTreeSet::new() }
+    fn into_pages(self) -> Arc<BTreeSet<u32>> {
+        match self { Self::Pages(pages) => pages, Self::Untouched | Self::Whole => Arc::default() }
     }
 
     /// The union of two locators' reach into one object: whole once either is.
@@ -90,7 +90,10 @@ impl Reach {
             Union::Right => other,
             Union::Both => {
                 let mut pages = self.into_pages();
-                pages.extend(other.into_pages());
+                let more = other.into_pages();
+                if !Arc::ptr_eq(&pages, &more) {
+                    Arc::make_mut(&mut pages).extend(more.iter().copied());
+                }
                 Self::Pages(pages)
             }
         }
@@ -118,7 +121,7 @@ pub enum Site<'a> {
 pub trait PageIndex: Send + Sync {
     /// The unit pages of `file`'s data object that hold a version of a subject of `table` at or below `t_e`, as its
     /// page index routes them; `None` where it has no page index to route through.
-    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>>;
+    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<Arc<BTreeSet<u32>>>>;
 }
 
 /// A page kind's locator: from the subjects of an erase to the pages their versions reached at one site.
@@ -339,11 +342,11 @@ mod tests {
     use super::*;
 
     /// A page index routing every subject to the pages it names.
-    struct Routed(Option<BTreeSet<u32>>);
+    struct Routed(Option<Arc<BTreeSet<u32>>>);
 
     #[async_trait::async_trait]
     impl PageIndex for Routed {
-        async fn data_pages(&self, _: &TableRef, _: &publication::File, _: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
+        async fn data_pages(&self, _: &TableRef, _: &publication::File, _: &ErasedSubjects) -> Result<Option<Arc<BTreeSet<u32>>>> {
             Ok(self.0.clone())
         }
     }
@@ -386,9 +389,19 @@ mod tests {
 
     #[test]
     fn a_reach_is_whole_once_any_locator_reaches_the_object_whole() {
-        assert_eq!(Reach::pages(BTreeSet::new()), Reach::Untouched);
-        assert_eq!(Reach::pages([1].into()).union(Reach::pages([3].into())), Reach::Pages([1, 3].into()));
-        assert_eq!(Reach::pages([1].into()).union(Reach::Whole), Reach::Whole);
+        assert_eq!(Reach::pages(Arc::default()), Reach::Untouched);
+        assert_eq!(Reach::pages(Arc::new([1].into())).union(Reach::Whole), Reach::Whole);
+    }
+
+    #[test]
+    fn union_shares_identical_routes_and_keeps_each_cached_answer_immutable() {
+        let cached = Arc::new(BTreeSet::from([1, 3]));
+        let reach = Reach::pages(Arc::clone(&cached));
+        let same = reach.clone().union(reach.clone());
+        assert!(matches!(same, Reach::Pages(pages) if Arc::ptr_eq(&pages, &cached)));
+        let combined = reach.union(Reach::pages(Arc::new([3, 5].into())));
+        assert_eq!(combined, Reach::Pages(Arc::new([1, 3, 5].into())));
+        assert_eq!(*cached, BTreeSet::from([1, 3]));
     }
 
     #[tokio::test]
@@ -404,7 +417,7 @@ mod tests {
             planned: None,
         });
         let site = Site::File { table: &table, file: &descriptor };
-        let reached = footprint(&site, &erased, &Routed(Some([4].into()))).await.unwrap();
+        let reached = footprint(&site, &erased, &Routed(Some(Arc::new([4].into())))).await.unwrap();
         let expected = [1, 2, 8, 5, 3].map(|seq| object_key(&sealed(1, seq)).unwrap());
         assert_eq!(reached.iter().map(|one| &one.object).collect::<Vec<_>>(), expected.each_ref());
         assert_eq!(reached[0].kind, PageKind::Data);
@@ -415,12 +428,12 @@ mod tests {
     #[test]
     fn adjacent_and_separated_routes_union_pages_in_the_first_slot() {
         let mut reached: Vec<_> = [2, 2, 1, 2, 1].into_iter().zip(0..).map(|(seq, page)| ObjectReach {
-            kind: PageKind::Data, object: object_key(&sealed(10, seq)).unwrap(), reach: Reach::pages([page].into()),
+            kind: PageKind::Data, object: object_key(&sealed(10, seq)).unwrap(), reach: Reach::pages(Arc::new([page].into())),
         }).collect();
         merge_reach(&mut reached);
         assert_eq!(reached.len(), 2);
-        assert_eq!(reached[0].reach, Reach::Pages([0, 1, 3].into()));
-        assert_eq!(reached[1].reach, Reach::Pages([2, 4].into()));
+        assert_eq!(reached[0].reach, Reach::Pages(Arc::new([0, 1, 3].into())));
+        assert_eq!(reached[1].reach, Reach::Pages(Arc::new([2, 4].into())));
     }
 
     #[tokio::test]
@@ -428,9 +441,10 @@ mod tests {
         let (table, erased) = subjects();
         let file = file(50);
         let site = Site::File { table: &table, file: &file };
-        let reached = footprint(&site, &erased, &Routed(Some([4].into()))).await.unwrap();
+        let pages = Arc::new(BTreeSet::from([4]));
+        let reached = footprint(&site, &erased, &Routed(Some(Arc::clone(&pages)))).await.unwrap();
         let data = reached.iter().find(|object| object.kind == PageKind::Data).expect("the data object is reached");
-        assert_eq!(data.reach, Reach::Pages([4].into()), "the page index routes the subject to one page");
+        assert!(matches!(&data.reach, Reach::Pages(held) if Arc::ptr_eq(held, &pages)));
         let statistics = reached.iter().find(|object| object.kind == PageKind::Statistics).expect("the statistics are reached");
         assert_eq!(statistics.reach, Reach::Whole, "statistics cover every row");
 
@@ -441,7 +455,7 @@ mod tests {
     #[tokio::test]
     async fn a_file_whose_versions_all_follow_the_erase_is_untouched_and_catalog_pages_never_are() {
         let (table, erased) = subjects();
-        let index = Routed(Some([0].into()));
+        let index = Routed(Some(Arc::new([0].into())));
         let (at_t_e, later) = (file(100), file(101));
         let reached = DataLocator.reach(&Site::File { table: &table, file: &at_t_e }, &erased, &index).await.unwrap();
         assert!(!reached.is_empty(), "a version at t_e is erased");

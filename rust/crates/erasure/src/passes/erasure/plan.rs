@@ -708,7 +708,7 @@ pub struct Unrouted;
 
 #[async_trait::async_trait]
 impl PageIndex for Unrouted {
-    async fn data_pages(&self, _: &TableRef, _: &publication::File, _: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> { Ok(None) }
+    async fn data_pages(&self, _: &TableRef, _: &publication::File, _: &ErasedSubjects) -> Result<Option<Arc<BTreeSet<u32>>>> { Ok(None) }
 }
 
 /// Exact data-page lookups for one erase attempt, shared by every retained root.
@@ -719,7 +719,7 @@ pub(super) struct SegmentPages<'a> {
     buffers: Arc<BufferPool>,
     closed_units: &'a [[u8; 32]],
     dependencies: ReceiptDependencies,
-    located: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), BTreeSet<u32>>>,
+    located: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), Arc<BTreeSet<u32>>>>,
     /// The versions found by unit in each data view, by its metadata.
     held: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), Option<Arc<HeldVersions>>>>,
     /// The versions without an image in each data view, by its metadata.
@@ -835,7 +835,7 @@ impl RootPages<'_, '_> {
     async fn cached_pages(
         &self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects,
         slug: &rtdb_format_keys::table_keys::TableSlug, key: ObjectKey,
-    ) -> Result<Option<BTreeSet<u32>>> {
+    ) -> Result<Option<Arc<BTreeSet<u32>>>> {
         let segments = self.segments;
         let identity = (self.source, table.clone(), key);
         if let Some(pages) = segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&identity).cloned() {
@@ -849,20 +849,20 @@ impl RootPages<'_, '_> {
     async fn locate_pages(
         &self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects,
         slug: &rtdb_format_keys::table_keys::TableSlug, key: &ObjectKey,
-    ) -> Result<BTreeSet<u32>> {
+    ) -> Result<Arc<BTreeSet<u32>>> {
         let segments = self.segments;
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&segments.buffers, &segments.storage.options().memory, slug, &trie, table);
         let found = content.locate(erased).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
-        Ok(segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?)
+        Ok(Arc::new(segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?))
     }
 }
 
 #[async_trait::async_trait]
 impl PageIndex for RootPages<'_, '_> {
-    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
-        if !crate::footprint::names_table(table, erased) { return Ok(Some(BTreeSet::new())) }
+    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<Arc<BTreeSet<u32>>>> {
+        if !crate::footprint::names_table(table, erased) { return Ok(Some(Arc::default())) }
         // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file)? else { return Ok(None) };
@@ -1373,7 +1373,9 @@ impl<'a> ErasePlan<'a> {
     pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
-        SegmentPages::new(self.storage, subjects, &[]).at(catalog, SourceCut::same_line_fixture(subjects.version)).data_pages(table, file, subjects).await
+        let pages = SegmentPages::new(self.storage, subjects, &[]).at(catalog, SourceCut::same_line_fixture(subjects.version))
+            .data_pages(table, file, subjects).await?;
+        Ok(pages.map(Arc::unwrap_or_clone))
     }
 }
 
