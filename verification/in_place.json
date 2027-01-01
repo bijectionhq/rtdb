@@ -16264,6 +16264,7 @@
         "rtdb_blob::profile::profile_step::retention": "rust/crates/blob/src/profile_step.rs",
         "rtdb_blob::profile::profile_step::unversioned": "rust/crates/blob/src/profile_step.rs",
         "rtdb_blob::profile::profile_step::versioned": "rust/crates/blob/src/profile_step.rs",
+        "rtdb_blob::provider::provider_w47_step::StageContent::into_parts": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::abort_action": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::after_cursor": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::continuation": "rust/crates/blob/src/provider/provider_w47_step.rs",
@@ -16646,6 +16647,13 @@
           "find": "body.len() == 1 && matches!(body.first().copied(), Some(b'F'))",
           "replace": "body.len() == 1",
           "defect": "Take any body of one byte for a fork allocation."
+        },
+        "blob_stage_read_digest": {
+          "function": "rtdb_blob::provider::provider_w47_step::StageContent::into_parts",
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "Self::Read(bytes) => (bytes, None)",
+          "replace": "Self::Read(bytes) => (bytes, Some([0u8; 32]))",
+          "defect": "Supplies an unchecked zero digest for a read-back stage, skipping the receipt hash."
         },
         "blob_ready_start": {
           "function": "rtdb_blob::provider::provider_w47_step::ready_start",

@@ -5,6 +5,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only a fork carries a digest checked against these exact bytes.
+pub(super) enum StageContent<T> {
+    Read(T),
+    VerifiedFork { bytes: T, digest: [u8; 32] },
+}
+
+impl<T> StageContent<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            StageContent::Read(bytes) => (bytes, None),
+            StageContent::VerifiedFork { bytes, digest } => (bytes, Some(digest)),
+        },
+    ))]
+    pub(super) fn into_parts(self) -> (T, Option<[u8; 32]>) {
+        match self {
+            Self::Read(bytes) => (bytes, None),
+            Self::VerifiedFork { bytes, digest } => (bytes, Some(digest)),
+        }
+    }
+}
+
 pub(super) enum AbortAction {
     Revoke,
     Ended,

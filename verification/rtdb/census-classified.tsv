@@ -3880,6 +3880,9 @@ rust/crates/blob/src/provider.rs	delete_observed	shell	Sends one delete under th
 rust/crates/blob/src/provider.rs	end_stage	shell	Reads the stage and dispatches abort_action.
 rust/crates/blob/src/provider.rs	receipted	shell	Checks the tag before hashing and the digest afterward with field_matches.
 rust/crates/blob/src/provider.rs	verify_receipt	shell	Reads the current tagged object only for a published_receipt, returns None on either absence and delegates comparison to receipted.
+rust/crates/blob/src/provider.rs	finish_stage	shell	Claims the observed generation by conditional write, calls publish_ready and writes the receipt against the returned claim tag.
+rust/crates/blob/src/provider.rs	staged_bytes	shell	Slices the Bytes buffer at the offset certified by ready_start and maps rejection to a provider error.
+rust/crates/blob/src/provider.rs	verified_fork	shell	Builds the ready record from into_verified_bytes and pairs its staged_bytes slice with the checked digest.
 rust/crates/blob/src/provider/versions.rs	check_selector	shell	Runs the selector check of an S3 source and accepts every selector of a bearer source.
 rust/crates/blob/src/provider/versions.rs	current	shell	Clones the pinned S3 store or runs the opener of a bearer source for one with a fresh token.
 rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty and confirms absence by listing again.

@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod provider_w47_step;
 
-use provider_w47_step::{AbortAction, Receipt};
+use provider_w47_step::{AbortAction, Receipt, StageContent};
 use std::{num::NonZeroUsize, ops::Range, sync::Arc};
 
 use async_trait::async_trait;
@@ -287,14 +287,7 @@ async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<StageEnd> {
     }
 }
 
-/// A separate completion reads a ready record back.
-/// A fork already holds its exact bytes and checked digest.
-enum StageContent {
-    Read(Bytes),
-    VerifiedFork { bytes: Bytes, digest: [u8; 32] },
-}
-
-impl StageContent {
+impl StageContent<Bytes> {
     fn staged_bytes(key: &ObjectKey, ready: &Bytes) -> Result<Bytes> {
         let start = provider_w47_step::ready_start(ready)
             .ok_or_else(|| Error::Remote { key: key.to_string(), message: "Upload already claimed".into() })?;
@@ -306,21 +299,11 @@ impl StageContent {
         let bytes = Self::staged_bytes(key, &ready)?;
         Ok((ready, Self::VerifiedFork { bytes, digest: expected.sha256 }))
     }
-
-    fn into_parts(self) -> (Bytes, [u8; 32]) {
-        match self {
-            Self::Read(bytes) => {
-                let digest = sha256(&bytes);
-                (bytes, digest)
-            }
-            Self::VerifiedFork { bytes, digest } => (bytes, digest),
-        }
-    }
 }
 
 /// Claim the observed stage before publishing and bind its terminal receipt to that claim.
 async fn finish_stage(
-    store: &dyn ObjectStore, name: &str, key: &ObjectKey, content: StageContent, generation: Tag,
+    store: &dyn ObjectStore, name: &str, key: &ObjectKey, content: StageContent<Bytes>, generation: Tag,
 ) -> Result<CreateOutcome> {
     // Only the winner of this CAS may send the publish request.
     let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
@@ -336,8 +319,9 @@ const PART_BYTES: usize = 8 << 20;
 
 /// The stage has already been claimed.
 /// A single part needs only the conditional publication request, with the same absence guard as multipart completion.
-async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, content: StageContent) -> Result<(CreateOutcome, Bytes)> {
-    let (bytes, digest) = content.into_parts();
+async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, content: StageContent<Bytes>) -> Result<(CreateOutcome, Bytes)> {
+    let (bytes, verified) = content.into_parts();
+    let digest = verified.unwrap_or_else(|| sha256(&bytes));
     let result = if bytes.len() <= PART_BYTES {
         store.put_if_none_match(key.as_str(), bytes).await
     } else {
@@ -680,7 +664,8 @@ mod tests {
             let (ready, content) = StageContent::verified_fork(&key, StagePayload(bytes.clone()), expected).unwrap();
             let (body, digest) = content.into_parts();
             assert_eq!(body, bytes);
-            assert_eq!(digest, expected.sha256);
+            assert_eq!(digest, Some(expected.sha256));
+            assert_eq!(StageContent::Read(bytes.clone()).into_parts(), (bytes, None));
             assert_eq!(ready.first(), Some(&b'R'));
             if !body.is_empty() { assert_eq!(body.as_ptr(), ready[1..].as_ptr()); }
         }
