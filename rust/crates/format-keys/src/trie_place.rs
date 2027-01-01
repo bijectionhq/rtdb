@@ -143,7 +143,10 @@ pub(crate) fn siblings(parent: &[u8]) -> Vec<Vec<u8>> {
         decreases 4 - bucket,
     ))]
     while bucket < BUCKETS {
-        let mut part = first_steps(parent, parent.len());
+        let mut part = Vec::with_capacity(parent.len().saturating_add(1));
+        part.extend_from_slice(parent);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(part@ =~= parent@); }
         part.push(bucket);
         #[cfg(verus_keep_ghost)]
         proof! { assert(part@ =~= parent@.push(bucket)); }

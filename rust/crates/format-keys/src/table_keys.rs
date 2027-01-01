@@ -295,7 +295,7 @@ impl TrieKey {
     /// Level 0, level 1 and the levelled level-2 historical tries belong to none.
     pub fn part_group(&self) -> Option<PartGroup> {
         let part = trie_place::shared_part(self.level, self.recency.is_some(), &self.part)?;
-        Some(PartGroup { parent: Self { part, ..self.clone() } })
+        Some(PartGroup { parent: Self { part, ..*self } })
     }
 }
 
@@ -310,10 +310,11 @@ pub struct PartGroup { parent: TrieKey }
 
 impl PartGroup {
     /// The group of the siblings under `parent`, `None` where no merge writes such siblings.
-    fn under(parent: TrieKey) -> Option<Self> {
-        let mut member = parent.clone();
-        member.part.push(0);
-        member.part_group().filter(|group| group.parent == parent)
+    fn under(mut parent: TrieKey) -> Option<Self> {
+        parent.part.push(0);
+        let group = parent.part_group()?;
+        parent.part.pop()?;
+        (group.parent == parent).then_some(group)
     }
 
     pub fn level(&self) -> i64 { self.parent.level }
@@ -321,7 +322,7 @@ impl PartGroup {
     pub fn through(&self) -> Version { self.parent.through }
     /// In bucket order.
     pub fn members(&self) -> Vec<TrieKey> {
-        trie_place::siblings(&self.parent.part).into_iter().map(|part| TrieKey { part, ..self.parent.clone() }).collect()
+        trie_place::siblings(&self.parent.part).into_iter().map(|part| TrieKey { part, ..self.parent }).collect()
     }
 }
 
@@ -483,6 +484,27 @@ mod catalog_retirement_tests {
         for bad in ["l01-r+c-b05", "l01-r+99991231-b05", "l01-r++100000101-b05", "l01-rc-b+05"] {
             assert!(bad.parse::<TrieKey>().is_err());
         }
+    }
+
+    #[test]
+    fn sibling_paths_retain_the_date_ordinal_epoch_and_complete_parent() {
+        for depth in [0, 1, 16, 63] {
+            let mut path = vec![2; depth];
+            path.push(3);
+            let member = TrieKey::new(3, Some(CivilDate::from_ymd(2026, 12, 31).unwrap()), path, Version(u64::MAX))
+                .unwrap().at_ordinal(17).after_epoch(8).unwrap();
+            let group = member.part_group().unwrap();
+            assert_eq!(group.to_string().parse::<PartGroup>().unwrap(), group);
+            let siblings = group.members();
+            assert_eq!(siblings.len(), usize::from(BRANCH_FACTOR));
+            for (bucket, sibling) in (0..BRANCH_FACTOR).zip(siblings) {
+                let mut expected = member.clone();
+                *expected.part.last_mut().unwrap() = bucket;
+                assert_eq!(sibling, expected);
+                assert_eq!(sibling.part_group().as_ref(), Some(&group));
+            }
+        }
+        assert!("g02-r20261231-p1-b05".parse::<PartGroup>().is_err());
     }
 
     #[test]
