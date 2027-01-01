@@ -1155,7 +1155,10 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             let whole = view.reads.range(&stored, lo, hi)?;
             let whole = |cut| shown(whole.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), cut);
             for (cut, since) in cuts.iter().zip(all_read(cuts.iter().map(|cut| rows::rows_since(view, &stored, &range, cut.basis.version())))?) {
-                assert_eq!(shown(since.iter().map(|(id, events)| (id.as_slice(), *events)).collect(), *cut)?, whole(*cut)?, "{cut:?}");
+                let keys = view.reads.keys(&stored, lo, hi)?;
+                assert!(since.iter().all(|(id, _)| keys.iter().any(|key| std::ptr::eq(*id, key.as_slice()))));
+                assert!(since.windows(2).all(|pair| pair[0].0 < pair[1].0));
+                assert_eq!(shown(since, *cut)?, whole(*cut)?, "{cut:?}");
             }
             let sought = view.reads.seek(&stored, lo, hi)?;
             let standing = shown(sought.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), view.cut)?;

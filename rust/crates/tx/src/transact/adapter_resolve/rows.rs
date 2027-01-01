@@ -127,11 +127,11 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
 }
 
 /// The events of the row at each storage key of `keys` of `table` after `since`, and those that stood there, newest first.
-pub(super) fn changed_points<'v>(
-    view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>, since: Version,
-) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+pub(super) fn changed_points<'v, K: AsRef<[u8]>>(
+    view: &'v View<'_>, table: &TableRef, keys: impl IntoIterator<Item = K>, since: Version,
+) -> Result<Vec<(K, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
-        let iid = view.reads.binary_iid(table, &key)?;
+        let iid = view.reads.binary_iid(table, key.as_ref())?;
         Ok((key, view.reads.since(table, iid, since.0)?))
     }))
 }
@@ -140,9 +140,10 @@ pub(super) fn changed_points<'v>(
 /// row that was deleted since is among them.
 pub(super) fn rows_since<'v>(
     view: &'v View<'_>, table: &TableRef, (lo, hi): &KeyRange, since: Version,
-) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
-    let keys = view.reads.keys(table, lo, hi)?.iter().cloned().collect();
-    changed_points(view, table, keys, since)
+) -> Result<Vec<(&'v [u8], &'v [StoredEvent])>> {
+    // ReadSet supplies ascending keys. Keep the first of each run in the read set itself.
+    let keys = view.reads.keys(table, lo, hi)?.chunk_by(|a, b| a == b);
+    changed_points(view, table, keys.filter_map(|run| run.first().map(Vec::as_slice)), since)
 }
 
 /// The events that stand at the head of the row at each storage key of `keys` of `table`, newest first.
@@ -156,12 +157,18 @@ pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<
 /// The key ranges of a predicate's rows: each explicit place's, each family member's the places index names, or the
 /// whole table where it selects every place.
 pub(super) fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<KeyRange>> {
+    if predicate.partition_prefixes.is_empty() && !predicate.every_place() {
+        return Ok(predicate.partition_in.iter().map(|place| rtdb_query::sections::index_seek::place_rows(place)).collect());
+    }
     let selection = PartitionSeeks::of(predicate);
     let members = family_members(view, table, &selection)?;
     Ok(selection.row_ranges(members))
 }
 
 pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &PartitionSeeks) -> Result<Vec<Vec<u8>>> {
+    if !matches!(selection, PartitionSeeks::Named { families, .. } if !families.is_empty()) {
+        return Ok(Vec::new());
+    }
     let families = keys_in_ranges(view, &Index::Places.of(table), selection.family_ranges())?;
     families.into_iter().flatten().map(|key| family_place(key)).collect()
 }
@@ -244,24 +251,24 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
         let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
         candidates.push((key.as_slice(), position, row));
     }
-    let witnessed = all_read(candidates.into_iter().map(|(key, position, row)| {
+    witnessed_keys(candidates, |key| {
         let iid = view.reads.entry_iid(&changes, key)?;
-        let events = view.reads.believed(&changes, iid, view.cut.system_time)?;
-        Ok((position, row, events))
-    }))?;
-    witnessed_keys(witnessed)
+        view.reads.believed(&changes, iid, view.cut.system_time)
+    })
 }
 
 /// The keys of the change index at a predicate's places after `since`, or at every place.
-fn changed_keys<'v>(view: &'v View<'_>, changes: &TableRef, predicate: &Predicate, since: Version) -> Result<Vec<&'v Vec<u8>>> {
-    if let Some(place) = single_place(predicate) {
+fn changed_keys<'v>(
+    view: &'v View<'_>, changes: &TableRef, predicate: &Predicate, since: Version,
+) -> Result<impl Iterator<Item = &'v Vec<u8>>> {
+    // Request every range before examining entries. One explicit place needs no range list.
+    let (one, many) = if let Some(place) = single_place(predicate) {
         let (lo, hi) = index::changed_after(place, since.0);
-        return Ok(view.reads.keys(changes, &lo, &hi)?.iter().collect());
-    }
-    // Every range is requested before any refuses, so one round fetches what each lacks.
-    // Scan keys only so entries at or below `since` never decode their event documents.
-    let ranges = keys_in_ranges(view, changes, PartitionSeeks::change_ranges_of(predicate, since.0))?;
-    Ok(ranges.into_iter().flatten().collect())
+        (Some(view.reads.keys(changes, &lo, &hi)?), Vec::new())
+    } else {
+        (None, keys_in_ranges(view, changes, PartitionSeeks::change_ranges_of(predicate, since.0))?)
+    };
+    Ok(one.into_iter().chain(many).flatten())
 }
 
 /// The only place that `predicate` can select, where its filter names one place and no family.
@@ -269,15 +276,34 @@ fn single_place(predicate: &Predicate) -> Option<&Vec<u8>> {
     if rows_step::names_one_place(predicate.partition_in.len(), predicate.partition_prefixes.len()) { predicate.partition_in.first() } else { None }
 }
 
-fn witnessed_keys(witnessed: Vec<(u64, Vec<u8>, &[StoredEvent])>) -> Result<BTreeSet<Vec<u8>>> {
+fn witnessed_keys<'e>(
+    candidates: Vec<(&[u8], u64, Vec<u8>)>, mut read: impl FnMut(&[u8]) -> Result<&'e [StoredEvent]>,
+) -> Result<BTreeSet<Vec<u8>>> {
     let mut keys = BTreeSet::new();
-    for (position, row, events) in witnessed {
-        if !events.iter().any(|event| witnesses_change(event, position, &row)) {
-            return Err(invalid_record());
+    // A missing or failed read takes precedence over a posting with no witness.
+    let mut valid = true;
+    read_round(candidates, |(key, position, row)| {
+        let events = read(key)?;
+        if valid {
+            valid = events.iter().any(|event| witnesses_change(event, position, &row));
+            if valid { keys.insert(row); }
         }
-        keys.insert(row);
-    }
-    Ok(keys)
+        Ok(())
+    })?;
+    valid.then_some(keys).ok_or_else(invalid_record)
+}
+
+#[test]
+fn an_unwitnessed_posting_waits_for_the_entire_read_round() {
+    let candidates = || vec![(b"one".as_slice(), 1, vec![1]), (b"two".as_slice(), 2, vec![2]), (b"end".as_slice(), 3, vec![3])];
+    let mut asked = 0;
+    let error = witnessed_keys(candidates(), |key| {
+        asked += 1;
+        if key == b"two" { Err(db_writer::need_reads()) } else { Ok(&[]) }
+    }).unwrap_err();
+    assert_eq!(asked, 3);
+    assert!(db_writer::needs_reads(&error));
+    assert_eq!(witnessed_keys(candidates(), |_| Ok(&[])).unwrap_err().code, invalid_record().code);
 }
 
 fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {

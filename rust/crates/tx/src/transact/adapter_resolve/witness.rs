@@ -223,22 +223,25 @@ fn indexed_guard_basis(
 }
 
 /// The rows of each registry place that a guard asks, with their events up to its basis.
-type RegistryHistories<'v> = BTreeMap<(TableName, Vec<u8>), Vec<(Vec<u8>, &'v [StoredEvent])>>;
+type RegistryHistories<'v> = BTreeMap<(TableName, Vec<u8>), Vec<(&'v [u8], &'v [StoredEvent])>>;
 
 fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -> Result<RegistryHistories<'v>> {
     let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
         (&operand.registry.table, &operand.registry.partition_key)
     }).collect();
-    Ok(all_read(registry_places.into_iter().map(|(name, place)| {
+    let mut histories = BTreeMap::new();
+    read_round(registry_places, |(name, place)| {
         let table = name.table_ref();
         let range = rtdb_query::sections::index_seek::place_rows(place);
         let rows = if cut == view.cut {
-            view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.clone(), events.as_slice())).collect()
+            view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect()
         } else {
             rows_since(view, &table, &range, cut.basis.version())?
         };
-        Ok(((name.clone(), place.clone()), rows))
-    }))?.into_iter().collect())
+        histories.insert((name.clone(), place.clone()), rows);
+        Ok(())
+    })?;
+    Ok(histories)
 }
 
 fn captured_basis(
@@ -282,13 +285,14 @@ fn held_rows(
 
 /// The visible rows of one registry place at the basis `cut`. Histories at the cut of the view hold nothing later.
 fn captured_rows(
-    view: &View<'_>, defined: &Defined, generation: u64, histories: &[(Vec<u8>, &[StoredEvent])], cut: Cut,
+    view: &View<'_>, defined: &Defined, generation: u64, histories: &[(&[u8], &[StoredEvent])], cut: Cut,
 ) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
     let mut visible = Vec::new();
     for (id, events) in histories {
         let history = unmasked_generation(view, &table, generation, events);
-        visible.extend(cells::visible_rows(defined, id, history.iter().map(Cow::as_ref).filter(|event| cut == view.cut || !event_after(event, cut)))?);
+        cells::append_visible(defined, history.into_iter().filter(|event| cut == view.cut || !event_after(event, cut)),
+            |_, valid, stored| cells::row(defined, id, valid, stored), &mut visible, |_, row| Ok(row))?;
     }
     Ok(visible)
 }
