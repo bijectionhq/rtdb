@@ -57,36 +57,125 @@ pub open spec fn chained(spans: Seq<Span>, runs: Seq<usize>, entries: int) -> bo
     &&& entries == reached(spans, runs, runs.len() as int)
 }
 
+/// Each marker keeps its original place, ordered by the first entry it holds.
+pub(super) open spec fn starts_in_order(spans: Seq<Span>, order: Seq<(u64, usize)>) -> bool {
+    &&& order.len() == spans.len()
+    &&& forall|i: int| 0 <= i < order.len() ==> (#[trigger] order[i]).1 < spans.len()
+        && order[i].0 == spans[order[i].1 as int].from
+    &&& forall|i: int| 0 <= i < spans.len() ==> order.contains(((#[trigger] spans[i]).from, i as usize))
+    &&& forall|i: int, j: int| #![trigger order[i], order[j]] 0 <= i < j < order.len() ==> order[i].0 <= order[j].0
+}
+
+/// Nothing already passed in start order can extend the chosen runs.
+pub(super) open spec fn exhausted(spans: Seq<Span>, order: Seq<(u64, usize)>, first: usize, entries: u64) -> bool {
+    &&& first <= order.len()
+    &&& forall|i: int| 0 <= i < first ==> spans[(#[trigger] order[i]).1 as int].to <= entries
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures starts_in_order(spans@, out@)))]
+fn marker_order(spans: &[Span]) -> Vec<(u64, usize)> {
+    let mut order: Vec<(u64, usize)> = Vec::with_capacity(spans.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            order@.len() <= spans@.len(),
+            forall|i: int| 0 <= i < order@.len() ==> #[trigger] order@[i] == (spans@[i].from, i as usize),
+        decreases spans@.len() - order@.len(),
+    ))]
+    while order.len() < spans.len() {
+        let at = order.len();
+        order.push((spans[at].from, at));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = order@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        broadcast use vstd::laws_cmp::group_laws_cmp;
+        assert(vstd::laws_cmp::obeys_cmp::<(u64, usize)>());
+    }
+    order.as_mut_slice().sort_unstable();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        use vstd::std_specs::cmp::OrdSpec;
+        assert(order@.to_multiset() == before.to_multiset());
+        assert forall|i: int| 0 <= i < order@.len() implies (#[trigger] order@[i]).1 < spans@.len()
+            && order@[i].0 == spans@[order@[i].1 as int].from by {
+            let pair = order@[i];
+            assert(order@.contains(pair));
+            vstd::seq_lib::to_multiset_contains(order@, pair);
+            vstd::seq_lib::to_multiset_contains(before, pair);
+            let j = choose|j: int| 0 <= j < before.len() && #[trigger] before[j] == pair;
+            assert(before[j] == (spans@[j].from, j as usize));
+        }
+        assert forall|i: int| 0 <= i < spans@.len() implies order@.contains(((#[trigger] spans@[i]).from, i as usize)) by {
+            assert(before[i] == (spans@[i].from, i as usize));
+            assert(before.contains(before[i]));
+            vstd::seq_lib::to_multiset_contains(before, before[i]);
+            vstd::seq_lib::to_multiset_contains(order@, before[i]);
+        }
+        assert forall|i: int, j: int| #![trigger order@[i], order@[j]] 0 <= i < j < order@.len()
+            implies order@[i].0 <= order@[j].0 by {
+            assert(OrdSpec::cmp_spec(&order@[i], &order@[j]) != std::cmp::Ordering::Greater);
+        }
+    }
+    order
 }
 
 /// The run that goes furthest behind the entry `reached`, or none where no run goes on there.
+/// The first marker in listing order wins a tie, even when it starts later.
+/// Every marker examined before the next gap ends at or before the winner and can be skipped from then on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires starts_in_order(spans@, order@), exhausted(spans@, order@, first, reached),
     ensures match out {
-        Some(at) => at < spans@.len() && goes_on(spans@[at as int], reached),
+        Some((best, next)) => best < spans@.len() && goes_on(spans@[best as int], reached)
+            && exhausted(spans@, order@, next, spans@[best as int].to),
         None => forall|i: int| 0 <= i < spans@.len() ==> !goes_on(#[trigger] spans@[i], reached),
     },
 ))]
-fn next_run(spans: &[Span], reached: u64) -> Option<usize> {
+fn next_run(spans: &[Span], order: &[(u64, usize)], first: usize, reached: u64) -> Option<(usize, usize)> {
     let mut best: Option<usize> = None;
-    let mut at: usize = 0;
+    let mut at = first;
+    let mut end = order.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= spans@.len(),
+            starts_in_order(spans@, order@),
+            at <= end <= order@.len(),
+            end == order@.len() || reached + 1 < order@[end as int].0,
             match best {
-                Some(best) => best < spans@.len() && goes_on(spans@[best as int], reached),
-                None => forall|i: int| 0 <= i < at ==> !goes_on(#[trigger] spans@[i], reached),
+                Some(best) => best < spans@.len() && goes_on(spans@[best as int], reached)
+                    && exhausted(spans@, order@, at, spans@[best as int].to),
+                None => exhausted(spans@, order@, at, reached),
             },
-        decreases spans@.len() - at,
+        decreases end - at,
     ))]
-    while at < spans.len() {
-        let span = spans[at];
+    while at < end {
+        let index = order[at].1;
+        let span = spans[index];
         if reached < span.to && span.from <= reached + 1 {
-            let further = match best { Some(best) => spans[best].to < span.to, None => true };
-            if further { best = Some(at); }
+            let further = match best {
+                Some(best) => spans[best].to < span.to || (spans[best].to == span.to && index < best),
+                None => true,
+            };
+            if further { best = Some(index); }
+        } else if reached < span.to {
+            end = at;
+            continue;
         }
         at += 1;
     }
-    best
+    if let Some(best) = best { return Some((best, at)); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < spans@.len() implies !goes_on(#[trigger] spans@[i], reached) by {
+            let pair = (spans@[i].from, i as usize);
+            assert(order@.contains(pair));
+            let j = choose|j: int| 0 <= j < order@.len() && #[trigger] order@[j] == pair;
+            if j < at { assert(spans@[order@[j].1 as int].to <= reached); }
+            else { assert(order@[end as int].0 <= order@[j].0); }
+        }
+    }
+    None
 }
 
 /// The runs that answer for a ledger whose markers name `spans`.
@@ -96,20 +185,26 @@ fn next_run(spans: &[Span], reached: u64) -> Option<usize> {
         forall|i: int| 0 <= i < spans@.len() ==> !goes_on(#[trigger] spans@[i], out.entries),
 ))]
 pub fn cover(spans: &[Span]) -> Cover {
+    let order = marker_order(spans);
+    let mut first = 0;
     let mut runs: Vec<usize> = Vec::new();
     let mut entries: u64 = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant chained(spans@, runs@, entries as int),
+        invariant
+            chained(spans@, runs@, entries as int),
+            starts_in_order(spans@, order@),
+            exhausted(spans@, order@, first, entries),
         decreases u64::MAX - entries,
     ))]
     loop {
-        let at = match next_run(spans, entries) {
-            Some(at) => at,
+        let (at, next) = match next_run(spans, &order, first, entries) {
+            Some(found) => found,
             None => return Cover { runs, entries },
         };
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = runs@; }
         runs.push(at);
+        first = next;
         entries = spans[at].to;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -186,6 +281,52 @@ mod tests {
         assert_eq!(cover(&[span(1, 4), span(6, 9), span(3, 7)]), Cover { runs: vec![0, 2, 1], entries: 9 });
         assert_eq!(cover(&[span(1, 4), span(5, 9), span(1, 9)]), Cover { runs: vec![2], entries: 9 });
         assert_eq!(cover(&[span(2, 9)]).entries, 0, "the first entry is missing");
+    }
+
+    fn by_listing(spans: &[Span]) -> Cover {
+        let mut runs = Vec::new();
+        let mut entries = 0;
+        loop {
+            let mut furthest = entries;
+            let mut selected = None;
+            for (index, span) in spans.iter().enumerate() {
+                if span.from.saturating_sub(1) <= entries && span.to > furthest {
+                    furthest = span.to;
+                    selected = Some(index);
+                }
+            }
+            let Some(index) = selected else { return Cover { runs, entries }; };
+            runs.push(index);
+            entries = furthest;
+        }
+    }
+
+    #[test]
+    fn start_order_preserves_listing_ties_gaps_and_extreme_endpoints() {
+        let mut spans = vec![span(5, 9), span(1, 4), span(2, 9), span(10, 12), span(10, 12), span(14, 15)];
+        assert_eq!(cover(&spans), Cover { runs: vec![1, 0, 3], entries: 12 });
+        spans.extend([span(0, 0), span(6, 3), span(0, 1), Span { from: 13, to: u64::MAX, through: u64::MAX }]);
+        for _ in 0..2 {
+            for _ in 0..spans.len() {
+                for count in 0..=spans.len() {
+                    let listed = &spans[..count];
+                    assert_eq!(cover(listed), by_listing(listed), "{listed:?}");
+                }
+                spans.rotate_left(1);
+            }
+            spans.reverse();
+        }
+    }
+
+    #[test]
+    fn each_single_entry_marker_is_passed_once_in_a_reversed_chain() {
+        let spans: Vec<_> = (1..=1024).rev().map(|entry| span(entry, entry)).collect();
+        let order = marker_order(&spans);
+        for first in 0..spans.len() {
+            assert_eq!(next_run(&spans, &order, first, first as u64), Some((spans.len() - first - 1, first + 1)));
+        }
+        assert_eq!(next_run(&spans, &order, spans.len(), spans.len() as u64), None);
+        assert_eq!(cover(&spans).runs, (0..spans.len()).rev().collect::<Vec<_>>());
     }
 
     /// Unrun.
