@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeSet,
     io::{Read, Write},
+    marker::PhantomData,
     ops::Range,
 };
 
@@ -63,12 +64,17 @@ pub enum FrameError<E> {
 }
 
 /// Supplies the chunk encryption key for `(page, of, salt)`.
-///
-/// Returning `Ok(None)` indicates that a sealing lease has ended and encryption must stop before
-/// the chunk.
 pub trait FrameKeyProvider<S: KeySource> {
     type Error;
 
+    /// Supplies a key only if every chunk uses it and its authority cannot expire.
+    /// Leased and page- or column-specific providers must use the default, which
+    /// requests a fresh `chunk_key` decision after each read.
+    fn unleased_frame_key(&self, _salt: &[u8; 16]) -> std::result::Result<Option<KeyMaterial<S>>, Self::Error> {
+        Ok(None)
+    }
+
+    /// Returning `Ok(None)` here ends the lease and stops sealing before this chunk.
     fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16])
         -> std::result::Result<Option<KeyMaterial<S>>, Self::Error>;
 }
@@ -76,10 +82,41 @@ pub trait FrameKeyProvider<S: KeySource> {
 impl<S: KeySource> FrameKeyProvider<S> for KeyMaterial<S> {
     type Error = Anomaly;
 
-    fn chunk_key(&self, _page: u32, _of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
+    fn unleased_frame_key(&self, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
         let derived = hkdf_sha256::<32>(salt, self.expose(), &[b"rtdb/seal/frames/v1", S::DOMAIN.as_bytes()])
             .map_err(|_| invalid_frame("HKDF refused a frame key"))?;
         Ok(Some(KeyMaterial::from_zeroizing(derived)))
+    }
+
+    fn chunk_key(&self, _page: u32, _of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
+        self.unleased_frame_key(salt)
+    }
+}
+
+/// One operation on one frame. A leased provider never stores a schedule here.
+enum FrameKeys<'a, S: KeySource, K> {
+    Fixed { cipher: Aes256Gcm, _source: PhantomData<fn() -> S> },
+    PerChunk(&'a K),
+}
+
+enum ChunkKey<'a, S: KeySource> {
+    Fixed(&'a Aes256Gcm),
+    Fresh(KeyMaterial<S>),
+}
+
+impl<'a, S: KeySource, K: FrameKeyProvider<S>> FrameKeys<'a, S, K> {
+    fn new(keys: &'a K, salt: &[u8; 16]) -> std::result::Result<Self, K::Error> {
+        Ok(match keys.unleased_frame_key(salt)? {
+            Some(material) => Self::Fixed { cipher: Aes256Gcm::new(material.expose()), _source: PhantomData },
+            None => Self::PerChunk(keys),
+        })
+    }
+
+    fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16]) -> std::result::Result<Option<ChunkKey<'_, S>>, K::Error> {
+        match self {
+            Self::Fixed { cipher, .. } => Ok(Some(ChunkKey::Fixed(cipher))),
+            Self::PerChunk(keys) => keys.chunk_key(page, of, salt).map(|key| key.map(ChunkKey::Fresh)),
+        }
     }
 }
 
@@ -440,6 +477,7 @@ impl Frames {
         let capacity = usize::try_from(frame_step::sealed_chunk_bytes(largest))
             .map_err(|_| invalid_frame("Frame chunk length overflows"))?;
         let mut buffer = Zeroizing::new(Vec::with_capacity(capacity));
+        let keys = FrameKeys::<S, K>::new(keys, &header.salt).map_err(FrameError::Key)?;
         let mut nonces = ChunkNonces::new();
         for (chunk, entry) in header.entries.iter().enumerate() {
             buffer.resize(entry.length as usize, 0);
@@ -540,16 +578,19 @@ fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize
 }
 
 fn seal_chunk<S: KeySource>(
-    material: &KeyMaterial<S>,
+    material: &ChunkKey<'_, S>,
     header: &FrameHeader,
     binding: &Binding,
     chunk: usize,
     nonce: [u8; GCM_NONCE_BYTES],
     buffer: &mut Vec<u8>,
 ) -> Result<()> {
-    Aes256Gcm::new(material.expose())
-        .seal_in_place_append_tag(nonce, &chunk_aad::<S>(header, binding, chunk), buffer)
-        .map_err(|_| invalid_frame("AES-256-GCM refused a frame chunk"))
+    match material {
+        ChunkKey::Fresh(material) => Aes256Gcm::new(material.expose())
+            .seal_in_place_append_tag(nonce, &chunk_aad::<S>(header, binding, chunk), buffer),
+        ChunkKey::Fixed(cipher) => cipher
+            .seal_in_place_append_tag(nonce, &chunk_aad::<S>(header, binding, chunk), buffer),
+    }.map_err(|_| invalid_frame("AES-256-GCM refused a frame chunk"))
 }
 
 fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
@@ -570,6 +611,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     let lengths = || entries.iter().map(|entry| entry.length as usize);
     let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
     let mut buffer = Zeroizing::new(chunk_aad::<S>(header, binding, first_chunk));
+    let keys = FrameKeys::<S, K>::new(keys, &header.salt).map_err(FrameError::Key)?;
     let mut rest = sealed_chunks;
     for (chunk, entry) in chunks.zip(entries) {
         let (bytes, tail) = split_chunk(rest, entry.length)?;
@@ -586,9 +628,11 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
         let start = plaintext.len();
         plaintext.extend_from_slice(body);
         let destination = plaintext.get_mut(start..).ok_or_else(|| invalid_frame("Frame chunk offset overflows"))?;
-        Aes256Gcm::new(material.expose())
-            .open_detached(chunk_nonce(chunk as u64), &buffer, tag, destination)
-            .map_err(|_| invalid_frame("A frame chunk failed authentication"))?;
+        let nonce = chunk_nonce(chunk as u64);
+        match material {
+            ChunkKey::Fixed(cipher) => cipher.open_detached(nonce, &buffer, tag, destination),
+            ChunkKey::Fresh(key) => Aes256Gcm::new(key.expose()).open_detached(nonce, &buffer, tag, destination),
+        }.map_err(|_| invalid_frame("A frame chunk failed authentication"))?;
         rest = tail;
     }
     if !rest.is_empty() {
@@ -826,6 +870,89 @@ mod tests {
         let mut bytes = truncated.encode();
         bytes.extend_from_slice(&sealed.as_bytes()[first.start as usize..first.end as usize]);
         assert!(Frames::open(&key, &binding, &Sealed::<UnitSource>::from_bytes(bytes)).is_err());
+    }
+
+    #[test]
+    fn only_unleased_frames_prepare_one_key_per_operation() {
+        use std::cell::{Cell, RefCell};
+
+        struct Fixed(KeyMaterial<UnitSource>, Cell<usize>);
+        impl FrameKeyProvider<UnitSource> for Fixed {
+            type Error = Anomaly;
+
+            fn unleased_frame_key(&self, salt: &[u8; 16]) -> Result<Option<KeyMaterial<UnitSource>>> {
+                self.1.set(self.1.get() + 1);
+                self.0.unleased_frame_key(salt)
+            }
+
+            fn chunk_key(&self, _: u32, _: ChunkOf, _: &[u8; 16]) -> Result<Option<KeyMaterial<UnitSource>>> {
+                panic!("unexpected key derivation")
+            }
+        }
+
+        struct Checked<'a>(&'a KeyMaterial<UnitSource>, RefCell<Vec<(u32, ChunkOf)>>);
+        impl FrameKeyProvider<UnitSource> for Checked<'_> {
+            type Error = Anomaly;
+
+            fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<UnitSource>>> {
+                self.1.borrow_mut().push((page, of));
+                self.0.chunk_key(page, of, salt)
+            }
+        }
+
+        let fixed = Fixed(KeyMaterial::new([0xab; 32]), Cell::new(0));
+        let checked = Checked(&fixed.0, RefCell::new(Vec::new()));
+        let layout = PageLayout::new(vec![
+            vec![Chunk { length: 1, of: ChunkOf::Page }, Chunk { length: 0, of: ChunkOf::Column(3) }],
+            vec![Chunk { length: 2, of: ChunkOf::Column(1) }],
+        ]).unwrap();
+        let expected = [(0, ChunkOf::Page), (0, ChunkOf::Column(3)), (1, ChunkOf::Column(1))];
+        let binding = Binding::new("test/keys");
+        let sealed = Frames::seal(&fixed, &binding, &layout, [1; 16], b"abc").unwrap().unwrap();
+        assert_eq!(fixed.1.get(), 1);
+        assert_eq!(sealed, Frames::seal(&checked, &binding, &layout, [1; 16], b"abc").unwrap().unwrap());
+        assert_eq!(checked.1.take(), expected);
+        assert_eq!(Frames::open(&fixed, &binding, &sealed).unwrap().as_ref(), b"abc");
+        assert_eq!(fixed.1.get(), 2);
+        assert_eq!(Frames::open(&checked, &binding, &sealed).unwrap().as_ref(), b"abc");
+        assert_eq!(checked.1.take(), expected);
+        let next = Frames::seal(&fixed, &binding, &layout, [2; 16], b"abc").unwrap().unwrap();
+        assert_eq!(fixed.1.get(), 3);
+        assert_eq!(Frames::open(&checked, &binding, &next).unwrap().as_ref(), b"abc");
+    }
+
+    #[test]
+    fn lease_ending_during_read_stops_before_writing_that_chunk() {
+        use std::cell::Cell;
+
+        struct Source<'a>(&'a Cell<usize>);
+        impl Read for Source<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+                self.0.set(self.0.get() + 1);
+                bytes.fill(1);
+                Ok(bytes.len())
+            }
+        }
+
+        struct Lease<'a>(&'a Cell<usize>);
+        impl FrameKeyProvider<UnitSource> for Lease<'_> {
+            type Error = Anomaly;
+
+            fn chunk_key(&self, page: u32, _: ChunkOf, _: &[u8; 16]) -> Result<Option<KeyMaterial<UnitSource>>> {
+                assert_eq!(self.0.get(), page as usize + 1);
+                Ok((self.0.get() < 2).then(|| KeyMaterial::new([7; 32])))
+            }
+        }
+
+        let reads = Cell::new(0);
+        let layout = PageLayout::new(vec![vec![Chunk { length: 1, of: ChunkOf::Page }]; 3]).unwrap();
+        let mut out = Vec::new();
+        let sealed = Frames::seal_stream(
+            &Lease(&reads), &Binding::new("test/lease"), &layout, [3; 16], &mut Source(&reads), &mut out,
+        ).unwrap();
+        assert_eq!(sealed, Err(LeaseStopped));
+        assert_eq!(reads.get(), 2);
+        assert_eq!(out.len(), frame_header_bytes(&out).unwrap() + 1 + GCM_TAG_BYTES);
     }
 
     #[test]
