@@ -1475,31 +1475,33 @@ mod metadata_index {
     }
 }
 
-enum PointRoute<'a> {
+/// Borrowed topology for traversal, with either the physical count or the full leaf statistics.
+pub enum PageRoute<'a> {
     Nil,
     IidBranch(&'a [Option<usize>]),
     RecencyBranch(&'a [(Timestamp, usize)]),
-    Leaf,
+    Counted { page: usize, rows: usize },
+    Leaf { page: usize, columns: &'a rtdb_format::metadata::LeafColumns },
 }
 
-impl<'a> From<&'a PointNode> for PointRoute<'a> {
+impl<'a> From<&'a PointNode> for PageRoute<'a> {
     fn from(node: &'a PointNode) -> Self {
         match node {
             PointNode::Nil => Self::Nil,
             PointNode::IidBranch(children) => Self::IidBranch(children),
             PointNode::RecencyBranch(children) => Self::RecencyBranch(children),
-            PointNode::Leaf { .. } => Self::Leaf,
+            PointNode::Leaf { page, rows } => Self::Counted { page: *page, rows: *rows },
         }
     }
 }
 
-impl<'a> From<&'a MetadataNode> for PointRoute<'a> {
+impl<'a> From<&'a MetadataNode> for PageRoute<'a> {
     fn from(node: &'a MetadataNode) -> Self {
         match node {
             MetadataNode::Nil => Self::Nil,
             MetadataNode::IidBranch(children) => Self::IidBranch(children),
             MetadataNode::RecencyBranch(children) => Self::RecencyBranch(children),
-            MetadataNode::Leaf { .. } => Self::Leaf,
+            MetadataNode::Leaf { data_page_index, columns } => Self::Leaf { page: *data_page_index, columns },
         }
     }
 }
@@ -1523,54 +1525,53 @@ mod topology {
         }
 
         #[allow(clippy::indexing_slicing, reason = "Opening either index refuses a child that names no node, and the root is the last node.")]
-        pub(super) fn route(&self, node: usize) -> PointRoute<'a> {
+        pub(super) fn route(&self, node: usize) -> PageRoute<'a> {
             match self {
-                Self::Compact(nodes) => PointRoute::from(&nodes[node]),
-                Self::Full(nodes) => PointRoute::from(&nodes[node]),
+                Self::Compact(nodes) => PageRoute::from(&nodes[node]),
+                Self::Full(nodes) => PageRoute::from(&nodes[node]),
             }
         }
 
         /// The data page of the leaf `node` with the rows recorded of it. `None` for any other node.
         pub(super) fn published_page(&self, node: usize) -> Result<Option<(usize, Option<usize>)>> {
-            Ok(match self {
-                Self::Compact(nodes) => match nodes.get(node) {
-                    Some(PointNode::Leaf { page, rows }) => Some((*page, Some(*rows))),
-                    _ => None,
-                },
-                Self::Full(nodes) => match nodes.get(node) {
-                    Some(MetadataNode::Leaf { data_page_index, columns }) => {
-                        let rows = columns.statistics()?.rows().map(usize::try_from).transpose()
-                            .map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error))?;
-                        Some((*data_page_index, rows))
-                    }
-                    _ => None,
-                },
+            let route = match self {
+                Self::Compact(nodes) => nodes.get(node).map(PageRoute::from),
+                Self::Full(nodes) => nodes.get(node).map(PageRoute::from),
+            };
+            Ok(match route {
+                Some(PageRoute::Counted { page, rows }) => Some((page, Some(rows))),
+                Some(PageRoute::Leaf { page, columns }) => {
+                    let rows = columns.statistics()?.rows().map(usize::try_from).transpose()
+                        .map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error))?;
+                    Some((page, rows))
+                }
+                _ => None,
             })
         }
         /// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
         pub(super) fn kind(&self, node: usize) -> NodeKind {
             match self.route(node) {
-                PointRoute::Nil => NodeKind::Nil,
-                PointRoute::Leaf => NodeKind::Leaf,
-                PointRoute::IidBranch(_) => NodeKind::Digits,
-                PointRoute::RecencyBranch(_) => NodeKind::Dates,
+                PageRoute::Nil => NodeKind::Nil,
+                PageRoute::Leaf { .. } | PageRoute::Counted { .. } => NodeKind::Leaf,
+                PageRoute::IidBranch(_) => NodeKind::Digits,
+                PageRoute::RecencyBranch(_) => NodeKind::Dates,
             }
         }
 
         pub(super) fn fan(&self, node: usize) -> usize {
             match self.route(node) {
-                PointRoute::Nil | PointRoute::Leaf => 0,
-                PointRoute::IidBranch(children) => children.len(),
-                PointRoute::RecencyBranch(children) => children.len(),
+                PageRoute::Nil | PageRoute::Leaf { .. } | PageRoute::Counted { .. } => 0,
+                PageRoute::IidBranch(children) => children.len(),
+                PageRoute::RecencyBranch(children) => children.len(),
             }
         }
 
         #[allow(clippy::indexing_slicing, reason = "The walk asks only for slots below `fan`.")]
         pub(super) fn child(&self, node: usize, slot: usize) -> Option<usize> {
             match self.route(node) {
-                PointRoute::Nil | PointRoute::Leaf => None,
-                PointRoute::IidBranch(children) => children[slot],
-                PointRoute::RecencyBranch(children) => Some(children[slot].1),
+                PageRoute::Nil | PageRoute::Leaf { .. } | PageRoute::Counted { .. } => None,
+                PageRoute::IidBranch(children) => children[slot],
+                PageRoute::RecencyBranch(children) => Some(children[slot].1),
             }
         }
     }
