@@ -17,7 +17,7 @@
 
 //! The codecs of compressed Arrow buffers.
 
-use crate::CompressionType;
+use crate::{Compressed, CompressionType};
 use arrow_buffer::Buffer;
 use arrow_schema::ArrowError;
 
@@ -199,34 +199,31 @@ impl CompressionCodec {
         context: &mut DecompressionContext,
         allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
     ) -> Result<Buffer, ArrowError> {
-        // read the first 8 bytes to determine if the data is
-        // compressed
-        let decompressed_length = read_uncompressed_size(input)?;
-        let buffer = if decompressed_length == 0 {
-            // empty
-            Buffer::from([])
-        } else if decompressed_length == LENGTH_NO_COMPRESSED_DATA {
-            // no compression
-            input.slice(LENGTH_OF_PREFIX_DATA as usize)
-        } else if let Some(decompressed_length) = crate::compressed_output_size(decompressed_length) {
-            // decompress data using the codec
-            let input_data = &input[(LENGTH_OF_PREFIX_DATA as usize)..];
-            if let Some(allocator) = allocator {
-                // RTDB: allocate decompressed bytes directly into the caller's funded buffer.
-                let codec = *self;
-                allocator.allocate_aligned(decompressed_length, 64, &mut |dst| {
-                    codec.decompress_into(input_data, dst, context)
-                })?
-            } else {
-                let v = self.decompress(input_data, decompressed_length as _, context)?;
-                Buffer::from_vec(v)
+        let stated = read_uncompressed_size(input)?;
+        match crate::compressed_content(stated) {
+            Compressed::Empty => Ok(Buffer::from([])),
+            Compressed::Stored => Ok(input.slice(LENGTH_OF_PREFIX_DATA as usize)),
+            Compressed::Bytes(bytes) => {
+                self.decompress_bytes(&input[LENGTH_OF_PREFIX_DATA as usize..], bytes, context, allocator)
             }
-        } else {
-            return Err(ArrowError::IpcError(format!(
-                "Invalid uncompressed length: {decompressed_length}"
-            )));
-        };
-        Ok(buffer)
+            Compressed::Refused => Err(ArrowError::IpcError(format!("Invalid uncompressed length: {stated}"))),
+        }
+    }
+
+    /// Decompresses `input` into `bytes` bytes. RTDB: the allocator of the caller, if there is one, gives the room for them.
+    fn decompress_bytes<'alloc>(
+        &self,
+        input: &[u8],
+        bytes: usize,
+        context: &mut DecompressionContext,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<Buffer, ArrowError> {
+        match allocator {
+            Some(allocator) => {
+                allocator.allocate_aligned(bytes, 64, &mut |output| self.decompress_into(input, output, context))
+            }
+            None => Ok(Buffer::from_vec(self.decompress(input, bytes, context)?)),
+        }
     }
 
     /// Compress the data in input buffer and append it to output buffer
@@ -272,10 +269,7 @@ impl CompressionCodec {
             CompressionCodec::Zstd => decompress_zstd(input, decompressed_size, context)?,
         };
         if ret.len() != decompressed_size {
-            return Err(ArrowError::IpcError(format!(
-                "Expected compressed length of {decompressed_size} got {}",
-                ret.len()
-            )));
+            return Err(other_length(decompressed_size, ret.len()));
         }
         Ok(ret)
     }
@@ -292,6 +286,11 @@ impl CompressionCodec {
             CompressionCodec::Zstd => decompress_zstd_into(input, output, context),
         }
     }
+}
+
+/// The refusal of a buffer that holds `held` bytes, where its prefix states `stated`.
+fn other_length(stated: usize, held: impl std::fmt::Display) -> ArrowError {
+    ArrowError::IpcError(format!("Expected compressed length of {stated} got {held}"))
 }
 
 #[cfg(feature = "lz4")]
@@ -316,7 +315,7 @@ fn compress_lz4(_input: &[u8], _output: &mut Vec<u8>) -> Result<(), ArrowError> 
 #[cfg(feature = "lz4")]
 fn decompress_lz4(input: &[u8], decompressed_size: usize) -> Result<Vec<u8>, ArrowError> {
     // RTDB: the stated size makes no more room than its content justifies. One byte past it shows a frame that holds more.
-    let mut output = Vec::with_capacity(decompressed_size.min(justified_room(input)));
+    let mut output = Vec::with_capacity(decompressed_size.min(crate::justified_room(input.len())));
     let limit = (decompressed_size as u64).saturating_add(1);
     read_lz4(input, &mut output, limit)?;
     Ok(output)
@@ -378,19 +377,13 @@ fn decompress_lz4_into(input: &[u8], output: &mut [u8]) -> Result<(), ArrowError
     while written < output.len() {
         let read = decoder.read(&mut output[written..])?;
         if read == 0 {
-            return Err(ArrowError::IpcError(format!(
-                "Expected compressed length of {} got {written}",
-                output.len()
-            )));
+            return Err(other_length(output.len(), written));
         }
         written += read;
     }
     let mut trailing = [0u8; 1];
     if decoder.read(&mut trailing)? != 0 {
-        return Err(ArrowError::IpcError(format!(
-            "Expected compressed length of {} got more bytes",
-            output.len()
-        )));
+        return Err(other_length(output.len(), "more bytes"));
     }
     Ok(())
 }
@@ -447,7 +440,7 @@ fn decompress_zstd(
     decompressed_size: usize,
     context: &mut DecompressionContext,
 ) -> Result<Vec<u8>, ArrowError> {
-    if decompressed_size <= justified_room(input) {
+    if decompressed_size <= crate::justified_room(input.len()) {
         return Ok(context.zstd_decompressor().decompress(input, decompressed_size)?);
     }
     // RTDB: a size that its content hardly gives makes room as the bytes come. One byte past it shows a frame that holds more.
@@ -474,10 +467,7 @@ fn decompress_zstd_into(
         .zstd_decompressor()
         .decompress_to_buffer(input, output)?;
     if written != output.len() {
-        return Err(ArrowError::IpcError(format!(
-            "Expected compressed length of {} got {written}",
-            output.len()
-        )));
+        return Err(other_length(output.len(), written));
     }
     Ok(())
 }
@@ -511,12 +501,6 @@ fn decompress_zstd_into(
     Err(ArrowError::InvalidArgumentError(
         "zstd IPC decompression requires the zstd feature".to_string(),
     ))
-}
-
-/// RTDB: the bytes that may be allocated for `input` on the word of its prefix. More are allocated only as they are decoded.
-#[cfg(any(feature = "lz4", feature = "zstd"))]
-fn justified_room(input: &[u8]) -> usize {
-    input.len().saturating_mul(64).saturating_add(64 << 10)
 }
 
 /// Get the uncompressed length

@@ -124,6 +124,16 @@ pub(super) fn body_start(metadata: i32, held: usize) -> Option<usize> {
     }
 }
 
+/// The buffers of a union: its type ids, the validity that metadata before V5 puts in front of them, and the offsets of a
+/// dense one behind them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 1 + (if legacy { 1int } else { 0int }) + (if dense { 1int } else { 0int }),
+))]
+pub(super) fn union_buffers(legacy: bool, dense: bool) -> usize {
+    let own = if legacy { 2 } else { 1 };
+    if dense { own + 1 } else { own }
+}
+
 /// What the word before a message of a stream says.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Frame {
@@ -176,6 +186,7 @@ mod tests {
         assert_eq!([block_bytes(8, 16), block_bytes(-8, 16), block_bytes(8, -1)], [Some(24), None, None]);
         assert_eq!([0, 1, 8, 9, usize::MAX].map(bitmap_bytes), [0, 1, 1, 2, usize::MAX / 8 + 1]);
         assert_eq!([part(1, 2, 4), part(1, 9, 4), part(4, 9, 4), part(0, 0, 4)], [2, 3, 0, 0]);
+        assert_eq!([(false, false), (true, false), (false, true), (true, true)].map(|(legacy, dense)| union_buffers(legacy, dense)), [1, 2, 2, 3]);
         assert_eq!([body_start(8, 8), body_start(9, 8), body_start(-1, 8)], [Some(8), None, None]);
     }
 

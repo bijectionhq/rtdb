@@ -46,6 +46,7 @@ use arrow_schema::*;
 use counts::Frame;
 
 use crate::compression::{CompressionCodec, DecompressionContext};
+use crate::convert::{child_fields, key_values};
 use crate::r#gen::Message::{self};
 use crate::{Block, CONTINUATION_MARKER, FieldNode, MetadataVersion};
 use DataType::*;
@@ -83,208 +84,148 @@ fn read_buffer<'alloc>(
         }
     }
 }
+
 impl RecordBatchDecoder<'_> {
-    /// Coordinates reading arrays based on data types.
+    /// Reads the array of a column: its node, its own buffers and then the arrays of its children.
     ///
-    /// `variadic_counts` encodes the number of buffers to read for variadic types (e.g., Utf8View, BinaryView)
-    /// When encounter such types, we pop from the front of the queue to get the number of buffers to read.
-    ///
-    /// Notes:
-    /// * In the IPC format, null buffers are always set, but may be empty. We discard them if an array has 0 nulls
-    /// * Numeric values inside list arrays are often stored as 64-bit values regardless of their data type size.
-    ///   We thus:
-    ///     - check if the bit width of non-64-bit numbers is 64, and
-    ///     - read the buffer as 64-bit (signed integer or float), and
-    ///     - cast the 64-bit array to the appropriate data type
+    /// `variadic_counts` holds the number of further buffers of each view column (Utf8View and BinaryView), in the order of the
+    /// columns.
     fn create_array(
         &mut self,
         field: &Field,
         variadic_counts: &mut VecDeque<i64>,
     ) -> Result<ArrayRef, ArrowError> {
-        let data_type = field.data_type();
+        let node = self.next_node(field)?;
+        let count = self.buffer_count(field.data_type(), variadic_counts)?;
+        let buffers = (0..count).map(|_| self.next_buffer()).collect::<Result<Vec<_>, _>>()?;
+        let children = child_fields(field.data_type())
+            .into_iter()
+            .map(|child| self.create_array(child, variadic_counts))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.assemble(field, node, buffers, children)
+    }
+
+    /// The buffers that a column of `data_type` has of its own, without those of its children.
+    fn buffer_count(
+        &self,
+        data_type: &DataType,
+        variadic_counts: &mut VecDeque<i64>,
+    ) -> Result<usize, ArrowError> {
         match data_type {
-            Utf8 | Binary | LargeBinary | LargeUtf8 => {
-                let field_node = self.next_node(field)?;
-                let buffers = [
-                    self.next_buffer()?,
-                    self.next_buffer()?,
-                    self.next_buffer()?,
-                ];
-                self.create_primitive_array(field_node, data_type, &buffers)
-            }
             BinaryView | Utf8View => {
-                let count = variadic_counts
-                    .pop_front()
-                    .ok_or(ArrowError::IpcError(format!(
-                        "Missing variadic count for {data_type} column"
-                    )))?;
-                let buffers = (0..view_buffers(count)?)
-                    .map(|_| self.next_buffer())
-                    .collect::<Result<Vec<_>, _>>()?;
-                let field_node = self.next_node(field)?;
-                self.create_primitive_array(field_node, data_type, &buffers)
-            }
-            FixedSizeBinary(_) => {
-                let field_node = self.next_node(field)?;
-                let buffers = [self.next_buffer()?, self.next_buffer()?];
-                self.create_primitive_array(field_node, data_type, &buffers)
-            }
-            List(list_field) | LargeList(list_field) | Map(list_field, _) => {
-                let list_node = self.next_node(field)?;
-                let list_buffers = [self.next_buffer()?, self.next_buffer()?];
-                let values = self.create_array(list_field, variadic_counts)?;
-                self.create_list_array(list_node, data_type, &list_buffers, values)
-            }
-            ListView(list_field) | LargeListView(list_field) => {
-                let list_node = self.next_node(field)?;
-                let list_buffers = [
-                    self.next_buffer()?, // null buffer
-                    self.next_buffer()?, // offsets
-                    self.next_buffer()?, // sizes
-                ];
-                let values = self.create_array(list_field, variadic_counts)?;
-                self.create_list_view_array(list_node, data_type, &list_buffers, values)
-            }
-            FixedSizeList(list_field, _) => {
-                let list_node = self.next_node(field)?;
-                let list_buffers = [self.next_buffer()?];
-                let values = self.create_array(list_field, variadic_counts)?;
-                self.create_list_array(list_node, data_type, &list_buffers, values)
-            }
-            Struct(struct_fields) => {
-                let struct_node = self.next_node(field)?;
-                let null_buffer = self.next_buffer()?;
-
-                // read the arrays for each field
-                let mut struct_arrays = vec![];
-                // TODO investigate whether just knowing the number of buffers could
-                // still work
-                for struct_field in struct_fields {
-                    let child = self.create_array(struct_field, variadic_counts)?;
-                    struct_arrays.push(child);
-                }
-                self.create_struct_array(struct_node, null_buffer, struct_fields, struct_arrays)
-            }
-            RunEndEncoded(run_ends_field, values_field) => {
-                let run_node = self.next_node(field)?;
-                let run_ends = self.create_array(run_ends_field, variadic_counts)?;
-                let values = self.create_array(values_field, variadic_counts)?;
-
-                let run_array_length = run_node.length() as usize;
-                let builder = ArrayData::builder(data_type.clone())
-                    .len(run_array_length)
-                    .offset(0)
-                    .add_child_data(run_ends.into_data())
-                    .add_child_data(values.into_data())
-                    .null_count(run_node.null_count() as usize);
-
-                self.create_array_from_builder(builder)
-            }
-            // Create dictionary array from RecordBatch
-            Dictionary(_, _) => {
-                let index_node = self.next_node(field)?;
-                let index_buffers = [self.next_buffer()?, self.next_buffer()?];
-
-                #[allow(deprecated)]
-                let dict_id = field.dict_id().ok_or_else(|| {
-                    ArrowError::ParseError(format!("Field {field} does not have dict id"))
+                let further = variadic_counts.pop_front().ok_or_else(|| {
+                    ArrowError::IpcError(format!("Missing variadic count for {data_type} column"))
                 })?;
-
-                let value_array = match self.dictionaries_by_id.get(&dict_id) {
-                    Some(array) => array.clone(),
-                    None => {
-                        // Per the IPC spec, dictionary batches may be omitted when all
-                        // values in the column are null. In that case we synthesize an
-                        // empty values array so decoding can proceed.
-                        if let Dictionary(_, value_type) = data_type {
-                            if let Some(allocator) = self.buffer_allocator.as_deref_mut() {
-                                make_array(empty_array_data_funded(value_type.as_ref(), allocator)?)
-                            } else {
-                                arrow_array::new_empty_array(value_type.as_ref())
-                            }
-                        } else {
-                            unreachable!()
-                        }
-                    }
-                };
-
-                self.create_dictionary_array(index_node, data_type, &index_buffers, value_array)
+                view_buffers(further)
             }
-            Union(fields, mode) => {
-                let union_node = self.next_node(field)?;
-                let len = union_node.length() as usize;
-
-                // In V4, union types has validity bitmap
-                // In V5 and later, union types have no validity bitmap
-                if self.version < MetadataVersion::V5 {
-                    self.next_buffer()?;
-                }
-
-                let type_ids: ScalarBuffer<i8> =
-                    sized_buffer(self.next_buffer()?, len, "union type ids")?.into();
-
-                let value_offsets = match mode {
-                    UnionMode::Dense => {
-                        let offsets = sized_buffer(self.next_buffer()?, len.checked_mul(4).ok_or_else(|| {
-                            ArrowError::IpcError("Arrow union length overflows its offsets".to_string())
-                        })?, "union offsets")?;
-                        // RTDB: a misaligned offsets buffer is copied rather than asserted on.
-                        let offsets: ScalarBuffer<i32> = if offsets.as_ptr().align_offset(std::mem::align_of::<i32>()) == 0 {
-                            offsets.into()
-                        } else if offsets.is_empty() {
-                            Buffer::from(MutableBuffer::new(0)).into()
-                        } else if let Some(allocator) = self.buffer_allocator.as_deref_mut() {
-                            let slice = offsets.as_slice();
-                            allocator
-                                .allocate_aligned(slice.len(), std::mem::align_of::<i32>(), &mut |dst| {
-                                    dst.copy_from_slice(slice);
-                                    Ok(())
-                                })?
-                                .into()
-                        } else {
-                            Buffer::from_slice_ref(offsets.as_slice()).into()
-                        };
-                        Some(offsets)
-                    }
-                    UnionMode::Sparse => None,
-                };
-
-                let mut children = Vec::with_capacity(fields.len());
-
-                for (_id, field) in fields.iter() {
-                    let child = self.create_array(field, variadic_counts)?;
-                    children.push(child);
-                }
-
-                if *mode == UnionMode::Sparse {
-                    exact_child_lengths(&children, len, "sparse union")?;
-                }
-
-                let array = UnionArray::try_new(fields.clone(), type_ids, value_offsets, children)?;
-                Ok(Arc::new(array))
-            }
-            Null => {
-                let node = self.next_node(field)?;
-                let length = node.length();
-                let null_count = node.null_count();
-
-                if length != null_count {
-                    return Err(ArrowError::SchemaError(format!(
-                        "Field {field} of NullArray has unequal null_count {null_count} and len {length}"
-                    )));
-                }
-
-                let builder = ArrayData::builder(data_type.clone())
-                    .len(length as usize)
-                    .offset(0);
-                self.create_array_from_builder(builder)
-            }
-            _ => {
-                let field_node = self.next_node(field)?;
-                let buffers = [self.next_buffer()?, self.next_buffer()?];
-                self.create_primitive_array(field_node, data_type, &buffers)
-            }
+            Union(_, mode) => Ok(counts::union_buffers(self.legacy_unions(), *mode == UnionMode::Dense)),
+            _ => Ok(fixed_buffers(data_type)),
         }
+    }
+
+    /// Unions have a validity bitmap in V4, and none in V5 and later.
+    fn legacy_unions(&self) -> bool {
+        self.version < MetadataVersion::V5
+    }
+
+    /// Builds the array of a column from what the message holds for it.
+    fn assemble(
+        &mut self,
+        field: &Field,
+        node: &FieldNode,
+        buffers: Vec<Buffer>,
+        children: Vec<ArrayRef>,
+    ) -> Result<ArrayRef, ArrowError> {
+        match field.data_type() {
+            Struct(fields) => create_struct_array(node, &buffers[0], fields, children),
+            Dictionary(_, values) => self.create_dictionary_array(field, node, &buffers, values),
+            Union(fields, mode) => self.create_union_array(node, fields, mode, buffers, children),
+            Null => self.create_null_array(field, node),
+            data_type => self.create_data_array(node, data_type, &buffers, children),
+        }
+    }
+
+    /// Builds an array whose first buffer is its validity. Null buffers are always stated, but may be empty: one is read only
+    /// where the node counts nulls. An array of runs has no buffer at all.
+    fn create_data_array(
+        &mut self,
+        node: &FieldNode,
+        data_type: &DataType,
+        buffers: &[Buffer],
+        children: Vec<ArrayRef>,
+    ) -> Result<ArrayRef, ArrowError> {
+        let mut builder = ArrayData::builder(data_type.clone())
+            .len(node.length() as usize)
+            .null_count(node.null_count() as usize)
+            .child_data(children.into_iter().map(|child| child.into_data()).collect());
+        if let Some((bitmap, data)) = buffers.split_first() {
+            builder = builder.null_bit_buffer(validity(node, bitmap)?).buffers(self.align_data_buffers(data_type, data)?);
+        }
+        self.create_array_from_builder(builder)
+    }
+
+    fn create_null_array(&self, field: &Field, node: &FieldNode) -> Result<ArrayRef, ArrowError> {
+        let (length, null_count) = (node.length(), node.null_count());
+        if length != null_count {
+            return Err(ArrowError::SchemaError(format!(
+                "Field {field} of NullArray has unequal null_count {null_count} and len {length}"
+            )));
+        }
+        self.create_array_from_builder(ArrayData::builder(Null).len(length as usize))
+    }
+
+    fn create_dictionary_array(
+        &mut self,
+        field: &Field,
+        node: &FieldNode,
+        buffers: &[Buffer],
+        value_type: &DataType,
+    ) -> Result<ArrayRef, ArrowError> {
+        #[allow(deprecated)]
+        let dict_id = field.dict_id().ok_or_else(|| {
+            ArrowError::ParseError(format!("Field {field} does not have dict id"))
+        })?;
+        let values = match self.dictionaries_by_id.get(&dict_id).cloned() {
+            Some(values) => values,
+            None => self.empty_values(value_type)?,
+        };
+        self.create_data_array(node, field.data_type(), buffers, vec![values])
+    }
+
+    /// The values of a dictionary that the message leaves out. Per the IPC spec, a dictionary batch may be omitted when all
+    /// values in the column are null.
+    fn empty_values(&mut self, value_type: &DataType) -> Result<ArrayRef, ArrowError> {
+        match self.buffer_allocator.as_deref_mut() {
+            Some(allocator) => Ok(make_array(empty_array_data_funded(value_type, allocator)?)),
+            None => Ok(arrow_array::new_empty_array(value_type)),
+        }
+    }
+
+    fn create_union_array(
+        &mut self,
+        node: &FieldNode,
+        fields: &UnionFields,
+        mode: &UnionMode,
+        buffers: Vec<Buffer>,
+        children: Vec<ArrayRef>,
+    ) -> Result<ArrayRef, ArrowError> {
+        let len = node.length() as usize;
+        let mut own = buffers.into_iter().skip(usize::from(self.legacy_unions()));
+        let type_ids = sized_buffer(own.next().ok_or_else(buffer_missing)?, len, "union type ids")?;
+        let offsets = own.next().map(|offsets| self.union_offsets(offsets, len)).transpose()?;
+        if *mode == UnionMode::Sparse {
+            exact_child_lengths(&children, len, "sparse union")?;
+        }
+        Ok(Arc::new(UnionArray::try_new(fields.clone(), type_ids.into(), offsets, children)?))
+    }
+
+    /// RTDB: the offsets of a dense union. A misaligned buffer is copied rather than asserted on.
+    fn union_offsets(&mut self, offsets: Buffer, len: usize) -> Result<ScalarBuffer<i32>, ArrowError> {
+        let bytes = len
+            .checked_mul(4)
+            .ok_or_else(|| ArrowError::IpcError("Arrow union length overflows its offsets".to_string()))?;
+        let offsets = sized_buffer(offsets, bytes, "union offsets")?;
+        Ok(self.aligned(offsets, std::mem::align_of::<i32>())?.into())
     }
 
     /// RTDB: Aligns misaligned data buffers through `buffer_allocator` before `ArrayDataBuilder`
@@ -294,70 +235,29 @@ impl RecordBatchDecoder<'_> {
         data_type: &DataType,
         buffers: &[Buffer],
     ) -> Result<Vec<Buffer>, ArrowError> {
-        let Some(allocator) = self.buffer_allocator.as_deref_mut() else {
-            return Ok(buffers.to_vec());
-        };
-        if self.require_alignment {
+        if self.require_alignment || self.buffer_allocator.is_none() {
             return Ok(buffers.to_vec());
         }
         let layout = arrow_data::layout(data_type);
-        let mut aligned = Vec::with_capacity(buffers.len());
-        for (idx, buffer) in buffers.iter().enumerate() {
-            let needs_align = match layout.buffers.get(idx) {
-                Some(arrow_data::BufferSpec::FixedWidth { alignment, .. })
-                    if *alignment > 1 && buffer.as_ptr().align_offset(*alignment) != 0 =>
-                {
-                    Some(*alignment)
-                }
-                _ => None,
-            };
-            if let Some(alignment) = needs_align {
-                if buffer.is_empty() {
-                    aligned.push(Buffer::from(MutableBuffer::new(0)));
-                } else {
-                    let slice = buffer.as_slice();
-                    let copy = allocator.allocate_aligned(slice.len(), alignment, &mut |dst| {
-                        dst.copy_from_slice(slice);
-                        Ok(())
-                    })?;
-                    aligned.push(copy);
-                }
-            } else {
-                aligned.push(buffer.clone());
-            }
-        }
-        Ok(aligned)
+        buffers
+            .iter()
+            .enumerate()
+            .map(|(at, buffer)| self.aligned(buffer.clone(), stated_alignment(layout.buffers.get(at))))
+            .collect()
     }
 
-    /// Reads the correct number of buffers based on data type and null_count, and creates a
-    /// primitive array ref
-    fn create_primitive_array(
-        &mut self,
-        field_node: &FieldNode,
-        data_type: &DataType,
-        buffers: &[Buffer],
-    ) -> Result<ArrayRef, ArrowError> {
-        let length = field_node.length() as usize;
-        let null_buffer = validity(field_node, &buffers[0])?;
-        let data_buffers = match data_type {
-            Utf8 | Binary | LargeBinary | LargeUtf8 => {
-                // read 3 buffers: null buffer (optional), offsets buffer and data buffer
-                self.align_data_buffers(data_type, &buffers[1..3])?
-            }
-            BinaryView | Utf8View => self.align_data_buffers(data_type, &buffers[1..])?,
-            _ if data_type.is_primitive() || matches!(data_type, Boolean | FixedSizeBinary(_)) => {
-                // read 2 buffers: null buffer (optional) and data buffer
-                self.align_data_buffers(data_type, &buffers[1..2])?
-            }
-            t => unreachable!("Data type {:?} either unsupported or not primitive", t),
-        };
-        let builder = ArrayData::builder(data_type.clone())
-            .len(length)
-            .buffers(data_buffers)
-            .null_bit_buffer(null_buffer)
-            .null_count(field_node.null_count() as usize);
-
-        self.create_array_from_builder(builder)
+    /// RTDB: `buffer` at a multiple of `alignment`, in a copy where it does not lie at one.
+    fn aligned(&mut self, buffer: Buffer, alignment: usize) -> Result<Buffer, ArrowError> {
+        if buffer.as_ptr().align_offset(alignment) == 0 {
+            return Ok(buffer);
+        }
+        if buffer.is_empty() {
+            return Ok(MutableBuffer::new(0).into());
+        }
+        match self.buffer_allocator.as_deref_mut() {
+            Some(allocator) => funded_copy(buffer.as_slice(), alignment, allocator),
+            None => Ok(Buffer::from_slice_ref(buffer.as_slice())),
+        }
     }
 
     /// Update the ArrayDataBuilder based on settings in this decoder
@@ -365,128 +265,69 @@ impl RecordBatchDecoder<'_> {
         let align_in_builder = !self.require_alignment && self.buffer_allocator.is_none();
         Ok(make_array(builder.align_buffers(align_in_builder).build()?))
     }
+}
 
-    /// Reads the correct number of buffers based on list type and null_count, and creates a
-    /// list array ref
-    fn create_list_array(
-        &mut self,
-        field_node: &FieldNode,
-        data_type: &DataType,
-        buffers: &[Buffer],
-        child_array: ArrayRef,
-    ) -> Result<ArrayRef, ArrowError> {
-        let null_buffer = validity(field_node, &buffers[0])?;
-        let length = field_node.length() as usize;
-        let child_data = child_array.into_data();
-        let mut builder = match data_type {
-            List(_) | LargeList(_) | Map(_, _) => {
-                let data_buffers = self.align_data_buffers(data_type, &buffers[1..2])?;
-                ArrayData::builder(data_type.clone())
-                    .len(length)
-                    .buffers(data_buffers)
-                    .add_child_data(child_data)
-                    .null_bit_buffer(null_buffer)
-            }
-
-            FixedSizeList(_, _) => ArrayData::builder(data_type.clone())
-                .len(length)
-                .add_child_data(child_data)
-                .null_bit_buffer(null_buffer),
-
-            _ => unreachable!("Cannot create list or map array from {:?}", data_type),
-        };
-
-        builder = builder.null_count(field_node.null_count() as usize);
-
-        self.create_array_from_builder(builder)
+/// The buffers of a column whose type alone says how many it has. Views and unions state theirs in the message.
+fn fixed_buffers(data_type: &DataType) -> usize {
+    match data_type {
+        Null | RunEndEncoded(_, _) => 0,
+        // The validity.
+        Struct(_) | FixedSizeList(_, _) => 1,
+        // The validity, the offsets, and the values or the sizes.
+        Utf8 | Binary | LargeBinary | LargeUtf8 | ListView(_) | LargeListView(_) => 3,
+        // The validity, and the values, the indices or the offsets.
+        _ => 2,
     }
+}
 
-    fn create_list_view_array(
-        &mut self,
-        field_node: &FieldNode,
-        data_type: &DataType,
-        buffers: &[Buffer],
-        child_array: ArrayRef,
-    ) -> Result<ArrayRef, ArrowError> {
-        assert!(matches!(data_type, ListView(_) | LargeListView(_)));
-
-        let null_buffer = validity(field_node, &buffers[0])?;
-        let length = field_node.length() as usize;
-        let child_data = child_array.into_data();
-        let data_buffers = self.align_data_buffers(data_type, &buffers[1..3])?;
-
-        self.create_array_from_builder(
-            ArrayData::builder(data_type.clone())
-                .len(length)
-                .buffers(data_buffers) // offsets, sizes
-                .add_child_data(child_data)
-                .null_bit_buffer(null_buffer)
-                .null_count(field_node.null_count() as usize),
-        )
+/// The alignment that a buffer needs, where its layout asks for one.
+fn stated_alignment(spec: Option<&arrow_data::BufferSpec>) -> usize {
+    match spec {
+        Some(arrow_data::BufferSpec::FixedWidth { alignment, .. }) => *alignment,
+        _ => 1,
     }
+}
 
-    fn create_struct_array(
-        &self,
-        struct_node: &FieldNode,
-        null_buffer: Buffer,
-        struct_fields: &Fields,
-        struct_arrays: Vec<ArrayRef>,
-    ) -> Result<ArrayRef, ArrowError> {
-        let null_count = struct_node.null_count() as usize;
-        let len = struct_node.length() as usize;
+/// RTDB: a copy of `bytes` in memory of `allocator`.
+fn funded_copy<'alloc>(
+    bytes: &[u8],
+    alignment: usize,
+    allocator: &mut (dyn BufferAllocator + 'alloc),
+) -> Result<Buffer, ArrowError> {
+    allocator.allocate_aligned(bytes.len(), alignment, &mut |copy| {
+        copy.copy_from_slice(bytes);
+        Ok(())
+    })
+}
 
-        let nulls = if let Some(bitmap) = validity(struct_node, &null_buffer)? {
-            let validity_buffer = BooleanBuffer::new(bitmap, 0, len);
-            let null_buffer = NullBuffer::new(validity_buffer);
-
-            if null_buffer.null_count() != null_count {
-                return Err(ArrowError::InvalidArgumentError(format!(
-                    "null_count value ({}) doesn't match actual number of nulls in array ({})",
-                    null_count,
-                    null_buffer.null_count()
-                )));
-            }
-
-            Some(null_buffer)
-        } else {
-            None
-        };
-        if struct_arrays.is_empty() {
-            // `StructArray::from` can't infer the correct row count
-            // if we have zero fields
-            return Ok(Arc::new(StructArray::new_empty_fields(len, nulls)));
-        }
-
-        exact_child_lengths(&struct_arrays, len, "struct")?;
-
-        let struct_array = StructArray::try_new(struct_fields.clone(), struct_arrays, nulls)?;
-
-        Ok(Arc::new(struct_array))
+fn create_struct_array(
+    node: &FieldNode,
+    bitmap: &Buffer,
+    fields: &Fields,
+    children: Vec<ArrayRef>,
+) -> Result<ArrayRef, ArrowError> {
+    let len = node.length() as usize;
+    let nulls = struct_nulls(node, bitmap)?;
+    if children.is_empty() {
+        // `StructArray::from` can't infer the correct row count
+        // if we have zero fields
+        return Ok(Arc::new(StructArray::new_empty_fields(len, nulls)));
     }
+    exact_child_lengths(&children, len, "struct")?;
+    Ok(Arc::new(StructArray::try_new(fields.clone(), children, nulls)?))
+}
 
-    /// Reads the correct number of buffers based on list type and null_count, and creates a
-    /// list array ref
-    fn create_dictionary_array(
-        &mut self,
-        field_node: &FieldNode,
-        data_type: &DataType,
-        buffers: &[Buffer],
-        value_array: ArrayRef,
-    ) -> Result<ArrayRef, ArrowError> {
-        if let Dictionary(_, _) = *data_type {
-            let null_buffer = validity(field_node, &buffers[0])?;
-            let data_buffers = self.align_data_buffers(data_type, &buffers[1..2])?;
-            let builder = ArrayData::builder(data_type.clone())
-                .len(field_node.length() as usize)
-                .buffers(data_buffers)
-                .add_child_data(value_array.into_data())
-                .null_bit_buffer(null_buffer)
-                .null_count(field_node.null_count() as usize);
-            self.create_array_from_builder(builder)
-        } else {
-            unreachable!("Cannot create dictionary array from {:?}", data_type)
-        }
+/// The nulls of a struct, whose bitmap must hold as many as its node states.
+fn struct_nulls(node: &FieldNode, bitmap: &Buffer) -> Result<Option<NullBuffer>, ArrowError> {
+    let Some(bitmap) = validity(node, bitmap)? else { return Ok(None) };
+    let nulls = NullBuffer::new(BooleanBuffer::new(bitmap, 0, node.length() as usize));
+    let (stated, held) = (node.null_count() as usize, nulls.null_count());
+    if held != stated {
+        return Err(ArrowError::InvalidArgumentError(format!(
+            "null_count value ({stated}) doesn't match actual number of nulls in array ({held})"
+        )));
     }
+    Ok(Some(nulls))
 }
 
 /// State for decoding Arrow arrays from an [IPC RecordBatch] structure to
@@ -600,43 +441,47 @@ impl<'a> RecordBatchDecoder<'a> {
         let options = RecordBatchOptions::new().with_row_count(Some(rows));
 
         let schema = Arc::clone(&self.schema);
-        if let Some(projection) = self.projection {
-            let mut arrays = vec![];
-            // project fields
-            for (idx, field) in schema.fields().iter().enumerate() {
-                // Create array for projected field
-                if let Some(proj_idx) = projection.iter().position(|p| p == &idx) {
-                    let child = self.create_array(field, &mut variadic_counts)?;
-                    arrays.push((proj_idx, child));
-                } else {
-                    self.skip_field(field, &mut variadic_counts)?;
-                }
+        let (schema, columns) = match self.projection {
+            Some(projection) => {
+                (Arc::new(schema.project(projection)?), self.projected_columns(&schema, projection, &mut variadic_counts)?)
             }
-
-            self.all_read(&variadic_counts)?;
-            arrays.sort_by_key(|t| t.0);
-
-            let schema = Arc::new(schema.project(projection)?);
-            let columns = arrays.into_iter().map(|t| t.1).collect::<Vec<_>>();
-
-            RecordBatch::try_new_with_options(schema, columns, &options)
-        } else {
-            let mut children = vec![];
-            // keep track of index as lists require more than one node
-            for field in schema.fields() {
-                let child = self.create_array(field, &mut variadic_counts)?;
-                children.push(child);
+            None => {
+                let columns = self.all_columns(&schema, &mut variadic_counts)?;
+                (schema, columns)
             }
-            self.all_read(&variadic_counts)?;
+        };
+        self.all_read(&variadic_counts)?;
+        RecordBatch::try_new_with_options(schema, columns, &options)
+    }
 
-            RecordBatch::try_new_with_options(schema, children, &options)
+    fn all_columns(
+        &mut self,
+        schema: &Schema,
+        variadic_counts: &mut VecDeque<i64>,
+    ) -> Result<Vec<ArrayRef>, ArrowError> {
+        schema.fields().iter().map(|field| self.create_array(field, variadic_counts)).collect()
+    }
+
+    /// The columns of `projection` in its order. The message holds every column of the schema, so the others are skipped.
+    fn projected_columns(
+        &mut self,
+        schema: &Schema,
+        projection: &[usize],
+        variadic_counts: &mut VecDeque<i64>,
+    ) -> Result<Vec<ArrayRef>, ArrowError> {
+        let mut columns = vec![];
+        for (at, field) in schema.fields().iter().enumerate() {
+            match projection.iter().position(|column| *column == at) {
+                Some(place) => columns.push((place, self.create_array(field, variadic_counts)?)),
+                None => self.skip_field(field, variadic_counts)?,
+            }
         }
+        columns.sort_by_key(|(place, _)| *place);
+        Ok(columns.into_iter().map(|(_, column)| column).collect())
     }
 
     fn next_buffer(&mut self) -> Result<Buffer, ArrowError> {
-        let buffer = self.buffers.next().ok_or_else(|| {
-            ArrowError::IpcError("Buffer count mismatched with metadata".to_string())
-        })?;
+        let buffer = self.buffers.next().ok_or_else(buffer_missing)?;
         read_buffer(
             buffer,
             self.data,
@@ -644,13 +489,6 @@ impl<'a> RecordBatchDecoder<'a> {
             &mut self.decompression_context,
             self.buffer_allocator.as_deref_mut(),
         )
-    }
-
-    fn skip_buffer(&mut self) -> Result<(), ArrowError> {
-        match self.buffers.next() {
-            Some(_) => Ok(()),
-            None => Err(ArrowError::IpcError("Buffer count mismatched with metadata".to_string())),
-        }
     }
 
     /// RTDB: refuses a message with more than the columns of the schema take.
@@ -676,106 +514,15 @@ impl<'a> RecordBatchDecoder<'a> {
     ) -> Result<(), ArrowError> {
         self.nodes.next().ok_or_else(|| node_missing(field))?;
 
-        match field.data_type() {
-            Utf8 | Binary | LargeBinary | LargeUtf8 => {
-                for _ in 0..3 {
-                    self.skip_buffer()?;
-                }
-            }
-            Utf8View | BinaryView => {
-                let count = variadic_count
-                    .pop_front()
-                    .ok_or(ArrowError::IpcError(format!(
-                        "Missing variadic count for {} column",
-                        field.data_type()
-                    )))?;
-                for _i in 0..view_buffers(count)? {
-                    self.skip_buffer()?;
-                }
-            }
-            FixedSizeBinary(_) => {
-                self.skip_buffer()?;
-                self.skip_buffer()?;
-            }
-            List(list_field) | LargeList(list_field) | Map(list_field, _) => {
-                self.skip_buffer()?;
-                self.skip_buffer()?;
-                self.skip_field(list_field, variadic_count)?;
-            }
-            ListView(list_field) | LargeListView(list_field) => {
-                self.skip_buffer()?; // Null buffer
-                self.skip_buffer()?; // Offsets
-                self.skip_buffer()?; // Sizes
-                self.skip_field(list_field, variadic_count)?;
-            }
-            FixedSizeList(list_field, _) => {
-                self.skip_buffer()?;
-                self.skip_field(list_field, variadic_count)?;
-            }
-            Struct(struct_fields) => {
-                self.skip_buffer()?;
-
-                // skip for each field
-                for struct_field in struct_fields {
-                    self.skip_field(struct_field, variadic_count)?
-                }
-            }
-            RunEndEncoded(run_ends_field, values_field) => {
-                self.skip_field(run_ends_field, variadic_count)?;
-                self.skip_field(values_field, variadic_count)?;
-            }
-            Dictionary(_, _) => {
-                self.skip_buffer()?; // Nulls
-                self.skip_buffer()?; // Indices
-            }
-            Union(fields, mode) => {
-                if self.version < MetadataVersion::V5 {
-                    self.skip_buffer()?; // Null buffer
-                }
-                self.skip_buffer()?; // Type ids
-
-                match mode {
-                    UnionMode::Dense => self.skip_buffer()?, // Offsets
-                    UnionMode::Sparse => {}
-                };
-
-                for (_, field) in fields.iter() {
-                    self.skip_field(field, variadic_count)?
-                }
-            }
-            // Null has no buffers to skip
-            Null => {}
-
-            // Fixed-width and boolean types: skip null buffer + values buffer
-            Boolean
-            | Int8
-            | Int16
-            | Int32
-            | Int64
-            | UInt8
-            | UInt16
-            | UInt32
-            | UInt64
-            | Float16
-            | Float32
-            | Float64
-            | Timestamp(_, _)
-            | Date32
-            | Date64
-            | Time32(_)
-            | Time64(_)
-            | Duration(_)
-            | Interval(_)
-            | Decimal32(_, _)
-            | Decimal64(_, _)
-            | Decimal128(_, _)
-            | Decimal256(_, _) => {
-                self.skip_buffer()?;
-                self.skip_buffer()?;
-            }
-        };
-        Ok(())
+        for _ in 0..self.buffer_count(field.data_type(), variadic_count)? {
+            self.buffers.next().ok_or_else(buffer_missing)?;
+        }
+        child_fields(field.data_type()).into_iter().try_for_each(|child| self.skip_field(child, variadic_count))
     }
+}
+
+fn buffer_missing() -> ArrowError {
+    ArrowError::IpcError("Buffer count mismatched with metadata".to_string())
 }
 
 fn check_own_buffers(batch: &crate::RecordBatch<'_>, body: usize) -> Result<(), ArrowError> {
@@ -853,48 +600,40 @@ fn empty_array_data_funded<'alloc>(
     data_type: &DataType,
     allocator: &mut (dyn BufferAllocator + 'alloc),
 ) -> Result<ArrayData, ArrowError> {
-    fn fund_data<'alloc>(
-        data: ArrayData,
-        allocator: &mut (dyn BufferAllocator + 'alloc),
-    ) -> Result<ArrayData, ArrowError> {
-        let buffers = data
-            .buffers()
-            .iter()
-            .map(|buffer| {
-                if buffer.capacity() == 0 {
-                    Ok(buffer.clone())
-                } else {
-                    let slice = buffer.as_slice();
-                    allocator.allocate_aligned(slice.len(), 64, &mut |dst| {
-                        dst.copy_from_slice(slice);
-                        Ok(())
-                    })
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let nulls = match data.nulls() {
-            Some(nulls) if nulls.buffer().capacity() != 0 => {
-                let slice = nulls.buffer().as_slice();
-                let funded = allocator.allocate_aligned(slice.len(), 64, &mut |dst| {
-                    dst.copy_from_slice(slice);
-                    Ok(())
-                })?;
-                Some(NullBuffer::new(BooleanBuffer::new(funded, nulls.offset(), nulls.len())))
-            }
-            other => other.cloned(),
-        };
-        let children = data
-            .child_data()
-            .iter()
-            .map(|child| fund_data(child.clone(), allocator))
-            .collect::<Result<Vec<_>, _>>()?;
-        data.into_builder()
-            .buffers(buffers)
-            .child_data(children)
-            .nulls(nulls)
-            .build()
-    }
     fund_data(ArrayData::new_empty(data_type), allocator)
+}
+
+fn fund_data<'alloc>(
+    data: ArrayData,
+    allocator: &mut (dyn BufferAllocator + 'alloc),
+) -> Result<ArrayData, ArrowError> {
+    let buffers = data.buffers().iter().map(|buffer| fund_buffer(buffer, allocator)).collect::<Result<Vec<_>, _>>()?;
+    let nulls = data.nulls().map(|nulls| fund_nulls(nulls, allocator)).transpose()?;
+    let children = data
+        .child_data()
+        .iter()
+        .map(|child| fund_data(child.clone(), allocator))
+        .collect::<Result<Vec<_>, _>>()?;
+    data.into_builder().buffers(buffers).child_data(children).nulls(nulls).build()
+}
+
+/// The bytes of `buffer` in memory of `allocator`. A buffer without memory of its own needs none.
+fn fund_buffer<'alloc>(
+    buffer: &Buffer,
+    allocator: &mut (dyn BufferAllocator + 'alloc),
+) -> Result<Buffer, ArrowError> {
+    if buffer.capacity() == 0 {
+        return Ok(buffer.clone());
+    }
+    funded_copy(buffer.as_slice(), 64, allocator)
+}
+
+fn fund_nulls<'alloc>(
+    nulls: &NullBuffer,
+    allocator: &mut (dyn BufferAllocator + 'alloc),
+) -> Result<NullBuffer, ArrowError> {
+    let funded = fund_buffer(nulls.buffer(), allocator)?;
+    Ok(NullBuffer::new(BooleanBuffer::new(funded, nulls.offset(), nulls.len())))
 }
 
 /// RTDB: Funded variant of [`read_record_batch`]: decompressed and realigned buffers are
@@ -925,35 +664,7 @@ pub fn read_dictionary_values_funded<A: BufferAllocator>(
     metadata: &MetadataVersion,
     allocator: &mut A,
 ) -> Result<ArrayRef, ArrowError> {
-    let id = batch.id();
-    #[allow(deprecated)]
-    let fields_using_this_dictionary = schema.fields_with_dict_id(id);
-    let first_field = fields_using_this_dictionary.first().ok_or_else(|| {
-        ArrowError::InvalidArgumentError(format!("dictionary id {id} not found in schema"))
-    })?;
-    let data = batch.data().ok_or_else(|| {
-        ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
-    })?;
-    match first_field.data_type() {
-        DataType::Dictionary(_, value_type) => {
-            let value = value_type.as_ref().clone();
-            let dict_schema = Arc::new(Schema::new(vec![Field::new("", value, true)]));
-            let record_batch = RecordBatchDecoder::try_new(
-                buf,
-                data,
-                dict_schema,
-                dictionaries_by_id,
-                metadata,
-            )?
-            .with_require_alignment(false)
-            .with_buffer_allocator(allocator)
-            .read_record_batch()?;
-            Ok(record_batch.column(0).clone())
-        }
-        _ => Err(ArrowError::InvalidArgumentError(format!(
-            "dictionary id {id} not found in schema"
-        ))),
-    }
+    get_dictionary_values(buf, batch, schema, dictionaries_by_id, metadata, false, Some(allocator))
 }
 
 /// Read the dictionary from the buffer and provided metadata,
@@ -1044,51 +755,34 @@ fn get_dictionary_values<'alloc>(
     buf: &Buffer,
     batch: crate::DictionaryBatch,
     schema: &Schema,
-    dictionaries_by_id: &mut BTreeMap<i64, ArrayRef>,
+    dictionaries_by_id: &BTreeMap<i64, ArrayRef>,
     metadata: &MetadataVersion,
     require_alignment: bool,
     allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
 ) -> Result<ArrayRef, ArrowError> {
     let id = batch.id();
-    #[allow(deprecated)]
-    let fields_using_this_dictionary = schema.fields_with_dict_id(id);
-    let first_field = fields_using_this_dictionary.first().ok_or_else(|| {
-        ArrowError::InvalidArgumentError(format!("dictionary id {id} not found in schema"))
+    let value_type = dictionary_value_type(schema, id)?;
+    let data = batch.data().ok_or_else(|| {
+        ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
     })?;
-
-    // As the dictionary batch does not contain the type of the
-    // values array, we need to retrieve this from the schema.
-    // Get an array representing this dictionary's values.
-    let dictionary_values: ArrayRef = match first_field.data_type() {
-        DataType::Dictionary(_, value_type) => {
-            // Make a fake schema for the dictionary batch.
-            let value = value_type.as_ref().clone();
-            let schema = Schema::new(vec![Field::new("", value, true)]);
-            // Read a single column
-            let mut decoder = RecordBatchDecoder::try_new(
-                buf,
-                batch.data().ok_or_else(|| {
-                    ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
-                })?,
-                Arc::new(schema),
-                dictionaries_by_id,
-                metadata,
-            )?
-            .with_require_alignment(require_alignment);
-            if let Some(allocator) = allocator {
-                decoder = decoder.with_buffer_allocator(allocator);
-            }
-            let record_batch = decoder.read_record_batch()?;
-
-            Some(record_batch.column(0).clone())
-        }
-        _ => None,
+    // The dictionary batch holds its values as the one column of a record batch.
+    let schema = Arc::new(Schema::new(vec![Field::new("", value_type, true)]));
+    let mut decoder = RecordBatchDecoder::try_new(buf, data, schema, dictionaries_by_id, metadata)?
+        .with_require_alignment(require_alignment);
+    if let Some(allocator) = allocator {
+        decoder = decoder.with_buffer_allocator(allocator);
     }
-    .ok_or_else(|| {
-        ArrowError::InvalidArgumentError(format!("dictionary id {id} not found in schema"))
-    })?;
+    Ok(decoder.read_record_batch()?.column(0).clone())
+}
 
-    Ok(dictionary_values)
+/// The type of the values of a dictionary, which only the schema states.
+fn dictionary_value_type(schema: &Schema, id: i64) -> Result<DataType, ArrowError> {
+    #[allow(deprecated)]
+    let fields = schema.fields_with_dict_id(id);
+    match fields.first().map(|field| field.data_type()) {
+        Some(Dictionary(_, values)) => Ok(values.as_ref().clone()),
+        _ => Err(ArrowError::InvalidArgumentError(format!("dictionary id {id} not found in schema"))),
+    }
 }
 
 /// Read the data for a given block
@@ -1113,6 +807,16 @@ fn header_missing() -> ArrowError {
 
 fn invalid_metadata_length(stated: i32) -> ArrowError {
     ArrowError::ParseError(format!("Invalid metadata length: {stated}"))
+}
+
+/// The bytes of the body behind the metadata of `message`.
+fn body_length(message: &Message::Message<'_>) -> Result<usize, ArrowError> {
+    usize::try_from(message.bodyLength())
+        .map_err(|_| ArrowError::ParseError(format!("Invalid body length: {}", message.bodyLength())))
+}
+
+fn record_batch_missing() -> ArrowError {
+    ArrowError::IpcError("Unable to read IPC message as record batch".to_string())
 }
 
 /// RTDB: the next `stated` bytes, with room made for them as they arrive.
@@ -1309,27 +1013,26 @@ impl FileDecoder {
                 "Not expecting a schema when messages are read".to_string(),
             )),
             crate::MessageHeader::RecordBatch => {
-                let batch = message.header_as_record_batch().ok_or_else(|| {
-                    ArrowError::IpcError("Unable to read IPC message as record batch".to_string())
-                })?;
-                // read the block that makes up the record batch into a buffer
-                RecordBatchDecoder::try_new(
-                    &block_body(block, buf)?,
-                    batch,
-                    self.schema.clone(),
-                    &self.dictionaries,
-                    &message.version(),
-                )?
-                .with_projection(self.projection.as_deref())
-                .with_require_alignment(self.require_alignment)
-                .read_record_batch()
-                .map(Some)
+                let batch = message.header_as_record_batch().ok_or_else(record_batch_missing)?;
+                self.decode_batch(batch, &block_body(block, buf)?, message.version()).map(Some)
             }
             crate::MessageHeader::NONE => Ok(None),
             t => Err(ArrowError::InvalidArgumentError(format!(
                 "Reading types other than record batches not yet supported, unable to read {t:?}"
             ))),
         }
+    }
+
+    fn decode_batch(
+        &self,
+        batch: crate::RecordBatch<'_>,
+        body: &Buffer,
+        version: MetadataVersion,
+    ) -> Result<RecordBatch, ArrowError> {
+        RecordBatchDecoder::try_new(body, batch, self.schema.clone(), &self.dictionaries, &version)?
+            .with_projection(self.projection.as_deref())
+            .with_require_alignment(self.require_alignment)
+            .read_record_batch()
     }
 }
 
@@ -1405,69 +1108,60 @@ impl FileReaderBuilder {
 
     /// Build [`FileReader`] with given reader.
     pub fn build<R: Read + Seek>(self, mut reader: R) -> Result<FileReader<R>, ArrowError> {
-        // Space for ARROW_MAGIC (6 bytes) and length (4 bytes)
-        let mut buffer = [0; 10];
-        reader.seek(SeekFrom::End(-10))?;
-        reader.read_exact(&mut buffer)?;
+        let footer_data = read_footer(&mut reader)?;
+        let footer = self.footer(&footer_data)?;
+        let blocks = footer.recordBatches().ok_or_else(|| {
+            ArrowError::ParseError("Unable to get record batches from IPC Footer".to_string())
+        })?;
+        let mut decoder = file_decoder(&footer, self.projection)?;
+        for block in footer.dictionaries().into_iter().flatten() {
+            let buf = read_block(&mut reader, block)?;
+            decoder.read_dictionary(block, &buf)?;
+        }
+        Ok(FileReader {
+            reader,
+            total_blocks: blocks.len(),
+            blocks: blocks.iter().copied().collect(),
+            current_block: 0,
+            decoder,
+            custom_metadata: key_values(footer.custom_metadata()).collect(),
+        })
+    }
 
-        let footer_len = read_footer_length(buffer)?;
-
-        // read footer
-        let mut footer_data = vec![0; footer_len];
-        reader.seek(SeekFrom::End(-10 - footer_len as i64))?;
-        reader.read_exact(&mut footer_data)?;
-
+    fn footer<'a>(&self, footer_data: &'a [u8]) -> Result<crate::Footer<'a>, ArrowError> {
         let verifier_options = VerifierOptions {
             max_tables: self.max_footer_fb_tables,
             max_depth: self.max_footer_fb_depth,
             ..Default::default()
         };
-        let footer = crate::root_as_footer_with_opts(&verifier_options, &footer_data[..]).map_err(
-            |err| ArrowError::ParseError(format!("Unable to get root as footer: {err:?}")),
-        )?;
-
-        let blocks = footer.recordBatches().ok_or_else(|| {
-            ArrowError::ParseError("Unable to get record batches from IPC Footer".to_string())
-        })?;
-
-        let total_blocks = blocks.len();
-
-        let ipc_schema = footer
-            .schema()
-            .ok_or_else(|| ArrowError::ParseError("Unable to get schema from IPC Footer".to_string()))?;
-        let schema = crate::convert::checked_schema(ipc_schema)?;
-
-        let mut custom_metadata = BTreeMap::new();
-        if let Some(fb_custom_metadata) = footer.custom_metadata() {
-            for kv in fb_custom_metadata.into_iter() {
-                if let (Some(key), Some(value)) = (kv.key(), kv.value()) {
-                    custom_metadata.insert(key.to_string(), value.to_string());
-                }
-            }
-        }
-
-        let mut decoder = FileDecoder::new(Arc::new(schema), footer.version());
-        if let Some(projection) = self.projection {
-            decoder = decoder.with_projection(projection)
-        }
-
-        // Create an array of optional dictionary value arrays, one per field.
-        if let Some(dictionaries) = footer.dictionaries() {
-            for block in dictionaries {
-                let buf = read_block(&mut reader, block)?;
-                decoder.read_dictionary(block, &buf)?;
-            }
-        }
-
-        Ok(FileReader {
-            reader,
-            blocks: blocks.iter().copied().collect(),
-            current_block: 0,
-            total_blocks,
-            decoder,
-            custom_metadata,
-        })
+        crate::root_as_footer_with_opts(&verifier_options, footer_data)
+            .map_err(|err| ArrowError::ParseError(format!("Unable to get root as footer: {err:?}")))
     }
+}
+
+/// The bytes of the footer, whose length the last ten bytes of a file state.
+fn read_footer<R: Read + Seek>(reader: &mut R) -> Result<Vec<u8>, ArrowError> {
+    // Space for ARROW_MAGIC (6 bytes) and length (4 bytes)
+    let mut trailer = [0; 10];
+    reader.seek(SeekFrom::End(-10))?;
+    reader.read_exact(&mut trailer)?;
+    let footer_len = read_footer_length(trailer)?;
+
+    let mut footer_data = vec![0; footer_len];
+    reader.seek(SeekFrom::End(-10 - footer_len as i64))?;
+    reader.read_exact(&mut footer_data)?;
+    Ok(footer_data)
+}
+
+/// The decoder of a file with this footer, before it has read the dictionaries.
+fn file_decoder(footer: &crate::Footer<'_>, projection: Option<Vec<usize>>) -> Result<FileDecoder, ArrowError> {
+    let ipc_schema = footer
+        .schema()
+        .ok_or_else(|| ArrowError::ParseError("Unable to get schema from IPC Footer".to_string()))?;
+    let schema = crate::convert::checked_schema(ipc_schema)?;
+    let mut decoder = FileDecoder::new(Arc::new(schema), footer.version());
+    decoder.projection = projection;
+    Ok(decoder)
 }
 
 /// Arrow File Reader
@@ -1685,6 +1379,17 @@ pub struct StreamReader<R> {
     /// Stream reader
     reader: MessageReader<R>,
 
+    /// What the messages so far say of the ones to come
+    state: StreamState,
+
+    /// An indicator of whether the stream is complete.
+    ///
+    /// This value is set to `true` the first time the reader's `next()` returns `None`.
+    finished: bool,
+}
+
+/// What a stream needs to decode its next message.
+struct StreamState {
     /// The schema that is read from the stream's first message
     schema: SchemaRef,
 
@@ -1693,11 +1398,6 @@ pub struct StreamReader<R> {
     /// Dictionaries may be appended to in the streaming format.
     dictionaries_by_id: BTreeMap<i64, ArrayRef>,
 
-    /// An indicator of whether the stream is complete.
-    ///
-    /// This value is set to `true` the first time the reader's `next()` returns `None`.
-    finished: bool,
-
     /// Optional projection
     projection: Option<(Vec<usize>, Schema)>,
 
@@ -1705,14 +1405,79 @@ pub struct StreamReader<R> {
     own_buffers: bool,
 }
 
+impl StreamState {
+    /// Decodes one message, and keeps the values of a dictionary for the batches behind it.
+    fn decode<'alloc>(
+        &mut self,
+        message: &Message::Message<'_>,
+        body: Buffer,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<IpcMessage, ArrowError> {
+        match message.header_type() {
+            Message::MessageHeader::Schema => stated_schema(message).map(IpcMessage::Schema),
+            Message::MessageHeader::RecordBatch => self.batch(message, &body, allocator).map(IpcMessage::RecordBatch),
+            Message::MessageHeader::DictionaryBatch => self.dictionary(message, &body, allocator),
+            x => Err(ArrowError::ParseError(format!(
+                "Unsupported message header type in IPC stream: '{x:?}'"
+            ))),
+        }
+    }
+
+    fn batch<'alloc>(
+        &self,
+        message: &Message::Message<'_>,
+        body: &Buffer,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<RecordBatch, ArrowError> {
+        let batch = message.header_as_record_batch().ok_or_else(record_batch_missing)?;
+        if self.own_buffers { check_own_buffers(&batch, body.len())?; }
+
+        let version = message.version();
+        let mut decoder =
+            RecordBatchDecoder::try_new(body, batch, self.schema.clone(), &self.dictionaries_by_id, &version)?
+                .with_projection(self.projection.as_ref().map(|x| x.0.as_ref()))
+                .with_require_alignment(false);
+        if let Some(allocator) = allocator {
+            decoder = decoder.with_buffer_allocator(allocator);
+        }
+        decoder.read_record_batch()
+    }
+
+    fn dictionary<'alloc>(
+        &mut self,
+        message: &Message::Message<'_>,
+        body: &Buffer,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
+    ) -> Result<IpcMessage, ArrowError> {
+        let dict = message.header_as_dictionary_batch().ok_or_else(|| {
+            ArrowError::ParseError("Failed to parse dictionary batch from message header".to_string())
+        })?;
+        if let Some(batch) = dict.data().filter(|_| self.own_buffers) { check_own_buffers(&batch, body.len())?; }
+
+        let (id, is_delta, version) = (dict.id(), dict.isDelta(), message.version());
+        let values =
+            get_dictionary_values(body, dict, &self.schema, &self.dictionaries_by_id, &version, false, allocator)?;
+        update_dictionaries(&mut self.dictionaries_by_id, is_delta, id, values.clone())?;
+        Ok(IpcMessage::DictionaryBatch { id, is_delta, values })
+    }
+}
+
+/// The schema that a schema message states.
+fn stated_schema(message: &Message::Message<'_>) -> Result<Schema, ArrowError> {
+    let schema = message.header_as_schema().ok_or_else(|| {
+        ArrowError::ParseError("Failed to parse schema from message header".to_string())
+    })?;
+    crate::convert::checked_schema(schema)
+}
+
 impl<R> fmt::Debug for StreamReader<R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> std::result::Result<(), fmt::Error> {
         f.debug_struct("StreamReader<R>")
             .field("reader", &"R")
-            .field("schema", &self.schema)
-            .field("dictionaries_by_id", &self.dictionaries_by_id)
+            .field("schema", &self.state.schema)
+            .field("dictionaries_by_id", &self.state.dictionaries_by_id)
             .field("finished", &self.finished)
-            .field("projection", &self.projection)
+            .field("projection", &self.state.projection)
             .finish()
     }
 }
@@ -1742,66 +1507,33 @@ impl<R: Read> StreamReader<R> {
         reader: R,
         projection: Option<Vec<usize>>,
     ) -> Result<StreamReader<R>, ArrowError> {
-        let mut msg_reader = MessageReader::new(reader);
-        let message = msg_reader.maybe_next()?;
-        let Some((message, _)) = message else {
-            return Err(ArrowError::IpcError(
-                "Expected schema message, found empty stream.".to_string(),
-            ));
-        };
-
-        if message.header_type() != Message::MessageHeader::Schema {
-            return Err(ArrowError::IpcError(format!(
-                "Expected a schema as the first message in the stream, got: {:?}",
-                message.header_type()
-            )));
-        }
-
-        let schema = message.header_as_schema().ok_or_else(|| {
-            ArrowError::ParseError("Failed to parse schema from message header".to_string())
-        })?;
-        let schema = crate::convert::checked_schema(schema)?;
-
-        // Create an array of optional dictionary value arrays, one per field.
-        let dictionaries_by_id = BTreeMap::new();
-
-        let projection = match projection {
-            Some(projection_indices) => {
-                let schema = schema.project(&projection_indices)?;
-                Some((projection_indices, schema))
-            }
-            _ => None,
-        };
-
+        let mut reader = MessageReader::new(reader);
+        let schema = first_schema(&mut reader)?;
+        let projection = projection
+            .map(|columns| schema.project(&columns).map(|projected| (columns, projected)))
+            .transpose()?;
         Ok(Self {
-            reader: msg_reader,
-            schema: Arc::new(schema),
+            reader,
+            state: StreamState {
+                schema: Arc::new(schema),
+                dictionaries_by_id: BTreeMap::new(),
+                projection,
+                own_buffers: false,
+            },
             finished: false,
-            dictionaries_by_id,
-            projection,
-            own_buffers: false,
         })
     }
 
     /// RTDB: refuses a message with compressed buffers, and one whose buffers share bytes of its body. What is decoded then
     /// takes no more memory than the stream has bytes, for a reader that has charged only those.
     pub fn with_own_buffers(mut self) -> Self {
-        self.own_buffers = true;
+        self.state.own_buffers = true;
         self
-    }
-
-    /// Deprecated, use [`StreamReader::try_new`] instead.
-    #[deprecated(since = "53.0.0", note = "use `try_new` instead")]
-    pub fn try_new_unbuffered(
-        reader: R,
-        projection: Option<Vec<usize>>,
-    ) -> Result<Self, ArrowError> {
-        Self::try_new(reader, projection)
     }
 
     /// Return the schema of the stream
     pub fn schema(&self) -> SchemaRef {
-        self.schema.clone()
+        self.state.schema.clone()
     }
 
     /// Check if the stream is finished
@@ -1825,33 +1557,16 @@ impl<R: Read> StreamReader<R> {
         &mut self,
         mut allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
     ) -> Result<Option<RecordBatch>, ArrowError> {
-        if self.finished {
-            return Ok(None);
-        }
-
         // Read messages until we get a record batch or end of stream
-        loop {
-            let message = self.next_ipc_message(allocator.as_deref_mut())?;
-            let Some(message) = message else {
-                // If the message is None, we have reached the end of the stream.
-                self.finished = true;
-                return Ok(None);
-            };
-
-            match message {
-                IpcMessage::Schema(_) => {
-                    return Err(ArrowError::IpcError(
-                        "Expected a record batch, but found a schema".to_string(),
-                    ));
-                }
-                IpcMessage::RecordBatch(record_batch) => {
-                    return Ok(Some(record_batch));
-                }
-                IpcMessage::DictionaryBatch { .. } => {
-                    continue;
-                }
-            };
+        while !self.finished {
+            match self.next_ipc_message(allocator.as_deref_mut())? {
+                Some(IpcMessage::RecordBatch(batch)) => return Ok(Some(batch)),
+                Some(IpcMessage::DictionaryBatch { .. }) => {}
+                Some(IpcMessage::Schema(_)) => return Err(second_schema()),
+                None => self.finished = true,
+            }
         }
+        Ok(None)
     }
 
     /// Reads and fully parses the next IPC message from the stream. Whereas
@@ -1865,84 +1580,11 @@ impl<R: Read> StreamReader<R> {
         &mut self,
         allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
     ) -> Result<Option<IpcMessage>, ArrowError> {
-        let message = self.reader.maybe_next()?;
-        let Some((message, body)) = message else {
+        let Some((message, body)) = self.reader.maybe_next()? else {
             // If the message is None, we have reached the end of the stream.
             return Ok(None);
         };
-
-        let ipc_message = match message.header_type() {
-            Message::MessageHeader::Schema => {
-                let schema = message.header_as_schema().ok_or_else(|| {
-                    ArrowError::ParseError("Failed to parse schema from message header".to_string())
-                })?;
-                let arrow_schema = crate::convert::checked_schema(schema)?;
-                IpcMessage::Schema(arrow_schema)
-            }
-            Message::MessageHeader::RecordBatch => {
-                let batch = message.header_as_record_batch().ok_or_else(|| {
-                    ArrowError::IpcError("Unable to read IPC message as record batch".to_string())
-                })?;
-                if self.own_buffers { check_own_buffers(&batch, body.len())?; }
-
-                let version = message.version();
-                let schema = self.schema.clone();
-                let body: Buffer = body.into();
-                let mut decoder = RecordBatchDecoder::try_new(
-                    &body,
-                    batch,
-                    schema,
-                    &self.dictionaries_by_id,
-                    &version,
-                )?
-                .with_projection(self.projection.as_ref().map(|x| x.0.as_ref()))
-                .with_require_alignment(false);
-                if let Some(allocator) = allocator {
-                    decoder = decoder.with_buffer_allocator(allocator);
-                }
-                let record_batch = decoder.read_record_batch()?;
-                IpcMessage::RecordBatch(record_batch)
-            }
-            Message::MessageHeader::DictionaryBatch => {
-                let dict = message.header_as_dictionary_batch().ok_or_else(|| {
-                    ArrowError::ParseError(
-                        "Failed to parse dictionary batch from message header".to_string(),
-                    )
-                })?;
-                if let Some(batch) = dict.data().filter(|_| self.own_buffers) { check_own_buffers(&batch, body.len())?; }
-
-                let version = message.version();
-                let dict_values = get_dictionary_values(
-                    &body.into(),
-                    dict,
-                    &self.schema,
-                    &mut self.dictionaries_by_id,
-                    &version,
-                    false,
-                    allocator,
-                )?;
-
-                update_dictionaries(
-                    &mut self.dictionaries_by_id,
-                    dict.isDelta(),
-                    dict.id(),
-                    dict_values.clone(),
-                )?;
-
-                IpcMessage::DictionaryBatch {
-                    id: dict.id(),
-                    is_delta: (dict.isDelta()),
-                    values: (dict_values),
-                }
-            }
-            x => {
-                return Err(ArrowError::ParseError(format!(
-                    "Unsupported message header type in IPC stream: '{x:?}'"
-                )));
-            }
-        };
-
-        Ok(Some(ipc_message))
+        self.state.decode(&message, body.into(), allocator).map(Some)
     }
 
     /// Gets a reference to the underlying reader.
@@ -1970,8 +1612,35 @@ impl<R: Read> Iterator for StreamReader<R> {
 
 impl<R: Read> RecordBatchReader for StreamReader<R> {
     fn schema(&self) -> SchemaRef {
-        self.schema.clone()
+        self.state.schema.clone()
     }
+}
+
+/// The length of the metadata that `frame` announces, where it was read from the word `stated`.
+fn metadata_length(frame: Frame, stated: i32) -> Result<Option<usize>, ArrowError> {
+    match frame {
+        Frame::Metadata(bytes) => Ok(Some(bytes)),
+        Frame::End => Ok(None),
+        Frame::Continuation | Frame::Refused => Err(invalid_metadata_length(stated)),
+    }
+}
+
+/// The schema of a stream, which its first message states.
+fn first_schema<R: Read>(reader: &mut MessageReader<R>) -> Result<Schema, ArrowError> {
+    let Some((message, _)) = reader.maybe_next()? else {
+        return Err(ArrowError::IpcError("Expected schema message, found empty stream.".to_string()));
+    };
+    if message.header_type() != Message::MessageHeader::Schema {
+        return Err(ArrowError::IpcError(format!(
+            "Expected a schema as the first message in the stream, got: {:?}",
+            message.header_type()
+        )));
+    }
+    stated_schema(&message)
+}
+
+fn second_schema() -> ArrowError {
+    ArrowError::IpcError("Expected a record batch, but found a schema".to_string())
 }
 
 /// Representation of a fully parsed IpcMessage from the underlying stream.
@@ -2033,9 +1702,7 @@ impl<R: Read> MessageReader<R> {
             ArrowError::ParseError(format!("Unable to get root as message: {err:?}"))
         })?;
 
-        let body_len = usize::try_from(message.bodyLength())
-            .map_err(|_| ArrowError::ParseError(format!("Invalid body length: {}", message.bodyLength())))?;
-        let buf = read_stated(&mut self.reader, body_len)?;
+        let buf = read_stated(&mut self.reader, body_length(&message)?)?;
 
         Ok(Some((message, buf)))
     }
@@ -2059,32 +1726,28 @@ impl<R: Read> MessageReader<R> {
     ///   read, or if the metadata length is less than 0.
     /// - `Ok(Some(_))` with the length otherwise.
     pub fn read_meta_len(&mut self) -> Result<Option<usize>, ArrowError> {
-        let mut meta_len: [u8; 4] = [0; 4];
-        match self.reader.read_exact(&mut meta_len) {
-            Ok(_) => {}
-            Err(e) => {
-                return if e.kind() == std::io::ErrorKind::UnexpectedEof {
-                    // Handle EOF without the "0xFFFFFFFF 0x00000000"
-                    // valid according to:
-                    // https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format
-                    Ok(None)
-                } else {
-                    Err(ArrowError::from(e))
-                };
-            }
-        };
-
-        let mut stated = i32::from_le_bytes(meta_len);
+        let Some(mut stated) = self.read_first_word()? else { return Ok(None) };
         let mut frame = counts::frame(stated, false);
         if let Frame::Continuation = frame {
-            self.reader.read_exact(&mut meta_len)?;
-            stated = i32::from_le_bytes(meta_len);
+            stated = self.read_word()?;
             frame = counts::frame(stated, true);
         }
-        match frame {
-            Frame::Metadata(bytes) => Ok(Some(bytes)),
-            Frame::End => Ok(None),
-            Frame::Continuation | Frame::Refused => Err(invalid_metadata_length(stated)),
+        metadata_length(frame, stated)
+    }
+
+    fn read_word(&mut self) -> std::io::Result<i32> {
+        let mut word = [0; 4];
+        self.reader.read_exact(&mut word)?;
+        Ok(i32::from_le_bytes(word))
+    }
+
+    /// The word before a message, or nothing where the stream stops. It may stop without the "0xFFFFFFFF 0x00000000" mark,
+    /// according to <https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format>.
+    fn read_first_word(&mut self) -> Result<Option<i32>, ArrowError> {
+        match self.read_word() {
+            Ok(word) => Ok(Some(word)),
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(error) => Err(error.into()),
         }
     }
 }

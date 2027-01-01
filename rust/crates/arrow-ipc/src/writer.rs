@@ -31,8 +31,9 @@ use std::io::{BufWriter, Write};
 use std::mem::size_of;
 use std::sync::Arc;
 
-use flatbuffers::FlatBufferBuilder;
+use flatbuffers::{FlatBufferBuilder, UnionWIPOffset, WIPOffset};
 
+#[cfg(test)]
 use arrow_array::cast::*;
 use arrow_array::types::{Int16Type, Int32Type, Int64Type, RunEndIndexType};
 use arrow_array::*;
@@ -43,7 +44,7 @@ use arrow_schema::*;
 use crate::{CONTINUATION_MARKER, pad_to_alignment, prefix_width};
 use crate::compression::CompressionCodec;
 pub use crate::compression::CompressionContext;
-use crate::convert::IpcSchemaEncoder;
+use crate::convert::{IpcSchemaEncoder, child_fields, stated_metadata};
 pub use crate::dictionary::{DictionaryHandling, DictionaryTracker, DictionaryUpdate};
 
 /// IPC write options used to control the behaviour of the [`IpcDataGenerator`]
@@ -96,47 +97,9 @@ impl IpcWriteOptions {
         write_legacy_ipc_format: bool,
         metadata_version: crate::MetadataVersion,
     ) -> Result<Self, ArrowError> {
-        let is_alignment_valid =
-            alignment == 8 || alignment == 16 || alignment == 32 || alignment == 64;
-        if !is_alignment_valid {
-            return Err(ArrowError::InvalidArgumentError(
-                "Alignment should be 8, 16, 32, or 64.".to_string(),
-            ));
-        }
-        let alignment: u8 = u8::try_from(alignment).expect("range already checked");
-        match metadata_version {
-            crate::MetadataVersion::V1
-            | crate::MetadataVersion::V2
-            | crate::MetadataVersion::V3 => Err(ArrowError::InvalidArgumentError(
-                "Writing IPC metadata version 3 and lower not supported".to_string(),
-            )),
-            #[allow(deprecated)]
-            crate::MetadataVersion::V4 => Ok(Self {
-                alignment,
-                write_legacy_ipc_format,
-                metadata_version,
-                batch_compression_type: None,
-                dictionary_handling: DictionaryHandling::default(),
-            }),
-            crate::MetadataVersion::V5 => {
-                if write_legacy_ipc_format {
-                    Err(ArrowError::InvalidArgumentError(
-                        "Legacy IPC format only supported on metadata version 4".to_string(),
-                    ))
-                } else {
-                    Ok(Self {
-                        alignment,
-                        write_legacy_ipc_format,
-                        metadata_version,
-                        batch_compression_type: None,
-                        dictionary_handling: DictionaryHandling::default(),
-                    })
-                }
-            }
-            z => Err(ArrowError::InvalidArgumentError(format!(
-                "Unsupported crate::MetadataVersion {z:?}"
-            ))),
-        }
+        let alignment = crate::writer_alignment(alignment, write_legacy_ipc_format, metadata_version.0)
+            .map_err(|refused| ArrowError::InvalidArgumentError(refused.to_string()))?;
+        Ok(Self { alignment, write_legacy_ipc_format, metadata_version, ..Self::default() })
     }
 
     /// Configure how dictionaries are handled in IPC messages
@@ -227,243 +190,6 @@ impl IpcDataGenerator {
         }
     }
 
-    fn _encode_dictionaries<I: Iterator<Item = i64>>(
-        &self,
-        column: &ArrayRef,
-        encoded_dictionaries: &mut Vec<EncodedData>,
-        dictionary_tracker: &mut DictionaryTracker,
-        write_options: &IpcWriteOptions,
-        dict_id: &mut I,
-        compression_context: &mut CompressionContext,
-    ) -> Result<(), ArrowError> {
-        match column.data_type() {
-            DataType::Struct(fields) => {
-                let s = as_struct_array(column);
-                for (field, column) in fields.iter().zip(s.columns()) {
-                    self.encode_dictionaries(
-                        field,
-                        column,
-                        encoded_dictionaries,
-                        dictionary_tracker,
-                        write_options,
-                        dict_id,
-                        compression_context,
-                    )?;
-                }
-            }
-            DataType::RunEndEncoded(_, values) => {
-                let data = column.to_data();
-                if data.child_data().len() != 2 {
-                    return Err(ArrowError::InvalidArgumentError(format!(
-                        "The run encoded array should have exactly two child arrays. Found {}",
-                        data.child_data().len()
-                    )));
-                }
-                // The run_ends array is not expected to be dictionary encoded. Hence encode dictionaries
-                // only for values array.
-                let values_array = make_array(data.child_data()[1].clone());
-                self.encode_dictionaries(
-                    values,
-                    &values_array,
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::List(field) => {
-                let list = as_list_array(column);
-                self.encode_dictionaries(
-                    field,
-                    list.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::LargeList(field) => {
-                let list = as_large_list_array(column);
-                self.encode_dictionaries(
-                    field,
-                    list.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::ListView(field) => {
-                let list = column.as_list_view::<i32>();
-                self.encode_dictionaries(
-                    field,
-                    list.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::LargeListView(field) => {
-                let list = column.as_list_view::<i64>();
-                self.encode_dictionaries(
-                    field,
-                    list.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::FixedSizeList(field, _) => {
-                let list = column
-                    .as_any()
-                    .downcast_ref::<FixedSizeListArray>()
-                    .expect("Unable to downcast to fixed size list array");
-                self.encode_dictionaries(
-                    field,
-                    list.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::Map(field, _) => {
-                let map_array = as_map_array(column);
-
-                let (keys, values) = match field.data_type() {
-                    DataType::Struct(fields) if fields.len() == 2 => (&fields[0], &fields[1]),
-                    _ => panic!("Incorrect field data type {:?}", field.data_type()),
-                };
-
-                // keys
-                self.encode_dictionaries(
-                    keys,
-                    map_array.keys(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-
-                // values
-                self.encode_dictionaries(
-                    values,
-                    map_array.values(),
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id,
-                    compression_context,
-                )?;
-            }
-            DataType::Union(fields, _) => {
-                let union = as_union_array(column);
-                for (type_id, field) in fields.iter() {
-                    let column = union.child(type_id);
-                    self.encode_dictionaries(
-                        field,
-                        column,
-                        encoded_dictionaries,
-                        dictionary_tracker,
-                        write_options,
-                        dict_id,
-                        compression_context,
-                    )?;
-                }
-            }
-            _ => (),
-        }
-
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn encode_dictionaries<I: Iterator<Item = i64>>(
-        &self,
-        field: &Field,
-        column: &ArrayRef,
-        encoded_dictionaries: &mut Vec<EncodedData>,
-        dictionary_tracker: &mut DictionaryTracker,
-        write_options: &IpcWriteOptions,
-        dict_id_seq: &mut I,
-        compression_context: &mut CompressionContext,
-    ) -> Result<(), ArrowError> {
-        match column.data_type() {
-            DataType::Dictionary(_key_type, _value_type) => {
-                let dict_data = column.to_data();
-                let dict_values = &dict_data.child_data()[0];
-
-                let values = make_array(dict_data.child_data()[0].clone());
-
-                self._encode_dictionaries(
-                    &values,
-                    encoded_dictionaries,
-                    dictionary_tracker,
-                    write_options,
-                    dict_id_seq,
-                    compression_context,
-                )?;
-
-                // It's important to only take the dict_id at this point, because the dict ID
-                // sequence is assigned depth-first, so we need to first encode children and have
-                // them take their assigned dict IDs before we take the dict ID for this field.
-                let dict_id = dict_id_seq.next().ok_or_else(|| {
-                    ArrowError::IpcError(format!(
-                        "no dict id for field {:?}: field.data_type={:?}, column.data_type={:?}",
-                        field.name(),
-                        field.data_type(),
-                        column.data_type()
-                    ))
-                })?;
-
-                match dictionary_tracker.insert_column(
-                    dict_id,
-                    column,
-                    write_options.dictionary_handling,
-                )? {
-                    DictionaryUpdate::None => {}
-                    DictionaryUpdate::New | DictionaryUpdate::Replaced => {
-                        encoded_dictionaries.push(self.dictionary_batch_to_bytes(
-                            dict_id,
-                            dict_values,
-                            write_options,
-                            false,
-                            compression_context,
-                        )?);
-                    }
-                    DictionaryUpdate::Delta(data) => {
-                        encoded_dictionaries.push(self.dictionary_batch_to_bytes(
-                            dict_id,
-                            &data,
-                            write_options,
-                            true,
-                            compression_context,
-                        )?);
-                    }
-                }
-            }
-            _ => self._encode_dictionaries(
-                column,
-                encoded_dictionaries,
-                dictionary_tracker,
-                write_options,
-                dict_id_seq,
-                compression_context,
-            )?,
-        }
-
-        Ok(())
-    }
-
     /// Encodes a batch to a number of [EncodedData] items (dictionary batches + the record batch).
     /// The [DictionaryTracker] keeps track of dictionaries with new `dict_id`s  (so they are only sent once)
     /// Make sure the [DictionaryTracker] is initialized at the start of the stream.
@@ -475,44 +201,21 @@ impl IpcDataGenerator {
         compression_context: &mut CompressionContext,
     ) -> Result<(Vec<EncodedData>, EncodedData), ArrowError> {
         let schema = batch.schema();
-        let mut encoded_dictionaries = Vec::with_capacity(schema.flattened_fields().len());
-
-        let mut dict_id = dictionary_tracker.dict_id().to_vec().into_iter();
-
-        for (i, field) in schema.fields().iter().enumerate() {
-            let column = batch.column(i);
-            self.encode_dictionaries(
-                field,
-                column,
-                &mut encoded_dictionaries,
-                dictionary_tracker,
-                write_options,
-                &mut dict_id,
-                compression_context,
-            )?;
+        let mut dictionaries = DictionaryEncoder {
+            ids: dictionary_tracker.dict_id().to_vec().into_iter(),
+            encoded: Vec::with_capacity(schema.flattened_fields().len()),
+            tracker: dictionary_tracker,
+            write_options,
+            compression_context: &mut *compression_context,
+        };
+        for (field, column) in schema.fields().iter().zip(batch.columns()) {
+            dictionaries.encode_field(field, column)?;
         }
+        let encoded_dictionaries = dictionaries.encoded;
 
         let encoded_message =
             self.record_batch_to_bytes(batch, write_options, compression_context)?;
         Ok((encoded_dictionaries, encoded_message))
-    }
-
-    /// Encodes a batch to a number of [EncodedData] items (dictionary batches + the record batch).
-    /// The [DictionaryTracker] keeps track of dictionaries with new `dict_id`s  (so they are only sent once)
-    /// Make sure the [DictionaryTracker] is initialized at the start of the stream.
-    #[deprecated(since = "57.0.0", note = "Use `encode` instead")]
-    pub fn encoded_batch(
-        &self,
-        batch: &RecordBatch,
-        dictionary_tracker: &mut DictionaryTracker,
-        write_options: &IpcWriteOptions,
-    ) -> Result<(Vec<EncodedData>, EncodedData), ArrowError> {
-        self.encode(
-            batch,
-            dictionary_tracker,
-            write_options,
-            &mut Default::default(),
-        )
     }
 
     /// Write a `RecordBatch` into two sets of bytes, one for the header (crate::Message) and the
@@ -523,189 +226,114 @@ impl IpcDataGenerator {
         write_options: &IpcWriteOptions,
         compression_context: &mut CompressionContext,
     ) -> Result<EncodedData, ArrowError> {
-        let mut fbb = FlatBufferBuilder::new();
-
-        let mut nodes: Vec<crate::FieldNode> = vec![];
-        let mut buffers: Vec<crate::Buffer> = vec![];
-        let mut arrow_data: Vec<u8> = vec![];
-        let mut offset = 0;
-
-        // get the type of compression
-        let batch_compression_type = write_options.batch_compression_type;
-
-        let compression = batch_compression_type.map(|batch_compression_type| {
-            let mut c = crate::BodyCompressionBuilder::new(&mut fbb);
-            c.add_method(crate::BodyCompressionMethod::BUFFER);
-            c.add_codec(batch_compression_type);
-            c.finish()
-        });
-
-        let compression_codec: Option<CompressionCodec> =
-            batch_compression_type.map(TryInto::try_into).transpose()?;
-
-        let mut variadic_buffer_counts = vec![];
-
+        let mut body = BodyWriter::try_new(write_options, compression_context)?;
         for array in batch.columns() {
-            let array_data = array.to_data();
-            offset = write_array_data(
-                &array_data,
-                &mut buffers,
-                &mut arrow_data,
-                &mut nodes,
-                offset,
-                array.len(),
-                array.null_count(),
-                compression_codec,
-                compression_context,
-                write_options,
-            )?;
-
-            append_variadic_buffer_counts(&mut variadic_buffer_counts, &array_data);
+            body.write_column(&array.to_data())?;
         }
-        // pad the tail of body data
-        let len = arrow_data.len();
-        let pad_len = pad_to_alignment(write_options.alignment, len);
-        arrow_data.extend_from_slice(&PADDING[..pad_len]);
 
-        // write data
-        let buffers = crate::create_struct_vector(&mut fbb, &buffers);
-        let nodes = crate::create_struct_vector(&mut fbb, &nodes);
-        let variadic_buffer = if variadic_buffer_counts.is_empty() {
-            None
-        } else {
-            Some(fbb.create_vector(&variadic_buffer_counts))
-        };
-
-        let root = {
-            let mut batch_builder = crate::RecordBatchBuilder::new(&mut fbb);
-            batch_builder.add_length(batch.num_rows() as i64);
-            batch_builder.add_nodes(nodes);
-            batch_builder.add_buffers(buffers);
-            if let Some(c) = compression {
-                batch_builder.add_compression(c);
-            }
-
-            if let Some(v) = variadic_buffer {
-                batch_builder.add_variadicBufferCounts(v);
-            }
-            let b = batch_builder.finish();
-            b.as_union_value()
-        };
-        // create an crate::Message
-        let mut message = crate::MessageBuilder::new(&mut fbb);
-        message.add_version(write_options.metadata_version);
-        message.add_header_type(crate::MessageHeader::RecordBatch);
-        message.add_bodyLength(arrow_data.len() as i64);
-        message.add_header(root);
-        let root = message.finish();
-        fbb.finish(root, None);
-        let finished_data = fbb.finished_data();
-
-        Ok(EncodedData {
-            ipc_message: finished_data.to_vec(),
-            arrow_data,
-        })
-    }
-
-    /// Write dictionary values into two sets of bytes, one for the header (crate::Message) and the
-    /// other for the data
-    fn dictionary_batch_to_bytes(
-        &self,
-        dict_id: i64,
-        array_data: &ArrayData,
-        write_options: &IpcWriteOptions,
-        is_delta: bool,
-        compression_context: &mut CompressionContext,
-    ) -> Result<EncodedData, ArrowError> {
         let mut fbb = FlatBufferBuilder::new();
-
-        let mut nodes: Vec<crate::FieldNode> = vec![];
-        let mut buffers: Vec<crate::Buffer> = vec![];
-        let mut arrow_data: Vec<u8> = vec![];
-
-        // get the type of compression
-        let batch_compression_type = write_options.batch_compression_type;
-
-        let compression = batch_compression_type.map(|batch_compression_type| {
-            let mut c = crate::BodyCompressionBuilder::new(&mut fbb);
-            c.add_method(crate::BodyCompressionMethod::BUFFER);
-            c.add_codec(batch_compression_type);
-            c.finish()
-        });
-
-        let compression_codec: Option<CompressionCodec> = batch_compression_type
-            .map(|batch_compression_type| batch_compression_type.try_into())
-            .transpose()?;
-
-        write_array_data(
-            array_data,
-            &mut buffers,
-            &mut arrow_data,
-            &mut nodes,
-            0,
-            array_data.len(),
-            array_data.null_count(),
-            compression_codec,
-            compression_context,
-            write_options,
-        )?;
-
-        let mut variadic_buffer_counts = vec![];
-        append_variadic_buffer_counts(&mut variadic_buffer_counts, array_data);
-
-        // pad the tail of body data
-        let len = arrow_data.len();
-        let pad_len = pad_to_alignment(write_options.alignment, len);
-        arrow_data.extend_from_slice(&PADDING[..pad_len]);
-
-        // write data
-        let buffers = crate::create_struct_vector(&mut fbb, &buffers);
-        let nodes = crate::create_struct_vector(&mut fbb, &nodes);
-        let variadic_buffer = if variadic_buffer_counts.is_empty() {
-            None
-        } else {
-            Some(fbb.create_vector(&variadic_buffer_counts))
-        };
-
-        let root = {
-            let mut batch_builder = crate::RecordBatchBuilder::new(&mut fbb);
-            batch_builder.add_length(array_data.len() as i64);
-            batch_builder.add_nodes(nodes);
-            batch_builder.add_buffers(buffers);
-            if let Some(c) = compression {
-                batch_builder.add_compression(c);
-            }
-            if let Some(v) = variadic_buffer {
-                batch_builder.add_variadicBufferCounts(v);
-            }
-            batch_builder.finish()
-        };
-
-        let root = {
-            let mut batch_builder = crate::DictionaryBatchBuilder::new(&mut fbb);
-            batch_builder.add_id(dict_id);
-            batch_builder.add_data(root);
-            batch_builder.add_isDelta(is_delta);
-            batch_builder.finish().as_union_value()
-        };
-
-        let root = {
-            let mut message_builder = crate::MessageBuilder::new(&mut fbb);
-            message_builder.add_version(write_options.metadata_version);
-            message_builder.add_header_type(crate::MessageHeader::DictionaryBatch);
-            message_builder.add_bodyLength(arrow_data.len() as i64);
-            message_builder.add_header(root);
-            message_builder.finish()
-        };
-
-        fbb.finish(root, None);
-        let finished_data = fbb.finished_data();
-
-        Ok(EncodedData {
-            ipc_message: finished_data.to_vec(),
-            arrow_data,
-        })
+        let root = body.finish(&mut fbb, batch.num_rows(), write_options).as_union_value();
+        Ok(finish_message(fbb, write_options, crate::MessageHeader::RecordBatch, root, body.arrow_data))
     }
+}
+
+/// Collects the dictionary batches that the columns of one record batch need in front of it.
+struct DictionaryEncoder<'e> {
+    tracker: &'e mut DictionaryTracker,
+    write_options: &'e IpcWriteOptions,
+    /// The ids of the dictionaries in the order in which a walk over the schema meets them.
+    ids: std::vec::IntoIter<i64>,
+    compression_context: &'e mut CompressionContext,
+    encoded: Vec<EncodedData>,
+}
+
+impl DictionaryEncoder<'_> {
+    fn encode_field(&mut self, field: &Field, column: &ArrayRef) -> Result<(), ArrowError> {
+        let data = column.to_data();
+        let DataType::Dictionary(_, _) = data.data_type() else { return self.encode_children(&data) };
+
+        // It's important to only take the id after the children have taken theirs: the sequence of ids is assigned depth-first.
+        let values = &data.child_data()[0];
+        self.encode_children(values)?;
+        let dict_id = self.ids.next().ok_or_else(|| {
+            ArrowError::IpcError(format!("no dict id for field {:?}: {:?}", field.name(), data.data_type()))
+        })?;
+        let update = self.tracker.insert_column(dict_id, column, self.write_options.dictionary_handling)?;
+        self.encode_update(dict_id, values, update)
+    }
+
+    fn encode_children(&mut self, data: &ArrayData) -> Result<(), ArrowError> {
+        for (field, child) in child_fields(data.data_type()).into_iter().zip(data.child_data()) {
+            self.encode_field(field, &make_array(child.clone()))?;
+        }
+        Ok(())
+    }
+
+    fn encode_update(&mut self, dict_id: i64, values: &ArrayData, update: DictionaryUpdate) -> Result<(), ArrowError> {
+        let encoded = match update {
+            DictionaryUpdate::None => return Ok(()),
+            DictionaryUpdate::New | DictionaryUpdate::Replaced => {
+                dictionary_batch_to_bytes(dict_id, values, self.write_options, false, self.compression_context)?
+            }
+            DictionaryUpdate::Delta(delta) => {
+                dictionary_batch_to_bytes(dict_id, &delta, self.write_options, true, self.compression_context)?
+            }
+        };
+        self.encoded.push(encoded);
+        Ok(())
+    }
+}
+
+/// Write dictionary values into two sets of bytes, one for the header (crate::Message) and the
+/// other for the data
+fn dictionary_batch_to_bytes(
+    dict_id: i64,
+    array_data: &ArrayData,
+    write_options: &IpcWriteOptions,
+    is_delta: bool,
+    compression_context: &mut CompressionContext,
+) -> Result<EncodedData, ArrowError> {
+    let mut body = BodyWriter::try_new(write_options, compression_context)?;
+    body.write_column(array_data)?;
+
+    let mut fbb = FlatBufferBuilder::new();
+    let data = body.finish(&mut fbb, array_data.len(), write_options);
+    let root = {
+        let mut batch_builder = crate::DictionaryBatchBuilder::new(&mut fbb);
+        batch_builder.add_id(dict_id);
+        batch_builder.add_data(data);
+        batch_builder.add_isDelta(is_delta);
+        batch_builder.finish().as_union_value()
+    };
+    Ok(finish_message(fbb, write_options, crate::MessageHeader::DictionaryBatch, root, body.arrow_data))
+}
+
+/// Ends a message whose header is finished, with `arrow_data` as its body.
+fn finish_message(
+    mut fbb: FlatBufferBuilder<'_>,
+    write_options: &IpcWriteOptions,
+    header_type: crate::MessageHeader,
+    header: WIPOffset<UnionWIPOffset>,
+    arrow_data: Vec<u8>,
+) -> EncodedData {
+    let mut message = crate::MessageBuilder::new(&mut fbb);
+    message.add_version(write_options.metadata_version);
+    message.add_header_type(header_type);
+    message.add_bodyLength(arrow_data.len() as i64);
+    message.add_header(header);
+    let root = message.finish();
+    fbb.finish(root, None);
+    EncodedData { ipc_message: fbb.finished_data().to_vec(), arrow_data }
+}
+
+fn compression_to_fb<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    codec: crate::CompressionType,
+) -> WIPOffset<crate::BodyCompression<'a>> {
+    let mut compression = crate::BodyCompressionBuilder::new(fbb);
+    compression.add_method(crate::BodyCompressionMethod::BUFFER);
+    compression.add_codec(codec);
+    compression.finish()
 }
 
 fn append_variadic_buffer_counts(counts: &mut Vec<i64>, array: &ArrayData) {
@@ -717,7 +345,7 @@ fn append_variadic_buffer_counts(counts: &mut Vec<i64>, array: &ArrayData) {
         }
         DataType::Dictionary(_, _) => {
             // Do nothing
-            // Dictionary types are handled in `encode_dictionaries`.
+            // Dictionary types are handled in `DictionaryEncoder`.
         }
         _ => {
             for child in array.child_data() {
@@ -728,23 +356,23 @@ fn append_variadic_buffer_counts(counts: &mut Vec<i64>, array: &ArrayData) {
 }
 
 pub(crate) fn unslice_run_array(arr: ArrayData) -> Result<ArrayData, ArrowError> {
-    match arr.data_type() {
-        DataType::RunEndEncoded(k, _) => match k.data_type() {
-            DataType::Int16 => {
-                Ok(into_zero_offset_run_array(RunArray::<Int16Type>::from(arr))?.into_data())
-            }
-            DataType::Int32 => {
-                Ok(into_zero_offset_run_array(RunArray::<Int32Type>::from(arr))?.into_data())
-            }
-            DataType::Int64 => {
-                Ok(into_zero_offset_run_array(RunArray::<Int64Type>::from(arr))?.into_data())
-            }
-            d => unreachable!("Unexpected data type {d}"),
-        },
-        d => Err(ArrowError::InvalidArgumentError(format!(
-            "The given array is not a run array. Data type of given array: {d}"
-        ))),
+    let DataType::RunEndEncoded(run_ends, _) = arr.data_type() else { return Err(not_a_run_array(arr.data_type())) };
+    match run_ends.data_type() {
+        DataType::Int16 => rebased::<Int16Type>(arr),
+        DataType::Int32 => rebased::<Int32Type>(arr),
+        DataType::Int64 => rebased::<Int64Type>(arr),
+        d => unreachable!("Unexpected data type {d}"),
     }
+}
+
+fn not_a_run_array(data_type: &DataType) -> ArrowError {
+    ArrowError::InvalidArgumentError(format!(
+        "The given array is not a run array. Data type of given array: {data_type}"
+    ))
+}
+
+fn rebased<R: RunEndIndexType>(arr: ArrayData) -> Result<ArrayData, ArrowError> {
+    Ok(into_zero_offset_run_array(RunArray::<R>::from(arr))?.into_data())
 }
 
 // Rebase both children to the logical slice while preserving the original field metadata.
@@ -928,30 +556,7 @@ impl<W: Write> FileWriter<W> {
         // write EOS
         write_continuation(&mut self.writer, &self.write_options, 0)?;
 
-        let mut fbb = FlatBufferBuilder::new();
-        let dictionaries = crate::create_struct_vector(&mut fbb, &self.dictionary_blocks);
-        let record_batches = crate::create_struct_vector(&mut fbb, &self.record_blocks);
-
-        // dictionaries are already written, so we can reset dictionary tracker to reuse for schema
-        self.dictionary_tracker.clear();
-        let schema = IpcSchemaEncoder::new()
-            .with_dictionary_tracker(&mut self.dictionary_tracker)
-            .schema_to_fb_offset(&mut fbb, &self.schema);
-        let fb_custom_metadata = (!self.custom_metadata.is_empty())
-            .then(|| crate::convert::metadata_to_fb(&mut fbb, &self.custom_metadata));
-
-        let root = {
-            let mut footer_builder = crate::FooterBuilder::new(&mut fbb);
-            footer_builder.add_version(self.write_options.metadata_version);
-            footer_builder.add_schema(schema);
-            footer_builder.add_dictionaries(dictionaries);
-            footer_builder.add_recordBatches(record_batches);
-            if let Some(fb_custom_metadata) = fb_custom_metadata {
-                footer_builder.add_custom_metadata(fb_custom_metadata);
-            }
-            footer_builder.finish()
-        };
-        fbb.finish(root, None);
+        let fbb = self.footer();
         let footer_data = fbb.finished_data();
         self.writer.write_all(footer_data)?;
         self.writer
@@ -961,6 +566,32 @@ impl<W: Write> FileWriter<W> {
         self.finished = true;
 
         Ok(())
+    }
+
+    /// The footer, which states the schema and the blocks that were written.
+    fn footer(&mut self) -> FlatBufferBuilder<'static> {
+        let mut fbb = FlatBufferBuilder::new();
+        let dictionaries = crate::create_struct_vector(&mut fbb, &self.dictionary_blocks);
+        let record_batches = crate::create_struct_vector(&mut fbb, &self.record_blocks);
+
+        // dictionaries are already written, so we can reset dictionary tracker to reuse for schema
+        self.dictionary_tracker.clear();
+        let schema = IpcSchemaEncoder::new()
+            .with_dictionary_tracker(&mut self.dictionary_tracker)
+            .schema_to_fb_offset(&mut fbb, &self.schema);
+        let fb_custom_metadata = stated_metadata(&mut fbb, &self.custom_metadata);
+
+        let mut footer_builder = crate::FooterBuilder::new(&mut fbb);
+        footer_builder.add_version(self.write_options.metadata_version);
+        footer_builder.add_schema(schema);
+        footer_builder.add_dictionaries(dictionaries);
+        footer_builder.add_recordBatches(record_batches);
+        if let Some(fb_custom_metadata) = fb_custom_metadata {
+            footer_builder.add_custom_metadata(fb_custom_metadata);
+        }
+        let root = footer_builder.finish();
+        fbb.finish(root, None);
+        fbb
     }
 
     /// Returns the arrow [`SchemaRef`] for this arrow file.
@@ -1306,19 +937,9 @@ pub fn write_message<W: Write>(
         (aligned_size - prefix_size) as i32,
     )?;
 
-    // write the flatbuf
-    if flatbuf_size > 0 {
-        writer.write_all(&buffer)?;
-    }
-    // write padding
+    writer.write_all(&buffer)?;
     writer.write_all(&PADDING[..padding_bytes])?;
-
-    // write arrow data
-    let body_len = if arrow_data_len > 0 {
-        write_body_buffers(&mut writer, &encoded.arrow_data, write_options.alignment)?
-    } else {
-        0
-    };
+    let body_len = write_body_buffers(&mut writer, &encoded.arrow_data, write_options.alignment)?;
 
     Ok((aligned_size, body_len))
 }
@@ -1334,9 +955,7 @@ fn write_body_buffers<W: Write>(
 
     // write body buffer
     writer.write_all(data)?;
-    if pad_len > 0 {
-        writer.write_all(&PADDING[..pad_len])?;
-    }
+    writer.write_all(&PADDING[..pad_len])?;
 
     Ok(total_len)
 }
@@ -1347,38 +966,20 @@ fn write_continuation<W: Write>(
     mut writer: W,
     write_options: &IpcWriteOptions,
     total_len: i32,
-) -> Result<usize, ArrowError> {
-    let mut written = 8;
-
-    // the version of the writer determines whether continuation markers should be added
-    match write_options.metadata_version {
-        crate::MetadataVersion::V1 | crate::MetadataVersion::V2 | crate::MetadataVersion::V3 => {
-            unreachable!("Options with the metadata version cannot be created")
-        }
-        crate::MetadataVersion::V4 => {
-            if !write_options.write_legacy_ipc_format {
-                // v0.15.0 format
-                writer.write_all(&CONTINUATION_MARKER)?;
-                written = 4;
-            }
-            writer.write_all(&total_len.to_le_bytes()[..])?;
-        }
-        crate::MetadataVersion::V5 => {
-            // write continuation marker and message length
-            writer.write_all(&CONTINUATION_MARKER)?;
-            writer.write_all(&total_len.to_le_bytes()[..])?;
-        }
-        z => panic!("Unsupported crate::MetadataVersion {z:?}"),
-    };
-
-    Ok(written)
+) -> Result<(), ArrowError> {
+    // The legacy format, which only V4 has, is the one without a continuation marker.
+    if !write_options.write_legacy_ipc_format {
+        writer.write_all(&CONTINUATION_MARKER)?;
+    }
+    writer.write_all(&total_len.to_le_bytes())?;
+    Ok(())
 }
 
 /// In V4, null types have no validity bitmap
 /// In V5 and later, null and union types have no validity bitmap
 /// Run end encoded type has no validity bitmap.
-fn has_validity_bitmap(data_type: &DataType, write_options: &IpcWriteOptions) -> bool {
-    if write_options.metadata_version < crate::MetadataVersion::V5 {
+fn has_validity_bitmap(data_type: &DataType, version: crate::MetadataVersion) -> bool {
+    if version < crate::MetadataVersion::V5 {
         !matches!(data_type, DataType::Null)
     } else {
         !matches!(
@@ -1521,340 +1122,215 @@ fn get_or_truncate_buffer(array_data: &ArrayData) -> &[u8] {
     }
 }
 
-/// Write array data to a vector of bytes
-#[allow(clippy::too_many_arguments)]
-fn write_array_data(
-    array_data: &ArrayData,
-    buffers: &mut Vec<crate::Buffer>,
-    arrow_data: &mut Vec<u8>,
-    nodes: &mut Vec<crate::FieldNode>,
+/// Writes the arrays of one batch into the body of its message.
+struct BodyWriter<'c> {
+    /// The places of the buffers in the body
+    buffers: Vec<crate::Buffer>,
+    /// The body
+    arrow_data: Vec<u8>,
+    /// The rows and nulls of each array, a parent before its children
+    nodes: Vec<crate::FieldNode>,
+    /// The number of further buffers of each view array
+    variadic_buffer_counts: Vec<i64>,
+    /// Where the next buffer begins
     offset: i64,
-    num_rows: usize,
-    null_count: usize,
     compression_codec: Option<CompressionCodec>,
-    compression_context: &mut CompressionContext,
-    write_options: &IpcWriteOptions,
-) -> Result<i64, ArrowError> {
-    let mut offset = offset;
-    if !matches!(array_data.data_type(), DataType::Null) {
-        nodes.push(crate::FieldNode::new(num_rows as i64, null_count as i64));
-    } else {
-        // NullArray's null_count equals to len, but the `null_count` passed in is from ArrayData
-        // where null_count is always 0.
-        nodes.push(crate::FieldNode::new(num_rows as i64, num_rows as i64));
+    compression_context: &'c mut CompressionContext,
+    alignment: u8,
+    version: crate::MetadataVersion,
+}
+
+impl<'c> BodyWriter<'c> {
+    fn try_new(write_options: &IpcWriteOptions, compression_context: &'c mut CompressionContext) -> Result<Self, ArrowError> {
+        Ok(Self {
+            buffers: vec![],
+            arrow_data: vec![],
+            nodes: vec![],
+            variadic_buffer_counts: vec![],
+            offset: 0,
+            compression_codec: write_options.batch_compression_type.map(TryInto::try_into).transpose()?,
+            compression_context,
+            alignment: write_options.alignment,
+            version: write_options.metadata_version,
+        })
     }
-    if has_validity_bitmap(array_data.data_type(), write_options) {
+
+    /// Pads the body, and states its `rows`, nodes and buffers in a record batch.
+    fn finish<'a>(
+        &mut self,
+        fbb: &mut FlatBufferBuilder<'a>,
+        rows: usize,
+        write_options: &IpcWriteOptions,
+    ) -> WIPOffset<crate::RecordBatch<'a>> {
+        let pad_len = pad_to_alignment(self.alignment, self.arrow_data.len());
+        self.arrow_data.extend_from_slice(&PADDING[..pad_len]);
+
+        let compression = write_options.batch_compression_type.map(|codec| compression_to_fb(fbb, codec));
+        let buffers = crate::create_struct_vector(fbb, &self.buffers);
+        let nodes = crate::create_struct_vector(fbb, &self.nodes);
+        let counts = &self.variadic_buffer_counts;
+        let variadic_buffer = (!counts.is_empty()).then(|| fbb.create_vector(counts));
+
+        let mut batch_builder = crate::RecordBatchBuilder::new(fbb);
+        batch_builder.add_length(rows as i64);
+        batch_builder.add_nodes(nodes);
+        batch_builder.add_buffers(buffers);
+        if let Some(c) = compression { batch_builder.add_compression(c); }
+        if let Some(v) = variadic_buffer { batch_builder.add_variadicBufferCounts(v); }
+        batch_builder.finish()
+    }
+
+    /// Writes a column of the batch, or the values of a dictionary.
+    fn write_column(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        self.write_array(array_data)?;
+        append_variadic_buffer_counts(&mut self.variadic_buffer_counts, array_data);
+        Ok(())
+    }
+
+    /// Writes an array: its node, its validity, its own buffers and then its children.
+    fn write_array(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        self.nodes.push(field_node(array_data));
+        self.write_validity(array_data)?;
+        match array_data.data_type() {
+            DataType::List(_) | DataType::Map(_, _) => self.write_list::<i32>(array_data),
+            DataType::LargeList(_) => self.write_list::<i64>(array_data),
+            DataType::ListView(_) => self.write_list_view::<i32>(array_data),
+            DataType::LargeListView(_) => self.write_list_view::<i64>(array_data),
+            _ => self.write_unlisted(array_data),
+        }
+    }
+
+    fn write_validity(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        if !has_validity_bitmap(array_data.data_type(), self.version) { return Ok(()); }
         // Fields with null_count == 0 may write a 0-length validity buffer
         // instead of a materialized bitmap (see FieldNode in Message.fbs)
-        let null_buffer = match array_data.nulls() {
-            Some(buffer) if null_count > 0 => buffer.inner().sliced(),
-            _ => MutableBuffer::new(0).into(),
-        };
-
-        offset = write_buffer(
-            null_buffer.as_slice(),
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
+        match array_data.nulls().filter(|nulls| nulls.null_count() > 0) {
+            Some(nulls) => self.write_buffer(nulls.inner().sliced().as_slice()),
+            None => self.write_buffer(&[]),
+        }
     }
 
-    let data_type = array_data.data_type();
-    if matches!(data_type, DataType::Binary | DataType::Utf8) {
-        let (offsets, values) = get_byte_array_buffers::<i32>(array_data);
-        for buffer in [offsets, values] {
-            offset = write_buffer(
-                buffer.as_slice(),
-                buffers,
-                arrow_data,
-                offset,
-                compression_codec,
-                compression_context,
-                write_options.alignment,
-            )?;
-        }
-    } else if matches!(data_type, DataType::BinaryView | DataType::Utf8View) {
-        // Slicing the views buffer is safe and easy,
-        // but pruning unneeded data buffers is much more nuanced since it's complicated to prove that no views reference the pruned buffers
-        //
-        // Current implementation just serialize the raw arrays as given and not try to optimize anything.
-        // If users wants to "compact" the arrays prior to sending them over IPC,
-        // they should consider the gc API suggested in #5513
-        let views = get_or_truncate_buffer(array_data);
-        offset = write_buffer(
-            views,
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
-
-        for buffer in array_data.buffers().iter().skip(1) {
-            offset = write_buffer(
-                buffer.as_slice(),
-                buffers,
-                arrow_data,
-                offset,
-                compression_codec,
-                compression_context,
-                write_options.alignment,
-            )?;
-        }
-    } else if matches!(data_type, DataType::LargeBinary | DataType::LargeUtf8) {
-        let (offsets, values) = get_byte_array_buffers::<i64>(array_data);
-        for buffer in [offsets, values] {
-            offset = write_buffer(
-                buffer.as_slice(),
-                buffers,
-                arrow_data,
-                offset,
-                compression_codec,
-                compression_context,
-                write_options.alignment,
-            )?;
-        }
-    } else if DataType::is_numeric(data_type)
-        || DataType::is_temporal(data_type)
-        || matches!(
-            array_data.data_type(),
-            DataType::FixedSizeBinary(_) | DataType::Dictionary(_, _)
-        )
-    {
-        // Truncate values
-        assert_eq!(array_data.buffers().len(), 1);
-
-        let buffer = get_or_truncate_buffer(array_data);
-        offset = write_buffer(
-            buffer,
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
-    } else if matches!(data_type, DataType::Boolean) {
-        // Bools are special because the payload (= 1 bit) is smaller than the physical container elements (= bytes).
-        // The array data may not start at the physical boundary of the underlying buffer, so we need to shift bits around.
-        assert_eq!(array_data.buffers().len(), 1);
-
-        let buffer = &array_data.buffers()[0];
-        let buffer = buffer.bit_slice(array_data.offset(), array_data.len());
-        offset = write_buffer(
-            &buffer,
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
-    } else if matches!(
-        data_type,
-        DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)
-    ) {
+    /// Writes the offsets of a list and the values that they reach.
+    fn write_list<O: OffsetSizeTrait>(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
         assert_eq!(array_data.buffers().len(), 1);
         assert_eq!(array_data.child_data().len(), 1);
 
         // Truncate offsets and the child data to avoid writing unnecessary data
-        let (offsets, sliced_child_data) = match data_type {
-            DataType::List(_) => get_list_array_buffers::<i32>(array_data),
-            DataType::Map(_, _) => get_list_array_buffers::<i32>(array_data),
-            DataType::LargeList(_) => get_list_array_buffers::<i64>(array_data),
-            _ => unreachable!(),
-        };
-        offset = write_buffer(
-            offsets.as_slice(),
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
-        offset = write_array_data(
-            &sliced_child_data,
-            buffers,
-            arrow_data,
-            nodes,
-            offset,
-            sliced_child_data.len(),
-            sliced_child_data.null_count(),
-            compression_codec,
-            compression_context,
-            write_options,
-        )?;
-        return Ok(offset);
-    } else if matches!(
-        data_type,
-        DataType::ListView(_) | DataType::LargeListView(_)
-    ) {
+        let (offsets, values) = get_list_array_buffers::<O>(array_data);
+        self.write_buffer(offsets.as_slice())?;
+        self.write_array(&values)
+    }
+
+    fn write_list_view<O: OffsetSizeTrait>(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
         assert_eq!(array_data.buffers().len(), 2); // offsets + sizes
         assert_eq!(array_data.child_data().len(), 1);
 
-        let (offsets, sizes, child_data) = match data_type {
-            DataType::ListView(_) => get_list_view_array_buffers::<i32>(array_data),
-            DataType::LargeListView(_) => get_list_view_array_buffers::<i64>(array_data),
-            _ => unreachable!(),
-        };
+        let (offsets, sizes, values) = get_list_view_array_buffers::<O>(array_data);
+        self.write_buffer(offsets.as_slice())?;
+        self.write_buffer(sizes.as_slice())?;
+        self.write_array(&values)
+    }
 
-        offset = write_buffer(
-            offsets.as_slice(),
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
+    fn write_unlisted(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        match array_data.data_type() {
+            DataType::Binary | DataType::Utf8 => self.write_byte_array::<i32>(array_data),
+            DataType::LargeBinary | DataType::LargeUtf8 => self.write_byte_array::<i64>(array_data),
+            DataType::BinaryView | DataType::Utf8View => self.write_views(array_data),
+            DataType::Boolean => self.write_bits(array_data),
+            _ => self.write_fixed_or_nested(array_data),
+        }
+    }
 
-        offset = write_buffer(
-            sizes.as_slice(),
-            buffers,
-            arrow_data,
-            offset,
-            compression_codec,
-            compression_context,
-            write_options.alignment,
-        )?;
+    fn write_byte_array<O: OffsetSizeTrait>(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        let (offsets, values) = get_byte_array_buffers::<O>(array_data);
+        self.write_buffer(offsets.as_slice())?;
+        self.write_buffer(values.as_slice())
+    }
 
-        offset = write_array_data(
-            &child_data,
-            buffers,
-            arrow_data,
-            nodes,
-            offset,
-            child_data.len(),
-            child_data.null_count(),
-            compression_codec,
-            compression_context,
-            write_options,
-        )?;
-        return Ok(offset);
-    } else if let DataType::FixedSizeList(_, fixed_size) = data_type {
+    /// Writes the views of the rows, and every data buffer as it is.
+    ///
+    /// Slicing the views buffer is safe and easy, but pruning unneeded data buffers is much more nuanced since it's complicated to
+    /// prove that no views reference the pruned buffers. A caller that wants compact arrays can use the gc API suggested in #5513
+    /// before it sends them over IPC.
+    fn write_views(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        self.write_buffer(get_or_truncate_buffer(array_data))?;
+        array_data.buffers().iter().skip(1).try_for_each(|buffer| self.write_buffer(buffer.as_slice()))
+    }
+
+    /// Bools are special because the payload (= 1 bit) is smaller than the physical container elements (= bytes).
+    /// The array data may not start at the physical boundary of the underlying buffer, so we need to shift bits around.
+    fn write_bits(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        assert_eq!(array_data.buffers().len(), 1);
+        let bits = array_data.buffers()[0].bit_slice(array_data.offset(), array_data.len());
+        self.write_buffer(bits.as_slice())
+    }
+
+    fn write_fixed_or_nested(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        match array_data.data_type() {
+            DataType::FixedSizeList(_, size) => self.write_fixed_size_list(array_data, *size as usize),
+            DataType::RunEndEncoded(_, _) => self.write_children(&unslice_run_array(array_data.clone())?),
+            DataType::Null | DataType::Struct(_) | DataType::Union(_, _) => {
+                array_data.buffers().iter().try_for_each(|buffer| self.write_buffer(buffer.as_slice()))?;
+                self.write_children(array_data)
+            }
+            _ => self.write_values(array_data),
+        }
+    }
+
+    fn write_fixed_size_list(&mut self, array_data: &ArrayData, size: usize) -> Result<(), ArrowError> {
         assert_eq!(array_data.child_data().len(), 1);
-        let fixed_size = *fixed_size as usize;
-
-        let child_offset = array_data.offset() * fixed_size;
-        let child_length = array_data.len() * fixed_size;
-        let child_data = array_data.child_data()[0].slice(child_offset, child_length);
-
-        offset = write_array_data(
-            &child_data,
-            buffers,
-            arrow_data,
-            nodes,
-            offset,
-            child_data.len(),
-            child_data.null_count(),
-            compression_codec,
-            compression_context,
-            write_options,
-        )?;
-        return Ok(offset);
-    } else {
-        for buffer in array_data.buffers() {
-            offset = write_buffer(
-                buffer,
-                buffers,
-                arrow_data,
-                offset,
-                compression_codec,
-                compression_context,
-                write_options.alignment,
-            )?;
-        }
+        self.write_array(&array_data.child_data()[0].slice(array_data.offset() * size, array_data.len() * size))
     }
 
-    match array_data.data_type() {
-        DataType::Dictionary(_, _) => {}
-        DataType::RunEndEncoded(_, _) => {
-            // unslice the run encoded array.
-            let arr = unslice_run_array(array_data.clone())?;
-            // recursively write out nested structures
-            for data_ref in arr.child_data() {
-                // write the nested data (e.g list data)
-                offset = write_array_data(
-                    data_ref,
-                    buffers,
-                    arrow_data,
-                    nodes,
-                    offset,
-                    data_ref.len(),
-                    data_ref.null_count(),
-                    compression_codec,
-                    compression_context,
-                    write_options,
-                )?;
-            }
-        }
-        _ => {
-            // recursively write out nested structures
-            for data_ref in array_data.child_data() {
-                // write the nested data (e.g list data)
-                offset = write_array_data(
-                    data_ref,
-                    buffers,
-                    arrow_data,
-                    nodes,
-                    offset,
-                    data_ref.len(),
-                    data_ref.null_count(),
-                    compression_codec,
-                    compression_context,
-                    write_options,
-                )?;
-            }
-        }
+    /// Writes the values of a fixed width, or the indices of a dictionary, whose values are written in a batch of their own.
+    fn write_values(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        assert_eq!(array_data.buffers().len(), 1);
+        self.write_buffer(get_or_truncate_buffer(array_data))
     }
-    Ok(offset)
+
+    fn write_children(&mut self, array_data: &ArrayData) -> Result<(), ArrowError> {
+        array_data.child_data().iter().try_for_each(|child| self.write_array(child))
+    }
+
+    /// Writes a buffer into `arrow_data`, and adds its [`crate::Buffer`] to `buffers`.
+    ///
+    /// From <https://github.com/apache/arrow/blob/6a936c4ff5007045e86f65f1a6b6c3c955ad5103/format/Message.fbs#L58>
+    /// Each constituent buffer is first compressed with the indicated
+    /// compressor, and then written with the uncompressed length in the first 8
+    /// bytes as a 64-bit little-endian signed integer followed by the compressed
+    /// buffer bytes (and then padding as required by the protocol). The
+    /// uncompressed length may be set to -1 to indicate that the data that
+    /// follows is not compressed, which can be useful for cases where
+    /// compression does not yield appreciable savings.
+    fn write_buffer(&mut self, buffer: &[u8]) -> Result<(), ArrowError> {
+        let written = match self.compression_codec {
+            Some(compressor) => compressor.compress_to_vec(buffer, &mut self.arrow_data, self.compression_context)?,
+            None => {
+                self.arrow_data.extend_from_slice(buffer);
+                buffer.len()
+            }
+        };
+        let len = i64::try_from(written).map_err(|e| {
+            ArrowError::InvalidArgumentError(format!("Could not convert compressed size to i64: {e}"))
+        })?;
+
+        // make new index entry
+        self.buffers.push(crate::Buffer::new(self.offset, len));
+        // padding and make offset aligned
+        let pad_len = pad_to_alignment(self.alignment, written);
+        self.arrow_data.extend_from_slice(&PADDING[..pad_len]);
+        self.offset += len + pad_len as i64;
+        Ok(())
+    }
 }
 
-/// Write a buffer into `arrow_data`, a vector of bytes, and adds its
-/// [`crate::Buffer`] to `buffers`. Returns the new offset in `arrow_data`
-///
-///
-/// From <https://github.com/apache/arrow/blob/6a936c4ff5007045e86f65f1a6b6c3c955ad5103/format/Message.fbs#L58>
-/// Each constituent buffer is first compressed with the indicated
-/// compressor, and then written with the uncompressed length in the first 8
-/// bytes as a 64-bit little-endian signed integer followed by the compressed
-/// buffer bytes (and then padding as required by the protocol). The
-/// uncompressed length may be set to -1 to indicate that the data that
-/// follows is not compressed, which can be useful for cases where
-/// compression does not yield appreciable savings.
-fn write_buffer(
-    buffer: &[u8],                    // input
-    buffers: &mut Vec<crate::Buffer>, // output buffer descriptors
-    arrow_data: &mut Vec<u8>,         // output stream
-    offset: i64,                      // current output stream offset
-    compression_codec: Option<CompressionCodec>,
-    compression_context: &mut CompressionContext,
-    alignment: u8,
-) -> Result<i64, ArrowError> {
-    let len: i64 = match compression_codec {
-        Some(compressor) => compressor.compress_to_vec(buffer, arrow_data, compression_context)?,
-        None => {
-            arrow_data.extend_from_slice(buffer);
-            buffer.len()
-        }
-    }
-    .try_into()
-    .map_err(|e| {
-        ArrowError::InvalidArgumentError(format!("Could not convert compressed size to i64: {e}"))
-    })?;
-
-    // make new index entry
-    buffers.push(crate::Buffer::new(offset, len));
-    // padding and make offset aligned
-    let pad_len = pad_to_alignment(alignment, len as usize);
-    arrow_data.extend_from_slice(&PADDING[..pad_len]);
-
-    Ok(offset + len + (pad_len as i64))
+/// The rows and nulls that a message states for an array. An array of nulls keeps no count of them, and the format wants one.
+fn field_node(array_data: &ArrayData) -> crate::FieldNode {
+    let nulls = match array_data.data_type() {
+        DataType::Null => array_data.len(),
+        _ => array_data.null_count(),
+    };
+    crate::FieldNode::new(array_data.len() as i64, nulls as i64)
 }
 
 const PADDING: [u8; 64] = [0; 64];

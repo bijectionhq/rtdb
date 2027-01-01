@@ -25,8 +25,8 @@ use arrow_schema::{ArrowError, SchemaRef};
 
 use crate::convert::MessageBuffer;
 use crate::reader::counts::{self, Frame};
-use crate::reader::{RecordBatchDecoder, header_missing, invalid_metadata_length, read_dictionary_impl};
-use crate::MessageHeader;
+use crate::reader::{RecordBatchDecoder, body_length, header_missing, invalid_metadata_length, read_dictionary_impl};
+use crate::{Message, MessageHeader};
 
 /// A low-level interface for reading [`RecordBatch`] data from a stream of bytes
 ///
@@ -139,126 +139,76 @@ impl StreamDecoder {
     /// ```
     pub fn decode(&mut self, buffer: &mut Buffer) -> Result<Option<RecordBatch>, ArrowError> {
         while !buffer.is_empty() {
-            match &mut self.state {
-                DecoderState::Header {
-                    buf,
-                    read,
-                    continuation,
-                } => {
-                    let held = usize::from(*read);
-                    let part = counts::part(held, buffer.len(), buf.len());
-                    for (byte, arrived) in buf.iter_mut().skip(held).zip(buffer.iter().take(part)) { *byte = *arrived; }
-                    *read += part as u8;
-                    buffer.advance(part);
-                    if *read == 4 {
-                        let stated = i32::from_le_bytes(*buf);
-                        match counts::frame(stated, *continuation) {
-                            Frame::Continuation => {
-                                *continuation = true;
-                                *read = 0;
-                            }
-                            Frame::End => self.state = DecoderState::Finished,
-                            Frame::Metadata(size) => self.state = DecoderState::Message { size },
-                            Frame::Refused => return Err(invalid_metadata_length(stated)),
-                        }
-                    }
-                }
-                DecoderState::Message { size } => {
-                    let len = *size;
-                    if self.buf.is_empty() && buffer.len() > len {
-                        let message = MessageBuffer::try_new(buffer.slice_with_length(0, len))?;
-                        self.state = DecoderState::Body { message };
-                        buffer.advance(len);
-                        continue;
-                    }
-
-                    take_part(&mut self.buf, buffer, len);
-                    if self.buf.len() == len {
-                        let message = MessageBuffer::try_new(std::mem::take(&mut self.buf).into())?;
-                        self.state = DecoderState::Body { message };
-                    }
-                }
-                DecoderState::Body { message } => {
-                    let message = message.as_ref();
-                    let body_length = usize::try_from(message.bodyLength()).map_err(|_| {
-                        ArrowError::ParseError(format!("Invalid body length: {}", message.bodyLength()))
-                    })?;
-
-                    let body = if self.buf.is_empty() && buffer.len() >= body_length {
-                        let body = buffer.slice_with_length(0, body_length);
-                        buffer.advance(body_length);
-                        body
-                    } else {
-                        take_part(&mut self.buf, buffer, body_length);
-
-                        if self.buf.len() != body_length {
-                            continue;
-                        }
-                        std::mem::take(&mut self.buf).into()
-                    };
-
-                    let version = message.version();
-                    match message.header_type() {
-                        MessageHeader::Schema => {
-                            if self.schema.is_some() {
-                                return Err(ArrowError::IpcError(
-                                    "Not expecting a schema when messages are read".to_string(),
-                                ));
-                            }
-
-                            let ipc_schema = message.header_as_schema().ok_or_else(header_missing)?;
-                            let schema = crate::convert::checked_schema(ipc_schema)?;
-                            self.state = DecoderState::default();
-                            self.schema = Some(Arc::new(schema));
-                        }
-                        MessageHeader::RecordBatch => {
-                            let batch = message.header_as_record_batch().ok_or_else(header_missing)?;
-                            let schema = self.schema.clone().ok_or_else(|| {
-                                ArrowError::IpcError("Missing schema".to_string())
-                            })?;
-                            let batch = RecordBatchDecoder::try_new(
-                                &body,
-                                batch,
-                                schema,
-                                &self.dictionaries,
-                                &version,
-                            )?
-                            .with_require_alignment(self.require_alignment)
-                            .read_record_batch()?;
-                            self.state = DecoderState::default();
-                            return Ok(Some(batch));
-                        }
-                        MessageHeader::DictionaryBatch => {
-                            let dictionary = message.header_as_dictionary_batch().ok_or_else(header_missing)?;
-                            let schema = self.schema.as_deref().ok_or_else(|| {
-                                ArrowError::IpcError("Missing schema".to_string())
-                            })?;
-                            read_dictionary_impl(
-                                &body,
-                                dictionary,
-                                schema,
-                                &mut self.dictionaries,
-                                &version,
-                                self.require_alignment,
-                            )?;
-                            self.state = DecoderState::default();
-                        }
-                        MessageHeader::NONE => {
-                            self.state = DecoderState::default();
-                        }
-                        t => {
-                            return Err(ArrowError::IpcError(format!(
-                                "Message type unsupported by StreamDecoder: {t:?}"
-                            )));
-                        }
-                    }
-                }
-                DecoderState::Finished => {
-                    return Err(ArrowError::IpcError("Unexpected EOS".to_string()));
-                }
-            }
+            if let Some(batch) = self.step(buffer)? { return Ok(Some(batch)); }
         }
         Ok(None)
+    }
+
+    /// Takes the next part of a message from `buffer`. The state stays as it is where the part is not whole yet, or is refused.
+    fn step(&mut self, buffer: &mut Buffer) -> Result<Option<RecordBatch>, ArrowError> {
+        if let DecoderState::Body { message } = &self.state {
+            let message = message.clone();
+            return self.take_body(&message.as_ref(), buffer);
+        }
+        if let Some(next) = self.next_state(buffer)? { self.state = next; }
+        Ok(None)
+    }
+
+    /// The state behind a header or the metadata of a message, once `buffer` has given all of it.
+    fn next_state(&mut self, buffer: &mut Buffer) -> Result<Option<DecoderState>, ArrowError> {
+        match &mut self.state {
+            DecoderState::Header { buf, read, continuation } => take_header(buf, read, *continuation, buffer),
+            DecoderState::Message { size } => {
+                let metadata = take_whole(&mut self.buf, buffer, *size);
+                Ok(metadata.map(MessageBuffer::try_new).transpose()?.map(|message| DecoderState::Body { message }))
+            }
+            DecoderState::Body { .. } => Ok(None),
+            DecoderState::Finished => Err(ArrowError::IpcError("Unexpected EOS".to_string())),
+        }
+    }
+
+    /// Decodes `message` once all of its body is here.
+    fn take_body(&mut self, message: &Message<'_>, buffer: &mut Buffer) -> Result<Option<RecordBatch>, ArrowError> {
+        let Some(body) = take_whole(&mut self.buf, buffer, body_length(message)?) else { return Ok(None) };
+        let batch = self.take_message(message, &body)?;
+        self.state = DecoderState::default();
+        Ok(batch)
+    }
+
+    fn take_message(&mut self, message: &Message<'_>, body: &Buffer) -> Result<Option<RecordBatch>, ArrowError> {
+        match message.header_type() {
+            MessageHeader::Schema => self.take_schema(message)?,
+            MessageHeader::RecordBatch => return self.decode_batch(message, body).map(Some),
+            MessageHeader::DictionaryBatch => self.take_dictionary(message, body)?,
+            MessageHeader::NONE => {}
+            t => return Err(ArrowError::IpcError(format!("Message type unsupported by StreamDecoder: {t:?}"))),
+        }
+        Ok(None)
+    }
+
+    fn take_schema(&mut self, message: &Message<'_>) -> Result<(), ArrowError> {
+        if self.schema.is_some() {
+            return Err(ArrowError::IpcError("Not expecting a schema when messages are read".to_string()));
+        }
+        let schema = message.header_as_schema().ok_or_else(header_missing)?;
+        self.schema = Some(Arc::new(crate::convert::checked_schema(schema)?));
+        Ok(())
+    }
+
+    fn decode_batch(&self, message: &Message<'_>, body: &Buffer) -> Result<RecordBatch, ArrowError> {
+        let batch = message.header_as_record_batch().ok_or_else(header_missing)?;
+        let schema = self.schema.clone().ok_or_else(schema_missing)?;
+        let version = message.version();
+        RecordBatchDecoder::try_new(body, batch, schema, &self.dictionaries, &version)?
+            .with_require_alignment(self.require_alignment)
+            .read_record_batch()
+    }
+
+    fn take_dictionary(&mut self, message: &Message<'_>, body: &Buffer) -> Result<(), ArrowError> {
+        let dictionary = message.header_as_dictionary_batch().ok_or_else(header_missing)?;
+        let schema = self.schema.as_deref().ok_or_else(schema_missing)?;
+        let version = message.version();
+        read_dictionary_impl(body, dictionary, schema, &mut self.dictionaries, &version, self.require_alignment)
     }
 
     /// Signal the end of stream
@@ -275,6 +225,48 @@ impl StreamDecoder {
             _ => Err(ArrowError::IpcError("Unexpected End of Stream".to_string())),
         }
     }
+}
+
+fn schema_missing() -> ArrowError {
+    ArrowError::IpcError("Missing schema".to_string())
+}
+
+/// Reads the word before a message from `arriving` and gives the state behind it. `continued` says that a marker came before.
+fn take_header(
+    word: &mut [u8; 4],
+    read: &mut u8,
+    continued: bool,
+    arriving: &mut Buffer,
+) -> Result<Option<DecoderState>, ArrowError> {
+    let Some(stated) = take_word(word, read, arriving) else { return Ok(None) };
+    match counts::frame(stated, continued) {
+        Frame::Continuation => Ok(Some(DecoderState::Header { buf: [0; 4], read: 0, continuation: true })),
+        Frame::End => Ok(Some(DecoderState::Finished)),
+        Frame::Metadata(size) => Ok(Some(DecoderState::Message { size })),
+        Frame::Refused => Err(invalid_metadata_length(stated)),
+    }
+}
+
+/// Moves what has arrived into `word`, which holds `read` bytes, and gives the word once it is whole.
+fn take_word(word: &mut [u8; 4], read: &mut u8, arriving: &mut Buffer) -> Option<i32> {
+    let held = usize::from(*read);
+    let part = counts::part(held, arriving.len(), word.len());
+    for (byte, arrived) in word.iter_mut().skip(held).zip(arriving.iter().take(part)) { *byte = *arrived; }
+    *read += part as u8;
+    arriving.advance(part);
+    (*read == 4).then(|| i32::from_le_bytes(*word))
+}
+
+/// The next part of a message once all of its `whole` bytes are here. They are not copied where they arrive together; otherwise
+/// `held` keeps those that came before.
+fn take_whole(held: &mut MutableBuffer, arriving: &mut Buffer, whole: usize) -> Option<Buffer> {
+    if held.is_empty() && arriving.len() >= whole {
+        let part = arriving.slice_with_length(0, whole);
+        arriving.advance(whole);
+        return Some(part);
+    }
+    take_part(held, arriving, whole);
+    (held.len() == whole).then(|| std::mem::take(held).into())
 }
 
 /// Moves what has arrived in `buffer` to `held`, up to the `whole` bytes of this part of the message.

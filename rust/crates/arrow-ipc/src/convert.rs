@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use crate::type_rules;
 use crate::dictionary::DictionaryTracker;
-use crate::{CONTINUATION_MARKER, KeyValue, Message};
+use crate::{CONTINUATION_MARKER, Extent, KeyValue, Message};
 use DataType::*;
 
 /// Low level Arrow [Schema] to IPC bytes converter
@@ -115,8 +115,7 @@ impl<'a> IpcSchemaEncoder<'a> {
             .collect::<Vec<_>>();
         let fb_field_list = fbb.create_vector(&fields);
 
-        let fb_metadata_list =
-            (!schema.metadata().is_empty()).then(|| metadata_to_fb(fbb, schema.metadata()));
+        let fb_metadata_list = stated_metadata(fbb, schema.metadata());
 
         let mut builder = crate::SchemaBuilder::new(fbb);
         builder.add_fields(fb_field_list);
@@ -147,6 +146,21 @@ pub fn metadata_to_fb<'a>(
     fbb.create_vector(&custom_metadata)
 }
 
+/// The vector of `metadata`, which a message leaves out where there is none.
+pub(crate) fn stated_metadata<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    metadata: &Metadata,
+) -> Option<WIPOffset<Vector<'a, ForwardsUOffset<KeyValue<'a>>>>> {
+    (!metadata.is_empty()).then(|| metadata_to_fb(fbb, metadata))
+}
+
+/// The pairs of a metadata vector that state both their key and their value.
+pub(crate) fn key_values<'a>(
+    stated: Option<crate::r#gen::TableVector<'a, KeyValue<'a>>>,
+) -> impl Iterator<Item = (String, String)> + 'a {
+    stated.into_iter().flatten().filter_map(|pair| Some((pair.key()?.to_string(), pair.value()?.to_string())))
+}
+
 /// Adds a [Schema] to a flatbuffer and returns the offset
 pub fn schema_to_fb_offset<'a>(
     fbb: &mut FlatBufferBuilder<'a>,
@@ -158,67 +172,30 @@ pub fn schema_to_fb_offset<'a>(
 /// Convert an IPC Field to Arrow Field
 impl From<crate::Field<'_>> for Field {
     fn from(field: crate::Field) -> Field {
-        let arrow_field = if let Some(dictionary) = field.dictionary() {
+        let (name, data_type) = (field.name().unwrap_or_default(), get_data_type(field));
+        let arrow_field = match field.dictionary() {
             #[allow(deprecated)]
-            Field::new_dict(
-                field.name().unwrap_or_default(),
-                get_data_type(field, true),
-                field.nullable(),
-                dictionary.id(),
-                dictionary.isOrdered(),
-            )
-        } else {
-            Field::new(
-                field.name().unwrap_or_default(),
-                get_data_type(field, true),
-                field.nullable(),
-            )
-        };
-
-        let mut metadata_map = Metadata::new();
-        if let Some(list) = field.custom_metadata() {
-            for kv in list {
-                if let (Some(k), Some(v)) = (kv.key(), kv.value()) {
-                    metadata_map.insert(k.to_string(), v.to_string());
-                }
+            Some(dictionary) => {
+                Field::new_dict(name, data_type, field.nullable(), dictionary.id(), dictionary.isOrdered())
             }
-        }
-
-        arrow_field.with_metadata(metadata_map)
+            None => Field::new(name, data_type, field.nullable()),
+        };
+        arrow_field.with_metadata(key_values(field.custom_metadata()).collect::<Metadata>())
     }
 }
 
 /// Deserialize an ipc [crate::Schema`] from flat buffers to an arrow [Schema].
 pub fn fb_to_schema(fb: crate::Schema) -> Schema {
-    let mut fields: Vec<Field> = vec![];
-    let c_fields = fb.fields().unwrap();
-    let len = c_fields.len();
-    for i in 0..len {
-        let c_field: crate::Field = c_fields.get(i);
-        match c_field.type_type() {
-            crate::Type::Decimal if fb.endianness() == crate::Endianness::Big => {
-                unimplemented!("Big Endian is not supported for Decimal!")
-            }
-            _ => (),
-        };
-        fields.push(c_field.into());
-    }
+    let big_endian = fb.endianness() == crate::Endianness::Big;
+    let fields = fb.fields().unwrap().iter().map(|field| native_field(field, big_endian)).collect::<Vec<Field>>();
+    Schema::new_with_metadata(fields, key_values(fb.custom_metadata()).collect::<Metadata>())
+}
 
-    let mut metadata = Metadata::new();
-    if let Some(md_fields) = fb.custom_metadata() {
-        let len = md_fields.len();
-        for i in 0..len {
-            let kv = md_fields.get(i);
-            let k_str = kv.key();
-            let v_str = kv.value();
-            if let Some(k) = k_str {
-                if let Some(v) = v_str {
-                    metadata.insert(k.to_string(), v.to_string());
-                }
-            }
-        }
+fn native_field(field: crate::Field, big_endian: bool) -> Field {
+    if big_endian && field.type_type() == crate::Type::Decimal {
+        unimplemented!("Big Endian is not supported for Decimal!")
     }
-    Schema::new_with_metadata(fields, metadata)
+    field.into()
 }
 
 /// RTDB: [`fb_to_schema`] of a schema that is not trusted yet. A schema that states no type that this crate knows, or the byte
@@ -242,84 +219,82 @@ fn unknown(what: impl std::fmt::Display) -> ArrowError {
 
 /// Refuses a field that [`get_data_type`] would assert on, or whose arrays could not be built.
 fn check_field(field: crate::Field) -> Result<(), ArrowError> {
-    let refuse = |what: &str| unknown(format_args!("states {what} for field {}", field.name().unwrap_or_default()));
-    let holds = |held: bool, what: &str| if held { Ok(()) } else { Err(refuse(what)) };
-    let children = field.children().map_or(0, |children| children.len());
-    let count = |wanted: usize| holds(children == wanted, "a type with another number of children than it has");
-    let absent = || refuse("a type without its parameters");
-
-    if let Some(index) = field.dictionary().and_then(|dictionary| dictionary.indexType()) {
-        holds(type_rules::integer(index.bitWidth()), "dictionary indices of an unknown width")?;
-    }
-    match field.type_type() {
-        crate::Type::Null | crate::Type::Bool | crate::Type::Binary | crate::Type::BinaryView | crate::Type::LargeBinary
-        | crate::Type::Utf8 | crate::Type::Utf8View | crate::Type::LargeUtf8 | crate::Type::Struct_ => {}
-        crate::Type::Int => {
-            holds(type_rules::integer(field.type_as_int().ok_or_else(absent)?.bitWidth()), "an integer of an unknown width")?;
-        }
-        crate::Type::FixedSizeBinary => {
-            let width = field.type_as_fixed_size_binary().ok_or_else(absent)?.byteWidth();
-            holds(type_rules::fixed_size(width), "a negative width")?;
-        }
-        crate::Type::FloatingPoint => {
-            let precision = field.type_as_floating_point().ok_or_else(absent)?.precision();
-            holds(type_rules::known(precision.0, 3), "an unknown precision")?;
-        }
-        crate::Type::Date => {
-            holds(type_rules::known(field.type_as_date().ok_or_else(absent)?.unit().0, 2), "an unknown unit")?;
-        }
-        crate::Type::Time => {
-            let time = field.type_as_time().ok_or_else(absent)?;
-            holds(type_rules::time_of_day(time.bitWidth(), time.unit().0), "an unknown time of day")?;
-        }
-        crate::Type::Timestamp => {
-            holds(type_rules::known(field.type_as_timestamp().ok_or_else(absent)?.unit().0, 4), "an unknown unit")?;
-        }
-        crate::Type::Interval => {
-            holds(type_rules::known(field.type_as_interval().ok_or_else(absent)?.unit().0, 3), "an unknown unit")?;
-        }
-        crate::Type::Duration => {
-            holds(type_rules::known(field.type_as_duration().ok_or_else(absent)?.unit().0, 4), "an unknown unit")?;
-        }
-        crate::Type::List | crate::Type::LargeList | crate::Type::ListView | crate::Type::LargeListView => count(1)?,
-        crate::Type::FixedSizeList => {
-            count(1)?;
-            let size = field.type_as_fixed_size_list().ok_or_else(absent)?.listSize();
-            holds(type_rules::fixed_size(size), "a negative list size")?;
-        }
-        crate::Type::RunEndEncoded => {
-            count(2)?;
-            let ends = field.children().filter(|children| !children.is_empty()).map(|children| children.get(0));
-            let ends = ends.filter(|ends| ends.dictionary().is_none()).and_then(|ends| ends.type_as_int());
-            holds(ends.is_some_and(|ends| type_rules::run_ends(ends.bitWidth(), ends.is_signed())), "run ends of an unknown type")?;
-        }
-        crate::Type::Map => {
-            count(1)?;
-            field.type_as_map().ok_or_else(absent)?;
-            let entries = field.children().ok_or_else(absent)?.get(0);
-            let pair = entries.dictionary().is_none()
-                && entries.type_type() == crate::Type::Struct_
-                && entries.children().is_some_and(|children| children.len() == 2);
-            holds(pair, "map entries that are no pair")?;
-            holds(!entries.nullable(), "nullable map entries")?;
-            holds(!entries.children().ok_or_else(absent)?.get(0).nullable(), "nullable map keys")?;
-        }
-        crate::Type::Decimal => {
-            let decimal = field.type_as_decimal().ok_or_else(absent)?;
-            holds(type_rules::decimal(decimal.bitWidth(), decimal.precision(), decimal.scale()), "an unknown decimal")?;
-        }
-        crate::Type::Union => {
-            let union = field.type_as_union().ok_or_else(absent)?;
-            holds(type_rules::known(union.mode().0, 2), "an unknown union mode")?;
-            let named = match union.typeIds() {
-                None => type_rules::numbered_legs(children),
-                Some(ids) => type_rules::leg_ids(&ids.iter().collect::<Vec<i32>>(), children),
-            };
-            holds(named, "union ids that do not name each leg once")?;
-        }
-        _ => return Err(refuse("an unknown type")),
-    }
+    check_index(field)
+        .and_then(|()| type_rules::stated_type(&stated(field)))
+        .and_then(|()| check_children(field))
+        .map_err(|what| unknown(format_args!("states {what} for field {}", field.name().unwrap_or_default())))?;
     field.children().into_iter().flatten().try_for_each(check_field)
+}
+
+/// What a field states of its type. Each accessor gives the parameters of its own type alone.
+fn stated(field: crate::Field) -> type_rules::Stated {
+    type_rules::Stated {
+        tag: field.type_type().0,
+        children: child_count(field),
+        integer_bits: field.type_as_int().map(|int| int.bitWidth()),
+        binary_width: field.type_as_fixed_size_binary().map(|binary| binary.byteWidth()),
+        precision: field.type_as_floating_point().map(|float| float.precision().0),
+        date: field.type_as_date().map(|date| date.unit().0),
+        time: field.type_as_time().map(|time| (time.bitWidth(), time.unit().0)),
+        timestamp: field.type_as_timestamp().map(|timestamp| timestamp.unit().0),
+        interval: field.type_as_interval().map(|interval| interval.unit().0),
+        duration: field.type_as_duration().map(|duration| duration.unit().0),
+        list_size: field.type_as_fixed_size_list().map(|list| list.listSize()),
+        map: field.type_as_map().is_some(),
+        decimal: field.type_as_decimal().map(|decimal| (decimal.bitWidth(), decimal.precision(), decimal.scale())),
+        union_mode: field.type_as_union().map(|union| union.mode().0),
+    }
+}
+
+fn child_count(field: crate::Field) -> usize {
+    field.children().map_or(0, |children| children.len())
+}
+
+fn first_child<'a>(field: crate::Field<'a>) -> Option<crate::Field<'a>> {
+    field.children().and_then(|children| children.iter().next())
+}
+
+fn check_index(field: crate::Field) -> Result<(), &'static str> {
+    match field.dictionary().and_then(|dictionary| dictionary.indexType()) {
+        Some(index) => type_rules::hold(type_rules::integer(index.bitWidth()), "dictionary indices of an unknown width"),
+        None => Ok(()),
+    }
+}
+
+/// Refuses children that the type of their parent cannot have.
+fn check_children(field: crate::Field) -> Result<(), &'static str> {
+    match field.type_type() {
+        crate::Type::RunEndEncoded => check_run_ends(field),
+        crate::Type::Map => check_entries(field),
+        crate::Type::Union => check_legs(field),
+        _ => Ok(()),
+    }
+}
+
+fn check_run_ends(field: crate::Field) -> Result<(), &'static str> {
+    let ends = first_child(field).filter(|ends| ends.dictionary().is_none()).and_then(|ends| ends.type_as_int());
+    let known = ends.is_some_and(|ends| type_rules::run_ends(ends.bitWidth(), ends.is_signed()));
+    type_rules::hold(known, "run ends of an unknown type")
+}
+
+fn check_entries(field: crate::Field) -> Result<(), &'static str> {
+    let Some(entries) = first_child(field) else { return Err("map entries that are no pair") };
+    type_rules::map_entries(
+        entries.dictionary().is_some(),
+        entries.type_type() == crate::Type::Struct_,
+        child_count(entries),
+        entries.nullable(),
+        first_child(entries).is_some_and(|key| key.nullable()),
+    )
+}
+
+fn check_legs(field: crate::Field) -> Result<(), &'static str> {
+    let children = child_count(field);
+    let named = match field.type_as_union().and_then(|union| union.typeIds()) {
+        None => type_rules::numbered_legs(children),
+        Some(ids) => type_rules::leg_ids(&ids.iter().collect::<Vec<i32>>(), children),
+    };
+    type_rules::hold(named, "union ids that do not name each leg once")
 }
 
 /// Try deserialize flat buffer format bytes into a schema
@@ -350,35 +325,16 @@ pub fn try_schema_from_ipc_buffer(buffer: &[u8]) -> Result<Schema, ArrowError> {
     //   4 bytes - an optional IPC_CONTINUATION_TOKEN prefix
     //   4 bytes - the byte length of the payload
     //   a flatbuffer Message whose header is the Schema
-    if buffer.len() < 4 {
-        return Err(ArrowError::ParseError(
-            "The buffer length is less than 4 and missing the continuation marker or length of buffer".to_string()
-        ));
-    }
-
-    let (len, buffer) = if buffer[..4] == CONTINUATION_MARKER {
-        if buffer.len() < 8 {
-            return Err(ArrowError::ParseError(
-                "The buffer length is less than 8 and missing the length of buffer".to_string(),
-            ));
-        }
-        buffer[4..].split_at(4)
-    } else {
-        buffer.split_at(4)
-    };
-
-    let len = <i32>::from_le_bytes(len.try_into().unwrap());
-    if len < 0 {
-        return Err(ArrowError::ParseError(format!(
-            "The encapsulated message's reported length is negative ({len})"
-        )));
-    }
-
-    if buffer.len() < len as usize {
-        let actual_len = buffer.len();
-        return Err(ArrowError::ParseError(format!(
-            "The buffer length ({actual_len}) is less than the encapsulated message's reported length ({len})"
-        )));
+    let (stated, buffer) = encapsulated(buffer)?;
+    let held = buffer.len();
+    match crate::message_extent(stated, held) {
+        Extent::Held => {}
+        Extent::Negative => return Err(ArrowError::ParseError(format!(
+            "The encapsulated message's reported length is negative ({stated})"
+        ))),
+        Extent::Short => return Err(ArrowError::ParseError(format!(
+            "The buffer length ({held}) is less than the encapsulated message's reported length ({stated})"
+        ))),
     }
 
     let msg = crate::root_as_message(buffer)
@@ -389,236 +345,254 @@ pub fn try_schema_from_ipc_buffer(buffer: &[u8]) -> Result<Schema, ArrowError> {
     checked_schema(ipc_schema)
 }
 
-/// Get the Arrow data type from the flatbuffer Field table
-pub(crate) fn get_data_type(field: crate::Field, may_be_dictionary: bool) -> DataType {
-    if let Some(dictionary) = field.dictionary() {
-        if may_be_dictionary {
-            // RTDB: indices whose type is left out are signed 32-bit integers, as the format says.
-            let index = crate::dictionary_index(
-                dictionary.indexType().map(|int| (int.bitWidth(), int.is_signed())),
-            );
-            let index_type = match index {
-                (8, true) => DataType::Int8,
-                (8, false) => DataType::UInt8,
-                (16, true) => DataType::Int16,
-                (16, false) => DataType::UInt16,
-                (32, true) => DataType::Int32,
-                (32, false) => DataType::UInt32,
-                (64, true) => DataType::Int64,
-                (64, false) => DataType::UInt64,
-                _ => panic!("Unexpected bitwidth and signed"),
-            };
-            return DataType::Dictionary(
-                Box::new(index_type),
-                Box::new(get_data_type(field, false)),
-            );
-        }
+/// The length that the framing of a message states, and the bytes behind it.
+fn encapsulated(buffer: &[u8]) -> Result<(i32, &[u8]), ArrowError> {
+    let Some((word, rest)) = buffer.split_first_chunk::<4>() else {
+        return Err(ArrowError::ParseError(
+            "The buffer length is less than 4 and missing the continuation marker or length of buffer".to_string()
+        ));
+    };
+    if *word != CONTINUATION_MARKER { return Ok((i32::from_le_bytes(*word), rest)); }
+    match rest.split_first_chunk::<4>() {
+        Some((length, rest)) => Ok((i32::from_le_bytes(*length), rest)),
+        None => Err(ArrowError::ParseError(
+            "The buffer length is less than 8 and missing the length of buffer".to_string(),
+        )),
     }
+}
 
+/// Get the Arrow data type from the flatbuffer Field table
+pub(crate) fn get_data_type(field: crate::Field) -> DataType {
+    match field.dictionary() {
+        Some(dictionary) => Dictionary(Box::new(index_type(dictionary)), Box::new(value_type(field))),
+        None => value_type(field),
+    }
+}
+
+/// RTDB: indices whose type is left out are signed 32-bit integers, as the format says.
+fn index_type(dictionary: crate::DictionaryEncoding) -> DataType {
+    let stated = dictionary.indexType().map(|int| (int.bitWidth(), int.is_signed()));
+    let (bits, signed) = crate::dictionary_index(stated);
+    let Some(index) = integer_type(bits, signed) else { panic!("Unexpected bitwidth and signed") };
+    index
+}
+
+/// The type of the values of a field, whose dictionary is looked at apart.
+fn value_type(field: crate::Field) -> DataType {
+    let stated = number_type(field)
+        .or_else(|| text_type(field))
+        .or_else(|| binary_type(field))
+        .or_else(|| clock_type(field))
+        .or_else(|| fixed_type(field))
+        .or_else(|| list_type(field))
+        .or_else(|| composite_type(field));
+    let Some(data_type) = stated else { unimplemented!("Type {:?} not supported", field.type_type()) };
+    data_type
+}
+
+fn number_type(field: crate::Field) -> Option<DataType> {
     match field.type_type() {
-        crate::Type::Null => DataType::Null,
-        crate::Type::Bool => DataType::Boolean,
-        crate::Type::Int => {
-            let int = field.type_as_int().unwrap();
-            match (int.bitWidth(), int.is_signed()) {
-                (8, true) => DataType::Int8,
-                (8, false) => DataType::UInt8,
-                (16, true) => DataType::Int16,
-                (16, false) => DataType::UInt16,
-                (32, true) => DataType::Int32,
-                (32, false) => DataType::UInt32,
-                (64, true) => DataType::Int64,
-                (64, false) => DataType::UInt64,
-                z => panic!(
-                    "Int type with bit width of {} and signed of {} not supported",
-                    z.0, z.1
-                ),
-            }
-        }
-        crate::Type::Binary => DataType::Binary,
-        crate::Type::BinaryView => DataType::BinaryView,
-        crate::Type::LargeBinary => DataType::LargeBinary,
-        crate::Type::Utf8 => DataType::Utf8,
-        crate::Type::Utf8View => DataType::Utf8View,
-        crate::Type::LargeUtf8 => DataType::LargeUtf8,
-        crate::Type::FixedSizeBinary => {
-            let fsb = field.type_as_fixed_size_binary().unwrap();
-            DataType::FixedSizeBinary(fsb.byteWidth())
-        }
-        crate::Type::FloatingPoint => {
-            let float = field.type_as_floating_point().unwrap();
-            match float.precision() {
-                crate::Precision::HALF => DataType::Float16,
-                crate::Precision::SINGLE => DataType::Float32,
-                crate::Precision::DOUBLE => DataType::Float64,
-                z => panic!("FloatingPoint type with precision of {z:?} not supported"),
-            }
-        }
-        crate::Type::Date => {
-            let date = field.type_as_date().unwrap();
-            match date.unit() {
-                crate::DateUnit::DAY => DataType::Date32,
-                crate::DateUnit::MILLISECOND => DataType::Date64,
-                z => panic!("Date type with unit of {z:?} not supported"),
-            }
-        }
-        crate::Type::Time => {
-            let time = field.type_as_time().unwrap();
-            match (time.bitWidth(), time.unit()) {
-                (32, crate::TimeUnit::SECOND) => DataType::Time32(TimeUnit::Second),
-                (32, crate::TimeUnit::MILLISECOND) => DataType::Time32(TimeUnit::Millisecond),
-                (64, crate::TimeUnit::MICROSECOND) => DataType::Time64(TimeUnit::Microsecond),
-                (64, crate::TimeUnit::NANOSECOND) => DataType::Time64(TimeUnit::Nanosecond),
-                z => panic!(
-                    "Time type with bit width of {} and unit of {:?} not supported",
-                    z.0, z.1
-                ),
-            }
-        }
-        crate::Type::Timestamp => {
-            let timestamp = field.type_as_timestamp().unwrap();
-            let timezone: Option<_> = timestamp.timezone().map(|tz| tz.into());
-            match timestamp.unit() {
-                crate::TimeUnit::SECOND => DataType::Timestamp(TimeUnit::Second, timezone),
-                crate::TimeUnit::MILLISECOND => {
-                    DataType::Timestamp(TimeUnit::Millisecond, timezone)
-                }
-                crate::TimeUnit::MICROSECOND => {
-                    DataType::Timestamp(TimeUnit::Microsecond, timezone)
-                }
-                crate::TimeUnit::NANOSECOND => DataType::Timestamp(TimeUnit::Nanosecond, timezone),
-                z => panic!("Timestamp type with unit of {z:?} not supported"),
-            }
-        }
-        crate::Type::Interval => {
-            let interval = field.type_as_interval().unwrap();
-            match interval.unit() {
-                crate::IntervalUnit::YEAR_MONTH => DataType::Interval(IntervalUnit::YearMonth),
-                crate::IntervalUnit::DAY_TIME => DataType::Interval(IntervalUnit::DayTime),
-                crate::IntervalUnit::MONTH_DAY_NANO => {
-                    DataType::Interval(IntervalUnit::MonthDayNano)
-                }
-                z => panic!("Interval type with unit of {z:?} unsupported"),
-            }
-        }
-        crate::Type::Duration => {
-            let duration = field.type_as_duration().unwrap();
-            match duration.unit() {
-                crate::TimeUnit::SECOND => DataType::Duration(TimeUnit::Second),
-                crate::TimeUnit::MILLISECOND => DataType::Duration(TimeUnit::Millisecond),
-                crate::TimeUnit::MICROSECOND => DataType::Duration(TimeUnit::Microsecond),
-                crate::TimeUnit::NANOSECOND => DataType::Duration(TimeUnit::Nanosecond),
-                z => panic!("Duration type with unit of {z:?} unsupported"),
-            }
-        }
-        crate::Type::List => {
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a list to have one child")
-            }
-            DataType::List(Arc::new(children.get(0).into()))
-        }
-        crate::Type::LargeList => {
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a large list to have one child")
-            }
-            DataType::LargeList(Arc::new(children.get(0).into()))
-        }
-        crate::Type::ListView => {
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a listview to have one child")
-            }
-            DataType::ListView(Arc::new(children.get(0).into()))
-        }
-        crate::Type::LargeListView => {
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a large listview to have one child")
-            }
-            DataType::LargeListView(Arc::new(children.get(0).into()))
-        }
+        crate::Type::Null => Some(Null),
+        crate::Type::Bool => Some(Boolean),
+        crate::Type::Int => Some(stated_integer(field.type_as_int().unwrap())),
+        crate::Type::FloatingPoint => Some(float_type(field.type_as_floating_point().unwrap().precision())),
+        _ => None,
+    }
+}
+
+fn stated_integer(int: crate::Int) -> DataType {
+    let (bits, signed) = (int.bitWidth(), int.is_signed());
+    let Some(data_type) = integer_type(bits, signed) else {
+        panic!("Int type with bit width of {bits} and signed of {signed} not supported")
+    };
+    data_type
+}
+
+fn integer_type(bits: i32, signed: bool) -> Option<DataType> {
+    integer_pair(bits).map(|(with_sign, without)| if signed { with_sign } else { without })
+}
+
+/// The signed and the unsigned integer of `bits` bits.
+fn integer_pair(bits: i32) -> Option<(DataType, DataType)> {
+    match bits {
+        8 => Some((Int8, UInt8)),
+        16 => Some((Int16, UInt16)),
+        32 => Some((Int32, UInt32)),
+        64 => Some((Int64, UInt64)),
+        _ => None,
+    }
+}
+
+fn float_type(precision: crate::Precision) -> DataType {
+    match precision {
+        crate::Precision::HALF => Float16,
+        crate::Precision::SINGLE => Float32,
+        crate::Precision::DOUBLE => Float64,
+        z => panic!("FloatingPoint type with precision of {z:?} not supported"),
+    }
+}
+
+fn text_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::Utf8 => Some(Utf8),
+        crate::Type::Utf8View => Some(Utf8View),
+        crate::Type::LargeUtf8 => Some(LargeUtf8),
+        _ => None,
+    }
+}
+
+fn binary_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::Binary => Some(Binary),
+        crate::Type::BinaryView => Some(BinaryView),
+        crate::Type::LargeBinary => Some(LargeBinary),
+        _ => None,
+    }
+}
+
+fn clock_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::Date => Some(date_type(field.type_as_date().unwrap().unit())),
+        crate::Type::Time => Some(time_type(field.type_as_time().unwrap())),
+        crate::Type::Timestamp => Some(timestamp_type(field.type_as_timestamp().unwrap())),
+        crate::Type::Duration => Some(Duration(time_unit(field.type_as_duration().unwrap().unit()))),
+        _ => None,
+    }
+}
+
+fn date_type(unit: crate::DateUnit) -> DataType {
+    match unit {
+        crate::DateUnit::DAY => Date32,
+        crate::DateUnit::MILLISECOND => Date64,
+        z => panic!("Date type with unit of {z:?} not supported"),
+    }
+}
+
+fn time_type(time: crate::Time) -> DataType {
+    let (bits, unit) = (time.bitWidth(), time.unit());
+    if !type_rules::time_of_day(bits, unit.0) {
+        panic!("Time type with bit width of {bits} and unit of {unit:?} not supported")
+    }
+    if bits == 32 { Time32(time_unit(unit)) } else { Time64(time_unit(unit)) }
+}
+
+fn timestamp_type(timestamp: crate::Timestamp) -> DataType {
+    Timestamp(time_unit(timestamp.unit()), timestamp.timezone().map(|tz| tz.into()))
+}
+
+fn time_unit(unit: crate::TimeUnit) -> TimeUnit {
+    match unit {
+        crate::TimeUnit::SECOND => TimeUnit::Second,
+        crate::TimeUnit::MILLISECOND => TimeUnit::Millisecond,
+        crate::TimeUnit::MICROSECOND => TimeUnit::Microsecond,
+        crate::TimeUnit::NANOSECOND => TimeUnit::Nanosecond,
+        z => panic!("Time unit {z:?} not supported"),
+    }
+}
+
+fn fixed_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::Interval => Some(Interval(interval_unit(field.type_as_interval().unwrap().unit()))),
+        crate::Type::Decimal => Some(decimal_type(field.type_as_decimal().unwrap())),
+        crate::Type::FixedSizeBinary => Some(FixedSizeBinary(field.type_as_fixed_size_binary().unwrap().byteWidth())),
         crate::Type::FixedSizeList => {
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a list to have one child")
-            }
-            let fsl = field.type_as_fixed_size_list().unwrap();
-            DataType::FixedSizeList(Arc::new(children.get(0).into()), fsl.listSize())
+            Some(FixedSizeList(only_child(field), field.type_as_fixed_size_list().unwrap().listSize()))
         }
-        crate::Type::Struct_ => {
-            let fields = match field.children() {
-                Some(children) => children.iter().map(Field::from).collect(),
-                None => Fields::empty(),
-            };
-            DataType::Struct(fields)
-        }
-        crate::Type::RunEndEncoded => {
-            let children = field.children().unwrap();
-            if children.len() != 2 {
-                panic!(
-                    "RunEndEncoded type should have exactly two children. Found {}",
-                    children.len()
-                )
-            }
-            let run_ends_field = children.get(0).into();
-            let values_field = children.get(1).into();
-            DataType::RunEndEncoded(Arc::new(run_ends_field), Arc::new(values_field))
-        }
-        crate::Type::Map => {
-            let map = field.type_as_map().unwrap();
-            let children = field.children().unwrap();
-            if children.len() != 1 {
-                panic!("expect a map to have one child")
-            }
-            DataType::Map(Arc::new(children.get(0).into()), map.keysSorted())
-        }
-        crate::Type::Decimal => {
-            let fsb = field.type_as_decimal().unwrap();
-            let bit_width = fsb.bitWidth();
-            let precision: u8 = fsb.precision().try_into().unwrap();
-            let scale: i8 = fsb.scale().try_into().unwrap();
-            match bit_width {
-                32 => DataType::Decimal32(precision, scale),
-                64 => DataType::Decimal64(precision, scale),
-                128 => DataType::Decimal128(precision, scale),
-                256 => DataType::Decimal256(precision, scale),
-                _ => panic!("Unexpected decimal bit width {bit_width}"),
-            }
-        }
-        crate::Type::Union => {
-            let union = field.type_as_union().unwrap();
+        _ => None,
+    }
+}
 
-            let union_mode = match union.mode() {
-                crate::UnionMode::Dense => UnionMode::Dense,
-                crate::UnionMode::Sparse => UnionMode::Sparse,
-                mode => panic!("Unexpected union mode: {mode:?}"),
-            };
+fn interval_unit(unit: crate::IntervalUnit) -> IntervalUnit {
+    match unit {
+        crate::IntervalUnit::YEAR_MONTH => IntervalUnit::YearMonth,
+        crate::IntervalUnit::DAY_TIME => IntervalUnit::DayTime,
+        crate::IntervalUnit::MONTH_DAY_NANO => IntervalUnit::MonthDayNano,
+        z => panic!("Interval type with unit of {z:?} unsupported"),
+    }
+}
 
-            let mut fields = vec![];
-            if let Some(children) = field.children() {
-                for i in 0..children.len() {
-                    fields.push(Field::from(children.get(i)));
-                }
-            };
+fn decimal_type(decimal: crate::Decimal) -> DataType {
+    let precision: u8 = decimal.precision().try_into().unwrap();
+    let scale: i8 = decimal.scale().try_into().unwrap();
+    match decimal.bitWidth() {
+        32 => Decimal32(precision, scale),
+        64 => Decimal64(precision, scale),
+        128 => Decimal128(precision, scale),
+        256 => Decimal256(precision, scale),
+        bits => panic!("Unexpected decimal bit width {bits}"),
+    }
+}
 
-            let fields = match union.typeIds() {
-                None => UnionFields::from_fields(fields),
-                Some(ids) => UnionFields::try_new(ids.iter().map(|i| i as i8), fields)
-                    .expect("invalid union field"),
-            };
+fn list_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::List => Some(List(only_child(field))),
+        crate::Type::LargeList => Some(LargeList(only_child(field))),
+        crate::Type::ListView => Some(ListView(only_child(field))),
+        crate::Type::LargeListView => Some(LargeListView(only_child(field))),
+        _ => None,
+    }
+}
 
-            DataType::Union(fields, union_mode)
-        }
-        t => unimplemented!("Type {:?} not supported", t),
+fn composite_type(field: crate::Field) -> Option<DataType> {
+    match field.type_type() {
+        crate::Type::Struct_ => Some(Struct(field.children().into_iter().flatten().map(Field::from).collect())),
+        crate::Type::RunEndEncoded => Some(run_type(field)),
+        crate::Type::Map => Some(Map(only_child(field), field.type_as_map().unwrap().keysSorted())),
+        crate::Type::Union => Some(union_type(field)),
+        _ => None,
+    }
+}
+
+fn only_child(field: crate::Field) -> FieldRef {
+    let children = field.children().unwrap();
+    if children.len() != 1 { panic!("expect a {:?} to have one child", field.type_type()) }
+    Arc::new(children.get(0).into())
+}
+
+fn run_type(field: crate::Field) -> DataType {
+    let children = field.children().unwrap();
+    if children.len() != 2 {
+        panic!("RunEndEncoded type should have exactly two children. Found {}", children.len())
+    }
+    RunEndEncoded(Arc::new(children.get(0).into()), Arc::new(children.get(1).into()))
+}
+
+fn union_type(field: crate::Field) -> DataType {
+    let union = field.type_as_union().unwrap();
+    let fields = field.children().into_iter().flatten().map(Field::from).collect::<Vec<_>>();
+    let fields = match union.typeIds() {
+        None => UnionFields::from_fields(fields),
+        Some(ids) => UnionFields::try_new(ids.iter().map(|i| i as i8), fields).expect("invalid union field"),
+    };
+    Union(fields, union_mode(union.mode()))
+}
+
+fn union_mode(mode: crate::UnionMode) -> UnionMode {
+    match mode {
+        crate::UnionMode::Dense => UnionMode::Dense,
+        crate::UnionMode::Sparse => UnionMode::Sparse,
+        mode => panic!("Unexpected union mode: {mode:?}"),
+    }
+}
+
+/// The fields of the children that the arrays of a type have, in the order in which a message states them. The values of a
+/// dictionary are no child: they come in a message of their own.
+pub(crate) fn child_fields(data_type: &DataType) -> Vec<&Field> {
+    match data_type {
+        List(child) | LargeList(child) | ListView(child) | LargeListView(child) | FixedSizeList(child, _) | Map(child, _) => vec![&**child],
+        Struct(fields) => fields.iter().map(|field| &**field).collect(),
+        RunEndEncoded(run_ends, values) => vec![&**run_ends, &**values],
+        Union(fields, _) => fields.iter().map(|(_, field)| &**field).collect(),
+        Null | Boolean | Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64 | Float16 | Float32 | Float64 | Date32 | Date64
+        | Timestamp(_, _) | Time32(_) | Time64(_) | Duration(_) | Interval(_) | Binary | FixedSizeBinary(_) | LargeBinary | BinaryView | Utf8
+        | LargeUtf8 | Utf8View | Dictionary(_, _) | Decimal32(_, _) | Decimal64(_, _) | Decimal128(_, _) | Decimal256(_, _) => Vec::new(),
     }
 }
 
 pub(crate) struct FBFieldType<'b> {
     pub(crate) type_type: crate::Type,
     pub(crate) type_: WIPOffset<UnionWIPOffset>,
-    pub(crate) children: Option<WIPOffset<Vector<'b, ForwardsUOffset<crate::Field<'b>>>>>,
+    pub(crate) children: WIPOffset<Vector<'b, ForwardsUOffset<crate::Field<'b>>>>,
 }
 
 /// Create an IPC Field from an Arrow Field
@@ -627,30 +601,10 @@ pub(crate) fn build_field<'a>(
     dictionary_tracker: &mut Option<&mut DictionaryTracker>,
     field: &Field,
 ) -> WIPOffset<crate::Field<'a>> {
-    // Optional custom metadata.
-    let mut fb_metadata = None;
-    if !field.metadata().is_empty() {
-        fb_metadata = Some(metadata_to_fb(fbb, field.metadata()));
-    };
-
+    let fb_metadata = stated_metadata(fbb, field.metadata());
     let fb_field_name = fbb.create_string(field.name().as_str());
     let field_type = get_fb_field_type(field.data_type(), dictionary_tracker, fbb);
-
-    let fb_dictionary = if let Dictionary(index_type, _) = field.data_type() {
-        match dictionary_tracker {
-            Some(tracker) => Some(get_fb_dictionary(
-                index_type,
-                tracker.next_dict_id(),
-                field
-                    .dict_is_ordered()
-                    .expect("All Dictionary types have `dict_is_ordered`"),
-                fbb,
-            )),
-            None => panic!("IPC must no longer be used without dictionary tracker"),
-        }
-    } else {
-        None
-    };
+    let fb_dictionary = stated_dictionary(field, dictionary_tracker, fbb);
 
     let mut field_builder = crate::FieldBuilder::new(fbb);
     field_builder.add_name(fb_field_name);
@@ -659,17 +613,35 @@ pub(crate) fn build_field<'a>(
     }
     field_builder.add_type_type(field_type.type_type);
     field_builder.add_nullable(field.is_nullable());
-    match field_type.children {
-        None => {}
-        Some(children) => field_builder.add_children(children),
-    };
+    field_builder.add_children(field_type.children);
     field_builder.add_type_(field_type.type_);
-
     if let Some(fb_metadata) = fb_metadata {
         field_builder.add_custom_metadata(fb_metadata);
     }
-
     field_builder.finish()
+}
+
+/// The encoding of a dictionary field under the next id. Any other field has none.
+fn stated_dictionary<'a>(
+    field: &Field,
+    dictionary_tracker: &mut Option<&mut DictionaryTracker>,
+    fbb: &mut FlatBufferBuilder<'a>,
+) -> Option<WIPOffset<crate::DictionaryEncoding<'a>>> {
+    let Dictionary(index_type, _) = field.data_type() else { return None };
+    let Some(tracker) = dictionary_tracker else { panic!("IPC must no longer be used without dictionary tracker") };
+    let ordered = field.dict_is_ordered().expect("All Dictionary types have `dict_is_ordered`");
+    Some(get_fb_dictionary(index_type, tracker.next_dict_id(), ordered, fbb))
+}
+
+/// The type of a field whose children are finished. Some IPC implementations expect an empty list of children, and not a null
+/// value.
+fn field_type<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    type_type: crate::Type,
+    type_: WIPOffset<UnionWIPOffset>,
+    children: &[WIPOffset<crate::Field<'a>>],
+) -> FBFieldType<'a> {
+    FBFieldType { type_type, type_, children: fbb.create_vector(children) }
 }
 
 /// Get the IPC type of a data type
@@ -678,355 +650,252 @@ pub(crate) fn get_fb_field_type<'a>(
     dictionary_tracker: &mut Option<&mut DictionaryTracker>,
     fbb: &mut FlatBufferBuilder<'a>,
 ) -> FBFieldType<'a> {
-    // some IPC implementations expect an empty list for child data, instead of a null value.
-    // An empty field list is thus returned for primitive types
-    let empty_fields: Vec<WIPOffset<crate::Field>> = vec![];
+    let stated = plain_to_fb(data_type, fbb)
+        .or_else(|| integer_to_fb(data_type, fbb))
+        .or_else(|| float_to_fb(data_type, fbb))
+        .or_else(|| text_to_fb(data_type, fbb))
+        .or_else(|| binary_to_fb(data_type, fbb))
+        .or_else(|| clock_to_fb(data_type, fbb))
+        .or_else(|| span_to_fb(data_type, fbb))
+        .or_else(|| decimal_to_fb(data_type, fbb))
+        .or_else(|| list_to_fb(data_type, dictionary_tracker, fbb))
+        .or_else(|| wrapper_to_fb(data_type, dictionary_tracker, fbb))
+        .or_else(|| composite_to_fb(data_type, dictionary_tracker, fbb));
+    let Some(field_type) = stated else { unreachable!("Type {data_type} has no IPC type") };
+    field_type
+}
+
+fn plain_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (type_type, type_) = match data_type {
+        Null => (crate::Type::Null, crate::NullBuilder::new(fbb).finish().as_union_value()),
+        Boolean => (crate::Type::Bool, crate::BoolBuilder::new(fbb).finish().as_union_value()),
+        _ => return None,
+    };
+    Some(field_type(fbb, type_type, type_, &[]))
+}
+
+/// The bits of an integer type, and whether it has a sign.
+fn integer_shape(data_type: &DataType) -> Option<(i32, bool)> {
+    let bits = match data_type {
+        Int8 | UInt8 => 8,
+        Int16 | UInt16 => 16,
+        Int32 | UInt32 => 32,
+        Int64 | UInt64 => 64,
+        _ => return None,
+    };
+    Some((bits, data_type.is_signed_integer()))
+}
+
+fn integer_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (bits, signed) = integer_shape(data_type)?;
+    let children = fbb.create_vector::<WIPOffset<crate::Field>>(&[]);
+    let mut builder = crate::IntBuilder::new(fbb);
+    builder.add_is_signed(signed);
+    builder.add_bitWidth(bits);
+    Some(FBFieldType { type_type: crate::Type::Int, type_: builder.finish().as_union_value(), children })
+}
+
+fn float_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let precision = match data_type {
+        Float16 => crate::Precision::HALF,
+        Float32 => crate::Precision::SINGLE,
+        Float64 => crate::Precision::DOUBLE,
+        _ => return None,
+    };
+    let children = fbb.create_vector::<WIPOffset<crate::Field>>(&[]);
+    let mut builder = crate::FloatingPointBuilder::new(fbb);
+    builder.add_precision(precision);
+    Some(FBFieldType { type_type: crate::Type::FloatingPoint, type_: builder.finish().as_union_value(), children })
+}
+
+fn text_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (type_type, type_) = match data_type {
+        Utf8 => (crate::Type::Utf8, crate::Utf8Builder::new(fbb).finish().as_union_value()),
+        LargeUtf8 => (crate::Type::LargeUtf8, crate::LargeUtf8Builder::new(fbb).finish().as_union_value()),
+        Utf8View => (crate::Type::Utf8View, crate::Utf8ViewBuilder::new(fbb).finish().as_union_value()),
+        _ => return None,
+    };
+    Some(field_type(fbb, type_type, type_, &[]))
+}
+
+fn binary_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (type_type, type_) = match data_type {
+        Binary => (crate::Type::Binary, crate::BinaryBuilder::new(fbb).finish().as_union_value()),
+        LargeBinary => (crate::Type::LargeBinary, crate::LargeBinaryBuilder::new(fbb).finish().as_union_value()),
+        BinaryView => (crate::Type::BinaryView, crate::BinaryViewBuilder::new(fbb).finish().as_union_value()),
+        FixedSizeBinary(len) => (crate::Type::FixedSizeBinary, fixed_binary_to_fb(*len, fbb)),
+        _ => return None,
+    };
+    Some(field_type(fbb, type_type, type_, &[]))
+}
+
+fn fixed_binary_to_fb(len: i32, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let mut builder = crate::FixedSizeBinaryBuilder::new(fbb);
+    builder.add_byteWidth(len);
+    builder.finish().as_union_value()
+}
+
+fn clock_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (type_type, type_) = match data_type {
+        Date32 => (crate::Type::Date, date_to_fb(crate::DateUnit::DAY, fbb)),
+        Date64 => (crate::Type::Date, date_to_fb(crate::DateUnit::MILLISECOND, fbb)),
+        Time32(unit) | Time64(unit) => (crate::Type::Time, time_to_fb(unit, fbb)),
+        Timestamp(unit, tz) => (crate::Type::Timestamp, timestamp_to_fb(unit, tz.as_deref(), fbb)),
+        _ => return None,
+    };
+    Some(field_type(fbb, type_type, type_, &[]))
+}
+
+fn date_to_fb(unit: crate::DateUnit, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let mut builder = crate::DateBuilder::new(fbb);
+    builder.add_unit(unit);
+    builder.finish().as_union_value()
+}
+
+fn time_unit_to_fb(unit: &TimeUnit) -> crate::TimeUnit {
+    match unit {
+        TimeUnit::Second => crate::TimeUnit::SECOND,
+        TimeUnit::Millisecond => crate::TimeUnit::MILLISECOND,
+        TimeUnit::Microsecond => crate::TimeUnit::MICROSECOND,
+        TimeUnit::Nanosecond => crate::TimeUnit::NANOSECOND,
+    }
+}
+
+fn time_to_fb(unit: &TimeUnit, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let unit = time_unit_to_fb(unit);
+    let mut builder = crate::TimeBuilder::new(fbb);
+    builder.add_bitWidth(type_rules::time_bits(unit.0));
+    builder.add_unit(unit);
+    builder.finish().as_union_value()
+}
+
+fn timestamp_to_fb(unit: &TimeUnit, timezone: Option<&str>, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let timezone = timezone.unwrap_or_default();
+    let name = fbb.create_string(timezone);
+    let mut builder = crate::TimestampBuilder::new(fbb);
+    builder.add_unit(time_unit_to_fb(unit));
+    if !timezone.is_empty() {
+        builder.add_timezone(name);
+    }
+    builder.finish().as_union_value()
+}
+
+fn span_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (type_type, type_) = match data_type {
+        Interval(unit) => (crate::Type::Interval, interval_to_fb(unit, fbb)),
+        Duration(unit) => (crate::Type::Duration, duration_to_fb(unit, fbb)),
+        _ => return None,
+    };
+    Some(field_type(fbb, type_type, type_, &[]))
+}
+
+fn interval_to_fb(unit: &IntervalUnit, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let mut builder = crate::IntervalBuilder::new(fbb);
+    builder.add_unit(match unit {
+        IntervalUnit::YearMonth => crate::IntervalUnit::YEAR_MONTH,
+        IntervalUnit::DayTime => crate::IntervalUnit::DAY_TIME,
+        IntervalUnit::MonthDayNano => crate::IntervalUnit::MONTH_DAY_NANO,
+    });
+    builder.finish().as_union_value()
+}
+
+fn duration_to_fb(unit: &TimeUnit, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let mut builder = crate::DurationBuilder::new(fbb);
+    builder.add_unit(time_unit_to_fb(unit));
+    builder.finish().as_union_value()
+}
+
+/// The bits, the precision and the scale of a decimal type.
+fn decimal_shape(data_type: &DataType) -> Option<(i32, u8, i8)> {
     match data_type {
-        Null => FBFieldType {
-            type_type: crate::Type::Null,
-            type_: crate::NullBuilder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        Boolean => FBFieldType {
-            type_type: crate::Type::Bool,
-            type_: crate::BoolBuilder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        UInt8 | UInt16 | UInt32 | UInt64 => {
-            let children = fbb.create_vector(&empty_fields[..]);
-            let mut builder = crate::IntBuilder::new(fbb);
-            builder.add_is_signed(false);
-            match data_type {
-                UInt8 => builder.add_bitWidth(8),
-                UInt16 => builder.add_bitWidth(16),
-                UInt32 => builder.add_bitWidth(32),
-                UInt64 => builder.add_bitWidth(64),
-                _ => {}
-            };
-            FBFieldType {
-                type_type: crate::Type::Int,
-                type_: builder.finish().as_union_value(),
-                children: Some(children),
-            }
-        }
-        Int8 | Int16 | Int32 | Int64 => {
-            let children = fbb.create_vector(&empty_fields[..]);
-            let mut builder = crate::IntBuilder::new(fbb);
-            builder.add_is_signed(true);
-            match data_type {
-                Int8 => builder.add_bitWidth(8),
-                Int16 => builder.add_bitWidth(16),
-                Int32 => builder.add_bitWidth(32),
-                Int64 => builder.add_bitWidth(64),
-                _ => {}
-            };
-            FBFieldType {
-                type_type: crate::Type::Int,
-                type_: builder.finish().as_union_value(),
-                children: Some(children),
-            }
-        }
-        Float16 | Float32 | Float64 => {
-            let children = fbb.create_vector(&empty_fields[..]);
-            let mut builder = crate::FloatingPointBuilder::new(fbb);
-            match data_type {
-                Float16 => builder.add_precision(crate::Precision::HALF),
-                Float32 => builder.add_precision(crate::Precision::SINGLE),
-                Float64 => builder.add_precision(crate::Precision::DOUBLE),
-                _ => {}
-            };
-            FBFieldType {
-                type_type: crate::Type::FloatingPoint,
-                type_: builder.finish().as_union_value(),
-                children: Some(children),
-            }
-        }
-        Binary => FBFieldType {
-            type_type: crate::Type::Binary,
-            type_: crate::BinaryBuilder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        LargeBinary => FBFieldType {
-            type_type: crate::Type::LargeBinary,
-            type_: crate::LargeBinaryBuilder::new(fbb)
-                .finish()
-                .as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        BinaryView => FBFieldType {
-            type_type: crate::Type::BinaryView,
-            type_: crate::BinaryViewBuilder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        Utf8View => FBFieldType {
-            type_type: crate::Type::Utf8View,
-            type_: crate::Utf8ViewBuilder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        Utf8 => FBFieldType {
-            type_type: crate::Type::Utf8,
-            type_: crate::Utf8Builder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        LargeUtf8 => FBFieldType {
-            type_type: crate::Type::LargeUtf8,
-            type_: crate::LargeUtf8Builder::new(fbb).finish().as_union_value(),
-            children: Some(fbb.create_vector(&empty_fields[..])),
-        },
-        FixedSizeBinary(len) => {
-            let mut builder = crate::FixedSizeBinaryBuilder::new(fbb);
-            builder.add_byteWidth(*len);
-            FBFieldType {
-                type_type: crate::Type::FixedSizeBinary,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Date32 => {
-            let mut builder = crate::DateBuilder::new(fbb);
-            builder.add_unit(crate::DateUnit::DAY);
-            FBFieldType {
-                type_type: crate::Type::Date,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Date64 => {
-            let mut builder = crate::DateBuilder::new(fbb);
-            builder.add_unit(crate::DateUnit::MILLISECOND);
-            FBFieldType {
-                type_type: crate::Type::Date,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Time32(unit) | Time64(unit) => {
-            let mut builder = crate::TimeBuilder::new(fbb);
-            match unit {
-                TimeUnit::Second => {
-                    builder.add_bitWidth(32);
-                    builder.add_unit(crate::TimeUnit::SECOND);
-                }
-                TimeUnit::Millisecond => {
-                    builder.add_bitWidth(32);
-                    builder.add_unit(crate::TimeUnit::MILLISECOND);
-                }
-                TimeUnit::Microsecond => {
-                    builder.add_bitWidth(64);
-                    builder.add_unit(crate::TimeUnit::MICROSECOND);
-                }
-                TimeUnit::Nanosecond => {
-                    builder.add_bitWidth(64);
-                    builder.add_unit(crate::TimeUnit::NANOSECOND);
-                }
-            }
-            FBFieldType {
-                type_type: crate::Type::Time,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Timestamp(unit, tz) => {
-            let tz = tz.as_deref().unwrap_or_default();
-            let tz_str = fbb.create_string(tz);
-            let mut builder = crate::TimestampBuilder::new(fbb);
-            let time_unit = match unit {
-                TimeUnit::Second => crate::TimeUnit::SECOND,
-                TimeUnit::Millisecond => crate::TimeUnit::MILLISECOND,
-                TimeUnit::Microsecond => crate::TimeUnit::MICROSECOND,
-                TimeUnit::Nanosecond => crate::TimeUnit::NANOSECOND,
-            };
-            builder.add_unit(time_unit);
-            if !tz.is_empty() {
-                builder.add_timezone(tz_str);
-            }
-            FBFieldType {
-                type_type: crate::Type::Timestamp,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Interval(unit) => {
-            let mut builder = crate::IntervalBuilder::new(fbb);
-            let interval_unit = match unit {
-                IntervalUnit::YearMonth => crate::IntervalUnit::YEAR_MONTH,
-                IntervalUnit::DayTime => crate::IntervalUnit::DAY_TIME,
-                IntervalUnit::MonthDayNano => crate::IntervalUnit::MONTH_DAY_NANO,
-            };
-            builder.add_unit(interval_unit);
-            FBFieldType {
-                type_type: crate::Type::Interval,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Duration(unit) => {
-            let mut builder = crate::DurationBuilder::new(fbb);
-            let time_unit = match unit {
-                TimeUnit::Second => crate::TimeUnit::SECOND,
-                TimeUnit::Millisecond => crate::TimeUnit::MILLISECOND,
-                TimeUnit::Microsecond => crate::TimeUnit::MICROSECOND,
-                TimeUnit::Nanosecond => crate::TimeUnit::NANOSECOND,
-            };
-            builder.add_unit(time_unit);
-            FBFieldType {
-                type_type: crate::Type::Duration,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        List(list_type) => {
-            let child = build_field(fbb, dictionary_tracker, list_type);
-            FBFieldType {
-                type_type: crate::Type::List,
-                type_: crate::ListBuilder::new(fbb).finish().as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
-        }
-        ListView(list_type) => {
-            let child = build_field(fbb, dictionary_tracker, list_type);
-            FBFieldType {
-                type_type: crate::Type::ListView,
-                type_: crate::ListViewBuilder::new(fbb).finish().as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
-        }
-        LargeListView(list_type) => {
-            let child = build_field(fbb, dictionary_tracker, list_type);
-            FBFieldType {
-                type_type: crate::Type::LargeListView,
-                type_: crate::LargeListViewBuilder::new(fbb)
-                    .finish()
-                    .as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
-        }
-        LargeList(list_type) => {
-            let child = build_field(fbb, dictionary_tracker, list_type);
-            FBFieldType {
-                type_type: crate::Type::LargeList,
-                type_: crate::LargeListBuilder::new(fbb).finish().as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
-        }
-        FixedSizeList(list_type, len) => {
-            let child = build_field(fbb, dictionary_tracker, list_type);
+        Decimal32(precision, scale) => Some((32, *precision, *scale)),
+        Decimal64(precision, scale) => Some((64, *precision, *scale)),
+        Decimal128(precision, scale) => Some((128, *precision, *scale)),
+        Decimal256(precision, scale) => Some((256, *precision, *scale)),
+        _ => None,
+    }
+}
+
+fn decimal_to_fb<'a>(data_type: &DataType, fbb: &mut FlatBufferBuilder<'a>) -> Option<FBFieldType<'a>> {
+    let (bits, precision, scale) = decimal_shape(data_type)?;
+    let mut builder = crate::DecimalBuilder::new(fbb);
+    builder.add_precision(i32::from(precision));
+    builder.add_scale(i32::from(scale));
+    builder.add_bitWidth(bits);
+    let type_ = builder.finish().as_union_value();
+    Some(field_type(fbb, crate::Type::Decimal, type_, &[]))
+}
+
+fn list_to_fb<'a>(
+    data_type: &DataType,
+    dictionary_tracker: &mut Option<&mut DictionaryTracker>,
+    fbb: &mut FlatBufferBuilder<'a>,
+) -> Option<FBFieldType<'a>> {
+    let (List(child) | ListView(child) | LargeList(child) | LargeListView(child)) = data_type else { return None };
+    let child = build_field(fbb, dictionary_tracker, child);
+    let (type_type, type_) = match data_type {
+        List(_) => (crate::Type::List, crate::ListBuilder::new(fbb).finish().as_union_value()),
+        ListView(_) => (crate::Type::ListView, crate::ListViewBuilder::new(fbb).finish().as_union_value()),
+        LargeList(_) => (crate::Type::LargeList, crate::LargeListBuilder::new(fbb).finish().as_union_value()),
+        _ => (crate::Type::LargeListView, crate::LargeListViewBuilder::new(fbb).finish().as_union_value()),
+    };
+    Some(field_type(fbb, type_type, type_, &[child]))
+}
+
+/// The types that state something of their own beside one child.
+fn wrapper_to_fb<'a>(
+    data_type: &DataType,
+    dictionary_tracker: &mut Option<&mut DictionaryTracker>,
+    fbb: &mut FlatBufferBuilder<'a>,
+) -> Option<FBFieldType<'a>> {
+    match data_type {
+        FixedSizeList(child, len) => {
+            let child = build_field(fbb, dictionary_tracker, child);
             let mut builder = crate::FixedSizeListBuilder::new(fbb);
             builder.add_listSize(*len);
-            FBFieldType {
-                type_type: crate::Type::FixedSizeList,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
+            let type_ = builder.finish().as_union_value();
+            Some(field_type(fbb, crate::Type::FixedSizeList, type_, &[child]))
         }
-        Struct(fields) => {
-            // struct's fields are children
-            let mut children = vec![];
-            for field in fields {
-                children.push(build_field(fbb, dictionary_tracker, field));
-            }
-            FBFieldType {
-                type_type: crate::Type::Struct_,
-                type_: crate::Struct_Builder::new(fbb).finish().as_union_value(),
-                children: Some(fbb.create_vector(&children[..])),
-            }
+        Map(child, keys_sorted) => {
+            let child = build_field(fbb, dictionary_tracker, child);
+            let mut builder = crate::MapBuilder::new(fbb);
+            builder.add_keysSorted(*keys_sorted);
+            let type_ = builder.finish().as_union_value();
+            Some(field_type(fbb, crate::Type::Map, type_, &[child]))
         }
-        RunEndEncoded(run_ends, values) => {
-            let run_ends_field = build_field(fbb, dictionary_tracker, run_ends);
-            let values_field = build_field(fbb, dictionary_tracker, values);
-            let children = [run_ends_field, values_field];
-            FBFieldType {
-                type_type: crate::Type::RunEndEncoded,
-                type_: crate::RunEndEncodedBuilder::new(fbb)
-                    .finish()
-                    .as_union_value(),
-                children: Some(fbb.create_vector(&children[..])),
-            }
-        }
-        Map(map_field, keys_sorted) => {
-            let child = build_field(fbb, dictionary_tracker, map_field);
-            let mut field_type = crate::MapBuilder::new(fbb);
-            field_type.add_keysSorted(*keys_sorted);
-            FBFieldType {
-                type_type: crate::Type::Map,
-                type_: field_type.finish().as_union_value(),
-                children: Some(fbb.create_vector(&[child])),
-            }
-        }
-        Dictionary(_, value_type) => {
-            // In this library, the dictionary "type" is a logical construct. Here we
-            // pass through to the value type, as we've already captured the index
-            // type in the DictionaryEncoding metadata in the parent field
-            get_fb_field_type(value_type, dictionary_tracker, fbb)
-        }
-        Decimal32(precision, scale) => {
-            let mut builder = crate::DecimalBuilder::new(fbb);
-            builder.add_precision(*precision as i32);
-            builder.add_scale(*scale as i32);
-            builder.add_bitWidth(32);
-            FBFieldType {
-                type_type: crate::Type::Decimal,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Decimal64(precision, scale) => {
-            let mut builder = crate::DecimalBuilder::new(fbb);
-            builder.add_precision(*precision as i32);
-            builder.add_scale(*scale as i32);
-            builder.add_bitWidth(64);
-            FBFieldType {
-                type_type: crate::Type::Decimal,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Decimal128(precision, scale) => {
-            let mut builder = crate::DecimalBuilder::new(fbb);
-            builder.add_precision(*precision as i32);
-            builder.add_scale(*scale as i32);
-            builder.add_bitWidth(128);
-            FBFieldType {
-                type_type: crate::Type::Decimal,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Decimal256(precision, scale) => {
-            let mut builder = crate::DecimalBuilder::new(fbb);
-            builder.add_precision(*precision as i32);
-            builder.add_scale(*scale as i32);
-            builder.add_bitWidth(256);
-            FBFieldType {
-                type_type: crate::Type::Decimal,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&empty_fields[..])),
-            }
-        }
-        Union(fields, mode) => {
-            let mut children = vec![];
-            for (_, field) in fields.iter() {
-                children.push(build_field(fbb, dictionary_tracker, field));
-            }
-
-            let union_mode = match mode {
-                UnionMode::Sparse => crate::UnionMode::Sparse,
-                UnionMode::Dense => crate::UnionMode::Dense,
-            };
-
-            let fbb_type_ids =
-                fbb.create_vector(&fields.iter().map(|(t, _)| t as i32).collect::<Vec<_>>());
-            let mut builder = crate::UnionBuilder::new(fbb);
-            builder.add_mode(union_mode);
-            builder.add_typeIds(fbb_type_ids);
-
-            FBFieldType {
-                type_type: crate::Type::Union,
-                type_: builder.finish().as_union_value(),
-                children: Some(fbb.create_vector(&children[..])),
-            }
-        }
+        // The dictionary is a logical construct here: `stated_dictionary` has taken the type of its indices.
+        Dictionary(_, values) => Some(get_fb_field_type(values, dictionary_tracker, fbb)),
+        _ => None,
     }
+}
+
+fn composite_to_fb<'a>(
+    data_type: &DataType,
+    dictionary_tracker: &mut Option<&mut DictionaryTracker>,
+    fbb: &mut FlatBufferBuilder<'a>,
+) -> Option<FBFieldType<'a>> {
+    let (Struct(_) | RunEndEncoded(_, _) | Union(_, _)) = data_type else { return None };
+    let children = child_fields(data_type)
+        .into_iter()
+        .map(|child| build_field(fbb, dictionary_tracker, child))
+        .collect::<Vec<_>>();
+    let (type_type, type_) = match data_type {
+        Union(fields, mode) => (crate::Type::Union, union_to_fb(fields, mode, fbb)),
+        RunEndEncoded(_, _) => (crate::Type::RunEndEncoded, crate::RunEndEncodedBuilder::new(fbb).finish().as_union_value()),
+        _ => (crate::Type::Struct_, crate::Struct_Builder::new(fbb).finish().as_union_value()),
+    };
+    Some(field_type(fbb, type_type, type_, &children))
+}
+
+fn union_to_fb(fields: &UnionFields, mode: &UnionMode, fbb: &mut FlatBufferBuilder) -> WIPOffset<UnionWIPOffset> {
+    let type_ids = fbb.create_vector(&fields.iter().map(|(id, _)| i32::from(id)).collect::<Vec<_>>());
+    let mut builder = crate::UnionBuilder::new(fbb);
+    builder.add_mode(match mode {
+        UnionMode::Sparse => crate::UnionMode::Sparse,
+        UnionMode::Dense => crate::UnionMode::Dense,
+    });
+    builder.add_typeIds(type_ids);
+    builder.finish().as_union_value()
 }
 
 /// Create an IPC dictionary encoding
@@ -1040,18 +909,9 @@ pub(crate) fn get_fb_dictionary<'a>(
     // validated elsewhere, and can safely assume we are dealing with integers
     let mut index_builder = crate::IntBuilder::new(fbb);
 
-    match *index_type {
-        Int8 | Int16 | Int32 | Int64 => index_builder.add_is_signed(true),
-        UInt8 | UInt16 | UInt32 | UInt64 => index_builder.add_is_signed(false),
-        _ => {}
-    }
-
-    match *index_type {
-        Int8 | UInt8 => index_builder.add_bitWidth(8),
-        Int16 | UInt16 => index_builder.add_bitWidth(16),
-        Int32 | UInt32 => index_builder.add_bitWidth(32),
-        Int64 | UInt64 => index_builder.add_bitWidth(64),
-        _ => {}
+    if let Some((bits, signed)) = integer_shape(index_type) {
+        index_builder.add_is_signed(signed);
+        index_builder.add_bitWidth(bits);
     }
 
     let index_builder = index_builder.finish();

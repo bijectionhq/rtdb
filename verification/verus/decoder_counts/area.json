@@ -22,7 +22,8 @@
     "proof::counts::part": "rust/crates/arrow-ipc/src/reader/counts.rs",
     "proof::laws::a_part_ends_alike_however_it_is_cut": "verification/verus/decoder_counts/laws.rs",
     "proof::counts::body_start": "rust/crates/arrow-ipc/src/reader/counts.rs",
-    "proof::counts::frame": "rust/crates/arrow-ipc/src/reader/counts.rs"
+    "proof::counts::frame": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::union_buffers": "rust/crates/arrow-ipc/src/reader/counts.rs"
   },
   "controls": {
     "rows_and_nulls_are_exchanged": {
@@ -315,6 +316,23 @@
         {
           "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
           "function": "frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "offsets_of_a_sparse_union": {
+      "defect": "Read no offsets for a dense union.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "    if dense { own + 1 } else { own }",
+          "replace": "    own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "union_buffers",
           "category": "postcondition not satisfied"
         }
       ]

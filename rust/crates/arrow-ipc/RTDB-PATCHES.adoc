@@ -72,3 +72,7 @@ Tensor builders write the inline buffer length first and record the slot at its 
 FlatBuffers 26.12.11 aligns 64-bit scalars to eight bytes on the wire even on targets with narrower native alignment.
 The crate root names each generated item it re-exports.
 It omits the deprecated `ENUM_MIN_*`, `ENUM_MAX_*` and `ENUM_VALUES_*` constants, which stay in their generated modules.
+`type_rules::stated_type` decides from the plain numbers of a field whether it names a type, and the conversion reads the types behind that check.
+`convert::child_fields` lists the children of a type for the reader, the skipped columns of a projection, the dictionary encoder and the schema writer alike.
+`BodyWriter` and `DictionaryEncoder` hold what the writer passed from call to call.
+The crate omits upstream's deprecated `DictionaryTracker::insert`, `IpcDataGenerator::encoded_batch` and `StreamReader::try_new_unbuffered`.

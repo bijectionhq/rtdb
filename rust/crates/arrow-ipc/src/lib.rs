@@ -282,6 +282,157 @@ fn compressed_output_size(stated: i64) -> Option<usize> {
     }
 }
 
+/// RTDB: the bytes that may be allocated for `compressed` ones on the word of their prefix. More are allocated only as they are
+/// decoded.
+#[cfg_attr(not(any(feature = "lz4", feature = "zstd")), allow(dead_code))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    compressed * 64 + 65_536 <= usize::MAX ==> out == compressed * 64 + 65_536,
+    compressed * 64 + 65_536 > usize::MAX ==> out == usize::MAX,
+))]
+fn justified_room(compressed: usize) -> usize {
+    if compressed <= (usize::MAX - 65_536) / 64 { compressed * 64 + 65_536 } else { usize::MAX }
+}
+
+/// What the length before a compressed buffer says of the bytes behind it.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum Compressed {
+    /// The buffer has no bytes.
+    Empty,
+    /// The bytes follow as they are.
+    Stored,
+    /// The bytes follow compressed, and there are this many of them.
+    Bytes(usize),
+    /// No buffer has this length.
+    Refused,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> stated == 0,
+    out is Stored <==> stated == -1,
+    out is Bytes <==> 0 < stated <= usize::MAX,
+    out matches Compressed::Bytes(bytes) ==> bytes == stated,
+))]
+fn compressed_content(stated: i64) -> Compressed {
+    if stated == 0 { return Compressed::Empty; }
+    if stated == -1 { return Compressed::Stored; }
+    match compressed_output_size(stated) {
+        Some(bytes) => Compressed::Bytes(bytes),
+        None => Compressed::Refused,
+    }
+}
+
+/// How the values of a dictionary compare with those that were written under its id.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum DictionaryComparison {
+    /// The old values are no prefix of the new ones.
+    NotEqual,
+    /// The values are the same.
+    Equal,
+    /// The old values are a prefix of the new ones, which go on at this offset for this length.
+    Delta(usize, usize),
+}
+
+/// `prefix_equal` says that the new values begin with all the old ones.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Equal <==> (prefix_equal && previous == current),
+    out is Delta <==> (prefix_equal && previous < current),
+    out matches DictionaryComparison::Delta(offset, length) ==> offset == previous && offset + length == current,
+))]
+fn dictionary_comparison(previous: usize, current: usize, prefix_equal: bool) -> DictionaryComparison {
+    if prefix_equal && previous == current { return DictionaryComparison::Equal; }
+    match dictionary_suffix(previous, current, prefix_equal) {
+        Some((offset, length)) => DictionaryComparison::Delta(offset, length),
+        None => DictionaryComparison::NotEqual,
+    }
+}
+
+/// What a writer does with the dictionary of a column.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum DictionaryAction {
+    /// The dictionary that was written still holds.
+    Keep,
+    /// The first dictionary of its id is written.
+    Introduce,
+    /// The whole dictionary is written in place of the old one.
+    Replace,
+    /// The values from this offset on, of this length, are written behind the old ones.
+    Append(usize, usize),
+}
+
+/// `written` compares with the dictionary that was written under the same id, `deltas` says that the writer may send new values
+/// alone, and `single` that its format holds one dictionary for each id. `None` is a replacement that this format refuses.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    written is None ==> out == Some(DictionaryAction::Introduce),
+    written == Some(DictionaryComparison::Equal) ==> out == Some(DictionaryAction::Keep),
+    written == Some(DictionaryComparison::NotEqual) ==> out == (if single { None } else { Some(DictionaryAction::Replace) }),
+    written matches Some(DictionaryComparison::Delta(offset, length))
+        ==> out == (if deltas { Some(DictionaryAction::Append(offset, length)) } else if single { None } else { Some(DictionaryAction::Replace) }),
+))]
+fn dictionary_action(written: Option<DictionaryComparison>, deltas: bool, single: bool) -> Option<DictionaryAction> {
+    match written {
+        None => Some(DictionaryAction::Introduce),
+        Some(DictionaryComparison::Equal) => Some(DictionaryAction::Keep),
+        Some(DictionaryComparison::Delta(offset, length)) => {
+            if deltas {
+                Some(DictionaryAction::Append(offset, length))
+            } else if single {
+                None
+            } else {
+                Some(DictionaryAction::Replace)
+            }
+        }
+        Some(DictionaryComparison::NotEqual) => if single { None } else { Some(DictionaryAction::Replace) },
+    }
+}
+
+/// Whether the bytes behind a length hold the message that it states.
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum Extent {
+    /// No message has a negative length.
+    Negative,
+    /// The message goes on past the bytes that are here.
+    Short,
+    /// The whole message is here.
+    Held,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Negative <==> stated < 0,
+    out is Held <==> 0 <= stated <= available,
+))]
+fn message_extent(stated: i32, available: usize) -> Extent {
+    if stated < 0 {
+        Extent::Negative
+    } else if available < stated as usize {
+        Extent::Short
+    } else {
+        Extent::Held
+    }
+}
+
+/// The alignment of a writer with these settings, or what it cannot write. `version` is the number of a metadata version,
+/// which counts from zero: 3 is V4, the only one with the legacy framing, and 4 is V5.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> (alignment == 8 || alignment == 16 || alignment == 32 || alignment == 64)
+        && (version == 3 || version == 4 && !legacy),
+    out matches Ok(width) ==> width == alignment,
+))]
+fn writer_alignment(alignment: usize, legacy: bool, version: i16) -> Result<u8, &'static str> {
+    if !(alignment == 8 || alignment == 16 || alignment == 32 || alignment == 64) {
+        return Err("Alignment should be 8, 16, 32, or 64.");
+    }
+    if version < 3 {
+        return Err("Writing IPC metadata version 3 and lower not supported");
+    }
+    if version > 4 {
+        return Err("Writing IPC metadata version 6 and higher not supported");
+    }
+    if legacy && version == 4 {
+        return Err("Legacy IPC format only supported on metadata version 4");
+    }
+    Ok(alignment as u8)
+}
+
 #[cfg(test)]
 mod wire_tests {
     use super::*;
@@ -326,5 +477,35 @@ mod wire_tests {
         assert_eq!(compressed_output_size(0), None);
         assert_eq!(compressed_output_size(1), Some(1));
         assert_eq!(compressed_output_size(i64::MAX), usize::try_from(i64::MAX).ok());
+        assert_eq!([0, 1, usize::MAX].map(justified_room), [65_536, 65_600, usize::MAX]);
+        assert_eq!([-2, -1, 0, 7].map(compressed_content), [Compressed::Refused, Compressed::Stored, Compressed::Empty, Compressed::Bytes(7)]);
+    }
+
+    #[test]
+    fn a_dictionary_is_kept_extended_or_replaced_as_its_format_allows() {
+        use DictionaryComparison::{Delta, Equal, NotEqual};
+        assert_eq!(dictionary_comparison(2, 2, true), Equal);
+        assert_eq!(dictionary_comparison(2, 5, true), Delta(2, 3));
+        assert_eq!([(2, 2, false), (2, 5, false), (2, 1, true)].map(|(old, new, prefix)| dictionary_comparison(old, new, prefix)), [NotEqual, NotEqual, NotEqual]);
+        assert_eq!(dictionary_action(None, false, true), Some(DictionaryAction::Introduce));
+        assert_eq!(dictionary_action(Some(Equal), true, true), Some(DictionaryAction::Keep));
+        assert_eq!(dictionary_action(Some(Delta(2, 3)), true, true), Some(DictionaryAction::Append(2, 3)));
+        assert_eq!(dictionary_action(Some(Delta(2, 3)), false, false), Some(DictionaryAction::Replace));
+        assert_eq!(dictionary_action(Some(Delta(2, 3)), false, true), None);
+        assert_eq!(dictionary_action(Some(NotEqual), true, false), Some(DictionaryAction::Replace));
+        assert_eq!(dictionary_action(Some(NotEqual), true, true), None);
+    }
+
+    #[test]
+    fn a_message_is_read_only_when_all_of_it_is_here() {
+        assert_eq!([(-1, 9), (9, 8), (8, 8), (0, 0)].map(|(stated, held)| message_extent(stated, held)), [Extent::Negative, Extent::Short, Extent::Held, Extent::Held]);
+    }
+
+    #[test]
+    fn a_writer_has_a_known_alignment_and_version() {
+        let (v3, v4, v5) = (MetadataVersion::V3.0, MetadataVersion::V4.0, MetadataVersion::V5.0);
+        assert_eq!([writer_alignment(8, true, v4), writer_alignment(64, false, v4), writer_alignment(16, false, v5)], [Ok(8), Ok(64), Ok(16)]);
+        assert!(writer_alignment(9, false, v5).is_err() && writer_alignment(8, true, v5).is_err());
+        assert!(writer_alignment(8, false, v3).is_err() && writer_alignment(8, false, v5 + 1).is_err());
     }
 }

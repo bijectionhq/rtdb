@@ -27,7 +27,20 @@
     "proof::type_rules::fixed_size": "rust/crates/arrow-ipc/src/type_rules.rs",
     "proof::type_rules::numbered_legs": "rust/crates/arrow-ipc/src/type_rules.rs",
     "proof::type_rules::leg_ids": "rust/crates/arrow-ipc/src/type_rules.rs",
-    "proof::laws::a_leg_is_found_by_its_id": "verification/verus/decoder_types/laws.rs"
+    "proof::laws::a_leg_is_found_by_its_id": "verification/verus/decoder_types/laws.rs",
+    "proof::wire::compressed_content": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::dictionary_comparison": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::dictionary_action": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::message_extent": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::writer_alignment": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::type_rules::stated_type": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::hold": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::absent": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::known_unit": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::known_size": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::map_entries": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::time_bits": "rust/crates/arrow-ipc/src/type_rules.rs",
+    "proof::wire::justified_room": "rust/crates/arrow-ipc/src/lib.rs"
   },
   "controls": {
     "legacy_marker": {
@@ -350,6 +363,261 @@
           "file": "rust/crates/arrow-ipc/src/type_rules.rs",
           "function": "leg_ids",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "stored_bytes_as_empty": {
+      "defect": "Read bytes that follow uncompressed as an empty buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if stated == -1 { return Compressed::Stored; }",
+          "replace": "if stated == -1 { return Compressed::Empty; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "compressed_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_dictionary_as_other": {
+      "defect": "Take an unchanged dictionary for a different one.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if prefix_equal && previous == current { return DictionaryComparison::Equal; }",
+          "replace": "if prefix_equal && previous == current { return DictionaryComparison::NotEqual; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_comparison",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "second_dictionary_in_a_file": {
+      "defect": "Replace a dictionary in a format that holds one for each id.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "Some(DictionaryComparison::NotEqual) => if single { None }",
+          "replace": "Some(DictionaryComparison::NotEqual) => if single { Some(DictionaryAction::Replace) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwanted_delta": {
+      "defect": "Send new values alone to a reader that expects whole dictionaries.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "            if deltas {\n",
+          "replace": "            if !deltas {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_message_is_read": {
+      "defect": "Read a message whose last bytes are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "        Extent::Short\n",
+          "replace": "        Extent::Held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "message_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "legacy_framing_in_v5": {
+      "defect": "Write the legacy framing under metadata V5.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if legacy && version == 4 {",
+          "replace": "if legacy && version == 3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "writer_alignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_of_two_children": {
+      "defect": "Accept a list with any number of children.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    if counted && children != wanted {",
+          "replace": "    if counted && children == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "stated_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_does_not_hold_passes": {
+      "defect": "Pass what does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    if held { Ok(()) } else { Err(what) }",
+          "replace": "    Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_parameter_passes": {
+      "defect": "Accept a type without its parameters.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    Err(\"a type without its parameters\")",
+          "replace": "    Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_unit_passes": {
+      "defect": "Accept a type that leaves out its unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "        Some(unit) => hold(known(unit, units), what),\n        None => absent(),",
+          "replace": "        Some(unit) => hold(known(unit, units), what),\n        None => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "known_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_size_passes": {
+      "defect": "Accept a type that leaves out its size.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "        Some(size) => hold(fixed_size(size), what),\n        None => absent(),",
+          "replace": "        Some(size) => hold(fixed_size(size), what),\n        None => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "known_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_map_keys": {
+      "defect": "Accept a map whose keys may be null.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    hold(!nullable_key, \"nullable map keys\")",
+          "replace": "    Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "map_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "microseconds_in_32_bits": {
+      "defect": "Write a time of day in microseconds as 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    if unit <= 1 { 32 } else { 64 }",
+          "replace": "    if unit <= 2 { 32 } else { 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "time_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_map_without_its_parameters": {
+      "defect": "Accept a type without its parameters.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "find": "    if tag == 17 { return if stated.map { Ok(()) } else { absent() }; }",
+          "replace": "    if tag == 17 { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/type_rules.rs",
+          "function": "stated_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "room_for_a_stated_size": {
+      "defect": "Allocate without bound for a few compressed bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "{ compressed * 64 + 65_536 } else { usize::MAX }",
+          "replace": "{ usize::MAX } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "justified_room",
+          "category": "postcondition not satisfied"
         }
       ]
     }

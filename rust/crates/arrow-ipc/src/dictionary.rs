@@ -22,6 +22,8 @@ use arrow_array::ArrayRef;
 use arrow_data::ArrayData;
 use arrow_schema::ArrowError;
 
+use crate::{DictionaryAction, DictionaryComparison};
+
 /// Controls how dictionaries are handled in Arrow IPC messages
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DictionaryHandling {
@@ -36,7 +38,7 @@ pub enum DictionaryHandling {
     Delta,
 }
 
-/// Describes what kind of update took place after a call to [`DictionaryTracker::insert`].
+/// Describes what kind of update took place after a call to [`DictionaryTracker::insert_column`].
 #[derive(Debug, Clone)]
 pub enum DictionaryUpdate {
     /// No dictionary was written, the dictionary was identical to what was already
@@ -70,7 +72,6 @@ impl DictionaryTracker {
     /// is true, an error will be generated if an update to an
     /// existing dictionary is attempted.
     pub fn new(error_on_replacement: bool) -> Self {
-        #[allow(deprecated)]
         Self {
             written: BTreeMap::new(),
             dict_ids: Vec::new(),
@@ -87,45 +88,6 @@ impl DictionaryTracker {
     /// traversing the schema
     pub fn dict_id(&mut self) -> &[i64] {
         &self.dict_ids
-    }
-
-    /// Keep track of the dictionary with the given ID and values. Behavior:
-    ///
-    /// * If this ID has been written already and has the same data, return `Ok(false)` to indicate
-    ///   that the dictionary was not actually inserted (because it's already been seen).
-    /// * If this ID has been written already but with different data, and this tracker is
-    ///   configured to return an error, return an error.
-    /// * If the tracker has not been configured to error on replacement or this dictionary
-    ///   has never been seen before, return `Ok(true)` to indicate that the dictionary was just
-    ///   inserted.
-    #[deprecated(since = "56.1.0", note = "Use `insert_column` instead")]
-    pub fn insert(&mut self, dict_id: i64, column: &ArrayRef) -> Result<bool, ArrowError> {
-        let dict_data = column.to_data();
-        let dict_values = &dict_data.child_data()[0];
-
-        // If a dictionary with this id was already emitted, check if it was the same.
-        if let Some(last) = self.written.get(&dict_id) {
-            if ArrayData::ptr_eq(&last.child_data()[0], dict_values) {
-                // Same dictionary values => no need to emit it again
-                return Ok(false);
-            }
-            if self.error_on_replacement {
-                // If error on replacement perform a logical comparison
-                if last.child_data()[0] == *dict_values {
-                    // Same dictionary values => no need to emit it again
-                    return Ok(false);
-                }
-                return Err(ArrowError::InvalidArgumentError(
-                    "Dictionary replacement detected when writing IPC file format. \
-                     Arrow IPC files only support a single dictionary for a given field \
-                     across all batches."
-                        .to_string(),
-                ));
-            }
-        }
-
-        self.written.insert(dict_id, dict_data);
-        Ok(true)
     }
 
     /// Keep track of the dictionary with the given ID and values. The return
@@ -152,59 +114,16 @@ impl DictionaryTracker {
         let new_data = column.to_data();
         let new_values = &new_data.child_data()[0];
 
-        // If there is no existing dictionary with this ID, we always insert
-        let Some(old) = self.written.get(&dict_id) else {
-            self.written.insert(dict_id, new_data);
-            return Ok(DictionaryUpdate::New);
+        let written = self.written.get(&dict_id).map(|old| compare_dictionaries(&old.child_data()[0], new_values));
+        let deltas = dict_handling == DictionaryHandling::Delta;
+        let update = match crate::dictionary_action(written, deltas, self.error_on_replacement).ok_or_else(replacement_refused)? {
+            DictionaryAction::Keep => return Ok(DictionaryUpdate::None),
+            DictionaryAction::Introduce => DictionaryUpdate::New,
+            DictionaryAction::Replace => DictionaryUpdate::Replaced,
+            DictionaryAction::Append(offset, length) => DictionaryUpdate::Delta(new_values.slice(offset, length)),
         };
-
-        // Fast path - If the array data points to the same buffer as the
-        // existing then they're the same.
-        let old_values = &old.child_data()[0];
-        if ArrayData::ptr_eq(old_values, new_values) {
-            return Ok(DictionaryUpdate::None);
-        }
-
-        // Slow path - Compare the dictionaries value by value
-        let comparison = compare_dictionaries(old_values, new_values);
-        if matches!(comparison, DictionaryComparison::Equal) {
-            return Ok(DictionaryUpdate::None);
-        }
-
-        const REPLACEMENT_ERROR: &str = "Dictionary replacement detected when writing IPC file format. \
-                 Arrow IPC files only support a single dictionary for a given field \
-                 across all batches.";
-
-        match comparison {
-            DictionaryComparison::NotEqual => {
-                if self.error_on_replacement {
-                    return Err(ArrowError::InvalidArgumentError(
-                        REPLACEMENT_ERROR.to_string(),
-                    ));
-                }
-
-                self.written.insert(dict_id, new_data);
-                Ok(DictionaryUpdate::Replaced)
-            }
-            DictionaryComparison::Delta(offset, length) => match dict_handling {
-                DictionaryHandling::Resend => {
-                    if self.error_on_replacement {
-                        return Err(ArrowError::InvalidArgumentError(
-                            REPLACEMENT_ERROR.to_string(),
-                        ));
-                    }
-
-                    self.written.insert(dict_id, new_data);
-                    Ok(DictionaryUpdate::Replaced)
-                }
-                DictionaryHandling::Delta => {
-                    let delta = new_values.slice(offset, length);
-                    self.written.insert(dict_id, new_data);
-                    Ok(DictionaryUpdate::Delta(delta))
-                }
-            },
-            DictionaryComparison::Equal => unreachable!("Already checked equal case"),
-        }
+        self.written.insert(dict_id, new_data);
+        Ok(update)
     }
 
     #[cfg(test)]
@@ -221,34 +140,19 @@ impl DictionaryTracker {
     }
 }
 
-/// Describes how two dictionary arrays compare to each other.
-#[derive(Debug, Clone)]
-enum DictionaryComparison {
-    /// Neither a delta, nor an exact match
-    NotEqual,
-    /// Exact element-wise match
-    Equal,
-    /// The two arrays are dictionary deltas of each other, meaning the first
-    /// is a prefix of the second.
-    Delta(usize, usize),
+fn replacement_refused() -> ArrowError {
+    ArrowError::InvalidArgumentError(
+        "Dictionary replacement detected when writing IPC file format. \
+         Arrow IPC files only support a single dictionary for a given field \
+         across all batches."
+            .to_string(),
+    )
 }
 
-// Compares two dictionaries and returns a [`DictionaryComparison`].
+/// Compares two dictionaries value by value, unless both are the same memory.
 fn compare_dictionaries(old: &ArrayData, new: &ArrayData) -> DictionaryComparison {
-    // Check for exact match
-    let existing_len = old.len();
-    let new_len = new.len();
-    if existing_len == new_len {
-        if *old == *new {
-            return DictionaryComparison::Equal;
-        } else {
-            return DictionaryComparison::NotEqual;
-        }
-    }
-
-    let prefix_equal = existing_len < new_len && new.slice(0, existing_len) == *old;
-    match crate::dictionary_suffix(existing_len, new_len, prefix_equal) {
-        Some((offset, length)) => DictionaryComparison::Delta(offset, length),
-        None => DictionaryComparison::NotEqual,
-    }
+    if ArrayData::ptr_eq(old, new) { return DictionaryComparison::Equal; }
+    let (previous, current) = (old.len(), new.len());
+    let prefix_equal = previous <= current && new.slice(0, previous) == *old;
+    crate::dictionary_comparison(previous, current, prefix_equal)
 }
