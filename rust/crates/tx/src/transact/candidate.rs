@@ -1381,16 +1381,33 @@ fn constraint_above_writer() -> Anomaly {
     Anomaly::from_code(public::CONSTRAINT_ABOVE_WRITER.code(), "The constraint is above the writer")
 }
 
-fn collect_segment_edges(history: &[Version], within: Interval) -> Vec<(Timestamp, bool, usize)> {
-    let mut edges = Vec::with_capacity(history.len() * 2);
-    for (index, version) in history.iter().enumerate() {
-        if let Some(valid) = version.valid.intersection(within) {
-            edges.push((valid.lower(), true, index));
-            edges.push((valid.upper(), false, index));
+enum VisibleSegments<'a> {
+    Single(Option<(Timestamp, Timestamp, &'a Version)>),
+    Sweep {
+        history: &'a [Version],
+        edges: std::iter::Peekable<std::vec::IntoIter<(Timestamp, bool, usize)>>,
+        active: BTreeSet<usize>,
+    },
+}
+
+impl<'a> Iterator for VisibleSegments<'a> {
+    type Item = (Timestamp, Timestamp, &'a Version);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Single(segment) => segment.take(),
+            Self::Sweep { history, edges, active } => {
+                while let Some((from, starts, index)) = edges.next() {
+                    if starts { active.insert(index); } else { active.remove(&index); }
+                    let &(to, _, _) = edges.peek()?;
+                    if let Some(version) = segment_version(*history, active, from, to) {
+                        return Some((from, to, version));
+                    }
+                }
+                None
+            }
         }
     }
-    edges.sort_unstable();
-    edges
 }
 
 fn segment_version<'a>(history: &'a [Version], active: &BTreeSet<usize>, from: Timestamp, to: Timestamp) -> Option<&'a Version> {
@@ -1406,19 +1423,24 @@ fn holds_put(events: &[rtdb_format::event::StoredEvent]) -> bool {
 
 /// Sweep half-open intervals in time order. The smallest active ordinal is the newest
 /// version, including a delete. Keep every boundary even if the winning version stays put.
-fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item = (Timestamp, Timestamp, &Version)> {
-    let mut edges = collect_segment_edges(history, within).into_iter().peekable();
-    let mut active = BTreeSet::new();
-    std::iter::from_fn(move || {
-        while let Some((from, starts, index)) = edges.next() {
-            if starts { active.insert(index); } else { active.remove(&index); }
-            let &(to, _, _) = edges.peek()?;
-            if let Some(version) = segment_version(history, &active, from, to) {
-                return Some((from, to, version));
-            }
-        }
-        None
-    })
+fn visible_segments(history: &[Version], within: Interval) -> VisibleSegments<'_> {
+    let mut spans = history.iter().enumerate()
+        .filter_map(|(index, version)| Some((index, version.valid.intersection(within)?)));
+    let Some((first, span)) = spans.next() else { return VisibleSegments::Single(None) };
+    // An older version with exactly the same clipped span can neither win nor add a boundary.
+    let mut others = spans.filter(|(_, valid)| *valid != span).peekable();
+    if others.peek().is_none() {
+        let (from, to) = (span.lower(), span.upper());
+        let shown = history.get(first).filter(|version| candidate_step::visible_slice(from.0, to.0, version.cells.is_some()));
+        return VisibleSegments::Single(shown.map(|version| (from, to, version)));
+    }
+    let mut edges = Vec::with_capacity((history.len() - first) * 2);
+    for (index, valid) in std::iter::once((first, span)).chain(others) {
+        edges.push((valid.lower(), true, index));
+        edges.push((valid.upper(), false, index));
+    }
+    edges.sort_unstable();
+    VisibleSegments::Sweep { history, edges: edges.into_iter().peekable(), active: BTreeSet::new() }
 }
 
 /// The valid time of a row write that commits at `time`: from then on where it names none, and never empty.

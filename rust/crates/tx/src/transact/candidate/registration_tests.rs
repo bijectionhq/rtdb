@@ -122,6 +122,35 @@ fn consecutive_declarations_keep_their_own_predecessor_and_move_the_recorded_sch
 }
 
 #[test]
+fn one_clipped_span_keeps_only_the_newest_version_including_a_delete() {
+    let version = |start, end| Version {
+        system_from: Timestamp(10), position: Some(1), valid: Interval::from_micros(start, end).unwrap(),
+        cells: Some(StructFields::new()),
+    };
+    let mut history = [version(-3, 0), version(0, 7), version(-2, 8), version(7, 9)];
+    let span = Interval::from_micros(0, 7).unwrap();
+    {
+        let mut single = visible_segments(&history, span);
+        assert!(matches!(single, VisibleSegments::Single(Some(_))));
+        let (from, to, winner) = single.next().unwrap();
+        assert_eq!((from, to), (Timestamp(0), Timestamp(7)));
+        assert!(std::ptr::eq(winner, &history[1]));
+        assert!(single.next().is_none());
+    }
+    history[1].cells = None;
+    assert!(matches!(visible_segments(&history, span), VisibleSegments::Single(None)));
+    assert!(matches!(visible_segments(&history[..1], span), VisibleSegments::Single(None)));
+    history[3].valid = Interval::from_micros(2, 4).unwrap();
+    assert_eq!(visible_segments(&history, span).count(), 0);
+    history[1].cells = Some(StructFields::new());
+    let ranges: Vec<_> = visible_segments(&history, span).map(|(from, to, winner)| {
+        assert!(std::ptr::eq(winner, &history[1]));
+        (from.0, to.0)
+    }).collect();
+    assert_eq!(ranges, [(0, 2), (2, 4), (4, 7)]);
+}
+
+#[test]
 fn repeated_labels_share_storage_and_a_replaced_label_still_counts() {
     let definition = BranchTable {
         visibility: Some(ScopeTagColumn { column: "label".into() }), single_scope_per_tx: true,
