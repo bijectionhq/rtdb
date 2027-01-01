@@ -212,6 +212,24 @@ impl FundedAllocation {
         (buffer, Some(owner))
     }
 
+    /// Creates one [`FundedAllocation`] owning a single immutable [`Buffer`] covered by one
+    /// [`MemoryReservation`] without allocating a backing `Vec`.
+    pub(crate) fn adopt_single(
+        buffer: Buffer,
+        reservation: Arc<MemoryReservation>,
+        custody: Option<Arc<dyn FundedCustody>>,
+    ) -> Arc<Self> {
+        let charged_bytes = reservation.bytes();
+        Arc::new(Self {
+            _backing: AllocationBacking::AdoptedSingle {
+                _buffer: buffer,
+                reservation,
+            },
+            custody,
+            charged_bytes,
+        })
+    }
+
     /// Creates one shared [`FundedAllocation`] owning a group of immutable [`Buffer`]s covered by one
     /// [`MemoryReservation`] (such as a transport payload or C Data import), returning a closure-friendly
     /// owner whose `charged_bytes()` counts `reservation.bytes()` once across every slice that shares it.

@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::{
@@ -29,13 +28,13 @@ mod kernel_step;
 /// owning [`FundedAllocation`] handles so pass-through buffers inherit input ownership without
 /// charging twice. Zero-capacity buffers share Arrow's dangling base and are never indexed.
 struct InputOwners {
-    by_base: BTreeMap<usize, Vec<Arc<FundedAllocation>>>,
+    by_base: Vec<(usize, Vec<Arc<FundedAllocation>>)>,
 }
 
 impl InputOwners {
     fn new() -> Self {
         Self {
-            by_base: BTreeMap::new(),
+            by_base: Vec::new(),
         }
     }
 
@@ -48,7 +47,13 @@ impl InputOwners {
                 return;
             }
             let base = buffer.data_ptr().as_ptr() as usize;
-            let entry = self.by_base.entry(base).or_default();
+            let entry = match self.by_base.binary_search_by_key(&base, |(k, _)| *k) {
+                Ok(idx) => &mut self.by_base[idx].1,
+                Err(idx) => {
+                    self.by_base.insert(idx, (base, Vec::with_capacity(column.owners().len())));
+                    &mut self.by_base[idx].1
+                }
+            };
             for owner in column.owners() {
                 crate::funded::retain_distinct_owner(entry, owner);
             }
@@ -62,11 +67,14 @@ impl InputOwners {
     }
 
     fn get(&self, base: usize) -> Option<&[Arc<FundedAllocation>]> {
-        self.by_base.get(&base).map(Vec::as_slice)
+        self.by_base
+            .binary_search_by_key(&base, |(k, _)| *k)
+            .ok()
+            .map(|idx| self.by_base[idx].1.as_slice())
     }
 
     fn contains(&self, base: usize) -> bool {
-        self.by_base.contains_key(&base)
+        self.by_base.binary_search_by_key(&base, |(k, _)| *k).is_ok()
     }
 }
 
@@ -122,8 +130,8 @@ pub fn run_bounded_batch(
 fn collect_new_allocations(
     arrays: &[&ArrayRef],
     inputs: &InputOwners,
-) -> Result<(BTreeMap<usize, (Buffer, usize)>, usize)> {
-    let mut new_allocs: BTreeMap<usize, (Buffer, usize)> = BTreeMap::new();
+) -> Result<(Vec<(usize, Buffer, usize)>, usize)> {
+    let mut new_allocs: Vec<(usize, Buffer, usize)> = Vec::new();
     for array in arrays {
         visit_data_buffers(&array.to_data(), &mut |buffer| {
             let base = buffer.data_ptr().as_ptr() as usize;
@@ -131,13 +139,18 @@ fn collect_new_allocations(
                 return;
             }
             let cap = buffer.capacity();
-            new_allocs
-                .entry(base)
-                .and_modify(|(_, existing_cap)| *existing_cap = kernel_step::backing_bound(*existing_cap, cap))
-                .or_insert_with(|| (buffer.clone(), cap));
+            match new_allocs.binary_search_by_key(&base, |(k, _, _)| *k) {
+                Ok(idx) => {
+                    let existing_cap = &mut new_allocs[idx].2;
+                    *existing_cap = kernel_step::backing_bound(*existing_cap, cap);
+                }
+                Err(idx) => {
+                    new_allocs.insert(idx, (base, buffer.clone(), cap));
+                }
+            }
         });
     }
-    let total = new_allocs.values().try_fold(0usize, |acc, (_, cap)| {
+    let total = new_allocs.iter().try_fold(0usize, |acc, (_, _, cap)| {
         acc.checked_add(*cap).ok_or_else(|| {
             Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, "Arrow kernel output buffer capacities overflowed usize")
         })
@@ -146,10 +159,10 @@ fn collect_new_allocations(
 }
 
 fn freeze_new_allocations(
-    new_allocs: BTreeMap<usize, (Buffer, usize)>,
+    new_allocs: Vec<(usize, Buffer, usize)>,
     new_total: usize,
     draw: &mut Arc<MemoryReservation>,
-) -> Result<BTreeMap<usize, Arc<FundedAllocation>>> {
+) -> Result<Vec<(usize, Arc<FundedAllocation>)>> {
     if !kernel_step::within_reservation(new_total, draw.bytes()) {
         return Err(Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, format!(
                 "Arrow kernel output ({new_total} bytes) exceeded pre-computed bound ({} bytes)",
@@ -160,11 +173,11 @@ fn freeze_new_allocations(
         Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Kernel draw reservation escaped before completion")
     })?;
     draw_mut.settle_to(new_total)?;
-    let mut new_owners = BTreeMap::new();
-    for (base, (backing, cap)) in new_allocs {
+    let mut new_owners = Vec::with_capacity(new_allocs.len());
+    for (base, backing, cap) in new_allocs {
         let sub_reservation = draw_mut.split_off(cap)?;
-        let owner = FundedAllocation::adopt_group(vec![backing], sub_reservation, None);
-        new_owners.insert(base, owner);
+        let owner = FundedAllocation::adopt_single(backing, sub_reservation, None);
+        new_owners.push((base, owner));
     }
     Ok(new_owners)
 }
@@ -172,7 +185,7 @@ fn freeze_new_allocations(
 fn wrap_output_column(
     array: &ArrayRef,
     inputs: &InputOwners,
-    new_owners: &BTreeMap<usize, Arc<FundedAllocation>>,
+    new_owners: &[(usize, Arc<FundedAllocation>)],
 ) -> Result<FundedColumn> {
     let mut col_owners = Vec::new();
     let wrapped = rewrap_array_data(array.to_data(), &mut |buffer| {
@@ -180,7 +193,8 @@ fn wrap_output_column(
         if let Some(inherited) = inputs.get(base) {
             col_owners.extend(inherited.iter().cloned());
             None
-        } else if let Some(owner) = new_owners.get(&base) {
+        } else if let Ok(idx) = new_owners.binary_search_by_key(&base, |(k, _)| *k) {
+            let owner = &new_owners[idx].1;
             col_owners.push(Arc::clone(owner));
             Some(owner)
         } else {

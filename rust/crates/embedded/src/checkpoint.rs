@@ -657,7 +657,27 @@ struct UnnamedEntries<'a> {
 impl UnnamedEntries<'_> {
     fn filter_table(&self, live: &LiveIndex, name: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<LiveIndex>> {
         let Some(table) = live.tables().get(name) else { return Ok(None) };
-        live.filter_active_table(name, |event| Ok(!self.covers(table, event)?), memory)
+        live.filter_active_table_rows(
+            name,
+            Some(|batch: &IndexBatch, row: usize| Ok(!self.covers_compact(table, batch, row)?)),
+            |event| Ok(!self.covers(table, event)?),
+            memory,
+        )
+    }
+
+    fn covers_compact(&self, index: &LiveTable, batch: &IndexBatch, row: usize) -> Result<bool> {
+        let header = batch.header(row)?;
+        let at = header.version().transaction_version().0;
+        let Some((keys, places)) = fold_step::index_candidate(Some(self.reached), at, self.floor) else { return Ok(false) };
+        let survives = if fold_step::put_column(index.column_types().get("_id"), header.op == EventOp::Put).is_some() {
+            batch.compact_binary_id(row).map(|entry| {
+                let (survivors, target) = fold_step::index_target(keys, places, self.kind.row_of(entry), entry.to_vec());
+                survivors.contains(&target)
+            })
+        } else {
+            None
+        };
+        Ok(fold_step::omit_index_entry(survives))
     }
 
     fn covers(&self, index: &LiveTable, event: &PageEvent) -> Result<bool> {

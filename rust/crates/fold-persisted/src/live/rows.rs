@@ -1103,6 +1103,38 @@ impl IndexBatch {
         Some(packed)
     }
 
+    /// Copies a non-empty subset of rows from a compact batch into a new compact batch
+    /// without materializing Arrow. Returns `Ok(None)` for Arrow-backed batches or if the
+    /// subset cannot stay compact.
+    pub(crate) fn filter_compact_rows(
+        &self,
+        kept_rows: &[usize],
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<Self>>> {
+        let BatchStorage::Compact(compact) = &self.storage else { return Ok(None); };
+        let Some(event_schema) = self.schema.as_ref() else { return Ok(None); };
+        let header_bytes = Self::header_bytes(kept_rows.len())?;
+        let Some((filtered, headers, reservation, slab_upper)) =
+            compact.filter_rows(self.headers(), kept_rows, header_bytes, budget)?
+        else {
+            return Ok(None);
+        };
+        let system_times = header_times(headers.as_slice());
+        let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
+        Ok(Some(Arc::new(Self {
+            storage: BatchStorage::Compact(filtered),
+            put_types: Arc::clone(&self.put_types),
+            put_field_types: Arc::clone(&self.put_field_types),
+            schema: Some(Arc::clone(event_schema)),
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers, reservation),
+        })))
+    }
+
     pub(super) fn concat_rows_of<'a>(
         parts: impl Iterator<Item = &'a IndexBatch> + Clone, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {

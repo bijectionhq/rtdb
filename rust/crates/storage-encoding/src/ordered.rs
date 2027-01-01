@@ -18,10 +18,89 @@ pub type StructFieldsIter<'a, V> = indexmap::map::Iter<'a, String, V>;
 #[serde(transparent)]
 pub struct OrderedSet<T: Hash + Eq>(Box<IndexSet<T, Fixed>>);
 
+/// Deterministic, fast non-cryptographic hasher for internal map/set buckets.
+/// Insertion order (not bucket order) defines iteration, serialization, and equality.
+#[derive(Clone, Copy, Default)]
+pub struct FastHasher(u64);
+
+impl FastHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn add_to_hash(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FastHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            if let Ok(arr) = <[u8; 8]>::try_from(chunk) {
+                self.add_to_hash(u64::from_le_bytes(arr));
+            }
+        }
+        let mut rest = chunks.remainder();
+        if let Some((head, tail)) = rest.split_at_checked(4)
+            && let Ok(arr) = <[u8; 4]>::try_from(head)
+        {
+            self.add_to_hash(u64::from(u32::from_le_bytes(arr)));
+            rest = tail;
+        }
+        if let Some((head, tail)) = rest.split_at_checked(2)
+            && let Ok(arr) = <[u8; 2]>::try_from(head)
+        {
+            self.add_to_hash(u64::from(u16::from_le_bytes(arr)));
+            rest = tail;
+        }
+        if let Some(&byte) = rest.first() {
+            self.add_to_hash(u64::from(byte));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) { self.add_to_hash(u64::from(i)); }
+    #[inline]
+    fn write_u16(&mut self, i: u16) { self.add_to_hash(u64::from(i)); }
+    #[inline]
+    fn write_u32(&mut self, i: u32) { self.add_to_hash(u64::from(i)); }
+    #[inline]
+    fn write_u64(&mut self, i: u64) { self.add_to_hash(i); }
+    #[inline]
+    fn write_usize(&mut self, i: usize) { self.add_to_hash(i as u64); }
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+}
+
 /// Fixed keys keep hashing deterministic; the collections are boxed so a `LogicalType` or `Value` holding one stays small.
-type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
+pub type Fixed = std::hash::BuildHasherDefault<FastHasher>;
 
 fn stable_hash<T: Hash + ?Sized>(value: &T) -> u64 { Fixed::default().hash_one(value) }
+
+fn hash_sorted_hashes<H: Hasher>(len: usize, iter: impl Iterator<Item = u64>, state: &mut H) {
+    if len <= 8 {
+        let mut buf = [0u64; 8];
+        let mut n = 0usize;
+        for h in iter {
+            if let Some(slot) = buf.get_mut(n) {
+                *slot = h;
+                n += 1;
+            }
+        }
+        let slice = buf.split_at_mut(n).0;
+        if ordered_step::hash_needs_sort(slice.len()) {
+            slice.sort_unstable();
+        }
+        slice.hash(state);
+        return;
+    }
+    let mut entries: Vec<u64> = iter.collect();
+    if ordered_step::hash_needs_sort(entries.len()) {
+        entries.sort_unstable();
+    }
+    entries.hash(state);
+}
 
 impl<V> StructFields<V> {
     /// An upper bound on the map's own allocations - its boxed header, entry vector and hash index - excluding keys' and values' heap data.
@@ -89,11 +168,7 @@ impl<V: PartialEq> PartialEq<BTreeMap<String, V>> for StructFields<V> {
 impl<V: PartialEq> PartialEq<StructFields<V>> for BTreeMap<String, V> { fn eq(&self, other: &StructFields<V>) -> bool { other == self } }
 impl<V: Hash> Hash for StructFields<V> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let mut entries: Vec<_> = self.0.iter().map(|entry| stable_hash(&entry)).collect();
-        if ordered_step::hash_needs_sort(entries.len()) {
-            entries.sort_unstable();
-        }
-        entries.hash(state);
+        hash_sorted_hashes(self.0.len(), self.0.iter().map(|entry| stable_hash(&entry)), state);
     }
 }
 impl<V: Ord> PartialOrd for StructFields<V> { fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) } }
@@ -148,11 +223,7 @@ impl<T: Hash + Eq> PartialEq for OrderedSet<T> { fn eq(&self, other: &Self) -> b
 impl<T: Hash + Eq> Eq for OrderedSet<T> {}
 impl<T: Hash + Eq> Hash for OrderedSet<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let mut members: Vec<_> = self.0.iter().map(stable_hash).collect();
-        if ordered_step::hash_needs_sort(members.len()) {
-            members.sort_unstable();
-        }
-        members.hash(state);
+        hash_sorted_hashes(self.0.len(), self.0.iter().map(stable_hash), state);
     }
 }
 impl<T: Hash + Eq + Ord> PartialOrd for OrderedSet<T> { fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) } }

@@ -537,6 +537,147 @@ impl CompactPuts {
         Ok(Some((compact, headers, reservation, slab_upper)))
     }
 
+    /// Copies only `kept_rows` (indices into `headers`) into a fresh [`CompactPuts`] without
+    /// materializing Arrow.
+    pub(super) fn filter_rows(
+        &self,
+        headers: &[EventHeader],
+        kept_rows: &[usize],
+        header_bytes: usize,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Self, Headers, Arc<MemoryReservation>, usize)>> {
+        let total_rows = kept_rows.len();
+        if total_rows == 0 {
+            return Ok(None);
+        }
+        let src_cells = self.cells.as_slice();
+        let src_bytes = self.bytes.as_slice();
+        let src_spans = self.list_spans.as_slice();
+        let num_cols = self.num_cols;
+        let has_retry_horizons = self.retry_horizons.is_some();
+
+        let mut total_bytes = 0usize;
+        let mut total_spans = 0usize;
+        for &row in kept_rows {
+            if row >= headers.len() {
+                return Ok(None);
+            }
+            let row_start = row.checked_mul(num_cols).ok_or_else(|| invalid("Compact row offset overflow"))?;
+            let row_end = row_start.checked_add(num_cols).ok_or_else(|| invalid("Compact row offset overflow"))?;
+            let Some(row_cells) = src_cells.get(row_start..row_end) else { return Ok(None); };
+            for &cell in row_cells {
+                match cell {
+                    CompactCell::Bytes(_, len) => {
+                        total_bytes = total_bytes.saturating_add(len as usize);
+                    }
+                    CompactCell::BinaryList(start, len) | CompactCell::BinarySet(start, len) => {
+                        let Some(spans) = src_spans.get(start as usize..(start + len) as usize) else {
+                            return Ok(None);
+                        };
+                        total_spans = total_spans.saturating_add(spans.len());
+                        for &(_, blen) in spans {
+                            total_bytes = total_bytes.saturating_add(blen as usize);
+                        }
+                    }
+                    CompactCell::Null | CompactCell::Bool(_) | CompactCell::I64(_)
+                    | CompactCell::F64(_) | CompactCell::Timestamp(_) => {}
+                }
+            }
+        }
+        let Some(total_cells) = rows_step::concat_cells(total_rows, num_cols, total_bytes, total_spans) else {
+            return Ok(None);
+        };
+        let arenas = rows_step::compact_charge(total_bytes, total_spans, 8);
+        let per_column = rows_step::compact_charge(32, total_rows, 16);
+        let slab_upper = rows_step::compact_charge(arenas, num_cols, per_column).saturating_add(64);
+        let Some(bound) = event_charges_bound(total_rows) else { return Ok(None); };
+        let Some((peak, settled)) = rows_step::concat_reservation(slab_upper, bound, total_bytes, header_bytes) else {
+            return Ok(None);
+        };
+        let mut reservation = budget.reserve(peak)?;
+        Arc::get_mut(&mut reservation)
+            .ok_or_else(|| invalid("Fresh compact batch reservation must be sole-owned"))?
+            .settle_to(settled)?;
+
+        let mut out_headers = Vec::with_capacity(total_rows);
+        let mut out_cells = Vec::with_capacity(total_cells);
+        let mut out_bytes = Vec::with_capacity(total_bytes);
+        let mut out_spans = Vec::with_capacity(total_spans);
+        let mut out_horizons = has_retry_horizons.then(|| Vec::with_capacity(total_rows));
+
+        for &row in kept_rows {
+            out_headers.push(headers[row]);
+            if let (Some(dst), Some(src)) = (out_horizons.as_mut(), self.retry_horizons.as_deref()) {
+                dst.push(src.get(row).copied().flatten());
+            }
+            let row_start = row * num_cols;
+            for &cell in &src_cells[row_start..row_start + num_cols] {
+                let remapped = match cell {
+                    CompactCell::Bytes(start, len) => {
+                        let dst_start = out_bytes.len() as u32;
+                        out_bytes.extend_from_slice(&src_bytes[start as usize..(start + len) as usize]);
+                        CompactCell::Bytes(dst_start, len)
+                    }
+                    CompactCell::BinaryList(start, len) => {
+                        let dst_span = out_spans.len() as u32;
+                        for &(bstart, blen) in &src_spans[start as usize..(start + len) as usize] {
+                            let dst_start = out_bytes.len() as u32;
+                            out_bytes.extend_from_slice(&src_bytes[bstart as usize..(bstart + blen) as usize]);
+                            out_spans.push((dst_start, blen));
+                        }
+                        CompactCell::BinaryList(dst_span, len)
+                    }
+                    CompactCell::BinarySet(start, len) => {
+                        let dst_span = out_spans.len() as u32;
+                        for &(bstart, blen) in &src_spans[start as usize..(start + len) as usize] {
+                            let dst_start = out_bytes.len() as u32;
+                            out_bytes.extend_from_slice(&src_bytes[bstart as usize..(bstart + blen) as usize]);
+                            out_spans.push((dst_start, blen));
+                        }
+                        CompactCell::BinarySet(dst_span, len)
+                    }
+                    other => other,
+                };
+                out_cells.push(remapped);
+            }
+        }
+
+        let headers = if let [header] = out_headers.as_slice() {
+            Headers::One([*header])
+        } else {
+            Headers::Many(out_headers.into_boxed_slice())
+        };
+        let compact = Self {
+            cells: if out_cells.len() <= INLINE_CELLS {
+                let mut buf = [CompactCell::Null; INLINE_CELLS];
+                buf.split_at_mut(out_cells.len()).0.copy_from_slice(&out_cells);
+                CompactCells::Inline { len: out_cells.len() as u8, buf }
+            } else {
+                CompactCells::Heap(out_cells.into_boxed_slice())
+            },
+            bytes: if out_bytes.len() <= INLINE_BYTES {
+                let mut buf = [0u8; INLINE_BYTES];
+                buf.split_at_mut(out_bytes.len()).0.copy_from_slice(&out_bytes);
+                CompactBytes::Inline { len: out_bytes.len() as u8, buf }
+            } else {
+                CompactBytes::Heap(out_bytes.into_boxed_slice())
+            },
+            list_spans: if out_spans.len() <= INLINE_SPANS {
+                let mut buf = [(0u32, 0u32); INLINE_SPANS];
+                buf.split_at_mut(out_spans.len()).0.copy_from_slice(&out_spans);
+                CompactSpans::Inline { len: out_spans.len() as u8, buf }
+            } else {
+                CompactSpans::Heap(out_spans.into_boxed_slice())
+            },
+            num_cols,
+            id_col: self.id_col,
+            retry_horizons: out_horizons.map(Vec::into_boxed_slice),
+            schema: Arc::clone(&self.schema),
+            materialized: OnceLock::new(),
+        };
+        Ok(Some((compact, headers, reservation, slab_upper)))
+    }
+
     pub(super) fn schema(&self) -> &Arc<EventSchema> { &self.schema }
 
     pub(super) fn resident_view(&self) -> Option<&EventBatch> {

@@ -750,6 +750,9 @@ impl LiveTable {
                     }
                 }
                 if let Some(event) = batch.compact_event(row) {
+                    if is_receipts {
+                        let _ = crate::live::rows::receipt_horizon(&event)?;
+                    }
                     let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, false, false);
                     if mask_changes_row(mask) {
                         return Ok(true);
@@ -773,6 +776,9 @@ impl LiveTable {
                 }
             }
             let event = view.borrow_event(row)?;
+            if is_receipts {
+                let _ = crate::live::rows::receipt_horizon(&event)?;
+            }
             let deletes = header.op == EventOp::Delete;
             let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
             let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
@@ -791,17 +797,47 @@ impl LiveTable {
         mut keep: impl FnMut(&PageEvent) -> Result<bool>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
+        self.filter_rows(None::<fn(&IndexBatch, usize) -> Result<bool>>, &mut keep, memory)
+    }
+
+    /// As [`Self::filter_events`], evaluating `keep_compact` directly on `CompactPuts` batches
+    /// without materializing Arrow or decoding `PageEvent`s.
+    pub fn filter_rows(
+        &self,
+        mut keep_compact: Option<impl FnMut(&IndexBatch, usize) -> Result<bool>>,
+        mut keep_page: impl FnMut(&PageEvent) -> Result<bool>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
         enum FilterSlot {
             Keep(Arc<IndexBatch>),
+            CompactSubset(Arc<IndexBatch>, Vec<usize>),
             Rebuilt(Vec<PageEvent>),
         }
         let mut slots = Vec::with_capacity(self.relation.len());
         let mut omitted = false;
         for (_, batch) in self.relation.iter() {
+            if batch.is_compact() && let Some(ref mut check) = keep_compact {
+                let mut kept_rows = Vec::with_capacity(batch.len());
+                let mut batch_omitted = false;
+                for row in 0..batch.len() {
+                    if check(batch, row)? {
+                        kept_rows.push(row);
+                    } else {
+                        batch_omitted = true;
+                    }
+                }
+                omitted |= batch_omitted;
+                match table_step::filter_action(batch_omitted, kept_rows.len()) {
+                    table_step::FilterAction::Share => slots.push(FilterSlot::Keep(Arc::clone(batch))),
+                    table_step::FilterAction::Rebuild => slots.push(FilterSlot::CompactSubset(Arc::clone(batch), kept_rows)),
+                    table_step::FilterAction::Drop => {}
+                }
+                continue;
+            }
             let mut kept = Vec::with_capacity(batch.len());
             let mut batch_omitted = false;
             for event in batch.view().page_events()? {
-                if keep(&event)? {
+                if keep_page(&event)? {
                     kept.push(event);
                 } else {
                     batch_omitted = true;
@@ -821,6 +857,19 @@ impl LiveTable {
         for slot in slots {
             match slot {
                 FilterSlot::Keep(batch) => new_batches.push(batch),
+                FilterSlot::CompactSubset(batch, kept_rows) => {
+                    let headers = batch.headers();
+                    for group in kept_rows.chunk_by(|&a, &b| headers[a].system_from == headers[b].system_from) {
+                        if group.is_empty() { continue; }
+                        if let Some(compact) = batch.filter_compact_rows(group, memory)? {
+                            new_batches.push(compact);
+                        } else {
+                            let all_events = batch.view().page_events()?;
+                            let subset: Vec<PageEvent> = group.iter().map(|&r| all_events[r].clone()).collect();
+                            new_batches.push(IndexBatch::copy_page_events(&subset, &self.column_types, memory)?);
+                        }
+                    }
+                }
                 FilterSlot::Rebuilt(events) => {
                     for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
                         if group.is_empty() { continue; }
@@ -843,6 +892,15 @@ impl LiveTable {
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
         if is_receipts {
+            let mut any_masked = false;
+            for (_, batch) in self.relation.iter() {
+                if self.batch_needs_masking(batch, erased, put, true, memory)? {
+                    any_masked = true;
+                }
+            }
+            if !any_masked {
+                return Ok(None);
+            }
             let mut events: Vec<PageEvent> = Vec::new();
             let mut masked = false;
             let mut tombstones = BTreeSet::new();

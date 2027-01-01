@@ -355,13 +355,23 @@ impl LiveIndex {
         keep: impl FnMut(&rtdb_format::event::PageEvent) -> Result<bool>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
+        self.filter_active_table_rows(name, None::<fn(&crate::live::IndexBatch, usize) -> Result<bool>>, keep, memory)
+    }
+
+    pub fn filter_active_table_rows(
+        &self,
+        name: &TableRef,
+        keep_compact: Option<impl FnMut(&crate::live::IndexBatch, usize) -> Result<bool>>,
+        keep_page: impl FnMut(&rtdb_format::event::PageEvent) -> Result<bool>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
         if !self.sealed.is_empty() {
             return Ok(None);
         }
         let Some((key, live)) = self.active.tables.get_key_value(name) else {
             return Ok(None);
         };
-        let Some(rebuilt) = live.filter_events(keep, memory)? else {
+        let Some(rebuilt) = live.filter_rows(keep_compact, keep_page, memory)? else {
             return Ok(None);
         };
         let mut next = self.clone();
