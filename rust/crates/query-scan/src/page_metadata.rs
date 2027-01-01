@@ -9,12 +9,13 @@ use std::{convert::Infallible, future::Future, ops::Bound};
 use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{
-    bloom::{BLOOM_K, BloomFilter}, held::Held, metadata::{ColumnStatistics, LeafStatistics, byte_bounds_admit, byte_bounds_contain},
+    bloom::{BLOOM_K, BloomFilter}, held::Held,
+    metadata::{ColumnStatistics, LeafStatistics, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet},
     trie::TemporalSummary, zone_map::PageZoneMap,
 };
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
-use rtdb_storage_encoding::{id::StatsSeed, time::EventHeader, key_id::KeyId};
+use rtdb_storage_encoding::{id::StatsSeed, index_key::prefix_range, time::EventHeader, key_id::KeyId};
 use {
     rtdb_value::{
         error::Result,
@@ -30,7 +31,7 @@ use {
 };
 
 use self::page_metadata_step::{Clock, Side, Times};
-use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match, one_of}};
+use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match}};
 
 #[cfg(test)]
 pub(crate) const TENANT: &str = "tenant";
@@ -58,6 +59,8 @@ pub enum ColumnTest {
     Numeric { column: String, flavour: &'static str, least: f64, greatest: f64, ordering: bool, may_have_legacy_date64: bool },
     /// Ordered comparison `column op value` over a root byte-backed column's truncated prefix bounds.
     ByteRange { column: String, relation: Relation, value: Vec<u8> },
+    /// Half-open range of the initial literal bytes of a positive, case-sensitive text pattern.
+    BytePrefix { column: String, start: Vec<u8>, end: Vec<u8> },
     /// Equality probe over a root byte-backed column's prefix bounds and Bloom filter.
     ByteEq { column: String, bytes: Vec<u8>, positions: [u32; BLOOM_K as usize] },
     /// Element equality probe over a root list/set column's byte-backed child summary (such as `_units`).
@@ -91,6 +94,8 @@ impl PageTest {
         if let Some(decided) = Self::constant(expr, evaluate).await { return Ok(decided); }
         match expr {
             Expr::Unary { op: UnaryOp::IsNull, expr } => Ok(Self::missing(tested_column(scan, expr))),
+            Expr::Like { expr, pattern, escape: None, case_insensitive: false, negated: false } =>
+                Self::like(tested_column(scan, expr), pattern, seed, zone, evaluate).await,
             Expr::In { expr, values, negated: false } => Self::member(tested_column(scan, expr), values, seed, zone, evaluate).await,
             Expr::Binary { op, left, right } => Self::binary(*op, left, right, scan, seed, zone, evaluate).await,
             _ => Ok(Self::Always),
@@ -125,6 +130,34 @@ impl PageTest {
             Some(column) if page_counts_nulls(column) => Self::Column(ColumnTest::Missing { column: column.name.clone() }),
             _ => Self::Always,
         }
+    }
+
+    /// A matching string starts with the literal run before the first wildcard.
+    /// Bound that run on the same prefix scale as the page, even if the cut splits a UTF-8 character.
+    /// Only a whole string can probe a Bloom filter.
+    async fn like<'scan, F>(
+        column: Option<&'scan Field>, pattern: &'scan Expr, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F,
+    ) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
+        let Some(column) = column else { return Ok(Self::Always) };
+        let ty = match &column.data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+        if *ty != LogicalType::Scalar(ScalarType::Utf8) { return Ok(Self::Always); }
+        let bound;
+        let value = match pattern {
+            Expr::Literal(value) => value,
+            Expr::Parameter { .. } => {
+                bound = evaluate(pattern).await?;
+                &bound
+            }
+            _ => return Ok(Self::Always),
+        };
+        let Value::Utf8(text) = value else { return Ok(Self::Always) };
+        let Some((prefix, _)) = text.split_once(['%', '_']) else {
+            return Self::equal(Compared::of(column, zone), value, seed);
+        };
+        if prefix.is_empty() { return Ok(Self::Always); }
+        let (start, end) = prefix_range(byte_bound_prefix(prefix.as_bytes()).to_vec());
+        Ok(Self::Column(ColumnTest::BytePrefix { column: column.name.clone(), start, end }))
     }
 
     /// The test of `column IN (values)`.
@@ -303,7 +336,7 @@ impl ColumnTest {
         let (column, beside) = match self {
             Self::Missing { .. } => return missing_of(columns, root),
             Self::Numeric { flavour, ordering, .. } => (root, page_metadata_step::numeric_beside(*ordering, holds_beside(root, flavour))),
-            Self::ByteRange { .. } => (root, holds_beside(root, "bytes")),
+            Self::ByteRange { .. } | Self::BytePrefix { .. } => (root, holds_beside(root, "bytes")),
             Self::ListElementByteEq { column, .. } => element_summary(columns, root, column),
             Self::ByteEq { .. } | Self::Presence { .. } => (root, false),
         };
@@ -312,7 +345,7 @@ impl ColumnTest {
 
     /// The name of the tested column.
     fn column(&self) -> &str {
-        let (Self::Numeric { column, .. } | Self::ByteRange { column, .. } | Self::ByteEq { column, .. }
+        let (Self::Numeric { column, .. } | Self::ByteRange { column, .. } | Self::BytePrefix { column, .. } | Self::ByteEq { column, .. }
             | Self::ListElementByteEq { column, .. } | Self::Presence { column, .. } | Self::Missing { column }) = self;
         column
     }
@@ -324,6 +357,11 @@ impl ColumnTest {
             Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } =>
                 numeric_held(column, flavour, *may_have_legacy_date64).may_meet(Bound::Included(*least), Bound::Included(*greatest)),
             Self::ByteRange { relation, value, .. } => may_hold_ordered(column, *relation, value),
+            Self::BytePrefix { start, end, .. } => match column.bytes() {
+                Held::Absent => false,
+                Held::Unbounded => true,
+                Held::Within(least, greatest) => byte_bounds_meet((least, greatest), start, end),
+            },
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,
             Self::Presence { leg, .. } => column.may_hold(leg),
@@ -336,7 +374,7 @@ impl ColumnTest {
             Self::ListElementByteEq { column, unit_digest, .. } =>
                 page_metadata_step::unit_probe(column == COL_UNITS, unit_digest.as_ref())
                     .is_none_or(|digest| zm.may_contain_any_erasure_unit(salt, std::slice::from_ref(digest))),
-            Self::Numeric { .. } | Self::ByteRange { .. } | Self::ByteEq { .. }
+            Self::Numeric { .. } | Self::ByteRange { .. } | Self::BytePrefix { .. } | Self::ByteEq { .. }
                 | Self::Presence { .. } | Self::Missing { .. } => true,
         }
     }
@@ -753,6 +791,62 @@ mod tests {
             ])));
         }
         Value::Struct(fields)
+    }
+
+    #[tokio::test]
+    async fn like_excludes_only_pages_outside_the_initial_literal_run() {
+        use rtdb_plan::{Binder, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
+        use rtdb_storage_encoding::id::TableRef;
+
+        let seed = rtdb_keys::memory::stats_seed();
+        let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+        let field = Binder::default().field("x", None, ty.clone()).unwrap();
+        let scan = |pattern: Expr, escape, case_insensitive, negated| Scan {
+            table: TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("app", "t") }, None, StructFields::new()),
+            columns: vec![field.clone()], nullness: Default::default(), includes_expired: false,
+            access: ScanAccess::Full { claim: None }, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, predicates: vec![Expr::Like {
+                expr: Box::new(field.expression()), pattern: Box::new(pattern), escape, case_insensitive, negated,
+            }],
+        };
+        let page = |text: &str| {
+            let mut columns = Vec::new();
+            let array = rtdb_columnar::build_array(&ty, &[Value::Null, Value::Utf8(text.into())]).unwrap();
+            rtdb_format::metadata::column_metadata(&rtdb_columnar::to_field("x", &ty).unwrap(), array.as_ref(), true, true, seed, &mut columns).unwrap();
+            LeafColumns::new(columns)
+        };
+        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let evaluate = |expr: &Expr| {
+            assert!(matches!(expr, Expr::Parameter { index: 0, .. }));
+            async { Ok(Value::Utf8("café_%".into())) }
+        };
+        let long = "x".repeat(BYTE_BOUND_PREFIX - 1);
+        for (pattern, cells) in [
+            (literal("ab%cd"), vec![("aa", false), ("ab", true), ("ab-cd", true), ("ac", false)]),
+            (literal("ab"), vec![("ab", true), ("aba", false)]),
+            (Expr::Parameter { index: 0, data_type: ty.clone() }, vec![("cafe", false), ("café☀", true), ("cafê", false)]),
+        ] {
+            let scan = scan(pattern, None, false, false);
+            let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap();
+            for (text, kept) in cells {
+                assert_eq!(test.matches(&page(text).statistics().unwrap()).unwrap(), kept, "{text}");
+            }
+            assert!(test.matches(&LeafColumns::new(vec![]).statistics().unwrap()).unwrap());
+            assert!(test.matches(&LeafColumns::new(vec![byte_statistics("x", None)]).statistics().unwrap()).unwrap());
+        }
+        let cut = scan(literal(&format!("{long}é%")), None, false, false);
+        let test = PageTest::for_scan(&cut, seed, ZoneId::utc(), evaluate).await.unwrap();
+        for text in [format!("{long}é"), format!("{long}ê")] {
+            assert!(test.matches(&page(&text).statistics().unwrap()).unwrap());
+        }
+        assert!(!test.matches(&page("z").statistics().unwrap()).unwrap());
+        for (text, escape, insensitive, negated) in [
+            ("a%", Some('!'), false, false), ("a%", None, true, false), ("a%", None, false, true),
+            ("%a", None, false, false), ("_a", None, false, false),
+        ] {
+            let scan = scan(literal(text), escape, insensitive, negated);
+            assert!(matches!(PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap(), PageTest::Always));
+        }
     }
 
     #[test]
