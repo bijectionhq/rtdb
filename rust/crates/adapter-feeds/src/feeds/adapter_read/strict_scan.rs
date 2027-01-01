@@ -104,6 +104,11 @@ fn scan_start(
     Ok((remaining, predecessor))
 }
 
+fn strict_context(head: &HeadAt<'_>, scope: &ScopeFilter, query: &Query) -> [u8; 32] {
+    SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
+        head.incarnation_at(head.cut().basis.position()))
+}
+
 pub async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     scope: &ScopeFilter,
@@ -115,41 +120,21 @@ pub async fn read_strict_scan_at(
     let mut budget = storage.read_budget()?;
     let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
-    let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
-        head.incarnation_at(head.cut().basis.position()));
+    let context = strict_context(head, scope, query);
     let (remaining, predecessor) = scan_start(query, cut, context, cells)?;
     let start = remaining.start;
     let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
     let visibility = scope_column_at_cut(head, &table, cut.basis);
     require_unrestricted(scope)?;
     let limit = effective_limit(limit);
-    let tables = BTreeSet::from([table.clone()]);
-    let (end, resume);
-    let examined;
-    let delivered;
-    {
-        let run = remaining;
-        let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
-        let page = captured.seek_iid_window(
-            &table, super::shown_from(&defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
-            typed_put(&defined, visibility, RowAccess::All), put_bytes,
-        ).await?;
-        (end, resume) = plan_page_step::scan_page(page.next, run.end);
-        examined = page.histories.len();
-        delivered = matching_rows(&captured, head, defined.def.valid_time(), query, project, page.histories, &mut budget).await?;
-    }
-
+    let (end, resume, examined, delivered) = strict_window(
+        head, storage, query, project, &defined, visibility, remaining, limit, &mut budget,
+    ).await?;
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| scan_work(examined, delivered.len(), plan_page_step::told_nanos(
         storage.engine_files().monotonic().now().saturating_duration_since(started).as_nanos(),
     ))).into_iter().collect();
-    let answer = match resume {
-        Some(next) => Answer::SectionRows {
-            rows: delivered,
-            resume: SectionCursor { cut: cut.basis, context, position: SectionPosition::StrictScan { next, predecessor: None } },
-        },
-        None => Answer::Rows { rows: delivered, resume: None },
-    };
+    let answer = strict_answer(cut, context, resume, delivered);
     let answers = vec![TypedAnswer {
         def: Arc::new(defined.def), visibility_column: visibility.map(|column| column.column.clone()),
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
@@ -164,6 +149,35 @@ pub async fn read_strict_scan_at(
         work,
         memory: Arc::new(budget),
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn strict_window(
+    head: &HeadAt<'_>, storage: &DatabaseFiles, query: &Query, project: &Projection, defined: &Defined,
+    visibility: Option<&ScopeTagColumn>, run: CellRange, limit: usize, budget: &mut ReadBudget,
+) -> Result<(Option<u64>, Option<u64>, usize, Vec<AdapterRow>)> {
+    let cut = head.selected();
+    let table = query.predicate.table.table_ref();
+    let tables = BTreeSet::from([table.clone()]);
+    let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
+    let page = captured.seek_iid_window(
+        &table, super::shown_from(defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, budget,
+        typed_put(defined, visibility, RowAccess::All), put_bytes,
+    ).await?;
+    let (end, resume) = plan_page_step::scan_page(page.next, run.end);
+    let examined = page.histories.len();
+    let delivered = matching_rows(&captured, head, defined.def.valid_time(), query, project, page.histories, budget).await?;
+    Ok((end, resume, examined, delivered))
+}
+
+fn strict_answer(cut: Cut, context: [u8; 32], resume: Option<u64>, delivered: Vec<AdapterRow>) -> Answer<AdapterRow> {
+    match resume {
+        Some(next) => Answer::SectionRows {
+            rows: delivered,
+            resume: SectionCursor { cut: cut.basis, context, position: SectionPosition::StrictScan { next, predecessor: None } },
+        },
+        None => Answer::Rows { rows: delivered, resume: None },
+    }
 }
 
 fn scan_binding(head: &CapturedHead, query: &Query, cut: Cut, cells: CellRange) -> Result<ReadBinding> {

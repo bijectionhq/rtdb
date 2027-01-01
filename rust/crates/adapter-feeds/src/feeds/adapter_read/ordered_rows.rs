@@ -203,19 +203,13 @@ impl<'a> Scan<'a, '_> {
 
     #[allow(clippy::too_many_arguments)]
     async fn index_front<'v>(
-        &self, ordered: &mut Merge<'v>, keeps_all: bool, mut decoded_rows: &mut Vec<(VersionId, Row)>,
+        &self, ordered: &mut Merge<'v>, keeps_all: bool, decoded_rows: &mut Vec<(VersionId, Row)>,
         out: &mut Output, positions: &mut Positions<'v>, budget: &mut ReadBudget,
     ) -> Result<()> {
-        let defined = self.read.defined;
         while !ordered.stops_short(out.progress.candidates, SECTION_PAGE_WORK) {
             let Some(candidate) = ordered.next_candidate()? else { return Ok(()); };
             out.progress.observed_hit(&candidate, positions);
-            for entry in candidate.entries() {
-                decoded_rows.push(self.decode_hit(entry).ok_or_else(|| Anomaly::from_code(
-                    rtdb_index::errors::CORRUPT_SECTION, "Ordered index entry could not be decoded for index-only projection",
-                ))?);
-            }
-            if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }
+            self.decode_index_slices(&candidate, decoded_rows)?;
             if self.index_slices(decoded_rows, keeps_all, out, budget).await? {
                 positions.lookahead = positions.last;
                 return Ok(());
@@ -225,20 +219,35 @@ impl<'a> Scan<'a, '_> {
         Ok(())
     }
 
+    fn decode_index_slices(&self, candidate: &Hit<'_>, decoded_rows: &mut Vec<(VersionId, Row)>) -> Result<()> {
+        for entry in candidate.entries() {
+            decoded_rows.push(self.decode_hit(entry).ok_or_else(|| Anomaly::from_code(
+                rtdb_index::errors::CORRUPT_SECTION, "Ordered index entry could not be decoded for index-only projection",
+            ))?);
+        }
+        if self.read.defined.def.valid_time() { order_slices(decoded_rows, |(_, row)| row.valid.from); }
+        Ok(())
+    }
+
     async fn index_slices(
         &self, rows: &mut Vec<(VersionId, Row)>, keeps_all: bool, out: &mut Output, budget: &mut ReadBudget,
     ) -> Result<bool> {
         for (version, row) in rows.drain(..) {
-            let visible = self.access.is_allowed();
-            if !read_policy::index_admitted(visible, self.read.query.predicate.valid.admits(&row.valid)) { continue; }
-            self.examine(out, version, None, budget)?;
-            match self.slice_action(&row, out) {
+            match self.index_slice_action(out, version, &row, budget)? {
                 SliceAction::Skip => continue,
                 SliceAction::Lookahead => return Ok(true),
                 SliceAction::Return => self.push_index_row(out, version, row, keeps_all, budget).await?,
             }
         }
         Ok(false)
+    }
+
+    fn index_slice_action(&self, out: &mut Output, version: VersionId, row: &Row, budget: &mut ReadBudget) -> Result<SliceAction> {
+        if !read_policy::index_admitted(self.access.is_allowed(), self.read.query.predicate.valid.admits(&row.valid)) {
+            return Ok(SliceAction::Skip);
+        }
+        self.examine(out, version, None, budget)?;
+        Ok(self.slice_action(row, out))
     }
 
     async fn push_index_row(
@@ -324,19 +333,22 @@ impl<'a> Scan<'a, '_> {
     ) -> Result<()> {
         while !ordered.stops_short(out.progress.candidates, SECTION_PAGE_WORK) {
             let batch = self.next_batch(ordered, late, out, positions)?;
-            if batch.is_empty() {
-                if !ordered.has_more() { return Ok(()); }
-                continue;
-            }
-            let mut fetched = self.fetch_batch(&batch, late, budget).await?;
-            positions.lookahead = self.answer_batch(batch, &mut fetched, late.keeps_all, out, budget)?;
-            let rows = fetched.rows.len() as u64;
-            self.source.record_base_table_access(fetched.pages, rows, rows > 0);
-            if positions.lookahead.is_some() { return Ok(()); }
-            if !out.page.is_full() { late.min_batch = plan_page_step::next_least(late.min_batch, MAX_LATE_MATERIALIZE_BATCH); }
+            if !self.consume_batch(ordered, batch, late, out, positions, budget).await? { return Ok(()); }
         }
         out.progress.capped = true;
         Ok(())
+    }
+
+    async fn consume_batch<'v>(
+        &self, ordered: &mut Merge<'v>, batch: Vec<(Hit<'v>, Iid)>, late: &mut Late<'_>, out: &mut Output,
+        positions: &mut Positions<'v>, budget: &mut ReadBudget,
+    ) -> Result<bool> {
+        if batch.is_empty() { return Ok(ordered.has_more()); }
+        let mut fetched = self.fetch_batch(&batch, late, budget).await?;
+        positions.lookahead = self.answer_batch(batch, &mut fetched, late.keeps_all, out, budget)?;
+        let rows = fetched.rows.len() as u64;
+        self.source.record_base_table_access(fetched.pages, rows, rows > 0);
+        Ok(advance_batch(late, positions.lookahead.is_some(), out.page.is_full()))
     }
 
     fn next_batch<'v>(
@@ -349,19 +361,27 @@ impl<'a> Scan<'a, '_> {
         while batch.len() < wanted {
             let Some(candidate) = ordered.next_candidate()? else { break; };
             out.progress.observed_hit(&candidate, positions);
-            if self.passes_terms(&candidate, &late.terms) {
-                let iid = self.candidate_iid(&candidate)?;
-                batch.push((candidate, iid));
-            }
+            self.retain_candidate(candidate, &late.terms, &mut batch)?;
             if plan_page_step::is_spent(out.progress.candidates, SECTION_PAGE_WORK) { break; }
         }
         Ok(batch)
     }
 
+    fn retain_candidate<'v>(
+        &self, candidate: Hit<'v>, terms: &[&Filter], batch: &mut Vec<(Hit<'v>, Iid)>,
+    ) -> Result<()> {
+        if self.passes_terms(&candidate, terms) {
+            let iid = self.candidate_iid(&candidate)?;
+            batch.push((candidate, iid));
+        }
+        Ok(())
+    }
+
     fn passes_terms(&self, candidate: &Hit<'_>, terms: &[&Filter]) -> bool {
         terms.is_empty() || candidate.entries().any(|entry| {
             let Some((_, row)) = self.decode_hit(entry) else { return true; };
-            self.read.query.predicate.valid.admits(&row.valid) && terms.iter().all(|term| term.matches(&row))
+            let valid = self.read.query.predicate.valid.admits(&row.valid);
+            index_row_matches(valid, terms, &row)
         })
     }
 
@@ -409,13 +429,7 @@ impl<'a> Scan<'a, '_> {
             let start = rows.len();
             visit_row_versions(
                 &self.source.range, self.source.cut, Some(self.source.expiry_at), defined.def.valid_time(),
-                events, budget, |version, row| {
-                    if Iid(version.iid) != *iid {
-                        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
-                    }
-                    resolved.push((version, row));
-                    Ok(())
-                },
+                events, budget, |version, row| collect_resolved(*iid, version, row, &mut resolved),
             ).await?;
             if defined.def.valid_time() {
                 order_slices(&mut resolved, |(_, (row, _))| row.valid.from);
@@ -434,16 +448,27 @@ impl<'a> Scan<'a, '_> {
             *uses = adapter_read_w30_step::one_less_use(*uses);
             let can_move = adapter_read_w30_step::may_move(*uses);
             let range = range.clone();
-            for (version, held) in fetched.rows.get_mut(range).ok_or_else(unfetched)? {
-                let row = &held.as_ref().ok_or_else(unfetched)?.0;
-                match self.base_slice(&candidate, *version, row, out, budget)? {
-                    SliceAction::Skip => continue,
-                    SliceAction::Lookahead => return Ok(Some((candidate.suffix, candidate.place))),
-                    SliceAction::Return => self.push_row(out, take_answer(held, can_move, budget)?, keeps_all),
-                }
+            let history = fetched.rows.get_mut(range).ok_or_else(unfetched)?;
+            if self.answer_history(&candidate, history, can_move, keeps_all, out, budget)? {
+                return Ok(Some((candidate.suffix, candidate.place)));
             }
         }
         Ok(None)
+    }
+
+    fn answer_history(
+        &self, candidate: &Hit<'_>, history: &mut [(VersionId, Option<AdapterRow>)], can_move: bool, keeps_all: bool,
+        out: &mut Output, budget: &mut ReadBudget,
+    ) -> Result<bool> {
+        for (version, held) in history {
+            let row = &held.as_ref().ok_or_else(unfetched)?.0;
+            match self.base_slice(candidate, *version, row, out, budget)? {
+                SliceAction::Skip => continue,
+                SliceAction::Lookahead => return Ok(true),
+                SliceAction::Return => self.push_row(out, take_answer(held, can_move, budget)?, keeps_all),
+            }
+        }
+        Ok(false)
     }
 
     fn base_slice(
@@ -469,13 +494,7 @@ impl<'a> Scan<'a, '_> {
         let (rows, key) = page.into_parts();
         let returned = rows.len() as u64;
         let inside = plan_page_step::resumes_inside(progress.lookahead.is_some(), progress.capped, progress.last.is_some());
-        let columnar = if adapter_read_w29_step::answers_columns(self.read.batch.columns, inside) {
-            let batch = build_wire_batch_from_rows(&self.read.defined.def, &rows, Some(self.project))?;
-            let resume = read_policy::resume_key(progress.lookahead.is_some(), key.as_ref()).cloned();
-            Some(read::ColumnarRows { batch, resume })
-        } else {
-            None
-        };
+        let columnar = self.columnar_page(&rows, key.as_ref(), inside, progress.lookahead.is_some())?;
         let end = progress.lookahead.as_ref().map(|(suffix, place)| (suffix.as_slice(), place.as_slice()));
         let answer = if end.is_some() {
             Answer::Rows { rows, resume: key }
@@ -486,6 +505,19 @@ impl<'a> Scan<'a, '_> {
         };
         let typed = self.typed_page(answer, bounds, end, erasure.into());
         Ok((typed, columnar, self.work(SelectionBasis::DeclarativePreference, progress.examined, returned)))
+    }
+
+    fn columnar_page(
+        &self, rows: &[AdapterRow], key: Option<&Keyset>, inside: bool, lookahead: bool,
+    ) -> Result<Option<read::ColumnarRows>> {
+        let columnar = if adapter_read_w29_step::answers_columns(self.read.batch.columns, inside) {
+            let batch = build_wire_batch_from_rows(&self.read.defined.def, rows, Some(self.project))?;
+            let resume = read_policy::resume_key(lookahead, key).cloned();
+            Some(read::ColumnarRows { batch, resume })
+        } else {
+            None
+        };
+        Ok(columnar)
     }
 
     fn cursor(&self, suffix: Vec<u8>, place: Vec<u8>) -> SectionCursor {
@@ -544,6 +576,28 @@ struct Fetched {
     ranges: Vec<(u32, std::ops::Range<usize>)>,
     rows: Vec<(VersionId, Option<AdapterRow>)>,
     pages: u64,
+}
+
+fn index_row_matches(valid: bool, terms: &[&Filter], row: &Row) -> bool {
+    let rejected = valid && terms.iter().any(|term| !term.matches(row));
+    adapter_read_step::index_terms_match(valid, !rejected)
+}
+
+fn collect_resolved(
+    iid: Iid, version: VersionId, row: AdapterRow, resolved: &mut Vec<(VersionId, AdapterRow)>,
+) -> Result<()> {
+    if Iid(version.iid) != iid {
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
+    }
+    resolved.push((version, row));
+    Ok(())
+}
+
+fn advance_batch(late: &mut Late<'_>, lookahead: bool, full: bool) -> bool {
+    if adapter_read_step::grow_batch(lookahead, full) {
+        late.min_batch = plan_page_step::next_least(late.min_batch, MAX_LATE_MATERIALIZE_BATCH);
+    }
+    !lookahead
 }
 
 fn unfetched() -> Anomaly { broken_read("A candidate's row was not fetched") }

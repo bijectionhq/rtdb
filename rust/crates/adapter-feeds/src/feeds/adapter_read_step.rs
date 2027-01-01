@@ -471,3 +471,52 @@ mod read_decision_tests {
         assert_eq!(entry_expiry(true, Some(0)), Some(0));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> !(full || lookahead),
+))]
+pub fn grow_batch(lookahead: bool, full: bool) -> bool {
+    !lookahead && !full
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (all_match && valid),
+))]
+pub fn index_terms_match(valid: bool, all_match: bool) -> bool {
+    valid && all_match
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> !(considered == 0 && decoded == 0),
+))]
+pub fn observed_pages(considered: u64, decoded: u64) -> bool {
+    considered != 0 || decoded != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        decoded > 0 ==> out == decoded,
+        decoded == 0 ==> out == (if live { 1 } else { 0 }),
+))]
+pub fn base_page_reads(decoded: u64, live: bool) -> u64 {
+    if decoded > 0 { decoded } else if live { 1 } else { 0 }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn ordered_page_limits_and_fetch_accounting() {
+    assert!(!grow_batch(true, false));
+    assert!(!grow_batch(false, true));
+    assert!(grow_batch(false, false));
+    assert!(!index_terms_match(false, true));
+    assert!(!index_terms_match(true, false));
+    assert!(index_terms_match(true, true));
+    assert!(observed_pages(2, 0));
+    assert!(!observed_pages(0, 0));
+    assert_eq!(base_page_reads(0, true), 1);
+    assert_eq!(base_page_reads(3, true), 3);
+    assert_eq!(base_page_reads(0, false), 0);
+}

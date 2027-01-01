@@ -308,21 +308,11 @@ async fn read_typed_at_mode_inner(
     let head = &head.read_at(cut);
     let TypedReadOptions { request_query_witnesses, prefer_columnar, max_page_bytes } = options;
     engine_read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
-    use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
-
     let observation = observe_physical_read(storage, work, scope);
-    let storage = observation.as_ref().map_or(storage, |(files, _)| files);
+    let storage = observed_storage(storage, observation.as_ref());
     let mut admission = storage.read_budget()?;
-    let current_incarnation = head.incarnation_at(head.cut().basis.position());
-    let mut redemption = match rtdb_query::sections::count_contributors::redemption(queries, tokens.is_some())? {
-        Some((query, request)) => {
-            let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
-            let observation = tokens.open_count_answer(request, &mut admission).await?;
-            head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;
-            Some(Redemption::admit(observation, query, request, cut.basis, current_incarnation, scope)?)
-        }
-        None => None,
-    };
+    let current_incarnation = head_incarnation(head);
+    let mut redemption = redeem_count(head, queries, tokens, scope, current_incarnation, &mut admission).await?;
     let names = engine_read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
@@ -349,6 +339,33 @@ async fn read_typed_at_mode_inner(
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
+}
+
+fn head_incarnation(head: &HeadAt<'_>) -> u64 {
+    head.incarnation_at(head.cut().basis.position())
+}
+
+async fn redeem_count<'q>(
+    head: &HeadAt<'_>, queries: &'q [Query], tokens: Option<&crate::read_tokens::ReadTokens>, scope: &ScopeFilter,
+    current_incarnation: u64, admission: &mut ReadBudget,
+) -> Result<Option<Redemption<'q>>> {
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
+    let cut = head.selected();
+    Ok(match rtdb_query::sections::count_contributors::redemption(queries, tokens.is_some())? {
+        Some((query, request)) => {
+            let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
+            let observation = tokens.open_count_answer(request, admission).await?;
+            head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;
+            Some(Redemption::admit(observation, query, request, cut.basis, current_incarnation, scope)?)
+        }
+        None => None,
+    })
+}
+
+fn observed_storage<'a>(
+    storage: &'a DatabaseFiles, observation: Option<&'a (DatabaseFiles, Arc<rtdb_unit_store::cache::ReadIo>)>,
+) -> &'a DatabaseFiles {
+    observation.map_or(storage, |(files, _)| files)
 }
 
 fn observe_physical_read(
@@ -408,6 +425,11 @@ async fn evaluate_batch(
     })
 }
 
+fn charge_series_page(rows: &[AdapterRow], admission: &mut ReadBudget) -> Result<()> {
+    for (row, _) in rows { admission.charge(row.held_bytes() as u64)?; }
+    Ok(())
+}
+
 fn append_series_columns(
     prefer_columnar: bool, answers: &[TypedAnswer], admission: &mut ReadBudget,
     columnar_answers: &mut BTreeMap<usize, read::ColumnarRows>,
@@ -418,7 +440,7 @@ fn append_series_columns(
         {
             // Only the authorized page crosses into the adapter schema.
             // Physical blocks may include masked rows, other labels and unit metadata.
-            for (row, _) in rows { admission.charge(row.held_bytes() as u64)?; }
+            charge_series_page(rows, admission)?;
             let batch = build_wire_batch_from_rows(&answer.def, rows, None)?;
             columnar_answers.insert(index, read::ColumnarRows { batch, resume: resume.clone() });
         }
@@ -463,20 +485,16 @@ fn publish_stats(
     source: &DurableSections<'_>, stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) {
-    if let (Some(out), Some(collected)) = (stats_out, &source.zone_map_stats)
-        && let Ok(guard) = collected.lock()
-    {
-        *out = *guard;
-    }
-    if let (Some(out), Some(collected)) = (index_stats_out, &source.index_stats)
+    publish_collected(stats_out, source.zone_map_stats.as_deref());
+    publish_collected(index_stats_out, source.index_stats.as_deref());
+}
+
+fn publish_collected<T: Clone>(out: Option<&mut T>, collected: Option<&std::sync::Mutex<T>>) {
+    if let (Some(out), Some(collected)) = (out, collected)
         && let Ok(guard) = collected.lock()
     {
         *out = guard.clone();
     }
-}
-
-fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTreeSet<TableName> {
-    predicates.flat_map(Predicate::selected_tables).collect()
 }
 
 #[derive(Clone)]
@@ -837,7 +855,7 @@ impl DurableSections<'_> {
     }
 
     fn record_zone_map_stats(&self, local: rtdb_fold_persisted::persisted::ZoneMapPruningStats) {
-        if local.pages_considered == 0 && local.pages_decoded == 0 {
+        if !adapter_read_step::observed_pages(local.pages_considered, local.pages_decoded) {
             return;
         }
         tracing::trace!(
@@ -860,13 +878,7 @@ impl DurableSections<'_> {
         if let Some(sink) = &self.index_stats
             && let Ok(mut guard) = sink.lock()
         {
-            let pages = if persisted_pages_decoded > 0 {
-                persisted_pages_decoded
-            } else if had_live_fetch {
-                1
-            } else {
-                0
-            };
+            let pages = adapter_read_step::base_page_reads(persisted_pages_decoded, had_live_fetch);
             guard.base_table_page_reads = guard.base_table_page_reads.saturating_add(pages);
             guard.base_table_rows_fetched = guard.base_table_rows_fetched.saturating_add(rows_fetched);
         }
@@ -908,25 +920,27 @@ pub(crate) fn build_zone_map_query(
     access: RowAccess,
     cut: Cut,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::{ValidTimeRange, ZoneMapQuery};
-    use rtdb_read::filter::ValidSelect;
+    use rtdb_format::zone_map::ZoneMapQuery;
 
     let mut query = ZoneMapQuery::unrestricted();
     if let Some(places) = predicate.closed_partitions() {
         query = query.with_places(places.iter().cloned());
     }
-    if adapter_read_step::zone_map_valid_range_active(defined.def.valid_time(), predicate.valid == ValidSelect::All) {
-        // The predicate check refused a window that starts at the greatest instant, so every other window is a range.
-        let window = predicate.valid.section_window();
-        if let Some(range) = ValidTimeRange::half_open(window.from, window.to) {
-            query = query.with_valid_range(range);
-        }
+    if let Some(range) = pruning_time_range(defined, predicate) {
+        query = query.with_valid_range(range);
     }
     let erasures = head.fold().snapshot().lineage_erasures();
     if erasures.has_closed_units() {
         query = query.with_closed_units(erasures.closed_units().collect());
     }
     query
+}
+
+fn pruning_time_range(defined: &Defined, predicate: &Predicate) -> Option<rtdb_format::zone_map::ValidTimeRange> {
+    let all = predicate.valid == rtdb_read::filter::ValidSelect::All;
+    if !adapter_read_step::zone_map_valid_range_active(defined.def.valid_time(), all) { return None; }
+    let window = predicate.valid.section_window();
+    rtdb_format::zone_map::ValidTimeRange::half_open(window.from, window.to)
 }
 
 /// The typed definitions `head` holds at `cut`, which a registry's rows are read under while a witness's membership is
@@ -1397,6 +1411,13 @@ async fn seek_rank_rows(
         shown_from(def, rtdb_read::filter::ValidSelect::All, cut), &|_| true, None,
         zone_map, stats, budget, holds.put(typed_put(def, visibility, access)), put_bytes,
     ).await?.entries;
+    decode_rank_groups(captured, cut, def, live_at, found, budget).await
+}
+
+async fn decode_rank_groups(
+    captured: &OrderedRanges<'_>, cut: Cut, def: &Defined, live_at: Option<Timestamp>,
+    found: Vec<Vec<(EntityId, Vec<ProjectedEvent<TypedPut>>)>>, budget: &mut ReadBudget,
+) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
         let mut rows = Vec::new();

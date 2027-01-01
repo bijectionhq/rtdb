@@ -6008,7 +6008,11 @@
         "rtdb_adapter_feeds::feeds::adapter_changes_step::nomination_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
         "rtdb_adapter_feeds::change_step::checks_drops": "rust/crates/adapter-feeds/src/change_step.rs",
         "rtdb_adapter_feeds::change_step::reports_erased_write": "rust/crates/adapter-feeds/src/change_step.rs",
-        "rtdb_adapter_feeds::change_step::selected_table": "rust/crates/adapter-feeds/src/change_step.rs"
+        "rtdb_adapter_feeds::change_step::selected_table": "rust/crates/adapter-feeds/src/change_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::base_page_reads": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::grow_batch": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::index_terms_match": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::observed_pages": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8202,6 +8206,34 @@
           "find": "    if implicit { None } else { Some(present) }\n}",
           "replace": "    if implicit { Some(false) } else { Some(present) }\n}",
           "defect": "Turns an implicit table selection into a rejection."
+        },
+        "feeds_base_page_reads": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::base_page_reads",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    if decoded > 0 { decoded } else if live { 1 } else { 0 }\n}",
+          "replace": "    if decoded > 0 { decoded } else { 0 }\n}",
+          "defect": "Omits a live-only base table fetch."
+        },
+        "feeds_grow_batch": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::grow_batch",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    !lookahead && !full\n}",
+          "replace": "    !lookahead\n}",
+          "defect": "Grows a materialization batch after the page is full."
+        },
+        "feeds_index_terms_match": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::index_terms_match",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    valid && all_match\n}",
+          "replace": "    all_match\n}",
+          "defect": "Admits an index hit outside the requested valid time."
+        },
+        "feeds_observed_pages": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::observed_pages",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    considered != 0 || decoded != 0\n}",
+          "replace": "    decoded != 0\n}",
+          "defect": "Drops statistics for a fully pruned read."
         }
       }
     },
