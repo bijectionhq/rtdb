@@ -52,11 +52,7 @@ impl LocalDirectory {
         let mut removed = 0;
         let mut failed = None;
         for entry in fs::read_dir(parent)? {
-            let outcome = entry.and_then(|entry| {
-                if !entry.file_name().to_str().is_some_and(|name| name.starts_with(PREFIX)) { return Ok(false); }
-                let Some(_owner) = abandoned(&entry.path())? else { return Ok(false) };
-                remove(&entry.path()).map(|()| true)
-            });
+            let outcome = entry.and_then(sweep_entry);
             match outcome {
                 Ok(swept) => removed += usize::from(swept),
                 Err(error) => { failed.get_or_insert(error); }
@@ -70,6 +66,13 @@ impl Drop for LocalDirectory {
     fn drop(&mut self) {
         let _ = remove(&self.path);
     }
+}
+
+fn sweep_entry(entry: fs::DirEntry) -> io::Result<bool> {
+    if !entry.file_name().to_str().is_some_and(|name| name.starts_with(PREFIX)) { return Ok(false); }
+    let path = entry.path();
+    let Some(_owner) = abandoned(&path)? else { return Ok(false) };
+    remove(&path).map(|()| true)
 }
 
 fn open_marked_owner(directory: &Path) -> io::Result<Option<File>> {
@@ -91,15 +94,18 @@ fn open_marked_owner(directory: &Path) -> io::Result<Option<File>> {
 
 /// The lock of `directory`, taken over from its dead owner.
 fn abandoned(directory: &Path) -> io::Result<Option<File>> {
-    let file = match open_marked_owner(directory) {
-        Ok(Some(file)) => file,
-        Ok(None) => return Ok(None),
+    match open_marked_owner(directory) {
+        Ok(Some(file)) => lock_abandoned(file),
+        Ok(None) => Ok(None),
         Err(error) if crate::scratch_step::abandoned_error_ignored(
             error.kind() == io::ErrorKind::NotFound,
             error.kind() == io::ErrorKind::PermissionDenied,
-        ) => return Ok(None),
-        Err(error) => return Err(error),
-    };
+        ) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn lock_abandoned(file: File) -> io::Result<Option<File>> {
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -109,23 +115,33 @@ fn abandoned(directory: &Path) -> io::Result<Option<File>> {
 
 /// Removes `directory`, its owner file last: a removal that stops midway leaves a directory that a sweep still knows.
 fn remove(directory: &Path) -> io::Result<()> {
-    let gone = |error: io::Error| {
-        if crate::scratch_step::remove_error_ignored(error.kind() == io::ErrorKind::NotFound) {
-            Ok(())
-        } else {
-            Err(error)
-        }
-    };
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) => return gone(error),
+        Err(error) => return ignore_missing(error),
     };
     for entry in entries {
-        let entry = entry?;
-        if entry.file_name() == OWNER { continue; }
-        if entry.file_type()?.is_dir() { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) }.or_else(gone)?;
+        remove_child(entry?)?;
     }
-    fs::remove_dir_all(directory).or_else(gone)
+    fs::remove_dir_all(directory).or_else(ignore_missing)
+}
+
+fn ignore_missing(error: io::Error) -> io::Result<()> {
+    if crate::scratch_step::remove_error_ignored(error.kind() == io::ErrorKind::NotFound) {
+        Ok(())
+    } else {
+        Err(error)
+    }
+}
+
+fn remove_child(entry: fs::DirEntry) -> io::Result<()> {
+    if !crate::scratch_step::remove_before_owner(entry.file_name() == OWNER) {
+        return Ok(());
+    }
+    if entry.file_type()?.is_dir() {
+        fs::remove_dir_all(entry.path())
+    } else {
+        fs::remove_file(entry.path())
+    }.or_else(ignore_missing)
 }
 
 fn lock_failed(error: TryLockError) -> io::Error {

@@ -29540,6 +29540,10 @@ rust/crates/schema-vocab/src/relation_types.rs	merge_column_types	shell	joins th
 rust/crates/schema-vocab/src/relation_types.rs	stands_for	shell	reads the cell; relation_types_step decides whether the backfill shows
 rust/crates/schema-vocab/src/system_column.rs	logical_type	shell	wraps the scalar from fixed_scalar and passes LogicalType::maybe to with_nullability
 rust/crates/scratch/src/lib.rs	build	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	reserve_write	shell	Applies checked lengths and scratch_step growth to the region reservation.
+rust/crates/scratch/src/lib.rs	read_sealed_block	shell	Seeks and reads the frame at the checked block offset.
+rust/crates/scratch/src/lib.rs	block_binding	shell	Binds the file id and block index to the scratch frame domain in wire order.
+rust/crates/scratch/src/lib.rs	append_blocks	shell	Copies the selected chunk and retires the file on a failed full block flush.
 rust/crates/scratch/src/lib.rs	check_capacity	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	check_extent	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	check_growth	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
@@ -29573,6 +29577,10 @@ rust/crates/scratch/src/lib.rs	seek	shell	thin IO/atomic scratch shell delegatin
 rust/crates/scratch/src/lib.rs	write	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	writer_failed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	abandoned	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	sweep_entry	shell	Holds the abandoned owner lock through removal of one matching directory.
+rust/crates/scratch/src/local.rs	remove_child	shell	Leaves the owner in place and unlinks one other entry.
+rust/crates/scratch/src/local.rs	lock_abandoned	shell	Tries the owner lock and reports contention as a live owner.
+rust/crates/scratch/src/local.rs	ignore_missing	shell	Translates missing paths using remove_error_ignored.
 rust/crates/scratch/src/local.rs	create_in	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	drop	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/local.rs	lock_failed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step

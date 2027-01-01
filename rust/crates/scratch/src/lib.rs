@@ -290,6 +290,38 @@ pub struct ScratchWriter {
 }
 
 impl ScratchWriter {
+    fn reserve_write(&mut self, total: usize) -> io::Result<()> {
+        let next_plaintext = self
+            .plaintext_len
+            .checked_add(total as u64)
+            .ok_or_else(|| io::Error::other("Scratch file length overflow"))?;
+        let next_sealed =
+            ScratchRegion::sealed_size_for(next_plaintext).ok_or_else(quota_exceeded)?;
+        let delta = scratch_step::growth_delta(next_sealed, self.charged_bytes);
+        if delta > 0 {
+            self.region.reserve_sealed(delta)?;
+            self.charged_bytes += delta;
+        }
+        Ok(())
+    }
+
+    fn append_blocks(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            let take = scratch_step::write_chunk_take(bytes.len(), self.buffer.len(), SCRATCH_BLOCK_BYTES);
+            let (block, rest) = bytes.split_at(take);
+            self.buffer.extend_from_slice(block);
+            self.plaintext_len += take as u64;
+            bytes = rest;
+            if scratch_step::flush_due(self.buffer.len(), SCRATCH_BLOCK_BYTES) {
+                if let Err(error) = self.flush_block() {
+                    self.retire_file();
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Plaintext byte offset written so far.
     pub fn plaintext_position(&self) -> u64 {
         self.plaintext_len
@@ -354,37 +386,14 @@ impl ScratchWriter {
 }
 
 impl Write for ScratchWriter {
-    fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.check_live()?;
         let total = bytes.len();
         if total == 0 {
             return Ok(0);
         }
-        let next_plaintext = self
-            .plaintext_len
-            .checked_add(total as u64)
-            .ok_or_else(|| io::Error::other("Scratch file length overflow"))?;
-        let next_sealed =
-            ScratchRegion::sealed_size_for(next_plaintext).ok_or_else(quota_exceeded)?;
-        let delta = scratch_step::growth_delta(next_sealed, self.charged_bytes);
-        if delta > 0 {
-            self.region.reserve_sealed(delta)?;
-            self.charged_bytes += delta;
-        }
-
-        while !bytes.is_empty() {
-            let take = scratch_step::write_chunk_take(bytes.len(), self.buffer.len(), SCRATCH_BLOCK_BYTES);
-            let (block, rest) = bytes.split_at(take);
-            self.buffer.extend_from_slice(block);
-            self.plaintext_len += take as u64;
-            bytes = rest;
-            if self.buffer.len() == SCRATCH_BLOCK_BYTES {
-                if let Err(error) = self.flush_block() {
-                    self.retire_file();
-                    return Err(error);
-                }
-            }
-        }
+        self.reserve_write(total)?;
+        self.append_blocks(bytes)?;
         Ok(total)
     }
 
@@ -461,6 +470,16 @@ pub struct ScratchReader {
 }
 
 impl ScratchReader {
+    fn read_sealed_block(&mut self, block_index: u64, expected_sealed: u64) -> io::Result<Vec<u8>> {
+        let disk_offset = block_index
+            .checked_mul(SEALED_FULL_BLOCK_BYTES)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Scratch disk offset overflow"))?;
+        self.file.seek(SeekFrom::Start(disk_offset))?;
+        let mut raw = vec![0u8; expected_sealed as usize];
+        self.file.read_exact(&mut raw)?;
+        Ok(raw)
+    }
+
     pub fn check_extent(&self) -> io::Result<()> {
         if !scratch_step::extent_matches(self.file.metadata()?.len(), self.entry.charged_bytes) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Scratch file extent mismatch"));
@@ -490,12 +509,7 @@ impl ScratchReader {
             return Ok(Vec::new());
         }
         let expected_sealed = expected_plain + SCRATCH_BLOCK_OVERHEAD;
-        let disk_offset = block_index
-            .checked_mul(SEALED_FULL_BLOCK_BYTES)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Scratch disk offset overflow"))?;
-        self.file.seek(SeekFrom::Start(disk_offset))?;
-        let mut raw = vec![0u8; expected_sealed as usize];
-        self.file.read_exact(&mut raw)?;
+        let raw = self.read_sealed_block(block_index, expected_sealed)?;
         let binding = block_binding(self.entry.file_id, block_index);
         let opened = Frames::open(
             &self.entry.region.key,

@@ -219,3 +219,17 @@ pub fn abandoned_error_ignored(is_not_found: bool, is_permission_denied: bool) -
 pub fn remove_error_ignored(is_not_found: bool) -> bool {
     is_not_found
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> buffered == capacity,
+))]
+pub fn flush_due(buffered: usize, capacity: usize) -> bool {
+    buffered == capacity
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !is_owner,
+))]
+pub fn remove_before_owner(is_owner: bool) -> bool {
+    !is_owner
+}

@@ -169706,7 +169706,9 @@
         "rtdb_scratch::scratch_step::retire_releases_charge": "rust/crates/scratch/src/scratch_step.rs",
         "rtdb_scratch::scratch_step::sealed_size_for": "rust/crates/scratch/src/scratch_step.rs",
         "rtdb_scratch::scratch_step::seek_target": "rust/crates/scratch/src/scratch_step.rs",
-        "rtdb_scratch::scratch_step::write_chunk_take": "rust/crates/scratch/src/scratch_step.rs"
+        "rtdb_scratch::scratch_step::write_chunk_take": "rust/crates/scratch/src/scratch_step.rs",
+        "rtdb_scratch::scratch_step::flush_due": "rust/crates/scratch/src/scratch_step.rs",
+        "rtdb_scratch::scratch_step::remove_before_owner": "rust/crates/scratch/src/scratch_step.rs"
       },
       "controls": {
         "scratch_abandoned_entry_skips_mark": {
@@ -169787,6 +169789,20 @@
           "file": "rust/crates/scratch/src/scratch_step.rs",
           "find": "        if available <= space {\n            available\n        } else {\n            space\n        }",
           "replace": "        0"
+        },
+        "scratch_flush_due_mutant": {
+          "function": "rtdb_scratch::scratch_step::flush_due",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    buffered == capacity\n}",
+          "replace": "    buffered > capacity\n}",
+          "defect": "Skips the flush at the exact block boundary."
+        },
+        "scratch_remove_before_owner_mutant": {
+          "function": "rtdb_scratch::scratch_step::remove_before_owner",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    !is_owner\n}",
+          "replace": "    is_owner\n}",
+          "defect": "Removes the owner before the other files."
         }
       }
     },
