@@ -14,7 +14,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr:
 use rtdb_format::metadata::{LeafStatistics, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::{erasure::{masked_compact_event_op, masked_event_op, unit_mask_columns}, persisted::{PageRoute, ScanProjection, page_reaches}, snapshot::Snapshot};
+use rtdb_fold_persisted::{erasure::{masked_batch_event_op, masked_event_op, unit_mask_columns}, persisted::{PageRoute, ScanProjection, page_reaches}, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
@@ -377,18 +377,6 @@ impl ActiveRows {
     }
     fn header(&self, index: usize) -> Result<EventHeader> {
         match self { Self::Live { rows, .. } => rows.headers().get(index).copied().ok_or_else(row_past_page), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
-    }
-
-    /// Only a binary list or an absent attachment can use the compact mask.
-    /// Leave other shapes to the catalog decoder if the exact slot needs their units.
-    fn compact_attachments(&self, index: usize, column: &str) -> Result<Option<(&IndexBatch, usize)>> {
-        let (_, batch, row) = self.batch(index)?;
-        let Some(field) = CompactField::bind(batch, column) else { return Ok(None); };
-        let row = row as usize;
-        match field.cell(row)? {
-            CompactCellRef::Null | CompactCellRef::BinaryList(_) => Ok(Some((batch.as_ref(), row))),
-            _ => Ok(None),
-        }
     }
 
     /// The first row from `start` on that is not `before`.
@@ -1655,11 +1643,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let Some(mut header) = cap.clip_header(raw) else { return Ok(None); };
         let table = &self.read.scan.table.name.table;
         let erasures = self.read.snapshot.lineage_erasures();
-        if header.op == EventOp::Put && matches!(rows, ActiveRows::Live { .. })
-            && let [column] = unit_mask_columns(erasures, table)
-            && let Some((batch, row)) = rows.compact_attachments(ordinal, column)?
-        {
-            let Some(op) = masked_compact_event_op(erasures, table, batch, row, header)? else { return Ok(None); };
+        if header.op == EventOp::Put && !unit_mask_columns(erasures, table).is_empty() {
+            let (_, batch, row) = rows.batch(ordinal)?;
+            let Some(op) = masked_batch_event_op(
+                erasures, table, batch, row as usize, header, self.read.evaluator.memory(),
+            )? else { return Ok(None); };
             header.op = self.visibility.project_operation(op);
             Ok(Some(header))
         } else {
@@ -2764,7 +2752,7 @@ mod pruning_tests {
     }
 
     #[test]
-    fn compact_masks_follow_physical_rows_and_preserve_attachment_validation() {
+    fn masks_follow_physical_rows_and_preserve_attachment_validation() {
         use rtdb_fold_core::erasure::EraseMark;
         use rtdb_fold_persisted::live::TableWrite;
         use rtdb_storage_encoding::{position::TxId, time::EventPosition};
@@ -2790,14 +2778,18 @@ mod pruning_tests {
             assert!(batch.is_compact() && batch.resident_view().is_none());
             (ActiveRows::Live { table: Arc::new(table), rows }, batch)
         };
-        let events = [put(2, &[b"open", b"closed"]), put(1, &[b"open"]), put(3, &[b"closed"])];
+        let mut events = [put(2, &[b"open", b"closed"]), put(1, &[b"open"]), put(3, &[b"closed"])];
         let (rows, batch) = page(&events, schema_fields(true));
+        events.sort_by_key(|event| event.iid);
+        let file = ActiveRows::File(IndexBatch::copy_events_with_put_schema(&events, &schema_fields(true), &memory).unwrap());
         let cap = PageHide::default();
         let pressure = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
-        for (i, expected) in [Some(EventOp::Put), Some(EventOp::Redacted), None].into_iter().enumerate() {
-            let raw = rows.header(i).unwrap();
-            let visible = scan.visible_head(&rows, i, raw, &cap, true).unwrap();
-            assert_eq!(visible, expected.map(|op| EventHeader { op, ..raw }));
+        for active in [&rows, &file] {
+            for (i, expected) in [Some(EventOp::Put), Some(EventOp::Redacted), None].into_iter().enumerate() {
+                let raw = active.header(i).unwrap();
+                let visible = scan.visible_head(active, i, raw, &cap, true).unwrap();
+                assert_eq!(visible, expected.map(|op| EventHeader { op, ..raw }));
+            }
         }
         assert!(batch.resident_view().is_none());
         drop(pressure);

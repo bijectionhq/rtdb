@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::header_range::HeaderRange;
-use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, EventRef, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_domain::typed_tables::unit_columns;
@@ -81,15 +81,58 @@ pub fn masked_event_op(
     Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))
 }
 
-/// Zero-Arrow compact variant of [`masked_event_op`].
-pub fn masked_compact_event_op(
-    masks: &LineageErasures, table: &TableRef, batch: &crate::live::IndexBatch, row: usize, header: EventHeader,
+/// A query must report an unreadable attachment when the slot requires it.
+/// The maintenance reader may instead set that row aside as damaged.
+fn read_arrow_units_closed(
+    masks: &LineageErasures, table: &TableRef, header: EventHeader, event: &EventRef<'_>,
+    columns: &[&str], memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<bool> {
+    if let Some(units) = event.delete_units() {
+        return Ok(raw_units_closed(
+            masks, is_receipts_table(table), masks.has_closed_units(), header.version().transaction_version().0,
+            rtdb_format::event::encoded_units(units),
+        ));
+    }
+    if let Some(closed) = try_arrow_units_closed(masks, table, header, event, columns) {
+        return Ok(closed);
+    }
+    Ok(closes_any(masks, table, header, &rtdb_catalog::erasure_units_of(table, event, memory)?))
+}
+
+/// Reuse the event already borrowed for an Arrow projection.
+pub(crate) fn masked_arrow_event_op(
+    masks: &LineageErasures, table: &TableRef, header: EventHeader, event: &EventRef<'_>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<EventOp>> {
-    let table_erased = masks.table(table);
-    let unit_col = unit_mask_columns(masks, table).first().and_then(|c| batch.compact_col_index(c));
-    let mask = compact_event_mask_indexed(
-        masks, table_erased, is_receipts_table(table), masks.has_closed_units(), unit_col, batch, row, header,
-    );
+    let mask = event_mask(masks, table, header, |columns| {
+        read_arrow_units_closed(masks, table, header, event, columns, memory)
+    })?;
+    Ok(read_op::operation(mask, header.op))
+}
+
+/// Resolve the clipped header before opening any attachment of the corresponding physical row.
+/// A compact binary list lends the same units as its Arrow view without constructing that view.
+pub fn masked_batch_event_op(
+    masks: &LineageErasures, table: &TableRef, batch: &crate::live::IndexBatch, row: usize, header: EventHeader,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<Option<EventOp>> {
+    use crate::live::CompactCellRef;
+
+    let mask = event_mask(masks, table, header, |columns| {
+        if batch.is_compact() && let [column] = columns {
+            let Some(index) = batch.compact_col_index(column) else { return Ok(false); };
+            match batch.compact_cell_at(row, index) {
+                Some(CompactCellRef::Null) => return Ok(false),
+                Some(CompactCellRef::BinaryList(list)) => return Ok(raw_units_closed(
+                    masks, is_receipts_table(table), masks.has_closed_units(), header.version().transaction_version().0,
+                    list.iter(),
+                )),
+                _ => {}
+            }
+        }
+        let event = batch.view().borrow_event(row)?;
+        read_arrow_units_closed(masks, table, header, &event, columns, memory)
+    })?;
     Ok(read_op::operation(mask, header.op))
 }
 
@@ -614,10 +657,24 @@ mod tests {
             }.maybe()),
         ]);
         let batch = rtdb_format::batch::EventBatch::new(rtdb_format::batch::build_event_batch(&events, Some(row_fields), None).unwrap()).unwrap();
+        let tight = MemoryBudget::new(1);
         let expected = [EventMask::Redact, EventMask::Retain, EventMask::Retain, EventMask::Retain];
         for (row, exp) in expected.into_iter().enumerate() {
             let ev = batch.borrow_event(row).unwrap();
             assert_eq!(page_event_mask(&masks, &table, &ev, &memory).unwrap(), exp);
+            assert_eq!(masked_arrow_event_op(&masks, &table, ev.header(), &ev, &tight).unwrap(), read_op::operation(exp, EventOp::Put));
+        }
+
+        for invalid in [Value::Binary(b"closed".to_vec()), Value::list(vec![Value::Binary(b"closed".to_vec()), Value::Null])] {
+            let fields = StructFields::from([
+                ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+                (UNITS.into(), invalid.logical_type()),
+            ]);
+            let rows = rtdb_format::batch::build_event_batch(&[make(5, invalid)], Some(fields), None).unwrap();
+            let damaged = rtdb_format::batch::EventBatch::new(rows).unwrap();
+            let ev = damaged.borrow_event(0).unwrap();
+            assert_eq!(masked_arrow_event_op(&masks, &table, ev.header(), &ev, &memory).unwrap_err().code,
+                rtdb_catalog::errors::INVALID_ROW);
         }
 
         // Receipts table Arrow batch with withheld, lineage, and unit dependencies.
@@ -644,9 +701,16 @@ mod tests {
             }),
         ]);
         let rec_batch = rtdb_format::batch::EventBatch::new(rtdb_format::batch::build_event_batch(&rec_events, Some(rec_fields), None).unwrap()).unwrap();
-        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(0).unwrap(), &memory).unwrap(), EventMask::Redact);
-        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(1).unwrap(), &memory).unwrap(), EventMask::Retain);
-        assert_eq!(page_event_mask(&masks, &receipts, &rec_batch.borrow_event(2).unwrap(), &memory).unwrap(), EventMask::Redact);
+        for (row, exp) in [EventMask::Redact, EventMask::Retain, EventMask::Redact].into_iter().enumerate() {
+            let ev = rec_batch.borrow_event(row).unwrap();
+            assert_eq!(page_event_mask(&masks, &receipts, &ev, &memory).unwrap(), exp);
+            assert_eq!(masked_arrow_event_op(&masks, &receipts, ev.header(), &ev, &tight).unwrap(),
+                read_op::operation(exp, EventOp::Put));
+        }
+        let withheld = rec_batch.borrow_event(0).unwrap();
+        assert_eq!(masked_arrow_event_op(
+            &LineageErasures::default(), &receipts, withheld.header(), &withheld, &tight,
+        ).unwrap(), Some(EventOp::Redacted));
 
         // Empty list (`List<Nothing>`) and all-null `_units` hit the zero-alloc fast path directly.
         let empty_fields = rtdb_storage_encoding::ordered::StructFields::from([

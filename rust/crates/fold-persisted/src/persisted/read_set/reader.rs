@@ -1089,9 +1089,9 @@ mod range_reads {
                 let page = source.event_batch();
                 let event = page.borrow_event(row)?;
                 let erased = self.snapshot.lineage_erasures();
-                let Some(op) = crate::erasure::masked_event_op(erased, table, header, || {
-                    rtdb_catalog::erasure_units_of(table, &event, &self.memory)
-                })? else { return Ok(None); };
+                let Some(op) = crate::erasure::masked_arrow_event_op(erased, table, header, &event, &self.memory)? else {
+                    return Ok(None);
+                };
                 header.op = op;
                 let put = if op == EventOp::Put { project(&event)? } else { None };
                 Ok(Some(ProjectedEvent { header, put }))
@@ -1108,7 +1108,7 @@ mod range_reads {
                 let erased = self.snapshot.lineage_erasures();
                 match source {
                     EventSource::Compact(batch) => {
-                        let Some(op) = crate::erasure::masked_compact_event_op(erased, table, batch, row, header)? else {
+                        let Some(op) = crate::erasure::masked_batch_event_op(erased, table, batch, row, header, &self.memory)? else {
                             return Ok(None);
                         };
                         header.op = op;
@@ -1117,9 +1117,9 @@ mod range_reads {
                     }
                     EventSource::Batch(page) => {
                         let event = page.borrow_event(row)?;
-                        let Some(op) = crate::erasure::masked_event_op(erased, table, header, || {
-                            rtdb_catalog::erasure_units_of(table, &event, &self.memory)
-                        })? else { return Ok(None); };
+                        let Some(op) = crate::erasure::masked_arrow_event_op(erased, table, header, &event, &self.memory)? else {
+                            return Ok(None);
+                        };
                         header.op = op;
                         let put = if op == EventOp::Put { project(&event)? } else { None };
                         Ok(Some(ProjectedEvent { header, put }))
