@@ -10,7 +10,7 @@ use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use crate::{
-    projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
+    projection::{FlatRouting, Kind, Ordered, PostingTail, Projection, RowImage, VectorRouting},
     router::CommittedRouter,
     section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice},
 };
@@ -206,11 +206,11 @@ fn write_slices<I: ProjectableImage>(
     projection: &Projection, stamp: (u64, i64), image: &I, projected: &dyn RowImage, routing: &dyn VectorRouting,
     changes: &[Change], entries: &mut Vec<SignedEntry>,
 ) {
-    const SLICE_BYTES: usize = 2 * size_of::<i64>();
+    const SLICE_BYTES: usize = PostingTail::SLICE_BYTES;
     let changes = changes.iter().filter(|change| derive_w35_step::holds_instant(change.slice.0, change.slice.1));
     let mut remaining = changes.clone().count();
     if remaining == 0 { return; }
-    let mut postings = projection.postings(projected, routing);
+    let mut postings = projection.postings(projected, routing, PostingTail::SLICED);
     let bodies = postings.as_mut_slice();
     if bodies.is_empty() { return; }
     let version = projected.version();

@@ -268,7 +268,32 @@ struct EntryFrame {
     id: Vec<u8>,
 }
 
-fn keyed(prefix: &[u8], body: &[u8], id: &[u8]) -> Vec<u8> { [prefix, body, id].concat() }
+/// Leave the version, slice and expiry to the signer, but budget their bytes when allocating the buffers.
+#[derive(Clone, Copy)]
+pub(crate) struct PostingTail {
+    key: usize,
+    payload: usize,
+}
+
+impl PostingTail {
+    const NONE: Self = Self { key: 0, payload: 0 };
+    pub(crate) const SLICE_BYTES: usize = 2 * size_of::<i64>();
+    pub(crate) const SLICED: Self = Self {
+        key: VersionId::ENCODED + Self::SLICE_BYTES,
+        payload: size_of::<i64>(),
+    };
+}
+
+fn joined<const N: usize>(parts: [&[u8]; N], tail: usize) -> Vec<u8> {
+    let capacity = parts.iter().fold(tail, |room, part| room.saturating_add(part.len()));
+    let mut buffer = Vec::with_capacity(capacity);
+    for part in parts { buffer.extend_from_slice(part); }
+    buffer
+}
+
+/// One tag and a fixed-width word per ordinary numeric field.
+/// Variable-width fields can still grow the buffer.
+fn field_room(count: usize) -> usize { count.saturating_mul(1 + size_of::<u64>()) }
 
 /// The entries one row version derives, before they are signed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -453,13 +478,13 @@ impl Projection {
 
     /// SQL spatial filters use the row's SQL atom codec, including its unordered sentinel.
     /// Typed filters retain the stored field bits, including NaN payloads.
-    fn filter_payload(&self, row: &dyn RowImage) -> Vec<u8> {
+    fn filter_payload(&self, row: &dyn RowImage, tail: usize) -> Vec<u8> {
         let form = match self.kind {
             Kind::Spatial { encoding: SpatialEncoding::SqlCover { .. }, .. } => KeyForm(Form::Ordered),
             Kind::Ordered(_) | Kind::Text { .. } | Kind::SqlText { .. } | Kind::Vector { .. }
             | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. } => KeyForm(Form::Retained),
         };
-        let mut payload = Vec::new();
+        let mut payload = Vec::with_capacity(field_room(self.filters.len()).saturating_add(tail));
         for filter in &self.filters {
             if !form.append(row, filter, &mut payload) {
                 retained_field(&FieldValue::Null, &mut payload);
@@ -478,71 +503,73 @@ impl Projection {
     fn frame(&self, row: &dyn RowImage) -> Option<EntryFrame> {
         let prefix = self.prefix(row, 0)?;
         let id = ordered_component(row.id());
-        Some(EntryFrame { prefix, filters: self.filter_payload(row), id })
+        Some(EntryFrame { prefix, filters: self.filter_payload(row, 0), id })
     }
 
-    fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Option<PostingBody> {
+    fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage, tail: PostingTail) -> Option<PostingBody> {
         let form = ordered.key_form();
         let id = row.id();
-        let mut key = self.prefix(row, id.len().saturating_add(32))?;
+        let fields = field_room(self.partitions.len().saturating_add(ordered.columns().len()));
+        let room = projection_step::entry_capacity_hint(id.len().saturating_add(2), fields, tail.key);
+        let mut key = self.prefix(row, room)?;
         for column in ordered.columns() {
             if !form.append(row, column, &mut key) { return None; }
         }
         key.reserve(id.len().saturating_add(2));
         ordered_bytes(id, &mut key);
-        let filters = self.filter_payload(row);
+        let filters = self.filter_payload(row, tail.payload);
         Some((key, filters, self.contribution(row, 0)))
     }
 
     /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
     /// index, the router generation in force. No I/O, no clock.
     pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
-        match self.postings(row, routing) {
+        match self.postings(row, routing, PostingTail::NONE) {
             Postings::Single(entry) => Derived { entries: entry.into_iter().collect() },
             Postings::Many(derived) => derived,
         }
     }
 
-    pub(crate) fn postings(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Postings {
+    pub(crate) fn postings(&self, row: &dyn RowImage, routing: &dyn VectorRouting, tail: PostingTail) -> Postings {
         match &self.kind {
-            Kind::Ordered(ordered) => Postings::Single(self.derive_ordered(ordered, row)),
+            Kind::Ordered(ordered) => Postings::Single(self.derive_ordered(ordered, row, tail)),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
-                Postings::Many(self.derive_text(column, *analyzer, row))
+                Postings::Many(self.derive_text(column, *analyzer, row, tail))
             }
-            Kind::Spatial { column, .. } => Postings::Many(self.derive_spatial(column, row)),
+            Kind::Spatial { column, .. } => Postings::Many(self.derive_spatial(column, row, tail)),
             Kind::Vector { column, dimensions, encoding, .. } => {
-                Postings::Single(self.derive_vector(column, *dimensions, encoding, row, routing))
+                Postings::Single(self.derive_vector(column, *dimensions, encoding, row, routing, tail))
             }
         }
     }
 
-    fn derive_text(&self, column: &str, analyzer: Analyzer, row: &dyn RowImage) -> Derived {
+    fn derive_text(&self, column: &str, analyzer: Analyzer, row: &dyn RowImage, tail: PostingTail) -> Derived {
         let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
         let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
         let (length, frequencies) = analyze_document(analyzer, text);
         let mut entries = Vec::with_capacity(projection_step::text_entry_count(frequencies.len()));
-        entries.push((keyed(&prefix, &[TEXT_DOCUMENT], &id), filters.clone(), self.contribution(row, i64::from(length))));
+        let key = joined([&prefix, &[TEXT_DOCUMENT], &id], tail.key);
+        let document = joined([&filters], tail.payload);
+        entries.push((key, document, self.contribution(row, i64::from(length))));
+        let fixed = projection_step::entry_capacity_hint(prefix.len(), id.len(), tail.key);
         for (term, frequency) in frequencies {
-            let mut key = Vec::with_capacity(prefix.len() + 1 + term.len().saturating_add(2) + id.len());
+            let mut key = Vec::with_capacity(projection_step::entry_capacity_hint(fixed, term.len(), 3));
             key.extend_from_slice(&prefix);
             key.push(TEXT_TERM);
             ordered_bytes(term.as_bytes(), &mut key);
             key.extend_from_slice(&id);
-            let mut payload = Vec::with_capacity(filters.len() + 8);
-            payload.extend_from_slice(&filters);
-            payload.extend_from_slice(&frequency.to_be_bytes());
-            payload.extend_from_slice(&length.to_be_bytes());
+            let payload = joined([&filters, &frequency.to_be_bytes(), &length.to_be_bytes()], tail.payload);
             entries.push((key, payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
         }
         Derived { entries }
     }
 
-    fn derive_spatial(&self, column: &str, row: &dyn RowImage) -> Derived {
+    fn derive_spatial(&self, column: &str, row: &dyn RowImage, tail: PostingTail) -> Derived {
         let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
         let mut entries = Vec::new();
         row.spatial(column).project(|key, residual| {
-            let payload = [filters.as_slice(), residual].concat();
-            entries.push((keyed(&prefix, key, &id), payload, self.contribution(row, 0)));
+            let payload = joined([&filters, residual], tail.payload);
+            entries.push((joined([&prefix, key, &id], tail.key), payload, self.contribution(row, 0)));
         });
         Derived { entries }
     }
@@ -554,23 +581,27 @@ impl Projection {
         encoding: &VectorEncoding,
         row: &dyn RowImage,
         routing: &dyn VectorRouting,
+        tail: PostingTail,
     ) -> Option<PostingBody> {
         let generation = routing.generation();
         let posting = vector_posting(row, column, dimensions, encoding, generation)?;
         let id = row.id();
         let id_len = id.len().saturating_add(2);
-        let mut key = self.prefix(row, id_len.saturating_add(cell_bytes(&[])))?;
-        let mut payload = self.filter_payload(row);
+        let mut key = self.prefix(row, projection_step::entry_capacity_hint(id_len, cell_bytes(&[]), tail.key))?;
+        let body = match &posting {
+            VectorPosting::Cell { point, exact } => size_of_val(exact.as_slice()).saturating_add(binary_code_bytes(point).len()),
+            VectorPosting::Exception(_) => 0,
+        };
+        let mut payload = self.filter_payload(row, body.saturating_add(tail.payload));
         match posting {
             VectorPosting::Cell { point, exact } => {
                 let path = routing.route(&point);
-                key.reserve(id_len.saturating_add(cell_bytes(&path)));
+                key.reserve_exact(projection_step::entry_capacity_hint(id_len, cell_bytes(&path), tail.key));
                 key.extend_from_slice(&generation.to_be_bytes());
                 append_cell_path(&mut key, &path);
-                let code = binary_code_bytes(&point);
-                payload.reserve_exact(size_of_val(exact.as_slice()).saturating_add(code.len()));
+                payload.reserve_exact(body.saturating_add(tail.payload));
                 for component in exact { payload.extend_from_slice(&component.to_be_bytes()); }
-                payload.extend(code);
+                payload.extend(binary_code_bytes(&point));
             }
             VectorPosting::Exception(tag) => {
                 key.extend_from_slice(&SQL_VECTOR_EXCEPTIONS.to_be_bytes());
@@ -599,7 +630,7 @@ impl Projection {
         for (sign, row) in [(Sign::Minus, before), (Sign::Plus, after)] {
             let Some(row) = row else { continue };
             let version = row.version();
-            self.postings(row, routing).append_signed(signed, |(key, payload, summary)| SignedEntry {
+            self.postings(row, routing, PostingTail::NONE).append_signed(signed, |(key, payload, summary)| SignedEntry {
                 key, version, at, time, sign, payload, summary,
             });
         }
@@ -922,13 +953,13 @@ mod tests {
     fn singleton_postings_move_into_the_section_with_original_key_and_payload_storage() {
         let row = version(1, [("rank", Owned::Int(5)), ("v", Owned::Vector(vec![1.0, -0.5]))]);
         let vector = vectors(VectorEncoding::Typed { model: None });
-        assert!(matches!(vector.postings(&version(2, []), &FlatRouting), Postings::Single(None)));
+        assert!(matches!(vector.postings(&version(2, []), &FlatRouting, PostingTail::NONE), Postings::Single(None)));
         let ordered = Projection {
             filters: vec!["rank".into()],
             ..projection(Kind::Ordered(Ordered::Rows { columns: vec!["rank".into()] }))
         };
         for projection in [ordered, vector, vectors(VectorEncoding::SqlCosine)] {
-            let mut postings = projection.postings(&row, &Learned);
+            let mut postings = projection.postings(&row, &Learned, PostingTail::NONE);
             assert!(matches!(postings, Postings::Single(Some(_))));
             let [(key, payload, _)] = postings.as_mut_slice() else { panic!("one posting") };
             let storage = (key.as_ptr(), payload.as_ptr());
@@ -942,6 +973,44 @@ mod tests {
             projection.delta((5, 12), Some(&row), None, &Learned, &mut delta);
             assert_eq!(entries, delta);
         }
+    }
+
+    #[test]
+    fn signing_has_room_for_version_slice_and_expiry_in_each_posting_buffer() {
+        let check = |projection: &Projection, row: &Version, expected: usize| {
+            let mut postings = projection.postings(row, &FlatRouting, PostingTail::SLICED);
+            let entries = postings.as_mut_slice();
+            assert_eq!(entries.len(), expected);
+            assert_eq!(&*entries, projection.derive(row, &FlatRouting).entries.as_slice());
+            for (key, payload, _) in entries {
+                assert!(key.capacity() >= key.len() + VersionId::ENCODED + 16);
+                assert!(payload.capacity() >= payload.len() + 8);
+                let buffers = (key.as_ptr(), payload.as_ptr());
+                row.version().encode(key);
+                crate::section::ValidSlice { from: -15, to: 22 }.append(key);
+                payload.extend_from_slice(&i64::MAX.to_be_bytes());
+                assert_eq!(buffers, (key.as_ptr(), payload.as_ptr()));
+            }
+        };
+        let mut row = version(1, [
+            ("rank", Owned::Int(7)), ("body", Owned::Text("one two one")), ("at", Owned::Point(1.0, 0.5)),
+            ("v", Owned::Vector(vec![1.0; usize::from(MAX_DIMENSIONS)])),
+        ]);
+        for encoding in [VectorEncoding::SqlCosine, VectorEncoding::Typed { model: None }] {
+            let vector = Projection {
+                filters: vec!["rank".into()],
+                ..projection(Kind::Vector {
+                    column: "v".into(), dimensions: MAX_DIMENSIONS, encoding, router: RouterScheme::LearnedPerPartition,
+                })
+            };
+            check(&vector, &row, 1);
+        }
+        check(&vectors(VectorEncoding::SqlCosine), &version(2, []), 1);
+        check(&projection(Kind::Ordered(Ordered::SlicedRows { columns: vec!["rank".into()] })), &row, 1);
+        row.place = b"a\0b".to_vec();
+        row.id = b"x\0y".to_vec();
+        check(&projection(Kind::Spatial { column: "at".into(), encoding: SpatialEncoding::TypedPoint }), &row, 1);
+        check(&projection(Kind::Text { column: "body".into(), analyzer: Analyzer::Simple }), &row, 3);
     }
 
     #[test]
@@ -1000,7 +1069,7 @@ mod tests {
             let entries = sql.derive(&row, &FlatRouting).entries;
             assert_eq!(entries.len(), 1);
             assert_eq!(entries[0].0, key);
-            assert_eq!(entries[0].1, sql.filter_payload(&row));
+            assert_eq!(entries[0].1, sql.filter_payload(&row, 0));
             assert!(sql.derive(&row, &Learned).entries.is_empty());
         }
     }
