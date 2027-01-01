@@ -27,6 +27,30 @@ pub(crate) fn hash_join_row(
     Key::for_columns(batch, row, shape, positions, context)?.hash(hashing)
 }
 
+/// Append the key hashes of one page to the caller's funded buffer.
+pub(crate) fn hash_join_page(
+    batch: &ColumnBatch, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
+    hashes: &mut Vec<u32>,
+) -> Result<()> {
+    let keys = match join_key_step::hash_page(batch.len, positions) {
+        HashPage::Empty => return Ok(()),
+        HashPage::ByRow => None,
+        HashPage::Project(order) => KeyColumns::projection(batch, order).bind_typed(context)?,
+    };
+    if let Some(keys) = keys {
+        let start = hashes.len();
+        hashes.resize(sum_of(start, batch.len).ok_or_else(size_error)?, 0);
+        let page = hashes.get_mut(start..).ok_or_else(|| super::broken("A build page has no hashes"))?;
+        keys.hash_into(page, context, hashing)?;
+    } else {
+        for row in 0..batch.len {
+            context.check_cancelled_at(row)?;
+            hashes.push(hash_join_row(batch, row, positions, shape, hashing, context)?);
+        }
+    }
+    Ok(())
+}
+
 /// The `rows` rows of `batches` by the hash of their keys, numbered through all batches.
 pub(crate) fn index_rows(
     batches: &[ColumnBatch], rows: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
@@ -34,22 +58,7 @@ pub(crate) fn index_rows(
     let _hashes = context.memory().reserve(hash_bytes(rows).ok_or_else(size_error)?)?;
     let mut hashes = Vec::with_capacity(rows);
     for batch in batches {
-        let keys = match join_key_step::hash_page(batch.len, positions) {
-            HashPage::Empty => continue,
-            HashPage::ByRow => None,
-            HashPage::Project(order) => KeyColumns::projection(batch, order).bind_typed(context)?,
-        };
-        if let Some(keys) = keys {
-            let start = hashes.len();
-            hashes.resize(sum_of(start, batch.len).ok_or_else(size_error)?, 0);
-            let page = hashes.get_mut(start..).ok_or_else(|| super::broken("A build page has no hashes"))?;
-            keys.hash_into(page, context, hashing)?;
-        } else {
-            for row in 0..batch.len {
-                context.check_cancelled_at(row)?;
-                hashes.push(hash_join_row(batch, row, positions, shape, hashing, context)?);
-            }
-        }
+        hash_join_page(batch, positions, shape, hashing, context, &mut hashes)?;
     }
     HashIndex::new(&hashes, context.memory())
 }
