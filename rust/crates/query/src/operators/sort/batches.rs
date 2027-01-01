@@ -21,7 +21,7 @@ use super::super::morsel::MorselConfig;
 use super::super::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
 use super::sort_step;
-use super::flat_order::{FlatKey, SortColumn, SortKey, SortKind, flat_key_bytes};
+use super::flat_order::{FlatKey, FlatLayout, SortColumn, SortKey, SortKind};
 use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep, SemanticRows};
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
@@ -545,14 +545,14 @@ fn sort_input_bytes(batch: &ColumnBatch, keys: &[usize], work: &dyn SortWork) ->
 /// every row use structural keys, including rows already held by the block.
 #[derive(Clone, Copy)]
 enum BlockSize {
-    Flat(usize),
+    Flat { payload: usize, layout: FlatLayout },
     Structural(usize),
 }
 
 impl BlockSize {
     fn projected(self, rows: usize, width: usize, scratch: usize) -> usize {
         let (held, keys) = match self {
-            Self::Flat(payload) => (payload, flat_key_bytes(rows, width)),
+            Self::Flat { payload, layout } => (payload, layout.key_bytes(rows, width)),
             Self::Structural(bytes) => (bytes, sort_step::slots(rows, size_of::<Option<Key>>())),
         };
         sort_step::block_storage(held, keys, rows, size_of::<usize>(), scratch)
@@ -576,7 +576,7 @@ impl Block {
         Ok(Self {
             batches: vec![],
             positions: vec![],
-            size: BlockSize::Flat(0),
+            size: BlockSize::Flat { payload: 0, layout: FlatLayout::DenseWords },
             scratch: memory.reserve(256)?,
         })
     }
@@ -585,17 +585,19 @@ impl Block {
         let work = plan.work.as_ref();
         let held = match self.size {
             BlockSize::Structural(bytes) => bytes,
-            BlockSize::Flat(payload) => {
+            BlockSize::Flat { payload, mut layout } => {
                 if sort_step::flat_shape(columns.len(), types.values.len(), plan.order.len())
                     && columns.iter().zip(&types.values).all(|(&index, ty)| {
                         let Some(kind) = SortKind::of(ty) else { return false };
                         batch.columns.get(index).is_some_and(|column| {
-                            SortColumn::bind(column, batch.len, kind).is_some()
-                                && covered_arrow_key(column, batch.len, ty, work.memory())
+                            let Some(reader) = SortColumn::bind(column, batch.len, kind) else { return false };
+                            layout = layout.including(reader);
+                            covered_arrow_key(column, batch.len, ty, work.memory())
                         })
                     })
                 {
-                    return Ok(BlockSize::Flat(sort_step::charge(payload, batch.working_set_bytes(work.memory())?)));
+                    let payload = sort_step::charge(payload, batch.working_set_bytes(work.memory())?);
+                    return Ok(BlockSize::Flat { payload, layout });
                 }
                 // Charge the earlier pages once on transition, before the spill decision.
                 let mut total = 0usize;
@@ -626,7 +628,7 @@ impl Block {
         let scratch = super::super::sole(&mut self.scratch)?;
         scratch.extend(base)?;
         match size {
-            BlockSize::Flat(_) => plan.work.check_cancelled()?,
+            BlockSize::Flat { .. } => plan.work.check_cancelled()?,
             BlockSize::Structural(_) => observe_scalar_keys(&batch, columns, shape, types, plan)?,
         }
         self.positions.reserve_exact(batch.len);
@@ -667,17 +669,18 @@ impl Block {
         super::super::sole(scratch)?.settle_to(bytes)
     }
 
-    fn flat_order(&self, plan: &SortPlan, columns: &[usize], types: &KeyTypes) -> Result<Vec<usize>> {
+    fn flat_order(&self, plan: &SortPlan, columns: &[usize], types: &KeyTypes, layout: FlatLayout) -> Result<Vec<usize>> {
         let len = self.positions.len();
         if sort_step::already_ordered(len) { return Ok((0..len).collect()); }
         let work = plan.work.as_ref();
         work.check_cancelled()?;
         ZoneId::parse(work.timezone())?;
-        let _storage = work.memory().reserve(flat_key_bytes(len, columns.len()))?;
+        let _storage = work.memory().reserve(layout.key_bytes(len, columns.len()))?;
         let mut keys = Vec::with_capacity(columns.len());
         for ((&index, ty), expr) in columns.iter().zip(&types.values).zip(&plan.order) {
             let kind = SortKind::of(ty).ok_or_else(absent_row)?;
-            let mut key = FlatKey::new(SortKey { kind, descending: expr.descending, nulls_first: expr.nulls_first }, len);
+            let sort = SortKey { kind, descending: expr.descending, nulls_first: expr.nulls_first };
+            let mut key = FlatKey::new(sort, len, layout);
             for source in &self.batches {
                 let batch = &source.as_ref().ok_or_else(absent_row)?.batch;
                 let column = super::super::column_at(batch, index)?;
@@ -715,7 +718,7 @@ impl Block {
         let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
         let _temporary = plan.work.memory().reserve(sort_scratch_bytes(len)?)?;
         let mut order = match self.size {
-            BlockSize::Flat(_) => self.flat_order(plan, key_columns, types)?,
+            BlockSize::Flat { layout, .. } => self.flat_order(plan, key_columns, types, layout)?,
             BlockSize::Structural(_) => self.structural_order(plan, key_columns, shape)?,
         };
         order.truncate(limit);
@@ -1707,26 +1710,51 @@ mod bound_tests {
         }
     }
 
-    #[test]
-    fn a_late_mixed_page_reprices_all_keys_and_keeps_exact_numeric_order() {
-        let memory = MemoryBudget::new(1 << 20);
+    fn integer_plan(memory: &Arc<MemoryBudget>) -> SortPlan {
         let field = rtdb_plan::Field {
             id: rtdb_plan::ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::I64),
         };
-        let plan = SortPlan {
+        SortPlan {
             order: vec![SortExpr { expr: field.expression(), descending: false, nulls_first: false }],
             schema: Arc::new(Schema::new(vec![field]).unwrap()),
             limit: u64::MAX,
-            work: Arc::new(TestWork(Arc::clone(&memory), "UTC")),
-        };
+            work: Arc::new(TestWork(Arc::clone(memory), "UTC")),
+        }
+    }
+
+    #[test]
+    fn a_null_page_widens_all_earlier_words_before_the_spill_decision() {
+        let memory = MemoryBudget::new(1 << 20);
+        let plan = integer_plan(&memory);
+        let mut types = KeyTypes::declared(&plan).unwrap();
+        let mut block = Block::new(&memory).unwrap();
+        let first = page(&[3, 1, 2], &memory);
+        let size = block.including(&first, &[0], &types, &plan).unwrap();
+        assert!(matches!(size, BlockSize::Flat { layout: FlatLayout::DenseWords, .. }));
+        block.append(first, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
+        let next = ColumnBatch::from_rows(&[vec![Value::Null]], &memory).unwrap();
+        let size = block.including(&next, &[0], &types, &plan).unwrap();
+        let BlockSize::Flat { payload, layout: FlatLayout::General } = size else { panic!("expected nullable words") };
+        assert_eq!(size.projected(4, 1, 0), sort_step::block_storage(
+            payload, FlatLayout::General.key_bytes(4, 1), 4, size_of::<usize>(), 0,
+        ));
+        block.append(next, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
+        let run = block.order(&plan, &[0], BatchShape::Native, &types).unwrap();
+        assert_eq!(run.order.as_slice(), [1, 2, 0, 3]);
+    }
+
+    #[test]
+    fn a_late_mixed_page_reprices_all_keys_and_keeps_exact_numeric_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        let plan = integer_plan(&memory);
         let mut types = KeyTypes::declared(&plan).unwrap();
         let mut block = Block::new(&memory).unwrap();
         let first = page(&[9_007_199_254_740_993, 1], &memory);
         let next = ColumnBatch::from_rows(&[vec![Value::F64(9_007_199_254_740_992.0)], vec![Value::I64(1)]], &memory).unwrap();
         let full = [&first, &next].into_iter().map(|batch| sort_input_bytes(batch, &[0], plan.work.as_ref()).unwrap()).sum::<usize>();
         let size = block.including(&first, &[0], &types, &plan).unwrap();
-        assert!(matches!(size, BlockSize::Flat(_)));
+        assert!(matches!(size, BlockSize::Flat { layout: FlatLayout::DenseWords, .. }));
         block.append(first, size, &[0], BatchShape::Native, &mut types, &plan).unwrap();
         let size = block.including(&next, &[0], &types, &plan).unwrap();
         assert!(matches!(size, BlockSize::Structural(bytes) if bytes == full));

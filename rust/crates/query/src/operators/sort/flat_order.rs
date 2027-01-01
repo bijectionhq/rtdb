@@ -178,6 +178,7 @@ fn first_word(bytes: &[u8]) -> u64 {
 /// One slot per row. Byte keys borrow their complete value from the input, including
 /// the suffix of keys that share the same first word.
 enum FlatCells<'a> {
+    Dense(Vec<u64>),
     Words(Vec<Option<u64>>),
     Bytes(Vec<Option<&'a [u8]>>),
 }
@@ -188,8 +189,10 @@ pub(super) struct FlatKey<'a> {
 }
 
 impl<'a> FlatKey<'a> {
-    pub(super) fn new(key: SortKey, rows: usize) -> Self {
-        let cells = if key.is_word() {
+    pub(super) fn new(key: SortKey, rows: usize, layout: FlatLayout) -> Self {
+        let cells = if layout == FlatLayout::DenseWords {
+            FlatCells::Dense(Vec::with_capacity(rows))
+        } else if key.is_word() {
             FlatCells::Words(Vec::with_capacity(rows))
         } else {
             FlatCells::Bytes(Vec::with_capacity(rows))
@@ -202,6 +205,9 @@ impl<'a> FlatKey<'a> {
             work.check_cancelled()?;
             let chunk = start..rows.min(start.saturating_add(1024));
             match &mut self.cells {
+                FlatCells::Dense(words) => for row in chunk {
+                    words.push(column.word(row).ok_or_else(|| super::super::broken("A dense sort word is absent"))?);
+                },
                 FlatCells::Words(words) => words.extend(chunk.map(|row| column.word(row))),
                 FlatCells::Bytes(bytes) => bytes.extend(chunk.map(|row| column.bytes(row))),
             }
@@ -213,6 +219,9 @@ impl<'a> FlatKey<'a> {
         if let [key] = keys {
             let check = || work.check_cancelled();
             let ordered = match &key.cells {
+                FlatCells::Dense(words) if words.len() == len => {
+                    ordered_run(words, |a, b| key.key.words(Some(a), Some(b)), check)?
+                }
                 FlatCells::Words(words) if words.len() == len => ordered_run(words, |a, b| key.key.words(a, b), check)?,
                 FlatCells::Bytes(values) if values.len() == len => ordered_run(values, |a, b| key.key.compare_bytes(a, b), check)?,
                 _ => None,
@@ -247,6 +256,9 @@ impl<'a> FlatKey<'a> {
     fn compare(&self, left: usize, right: usize) -> Result<Ordering> {
         let missing = || super::super::broken("A flat sort row has no key cell");
         match &self.cells {
+            FlatCells::Dense(words) => Ok(self.key.words(
+                Some(*words.get(left).ok_or_else(missing)?), Some(*words.get(right).ok_or_else(missing)?),
+            )),
             FlatCells::Words(words) => Ok(self.key.words(
                 *words.get(left).ok_or_else(missing)?, *words.get(right).ok_or_else(missing)?,
             )),
@@ -257,10 +269,30 @@ impl<'a> FlatKey<'a> {
     }
 }
 
-pub(super) fn flat_key_bytes(rows: usize, width: usize) -> usize {
-    sort_step::flat_storage(
-        rows, width, size_of::<FlatKey<'_>>(), size_of::<Option<u64>>(), size_of::<Option<&[u8]>>(),
-    )
+/// One layout covers every key in the block. A later nullable or byte
+/// column widens the estimate for all rows before deciding when to spill.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FlatLayout { DenseWords, General }
+
+impl FlatLayout {
+    pub(super) fn including(self, column: SortColumn<'_>) -> Self {
+        if self == Self::General { return self; }
+        let dense = match column {
+            SortColumn::Key(KeyColumn::I64(_, nulls)) | SortColumn::I32(_, nulls)
+            | SortColumn::F64(_, nulls) | SortColumn::F32(_, nulls) => nulls.is_none_or(|mask| mask.null_count() == 0),
+            SortColumn::Key(KeyColumn::Bool(array)) => array.null_count() == 0,
+            SortColumn::Key(KeyColumn::Nulls | KeyColumn::Utf8(_) | KeyColumn::Binary(_)) | SortColumn::FixedSizeBinary(_) => false,
+        };
+        if dense { Self::DenseWords } else { Self::General }
+    }
+
+    pub(super) fn key_bytes(self, rows: usize, width: usize) -> usize {
+        let slot = match self {
+            Self::DenseWords => size_of::<u64>(),
+            Self::General => size_of::<Option<u64>>().max(size_of::<Option<&[u8]>>()),
+        };
+        sort_step::flat_storage(rows, width, size_of::<FlatKey<'_>>(), slot)
+    }
 }
 
 /// A nondecreasing run already has the desired order. Only a strictly
@@ -289,58 +321,84 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<
     let mut order: Vec<_> = (0..len).collect();
     let mut scratch = vec![0; len];
     for key in keys.iter().rev() {
-        let FlatCells::Words(words) = &key.cells else { return Err(super::super::broken("A radix sort key has no ordering words")) };
-        let missing = || super::super::broken("A radix sort position is outside its storage");
-        let mut varying = 0u64;
-        let mut first = None;
-        let mut has_null = false;
-        for chunk in words.chunks(1024) {
-            work.check_cancelled()?;
-            for &word in chunk {
-                match word {
-                    Some(word) => varying = flat_order_step::variation(varying, *first.get_or_insert(word), word),
-                    None => has_null = true,
-                }
-            }
-        }
-        if first.is_none() { continue; }
-        for shift in (0..64).step_by(8) {
-            // A single pass suffices to separate nulls from identical present words.
-            if !flat_order_step::needs_pass(varying, shift, has_null) { continue; }
-            let bucket = |word| flat_order_step::radix_bucket(word, shift, key.key.descending, key.key.nulls_first);
-            let mut offsets = [0usize; 257];
-            for chunk in words.chunks(1024) {
-                work.check_cancelled()?;
-                for &word in chunk {
-                    let count = offsets.get_mut(bucket(word)).ok_or_else(missing)?;
-                    *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
-                }
-            }
-            let mut start = 0;
-            for offset in &mut offsets {
-                let count = *offset;
-                *offset = start;
-                start = sort_step::retained_bytes(start, count).ok_or_else(sort_size_error)?;
-            }
-            for chunk in order.chunks(1024) {
-                work.check_cancelled()?;
-                for &row in chunk {
-                    let word = *words.get(row).ok_or_else(missing)?;
-                    let dest = offsets.get_mut(bucket(word)).ok_or_else(missing)?;
-                    *scratch.get_mut(*dest).ok_or_else(missing)? = row;
-                    *dest = sort_step::retained_bytes(*dest, 1).ok_or_else(sort_size_error)?;
-                }
-            }
-            std::mem::swap(&mut order, &mut scratch);
+        match &key.cells {
+            FlatCells::Dense(words) => radix_key(words, key.key, &mut order, &mut scratch, work)?,
+            FlatCells::Words(words) => radix_key(words, key.key, &mut order, &mut scratch, work)?,
+            FlatCells::Bytes(_) => return Err(super::super::broken("A radix sort key has no ordering words")),
         }
     }
     Ok(order)
+}
+
+fn radix_key<Word: Copy + Into<Option<u64>>>(
+    words: &[Word], key: SortKey, order: &mut Vec<usize>, scratch: &mut Vec<usize>, work: &dyn SortWork,
+) -> Result<()> {
+    let missing = || super::super::broken("A radix sort position is outside its storage");
+    let mut varying = 0u64;
+    let mut first = None;
+    let mut has_null = false;
+    for chunk in words.chunks(1024) {
+        work.check_cancelled()?;
+        for &word in chunk {
+            match word.into() {
+                Some(word) => varying = flat_order_step::variation(varying, *first.get_or_insert(word), word),
+                None => has_null = true,
+            }
+        }
+    }
+    if first.is_none() { return Ok(()); }
+    for shift in (0..64).step_by(8) {
+        // A single pass suffices to separate nulls from identical present words.
+        if !flat_order_step::needs_pass(varying, shift, has_null) { continue; }
+        let bucket = |word| flat_order_step::radix_bucket(word, shift, key.descending, key.nulls_first);
+        let mut offsets = [0usize; 257];
+        for chunk in words.chunks(1024) {
+            work.check_cancelled()?;
+            for &word in chunk {
+                let count = offsets.get_mut(bucket(word.into())).ok_or_else(missing)?;
+                *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
+            }
+        }
+        let mut start = 0;
+        for offset in &mut offsets {
+            let count = *offset;
+            *offset = start;
+            start = sort_step::retained_bytes(start, count).ok_or_else(sort_size_error)?;
+        }
+        for chunk in order.chunks(1024) {
+            work.check_cancelled()?;
+            for &row in chunk {
+                let word = *words.get(row).ok_or_else(missing)?;
+                let dest = offsets.get_mut(bucket(word.into())).ok_or_else(missing)?;
+                *scratch.get_mut(*dest).ok_or_else(missing)? = row;
+                *dest = sort_step::retained_bytes(*dest, 1).ok_or_else(sort_size_error)?;
+            }
+        }
+        std::mem::swap(order, scratch);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
+
+    #[test]
+    fn dense_words_use_one_word_per_row_until_a_key_can_be_missing() {
+        let dense = FlatLayout::DenseWords.including(SortColumn::I32(&[2, 1], None));
+        let header = dense.key_bytes(0, 2);
+        assert!(dense == FlatLayout::DenseWords);
+        assert_eq!(dense.key_bytes(4096, 2), header + 4096 * 2 * size_of::<u64>());
+        let validity = NullBuffer::from(vec![true, false]);
+        let layout = dense.including(SortColumn::I32(&[2, 1], Some(&validity)));
+        assert!(layout == FlatLayout::General);
+        assert_eq!(layout.key_bytes(4096, 2), header + 4096 * 2 * size_of::<Option<u64>>());
+        assert!(layout.including(SortColumn::I32(&[9], None)) == FlatLayout::General);
+        assert!(dense.including(SortColumn::Key(KeyColumn::Nulls)) == FlatLayout::General);
+        let strings = arrow_array::StringArray::from(vec!["alpha"]);
+        assert!(dense.including(SortColumn::Key(KeyColumn::Utf8(&strings))) == FlatLayout::General);
+    }
 
     #[test]
     fn monotone_runs_keep_equal_rows_in_input_order() {

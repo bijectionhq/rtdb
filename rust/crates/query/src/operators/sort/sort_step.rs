@@ -115,10 +115,9 @@ pub(crate) fn slots(count: usize, size: usize) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == capped(width * capped(header + capped(rows * (if word >= bytes { word } else { bytes })))),
+    ensures out as int == capped(width * capped(header + capped(rows * slot))),
 ))]
-pub(crate) fn flat_storage(rows: usize, width: usize, header: usize, word: usize, bytes: usize) -> usize {
-    let slot = if word > bytes { word } else { bytes };
+pub(crate) fn flat_storage(rows: usize, width: usize, header: usize, slot: usize) -> usize {
     slots(width, charge(header, slots(rows, slot)))
 }
 
@@ -149,12 +148,12 @@ mod block_tests {
     use super::*;
 
     #[test]
-    fn block_estimates_include_headers_widest_slots_and_four_indices() {
-        assert_eq!(flat_storage(3, 2, 8, 16, 24), 160);
-        assert_eq!(flat_storage(3, 2, 8, 24, 16), 160);
+    fn block_estimates_include_headers_chosen_slots_and_four_indices() {
+        assert_eq!(flat_storage(3, 2, 8, 24), 160);
+        assert_eq!(flat_storage(3, 2, 8, 8), 64);
         assert_eq!(block_storage(10, 160, 3, 8, 7), 273);
-        assert_eq!(flat_storage(usize::MAX, 0, 8, 16, 24), 0);
-        assert_eq!(flat_storage(usize::MAX, 1, 8, 16, 24), usize::MAX);
+        assert_eq!(flat_storage(usize::MAX, 0, 8, 24), 0);
+        assert_eq!(flat_storage(usize::MAX, 1, 8, 24), usize::MAX);
         assert_eq!(block_storage(usize::MAX, 1, 0, 8, 0), usize::MAX);
     }
 

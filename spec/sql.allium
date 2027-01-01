@@ -355,6 +355,8 @@
 
 -- One equality and one order of values serve every SQL comparison: filters, IN, BETWEEN, join keys and residuals, sorts, MIN, MAX, window order and page exclusion.
 -- A sort may compare flat scalar columns directly when every page of the block admits the same order.
+-- A block of present fixed-width ordering words needs one word per key and row.
+-- A later key page containing NULL widens that reservation for the entire block before the spill decision.
 -- In ascending byte order a value precedes every longer value that starts with it, even when the next byte is zero.
 -- Descending order reverses the order of present values and leaves NULL placement to the specified null order.
 -- Its memory share counts the retained pages and comparison storage, including any earlier keys that need decoding when a later page changes the layout.
