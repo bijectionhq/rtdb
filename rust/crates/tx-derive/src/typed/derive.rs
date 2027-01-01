@@ -526,7 +526,7 @@ pub fn unheld_corrections<'a>(
 /// The targets that an SQL table maintains, and none where its definition does not yield them.
 fn sql_targets(
     table: &TableRef, definition: &rtdb_fold_persisted::meta::BranchTable, time: i64,
-) -> Vec<rtdb_fold_persisted::index::sql::IndexTarget<'static>> {
+) -> Vec<rtdb_index::derive::IndexTarget<'static>> {
     match rtdb_fold_persisted::index::sql::maintained_targets(table, definition, time) {
         Ok(targets) => targets,
         Err(_) => Vec::new(),

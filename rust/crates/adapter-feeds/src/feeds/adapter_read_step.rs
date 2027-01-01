@@ -499,7 +499,7 @@ pub fn observed_pages(considered: u64, decoded: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         decoded > 0 ==> out == decoded,
-        decoded == 0 ==> out == (if live { 1 } else { 0 }),
+        decoded == 0 ==> out == (if live { 1u64 } else { 0u64 }),
 ))]
 pub fn base_page_reads(decoded: u64, live: bool) -> u64 {
     if decoded > 0 { decoded } else if live { 1 } else { 0 }

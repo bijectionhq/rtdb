@@ -760,6 +760,10 @@ async fn open_typed_sections<'a>(
     Ok((source, definitions))
 }
 
+fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTreeSet<TableName> {
+    predicates.flat_map(Predicate::selected_tables).collect()
+}
+
 pub async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ScopeFilter,
     selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &engine_read::ReadReport,

@@ -162,6 +162,21 @@ impl<E> AttemptRun<E> {
             Stage::Unmarking(_) => 1,
         }
     }
+
+    pub closed spec fn failed_step<L>(self, answer: Told<L, E>, out: Step<L, E>) -> bool {
+        &&& ((self.stage, answer) matches (Stage::Landing, Told::Maybe(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))))
+        &&& ((self.stage, answer) matches (Stage::Landing, Told::Failed(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))))
+        &&& ((self.stage, answer) matches (Stage::Fencing(_), Told::Failed(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))))
+        &&& ((self.stage, answer) matches (Stage::Looking(_), Told::Failed(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))))
+        &&& ((self.stage, answer) matches (Stage::Releasing(_), Told::Failed(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))))
+        &&& ((self.stage, answer) matches (Stage::Unmarking(_), Told::Failed(cause))
+            ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))))
+    }
 }
 
 /// Nothing of this attempt is recorded, or ever will be.
@@ -230,19 +245,7 @@ impl<L, E> Law<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {}
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<L, E> Plan<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            (self.stage, answer) matches (Stage::Landing, Told::Maybe(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))),
-            (self.stage, answer) matches (Stage::Landing, Told::Failed(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))),
-            (self.stage, answer) matches (Stage::Fencing(_), Told::Failed(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Open(cause))),
-            (self.stage, answer) matches (Stage::Looking(_), Told::Failed(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))),
-            (self.stage, answer) matches (Stage::Releasing(_), Told::Failed(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))),
-            (self.stage, answer) matches (Stage::Unmarking(_), Told::Failed(cause))
-                ==> out == Next::<Ask, AttemptRun<E>, End<L, E>>::Done(Err(Refusal::Marked(cause))),
+        ensures self.failed_step(answer, out),
     ))]
     fn step(self, answer: Told<L, E>) -> Step<L, E> {
         let known = self.known;
