@@ -72,6 +72,14 @@ pub(crate) fn effective_limit(requested: usize, parent: usize) -> usize {
     if requested <= parent { requested } else { parent }
 }
 
+/// A disabled cache cannot admit even a zero-byte entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> fits(limit, 0),
+))]
+pub(crate) fn lookup_enabled(limit: usize) -> bool {
+    limit != 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (head == Some(node)),
 ))]

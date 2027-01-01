@@ -40353,6 +40353,7 @@ rust/crates/unit-store/src/cache.rs	fetch_whole	shell	thin orchestration/IO shel
 rust/crates/unit-store/src/cache.rs	get	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
 rust/crates/unit-store/src/cache.rs	get_decoded	shell	passes the call to the budget under the pool's own key
 rust/crates/unit-store/src/cache.rs	get_decoded_held	shell	passes the call to the budget under the pool's own key
+rust/crates/unit-store/src/cache.rs	may_have_decoded	shell	Builds the pool-scoped page and projection key and forwards it to the decoded cache.
 rust/crates/unit-store/src/cache.rs	get_or	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
 rust/crates/unit-store/src/cache.rs	get_range	shell	passes the call to fetch; open callees: fetch (this file)
 rust/crates/unit-store/src/cache.rs	get_sealed_exact_or	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
@@ -40432,6 +40433,7 @@ rust/crates/unit-store/src/damaged.rs	telling	shell	wraps the sink with an empty
 rust/crates/unit-store/src/decoded_cache.rs	account_added	shell	one lock, map or counter operation
 rust/crates/unit-store/src/decoded_cache.rs	account_removed	shell	one lock, map or counter operation
 rust/crates/unit-store/src/decoded_cache.rs	clear	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	contains	shell	Uses decoded_cache_step::lookup_enabled to guard one locked map membership probe without promotion or accounting.
 rust/crates/unit-store/src/decoded_cache.rs	default	shell	one lock, map or counter operation
 rust/crates/unit-store/src/decoded_cache.rs	entry_count	shell	one atomic load
 rust/crates/unit-store/src/decoded_cache.rs	evict_for_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time

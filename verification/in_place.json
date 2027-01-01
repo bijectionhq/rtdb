@@ -234253,6 +234253,7 @@
         "rtdb_unit_store::damaged::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::admits": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::effective_limit": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::lookup_enabled": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_link": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_unlink": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::freed_after": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
@@ -235969,6 +235970,13 @@
           "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    if requested <= parent { requested } else { parent }\n",
           "replace": "    if requested <= parent { parent } else { requested }\n"
+        },
+        "decoded_lookup_skips_one_byte_cache": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::lookup_enabled",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    limit != 0\n}",
+          "replace": "    limit > 1\n}",
+          "defect": "Skip lookups in a one-byte cache even though it admits entries."
         },
         "w14_c08_decoded_cache_ends_after_link": {
           "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_link",

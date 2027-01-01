@@ -367,7 +367,8 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
 
     /// Scheduling hint only. Leave recency and hit counters to the actual lookup.
     pub(crate) fn contains(&self, key: &DecodedCacheKey) -> bool {
-        self.max_bytes != 0 && self.shard(key.shard_index()).inner.lock().entries.contains_key(key)
+        decoded_cache_step::lookup_enabled(self.max_bytes)
+            && self.shard(key.shard_index()).inner.lock().entries.contains_key(key)
     }
 
     #[allow(clippy::indexing_slicing, reason = "`shard_slot` is proved to stay below the number of shards.")]
@@ -377,7 +378,7 @@ impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
 
     pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(V, Arc<MemoryReservation>)> {
         let shard_idx = key.shard_index();
-        if self.max_bytes == 0 {
+        if !decoded_cache_step::lookup_enabled(self.max_bytes) {
             self.shard(shard_idx).misses.fetch_add(1, Ordering::Relaxed);
             return None;
         }
@@ -617,6 +618,18 @@ mod tests {
         assert_eq!(cache.invalidate_unit(&shared), 2);
         assert!(cache.get(&of(1)).is_none() && cache.get(&of(2)).is_none());
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn one_byte_cache_hints_preserve_lookup_counters() {
+        let cache = DecodedBatchCache::new(1, MemoryBudget::new(1));
+        let key = page_of(unit("unit/a"), 0, 1);
+        assert!(!cache.contains(&key));
+        assert!(cache.insert(key.clone(), 42u8, 1));
+        assert!(cache.contains(&key));
+        let stats = cache.stats();
+        assert_eq!((stats.hits, stats.misses), (0, 0));
+        assert_eq!(cache.get(&key), Some(42));
     }
 
     #[test]
