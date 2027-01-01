@@ -116,6 +116,13 @@ fn encoded_size(value: &impl Serialize) -> Result<usize, Refusal> {
     codec().serialized_size(value).map(|bytes| bytes as usize).map_err(|_| Refusal::TooLarge)
 }
 
+/// Batch the codec's small writes without collecting the entire catalog or closure page.
+fn hash_encoding(hash: &mut Sha256, value: &impl Serialize) -> Result<(), Refusal> {
+    let mut buffer = std::io::BufWriter::with_capacity(1024, hash);
+    codec().serialize_into(&mut buffer, value).map_err(|_| Refusal::TooLarge)?;
+    std::io::Write::flush(&mut buffer).map_err(|_| Refusal::TooLarge)
+}
+
 fn name(relation: &Relation) -> Result<TableName, Refusal> {
     let table = TableName::try_from(relation.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
     if !step::names_rows(relation.place.len(), table.schema != rtdb_schema::model::OWN) { return Err(Refusal::InvalidHistory); }
@@ -149,8 +156,7 @@ async fn tip(
     hash.update(writer);
     let ancestry = db.ancestry(position).await?.ok_or(Refusal::OutsideArchive)?;
     hash.update(ancestry);
-    hash.update(codec().serialize(&(database, incarnation, relations.as_slice(), position, timestamp_us, schema))
-        .map_err(|_| Refusal::TooLarge)?);
+    hash_encoding(&mut hash, &(database, incarnation, relations.as_slice(), position, timestamp_us, schema))?;
     for unit in &dependencies { hash.update(unit); }
     Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations, position, timestamp_us, digest: hash.finalize().into() })
 }
@@ -284,8 +290,9 @@ impl ClosurePage {
 
     fn commitment(&self) -> Result<Digest, Refusal> {
         self.validate()?;
-        let bytes = codec().serialize(self).map_err(|_| Refusal::TooLarge)?;
-        Ok(Sha256::new_with_prefix(b"rtdb/closure-page/v2\0").chain_update(bytes).finalize().into())
+        let mut hash = Sha256::new_with_prefix(b"rtdb/closure-page/v2\0");
+        hash_encoding(&mut hash, self)?;
+        Ok(hash.finalize().into())
     }
 }
 
@@ -1072,6 +1079,34 @@ mod tests {
         db.closed.clear();
         db.rows.get_mut(&0).unwrap().push(row(2, 1, Some(5)));
         assert!(matches!(read(&db), Err(Refusal::InvalidHistory)));
+    }
+
+    #[test]
+    fn commitments_match_the_exact_catalog_and_closure_bytes_across_buffers() {
+        let db = Pages { head: 17, ..Pages::default() };
+        let table = TableName::new("app", "orders").unwrap();
+        let relations = (1..=16u8).map(|id| relation(&table, &[id; 1024])).collect();
+        let dependencies = (0..=u8::MAX).map(|id| [id; 32]).collect();
+        let (tip, baseline) = ready(baseline_tracking(&db, relations, dependencies, MAX_BYTES)).unwrap();
+        let bytes = codec().serialize(&(
+            tip.database, tip.incarnation, tip.relations.as_slice(), tip.position,
+            tip.timestamp_us, baseline.schema.as_slice(),
+        )).unwrap();
+        let mut hash = Sha256::new_with_prefix(b"rtdb/transition/basis/v4\0");
+        hash.update(tip.writer);
+        hash.update(tip.ancestry);
+        hash.update(bytes);
+        for unit in &tip.dependencies { hash.update(unit); }
+        let expected: Digest = hash.finalize().into();
+        assert_eq!(tip.digest, expected);
+
+        let page = ClosurePage {
+            basis: ClosureBasis::new(&tip), manifest: [9; 32], ordinal: 0, terminal: true,
+            dependencies: tip.dependencies,
+        };
+        let bytes = codec().serialize(&page).unwrap();
+        let expected: Digest = Sha256::new_with_prefix(b"rtdb/closure-page/v2\0").chain_update(bytes).finalize().into();
+        assert_eq!(page.commitment(), Ok(expected));
     }
 
     #[test]
