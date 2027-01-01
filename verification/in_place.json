@@ -246647,6 +246647,20 @@
           "replace": "if quota >= 4 { quota / 2 } else { 1 }",
           "defect": "Asks for relief at half the quota instead of one quarter."
         },
+        "witnessed_time_step_fold_hint": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::fold_hint",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(None) => u64::MAX",
+          "replace": "Some(None) => 0",
+          "defect": "Publishes an unassigned reading as absent."
+        },
+        "witnessed_time_step_may_carry": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::may_carry",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "{ hint == u64::MAX || hint == at }",
+          "replace": "{ hint == at }",
+          "defect": "Skips the exact check for an unassigned reading at an ordinary position."
+        },
         "witnessed_time_step_advances": {
           "function": "rtdb_writer::witnessed_time::witnessed_time_step::advances",
           "file": "rust/crates/writer/src/witnessed_time_step.rs",

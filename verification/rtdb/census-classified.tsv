@@ -44277,12 +44277,14 @@ rust/crates/writer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for
 rust/crates/writer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
 rust/crates/writer/src/witnessed_time.rs	committed	shell	Clears the pending witness under the lock when committed accepts its carrier in the acknowledged range.
 rust/crates/writer/src/witnessed_time.rs	discard_carried_above	shell	Applies after_withdrawal to the pending carrier under the state lock.
+rust/crates/writer/src/witnessed_time.rs	may_carry	shell	Loads the fold hint with acquire ordering and delegates the position check to step::may_carry.
 rust/crates/writer/src/witnessed_time.rs	observe	shell	Samples a folded witness and installs it under the state lock only when advances accepts the reading.
 rust/crates/writer/src/witnessed_time.rs	pending_lower	shell	projects the safe lower bound of a pending reading
 rust/crates/writer/src/witnessed_time.rs	raise	shell	Passes paired samples to SafeLowerBound::max_floor and carries a lone observation through unchanged.
 rust/crates/writer/src/witnessed_time.rs	resume	shell	Raises the state from replay and head facts and uses recorded_floor and still_pending to retain only a newer uncarried witness.
 rust/crates/writer/src/witnessed_time.rs	uncarry	shell	Applies after_reseal to the pending carrier under the state lock.
 rust/crates/writer/src/witnessed_time.rs	unfolded	shell	Uses can_fold under the state lock and binds the returned witness to the sealing position.
+rust/crates/writer/src/witnessed_time.rs	update	shell	Runs the edit under the state lock and publishes step::fold_hint for the resulting pending carrier with a release store before unlocking.
 rust/crates/xtql/src/literal.rs	complete_date	shell	Appends missing fields selected by short_month and short_year.
 rust/crates/xtql/src/literal.rs	component_rank	shell	Translates iso_unit_rank and iso_rank_strictly_increasing failures to literal errors.
 rust/crates/xtql/src/literal.rs	difference	shell	Applies the unary or left fold selected by fold_seed.
