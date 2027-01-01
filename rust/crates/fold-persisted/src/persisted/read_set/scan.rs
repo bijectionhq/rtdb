@@ -239,6 +239,10 @@ async fn count_table(
     census: &mut crate::census::CensusFold,
 ) -> Result<()> {
     let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, table, cut) else { return Ok(()) };
+    let has_persisted = head.catalog().tables().any(|t| t == table) || head.cold_archive(table).is_some();
+    if !has_persisted {
+        return count_table_live(head, memory, cut, table, definition, generation, last, census);
+    }
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let table_id = crate::census::table_id(head.snapshot().lineage_keys(), table);
@@ -263,6 +267,127 @@ async fn count_table(
         told(table, visited)?;
         events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
         for event in events { census.apply_event(table, definition, table_id, cut.system_time, event)?; }
+    }
+    Ok(())
+}
+
+/// Zero-`StoredEvent` live-only census recount for tables with no persisted catalog files or cold archive.
+/// Mirrors [`count_table`]'s `Reader::visit` filtering, erasure masking, precedence sorting, and measurement
+/// directly over live [`IndexBatch`] rows.
+#[allow(clippy::too_many_arguments)]
+fn count_table_live(
+    head: &crate::HeadState,
+    memory: &Arc<MemoryBudget>,
+    cut: Cut,
+    table: &TableRef,
+    definition: Option<&crate::meta::BranchTable>,
+    generation: u64,
+    last: Cut,
+    census: &mut crate::census::CensusFold,
+) -> Result<()> {
+    use rtdb_fold_core::erasure::{EraseMark, EventMask};
+    use rtdb_schema_vocab::SystemColumn;
+    use rtdb_storage_encoding::coord::Cut as Basis;
+    use rtdb_storage_encoding::time::{EventHeader, EventOp};
+
+    let snapshot = head.snapshot();
+    let table_id = crate::census::table_id(snapshot.lineage_keys(), table);
+    let masks = snapshot.lineage_erasures();
+    let table_erased = (!masks.is_empty()).then(|| masks.table(table)).flatten();
+    let written_col = SystemColumn::WrittenBasis.name();
+
+    struct LiveCountRow<'a> {
+        header: EventHeader,
+        batch: &'a crate::live::IndexBatch,
+        row: usize,
+        masked_delete: bool,
+    }
+
+    let mut rows: Vec<LiveCountRow<'_>> = Vec::new();
+    for segment in snapshot.iter_segments(table) {
+        rows.reserve(segment.row_count() as usize);
+        for batch in segment.batches() {
+            let is_compact = batch.is_compact();
+            for (row, &header) in batch.headers().iter().enumerate() {
+                let after_cut = match placed(
+                    header.system_from.0,
+                    header.position.map(|p| p.transaction.0),
+                    last.system_time.0,
+                    last.basis.position(),
+                ) {
+                    Place::Within => false,
+                    Place::Above => true,
+                    Place::Damaged => {
+                        return Err(crate::errors::CORRUPT_DATA_FILE.because(format!(
+                            "A stored version of row {:?} has a transaction position below zero",
+                            header.iid
+                        )));
+                    }
+                };
+                let mask = if masks.is_empty() {
+                    EventMask::Retain
+                } else if is_compact {
+                    crate::erasure::compact_event_mask_with_table(masks, table_erased, table, batch, row)?
+                } else {
+                    let ev = batch.view().borrow_event(row)?;
+                    crate::erasure::page_event_mask_with_table(masks, table_erased, table, &ev, memory)?
+                };
+                let (masked_delete, census_event) = match mask {
+                    EventMask::Erase => continue,
+                    EventMask::Delete | EventMask::Redact => (
+                        true,
+                        crate::census::CensusEvent { erase: false, put: false, after_cut, written: None },
+                    ),
+                    EventMask::Retain => {
+                        let written = if header.op == EventOp::Put {
+                            batch.put_binary_cell(row, written_col)?
+                                .and_then(|bytes| Basis::from_bytes(bytes).ok())
+                                .map(|basis| basis.position())
+                        } else {
+                            None
+                        };
+                        (
+                            false,
+                            crate::census::CensusEvent {
+                                erase: header.op == EventOp::Erase,
+                                put: header.op == EventOp::Put,
+                                after_cut,
+                                written,
+                            },
+                        )
+                    }
+                };
+                if !crate::census::census_counts(census_event, generation) {
+                    continue;
+                }
+                rows.push(LiveCountRow {
+                    header,
+                    batch,
+                    row,
+                    masked_delete,
+                });
+            }
+        }
+    }
+    rows.sort_unstable_by_key(|r| (r.header.iid, r.header.precedence()));
+    for r in rows {
+        if r.masked_delete {
+            let version = r.header.version();
+            let mark = EraseMark {
+                time: r.header.system_from,
+                version: version.transaction_version().0,
+                ordinal: version.ordinal(),
+            };
+            census.apply(
+                (table_id, r.header.iid),
+                cut.system_time,
+                r.header.valid_time,
+                mark,
+                crate::census::CountedChange::Delete,
+            )?;
+        } else {
+            census.apply_index_batch_row(table, definition, table_id, cut.system_time, r.batch, r.row)?;
+        }
     }
     Ok(())
 }

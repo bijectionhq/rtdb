@@ -111,6 +111,28 @@ pub(crate) fn build<'a>(
         DataType::FixedSizeBinary(width) => scalar!(
             FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width)?, CompactCellRef::FixedSizeBinary(x) => x
         ),
+        DataType::List(item) if item.data_type() == &DataType::Null => {
+            use arrow_array::Array as _;
+            let mut nulls = field.is_nullable().then(|| arrow_buffer::NullBufferBuilder::new(rows));
+            for cell in cells {
+                match cell? {
+                    CompactCellRef::Null if field.is_nullable() => {
+                        if let Some(builder) = nulls.as_mut() { builder.append_null(); }
+                    }
+                    CompactCellRef::BinaryList(items) | CompactCellRef::BinarySet(items) if items.is_empty() => {
+                        if let Some(builder) = nulls.as_mut() { builder.append_non_null(); }
+                    }
+                    _ => return Err(wrong_type()),
+                }
+            }
+            let offsets = arrow_buffer::OffsetBuffer::from_lengths(std::iter::repeat_n(0, rows));
+            let null_buf = nulls.and_then(|mut b| b.finish());
+            let list = arrow_array::ListArray::new(
+                Arc::clone(item), offsets, Arc::new(arrow_array::NullArray::new(0)), null_buf,
+            );
+            let charge = memory.reserve(list.get_array_memory_size().max(64))?;
+            FundedColumn::admit_transport(Arc::new(list), charge, None)
+        }
         DataType::List(item) if item.data_type() == &DataType::Binary => {
             let mut output = FundedList32Builder::new(&credit, Arc::clone(item), FundedBinaryBuilder::new(&credit));
             for cell in cells {

@@ -242,6 +242,7 @@ impl CompactPuts {
                         if match element.as_ref() {
                             LogicalType::Scalar(ScalarType::Binary) => true,
                             LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                            LogicalType::Nothing => list.is_empty(),
                             _ => false,
                         } =>
                     {
@@ -256,6 +257,7 @@ impl CompactPuts {
                         if match element.as_ref() {
                             LogicalType::Scalar(ScalarType::Binary) => true,
                             LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                            LogicalType::Nothing => items.is_empty(),
                             _ => false,
                         } =>
                     {
@@ -743,6 +745,7 @@ impl CompactPuts {
                         element.as_ref(),
                         LogicalType::Scalar(ScalarType::Binary)
                             | LogicalType::Maybe(_)
+                            | LogicalType::Nothing
                     ) =>
                 {
                     let (start, count) = match *cell {

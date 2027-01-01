@@ -3163,6 +3163,7 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     static WRITTEN_BASIS_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static DEF_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static UNITS_LIST_NOTHING: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_MAYBE_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_MAYBE_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
@@ -3213,6 +3214,13 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
         {
             return Ok(Arc::clone(UNITS_LIST_BIN.get_or_init(|| {
                 Arc::new(Field::new("_units", DataType::List(static_list_binary_item_field()), false))
+            })));
+        }
+        ("_units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element })
+            if matches!(element.as_ref(), LogicalType::Nothing) =>
+        {
+            return Ok(Arc::clone(UNITS_LIST_NOTHING.get_or_init(|| {
+                Arc::new(Field::new("_units", DataType::List(Arc::new(Field::new("$data$", DataType::Null, false))), false))
             })));
         }
         ("_units", LogicalType::Maybe(inner))

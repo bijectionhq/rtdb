@@ -619,7 +619,7 @@ impl IndexBatch {
         fn is_simple_binary_list(kind: &ListKind, element: &LogicalType) -> bool {
             matches!(kind, ListKind::List | ListKind::Set)
                 && match element {
-                    LogicalType::Scalar(ScalarType::Binary) => true,
+                    LogicalType::Scalar(ScalarType::Binary) | LogicalType::Nothing => true,
                     LogicalType::Maybe(inner) => matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
                     _ => false,
                 }
@@ -691,20 +691,22 @@ impl IndexBatch {
                 tz == timezone
             }
             (Value::List(list), LogicalType::List { kind: ListKind::List | ListKind::Set, element }) => {
-                let item_binary = match element.as_ref() {
+                let item_ok = match element.as_ref() {
                     LogicalType::Scalar(ScalarType::Binary) => true,
                     LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                    LogicalType::Nothing => list.is_empty(),
                     _ => false,
                 };
-                item_binary && (0..list.len()).all(|i| list.view().binary(i).is_some())
+                item_ok && (0..list.len()).all(|i| list.view().binary(i).is_some())
             }
             (Value::Set(items), LogicalType::List { kind: ListKind::Set, element }) => {
-                let item_binary = match element.as_ref() {
+                let item_ok = match element.as_ref() {
                     LogicalType::Scalar(ScalarType::Binary) => true,
                     LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                    LogicalType::Nothing => items.is_empty(),
                     _ => false,
                 };
-                item_binary && items.iter().all(|v| matches!(v, Value::Binary(_)))
+                item_ok && items.iter().all(|v| matches!(v, Value::Binary(_)))
             }
             _ => false,
         }
@@ -1897,6 +1899,48 @@ mod tests {
         assert!(joined.resident_view().is_none());
         let expected_events: Vec<StoredEvent> = (1..=(relation::FAN_IN as u64)).map(make).collect();
         let expected_arrow = IndexBatch::copy_events_with_put_schema(&expected_events, &joined.put_types(), &budget).unwrap();
+        assert_eq!(joined.arrow(), expected_arrow.arrow());
+    }
+
+    #[test]
+    fn empty_units_list_nothing_stays_compact_joins_and_matches_arrow() {
+        use rtdb_storage_encoding::list_value::ListValue;
+
+        let budget = MemoryBudget::new(4 << 20);
+        let declared = StructFields::new();
+        let make = |pos: u8| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(i64::from(pos)), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            commit_position: 0,
+            iid: Iid([pos; 16]),
+            system_from: Timestamp(i64::from(pos) * 10),
+            valid_time: Interval::ALL,
+            recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![pos])),
+                ("_units".into(), Value::List(ListValue::from_binary_slices(std::iter::empty()))),
+                ("payload".into(), Value::Binary(vec![pos; 8])),
+            ])),
+        };
+        let mut batches = Vec::new();
+        for pos in 1..=(relation::FAN_IN as u8) {
+            let events = [make(pos)];
+            let prev = batches.last().map(Arc::as_ref);
+            let batch = IndexBatch::copy_events_with_hint(&events, &declared, prev, &budget).unwrap();
+            assert!(batch.is_compact(), "empty _units write {pos} must stay compact");
+            assert!(batch.resident_view().is_none());
+            batches.push(batch);
+        }
+        let refs: Vec<&IndexBatch> = batches.iter().map(Arc::as_ref).collect();
+        let joined = IndexBatch::try_join_live_run(&refs).expect("empty _units compact join");
+        assert!(joined.is_compact());
+        assert!(joined.resident_view().is_none());
+        let compact_bytes: Vec<usize> = (0..joined.len()).map(|row| joined.compact_stored_bytes(row).unwrap()).collect();
+        let expected_events: Vec<StoredEvent> = (1..=(relation::FAN_IN as u8)).map(make).collect();
+        let expected_arrow = IndexBatch::copy_events_with_put_schema(&expected_events, &joined.put_types(), &budget).unwrap();
+        let arrow_bytes: Vec<usize> = expected_arrow.view().page_events().unwrap().iter().map(|e| e.stored_bytes().unwrap()).collect();
+        assert_eq!(compact_bytes, arrow_bytes);
         assert_eq!(joined.arrow(), expected_arrow.arrow());
     }
 }
