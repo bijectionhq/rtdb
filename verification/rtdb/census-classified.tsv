@@ -27394,6 +27394,7 @@ rust/crates/query/src/operators/sort/top_k.rs	decrement_source	shell	Applies evi
 rust/crates/query/src/operators/sort/top_k.rs	finish	shell	Sorts by RowOrder, releases the prefix selected by skipped and transfers positions and the remaining_charge reservation to MemoryRun.
 rust/crates/query/src/operators/sort/top_k.rs	gather_survivors	shell	Reserves gather_charge and gathers the pages and positions selected by gather_slot, reporting missing pages.
 rust/crates/query/src/operators/sort/top_k.rs	into_fallback_batch	shell	Sorts survivors by original arrival before gathering them for the stable block sort.
+rust/crates/query/src/operators/sort/top_k.rs	next_contender	shell	Polls cancellation while advancing the incoming range. With a cutoff, supplies word or byte comparisons to serial_contender.
 rust/crates/query/src/operators/sort/top_k.rs	offer	shell	Reserves the capacity from selection_capacity before delegating the row choice to top_rows::offer
 rust/crates/query/src/operators/sort/top_k.rs	push_batch	shell	Binds the admitted page, runs worker or serial offers, applies account_offer to evictions and hands the original page to retain_source.
 rust/crates/query/src/operators/sort/top_k.rs	reserve	shell	Constructs a worker heap of first_room capacity under the charge or reports a morsel fallback
@@ -28646,6 +28647,7 @@ rust/crates/query/src/point_read/entity_history.rs	filled_ranges	shell	Reads, ch
 rust/crates/query/src/point_read/entity_history.rs	gather_files	shell	Opens files while step::opens_more allows it and takes their rows in the order in which they were opened.
 rust/crates/query/src/point_read/entity_history.rs	gather_key	shell	Offers the versions of one key in one segment and takes those that PointSettling keeps.
 rust/crates/query/src/point_read/entity_history.rs	gather_live	shell	Offers and settles the live versions of each key, then takes those that PointSettling keeps.
+rust/crates/query/src/point_read/entity_history.rs	gather_segment	shell	Polls cancellation while offering live headers to PointSettling, then opens locations only for versions kept after settle and forwards take_live refusals.
 rust/crates/query/src/point_read/entity_history.rs	history_answers	shell	Projects the scan into step::answers and the overlap of the cold archive.
 rust/crates/query/src/point_read/entity_history.rs	history_cache_fingerprint	shell	Mixes tag, root statistics and range into a cache slot; each hit compares the exact root statistics and range, so a collision only misses.
 rust/crates/query/src/point_read/entity_history.rs	history_object	shell	Decodes the catalog record of the entity history of a file.
@@ -28673,6 +28675,7 @@ rust/crates/query/src/point_read/entity_history.rs	read_page	shell	Picks the cac
 rust/crates/query/src/point_read/entity_history.rs	read_ranges	shell	Reads each listed range under its own reservation and pushes its rows, clipped to the file.
 rust/crates/query/src/point_read/entity_history.rs	resident_directory	shell	Looks a directory up in the cache; step::serves_directory decides.
 rust/crates/query/src/point_read/entity_history.rs	resident_page	shell	Looks a page up in the cache; step::serves_page decides.
+rust/crates/query/src/point_read/entity_history.rs	resolve_single_versions	shell	Reads live row origins for snapshot-admitted events and materializes visibility returned by the scan point resolver, polling cancellation per span.
 rust/crates/query/src/point_read/entity_history.rs	same_identity	shell	Compares the recorded key of a row with the first one seen for it.
 rust/crates/query/src/point_read/entity_history.rs	table_point_rows_with_pages	shell	Declines what the entity history cannot answer, and reads again where step::reads_again says so.
 rust/crates/query/src/point_read/entity_history.rs	take	shell	Holds a version of a file unless same_identity refuses its key.
