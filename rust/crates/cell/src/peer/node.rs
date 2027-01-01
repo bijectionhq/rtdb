@@ -167,7 +167,7 @@ fn for_control() -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::NO
 /// The refusal of a request for dues, which the log of this node tells too.
 fn unarmed(peer: &Certified, asked: &crate::dues::asked_dues::AskedDues, error: &Anomaly) {
     tracing::warn!(node = %peer.node, pool = peer.scope.pool(), database = %asked.database, asker = %asked.asker,
-        works = asked.works.len(), code = %error.code.name, "This node did not arm the dues that another pool asked for");
+        works = asked.works.len(), code = error.code.name, "This node did not arm the dues that another pool asked for");
 }
 
 #[async_trait::async_trait]

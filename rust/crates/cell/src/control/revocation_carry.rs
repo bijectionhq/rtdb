@@ -36,7 +36,7 @@ impl Job for RevocationCarry<'_> {
         let plane = self.plane;
         let failed = plane.carry_terminal_revocations().await.err();
         if let Some(error) = &failed {
-            tracing::warn!(code = %error.code, "Could not compare the recorded revocations with the grant roots, or not carry them");
+            tracing::warn!(code = error.code.name, "Could not compare the recorded revocations with the grant roots, or not carry them");
         }
         let open = failed.iter().map(|_| ()).collect();
         let now = rtdb_cell_registers::timing::millis(self.began.elapsed(plane.dialer.monotonic()));

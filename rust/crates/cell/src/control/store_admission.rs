@@ -46,7 +46,7 @@ impl ControlPlane {
             }
             Ok(moved) => Ok(StoreAdmissionEdit::Conflict(moved)),
             Err(error) => {
-                tracing::warn!(code = %error.code.name, generation = record.generation, "The store admission's floor did not advance");
+                tracing::warn!(code = error.code.name, generation = record.generation, "The store admission's floor did not advance");
                 Ok(edit)
             }
         }

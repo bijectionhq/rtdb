@@ -455,7 +455,7 @@ impl RegionalRecovery for RecoveryLifecycle {
             match self.take_over(&certificate, &grant.fence, named).await {
                 Ok(end) => ended.push(end),
                 Err(error) => {
-                    tracing::warn!(source = %named.source, replacement = %named.replacement, code = %error.code.name, "A database was not taken over");
+                    tracing::warn!(source = %named.source, replacement = %named.replacement, code = error.code.name, "A database was not taken over");
                     unsettled.get_or_insert(error);
                 }
             }

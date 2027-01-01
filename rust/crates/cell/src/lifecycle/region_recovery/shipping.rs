@@ -241,7 +241,7 @@ impl ImageShipper {
                 Some(Ok(_)) => {}
                 Some(Err(error)) => {
                     tracing::warn!(
-                        cell = %this.cell, code = %error.code.name,
+                        cell = %this.cell, code = error.code.name,
                         "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
                     );
                     this.tell_unpublished().await;
@@ -274,7 +274,7 @@ impl ImageShipper {
             };
             if let Err(error) = &confirmed {
                 tracing::warn!(
-                    cell = %self.cell, database = %at.database, code = %error.code.name,
+                    cell = %self.cell, database = %at.database, code = error.code.name,
                     "a database gets no new recovery image in this pass and keeps the one it had"
                 );
             }
@@ -350,7 +350,7 @@ impl ImageShipper {
         let accepted = match self.ports.barriers.accepted(&self.cell, cuts).await {
             Ok(accepted) => Some(accepted),
             Err(error) => {
-                tracing::warn!(cell = %self.cell, code = %error.code.name, "it is not known which kept recovery images an import would accept");
+                tracing::warn!(cell = %self.cell, code = error.code.name, "it is not known which kept recovery images an import would accept");
                 None
             }
         };
@@ -386,7 +386,7 @@ impl ImageShipper {
                 Ok(Some(cut)) => return Ok(cut),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(
-                    cell = %self.cell, database = %at.database, code = %error.code.name,
+                    cell = %self.cell, database = %at.database, code = error.code.name,
                     "the newest recovery image of a database does not confirm, so this pass makes another one"
                 ),
             }

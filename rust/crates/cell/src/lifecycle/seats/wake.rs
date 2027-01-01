@@ -381,7 +381,7 @@ impl Seats {
         if !seating_step::arms_next(owed.as_ref().ok().copied()) { return; }
         let due = [crate::dues::database_dues::DatabaseDue::now(&self.pool, db, DueKind::Awake, self.node.as_str())];
         if let Err(error) = self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = error.code.name,
                 "A writer withdrew and the due for the next one is not armed; the next request seats it");
         }
     }

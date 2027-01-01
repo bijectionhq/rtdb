@@ -125,7 +125,7 @@ impl WitnessBarriers {
                 Ok(None) => {}
                 Err(error) => {
                     tracing::warn!(
-                        cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
+                        cell = %self.cell.as_str(), database = %db.0, code = error.code.name,
                         "a database gets no new recovery image in this pass and keeps the one it had"
                     );
                     census.unread.insert(db.0);
@@ -186,7 +186,7 @@ impl WitnessBarriers {
         if let Some(cut) = self.refreshed_park(db, log).await? {
             if let Err(error) = &refresh {
                 tracing::warn!(
-                    cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
+                    cell = %self.cell.as_str(), database = %db.0, code = error.code.name,
                     "a parked database keeps an old recovery image, and a region loss brings nothing of it back once that image expires"
                 );
             }
@@ -297,7 +297,7 @@ impl BarrierReservation for WitnessBarriers {
             if known.contains(&db.0) { continue; }
             let stands = self.stands(db).await;
             if let Err(error) = &stands {
-                tracing::warn!(cell, database = %db.0, code = %error.code.name, "a database without a recovery image can't be read, so it counts as one");
+                tracing::warn!(cell, database = %db.0, code = error.code.name, "a database without a recovery image can't be read, so it counts as one");
             }
             if barrier_step::is_owed_an_image(stands.ok()) { unlisted.insert(db.0); }
         }

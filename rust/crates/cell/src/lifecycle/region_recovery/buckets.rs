@@ -113,7 +113,7 @@ impl RecoveryBuckets {
         run_job(Ticked::new(this.monotonic.as_ref(), this.period, || async move {
             match bijection_effects::within(this.monotonic.as_ref(), this.period, this.pass()).await.ok_or(()) {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => tracing::warn!(cell = %this.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),
+                Ok(Err(error)) => tracing::warn!(cell = %this.ledger.cell.as_str(), code = error.code.name, "recovery bucket pass did not settle"),
                 Err(_) => tracing::warn!(cell = %this.ledger.cell.as_str(), "recovery bucket pass exceeded its period"),
             }
         }), cancel.cancelled()).await;
@@ -149,7 +149,7 @@ impl RecoveryBuckets {
             Ok(Some(database)) => self.ledger.settle(&database, live, now).await,
             Err(error) => {
                 tracing::warn!(
-                    cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
+                    cell = %self.ledger.cell.as_str(), database = %db.0, code = error.code.name,
                     "the standing of a database gave no answer, so it gets no new recovery bucket in this pass"
                 );
                 Err(error)
@@ -178,7 +178,7 @@ impl BucketLedger {
             .cloned().collect();
         let settled = self.settle_database(database, now.upper(), &live).await;
         if let Err(error) = &settled {
-            tracing::warn!(cell = %self.cell.as_str(), database = %database.database, code = %error.code.name, "recovery buckets did not settle");
+            tracing::warn!(cell = %self.cell.as_str(), database = %database.database, code = error.code.name, "recovery buckets did not settle");
         }
         settled
     }

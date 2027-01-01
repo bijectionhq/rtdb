@@ -79,7 +79,7 @@ impl PeerProbes for KeeperProbes {
     /// Asks the `nth` other node, in the order that this node's ID ranks them.
     async fn ask(&self, nth: u8) -> Word {
         self.answer(nth).await.unwrap_or_else(|error| {
-            tracing::warn!(nth, code = %error.code.name, "Another node of the pool did not say that the log takes records");
+            tracing::warn!(nth, code = error.code.name, "Another node of the pool did not say that the log takes records");
             Word::None
         })
     }

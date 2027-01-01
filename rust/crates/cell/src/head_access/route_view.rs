@@ -159,7 +159,7 @@ impl RouteViewFollower {
                 };
                 match changes {
                     Ok(changes) => { read.page.send_replace(Some((read.after, changes))); }
-                    Err(error) => tracing::warn!(pool = %read.pool, code = %error.code.name, "Could not refresh the held route view"),
+                    Err(error) => tracing::warn!(pool = %read.pool, code = error.code.name, "Could not refresh the held route view"),
                 }
             }).buffer_unordered(POOL_READS);
             loop {

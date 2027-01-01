@@ -104,7 +104,7 @@ impl DisplacedDrain for NodeDisplacedDrain {
             cursor = Some(last);
             for (db_id, _) in page {
                 if let Err(error) = residency.park(db_id).await {
-                    tracing::warn!(%db_id, code = %error.code.name, "Displaced park failed; the successor's open fences the writer");
+                    tracing::warn!(%db_id, code = error.code.name, "Displaced park failed; the successor's open fences the writer");
                 }
             }
         }
@@ -201,7 +201,7 @@ impl NodePresence {
     pub(super) async fn begin_drain(&self, utilization: f64) {
         self.due_claims.close();
         if let Err(error) = self.publish(utilization).await {
-            tracing::warn!(code = %error.code.name, "Could not mark the member draining; moving anyway");
+            tracing::warn!(code = error.code.name, "Could not mark the member draining; moving anyway");
         }
     }
 
@@ -270,7 +270,7 @@ impl NodePresence {
             }
         };
         if let Err(error) = outcome {
-            tracing::error!(code = %error.code.name, "The node may no longer be a member of its pool; exiting");
+            tracing::error!(code = error.code.name, "The node may no longer be a member of its pool; exiting");
             exit.cancel();
         }
     }
@@ -313,7 +313,7 @@ impl Job for MembershipRefresh<'_> {
             presence.registers.directory(), self.client, &presence.pool, &presence.node, presence.wall.as_ref(), self.heartbeat,
             presence.is_draining(),
         ).await {
-            tracing::warn!(code = %error.code, pool = %presence.pool, "Could not refresh pool membership");
+            tracing::warn!(code = error.code.name, pool = %presence.pool, "Could not refresh pool membership");
         }
     }
 }
@@ -631,7 +631,7 @@ impl Agent {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => {
-                tracing::error!(code = %error.code.name, "The node did not enter its pool; exiting");
+                tracing::error!(code = error.code.name, "The node did not enter its pool; exiting");
                 self.exit.cancel();
                 return;
             }
@@ -684,7 +684,7 @@ impl Agent {
                     outcome = self.report_keeper_floor() => outcome,
                 };
                 if let Err(error) = outcome {
-                    tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
+                    tracing::debug!(code = error.code.name, "Could not report idle keeper floor to Control");
                 }
                 let behind = self.residency.control().receipt_births_behind();
                 if behind > KEY_BIRTHS_LATE {

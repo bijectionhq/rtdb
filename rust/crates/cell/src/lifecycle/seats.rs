@@ -371,7 +371,7 @@ impl Seats {
         let db = tenancy.db();
         let _leaving = GivenUp { tenancy, seat, epoch };
         if let Err(error) = seat.end().await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = error.code.name, "The writer did not shut down cleanly");
         }
     }
 

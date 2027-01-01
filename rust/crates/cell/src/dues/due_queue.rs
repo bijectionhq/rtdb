@@ -1176,7 +1176,7 @@ impl DueRegisters<'_> {
                     strays.push(StrayKey::of(&prefix_of_shard, key));
                     continue;
                 }
-                tracing::warn!(code = %error.code, %key, "Due announcement remains unpublished");
+                tracing::warn!(code = error.code.name, %key, "Due announcement remains unpublished");
                 retry_repair = true;
             }
         }
@@ -1205,7 +1205,7 @@ impl DueRegisters<'_> {
                 summary.next_due = first;
                 true
             }).await {
-                tracing::warn!(code = %error.code, "Could not refresh the due minimum");
+                tracing::warn!(code = error.code.name, "Could not refresh the due minimum");
                 retry_repair = true;
             }
         }

@@ -34,7 +34,7 @@ impl Seats {
                 return Err(crate::lifecycle::serving::unauthenticated());
             }
             Err(error) => {
-                tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, code = %error.code.name,
+                tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, code = error.code.name,
                     "The right of a pool to ask for dues could not be read");
                 return Err(crate::lifecycle::serving::unauthenticated());
             }

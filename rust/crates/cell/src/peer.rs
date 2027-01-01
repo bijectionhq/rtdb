@@ -630,7 +630,7 @@ pub async fn serve(
                     }
                 },
                 Some(Err(error)) => {
-                    tracing::debug!(code = %error.code, "Peer connection refused");
+                    tracing::debug!(code = error.code.name, "Peer connection refused");
                     return;
                 }
             };
@@ -698,7 +698,7 @@ pub async fn serve(
                 }
             };
             if let Err(error) = accepted.await {
-                tracing::debug!(code = %error.code, "Peer connection refused");
+                tracing::debug!(code = error.code.name, "Peer connection refused");
             }
         }
     }, |_| async {}).await

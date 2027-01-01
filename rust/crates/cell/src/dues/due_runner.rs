@@ -569,7 +569,7 @@ impl DirectorDesk<'_> {
                 if self.range_tag.lock().take().is_some() { self.review_ranges.send_replace(RangeRevisions::new()); }
             }
             Ok(RegisterRead::Unchanged) => {}
-            Err(error) => tracing::warn!(pool = %self.runner.pool, code = %error.code, "Could not read the due range directory"),
+            Err(error) => tracing::warn!(pool = %self.runner.pool, code = error.code.name, "Could not read the due range directory"),
         }
     }
 
@@ -601,7 +601,7 @@ impl DirectorDesk<'_> {
                 Some(shards.into_iter().filter(|(shard, _)| runner.takes(&shard.rank_key(&runner.pool), now)).collect())
             }
             Err(error) => {
-                tracing::warn!(code = %error.code.name, "Could not read the due queue's shards");
+                tracing::warn!(code = error.code.name, "Could not read the due queue's shards");
                 None
             }
         }

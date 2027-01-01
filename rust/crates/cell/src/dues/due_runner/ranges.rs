@@ -278,7 +278,7 @@ impl ShardDesk<'_> {
     async fn merge(&mut self) -> TenureNews<bijection_effects::Tick> {
         let merged = self.timers.merge_if_empty(&self.runner.pool, &self.family.shard).await;
         let retry = merged.err().map(|error| {
-            tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
+            tracing::warn!(code = error.code.name, shard = self.family.shard.as_str(), "Could not merge an empty due shard");
             self.next_review()
         });
         TenureNews::Merged { retry }
@@ -286,7 +286,7 @@ impl ShardDesk<'_> {
 
     async fn split(&mut self) -> TenureNews<bijection_effects::Tick> {
         let split = self.timers.split(&self.runner.pool, &self.family.shard).await.unwrap_or_else(|error| {
-            tracing::warn!(code = %error.code, shard = self.family.shard.as_str(), "Could not split a due shard");
+            tracing::warn!(code = error.code.name, shard = self.family.shard.as_str(), "Could not split a due shard");
             false
         });
         TenureNews::Split { split }
@@ -363,7 +363,7 @@ impl ShardDesk<'_> {
             let _director = director;
             if let Err(error) = runner.fire_work(&work, split).await {
                 runner.refusals(&work.marker, Some(&error));
-                tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                tracing::warn!(code = error.code.name, key = %work.marker.key(), "Could not fire a due invitation");
                 return false;
             }
             runner.refusals(&work.marker, None);
@@ -394,7 +394,7 @@ impl ShardDesk<'_> {
         let page = match self.timers.repair_page(&self.runner.pool, shard, self.cursor.clone(), scan, self.announcement_after).await {
             Ok(page) => page,
             Err(error) => {
-                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                tracing::warn!(code = error.code.name, shard = shard.as_str(), "Could not reconcile a due shard range");
                 return self.page_failed();
             }
         };

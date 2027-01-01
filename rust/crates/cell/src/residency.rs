@@ -550,7 +550,7 @@ impl Residency {
         if let Some(attachments) = &self.attachments {
             let name = catalog_name(id);
             if attachments.attached(&name) && let Err(error) = attachments.detach(name).await {
-                tracing::warn!(db_id = %id, code = %error.code.name, "The local detach failed");
+                tracing::warn!(db_id = %id, code = error.code.name, "The local detach failed");
             }
         }
     }

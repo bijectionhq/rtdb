@@ -762,7 +762,7 @@ impl LifecycleActs {
     /// Records the incident of a writer that an act let go. A failure is told of here and changes nothing of the act's end.
     async fn settle_released_incident(&self, db: Db, tenancy: &Tenancy) {
         if let Err(error) = self.settle_incident(db, tenancy).await {
-            tracing::error!(target: "rtdb::incident", %db, code = %error.code.name, "The incident of a released writer is not recorded yet");
+            tracing::error!(target: "rtdb::incident", %db, code = error.code.name, "The incident of a released writer is not recorded yet");
         }
     }
 

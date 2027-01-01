@@ -640,13 +640,13 @@ impl NodeServing {
         if residency_step::pressure_evict_needs_plan(transient_erase)
             && let Err(error) = self.plan_jobs_for(victim, Some(&serving)).await
         {
-            tracing::warn!(db_id = %victim, code = %error.code.name, "Skipping pressure eviction: maintenance demand publish failed");
+            tracing::warn!(db_id = %victim, code = error.code.name, "Skipping pressure eviction: maintenance demand publish failed");
             return false;
         }
         match self.park_idle_seat(victim, &serving, transient_erase).await {
             Ok(parked) => parked,
             Err(error) => {
-                tracing::warn!(db_id = %victim, code = %error.code.name, "Pressure eviction of an idle seat failed");
+                tracing::warn!(db_id = %victim, code = error.code.name, "Pressure eviction of an idle seat failed");
                 false
             }
         }
@@ -686,7 +686,7 @@ impl NodeServing {
         let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(%db, code = %error.code.name, "The records below the new writer are not covered by a root yet; the next flush covers them");
+            tracing::warn!(%db, code = error.code.name, "The records below the new writer are not covered by a root yet; the next flush covers them");
         }
     }
 
@@ -930,7 +930,7 @@ impl NodeServing {
     async fn reclaim_birth_floor(&self, db: Db) {
         let Ok(witness) = self.seats.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await else { return };
         if let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await {
-            tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
+            tracing::debug!(%db, code = error.code.name, "Could not advance Control receipt-birth floor");
         }
     }
 
@@ -1045,7 +1045,7 @@ impl NodeServing {
             residency_step::ServeWokenAction::Serve => self.serve_unparked(db).await,
             residency_step::ServeWokenAction::Park => {
                 if let Err(error) = self.acts.park_unserved(db).await {
-                    tracing::warn!(%db, code = %error.code.name, "A writer that a due seated on a node that stops could not be parked");
+                    tracing::warn!(%db, code = error.code.name, "A writer that a due seated on a node that stops could not be parked");
                 }
             }
         }
@@ -1059,7 +1059,7 @@ impl NodeServing {
         let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
         match self.serve_seated(db, kind).await {
             Ok((hold, _)) => drop(hold),
-            Err(error) => tracing::warn!(%db, code = %error.code.name, "A writer its park left seated could not start serving again"),
+            Err(error) => tracing::warn!(%db, code = error.code.name, "A writer its park left seated could not start serving again"),
         }
     }
 
@@ -1172,7 +1172,7 @@ impl NodeServing {
         match self.park_idle_seat(db_id, serving, transient_erase).await {
             Ok(parked) => parked,
             Err(error) => {
-                tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
+                tracing::warn!(%db_id, code = error.code.name, "Parking an idle seat failed");
                 self.visit_soon_for(db_id, serving);
                 true
             }
@@ -1208,7 +1208,7 @@ impl NodeServing {
         now: Instant,
     ) -> bool {
         if let Err(error) = self.read_standing_for(db, serving, now).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not read whether a held database is quarantined");
+            tracing::warn!(%db, code = error.code.name, "Could not read whether a held database is quarantined");
             self.visit_soon_for(db_id, serving);
             return false;
         }
@@ -1216,7 +1216,7 @@ impl NodeServing {
             return true;
         }
         if let Err(error) = self.plan_jobs_for(db_id, Some(serving)).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
+            tracing::warn!(%db, code = error.code.name, "Could not publish writer maintenance demand");
             self.visit_soon_for(db_id, serving);
             return false;
         }
@@ -1224,7 +1224,7 @@ impl NodeServing {
             self.start_backlog_compaction(db_id, db, serving);
         }
         if let Err(error) = self.invite_row_expiry(db, serving).await {
-            tracing::warn!(%db, code = %error.code.name, "Could not arm the row expiry of a held database");
+            tracing::warn!(%db, code = error.code.name, "Could not arm the row expiry of a held database");
             self.visit_soon_for(db_id, serving);
             return false;
         }
@@ -1247,7 +1247,7 @@ impl NodeServing {
                 match serving.acts.release_seat(Db(db_id.uuid()), &seat, &budget).await {
                     Ok(true) => tracing::warn!(%db_id, "Released a writer whose head could not be read for ten minutes"),
                     Ok(false) => {}
-                    Err(error) => tracing::warn!(%db_id, code = %error.code.name, "A writer whose head cannot be read is not released yet"),
+                    Err(error) => tracing::warn!(%db_id, code = error.code.name, "A writer whose head cannot be read is not released yet"),
                 }
             });
         }
@@ -1267,7 +1267,7 @@ impl NodeServing {
             rtdb_effects::task::spawn(async move {
                 let parking = Arc::clone(&acts);
                 if let Err(error) = acts.started().to_its_end(async move { parking.park_left(db).await }).await {
-                    tracing::warn!(%db, code = %error.code.name, "A writer that an act left could not be parked");
+                    tracing::warn!(%db, code = error.code.name, "A writer that an act left could not be parked");
                 }
             });
         }
@@ -1343,7 +1343,7 @@ impl NodeServing {
                 running.maintain_held_pass(db, hold, &running_seat).await
             }).await;
             if let Err(error) = result {
-                tracing::warn!(%db, code = %error.code.name, "Backlog compaction pass did not finish; maintenance due retries");
+                tracing::warn!(%db, code = error.code.name, "Backlog compaction pass did not finish; maintenance due retries");
                 residency.visit_soon_for(db_id, &seat);
             }
         });
@@ -1417,7 +1417,7 @@ impl NodeServing {
     async fn release_withdrawn(&self, db: Db, expected: &Arc<Seat>) {
         let _kept = self.residency.tenancy(db);
         if let Err(error) = self.acts.release_withdrawn(db, expected).await {
-            tracing::warn!(%db, code = %error.code.name, "A writer that withdrew is not released; the next visit tries again");
+            tracing::warn!(%db, code = error.code.name, "A writer that withdrew is not released; the next visit tries again");
         }
     }
 }

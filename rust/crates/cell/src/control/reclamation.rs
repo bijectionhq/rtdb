@@ -66,7 +66,7 @@ impl Job for CellReclamation<'_> {
     async fn pass(&mut self) {
         let step = self.plane.reclaim_cell_step().await;
         if let Err(error) = &step {
-            tracing::debug!(code = %error.code, "Cell reclamation step was deferred");
+            tracing::debug!(code = error.code.name, "Cell reclamation step was deferred");
         }
         let (rest, was_draining) = next_reclamation_wait(&step, self.was_draining);
         (self.rest, self.was_draining) = (Some(rest), was_draining);
@@ -188,7 +188,7 @@ impl ControlPlane {
                 pools.into_iter().map(|(pool, policy)| (pool, Some(policy))).collect::<Vec<_>>(),
             ),
             Err(error) => {
-                tracing::debug!(code = %error.code, "Draining behind durable receipt floors");
+                tracing::debug!(code = error.code.name, "Draining behind durable receipt floors");
                 (None, None, batch.pools.iter().cloned().map(|pool| (pool, None)).collect())
             }
         };
@@ -290,7 +290,7 @@ impl ControlPlane {
             }
             Err(error) => {
                 tracing::debug!(
-                    code = %error.code,
+                    code = error.code.name,
                     "Principal receipt birth reclamation step was deferred"
                 );
                 more = true;
@@ -338,7 +338,7 @@ impl ControlPlane {
                 Err(error) => {
                     tracing::debug!(
                         pool = pool.as_str(),
-                        code = %error.code,
+                        code = error.code.name,
                         "Pool lifecycle receipt reclamation step was deferred"
                     );
                     batch_more = true;

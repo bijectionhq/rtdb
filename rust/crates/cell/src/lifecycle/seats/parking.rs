@@ -215,7 +215,7 @@ impl Seats {
     /// next park under it arms again.
     pub(super) async fn arm_suspended_pass(&self, db: Db) {
         if let Err(error) = self.arm_maintenance(db).await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = error.code.name,
                 "The pass of a suspended database is not armed, so nobody is told if the suspension outlasts the history window");
         }
     }
@@ -422,7 +422,7 @@ impl Seats {
     async fn certify_parked(&self, db: Db) {
         let Some(certify) = self.park_recovery.get() else { return };
         if let Err(error) = self.certify_end(db, certify.as_ref()).await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = error.code.name,
                 "A parked database has no certified recovery image until the next recovery pass");
         }
     }

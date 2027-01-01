@@ -118,10 +118,10 @@ impl DueRunner {
                                 now,
                             ) =>
                         {
-                            tracing::warn!(key = %held.marker.key(), code = %error.code.name, "A due item's claim could not be renewed within its safe lease window; the act stops");
+                            tracing::warn!(key = %held.marker.key(), code = error.code.name, "A due item's claim could not be renewed within its safe lease window; the act stops");
                             return None;
                         }
-                        Err(error) => tracing::debug!(key = %held.marker.key(), code = %error.code.name, "A due item's claim renewal failed"),
+                        Err(error) => tracing::debug!(key = %held.marker.key(), code = error.code.name, "A due item's claim renewal failed"),
                     }
                 }
             }

@@ -396,7 +396,7 @@ impl LifecycleDesk {
                 Ok(refused @ LifecycleOutcome::Refused { .. }) => CarryTold::Refused(refused),
                 Ok(_) => CarryTold::Odd,
                 Err(error) => {
-                    tracing::debug!(%db, code = %error.code, "The source did not refuse the Move");
+                    tracing::debug!(%db, code = error.code.name, "The source did not refuse the Move");
                     CarryTold::Failed(error)
                 }
             };

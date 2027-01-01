@@ -127,7 +127,7 @@ impl Seats {
         match closed {
             Ok(true) => { let _ = self.registers.timers().clear(&edge.marker).await; }
             Ok(false) => tracing::warn!(child = %edge.child, "The edge of an unsettled birth stays open until its timer"),
-            Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
+            Err(error) => tracing::warn!(child = %edge.child, code = error.code.name, "A settled birth's edge stays open until its timer"),
         }
     }
 
@@ -148,7 +148,7 @@ impl Seats {
                 tracing::info!(child = %edge.child, "The edge of an attempt that gave up stays open until its birth is settled");
             }
             Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }
-            Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "An aborted birth's edge stays open until its timer"),
+            Err(error) => tracing::warn!(child = %edge.child, code = error.code.name, "An aborted birth's edge stays open until its timer"),
         }
     }
 

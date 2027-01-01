@@ -281,7 +281,7 @@ impl Mover {
         for follower in peers.into_iter().take(FOLLOWER_TRIES) {
             match self.followers.open_follower_adapter(&follower, proof, remote).await {
                 Ok(stream) => return Some(stream),
-                Err(error) => tracing::warn!(%db_id, follower = %follower.node(), code = %error.code.name, "A follower did not accept a relayed read"),
+                Err(error) => tracing::warn!(%db_id, follower = %follower.node(), code = error.code.name, "A follower did not accept a relayed read"),
             }
         }
         None
@@ -509,7 +509,7 @@ impl Mover {
                 Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(HandedOver::Taken),
                 answer => not_taken(db_id, candidate, answer),
             };
-            tracing::warn!(%db_id, node = candidate.addr(), code = %error.code.name, "A node did not take a database that was handed to it");
+            tracing::warn!(%db_id, node = candidate.addr(), code = error.code.name, "A node did not take a database that was handed to it");
             refused = Some(error);
         }
         // The writer is fenced here, and a node that did not answer can have taken the database.
@@ -524,7 +524,7 @@ impl Mover {
         match owed {
             OwedJobs::Planned => planned?,
             OwedJobs::Left => if let Err(error) = planned {
-                tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot use its log keys left its jobs to the successor");
+                tracing::warn!(%db_id, code = error.code.name, "A writer that cannot use its log keys left its jobs to the successor");
             },
         }
         Ok(())
@@ -607,9 +607,9 @@ impl Mover {
         let quarantined = error.has_detail(public::QUARANTINED);
         match step::left_why(quarantined, self.residency.seats().held(Db(db_id.uuid())).is_some()) {
             0 => tracing::error!(%db_id, "A drain found this database quarantined; no node serves it until its quarantine is cleared"),
-            1 => tracing::error!(%db_id, code = %error.code.name,
+            1 => tracing::error!(%db_id, code = error.code.name,
                 "A drain could not move this database; this node serves it until it stops, and then the next request moves it"),
-            _ => tracing::warn!(%db_id, code = %error.code.name, "No node confirmed before the drain ended that it took a database which this node fenced to move it; if none did, the first request after this node has left wakes it"),
+            _ => tracing::warn!(%db_id, code = error.code.name, "No node confirmed before the drain ended that it took a database which this node fenced to move it; if none did, the first request after this node has left wakes it"),
         }
     }
 

@@ -106,7 +106,7 @@ impl ControlLifecycleClient {
         let stated = match self.records.stated_pool_clock(&Cell::new(cell.to_string()), &pool).await {
             Ok(stated) => stated,
             Err(error) => {
-                tracing::warn!(code = %error.code.name, "The registered clock bounds of this pool cannot be read; Control is asked");
+                tracing::warn!(code = error.code.name, "The registered clock bounds of this pool cannot be read; Control is asked");
                 None
             }
         };
@@ -242,7 +242,7 @@ fn served(heard: Heard, answer: Result<Answer>, node: &str) -> Option<std::resul
         }
         (_, Ok(answer)) => Some(Ok(answer)),
         (_, Err(error)) => {
-            tracing::debug!(code = %error.code, node, "A control replica did not answer a lifecycle request");
+            tracing::debug!(code = error.code.name, node, "A control replica did not answer a lifecycle request");
             None
         }
     }

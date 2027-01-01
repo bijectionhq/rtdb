@@ -77,7 +77,7 @@ impl PeerPoolDues {
         let (standing, tells) = Refused::again(refused.get(&key).copied(), now);
         refused.insert(key, standing);
         if let Some(minutes) = pool_dues_step::incident_minutes(tells, now, standing.since) {
-            tracing::error!(target: "rtdb::incident", database = %asked.database, asker = %asked.asker, pool = %pool, code = %error.code.name,
+            tracing::error!(target: "rtdb::incident", database = %asked.database, asker = %asked.asker, pool = %pool, code = error.code.name,
                 minutes = minutes,
                 "A pool has not armed the dues that this node asked it for. Its erases and collections wait. Check that the pool runs, that it published its membership, and why its log refuses the request");
         }

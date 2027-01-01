@@ -56,7 +56,7 @@ impl ControlEntries {
         let read = HeldSince::now(&self.monotonic);
         let now = wall_millis(self.wall.as_ref());
         let lease = Membership::control_lease(&self.records, &self.cell, self.wall.as_ref(), peer).await.map_err(|error| {
-            tracing::warn!(node = node.as_str(), code = %error.code, "The Control roster could not be read, so an order of Control was refused");
+            tracing::warn!(node = node.as_str(), code = error.code.name, "The Control roster could not be read, so an order of Control was refused");
         });
         let expires_at = step::roster_deadline(lease).map_err(|failure| match failure {
             Failure::Unread => unseen("The Control roster cannot be read; retry"),

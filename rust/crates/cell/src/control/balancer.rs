@@ -94,7 +94,7 @@ impl Job for MembershipBalance<'_> {
         let (failed, codes) = match self.plane.balance_cell(&mut self.journals).await {
             Ok(codes) => (codes.keys().cloned().map(Some).collect(), codes),
             Err(error) => {
-                tracing::warn!(code = %error.code, "The balance view was unavailable");
+                tracing::warn!(code = error.code.name, "The balance view was unavailable");
                 (self.failing.open().cloned().chain([None]).collect::<BTreeSet<_>>(), BTreeMap::new())
             }
         };
@@ -129,7 +129,7 @@ impl MoveRecovery<'_> {
             }
             Err(error) => error,
         };
-        tracing::warn!(database = %db, code = %error.code, "Could not finish a Move yet");
+        tracing::warn!(database = %db, code = error.code.name, "Could not finish a Move yet");
         let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());
         if failed_for(&mut self.failing, db, now, MOVE_UNFINISHED_AFTER_MILLIS) {
             tracing::error!(target: "rtdb::incident", database = %db, pool = found.source.pool.as_str(),
@@ -151,7 +151,7 @@ impl Job for MoveRecovery<'_> {
         let page = match plane.desk.records().recover_moves_page(plane.desk.cell(), self.after.as_deref()).await {
             Ok(page) => page,
             Err(error) => {
-                tracing::warn!(code = %error.code, "Could not scan for unfinished Moves");
+                tracing::warn!(code = error.code.name, "Could not scan for unfinished Moves");
                 return;
             }
         };
@@ -278,7 +278,7 @@ impl ControlPlane {
         let mut failed = BTreeMap::new();
         while let Some((class, step)) = steps.next().await {
             if let Err(error) = step {
-                tracing::debug!(class = class.as_str(), code = %error.code, "The class balance step was deferred");
+                tracing::debug!(class = class.as_str(), code = error.code.name, "The class balance step was deferred");
                 failed.insert(class, error);
             }
         }
@@ -288,7 +288,7 @@ impl ControlPlane {
     /// The load of `pool`, with the rate of its journal if that can be read.
     async fn pool_pressure(&self, pool: &Pool, journal: &mut JournalWindow, now: i64) -> PoolPressure {
         if let Err(error) = journal.refresh(self.desk.records(), self.desk.cell(), pool, now).await {
-            tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
+            tracing::debug!(pool = pool.as_str(), code = error.code.name, "The journal rate was unavailable");
         }
         let observed_at = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         self.membership().pool(pool).map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at))

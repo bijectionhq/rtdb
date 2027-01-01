@@ -186,7 +186,7 @@ impl LifecycleActs {
         let written = match self.heads.give_up_refused_restore(db, retry_digest).await {
             Ok(done) => Some(done),
             Err(error) => {
-                tracing::warn!(%db, code = %error.code, "Could not record that a refused restore is over");
+                tracing::warn!(%db, code = error.code.name, "Could not record that a refused restore is over");
                 None
             }
         };

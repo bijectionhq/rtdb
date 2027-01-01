@@ -111,7 +111,7 @@ impl NodeHeads {
         };
         match told.await {
             Err(error) if !can_pass(&error) => {
-                tracing::warn!(database = %db, code = %error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
+                tracing::warn!(database = %db, code = error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
                 Ok(None)
             }
             told => told,
@@ -522,7 +522,7 @@ impl NodeHeads {
             Ok(owed) => Ok(owed),
             Err(error) if refuses => Err(counters_unread(db, error)),
             Err(error) => {
-                tracing::warn!(database = %db, code = %error.code.name, "A database is dropped without a count of the owner counters that it owed");
+                tracing::warn!(database = %db, code = error.code.name, "A database is dropped without a count of the owner counters that it owed");
                 Ok(None)
             }
         }

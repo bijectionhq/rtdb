@@ -345,7 +345,7 @@ impl NodePoolDueWork {
     async fn arming_damaged<T>(&self, asker: Db, db: Db, done: Result<T>) -> Result<T> {
         let damaged = matches!(&done, Err(error) if error.code == rtdb_erasure::errors::ROOT_DAMAGED);
         if damaged && let Err(error) = self.arm_damaged(asker, db).await {
-            tracing::warn!(%db, code = %error.code.name, "The collection of a database with a damaged root was not armed; the next pass retries it");
+            tracing::warn!(%db, code = error.code.name, "The collection of a database with a damaged root was not armed; the next pass retries it");
         }
         done
     }
@@ -465,7 +465,7 @@ impl NodePoolDueWork {
             if let FrameDrive::Run(erase) = work
                 && let Err(error) = self.drive_frame_drops(issuer, member, &collector, erase).await
             {
-                tracing::warn!(%issuer, position, %member, code = %error.code.name,
+                tracing::warn!(%issuer, position, %member, code = error.code.name,
                     "The work that a member still owes an erase did not finish; the next review retries it");
             }
             return Ok(FireOutcome::Later { at: crate::maintenance::pacing::pacing_millis(review_at.0) });
@@ -1175,7 +1175,7 @@ impl NodeDueExecutor {
     async fn run_suspended_pass(&self, db: Db) -> Result<FireOutcome> {
         self.work.wake_suspended_for_erases(db).await?;
         if let Err(error) = self.look_at_suspension(db).await {
-            tracing::warn!(database = %db, code = %error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
+            tracing::warn!(database = %db, code = error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
         }
         // The rest of the pass waits for the resume, and another erase can come before it.
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());

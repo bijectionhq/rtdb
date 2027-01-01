@@ -61,7 +61,7 @@ impl RegisterDisposal for ControlRegisterDisposal {
                 Ok(Answer::Refused(refusal)) => return Err(refusal),
                 Ok(other) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER,
                     format!("Unexpected answer to register disposal: {other:?}"))),
-                Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer register disposal"),
+                Err(error) => tracing::debug!(code = error.code.name, node = member.node().as_str(), "A control replica did not answer register disposal"),
             }
         }
         Err(Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,

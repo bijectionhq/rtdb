@@ -714,7 +714,7 @@ impl ControlPlane {
         let registered = records.acquire_pool_policy(cell, &pool, required).await?;
         // The node needs the registration alone. Without the copy its next start asks again.
         if let Err(error) = records.state_pool_clock(cell, &pool, registered).await {
-            tracing::warn!(pool = pool.as_str(), code = %error.code.name, "The registered clock bounds of a pool are not copied for its nodes");
+            tracing::warn!(pool = pool.as_str(), code = error.code.name, "The registered clock bounds of a pool are not copied for its nodes");
         }
         Ok(())
     }
@@ -773,7 +773,7 @@ impl ControlPlane {
         loop {
             let Err(error) = self.desk.genesis_database(database).await else { return Ok(()) };
             let Some(wait) = genesis_retry_wait(&error) else { return Err(error) };
-            tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
+            tracing::debug!(code = error.code.name, name = %database.name, pool = %database.pool,
                 "Waiting to commission a genesis database");
             self.dialer.monotonic().sleep(wait).await;
         }
@@ -1197,7 +1197,7 @@ impl ControlPlane {
             Standing::Live { quarantine: Some(mark), .. } => {
                 let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await;
                 if let Err(error) = &evidence {
-                    tracing::warn!(target: "rtdb::incident", %db, code = %error.code.name, "The evidence of a quarantine could not be read");
+                    tracing::warn!(target: "rtdb::incident", %db, code = error.code.name, "The evidence of a quarantine could not be read");
                 }
                 (Some(mark.evidence_digest), evidence.ok().map(|evidence| QuarantineIncident {
                     writer_epoch: evidence.writer_epoch, fault: evidence.fault, verified_through: mark.verified_through,

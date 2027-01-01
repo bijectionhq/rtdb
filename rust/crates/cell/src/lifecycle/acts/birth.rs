@@ -570,7 +570,7 @@ impl LifecycleActs {
             }
             ForkRefusal::Report(error) => error,
             ForkRefusal::Unsettled { refused, cause } => {
-                tracing::warn!(%child, %parent, code = %cause.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");
+                tracing::warn!(%child, %parent, code = cause.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");
                 refused
             }
         }

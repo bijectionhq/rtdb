@@ -105,7 +105,7 @@ impl StoreAdmission {
         let time = time.as_ref();
         run_job(Spaced::from_now(self.monotonic.as_ref(), OBSERVE_EVERY, || async move {
             if let Err(error) = self.observe(time).await {
-                tracing::warn!(code = %error.code.name, "The store admission could not be observed; writes stop when the last observation ends");
+                tracing::warn!(code = error.code.name, "The store admission could not be observed; writes stop when the last observation ends");
             }
         }), cancellation.cancelled()).await;
     }

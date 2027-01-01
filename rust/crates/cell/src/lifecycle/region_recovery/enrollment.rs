@@ -70,7 +70,7 @@ impl CellWriterEnrollment {
         let clock = self.generation.monotonic.as_ref();
         run_job(Spaced::from_now(clock, OBSERVE_EVERY, || async move {
             if let Err(error) = self.generation.observe().await {
-                tracing::warn!(code = %error.code.name, "The recovery witness could not be read; writes stop now, and reads stop when the last observation ends");
+                tracing::warn!(code = error.code.name, "The recovery witness could not be read; writes stop now, and reads stop when the last observation ends");
             }
         }), cancellation.cancelled()).await;
     }
@@ -84,7 +84,7 @@ impl CellWriterEnrollment {
                 () = clock.sleep(OBSERVE_WITHIN) => Err(unanswered()),
             };
             if let Err(error) = observed {
-                tracing::warn!(code = %error.code.name, "The newest certified cut could not be read; the last one stands, which overstates what a region loss costs");
+                tracing::warn!(code = error.code.name, "The newest certified cut could not be read; the last one stands, which overstates what a region loss costs");
             }
         }), cancellation.cancelled()).await;
     }
@@ -165,7 +165,7 @@ impl ObservedCoverage {
                     step::CoverageRead::Verified(Covered(covered))
                 }
                 Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
+                    tracing::warn!(code = error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
                     step::CoverageRead::Invalid(error)
                 }
             },

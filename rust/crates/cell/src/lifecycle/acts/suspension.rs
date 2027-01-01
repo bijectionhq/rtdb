@@ -148,7 +148,7 @@ impl LifecycleActs {
     /// Parks the writer that [`Self::sign_birth`] seated, for an act that ended without its own park. Nothing serves it.
     pub(super) async fn give_up_signer(&self, db: Db, tenancy: &Tenancy) {
         if let Err(error) = self.park_unserved_locked(db, tenancy).await {
-            tracing::warn!(%db, code = %error.code.name, "The writer that signed a birth was released and not parked");
+            tracing::warn!(%db, code = error.code.name, "The writer that signed a birth was released and not parked");
         }
     }
 
