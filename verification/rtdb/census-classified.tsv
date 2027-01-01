@@ -33954,6 +33954,9 @@ rust/crates/text/src/letters.rs	lowercase	shell	streams the first and optional s
 rust/crates/text/src/letters.rs	lowercase_word	shell	walks the word in order and supplies the neighboring case context to sigma at each capital sigma
 rust/crates/text/src/letters.rs	meets_cased	shell	finds the first character that is_case_ignorable does not pass over and asks is_cased
 rust/crates/text/src/lib.rs	algorithm	shell	names the stemmer of each language
+rust/crates/text/src/lib.rs	ascii_token	shell	Visits the result of lowercase_ascii and clears the buffer or counts the token through end_token.
+rust/crates/text/src/lib.rs	lowercase_ascii	shell	Borrows the word unless ascii_capital finds a byte to lowercase in the scratch buffer.
+rust/crates/text/src/lib.rs	token	shell	Forwards a complete token to the visitor or counts it through end_token.
 rust/crates/text/src/lib.rs	ascii_tokens	shell	cuts a word where ascii_token says and lowercases each part
 rust/crates/text/src/lib.rs	bounded_token	shell	writes each character where placed puts it
 rust/crates/text/src/lib.rs	count_tokens	shell	passes the call on with a count from zero

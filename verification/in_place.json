@@ -218421,6 +218421,7 @@
         "rtdb_text::score::tally_step::tally": "rust/crates/text/src/score/tally_step.rs",
         "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
         "rtdb_text::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::text_step::ascii_capital": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::counted": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::folded": "rust/crates/text/src/text_step.rs",
@@ -218726,6 +218727,12 @@
           "find": "(&candidates[..last],",
           "replace": "(&candidates[..prefix],",
           "defect": "Give the last ranked candidate twice."
+        },
+        "text_ascii_capital_excludes_z": {
+          "function": "rtdb_text::text_step::ascii_capital",
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "{ 0x41 <= byte && byte <= 0x5A }",
+          "replace": "{ 0x41 <= byte && byte < 0x5A }"
         },
         "w14_c06_text_ascii_token": {
           "function": "rtdb_text::text_step::ascii_token",

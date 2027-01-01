@@ -45,6 +45,11 @@ pub(crate) fn placed(length: usize, width: usize) -> (bool, usize) {
     if width > TOKEN_BYTES - length { (true, width) } else { (false, length + width) }
 }
 
+/// Whether this byte changes when an ASCII word is lowercased.
+#[allow(clippy::manual_range_contains, reason = "The proof reads the two comparisons.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> 0x41 <= byte <= 0x5A))]
+pub(crate) fn ascii_capital(byte: u8) -> bool { 0x41 <= byte && byte <= 0x5A }
+
 /// How many bytes of the rest of an ASCII word its next token takes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

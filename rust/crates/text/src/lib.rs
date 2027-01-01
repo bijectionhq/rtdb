@@ -213,7 +213,7 @@ fn folded_words(text: &str, mut emit: impl FnMut(&str)) {
 }
 
 fn lowercase_ascii<'a>(word: &'a str, scratch: &'a mut String) -> &'a str {
-    if !word.bytes().any(|byte| byte.is_ascii_uppercase()) { return word; }
+    if !word.bytes().any(text_step::ascii_capital) { return word; }
     scratch.clear();
     scratch.push_str(word);
     scratch.make_ascii_lowercase();
@@ -412,6 +412,17 @@ mod tests {
             assert_eq!(found, ["first", "lower", "été", "again"]);
             assert_eq!(count.len(), found.len());
             assert_eq!(analyzer.count_tokens(input).len(), found.len());
+        }
+    }
+
+    #[test]
+    fn only_ascii_capitals_need_the_scratch_buffer() {
+        let mut scratch = String::new();
+        for byte in 0..=127u8 {
+            let word = char::from(byte).to_string();
+            let folded = lowercase_ascii(&word, &mut scratch);
+            assert_eq!(folded, word.to_ascii_lowercase());
+            assert_eq!(folded.as_ptr() == word.as_ptr(), !byte.is_ascii_uppercase());
         }
     }
 
