@@ -388,7 +388,7 @@ impl MembershipAgent {
                         target: "rtdb::incident",
                         pool = %self.pool,
                         node = %self.node,
-                        code = %error.code.name,
+                        code = error.code.name,
                         "Failed to read member key after conflict"
                     );
                     failed = Some(error);
@@ -400,7 +400,7 @@ impl MembershipAgent {
                     target: "rtdb::incident",
                     pool = %self.pool,
                     node = %self.node,
-                    code = %error.code.name,
+                    code = error.code.name,
                     "Failed to renew member advertisement"
                 );
                 failed = Some(error);
@@ -427,7 +427,7 @@ impl MembershipAgent {
         if let Some(tag) = tag {
             let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
             if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
-                tracing::warn!(pool = %self.pool, node = %self.node, code = %error.code,
+                tracing::warn!(pool = %self.pool, node = %self.node, code = error.code.name,
                     "Could not withdraw the member advertisement");
             }
         }
@@ -492,7 +492,7 @@ impl MembershipAgent {
                         rtdb_cell_registers::errors::POOL_DOMAIN_UNKNOWN,
                         "This process could not advertise itself for long enough to confirm the storage domain of its pool",
                     ));
-                    tracing::error!(target: "rtdb::incident", pool = %self.pool, node = %self.node, code = %error.code.name,
+                    tracing::error!(target: "rtdb::incident", pool = %self.pool, node = %self.node, code = error.code.name,
                         "The process could not enter its pool; it ends");
                     // Peers forget the record after its time to live, so a withdrawal that takes longer does nothing more.
                     let _ = rtdb_net::timeout(self.monotonic.as_ref(), self.config.ttl, self.withdraw()).await;

@@ -102,7 +102,7 @@ impl Reclamation<'_> {
             Ok(opened) => opened,
             // A root that is still held keeps its object and the claim on it, and the pass goes on without them.
             Err(error) => {
-                tracing::warn!(database = %db, object = %key, code = %error.code.name, "A held root object does not open");
+                tracing::warn!(database = %db, object = %key, code = error.code.name, "A held root object does not open");
                 return Ok(RootCustody::Held);
             }
         };

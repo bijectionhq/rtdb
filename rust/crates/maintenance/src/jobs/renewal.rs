@@ -88,7 +88,7 @@ impl<'w> Renewals<'w> {
                     return Ok(end);
                 }
                 Err(error) if stops(&error) => return Err(error),
-                Err(error) => tracing::warn!(job = ?held.job, code = %error.code.name, "The claims of a job's uploads were not renewed; the writer is asked again"),
+                Err(error) => tracing::warn!(job = ?held.job, code = error.code.name, "The claims of a job's uploads were not renewed; the writer is asked again"),
             }
         }
     }

@@ -133,7 +133,7 @@ impl JobDispatcher {
     ) -> bool {
         self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await
             .unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
+                tracing::warn!(code = error.code.name, "Retiring derived files failed; the next pass retries");
                 true
             })
     }
@@ -220,7 +220,7 @@ impl JobDispatcher {
         ) {
             RecordFailure::RefuseFiles => self.jobs.note_refusal(request, &error),
             RecordFailure::Replan => {
-                tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
+                tracing::warn!(job = ?request.job, code = error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
             }
             RecordFailure::Propagate => return Err(error),
         }
@@ -234,7 +234,7 @@ impl JobDispatcher {
         {
             self.jobs.observer().failed(&crate::CompactionFailure::new(table, &trie, error));
         } else {
-            tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
+            tracing::warn!(job = ?request.job, code = error.code.name, "A job failed; the next pass plans it again");
         }
     }
 }
@@ -286,7 +286,7 @@ fn retirement_result(db_id: Uuid, owed: bool, result: Result<bool>) -> bool {
     let retry = match result {
         Ok(retry) => Some(retry),
         Err(error) => {
-            tracing::warn!(%db_id, code = %error.code.name, "A catalog owner's index stage retirement will retry");
+            tracing::warn!(%db_id, code = error.code.name, "A catalog owner's index stage retirement will retry");
             None
         }
     };
@@ -297,11 +297,11 @@ fn retirement_result(db_id: Uuid, owed: bool, result: Result<bool>) -> bool {
 fn offered(work: &str, plan: Result<JobPlan>, replan: &mut bool) -> Vec<JobRequest> {
     let plan = plan.unwrap_or_else(|error| {
         *replan = true;
-        tracing::warn!(work, code = %error.code.name, "Could not plan the jobs of a database");
+        tracing::warn!(work, code = error.code.name, "Could not plan the jobs of a database");
         JobPlan::default()
     });
     for (table, error) in &plan.unreadable {
-        tracing::warn!(work, %table, code = %error.code.name, "Could not plan the jobs of a table");
+        tracing::warn!(work, %table, code = error.code.name, "Could not plan the jobs of a table");
     }
     *replan = dispatch_step::revisit(*replan, plan.requests.len(), plan.unreadable.len());
     plan.requests
@@ -374,11 +374,11 @@ fn worker_failure(node: &NodeId, request: &JobRequest, error: Anomaly, unusable:
         error.category() == AnomalyCategory::Unavailable, error.code == crate::errors::UNUSABLE_REPLY,
     ) {
         dispatch_step::Retry::Away => {
-            tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
+            tracing::warn!(%node, code = error.code.name, "A worker did not take a job; trying the next");
         }
         // The next worker may have a different build.
         dispatch_step::Retry::Invalid => {
-            tracing::error!(%node, job = ?request.job, code = %error.code.name, "A worker gave an unusable reply; trying the next");
+            tracing::error!(%node, job = ?request.job, code = error.code.name, "A worker gave an unusable reply; trying the next");
             *unusable = Some(error);
         }
         dispatch_step::Retry::Stop => return Err(error),

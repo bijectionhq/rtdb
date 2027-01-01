@@ -63,7 +63,7 @@ impl Reclamation<'_> {
             let taken = self.take_for_late_erases(seen, &inventory, newest).await;
             let damaged = taken.as_ref().is_err_and(is_damaged);
             if let Some(error) = late_erase_step::take_result(taken, damaged)? {
-                tracing::warn!(database = %db, code = %error.code.name,
+                tracing::warn!(database = %db, code = error.code.name,
                     "An erase near its deadline waits, because a damaged page hides which objects are superseded");
             }
             if late_erase_step::point_lost(self.recovery_claims(db).await?.complete) {

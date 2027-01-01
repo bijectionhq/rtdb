@@ -1116,7 +1116,7 @@ impl Collector {
             if *state == PassState::Unread
                 && let Err(error) = self.resume_unread(issuer, position, state).await
             {
-                tracing::warn!(%issuer, position, code = %error.code, "Deferred erase recovery remains outstanding");
+                tracing::warn!(%issuer, position, code = error.code.name, "Deferred erase recovery remains outstanding");
             }
         }
     }
@@ -1219,12 +1219,12 @@ impl Collector {
         let Some((own, own_meta)) = resolved else {
             // Its error must not hide what the next line says of the issuer.
             if let Err(error) = self.end_searches(issuer, inventory.keys().copied()).await {
-                tracing::warn!(%issuer, code = %error.code, "Whether anything is left to search for the erases of an ended issuer is not known yet");
+                tracing::warn!(%issuer, code = error.code.name, "Whether anything is left to search for the erases of an ended issuer is not known yet");
             }
             // Nor must an error of the pass over its relatives.
             let relatives = self.erase_among_relatives(issuer, inventory.keys().copied(), scope, members).await;
             if let Err(error) = &relatives {
-                tracing::warn!(%issuer, code = %error.code, "The relatives of an ended issuer were not all taken over by its erases");
+                tracing::warn!(%issuer, code = error.code.name, "The relatives of an ended issuer were not all taken over by its erases");
             }
             plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
             relatives?;

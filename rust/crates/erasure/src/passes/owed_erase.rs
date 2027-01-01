@@ -231,7 +231,7 @@ async fn settle_lost_instances(store: &UnitStore, database: Uuid, closed: Closed
     match closed.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
         Ok(_) => Ok(()),
         Err(error) if error.fate().turn() == Turn::Stop => {
-            tracing::warn!(%database, code = %error.code.name, "The record of the pins that a lost database left failed, so its cut can not name them all");
+            tracing::warn!(%database, code = error.code.name, "The record of the pins that a lost database left failed, so its cut can not name them all");
             Ok(())
         }
         Err(error) => Err(error),
@@ -261,7 +261,7 @@ async fn publication_refused(log: &Arc<dyn RtdbLog>, ended: EndedDatabase, order
         Some(rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name.to_string())
     } else {
         order.owed.publish(log, ended).await.err().map(|error| {
-            tracing::warn!(%database, code = %error.code.name, "The erase that a dropped database may owe was not published");
+            tracing::warn!(%database, code = error.code.name, "The erase that a dropped database may owe was not published");
             error.code.name.to_string()
         })
     }

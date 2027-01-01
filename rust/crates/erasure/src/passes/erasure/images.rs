@@ -952,7 +952,7 @@ impl Collector {
                 .collect(),
             // The alert goes out either way.
             Err(error) => {
-                tracing::warn!(%database, code = %error.code.name, "The root objects of a database an erase waits for could not be read");
+                tracing::warn!(%database, code = error.code.name, "The root objects of a database an erase waits for could not be read");
                 BTreeSet::new()
             }
         }

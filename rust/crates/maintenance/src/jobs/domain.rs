@@ -240,7 +240,7 @@ async fn section_failure(
         Marker::Reason => None,
         Marker::Nothing => return Err(error),
     };
-    tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
+    tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = error.code.name, row = ?row,
         "Building an index section failed");
     let held = input.index_sections().failure(key);
     if section_failure_already_recorded(held.is_some(), held.is_some_and(|h| h.row.is_some()), row.is_some()) { return Ok(None); }
@@ -779,7 +779,7 @@ impl DomainJobs {
         if should_read_owed_before_judging(evaluate, witnessed.is_some(), finishes) {
             // Without an answer the files count as before, so the deadline is never judged too kindly.
             if let Err(error) = self.read_owed(database, catalog, erased, &owed).await {
-                tracing::warn!(database = %database, code = %error.code.name, "The files that owe a removal could not be read before their deadline is judged");
+                tracing::warn!(database = %database, code = error.code.name, "The files that owe a removal could not be read before their deadline is judged");
             }
             owed = scan.hits.without(&self.refusals.aside(database));
         }
@@ -827,7 +827,7 @@ impl DomainJobs {
                 }
                 Ok(None) => self.refusals.note_sound(database, name),
                 Err(error) => {
-                    tracing::warn!(database = %database, file = ?name, code = %error.code.name, "A file that owes a removal could not be read");
+                    tracing::warn!(database = %database, file = ?name, code = error.code.name, "A file that owes a removal could not be read");
                 }
             }
         }
@@ -974,7 +974,7 @@ impl DomainJobs {
                 return Ok(Some(picked));
             }
             Ok(None) => {}
-            Err(error) => tracing::warn!(database = %db_id, %table, code = %error.code.name,
+            Err(error) => tracing::warn!(database = %db_id, %table, code = error.code.name,
                 "The erases that older files wait for could not be read, so those files stay in the hot catalog"),
         }
         self.pick_cold_offload(head, table, policy, now, hits, turn, None).await
@@ -1048,7 +1048,7 @@ impl DomainJobs {
                 Ok(Some(run)) => picked.take(file, run),
                 Ok(None) => continue,
                 Err(error) => {
-                    tracing::warn!(%table, file = ?file.meta.object.name, code = %error.code.name, "A file cannot leave for the cold archive");
+                    tracing::warn!(%table, file = ?file.meta.object.name, code = error.code.name, "A file cannot leave for the cold archive");
                     failed.get_or_insert(error);
                     continue;
                 }
@@ -1310,7 +1310,7 @@ impl DomainJobs {
             retire_table(head, publisher, table, base, root.frontier(), cancellation).await
         }).await;
         for (table, error) in &walk.failed {
-            tracing::warn!(%table, code = %error.code.name, "Could not retire the derived files of a table");
+            tracing::warn!(%table, code = error.code.name, "Could not retire the derived files of a table");
         }
         unless_failed(walk.done.iter().any(|(_, more)| *more), walk.failed)
     }

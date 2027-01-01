@@ -110,7 +110,7 @@ impl Reclamation<'_> {
             } else {
                 match probes.catalog_contains(root, key).await {
                     Err(error) if is_damaged(&error) || birth_page_went(&error) => {
-                        tracing::warn!(database = %member, position = at, code = %error.code.name,
+                        tracing::warn!(database = %member, position = at, code = error.code.name,
                             "Keeping shared objects because a recovery point cannot say what it names");
                         points.unread.insert(root);
                         None

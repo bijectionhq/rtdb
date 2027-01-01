@@ -239,7 +239,7 @@ impl Collector {
     async fn record_held(&self, issuer: Uuid, position: u64, member: Uuid, held: FramesHeld, now: Observation) {
         let finding = EraseProgress::FramesHeld { db: *member.as_bytes(), held, since_micros: now.upper().0 };
         if let Err(error) = self.record(issuer, position, &finding).await {
-            tracing::warn!(%issuer, position, database = %member, ?held, code = %error.code.name,
+            tracing::warn!(%issuer, position, database = %member, ?held, code = error.code.name,
                 "Could not record what holds an erase's log frames");
         }
     }

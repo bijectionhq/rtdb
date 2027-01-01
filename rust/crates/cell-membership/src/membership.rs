@@ -488,7 +488,7 @@ impl PoolView {
             };
             let record = MemberRecord::joined(advert, lease);
             if let Err(error) = record.role.require_data_advertisement() {
-                tracing::warn!(version = summary.version, node = %lease.node, code = %error.code, "The summary lease has an invalid advertisement");
+                tracing::warn!(version = summary.version, node = %lease.node, code = error.code.name, "The summary lease has an invalid advertisement");
                 continue;
             }
             records.push(record);
@@ -1192,7 +1192,7 @@ impl Membership {
         let settled = async move {
             let authority = async {
                 if let Err(error) = membership.refresh_authority(&registers, &scoped_pool).await {
-                    tracing::warn!(pool = %scoped_pool, code = %error.code, "Could not load the pool membership summary");
+                    tracing::warn!(pool = %scoped_pool, code = error.code.name, "Could not load the pool membership summary");
                 }
             };
             let records = registers.control_records();
@@ -1204,7 +1204,7 @@ impl Membership {
                 match direct {
                     Ok(coverage) => coverage,
                     Err(error) => {
-                        tracing::warn!(pool = %scoped_pool, code = %error.code, "Could not complete the membership probe");
+                        tracing::warn!(pool = %scoped_pool, code = error.code.name, "Could not complete the membership probe");
                         ProbeCoverage::Incomplete
                     }
                 }
@@ -1301,7 +1301,7 @@ impl Membership {
                     self.replace(pool, current.as_deref(), Some(next));
                     return true;
                 }
-                Err(error) => tracing::debug!(code = %error.code, node = %target.key.node, "Could not follow pool membership peer"),
+                Err(error) => tracing::debug!(code = error.code.name, node = %target.key.node, "Could not follow pool membership peer"),
             }
         }
         false
@@ -1482,7 +1482,7 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
         loop {
             ticks.tick().await;
             if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
-                tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+                tracing::warn!(code = error.code.name, %pool, "Could not follow pool membership");
             }
         }
     }).await;
@@ -1552,7 +1552,7 @@ impl CellReader<'_> {
         let found: BTreeSet<Pool> = match self.registers.control_records().membership_pools().await {
             Ok(found) => found.into_iter().collect(),
             Err(error) => {
-                tracing::warn!(code = %error.code.name, "Could not discover cell pools");
+                tracing::warn!(code = error.code.name, "Could not discover cell pools");
                 return;
             }
         };
@@ -1572,7 +1572,7 @@ impl CellReader<'_> {
     async fn follow(&self, pools: Vec<Pool>) {
         stream::iter(pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
             if let Err(error) = self.membership.follow(self.registers, self.client, &pool, &self.reader, self.wall).await {
-                tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+                tracing::warn!(code = error.code.name, %pool, "Could not follow pool membership");
             }
         }).await;
     }

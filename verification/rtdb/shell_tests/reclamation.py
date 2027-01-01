@@ -860,7 +860,7 @@ class ReclamationShellTests(ShellCase):
         for law, original, mutant in (
             (custody,
              'self.storage.object_names(db).await.inspect_err(|error| {\n'
-             '                tracing::warn!(database = %db, code = %error.code.name, "Retirement chain page evidence is unavailable");\n'
+             '                tracing::warn!(database = %db, code = error.code.name, "Retirement chain page evidence is unavailable");\n'
              '            }).ok()', "self.storage.object_names(db).await.ok()"),
             ("checkout refuses the wrong claim mount before tagging", "if !tag.covers(self) {", "if false {"),
             ("transfer registers its original bucket before send and refuses a different mount at retirement",

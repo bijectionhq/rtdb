@@ -73,7 +73,7 @@ impl Reclamation<'_> {
         let mut held = None;
         let Some(enabled) = self.storage.retirement_windows() else {
             if let Err(error) = self.review_in_order(issuer, None, &mut held).await {
-                tracing::warn!(%issuer, ?held, code = %error.code.name, "The review of a settled erase failed, and its ledger stays in memory whole");
+                tracing::warn!(%issuer, ?held, code = error.code.name, "The review of a settled erase failed, and its ledger stays in memory whole");
             }
             return Ok(Collected::default());
         };
@@ -94,7 +94,7 @@ impl Reclamation<'_> {
                     tracing::warn!(%issuer, position, held_by = ?by, "An erase stays in its ledger a day after it should have been retired");
                 }
             }
-            Err(error) => tracing::warn!(%issuer, position, held_by = ?by, code = %error.code.name,
+            Err(error) => tracing::warn!(%issuer, position, held_by = ?by, code = error.code.name,
                 "The ledger entry of an erase that waits for its retirement could not be read"),
         }
     }
@@ -400,7 +400,7 @@ impl Reclamation<'_> {
         }
         let Some(eligible) = retiring else {
             if let Err(error) = closed {
-                tracing::warn!(%issuer, position, code = %error.code.name, "The units of the settled erases were not written into a run");
+                tracing::warn!(%issuer, position, code = error.code.name, "The units of the settled erases were not written into a run");
             }
             return Ok(Progress::Recorded);
         };

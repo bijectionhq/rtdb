@@ -133,7 +133,7 @@ impl Reclamation<'_> {
 
 fn read_cover<T>(db: Uuid, what: &str, read: Result<Option<T>>) -> Option<T> {
     read.unwrap_or_else(|error| {
-        tracing::warn!(database = %db, code = %error.code.name, what,
+        tracing::warn!(database = %db, code = error.code.name, what,
             "Keeping the uploads that no root covers, because what the newest root covers could not be read");
         None
     })

@@ -441,7 +441,7 @@ impl<'a> EraseSwap<'a> {
             && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await
         {
             // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
-            tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
+            tracing::warn!(issuer = %erased.issuer, position = erased.position, code = error.code.name,
                 "Could not discard the uploads of a failed erase attempt");
         }
     }
@@ -674,7 +674,7 @@ impl<'a> EraseSwap<'a> {
         ambiguous_objects: &BTreeSet<ObjectKey>,
     ) {
         if let Err(error) = self.try_settle_partial_swap(issuer, uploads, landed, ambiguous_objects).await {
-            tracing::warn!(%issuer, position, code = %error.code.name,
+            tracing::warn!(%issuer, position, code = error.code.name,
                 "Could not finish partial erase swap cleanup; bounded-lease claims remain for collection");
         }
     }

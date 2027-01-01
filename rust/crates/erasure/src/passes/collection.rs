@@ -517,7 +517,7 @@ impl ByReachability {
         match reclamation.audit(db).await {
             Ok(audit) => report(storage.domain().as_str(), db, &audit),
             Err(error) => tracing::warn!(domain = storage.domain().as_str(), database = %db,
-                code = %error.code.name, "A collection audit failed"),
+                code = error.code.name, "A collection audit failed"),
         }
         let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(collected) };
         let Some(loss) = reclamation.read_loss(lost).await? else { return Ok(collected) };
@@ -1433,7 +1433,7 @@ impl WithdrawnRoots {
                 Ok(false) => {}
                 Ok(true) => return true,
                 Err(error) => {
-                    tracing::warn!(database = %root.0, position = root.1, code = %error.code.name,
+                    tracing::warn!(database = %root.0, position = root.1, code = error.code.name,
                         "Keeping files because the catalog of a released root cannot be read");
                     self.unreadable.insert(root);
                     return true;
@@ -1660,13 +1660,13 @@ impl RootInventory {
                 Ok(opened) => opened,
                 // A released root owns nothing and is no base. Its claim retires the object by its name.
                 Err(error) if durable_roots::root_key_identity(member, &key).is_some_and(|root| !register.supplies(root)) => {
-                    tracing::warn!(database = %member, object = %key, code = %error.code.name,
+                    tracing::warn!(database = %member, object = %key, code = error.code.name,
                         "Passing over a damaged object of a released root");
                     inventory.missing.push(key);
                     continue;
                 }
                 Err(error) => {
-                    tracing::warn!(database = %member, object = %key, code = %error.code.name,
+                    tracing::warn!(database = %member, object = %key, code = error.code.name,
                         "A root object does not open. It proves nothing and is kept until a later root replaces it");
                     inventory.damaged.push((key, error));
                     continue;
@@ -1904,7 +1904,7 @@ impl Reclamation<'_> {
     pub async fn close_fork_edge(&self, database: Uuid, child: Uuid) -> Result<bool> {
         if !lineage::close_edge(self.storage.store().as_ref(), database, child).await? { return Ok(false); }
         if let Err(error) = self.collect_db(database).await {
-            tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork edge closed");
+            tracing::warn!(%database, code = error.code.name, "Could not collect after a fork edge closed");
         }
         Ok(true)
     }
@@ -1924,7 +1924,7 @@ impl Reclamation<'_> {
             }
             Ok(lineage::AttemptEdge::Closed) => {
                 if let Err(error) = self.collect_db(database).await {
-                    tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork birth edge closed");
+                    tracing::warn!(%database, code = error.code.name, "Could not collect after a fork birth edge closed");
                 }
                 Ok(true)
             }
@@ -2392,7 +2392,7 @@ impl Reclamation<'_> {
             match self.storage.object_retirement().retire(store, &key).await {
                 Ok(_) => deleted += 1,
                 Err(error) => {
-                    tracing::warn!(database = %db, object = %key, code = %error.code.name, "A late root object could not be deleted");
+                    tracing::warn!(database = %db, object = %key, code = error.code.name, "A late root object could not be deleted");
                     self.report_unsettled(db, [&key]);
                 }
             }
@@ -2445,7 +2445,7 @@ impl Reclamation<'_> {
         match self.time.observe().await {
             Ok(witnessed) => Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(witnessed.lower())),
             Err(error) => {
-                tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
+                tracing::debug!(database = %db, code = error.code.name, "No keeper witness for collection; pins are judged by the folded one");
                 None
             }
         }
@@ -2488,7 +2488,7 @@ impl Reclamation<'_> {
     async fn chain_names(&self, db: Uuid, records: usize, retired: usize) -> Option<rtdb_keys::lineage::ObjectNameKey> {
         if collection_w50_step::needs_chain_names(records, retired) {
             self.storage.object_names(db).await.inspect_err(|error| {
-                tracing::warn!(database = %db, code = %error.code.name, "Retirement chain page evidence is unavailable");
+                tracing::warn!(database = %db, code = error.code.name, "Retirement chain page evidence is unavailable");
             }).ok()
         } else {
             None
@@ -3521,7 +3521,7 @@ impl Reclamation<'_> {
         let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
             Ok(decision) => decision,
             Err(error) => {
-                tracing::warn!(database = %db, object = %key, code = %error.code.name,
+                tracing::warn!(database = %db, object = %key, code = error.code.name,
                     "Keeping orphan candidate because reachability could not be proved");
                 pass.first_error.get_or_insert(error);
                 return Ok(None);
@@ -3573,7 +3573,7 @@ impl Reclamation<'_> {
             return Ok(None);
         }
         if let Some(error) = erase_err {
-            tracing::warn!(database = %db, object = %key, code = %error.code.name,
+            tracing::warn!(database = %db, object = %key, code = error.code.name,
                 "Keeping erase-job candidate because erase reachability could not be proved");
             pass.first_error.get_or_insert(error);
             return Ok(None);
@@ -3774,7 +3774,7 @@ impl Reclamation<'_> {
                 match self.storage.object_names(owner).await {
                     Ok(loaded) => { vacant.insert(loaded); }
                     Err(error) => {
-                        tracing::debug!(database = %db, code = %error.code.name,
+                        tracing::debug!(database = %db, code = error.code.name,
                             "Skipping retired catalog page sweep while root object names are unreadable");
                         return Ok(false);
                     }
@@ -4395,7 +4395,7 @@ impl Reclamation<'_> {
                 Ok(Reader::Found(_)) => { found.read = true; }
                 Ok(Reader::Absent(_)) => { found.unread.insert(patch); }
                 Err(error) => {
-                    tracing::warn!(database = %issuer, object = %patch, code = %error.code.name,
+                    tracing::warn!(database = %issuer, object = %patch, code = error.code.name,
                         "Keeping disposed patch because erase reachability could not be proved");
                     found.read = true;
                 }
@@ -4584,7 +4584,7 @@ impl Reclamation<'_> {
         let decision = match family.decide(db_id, key, None, no_claims, true, ReachReaders::Any).await {
             Ok(decision) => decision,
             Err(error) => {
-                tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
+                tracing::warn!(database = %db_id, object = %key, code = error.code.name,
                     "Keeping disposed object because reachability could not be proved");
                 work.kept = true;
                 work.root_remains |= is_root;
@@ -4620,7 +4620,7 @@ impl Reclamation<'_> {
                     return Ok(None);
                 }
                 Err(error) => {
-                    tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
+                    tracing::warn!(database = %db_id, object = %key, code = error.code.name,
                         "Keeping disposed patch because erase reachability could not be proved");
                     work.kept = true;
                     return Ok(None);
@@ -5170,7 +5170,7 @@ async fn page_unneeded(
         Ok(RemovalDecision::Delete(unneeded)) => Some(unneeded.earliest(since)),
         Ok(RemovalDecision::Keep(_)) => None,
         Err(error) => {
-            tracing::warn!(database = %db, object = %key, code = %error.code.name,
+            tracing::warn!(database = %db, object = %key, code = error.code.name,
                 "Keeping retired-keyring catalog page because reachability could not be proved");
             None
         }
@@ -5187,7 +5187,7 @@ async fn protect_pages(
             Ok(true) => {}
             Ok(false) => return false,
             Err(error) => {
-                tracing::debug!(database = %db, code = %error.code.name,
+                tracing::debug!(database = %db, code = error.code.name,
                     "Skipping retired catalog page sweep while a current root is unreadable");
                 return false;
             }
