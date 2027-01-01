@@ -43277,14 +43277,11 @@ rust/crates/writer/src/pipeline/writer.rs	deadline_or_now	shell	passes values on
 rust/crates/writer/src/pipeline/writer.rs	default	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	dispatch	shell	Ingests revocation polls before cut preparation and passes each admitted submission through the ordered dispatch stages.
 rust/crates/writer/src/pipeline/writer.rs	dispatch_barrier	shell	Runs flush and park commands and advances time or a receipt witness for open reply channels.
-rust/crates/writer/src/pipeline/writer.rs	dispatch_burst	shell	Runs batchable writes through burst and records inherited erases only under post_burst_mask_allowed.
 rust/crates/writer/src/pipeline/writer.rs	dispatch_catalog	shell	Routes derived publications and applies or retires routers before replying.
-rust/crates/writer/src/pipeline/writer.rs	dispatch_control	shell	Executes remaining controls, retaining the end reply until after the database is dropped.
 rust/crates/writer/src/pipeline/writer.rs	dispatch_leaving	shell	shuts the writer down and retains the end reply until after the database is dropped
 rust/crates/writer/src/pipeline/writer.rs	dispatch_publication	shell	Starts an idle cut and executes the refusal, queue or publish result of publication_wait.
 rust/crates/writer/src/pipeline/writer.rs	dispatch_rest	shell	runs the observations of a test; every other submission was taken by an earlier stage
-rust/crates/writer/src/pipeline/writer.rs	dispatch_serial	shell	Applies the serial transaction and retries after a successful flush only when flush_for_erase requests it.
-rust/crates/writer/src/pipeline/writer.rs	dispatch_stages	shell	offers a submission to each dispatch stage in order
+rust/crates/writer/src/pipeline/writer.rs	dispatch_stages	shell	Runs cut and maintenance admission before routing writes and controls directly and offering other submissions to ordered stages.
 rust/crates/writer/src/pipeline/writer.rs	drain	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	drain_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	drop	shell	thin delegation and state projection shell
@@ -43778,8 +43775,6 @@ rust/crates/writer/src/pipeline/writer/ports.rs	exec_commit_ends	shell	Runs the 
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_custody	shell	Runs the controls of its group on the writer, and hands any other control on.
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_cut_openings	shell	Runs the controls of its group on the writer, and hands any other control on.
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_due_report	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	exec_end_reads	shell	Runs the controls of its group on the writer, and hands any other control on.
-rust/crates/writer/src/pipeline/writer/ports.rs	exec_erase_and_tip	shell	Runs the controls of its group on the writer, and hands any other control on.
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_erase_inflight	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_erasure_and_seat_ops	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_feed_pins	shell	Runs the controls of its group on the writer, and hands any other control on.
@@ -43808,6 +43803,7 @@ rust/crates/writer/src/pipeline/writer/ports.rs	exec_roots	shell	Runs the contro
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_seat_controls	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	exec_window_and_masks	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	execute	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
+rust/crates/writer/src/pipeline/writer/ports.rs	execute_remaining	shell	Offers controls outside the read and tip dispatch to the remaining groups in order.
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_cuts	shell	Hands a control through the groups until one runs it.
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_1	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	execute_group_2	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step

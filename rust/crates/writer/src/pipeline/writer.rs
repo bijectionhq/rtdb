@@ -2000,15 +2000,21 @@ impl WriterDesk {
         if let Some(rest) = self.dispatch_stages(submission).await { self.dispatch_rest(rest).await; }
     }
 
-    /// Offers the submission to each stage in order. A stage that took it ends the turn, and what none took is handed back.
+    /// Cut and maintenance admission precede every dispatch. Each submission
+    /// is handled by exactly one arm, with batchable writes offered first.
     async fn dispatch_stages(&mut self, submission: Submission) -> Option<Submission> {
-        let submission = self.prepare_dispatch(submission).await?;
-        let submission = self.dispatch_burst(submission).await?;
-        let submission = self.dispatch_serial(submission).await?;
-        let submission = self.dispatch_barrier(submission).await?;
-        let submission = self.dispatch_catalog(submission).await?;
-        let submission = self.dispatch_control(submission).await?;
-        self.dispatch_leaving(submission).await
+        match self.prepare_dispatch(submission).await? {
+            Submission::Write(work) if work.batchable() => self.run_burst(work).await,
+            Submission::Write(work) => self.run_serial(work).await,
+            Submission::Control(control) => Box::pin(control.execute(&mut self.database, &self.status)).await,
+            Submission::AfterCut(control) => Box::pin(control.execute(&mut self.database, &self.status)).await,
+            other => {
+                let submission = self.dispatch_barrier(other).await?;
+                let submission = self.dispatch_catalog(submission).await?;
+                return self.dispatch_leaving(submission).await;
+            }
+        }
+        None
     }
 
     async fn ingest_poll(&mut self, epoch: AppendAuthority, observation: Observation) {
@@ -2033,14 +2039,6 @@ impl WriterDesk {
         submission.admit_maintenance(database)
     }
 
-    async fn dispatch_burst(&mut self, submission: Submission) -> Option<Submission> {
-        match submission {
-            Submission::Write(work) if work.batchable() => self.run_burst(work).await,
-            other => return Some(other),
-        }
-        None
-    }
-
     async fn run_burst(&mut self, work: Work) {
         let Self { database, status, input, controls, barrier, pending, revocations, cuts, .. } = self;
         Box::pin(burst(database, status, input, barrier, controls, pending,
@@ -2051,14 +2049,6 @@ impl WriterDesk {
         }
         self.start_idle_cut().await;
         self.status.publish(&self.database);
-    }
-
-    async fn dispatch_serial(&mut self, submission: Submission) -> Option<Submission> {
-        match submission {
-            Submission::Write(work) => self.run_serial(work).await,
-            other => return Some(other),
-        }
-        None
     }
 
     async fn run_serial(&mut self, mut work: Work) {
@@ -2147,16 +2137,6 @@ impl WriterDesk {
                 let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
                 ports::finish(database, status, reply, result);
             }
-            other => return Some(other),
-        }
-        None
-    }
-
-    async fn dispatch_control(&mut self, submission: Submission) -> Option<Submission> {
-        let Self { database, status, .. } = self;
-        match submission {
-            Submission::Control(control) => Box::pin(control.execute(database, status)).await,
-            Submission::AfterCut(control) => Box::pin(control.execute(database, status)).await,
             other => return Some(other),
         }
         None

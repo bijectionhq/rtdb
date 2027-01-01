@@ -225,9 +225,7 @@ fn send_reply<T>(reply: Reply<T>, result: Result<T>) {
 }
 
 impl WriterControl {
-    // Every read and delivery check allocates this future. Keep the much larger
-    // follower, floor, masking and seat-opening futures inside their own arms.
-    pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
+    pub(super) async fn execute_remaining(self, db: &mut WriterCore, status: &Observations) {
         let Some(ctrl) = self.execute_group_1(db, status).await else { return };
         let Some(ctrl) = ctrl.execute_group_2(db, status).await else { return };
         let Some(ctrl) = ctrl.execute_group_3(db, status).await else { return };
@@ -238,11 +236,9 @@ impl WriterControl {
     async fn execute_group_1(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         let ctrl = self.exec_job_root(db, status).await?;
         let ctrl = ctrl.exec_job_uploads(db, status).await?;
-        let ctrl = ctrl.exec_end_reads(db, status).await?;
         let ctrl = ctrl.exec_custody(db, status).await?;
         let ctrl = ctrl.exec_head_and_receipt(db, status).await?;
-        let ctrl = ctrl.exec_follower(db, status).await?;
-        ctrl.exec_erase_and_tip(db, status).await
+        ctrl.exec_follower(db, status).await
     }
 
     async fn execute_group_2(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
@@ -321,17 +317,6 @@ impl WriterControl {
                 let result = db.flush_read().has_upload_lease_margin(expires).await;
                 finish(db, status, reply, result);
             }
-            other => return Some(other),
-        }
-        None
-    }
-
-    async fn exec_end_reads(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
-        match self {
-            Self::ConfirmRead { end, reply } => { let r = Self::confirm_read(db, end).await; finish(db, status, reply, r); }
-            Self::Leased(read) => read.execute(db, status).await,
-            Self::CertifyReadIndex { end, scope, reply } => { let r = db.seat_lifecycle().certify_read_index(end, scope).await; finish(db, status, reply, r); }
-            Self::PlannedHead { end, reply } => { let r = Self::planned_head(db, end).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -430,8 +415,14 @@ impl WriterControl {
         None
     }
 
-    async fn exec_erase_and_tip(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
-        match self {
+    /// Dispatch the read and delivery checks directly. Only the remaining
+    /// controls need the larger frame for the other groups.
+    pub(super) async fn execute(self: Box<Self>, db: &mut WriterCore, status: &Observations) {
+        match *self {
+            Self::ConfirmRead { end, reply } => { let r = Self::confirm_read(db, end).await; finish(db, status, reply, r); }
+            Self::Leased(read) => read.execute(db, status).await,
+            Self::CertifyReadIndex { end, scope, reply } => { let r = db.seat_lifecycle().certify_read_index(end, scope).await; finish(db, status, reply, r); }
+            Self::PlannedHead { end, reply } => { let r = Self::planned_head(db, end).await; finish(db, status, reply, r); }
             Self::EraseInflight { held, restore, reply } => {
                 let result = Self::exec_erase_inflight(db, held, restore).await;
                 finish(db, status, reply, result);
@@ -444,9 +435,8 @@ impl WriterControl {
                 let result = db.write_view().committed_tip().await;
                 finish(db, status, reply, result);
             }
-            other => return Some(other),
+            other => Box::pin(other.execute_remaining(db, status)).await,
         }
-        None
     }
 
     async fn exec_adapter_seals(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
