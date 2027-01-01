@@ -179,7 +179,7 @@ impl Sources {
     pub(super) fn totals(&self) -> BTreeMap<TextLabel, PartitionDelta> {
         let mut totals = BTreeMap::<_, PartitionDelta>::new();
         for source in self.0.values() {
-            if let Some(image) = source.current() { totals.entry(source.label).or_default().accumulate(image.clone()); }
+            if let Some(image) = source.current() { totals.entry(source.label).or_default().accumulate(image); }
         }
         totals
     }
@@ -265,7 +265,7 @@ impl Source {
     fn changed_image(&self, delta: &PartitionDelta, scope: SourceScope) -> Result<Option<PartitionDelta>> {
         let previous = self.current();
         let mut image = previous.cloned().unwrap_or_default();
-        image.accumulate(delta.clone());
+        image.accumulate(delta);
         image.remove_zeros();
         if !scope.valid_image(&image) { return Err(invalid()); }
         let unchanged = previous.map(|previous| *previous == image);
@@ -276,7 +276,7 @@ impl Source {
 pub fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
     let mut changes = BTreeMap::<_, PartitionDelta>::new();
     for (label, delta) in sources.values() {
-        changes.entry(*label).or_default().accumulate(delta.clone());
+        changes.entry(*label).or_default().accumulate(delta);
     }
     changes.retain(|_, delta| {
         delta.remove_zeros();
@@ -308,6 +308,32 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_source_deltas_retain_zeros_until_the_whole_label_is_folded() {
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 0 };
+        let delta = |sign| PartitionDelta {
+            corpus: CorpusDelta {
+                documents: sign, length: 7 * sign, frequencies: BTreeMap::from([(vec![7; 32], sign), (vec![8; 32], 0)]),
+            },
+            expiries: BTreeMap::from([(i64::MIN, 0), (i64::MAX, sign)]),
+        };
+        let first = delta(1);
+        let mut sum = PartitionDelta::default();
+        sum.accumulate(&first);
+        assert_eq!(sum, first);
+        sum.accumulate(&delta(-1));
+        assert_eq!(sum, delta(0));
+        let label = Some([9; 32]);
+        let changes = BTreeMap::from([
+            (row(1), (None, first)), (row(2), (label, delta(-1))), (row(3), (None, delta(-1))),
+        ]);
+        let mut expected = delta(-1);
+        expected.remove_zeros();
+        assert_eq!(by_label(&changes), BTreeMap::from([(label, expected)]));
+        assert_eq!(changes[&row(1)].1, delta(1));
+        assert_eq!(changes[&row(2)].1, delta(-1));
+    }
 
     #[test]
     fn rewind_shares_complete_histories_clips_spanning_ones_and_drops_future_sources() -> Result<()> {

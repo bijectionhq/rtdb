@@ -208,12 +208,12 @@ impl PartitionDelta {
         }
     }
 
-    pub fn accumulate(&mut self, other: Self) {
-        let edits = CounterEdits {
-            documents: other.corpus.documents, length: other.corpus.length,
-            frequencies: other.corpus.frequencies, expiries: other.expiries,
-        };
-        let Ok(()) = self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta));
+    pub fn accumulate(&mut self, other: &Self) {
+        if *self == Self::default() {
+            self.clone_from(other);
+            return;
+        }
+        let Ok(()) = self.counters().edit(other.edits(), ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta));
     }
 
     fn subtract(&mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>) {
