@@ -256,6 +256,41 @@ mod tests {
     }
 
     #[test]
+    fn literal_membership_matches_row_truth_across_words_and_nulls() {
+        let effects = DeterministicEffects::new(Seed(24), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        for text in [false, true] {
+            let make = |n| if text { Value::Utf8(format!("clé-{n}")) } else { Value::I64(n) };
+            let mut field = int_field(0, "x");
+            field.data_type = make(0).logical_type().maybe();
+            let x = Expr::column(field.id, field.data_type.clone());
+            let schema = Schema::new(vec![field]).unwrap();
+            let rows = (0..131).map(|row| if row % 17 == 0 { Value::Null } else { make(row % 19) }).collect::<Vec<_>>();
+            let mut batch = ColumnBatch::with_column_capacity(rows.len(), 1, &budget).unwrap();
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(&rows, &budget).unwrap();
+            batch.append_column(column, charge, &budget).unwrap();
+            for (count, absent, negated) in [(0, true, true), (3, false, false), (12, true, false), (12, false, true), (12, true, true)] {
+                let mut values = (0..count).rev().map(|n| Expr::Literal(make(n))).collect::<Vec<_>>();
+                if absent { values.push(Expr::Literal(Value::Null)); }
+                values.push(values.first().unwrap().clone());
+                let expr = Expr::In { expr: Box::new(x.clone()), values, negated };
+                let program = Program::bind_builtin(&expr, &schema).unwrap();
+                let mut run = ProgramRun::with_builtins(&program, &params);
+                let baseline = budget.used_bytes();
+                let actual = run.eval_truth(&batch, &ctx).unwrap();
+                assert_eq!(budget.used_bytes(), baseline);
+                for (value, truth) in rows.iter().zip(actual) {
+                    let row = ExpressionRow::Values(std::slice::from_ref(value));
+                    assert_eq!(run.eval_row(row, &ctx).unwrap(), truth.map_or(Value::Null, Value::Bool));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn nested_candidate_masks_use_operand_positions_for_sparse_branches() {
         let effects = DeterministicEffects::new(Seed(19), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);

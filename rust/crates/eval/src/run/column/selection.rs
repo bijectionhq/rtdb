@@ -385,6 +385,9 @@ impl ProgramRun<'_> {
         &mut self, lhs: &BatchValue, values: &[ProgramNode], negated: bool,
         batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
+        if let Some(truths) = literal_membership(lhs, values, negated, mask.len(), ctx)? {
+            return Ok(truths);
+        }
         let mut state = BooleanArray::new(BooleanBuffer::new_unset(mask.len()), None);
         for candidate in values {
             let matched = tested_bits(&state, Definite::IsTrue);
@@ -637,6 +640,85 @@ impl ProgramRun<'_> {
             true,
         ))
     }
+}
+
+/// Plain literal lists have no per-row effects or conversions. Keep the evaluated subject even
+/// when the index cannot be admitted, so the ordered comparisons never draw the subject again.
+fn literal_membership<'a>(
+    lhs: &'a BatchValue, values: &'a [ProgramNode], negated: bool, len: usize, ctx: &EvalContext<'_>,
+) -> Result<Option<BooleanArray>> {
+    let BatchValue::Array(vector) = lhs else { return Ok(None); };
+    let array = vector.column.array();
+    if array.len() != len || values.len() < 2 || values.len() > len {
+        return Ok(None);
+    }
+    match lhs.monomorphic_scalar() {
+        Some(ScalarType::I64) => {
+            let Some(ints) = array.as_any().downcast_ref::<arrow_array::Int64Array>() else { return Ok(None); };
+            scan_literals(values, ints.iter(), |value| match value {
+                Value::I64(n) => Some(*n), _ => None,
+            }, negated, ctx)
+        }
+        Some(ScalarType::Utf8) => {
+            let Some(texts) = array.as_any().downcast_ref::<arrow_array::StringArray>() else { return Ok(None); };
+            scan_literals(values, texts.iter(), |value| match value {
+                Value::Utf8(s) => Some(s.as_str()), _ => None,
+            }, negated, ctx)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn scan_literals<'a, T: Ord>(
+    values: &'a [ProgramNode], cells: impl ExactSizeIterator<Item = Option<T>>,
+    key: impl Fn(&'a Value) -> Option<T>, negated: bool, ctx: &EvalContext<'_>,
+) -> Result<Option<BooleanArray>> {
+    let Some(bytes) = values.len().checked_mul(size_of::<T>()) else { return Ok(None); };
+    let Some(_keys) = ctx.budget.try_reserve(bytes) else { return Ok(None); };
+    let mut keys = Vec::with_capacity(values.len());
+    let mut absent = false;
+    for (index, node) in values.iter().enumerate() {
+        let ProgramNode::Lowered(LoweredNode::Literal { value, .. }) = node else { return Ok(None); };
+        if step::looks_up(index) { ctx.check_cancelled()?; }
+        if is_null(value) {
+            absent = true;
+        } else if let Some(key) = key(value) {
+            keys.push(key);
+        } else {
+            return Ok(None);
+        }
+    }
+    let rows = if keys.len() <= 8 {
+        member_words(cells, |cell| keys.contains(cell), absent, negated, ctx)?
+    } else {
+        keys.sort_unstable();
+        member_words(cells, |cell| keys.binary_search(cell).is_ok(), absent, negated, ctx)?
+    };
+    Ok(Some(rows))
+}
+
+/// One pass over the active cells. Null members turn misses into unknowns, even for NOT IN.
+fn member_words<T>(
+    mut cells: impl ExactSizeIterator<Item = Option<T>>, contains: impl Fn(&T) -> bool,
+    absent: bool, negated: bool, ctx: &EvalContext<'_>,
+) -> Result<BooleanArray> {
+    let len = cells.len();
+    let mut values = Vec::with_capacity(len.div_ceil(64));
+    let mut validity = Vec::with_capacity(len.div_ceil(64));
+    for start in (0..len).step_by(64) {
+        if step::looks_up(start) { ctx.check_cancelled()?; }
+        let (mut matched, mut present) = (0u64, 0u64);
+        for (bit, cell) in cells.by_ref().take(64).enumerate() {
+            if let Some(cell) = cell {
+                present |= 1u64 << bit;
+                if contains(&cell) { matched |= 1u64 << bit; }
+            }
+        }
+        let (value, known) = truth::within_words(matched, present, absent);
+        values.push(if negated { truth::not_words(value, known) } else { value });
+        validity.push(known);
+    }
+    Ok(truth_column(len, values, validity))
 }
 
 /// The first `len` rows of two operands compared one by one, where no Arrow kernel compares them.
