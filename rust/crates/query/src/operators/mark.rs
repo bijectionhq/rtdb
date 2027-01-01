@@ -61,6 +61,35 @@ fn select_key_source<'a>(
     }
 }
 
+enum KeyValidity {
+    Present,
+    Null,
+    Mixed(arrow_buffer::NullBuffer),
+}
+
+/// Exact SQL validity of a nonempty flat key, restricted to the rows visible to this page.
+fn flat_key_validity(batch: &ColumnBatch, position: usize) -> Option<KeyValidity> {
+    if batch.len == 0 { return None; }
+    let column = batch.columns.get(position)?;
+    let (array, field, logical, _, rows) = select_key_source(column, batch.column_reservation(position), batch.len)?;
+    if rows.len() != batch.len || rows.end > array.len() || array.data_type() != field.data_type()
+        || !rtdb_columnar::scalar_layout(field.data_type())
+        || !rtdb_columnar::stable_read_layout(logical.as_ref()?, field)
+    {
+        return None;
+    }
+    if field.data_type() == &arrow_schema::DataType::Null { return field.is_nullable().then_some(KeyValidity::Null); }
+    let Some(nulls) = array.nulls() else { return Some(KeyValidity::Present); };
+    if nulls.len() != array.len() { return None; }
+    if nulls.null_count() == 0 { return Some(KeyValidity::Present); }
+    let nulls = if rows.len() == array.len() { nulls.clone() } else { nulls.slice(rows.start, rows.len()) };
+    Some(match nulls.null_count() {
+        0 => KeyValidity::Present,
+        n if n == batch.len => KeyValidity::Null,
+        _ => KeyValidity::Mixed(nulls),
+    })
+}
+
 fn compact_or_reuse_key(
     array: &arrow_array::ArrayRef,
     field: &arrow_schema::FieldRef,
@@ -200,6 +229,11 @@ impl BatchMembership {
 
     fn record_build_facts(&mut self, batch: &ColumnBatch, build_key: usize) -> Result<()> {
         let context = self.work.as_ref();
+        if let Some(validity) = flat_key_validity(batch, build_key) {
+            context.check_cancelled()?;
+            self.facts = self.facts.with(!matches!(validity, KeyValidity::Present));
+            return Ok(());
+        }
         let column = super::column_at(batch, build_key)?;
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
@@ -557,9 +591,23 @@ fn has_keys(batch: &ColumnBatch, row: usize, keys: &[usize], context: &dyn JoinW
 
 fn rows_with_keys(batch: ColumnBatch, keys: &[usize], context: &dyn JoinWork) -> Result<Option<ColumnBatch>> {
     let mut kept = KeptRows::new();
-    for row in 0..batch.len {
-        context.check_cancelled_at(row)?;
-        if has_keys(&batch, row, keys, context)? { kept.keep(row, context)?; }
+    if let [key] = keys && let Some(validity) = flat_key_validity(&batch, *key) {
+        context.check_cancelled()?;
+        match validity {
+            KeyValidity::Present => return Ok(Some(batch)),
+            KeyValidity::Null => return Ok(None),
+            KeyValidity::Mixed(nulls) => {
+                for (index, row) in nulls.valid_indices().enumerate() {
+                    context.check_cancelled_at(index)?;
+                    kept.keep(row, context)?;
+                }
+            }
+        }
+    } else {
+        for row in 0..batch.len {
+            context.check_cancelled_at(row)?;
+            if has_keys(&batch, row, keys, context)? { kept.keep(row, context)?; }
+        }
     }
     let width = batch.columns.len();
     if kept.is_whole(&batch, width) { return Ok(Some(batch)); }
@@ -1098,6 +1146,35 @@ mod membership_key_tests {
     use super::*;
     use arrow_array::ArrayRef;
     use arrow_schema::{DataType, Field as ArrowField};
+
+    #[test]
+    fn key_validity_counts_only_the_selected_window_at_the_physical_bit_offset() {
+        use rtdb_columnar::{SelectedColumn, SelectedRows};
+        let memory = MemoryBudget::new(1 << 20);
+        let storage: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![
+            Some(99), None, Some(12), Some(14), None, Some(18), None, None, Some(25),
+        ]));
+        let field = Arc::new(ArrowField::new("k", DataType::Int64, true));
+        let logical = LogicalType::Scalar(ScalarType::I64).maybe();
+        let sources = Arc::new(vec![Some((storage.slice(1, 7), field, Some(logical), None)), None]);
+        let validity = |cells: SelectedRows| {
+            let len = cells.len();
+            let key = Column::Selected(SelectedColumn { sources: Arc::clone(&sources), cells });
+            let batch = ColumnBatch::settled(vec![key], len, memory.reserve(4096).unwrap()).unwrap();
+            flat_key_validity(&batch, 0)
+        };
+        assert!(matches!(validity(SelectedRows::Span(1..3)), Some(KeyValidity::Present)));
+        assert!(matches!(validity(SelectedRows::Span(5..7)), Some(KeyValidity::Null)));
+        let Some(KeyValidity::Mixed(mask)) = validity(SelectedRows::Span(1..6)) else { panic!() };
+        assert_eq!(mask.valid_indices().collect::<Vec<_>>(), [0, 1, 3]);
+        drop(mask);
+        assert!(validity(SelectedRows::Span(1..1)).is_none());
+        assert!(validity(SelectedRows::Span(0..8)).is_none());
+        for picks in [vec![(0, 1), (0, 4)], vec![(1, 0)]] {
+            assert!(validity(SelectedRows::Picks(Arc::new(picks))).is_none());
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn membership_build_key_reuses_an_independently_funded_column() {
