@@ -159,7 +159,7 @@ impl Definitions {
     pub(crate) fn table_index_declarations<'a>(
         &'a self, table: &'a TableRef, basis: Basis,
     ) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + 'a {
-        self.definition(table, basis).filter(|definition| !definition.dropped).into_iter()
+        self.definition(table, basis).filter(|definition| definition_step::stands(Some(definition.dropped))).into_iter()
             .flat_map(move |definition| self.declarations_of(table, definition, basis))
     }
 

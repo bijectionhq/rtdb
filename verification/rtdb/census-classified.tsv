@@ -16698,6 +16698,11 @@ rust/crates/fold-persisted/src/history/compared.rs	unlike	shell	names the entrie
 rust/crates/fold-persisted/src/history/decided_through.rs	encode	shell	maps the missing payload of an unknown version to the checkpoint refusal
 rust/crates/fold-persisted/src/history/decided_through.rs	fold_decided	shell	passes the cut version and optional SectionFamily answer classification to fold_family
 rust/crates/fold-persisted/src/history/decided_through.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
+rust/crates/fold-persisted/src/history/definitions.rs	declarations_of	shell	Traverses ordered indexes through ordered_declaration and chains the cloned side-index catalog values.
+rust/crates/fold-persisted/src/history/definitions.rs	table_index_declarations	shell	Looks up the table at the cut and streams declarations only when definition_step::stands accepts the definition.
+rust/crates/fold-persisted/src/live/rows.rs	compact_stored_bytes	shell	Forwards the field types and row to the compact storage selected by rows_step::compact_source.
+rust/crates/fold-persisted/src/live/rows/compact.rs	stored_bytes	shell	Reads typed cells and borrowed spans, passing their lengths to rows_step::binary_list_bytes and the column total to rows_step::stored_row_bytes.
+rust/crates/fold-persisted/src/read/capture.rs	table_index_declarations	shell	Forwards the scanned table and capture index basis to the definition history iterator.
 rust/crates/fold-persisted/src/history/definitions.rs	answering	shell	definition_step::answers decides whether the history is of this database
 rust/crates/fold-persisted/src/history/definitions.rs	count_constraints	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/definitions.rs	dead_below	shell	passes the lines of one table to the verified rule

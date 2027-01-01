@@ -705,15 +705,13 @@ impl CompactPuts {
     /// Exact page-limit byte charge matching [`rtdb_format::event::PageEvent::stored_bytes`]
     /// without materializing Arrow or constructing a `PageEvent`.
     pub(super) fn stored_bytes(&self, put_field_types: &[LogicalType], row: usize) -> Option<usize> {
-        const HEADER_BYTES: usize = 160;
         if put_field_types.len() != self.num_cols {
             return None;
         }
-        let base = row.checked_mul(self.num_cols)?;
+        let base = rows_step::cell_offset(row, self.num_cols, 0)?;
         let cells = self.cells.as_slice().get(base..base.checked_add(self.num_cols)?)?;
         let list_spans = self.list_spans.as_slice();
-        // Struct cell validity mark for 1 row.
-        let mut doc_bytes = 1usize;
+        let mut column_bytes = 0usize;
         for (cell, ty) in cells.iter().zip(put_field_types.iter()) {
             let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
             let col_bytes = match inner {
@@ -744,8 +742,8 @@ impl CompactPuts {
                         _ => return None,
                     };
                     let count = count as usize;
-                    if count == 0 {
-                        5usize
+                    let item_bytes = if count == 0 {
+                        0usize
                     } else {
                         let start = start as usize;
                         let spans = list_spans.get(start..start.checked_add(count)?)?;
@@ -753,16 +751,15 @@ impl CompactPuts {
                         for &(_, len) in spans {
                             item_bytes = item_bytes.checked_add(len as usize)?;
                         }
-                        let marks = count.div_ceil(8);
-                        let offsets = count.checked_mul(size_of::<i32>())?;
-                        5usize.checked_add(marks)?.checked_add(offsets)?.checked_add(item_bytes)?
-                    }
+                        item_bytes
+                    };
+                    rows_step::binary_list_bytes(count, item_bytes)?
                 }
                 _ => return None,
             };
-            doc_bytes = doc_bytes.checked_add(col_bytes)?;
+            column_bytes = column_bytes.checked_add(col_bytes)?;
         }
-        HEADER_BYTES.checked_add(doc_bytes)
+        rows_step::stored_row_bytes(column_bytes)
     }
 
     pub(super) fn put_binary_id(&self, row: usize) -> Option<&[u8]> {

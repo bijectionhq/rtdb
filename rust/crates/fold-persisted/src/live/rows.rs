@@ -1019,10 +1019,7 @@ impl IndexBatch {
 
     /// Returns exact `PageEvent::stored_bytes` for one compact row without materializing Arrow.
     pub fn compact_stored_bytes(&self, row: usize) -> Option<usize> {
-        match &self.storage {
-            BatchStorage::Compact(compact) => compact.stored_bytes(&self.put_field_types, row),
-            BatchStorage::Arrow(_) => None,
-        }
+        rows_step::compact_source(&self.storage)?.stored_bytes(&self.put_field_types, row)
     }
 
     /// Borrows one cell by column name from compact storage without materializing Arrow.

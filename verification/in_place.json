@@ -71289,6 +71289,9 @@
       },
       "required": {
         "rtdb_fold_persisted::typed_definition::envelope::displaced_slot": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::compact_source": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::binary_list_bytes": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::stored_row_bytes": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::metadata_source": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::row_updates": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::typed_definition::envelope::same_definition": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
@@ -73393,6 +73396,27 @@
           "find": "if held >= capacity && held > 0",
           "replace": "if held > capacity && held > 0",
           "defect": "Skip eviction at exact capacity."
+        },
+        "fold_persisted_compact_source_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::compact_source",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "BatchStorage::Compact(compact) => Some(compact),",
+          "replace": "BatchStorage::Compact(_) => None,",
+          "defect": "Hide the compact batch from the page charge reader."
+        },
+        "fold_persisted_binary_list_bytes_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::binary_list_bytes",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "offsets.checked_add(5 + marks)",
+          "replace": "offsets.checked_add(5)",
+          "defect": "Omit the item validity bitmap from compact lists."
+        },
+        "fold_persisted_stored_row_bytes_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::stored_row_bytes",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "columns.checked_add(160 + 1)",
+          "replace": "columns.checked_add(160)",
+          "defect": "Omit the document validity byte from the page charge."
         },
         "fold_persisted_metadata_source_mutant": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::metadata_source",

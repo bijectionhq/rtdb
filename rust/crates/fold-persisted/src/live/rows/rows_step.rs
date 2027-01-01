@@ -371,3 +371,57 @@ pub(super) fn known_page_order(page_order: Option<bool>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (*storage) is Arrow,
+    out matches Some(compact) ==> *storage == BatchStorage::Compact(*compact),
+))]
+pub(super) fn compact_source<A, C>(storage: &BatchStorage<A, C>) -> Option<&C> {
+    match storage {
+        BatchStorage::Arrow(_) => None,
+        BatchStorage::Compact(compact) => Some(compact),
+    }
+}
+
+/// One list validity byte and offset, then item validity bits, i32 offsets and payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(n) ==> n as int == 5 + (count as int + 7) / 8 + 4 * count as int + payload as int,
+    out is None ==> 5 + (count as int + 7) / 8 + 4 * count as int + payload as int > usize::MAX as int,
+))]
+pub(super) fn binary_list_bytes(count: usize, payload: usize) -> Option<usize> {
+    let offsets = match count.checked_mul(4) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let marks = (count + 7) / 8;
+    let layout = match offsets.checked_add(5 + marks) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    layout.checked_add(payload)
+}
+
+/// The page header and one struct validity byte precede the column charges.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(n) ==> n as int == 161 + columns as int,
+    out is None ==> 161 + columns as int > usize::MAX as int,
+))]
+pub(super) fn stored_row_bytes(columns: usize) -> Option<usize> {
+    columns.checked_add(160 + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{binary_list_bytes, stored_row_bytes};
+
+    #[test]
+    fn compact_charges_round_up_marks_and_refuse_overflow() {
+        assert_eq!(binary_list_bytes(0, 0), Some(5));
+        assert_eq!(binary_list_bytes(8, 3), Some(41));
+        assert_eq!(binary_list_bytes(9, 3), Some(46));
+        assert_eq!(binary_list_bytes(usize::MAX, 0), None);
+        assert_eq!(binary_list_bytes(1, usize::MAX), None);
+        assert_eq!(stored_row_bytes(usize::MAX - 161), Some(usize::MAX));
+        assert_eq!(stored_row_bytes(usize::MAX - 160), None);
+    }
+}
