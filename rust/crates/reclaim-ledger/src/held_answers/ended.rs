@@ -168,3 +168,11 @@ pub(super) fn may_hold(size: usize, limit: usize, usable: bool) -> bool {
 pub(super) fn read_size(size: u64, limit: usize) -> Option<usize> {
     if size > limit as u64 { None } else { Some(size as usize) }
 }
+
+/// A pending marker cannot be held as an answer, even at its own address.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (issued && !pending && addressed),
+))]
+pub(super) fn hold_identity(issued: bool, pending: bool, addressed: bool) -> bool {
+    issued && !pending && addressed
+}

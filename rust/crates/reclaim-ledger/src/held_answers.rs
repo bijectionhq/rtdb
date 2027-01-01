@@ -91,6 +91,14 @@ impl HeldAnswers {
         self.redeem_since(handle, before).await
     }
 
+    async fn answer_bytes(&self, key: &ObjectKey, size: usize) -> std::result::Result<Option<bytes::Bytes>, Error> {
+        match self.custody.read_exact(key, size).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The first fence can rule out a cut without opening any body. Only a
     /// second fence after the read can authorize returning the observed bytes.
     /// Every caller got the handle from a seal that it opened, so the refusal may name the floor.
@@ -101,13 +109,9 @@ impl HeldAnswers {
         if let Some(floor) = ended::ended_at(handle.position, before.floor) { return Err(ended(floor)); }
         let key = self.key(handle)?;
         let size = stored_size(self.custody.head_fresh(&key).await)?;
-        let body = match self.custody.read_exact(&key, size).await {
-            Ok(stored) => self.home.open(&key, &stored).and_then(|body| {
-                ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body)
-            }),
-            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
-            Err(error) => return Err(error.into()),
-        };
+        let body = self.answer_bytes(&key, size).await?
+            .and_then(|stored| self.home.open(&key, &stored))
+            .and_then(|body| ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body));
         let fence = self.custody.fence(self.home.database()).await?;
         let usable = witness_usable(handle.position, fence.floor, body.is_some());
         match ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable, body) {
@@ -143,17 +147,29 @@ impl HeldAnswers {
 
     async fn remove(&self, key: &ObjectKey, position: u64, size: u64, matches: &impl Fn(AnswerHandle, &[u8]) -> Result<bool>) -> Result<bool> {
         let Some(size) = ended::read_size(size, MAX_STORED_ANSWER_BYTES) else { return Ok(true) };
-        let stored = match self.custody.read_exact(key, size).await {
-            Ok(stored) => stored,
-            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
-            Err(error) => return Err(error.into()),
-        };
+        let Some(stored) = self.answer_bytes(key, size).await? else { return Ok(true) };
         // A digest is only meaningful at the exact name the issuer constructs.
         // Never interpret fragments, aliases, torn bytes or pending markers. None of them opens under its name.
         let Some(body) = self.home.open(key, &stored) else { return Ok(true) };
         let address = AnswerHandle::from_body(position, &body);
-        if &self.key(address)? != key { return Ok(true); }
+        if ended::addressed(&self.key(address)? == key, ()).is_none() { return Ok(true); }
         matches(address, &body)
+    }
+
+    async fn apply_fate<F: Fn(AnswerHandle, &[u8]) -> Result<bool>>(
+        &self, key: &ObjectKey, size: u64, fate: Fate<&F>,
+    ) -> Result<bool> {
+        Ok(match fate {
+            Fate::Retire => true,
+            Fate::Ask(cut, judge) => self.remove(key, cut, size, judge).await?,
+            Fate::Keep => false,
+            // No usable lease maps to a fragment. A floor pass cannot
+            // infer its cut, but a full purge retires it unconditionally.
+            Fate::Leave => {
+                tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
+                false
+            }
+        })
     }
 
     /// A page has no cut order. Judge every name, even after a retained answer.
@@ -166,18 +182,9 @@ impl HeldAnswers {
             let key = object.key;
             let suffix = key.strip_prefix(directory).ok_or_else(AnswerReadToken::invalid)?;
             let position = listed_cut(suffix.as_str());
-            match ended::fate(position, floor, matches.as_ref()) {
-                Fate::Retire => {}
-                Fate::Ask(cut, judge) => if !self.remove(&key, cut, object.size, judge).await? { continue; },
-                Fate::Keep => continue,
-                // No usable lease maps to a fragment. A floor pass cannot
-                // infer its cut, but a full purge retires it unconditionally.
-                Fate::Leave => {
-                    tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
-                    continue;
-                }
-            }
-            old.push(key);
+            let fate = ended::fate(position, floor, matches.as_ref());
+            let retire = self.apply_fate(&key, object.size, fate).await?;
+            old.extend(retire.then_some(key));
         }
         Ok(old)
     }

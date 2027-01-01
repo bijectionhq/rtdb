@@ -159291,7 +159291,10 @@
         "rtdb_reclaim_ledger::recovery::ship_step::retirement_reply_step": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
         "rtdb_reclaim_ledger::recovery::ship_step::stands": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
         "rtdb_reclaim_ledger::recovery::ship_step::prior_unknown": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-        "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
+        "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::hold_identity": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::on": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+        "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::on": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -160135,10 +160138,11 @@
           "defect": "Charges an idle read and misses the create with no reply."
         },
         "a_failed_marker_fill_counts_as_held": {
-          "function": "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::step",
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::on",
           "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
           "find": "(_, Told::Failed(error)) => Next::Done(Err(Refusal::Failed(error))),",
-          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),",
+          "defect": "Count a failed fill as held."
         },
         "lease_edit_discards_change": {
           "function": "rtdb_reclaim_ledger::collection::lease_edit_run::edit_step",
@@ -160182,10 +160186,11 @@
           "replace": "        match answer { Told::Moved => Next::Done(Ok(())), other => self.on(other) }\n"
         },
         "a_reservation_returns_the_admission_fence": {
-          "function": "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::step",
+          "function": "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::on",
           "file": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
           "find": "return Next::Done(Ok(fence));",
-          "replace": "return Next::Done(Ok(wanted.admitted));"
+          "replace": "return Next::Done(Ok(wanted.admitted));",
+          "defect": "Return the admission fence instead of the observed one."
         },
         "a_single_covered_cut_is_ignored": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::newest_cut",
@@ -163507,6 +163512,13 @@
           "find": "    bytes.extend_from_slice(&word::encode(held.0));\n    bytes.extend_from_slice(&held.1);\n",
           "replace": "    bytes.extend_from_slice(&held.1);\n    bytes.extend_from_slice(&word::encode(held.0));\n",
           "defect": "Write the two parts of a root in the wrong order."
+        },
+        "reclaim_ledger_hold_identity": {
+          "defect": "Accept a pending marker as a held answer.",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "    issued && !pending && addressed",
+          "function": "rtdb_reclaim_ledger::held_answers::ended::hold_identity",
+          "replace": "    issued && addressed"
         }
       },
       "areas_only": [

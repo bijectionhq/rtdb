@@ -130,6 +130,20 @@ impl<T, E> Law<Ask<T>, Told<E>, End<E>> for HoldRun {}
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Plan<Ask<T>, Told<E>, End<E>> for HoldRun {
     fn step(self, answer: Told<E>) -> Turn<T, E> {
+        self.on(answer)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl HoldRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            forall|ask: Ask<T>| #[trigger] answered(ask, answer) && ((self is Filling) == (ask is Fill))
+                ==> leads::<Ask<T>, Told<E>, End<E>, HoldRun>(out, ()),
+            out matches Next::Ask(_, next) ==> (self is Filling && next is Comparing),
+            answer matches Told::Failed(error) ==> out == Next::Done(Err(Refusal::Failed(error))),
+    ))]
+    fn on<T, E>(self, answer: Told<E>) -> Turn<T, E> {
         match (self, answer) {
             (HoldRun::Filling, Told::Filled) | (HoldRun::Comparing, Told::Same) => Next::Done(Ok(())),
             (HoldRun::Filling, Told::Changed) => Next::Ask(Ask::Compare, HoldRun::Comparing),

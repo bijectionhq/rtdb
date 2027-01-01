@@ -6,7 +6,9 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
 use rtdb_blob::ReplaceOutcome;
-use rtdb_unit_contract::{error::Error, key::ObjectKey};
+use rtdb_unit_contract::key::ObjectKey;
+#[cfg(test)]
+use rtdb_unit_contract::error::Error;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_unit_store::ephemeral::{CustodyMount, WitnessFence};
@@ -123,18 +125,19 @@ impl HeldAnswers {
         }
         let minimum = batch.slots.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         let held = batch.slots.values().filter(|slot| matches!(slot, WitnessSlot::Held)).count();
-        let port = |ask: reserve_run::Ask| async move {
-            Ok::<_, Infallible>(match ask {
-                reserve_run::Ask::Look | reserve_run::Ask::LookAgain => match self.custody.fence(batch.admission.database).await {
-                    Ok(fence) => reserve_run::Told::Fence(fence),
-                    Err(error) => reserve_run::Told::Failed(Anomaly::from(error)),
-                },
-                // A confirmation has nothing to announce.
-                reserve_run::Ask::Announce(_) => reserve_run::Told::Failed(AnswerReadToken::invalid()),
-            })
+        let port = |ask| async move {
+            Ok::<_, Infallible>(self.confirmation_act(batch.admission.database, ask).await)
         };
         let Ok(end) = drive(reserve_run::confirm(batch.admission.fence, minimum, held, batch.slots.len()), port).await;
         end.map(drop).map_err(ended_read)
+    }
+
+    async fn confirmation_act(&self, database: Uuid, ask: reserve_run::Ask) -> reserve_run::Told<Anomaly> {
+        match ask {
+            reserve_run::Ask::Look | reserve_run::Ask::LookAgain => self.custody.fence(database).await
+                .map_or_else(|error| reserve_run::Told::Failed(Anomaly::from(error)), reserve_run::Told::Fence),
+            reserve_run::Ask::Announce(_) => reserve_run::Told::Failed(AnswerReadToken::invalid()),
+        }
     }
 
     pub async fn hold(
@@ -144,10 +147,10 @@ impl HeldAnswers {
             return Err(AnswerReadToken::invalid());
         }
         let bytes = Bytes::from(body);
-        if !self.issued(&batch.admission)
-            || rtdb_blob::spaces::LeaseSpace::is_pending(&bytes)
-            || AnswerHandle::from_body(handle.position, &bytes) != handle
-        {
+        if !ended::hold_identity(
+            self.issued(&batch.admission), rtdb_blob::spaces::LeaseSpace::is_pending(&bytes),
+            AnswerHandle::from_body(handle.position, &bytes) == handle,
+        ) {
             return Err(AnswerReadToken::invalid());
         }
         let key = self.home.key(handle)?;
@@ -170,16 +173,11 @@ impl HeldAnswers {
             Ok::<_, Infallible>(match ask {
                 hold_run::Ask::Fill(tag) => {
                     let reply = self.custody.fill_lease(name, &tag, answer.clone()).await;
-                    hold_run::fill_step(reply.map(|outcome| match outcome {
-                        ReplaceOutcome::Replaced(_) => true,
-                        ReplaceOutcome::Conflict => false,
-                    }))
+                    hold_run::fill_step(reply.map(|outcome| matches!(outcome, ReplaceOutcome::Replaced(_))))
                 }
-                hold_run::Ask::Compare => hold_run::compare_step(match self.custody.read_exact(name, answer.len()).await {
-                    Ok(found) => Ok(found == *answer),
-                    Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Ok(false),
-                    Err(error) => Err(error),
-                }),
+                hold_run::Ask::Compare => hold_run::compare_step(
+                    self.answer_bytes(name, answer.len()).await.map(|found| found.as_ref() == Some(answer)),
+                ),
             })
         };
         let Ok(end) = drive(hold_run::begin(tag), port).await;

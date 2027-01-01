@@ -15051,6 +15051,15 @@ rust/crates/outbound/src/http_client.rs	metadata_request	shell	Builds the origin
 rust/crates/outbound/src/http_client.rs	scheme_error	shell	Names the direction of a TLS scheme mismatch.
 rust/crates/outbound/src/refresh.rs	refresh_failed	shell	Samples the clock again for fallback and returns after_failure with the original error.
 rust/crates/s3/src/registers.rs	read	shell	Fetches the owner-bound object and dispatches failures to unread and successes to read_body.
+rust/crates/reclaim-ledger/src/collection.rs	bad_key	shell	Constructs the typed key anomaly with the offending path.
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	from	shell	Forwards the continued loss database to EndedIssuer::attested.
+rust/crates/reclaim-ledger/src/collection/trim.rs	cursor	shell	Borrows the durable root cursor.
+rust/crates/reclaim-ledger/src/collection/trim.rs	digest	shell	Projects the durable root digest.
+rust/crates/reclaim-ledger/src/deadline.rs	from	shell	Projects a TimeWindow into its witnessed lower and upper timestamps.
+rust/crates/reclaim-ledger/src/held_answers.rs	answer_bytes	shell	Maps missing and corrupt reads to absence and propagates other storage failures.
+rust/crates/reclaim-ledger/src/held_answers.rs	apply_fate	shell	Dispatches fate to the purge predicate only for Ask and logs unrecognised names.
+rust/crates/reclaim-ledger/src/held_answers/home.rs	binding	shell	Binds the held answer seal to its storage key.
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	confirmation_act	shell	Reads the fence for ReserveRun and refuses announcements during confirmation.
 rust/crates/unit-contract/src/error.rs	probe_refused	shell	Copies provider and refusal wording into a typed probe error.
 rust/crates/unit-contract/src/error.rs	write_facts	shell	Copies error variants, local denial and multipart outcomes into WriteFacts.
 rust/crates/unit-contract/src/key.rs	new	shell	Passes key wording to validated and reports InvalidKey.

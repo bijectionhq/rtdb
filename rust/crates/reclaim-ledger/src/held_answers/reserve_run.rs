@@ -10,7 +10,7 @@
 use rtdb_effects::plan::{Next, Plan, contract::Law};
 use rtdb_unit_store::ephemeral::WitnessFence;
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 pub enum Ask {
     /// Read the fence before anything is stored.
@@ -150,6 +150,20 @@ impl<E> Law<Ask, Told<E>, End<E>> for ReserveRun {}
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ReserveRun {
     fn step(self, answer: Told<E>) -> Turn<E> {
+        self.on(answer)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReserveRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            forall|ask: Ask| #[trigger] self.asks(ask) && #[trigger] answered(ask, answer)
+                ==> leads::<Ask, Told<E>, End<E>, ReserveRun>(out, self.wanted),
+            out matches Next::Ask(_, next) ==> fewer(next.rest(), self.rest()),
+            out matches Next::Done(Ok(fence)) ==> answer == Told::Fence(fence),
+    ))]
+    fn on<E>(self, answer: Told<E>) -> Turn<E> {
         let wanted = self.wanted;
         let next = match (self.stage, answer) {
             (Stage::Looking, Told::Fence(fence)) => {
