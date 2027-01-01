@@ -265,3 +265,11 @@ fn scalar_representative_skips_nulls_and_stops_on_incompatibility() {
     assert_eq!(representative_step(false, false, true, false), RepresentativeStep::Mixed);
     assert_eq!(representative_step(true, false, true, true), RepresentativeStep::Unsupported);
 }
+
+/// Shared children establish equality only when their enclosing layouts agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_layout && shared_children),
+))]
+pub(crate) fn shared_data_type(same_layout: bool, shared_children: bool) -> bool {
+    same_layout && shared_children
+}

@@ -110,7 +110,7 @@ fn byte_range_bytes<T: ByteArrayType>(
     let base = crate::rows_only::add_estimate(offsets, crate::gather_step::validity_bytes(view.len())).ok_or_else(size_error)?;
     (0..view.len()).try_fold(base, |bytes, row| {
         let range = span(view.value_offsets(), row, view.value_data().len()).ok_or_else(crate::parts::layout)?;
-        crate::rows_only::add_estimate(bytes, if view.is_null(row) { 0 } else { range.len() }).ok_or_else(size_error)
+        step::compact_bytes_after(bytes, view.is_null(row), range.len()).ok_or_else(size_error)
     })
 }
 

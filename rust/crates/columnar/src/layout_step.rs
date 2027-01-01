@@ -82,3 +82,21 @@ pub(crate) fn capture_child(direct: bool, numeric: bool, nested: bool) -> bool {
 pub(crate) fn inspect_nested(direct: bool, numeric: bool) -> bool {
     !direct && !numeric
 }
+
+/// Null slots have validated offsets but contribute no copied payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(n) => n as int == if null { prior as int } else { prior + payload },
+        None => !null && prior + payload > usize::MAX,
+    },
+))]
+pub(crate) fn compact_bytes_after(prior: usize, null: bool, payload: usize) -> Option<usize> {
+    if null { Some(prior) } else { prior.checked_add(payload) }
+}
+
+#[test]
+fn compact_payload_overflows_only_for_visible_bytes() {
+    assert_eq!(compact_bytes_after(usize::MAX, true, 1), Some(usize::MAX));
+    assert_eq!(compact_bytes_after(usize::MAX, false, 1), None);
+    assert_eq!(compact_bytes_after(7, false, 3), Some(10));
+}

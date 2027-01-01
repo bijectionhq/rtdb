@@ -305,18 +305,22 @@ fn read_selected<'a, T>(
 }
 
 fn same_data_type(a: &DataType, b: &DataType) -> bool {
+    use values_step::shared_data_type;
     match (a, b) {
-        (DataType::Struct(x), DataType::Struct(y)) if x.len() == y.len() && x.as_ptr() == y.as_ptr() => true,
+        (DataType::Struct(x), DataType::Struct(y))
+            if shared_data_type(x.len() == y.len(), x.as_ptr() == y.as_ptr()) => true,
         (DataType::List(x), DataType::List(y)) | (DataType::LargeList(x), DataType::LargeList(y))
             if std::sync::Arc::ptr_eq(x, y) => true,
         (DataType::FixedSizeList(x, wx), DataType::FixedSizeList(y, wy))
-            if wx == wy && std::sync::Arc::ptr_eq(x, y) => true,
+            if shared_data_type(wx == wy, std::sync::Arc::ptr_eq(x, y)) => true,
         (DataType::Map(x, sx), DataType::Map(y, sy))
-            if sx == sy && std::sync::Arc::ptr_eq(x, y) => true,
+            if shared_data_type(sx == sy, std::sync::Arc::ptr_eq(x, y)) => true,
         (DataType::Union(x, mx), DataType::Union(y, my))
             if mx == my
                 && x.len() == y.len()
-                && x.iter().zip(y.iter()).all(|((tx, fx), (ty, fy))| tx == ty && std::sync::Arc::ptr_eq(fx, fy)) => true,
+                && x.iter().zip(y.iter()).all(|((tx, fx), (ty, fy))| {
+                    shared_data_type(tx == ty, std::sync::Arc::ptr_eq(fx, fy))
+                }) => true,
         _ => a == b,
     }
 }
@@ -1163,6 +1167,15 @@ mod tests {
     use rtdb_storage_encoding::list_value::ListView;
     use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, StringArray, UInt32Array, UInt64Array, types::Int32Type};
     use arrow_buffer::{OffsetBuffer, i256};
+
+    #[test]
+    fn shared_child_does_not_override_fixed_list_width() {
+        let child = Arc::new(Field::new("item", DataType::Int64, true));
+        let a = DataType::FixedSizeList(child.clone(), 2);
+        let b = DataType::FixedSizeList(child, 3);
+        assert!(!same_data_type(&a, &b));
+        assert!(same_data_type(&a, &a.clone()));
+    }
 
     #[test]
     fn funded_and_standalone_copies_preserve_single_packed_integer_list() {

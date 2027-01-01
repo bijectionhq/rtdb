@@ -44234,6 +44234,7 @@
         "rtdb_columnar::kernel::kernel_step::take_offsets": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::kernel::kernel_step::within_reservation": "rust/crates/columnar/src/kernel/kernel_step.rs",
         "rtdb_columnar::layout::layout_step::capture_child": "rust/crates/columnar/src/layout_step.rs",
+        "rtdb_columnar::layout::layout_step::compact_bytes_after": "rust/crates/columnar/src/layout_step.rs",
         "rtdb_columnar::layout::layout_step::compact_pick": "rust/crates/columnar/src/layout_step.rs",
         "rtdb_columnar::layout::layout_step::flat_layout": "rust/crates/columnar/src/layout_step.rs",
         "rtdb_columnar::layout::layout_step::known_layout": "rust/crates/columnar/src/layout_step.rs",
@@ -44520,6 +44521,7 @@
         "rtdb_columnar::batch_step::visible_exact_cell": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::values_step::inspect_union_rows": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::maybe_accepts": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::shared_data_type": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::read_fault": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::repackable_root": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::representative_matches": "rust/crates/columnar/src/values_step.rs",
@@ -47758,6 +47760,13 @@
           "find": "    direct || nested || numeric\n",
           "replace": "    direct || numeric\n"
         },
+        "columnar_compact_bytes_after_mutant": {
+          "function": "rtdb_columnar::layout::layout_step::compact_bytes_after",
+          "file": "rust/crates/columnar/src/layout_step.rs",
+          "find": "if null { Some(prior) } else { prior.checked_add(payload) }",
+          "replace": "prior.checked_add(payload)",
+          "defect": "Charge hidden payload bytes behind null slots."
+        },
         "w21_c17_layout_compact_pick": {
           "function": "rtdb_columnar::layout::layout_step::compact_pick",
           "file": "rust/crates/columnar/src/layout_step.rs",
@@ -49303,6 +49312,13 @@
           "find": "    inner_matches || null\n",
           "replace": "    inner_matches\n",
           "defect": "Reject null for a nullable leg."
+        },
+        "columnar_shared_data_type_mutant": {
+          "function": "rtdb_columnar::values_step::shared_data_type",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    same_layout && shared_children\n",
+          "replace": "    shared_children\n",
+          "defect": "Ignore enclosing layout differences for shared fields."
         },
         "columnar_read_fault_mutant": {
           "function": "rtdb_columnar::values_step::read_fault",

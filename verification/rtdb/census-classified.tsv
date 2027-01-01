@@ -9579,6 +9579,7 @@ rust/crates/columnar/src/funded.rs	retain_distinct_owner	shell	Keep one Arc per 
 rust/crates/columnar/src/funded.rs	run_array_end	shell	Decode the last signed Arrow run end into a length.
 rust/crates/columnar/src/funded.rs	wrap_buffer	shell	Wrap backed slices with their allocation owner.
 rust/crates/columnar/src/funded.rs	wrap_relayout	shell	Look up backing owners and report missing fresh allocations.
+rust/crates/columnar/src/gather.rs	retain_output_span	shell	Use batch_step::selected_rows_contiguous_precheck for row bounds and pass all columns in order to retain_spans.
 rust/crates/columnar/src/gather.rs	detached	shell	copies a selection of one layout whole, or each fragment on its own; gather_step counts the rows of a fragment
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
 rust/crates/columnar/src/gather.rs	gather_column	shell	Route compact gathers through gather_step::try_scalars and otherwise borrow the selected Arrow cells.
@@ -9802,6 +9803,8 @@ rust/crates/columnar/src/kernel.rs	padded_take_bound	shell	Combine bitmap and of
 rust/crates/columnar/src/kernel.rs	physical_take_index	shell	Resolve admitted logical indices through the Arrow run array.
 rust/crates/columnar/src/kernel.rs	scalar_run_take_bound	shell	Measure physical run slices at verified transitions.
 rust/crates/columnar/src/kernel.rs	select_indices	shell	Build a funded UInt32 selector and apply it to the batch.
+rust/crates/columnar/src/layout.rs	byte_range_bytes	shell	Read Arrow offsets and validity, validate every span, and fold compact_bytes_after over the checked offset and bitmap charge.
+rust/crates/columnar/src/layout.rs	scalar_range_bytes	shell	Dispatch Arrow byte types to byte_range_bytes with row_span or long_row_span and query slice memory after Cells::open for other layouts.
 rust/crates/columnar/src/layout.rs	can_interleave_layout	shell	visits dense union and struct children under the layout rules
 rust/crates/columnar/src/layout.rs	captured_list_child	shell	collects lendability, numeric and metadata evidence for capture_child
 rust/crates/columnar/src/layout.rs	compact_arrow_rows	shell	reserves the checked copy bound and gathers compact_pick rows into the leased array
@@ -10128,6 +10131,7 @@ rust/crates/columnar/src/text.rs	plain_text	shell	Applies cell_is_null_value bef
 rust/crates/columnar/src/unnest_runs.rs	full_capacity	shell	forwards the unnest run vector's observed full capacity from RowRuns
 rust/crates/columnar/src/unnest_runs.rs	reserve_to	shell	forwards the charged unnest capacity to RowRuns::reserve_to
 rust/crates/columnar/src/unnest_runs.rs	runs	shell	iterates RowRuns::count in order and pairs each borrowed piece with RowRuns::length
+rust/crates/columnar/src/values.rs	same_data_type	shell	Compare Arrow field pointers with shared_data_type for struct lengths, fixed widths, map ordering and union tags, falling back to Arrow equality.
 rust/crates/columnar/src/values.rs	accepts	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	borrow_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	build_list_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
