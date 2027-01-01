@@ -7,7 +7,7 @@ use std::{
 #[cfg(any(test, feature = "deterministic"))]
 use std::future::Future;
 
-use crate::deterministic_step::{self, SampledCallKind, SampledStreamKind};
+use crate::deterministic_step::{self, SampledStreamKind};
 use rtdb_value::error::{Anomaly, Result};
 
 use bijection_effects::{Monotonic, WallTime};
@@ -168,13 +168,8 @@ pub enum CallDecision {
     CorruptBytes,
 }
 
-/// Post-delay effect returned by [`Consultation::consult_call_effect_async`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CallEffect {
-    Proceed,
-    LoseAck,
-    CorruptBytes,
-}
+pub use deterministic_step::CallEffect;
+use deterministic_step::{CallPlan, StreamPlan};
 
 /// Decision returned by [`Consultation::consult_stream`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +178,56 @@ pub enum StreamDecision {
     Delay(Duration),
     Sever,
     Fragment(usize),
+}
+
+impl CallDecision {
+    fn complete(effect: CallEffect) -> Self {
+        match effect {
+            CallEffect::Proceed => Self::Proceed,
+            CallEffect::LoseAck => Self::LoseAck,
+            CallEffect::CorruptBytes => Self::CorruptBytes,
+        }
+    }
+
+    fn into_plan(self) -> CallPlan<Duration, Anomaly> {
+        match self {
+            Self::Proceed => CallPlan::Complete(CallEffect::Proceed),
+            Self::Delay(d) => CallPlan::Wait(d),
+            Self::Refuse(a) => CallPlan::Refuse(a),
+            Self::LoseAck => CallPlan::Complete(CallEffect::LoseAck),
+            Self::CorruptBytes => CallPlan::Complete(CallEffect::CorruptBytes),
+        }
+    }
+
+    fn recorded(&self) -> TraceOutcome {
+        match self {
+            Self::Proceed => TraceOutcome::Proceed,
+            Self::Delay(d) => TraceOutcome::Delay(*d),
+            Self::Refuse(a) => TraceOutcome::Refuse(a.code.name.to_owned()),
+            Self::LoseAck => TraceOutcome::LoseAck,
+            Self::CorruptBytes => TraceOutcome::CorruptBytes,
+        }
+    }
+}
+
+impl StreamDecision {
+    fn plan(&self) -> StreamPlan<Duration> {
+        match self {
+            Self::Proceed => StreamPlan::Proceed,
+            Self::Delay(d) => StreamPlan::Delay(*d),
+            Self::Sever => StreamPlan::Sever,
+            Self::Fragment(bytes) => StreamPlan::Fragment(*bytes),
+        }
+    }
+
+    fn recorded(&self) -> TraceOutcome {
+        match self.plan() {
+            StreamPlan::Proceed => TraceOutcome::Proceed,
+            StreamPlan::Delay(d) => TraceOutcome::Delay(d),
+            StreamPlan::Sever => TraceOutcome::Sever,
+            StreamPlan::Fragment(bytes) => TraceOutcome::Fragment(bytes),
+        }
+    }
 }
 
 /// Scheduled fault injection rule for request/reply [`CallSite`]s.
@@ -342,7 +387,7 @@ impl CallPolicy {
 
     fn sample(&self, rng: &mut FaultRng) -> CallDecision {
         let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
-        match deterministic_step::sample_call_policy(
+        let kind = deterministic_step::sample_call_policy(
             roll,
             self.refuse_anomaly.is_some(),
             self.refuse_ppm,
@@ -350,16 +395,14 @@ impl CallPolicy {
             self.corrupt_ppm,
             self.gray_delay_ppm,
             self.delay_ppm,
-        ) {
-            SampledCallKind::Refuse => match &self.refuse_anomaly {
-                Some(anomaly) => CallDecision::Refuse(anomaly.clone()),
-                None => CallDecision::Proceed,
-            },
-            SampledCallKind::LoseAck => CallDecision::LoseAck,
-            SampledCallKind::CorruptBytes => CallDecision::CorruptBytes,
-            SampledCallKind::GrayDelay => CallDecision::Delay(rng.duration_in(self.gray_delay_min, self.gray_delay_max)),
-            SampledCallKind::Delay => CallDecision::Delay(rng.duration_in(self.delay_min, self.delay_max)),
-            SampledCallKind::Proceed => CallDecision::Proceed,
+        );
+        let plan = deterministic_step::call_bucket(
+            kind, self.refuse_anomaly.as_ref(), (self.delay_min, self.delay_max), (self.gray_delay_min, self.gray_delay_max),
+        );
+        match plan {
+            CallPlan::Complete(effect) => CallDecision::complete(effect),
+            CallPlan::Wait((min, max)) => CallDecision::Delay(rng.duration_in(min, max)),
+            CallPlan::Refuse(error) => CallDecision::Refuse(error.clone()),
         }
     }
 }
@@ -416,13 +459,15 @@ impl StreamPolicy {
         match deterministic_step::sample_stream_policy(roll, self.sever_ppm, self.delay_ppm, self.fragment_ppm) {
             SampledStreamKind::Sever => StreamDecision::Sever,
             SampledStreamKind::Delay => StreamDecision::Delay(rng.duration_in(self.delay_min, self.delay_max)),
-            SampledStreamKind::Fragment => {
-                let span = (self.fragment_max - self.fragment_min) as u64;
-                let bytes = self.fragment_min + if span == 0 { 0 } else { (rng.next_u64() % (span + 1)) as usize };
-                StreamDecision::Fragment(bytes.max(1))
-            }
+            SampledStreamKind::Fragment => StreamDecision::Fragment(self.fragment_size(rng)),
             SampledStreamKind::Proceed => StreamDecision::Proceed,
         }
+    }
+
+    fn fragment_size(&self, rng: &mut FaultRng) -> usize {
+        let span = (self.fragment_max - self.fragment_min) as u64;
+        let offset = if span == 0 { 0 } else { deterministic_step::fragment_offset(rng.next_u64(), span) };
+        (self.fragment_min + offset as usize).max(1)
     }
 }
 
@@ -551,17 +596,21 @@ impl FaultPlan {
         self
     }
 
-    fn call_rule_from_trace(
-        entry: &TraceEntry,
-        refuse_anomaly: &mut impl FnMut(&str) -> Anomaly,
-    ) -> Option<CallRule> {
-        let fault = match &entry.outcome {
+    fn replay_call(entry: &TraceEntry, refuse_anomaly: &mut impl FnMut(&str) -> Anomaly) -> Option<CallFault> {
+        Some(match &entry.outcome {
             TraceOutcome::Delay(d) => CallFault::Delay(*d),
             TraceOutcome::Refuse(code) => CallFault::Refuse(refuse_anomaly(code)),
             TraceOutcome::LoseAck => CallFault::LoseAck,
             TraceOutcome::CorruptBytes => CallFault::CorruptBytes,
             TraceOutcome::Proceed | TraceOutcome::Sever | TraceOutcome::Fragment(_) => return None,
-        };
+        })
+    }
+
+    fn call_rule_from_trace(
+        entry: &TraceEntry,
+        refuse_anomaly: &mut impl FnMut(&str) -> Anomaly,
+    ) -> Option<CallRule> {
+        let fault = Self::replay_call(entry, refuse_anomaly)?;
         Some(CallRule {
             process: Some(entry.process.clone()),
             domain: entry.domain.to_owned(),
@@ -764,31 +813,31 @@ impl SchedulerState {
     }
 
     fn match_call_static(&self, process: &ProcessIdentity, site: &CallSite, occurrence: usize) -> Option<CallDecision> {
-        for rule in &self.plan.call_rules {
-            if Self::call_rule_matches(rule, process, site, occurrence) {
-                return Some(Self::call_fault_decision(&rule.fault));
-            }
-        }
-        for (filter, fault) in &self.call_partitions {
-            if filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Some(Self::call_fault_decision(fault));
-            }
-        }
-        None
+        let rule = self.plan.call_rules.iter().find(|r| Self::call_rule_matches(r, process, site, occurrence));
+        let partition = self.call_partitions.iter().find(|(filter, _)| {
+            filter.matches(process, site.domain(), site.operation(), site.detail())
+        });
+        deterministic_step::static_fault(rule.map(|r| &r.fault), partition.map(|(_, fault)| fault))
+            .map(Self::call_fault_decision)
     }
 
     fn match_call_dynamic(&mut self, tick_micros: u128, process: &ProcessIdentity, site: &CallSite) -> CallDecision {
-        for window in &self.plan.dynamic.call_windows {
-            if window.active_at(tick_micros) && window.filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Self::call_fault_decision(&window.fault);
-            }
+        if let Some(window) = self.plan.dynamic.call_windows.iter().find(|w| {
+            deterministic_step::applies(w.active_at(tick_micros), w.filter.matches(process, site.domain(), site.operation(), site.detail()))
+        }) {
+            return Self::call_fault_decision(&window.fault);
         }
-        for policy in &self.plan.dynamic.call_policies {
-            if policy.filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                let sampled = policy.sample(&mut self.rng);
-                if sampled != CallDecision::Proceed {
-                    return sampled;
-                }
+        self.sample_call_policies(process, site)
+    }
+
+    fn sample_call_policies(&mut self, process: &ProcessIdentity, site: &CallSite) -> CallDecision {
+        let matches = |filter: &SiteFilter| filter.matches(process, site.domain(), site.operation(), site.detail());
+        let dynamic = &self.plan.dynamic;
+        for policy in dynamic.call_policies.iter().filter(|p| matches(&p.filter)) {
+            let sample = policy.sample(&mut self.rng);
+            let proceeds = sample == CallDecision::Proceed;
+            if let Some(fault) = deterministic_step::intervention(sample, proceeds) {
+                return fault;
             }
         }
         CallDecision::Proceed
@@ -811,31 +860,31 @@ impl SchedulerState {
     }
 
     fn match_stream_static(&self, process: &ProcessIdentity, site: &StreamSite, occurrence: usize) -> Option<StreamDecision> {
-        for rule in &self.plan.stream_rules {
-            if Self::stream_rule_matches(rule, process, site, occurrence) {
-                return Some(Self::stream_fault_decision(&rule.fault));
-            }
-        }
-        for (filter, fault) in &self.stream_partitions {
-            if filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Some(Self::stream_fault_decision(fault));
-            }
-        }
-        None
+        let rule = self.plan.stream_rules.iter().find(|r| Self::stream_rule_matches(r, process, site, occurrence));
+        let partition = self.stream_partitions.iter().find(|(filter, _)| {
+            filter.matches(process, site.domain(), site.operation(), site.detail())
+        });
+        deterministic_step::static_fault(rule.map(|r| &r.fault), partition.map(|(_, fault)| fault))
+            .map(Self::stream_fault_decision)
     }
 
     fn match_stream_dynamic(&mut self, tick_micros: u128, process: &ProcessIdentity, site: &StreamSite) -> StreamDecision {
-        for window in &self.plan.dynamic.stream_windows {
-            if window.active_at(tick_micros) && window.filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                return Self::stream_fault_decision(&window.fault);
-            }
+        if let Some(window) = self.plan.dynamic.stream_windows.iter().find(|w| {
+            deterministic_step::applies(w.active_at(tick_micros), w.filter.matches(process, site.domain(), site.operation(), site.detail()))
+        }) {
+            return Self::stream_fault_decision(&window.fault);
         }
-        for policy in &self.plan.dynamic.stream_policies {
-            if policy.filter.matches(process, site.domain(), site.operation(), site.detail()) {
-                let sampled = policy.sample(&mut self.rng);
-                if sampled != StreamDecision::Proceed {
-                    return sampled;
-                }
+        self.sample_stream_policies(process, site)
+    }
+
+    fn sample_stream_policies(&mut self, process: &ProcessIdentity, site: &StreamSite) -> StreamDecision {
+        let matches = |filter: &SiteFilter| filter.matches(process, site.domain(), site.operation(), site.detail());
+        let dynamic = &self.plan.dynamic;
+        for policy in dynamic.stream_policies.iter().filter(|p| matches(&p.filter)) {
+            let sample = policy.sample(&mut self.rng);
+            let proceeds = sample == StreamDecision::Proceed;
+            if let Some(fault) = deterministic_step::intervention(sample, proceeds) {
+                return fault;
             }
         }
         StreamDecision::Proceed
@@ -967,13 +1016,7 @@ impl Consultation {
         let occurrence =
             state.next_occurrence(TraceKind::Call, process, site.domain(), site.operation());
         let decision = state.decide_call(tick_micros, process, site, occurrence);
-        let outcome = match &decision {
-            CallDecision::Proceed => TraceOutcome::Proceed,
-            CallDecision::Delay(d) => TraceOutcome::Delay(*d),
-            CallDecision::Refuse(a) => TraceOutcome::Refuse(a.code.name.to_owned()),
-            CallDecision::LoseAck => TraceOutcome::LoseAck,
-            CallDecision::CorruptBytes => TraceOutcome::CorruptBytes,
-        };
+        let outcome = decision.recorded();
         state.trace.push(TraceEntry {
             tick_micros,
             process: process.clone(),
@@ -1008,16 +1051,12 @@ impl Consultation {
         process: &ProcessIdentity,
         site: &CallSite,
     ) -> Result<CallEffect> {
-        match self.consult_call(process, site) {
-            CallDecision::Proceed => Ok(CallEffect::Proceed),
-            CallDecision::Delay(duration) => {
-                self.monotonic.sleep(duration).await;
-                Ok(CallEffect::Proceed)
-            }
-            CallDecision::Refuse(anomaly) => Err(anomaly),
-            CallDecision::LoseAck => Ok(CallEffect::LoseAck),
-            CallDecision::CorruptBytes => Ok(CallEffect::CorruptBytes),
+        let plan = self.consult_call(process, site).into_plan();
+        let (delay, result) = deterministic_step::finish_call(plan);
+        if let Some(duration) = delay {
+            self.monotonic.sleep(duration).await;
         }
+        result
     }
 
     /// Synchronously consults the fault plan for a network stream site, increments its occurrence count,
@@ -1031,12 +1070,7 @@ impl Consultation {
         let occurrence =
             state.next_occurrence(TraceKind::Stream, process, site.domain(), site.operation());
         let decision = state.decide_stream(tick_micros, process, site, occurrence);
-        let outcome = match &decision {
-            StreamDecision::Proceed => TraceOutcome::Proceed,
-            StreamDecision::Delay(d) => TraceOutcome::Delay(*d),
-            StreamDecision::Sever => TraceOutcome::Sever,
-            StreamDecision::Fragment(bytes) => TraceOutcome::Fragment(*bytes),
-        };
+        let outcome = decision.recorded();
         state.trace.push(TraceEntry {
             tick_micros,
             process: process.clone(),
@@ -1057,15 +1091,12 @@ impl Consultation {
         process: &ProcessIdentity,
         site: &StreamSite,
     ) -> bool {
-        match self.consult_stream(process, site) {
-            StreamDecision::Proceed => false,
-            StreamDecision::Delay(duration) => {
-                self.monotonic.sleep(duration).await;
-                false
-            }
-            StreamDecision::Sever => true,
-            StreamDecision::Fragment(_) => false,
+        let plan = self.consult_stream(process, site).plan();
+        let (delay, result) = deterministic_step::finish_stream(plan);
+        if let Some(duration) = delay {
+            self.monotonic.sleep(duration).await;
         }
+        result
     }
 
     /// Returns a snapshot of the recorded port-boundary replay trace.
@@ -1287,14 +1318,9 @@ impl DeterministicEffects {
         self.base_elapsed.saturating_add(local)
     }
 
-    fn build(
-        seed: Seed,
-        epoch: WallTime,
-        base_elapsed: Duration,
-        scheduler_state: SchedulerState,
-        on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>,
-        sockets: Sockets,
-    ) -> Result<Self> {
+    fn paused_runtime(
+        seed: Seed, on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>, sockets: Sockets,
+    ) -> Result<tokio::runtime::Runtime> {
         let mut builder = tokio::runtime::Builder::new_current_thread();
         // The I/O driver asks the host for events at every yield and at every step of the paused clock.
         if let Sockets::Host = sockets {
@@ -1307,9 +1333,20 @@ impl DeterministicEffects {
         if let Some(on_park) = on_park {
             builder.on_thread_park(on_park);
         }
-        let runtime = builder.build().map_err(|error| {
+        builder.build().map_err(|error| {
             Anomaly::from_code(crate::errors::DETERMINISTIC_RUNTIME, format!("Could not build paused deterministic runtime: {error}"))
-        })?;
+        })
+    }
+
+    fn build(
+        seed: Seed,
+        epoch: WallTime,
+        base_elapsed: Duration,
+        scheduler_state: SchedulerState,
+        on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>,
+        sockets: Sockets,
+    ) -> Result<Self> {
+        let runtime = Self::paused_runtime(seed, on_park, sockets)?;
         let (timeline, origin) = runtime.block_on(async {
             let timeline = Host::new();
             let origin = Monotonic::now(&timeline);

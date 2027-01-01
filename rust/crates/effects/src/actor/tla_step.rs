@@ -77,3 +77,32 @@ pub(crate) fn hears(rank: Option<u8>) -> bool {
 pub(crate) fn takes_answers(acts: usize) -> bool {
     acts != 0
 }
+
+use super::super::exclusive::Posture;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match posture {
+    Posture::Resting => out == (None::<A>, false),
+    Posture::Acting(act) => out == (Some(act), false),
+    Posture::Ended => out == (None::<A>, true),
+}))]
+pub(super) fn exclusive_act<A>(posture: Posture<A>) -> (Option<A>, bool) {
+    match posture {
+        Posture::Resting => (None, false),
+        Posture::Acting(act) => (Some(act), false),
+        Posture::Ended => (None, true),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if ended { "TRUE"@ } else { "FALSE"@ },
+))]
+pub(super) fn ended_literal(ended: bool) -> &'static str {
+    if ended { "TRUE" } else { "FALSE" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fresh { Some(state) } else { None },
+))]
+pub(super) fn newly_reached<C>(fresh: bool, state: C) -> Option<C> {
+    if fresh { Some(state) } else { None }
+}

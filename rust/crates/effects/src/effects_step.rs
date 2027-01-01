@@ -32,3 +32,11 @@ pub(super) fn panic_text(literal: Option<&'static str>) -> &'static str {
 pub(super) fn timed_wait(first_only: bool, acquired: bool, waiting: u32) -> bool {
     waiting != 0 && !(first_only && acquired)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    name matches Some(text) ==> out == text,
+    name is None ==> out@ == "unnamed"@,
+))]
+pub(super) fn thread_name(name: Option<&str>) -> &str {
+    match name { Some(label) => label, None => "unnamed" }
+}

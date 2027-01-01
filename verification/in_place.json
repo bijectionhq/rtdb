@@ -58296,6 +58296,17 @@
         "rust/crates/effects/src/actor/passes.rs": 1
       },
       "required": {
+        "rtdb_effects::deterministic_step::finish_call": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::finish_stream": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::intervention": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::static_fault": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::applies": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::call_bucket": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::deterministic_step::fragment_offset": "rust/crates/effects/src/deterministic_step.rs",
+        "rtdb_effects::actor::tla::tla_step::exclusive_act": "rust/crates/effects/src/actor/tla_step.rs",
+        "rtdb_effects::actor::tla::tla_step::ended_literal": "rust/crates/effects/src/actor/tla_step.rs",
+        "rtdb_effects::actor::tla::tla_step::newly_reached": "rust/crates/effects/src/actor/tla_step.rs",
+        "rtdb_effects::effects_step::thread_name": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::act::act_step::marks_short": "rust/crates/effects/src/act_step.rs",
         "rtdb_effects::act::act_step::stops_here": "rust/crates/effects/src/act_step.rs",
         "rtdb_effects::actor::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
@@ -58344,6 +58355,83 @@
         "rtdb_effects::recent_counts::window::victim": "rust/crates/effects/src/recent_counts/window.rs"
       },
       "controls": {
+        "l2_effects_finish_call": {
+          "function": "rtdb_effects::deterministic_step::finish_call",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "CallPlan::Wait(delay) => (Some(delay), Ok(CallEffect::Proceed))",
+          "replace": "CallPlan::Wait(delay) => (None, Ok(CallEffect::Proceed))",
+          "defect": "Skip a delayed call's wait."
+        },
+        "l2_effects_finish_stream": {
+          "function": "rtdb_effects::deterministic_step::finish_stream",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "StreamPlan::Sever => (None, true)",
+          "replace": "StreamPlan::Sever => (None, false)",
+          "defect": "Keep a severed stream open."
+        },
+        "l2_effects_intervention": {
+          "function": "rtdb_effects::deterministic_step::intervention",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "\n    if proceeds { None } else { Some(sample) }",
+          "replace": "\n    if proceeds { Some(sample) } else { None }",
+          "defect": "Stop on a non-intervening policy."
+        },
+        "l2_effects_static_fault": {
+          "function": "rtdb_effects::deterministic_step::static_fault",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "Some(rule) => Some(rule), None => partition",
+          "replace": "Some(rule) => partition, None => None",
+          "defect": "Ignore the explicit rule."
+        },
+        "l2_effects_applies": {
+          "function": "rtdb_effects::deterministic_step::applies",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "\n    active && matches_site",
+          "replace": "\n    active || matches_site",
+          "defect": "Apply a window outside its site."
+        },
+        "l2_effects_call_bucket": {
+          "function": "rtdb_effects::deterministic_step::call_bucket",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "SampledCallKind::GrayDelay => CallPlan::Wait(gray)",
+          "replace": "SampledCallKind::GrayDelay => CallPlan::Wait(normal)",
+          "defect": "Sample the regular delay for a gray fault."
+        },
+        "l2_effects_fragment_offset": {
+          "function": "rtdb_effects::deterministic_step::fragment_offset",
+          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "find": "draw % (span + 1)",
+          "replace": "draw % (span + 1) / 2",
+          "defect": "Exclude the largest fragment."
+        },
+        "l2_effects_exclusive_act": {
+          "function": "rtdb_effects::actor::tla::tla_step::exclusive_act",
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "Posture::Ended => (None, true)",
+          "replace": "Posture::Ended => (None, false)",
+          "defect": "Treat an ended actor as resting."
+        },
+        "l2_effects_ended_literal": {
+          "function": "rtdb_effects::actor::tla::tla_step::ended_literal",
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "if ended { \"TRUE\" } else { \"FALSE\" }",
+          "replace": "if ended { \"FALSE\" } else { \"TRUE\" }",
+          "defect": "Invert the terminal flag."
+        },
+        "l2_effects_newly_reached": {
+          "function": "rtdb_effects::actor::tla::tla_step::newly_reached",
+          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "find": "\n    if fresh { Some(state) } else { None }",
+          "replace": "\n    if fresh { None } else { Some(state) }",
+          "defect": "Queue only previously seen states."
+        },
+        "l2_effects_thread_name": {
+          "function": "rtdb_effects::effects_step::thread_name",
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "None => \"unnamed\"",
+          "replace": "None => \"unknown\"",
+          "defect": "Mislabel the unnamed thread."
+        },
         "a_completion_starts_unrequested_work": {
           "function": "rtdb_effects::actor::passes::Passes::turn",
           "file": "rust/crates/effects/src/actor/passes.rs",

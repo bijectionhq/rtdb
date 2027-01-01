@@ -13,7 +13,7 @@ mod tla_step;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::{contract::ActorCore, exclusive::{ExclusiveCore, Posture}};
+use super::{contract::ActorCore, exclusive::ExclusiveCore};
 
 /// The TLA+ value of a state, a message or an effect.
 ///
@@ -61,16 +61,24 @@ where
             let (next, started) = state.clone().step(message.clone());
             let started: Vec<_> = started.iter().map(Tla::tla).collect();
             let to = next.tla();
-            rows.insert(format!(
-                "  [from |-> {}, message |-> {}, to |-> {to}, started |-> <<{}>>]",
-                state.tla(), message.tla(), started.join(", "),
-            ));
-            if reached.insert(to) {
+            rows.insert(transition_row(&state, message, &to, &started));
+            if let Some(next) = tla_step::newly_reached(reached.insert(to), next) {
                 assert!(tla_step::within_limit(reached.len(), limit), "{name} reaches more than {limit} states");
                 open.push_back(next);
             }
         }
     }
+    transition_module(name, &first, rows)
+}
+
+fn transition_row(state: &impl Tla, message: &impl Tla, to: &str, started: &[String]) -> String {
+    format!(
+        "  [from |-> {}, message |-> {}, to |-> {to}, started |-> <<{}>>]",
+        state.tla(), message.tla(), started.join(", "),
+    )
+}
+
+fn transition_module(name: &str, first: &str, rows: BTreeSet<String>) -> String {
     let rows: Vec<_> = rows.into_iter().collect();
     format!(
         "---- MODULE {name} ----\n\\* Written from the running code by rtdb_effects::actor::tla.\n\
@@ -86,11 +94,8 @@ where
     C: ExclusiveCore,
     C::Source: Copy + Tla,
 {
-    let (acts, ended) = match state.posture() {
-        Posture::Resting => (Vec::new(), false),
-        Posture::Acting(act) => (vec![act], false),
-        Posture::Ended => (Vec::new(), true),
-    };
+    let (act, ended) = tla_step::exclusive_act(state.posture());
+    let acts: Vec<_> = act.into_iter().collect();
     let hears: Vec<_> = sources.iter().filter_map(|source| {
         state.rank(*source).map(|rank| format!("[source |-> {}, rank |-> {rank}]", source.tla()))
     }).collect();
@@ -133,7 +138,7 @@ where
         }
         states.push(format!(
             "  [is |-> {},\n   ended |-> {}, acts |-> {}, hears |-> {{{}}},\n   steps |-> {{\n{}}}]",
-            state.tla(), if ended { "TRUE" } else { "FALSE" }, set(acts), hears.join(", "), steps.join(",\n"),
+            state.tla(), tla_step::ended_literal(ended), set(acts), hears.join(", "), steps.join(",\n"),
         ));
     }
     format!(
@@ -146,6 +151,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::exclusive::Posture;
 
     /// Counts to two and starts a bell when it gets there.
     #[derive(Clone)]

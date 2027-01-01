@@ -212,3 +212,108 @@ pub fn fault_plan_is_empty(
 ) -> bool {
     call_rules == 0 && stream_rules == 0 && dynamic_empty
 }
+
+/// Post-delay effect for a consulted call.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallEffect {
+    Proceed,
+    LoseAck,
+    CorruptBytes,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum CallPlan<D, A> {
+    Complete(CallEffect),
+    Wait(D),
+    Refuse(A),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match plan {
+    CallPlan::Complete(effect) => out == (None::<D>, Result::<CallEffect, A>::Ok(effect)),
+    CallPlan::Wait(delay) => out == (Some(delay), Result::<CallEffect, A>::Ok(CallEffect::Proceed)),
+    CallPlan::Refuse(error) => out == (None::<D>, Result::<CallEffect, A>::Err(error)),
+}))]
+pub(crate) fn finish_call<D, A>(plan: CallPlan<D, A>) -> (Option<D>, Result<CallEffect, A>) {
+    match plan {
+        CallPlan::Complete(effect) => (None, Ok(effect)),
+        CallPlan::Wait(delay) => (Some(delay), Ok(CallEffect::Proceed)),
+        CallPlan::Refuse(error) => (None, Err(error)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum StreamPlan<D> {
+    Proceed,
+    Delay(D),
+    Sever,
+    Fragment(usize),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 == (plan is Sever),
+    out.0 == match plan { StreamPlan::Delay(d) => Some(d), _ => None },
+))]
+pub(crate) fn finish_stream<D>(plan: StreamPlan<D>) -> (Option<D>, bool) {
+    match plan {
+        StreamPlan::Delay(d) => (Some(d), false),
+        StreamPlan::Sever => (None, true),
+        StreamPlan::Proceed | StreamPlan::Fragment(_) => (None, false),
+    }
+}
+
+/// A policy that allows progress leaves later matching policies eligible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if proceeds { None } else { Some(sample) },
+))]
+pub(crate) fn intervention<T>(sample: T, proceeds: bool) -> Option<T> {
+    if proceeds { None } else { Some(sample) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match explicit {
+    Some(rule) => out == Some(rule),
+    None => out == partition,
+}))]
+pub(crate) fn static_fault<T>(explicit: Option<T>, partition: Option<T>) -> Option<T> {
+    match explicit { Some(rule) => Some(rule), None => partition }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (active && matches_site),
+))]
+pub(crate) fn applies(active: bool, matches_site: bool) -> bool {
+    active && matches_site
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match kind {
+    SampledCallKind::GrayDelay => out == CallPlan::<D, A>::Wait(gray),
+    SampledCallKind::Delay => out == CallPlan::<D, A>::Wait(normal),
+    SampledCallKind::Refuse => match refusal {
+        Some(error) => out == CallPlan::<D, A>::Refuse(error),
+        None => out == CallPlan::<D, A>::Complete(CallEffect::Proceed),
+    },
+    SampledCallKind::LoseAck => out == CallPlan::<D, A>::Complete(CallEffect::LoseAck),
+    SampledCallKind::CorruptBytes => out == CallPlan::<D, A>::Complete(CallEffect::CorruptBytes),
+    SampledCallKind::Proceed => out == CallPlan::<D, A>::Complete(CallEffect::Proceed),
+}))]
+pub(crate) fn call_bucket<D, A>(kind: SampledCallKind, refusal: Option<A>, normal: D, gray: D) -> CallPlan<D, A> {
+    match kind {
+        SampledCallKind::GrayDelay => CallPlan::Wait(gray),
+        SampledCallKind::Delay => CallPlan::Wait(normal),
+        SampledCallKind::Refuse => match refusal {
+            Some(error) => CallPlan::Refuse(error),
+            None => CallPlan::Complete(CallEffect::Proceed),
+        },
+        SampledCallKind::LoseAck => CallPlan::Complete(CallEffect::LoseAck),
+        SampledCallKind::CorruptBytes => CallPlan::Complete(CallEffect::CorruptBytes),
+        SampledCallKind::Proceed => CallPlan::Complete(CallEffect::Proceed),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires span < u64::MAX,
+    ensures out == draw % (span as int + 1), out <= span,
+))]
+pub(crate) fn fragment_offset(draw: u64, span: u64) -> u64 {
+    draw % (span + 1)
+}

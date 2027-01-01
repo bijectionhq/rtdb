@@ -11255,7 +11255,9 @@ rust/crates/effects/src/act.rs	waits_for_turn	shell	host-effects checks one atom
 rust/crates/effects/src/actor.rs	ranked	shell	the core ranks each source by name; sorts the listened ones
 rust/crates/effects/src/actor.rs	run_passes	shell	Passes decides; gives the due and the stop to drive as news
 rust/crates/effects/src/actor.rs	sources	shell	an actor without outside sources has none
-rust/crates/effects/src/actor/tla.rs	exclusive_inputs	shell	maps the posture of a state to its acts; tla_step::hears and takes_answers select its inputs
+rust/crates/effects/src/actor/tla.rs	transition_row	shell	Formats one actor transition using the supplied labels.
+rust/crates/effects/src/actor/tla.rs	transition_module	shell	Joins the sorted rows and writes the module delimiters.
+rust/crates/effects/src/actor/tla.rs	exclusive_inputs	shell	Renders exclusive_act and enumerates sources and answers accepted by hears and takes_answers.
 rust/crates/effects/src/actor/tla.rs	exclusive_transitions	shell	numbers the reachable states and renders each one; tla_step::room_for_state and next_number decide
 rust/crates/effects/src/actor/tla.rs	set	shell	host-effects checks that each item is rendered in order before joining
 rust/crates/effects/src/actor/tla.rs	tla	shell	host-effects checks the byte guard before quoting a string and the direct delegation of a borrowed label
@@ -11269,6 +11271,19 @@ rust/crates/clock/src/held.rs	until	shell	scoped-delivery pins the readings pass
 rust/crates/clock/src/held.rs	held_for	shell	Converts host duration fields for elapsed_nanos and reconstructs the duration returned by elapsed_parts.
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
+rust/crates/effects/src/deterministic.rs	with_operation	shell	Copies operation wording into the filter.
+rust/crates/effects/src/deterministic.rs	with_detail	shell	Copies detail wording into the filter.
+rust/crates/effects/src/deterministic.rs	sample_stream_policies	shell	Samples matching stream policies in order until intervention returns a fault.
+rust/crates/effects/src/deterministic.rs	sample_call_policies	shell	Samples matching call policies in order until intervention returns a fault.
+rust/crates/effects/src/deterministic.rs	replay_call	shell	Reconstructs call faults from recorded payloads and resolves refusal codes via the supplied callback.
+rust/crates/effects/src/deterministic.rs	recorded	shell	Copies a decision into a trace entry, retaining only the public code of a refusal.
+rust/crates/effects/src/deterministic.rs	plan	shell	Copies stream payloads into the input to finish_stream.
+rust/crates/effects/src/deterministic.rs	paused_runtime	shell	Configures Tokio with the supplied socket mode, seed and optional park callback.
+rust/crates/effects/src/deterministic.rs	into_plan	shell	Moves the call payload into the corresponding finish_call input.
+rust/crates/effects/src/deterministic.rs	from	shell	Constructs a ProcessIdentity from borrowed text.
+rust/crates/effects/src/deterministic.rs	fragment_size	shell	Draws only for a variable width and applies fragment_offset.
+rust/crates/effects/src/deterministic.rs	for_domain	shell	Copies the domain wording into an otherwise empty filter.
+rust/crates/effects/src/deterministic.rs	complete	shell	Maps the completed effect to its call decision variant.
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/guidance/src/replay.rs	bisect_rounds	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/guidance/src/replay.rs	bisect_width	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides

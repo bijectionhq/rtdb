@@ -12,7 +12,7 @@ pub fn withhold_panic_values() {
         use std::io::Write;
         let thread = std::thread::current();
         let _ = writeln!(
-            std::io::stderr(), "thread '{}' panicked at {}: {}\n{}", thread.name().unwrap_or("unnamed"),
+            std::io::stderr(), "thread '{}' panicked at {}: {}\n{}", crate::effects_step::thread_name(thread.name()),
             panic.location().map_or_else(|| "an unknown place".to_owned(), ToString::to_string),
             constant_panic_text(panic.payload()), std::backtrace::Backtrace::force_capture(),
         );
