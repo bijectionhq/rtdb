@@ -61,7 +61,12 @@ impl RecoveryHistory {
             Retirement::Create => Condition::Absent,
             Retirement::Replace(tag) => Condition::Matches(tag),
         };
-        match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
+        let reply = self.bucket.put_if(key.as_str(), RETIRED, condition).await;
+        Self::tombstone_reply(key, uncertain, reply)
+    }
+
+    fn tombstone_reply<T>(key: &ObjectKey, uncertain: bool, reply: std::result::Result<T, RegisterError>) -> Result<RetirementReply> {
+        match reply {
             Ok(_) => Ok(RetirementReply::Retired),
             Err(RegisterError::Lost) => Ok(RetirementReply::Lost),
             Err(RegisterError::Ambiguous) => Ok(RetirementReply::Ambiguous),
@@ -85,11 +90,8 @@ impl RecoveryCopies for RecoveryHistory {
             Ok(_) => Ok(()),
             Err(error @ (RegisterError::Lost | RegisterError::Ambiguous)) => {
                 let uncertain = error == RegisterError::Ambiguous;
-                if self.already_shipped(key, &sealed, uncertain).await? {
-                    Ok(())
-                } else {
-                    Err(register_error(key, error, false))
-                }
+                let exact = self.already_shipped(key, &sealed, uncertain).await?;
+                ship_step::confirm_ship(exact, error).map_err(|why| register_error(key, why, false))
             }
             Err(error) => Err(register_error(key, error, false)),
         }
@@ -109,13 +111,13 @@ impl RecoveryCopies for RecoveryHistory {
     /// so a delayed create can never resurrect a copy after the retirement returned.
     async fn retire(&self, key: &ObjectKey) -> Result<()> {
         self.require_unversioned(key).await?;
-        let mut uncertain = false;
-        for _ in 0..CAS_ATTEMPTS {
+        let mut attempt = Some((CAS_ATTEMPTS, false));
+        while let Some((left, uncertain)) = attempt {
             let reply = self.retire_once(key, uncertain).await?;
-            let Some(next) = ship_step::retirement_reply_step(uncertain, reply) else { return Ok(()) };
-            uncertain = next;
+            attempt = ship_step::next_attempt(left, uncertain, reply)
+                .map_err(|doubt| register_error(key, RegisterError::Busy, doubt))?;
         }
-        Err(register_error(key, RegisterError::Busy, uncertain))
+        Ok(())
     }
 }
 
@@ -137,9 +139,18 @@ fn register_cause(error: RegisterError) -> Anomaly {
         RegisterError::Unprovisioned { object } => Anomaly::from_code(
             rtdb_log::errors::REFUSED_FAULT, format!("Required recovery object {object} is absent"),
         ),
-        RegisterError::Lost => Anomaly::from_code(rtdb_log::errors::REFUSED_CONFLICT, "The recovery object changed"),
-        RegisterError::Busy => Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "The recovery store is busy"),
-        RegisterError::Ambiguous => Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The recovery write did not settle"),
+        reply @ (RegisterError::Lost | RegisterError::Busy | RegisterError::Ambiguous) => {
+            write_cause(ship_step::write_refusal(reply == RegisterError::Busy, reply == RegisterError::Ambiguous))
+        }
+    }
+}
+
+fn write_cause(refusal: ship_step::WriteRefusal) -> Anomaly {
+    use ship_step::WriteRefusal;
+    match refusal {
+        WriteRefusal::Conflict => Anomaly::from_code(rtdb_log::errors::REFUSED_CONFLICT, "The recovery object changed"),
+        WriteRefusal::Busy => Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "The recovery store is busy"),
+        WriteRefusal::Unknown => Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The recovery write did not settle"),
     }
 }
 
@@ -147,6 +158,14 @@ fn register_cause(error: RegisterError) -> Anomaly {
 mod tests {
     use super::*;
     use bijection_object_store::ObjectOperation;
+
+    #[test]
+    fn exhaustion_keeps_uncertainty_even_after_a_lost_comparison() {
+        assert_eq!(ship_step::next_attempt(2, false, RetirementReply::Ambiguous), Ok(Some((1, true))));
+        assert_eq!(ship_step::next_attempt(1, true, RetirementReply::Lost), Err(true));
+        assert_eq!(ship_step::next_attempt(1, false, RetirementReply::Lost), Err(false));
+        assert_eq!(ship_step::next_attempt(1, true, RetirementReply::Retired), Ok(None));
+    }
 
     #[test]
     fn readback_preserves_the_refusal_and_any_earlier_write_doubt() {

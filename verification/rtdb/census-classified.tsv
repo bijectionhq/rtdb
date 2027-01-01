@@ -15210,6 +15210,8 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_attempt	shell	Ap
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	release_attempt	shell	Reads holds and a tagged loss before dispatching name_and_release_pins.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	replace_cut	shell	Reports whether the tagged cut was installed.
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	listed_payload	shell	Reads a parsed custody key and decodes only the body returned by found.
+rust/crates/reclaim-ledger/src/recovery.rs	tombstone_reply	shell	Maps a successful conditional put, a lost comparison or an ambiguous write into RetirementReply and preserves other errors.
+rust/crates/reclaim-ledger/src/recovery.rs	write_cause	shell	Renders the typed refusal selected by write_refusal.
 rust/crates/reclaim-ledger/src/seal_archive.rs	append_page	shell	Appends through the first packet satisfying page_complete.
 rust/crates/reclaim-ledger/src/seal_archive.rs	edit_manifest	shell	Waits once per attempt and repeats only on retry_manifest.
 rust/crates/reclaim-ledger/src/seal_archive.rs	edit_manifest_once	shell	Applies placement or prefix removal to one manifest and writes under its observed tag.

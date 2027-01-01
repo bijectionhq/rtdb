@@ -165,3 +165,45 @@ pub(super) fn readback(standing: Stands) -> Result<bool, ReadbackFailure> {
         Stands::Other => Err(ReadbackFailure::Conflict),
     }
 }
+
+/// A failed conditional create stands only on an exact readback.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> exact,
+    !exact ==> out == Err(refusal),
+))]
+pub(super) fn confirm_ship<E>(exact: bool, refusal: E) -> Result<(), E> {
+    if exact { Ok(()) } else { Err(refusal) }
+}
+
+/// Only a successful retirement can clear an unanswered write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left > 0,
+    ensures match retry_spec(prior, reply) {
+        None => out == Ok(None),
+        Some(doubt) => if left == 1 { out == Err(doubt) }
+            else { out == Ok(Some(((left - 1) as usize, doubt))) },
+    },
+))]
+pub(super) fn next_attempt(left: usize, prior: bool, reply: RetirementReply) -> Result<Option<(usize, bool)>, bool> {
+    match retirement_reply_step(prior, reply) {
+        None => Ok(None),
+        Some(doubt) if left <= 1 => Err(doubt),
+        Some(doubt) => Ok(Some((left - 1, doubt))),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriteRefusal { Conflict, Busy, Unknown }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(busy && ambiguous),
+    ensures
+        out is Conflict <==> (!busy && !ambiguous),
+        out is Busy <==> busy,
+        out is Unknown <==> ambiguous,
+))]
+pub(super) fn write_refusal(busy: bool, ambiguous: bool) -> WriteRefusal {
+    if ambiguous { WriteRefusal::Unknown }
+    else if busy { WriteRefusal::Busy }
+    else { WriteRefusal::Conflict }
+}

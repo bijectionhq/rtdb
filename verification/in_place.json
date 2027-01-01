@@ -159737,7 +159737,10 @@
         "rtdb_reclaim_ledger::collection::key_step::changed_row": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::lease_reply": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::after_absence": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-        "rtdb_reclaim_ledger::collection::lost_cut_step::occupied_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs"
+        "rtdb_reclaim_ledger::collection::lost_cut_step::occupied_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::confirm_ship": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::next_attempt": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+        "rtdb_reclaim_ledger::recovery::ship_step::write_refusal": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -164011,6 +164014,27 @@
           "find": "Some(false) => Err(CutRefusal::Mismatch)",
           "replace": "Some(false) => Ok(())",
           "defect": "Treat an unrelated cut as the recorded loss."
+        },
+        "reclaim_ledger_confirm_ship": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::confirm_ship",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "if exact { Ok(()) } else { Err(refusal) }",
+          "replace": "if exact { Err(refusal) } else { Ok(()) }",
+          "defect": "Accept an absent recovery copy."
+        },
+        "reclaim_ledger_next_attempt": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::next_attempt",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "Some(doubt) if left <= 1 => Err(doubt)",
+          "replace": "Some(doubt) if left <= 1 => Err(false)",
+          "defect": "Forget an unanswered write on exhaustion."
+        },
+        "reclaim_ledger_write_refusal": {
+          "function": "rtdb_reclaim_ledger::recovery::ship_step::write_refusal",
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "if ambiguous { WriteRefusal::Unknown }",
+          "replace": "if ambiguous { WriteRefusal::Conflict }",
+          "defect": "Report an unknown write as a conflict."
         }
       },
       "areas_only": [
