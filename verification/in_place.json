@@ -229965,7 +229965,14 @@
         "rtdb_unit_contract::unit_name::unit_name_step::slash": "rust/crates/unit-contract/src/unit_name_step.rs",
         "rtdb_unit_contract::unit_name::unit_name_step::word_end": "rust/crates/unit-contract/src/unit_name_step.rs",
         "rtdb_unit_contract::writer_kind::WriterKind::ended_by": "rust/crates/unit-contract/src/writer_kind.rs",
-        "rtdb_unit_contract::writer_kind::announcement": "rust/crates/unit-contract/src/writer_kind.rs"
+        "rtdb_unit_contract::writer_kind::announcement": "rust/crates/unit-contract/src/writer_kind.rs",
+        "rtdb_unit_contract::error::error_step::capacity_code": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::conclusion": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::home_code": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::object_code": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::provider_code": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::read_code": "rust/crates/unit-contract/src/error/error_step.rs",
+        "rtdb_unit_contract::error::error_step::unit_code": "rust/crates/unit-contract/src/error/error_step.rs"
       },
       "controls": {
         "blob_key_empty_text": {
@@ -230713,6 +230720,55 @@
           "find": "        Ok(entry)\n    }\n}",
           "replace": "        Ok(Self { page: entry.patch_page, patch: entry.patch, patch_page: entry.page })\n    }\n}",
           "defect": "Exchange the page and the patch page of an entry."
+        },
+        "unit_contract_capacity_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::capacity_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "CapacityFault::Task => codes.task",
+          "replace": "CapacityFault::Task => codes.memory_limit",
+          "defect": "Misreport Task as memory_limit"
+        },
+        "unit_contract_conclusion_l2": {
+          "function": "rtdb_unit_contract::error::error_step::conclusion",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "=> WriteEnd::Unanswered,",
+          "replace": "=> WriteEnd::Refused,",
+          "defect": "Treat an unanswered write as refused"
+        },
+        "unit_contract_home_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::home_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "HomeFault::KeyHomeBusy => codes.key_home_busy",
+          "replace": "HomeFault::KeyHomeBusy => codes.invalid",
+          "defect": "Misreport KeyHomeBusy as invalid"
+        },
+        "unit_contract_object_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::object_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "ObjectFault::InvalidKey => codes.invalid_key",
+          "replace": "ObjectFault::InvalidKey => codes.missing_object",
+          "defect": "Misreport InvalidKey as missing_object"
+        },
+        "unit_contract_provider_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::provider_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "ProviderFault::Closed => codes.closed",
+          "replace": "ProviderFault::Closed => codes.unsupported",
+          "defect": "Misreport Closed as unsupported"
+        },
+        "unit_contract_read_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::read_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "ReadFault::ProviderCutoff => codes.closed",
+          "replace": "ReadFault::ProviderCutoff => codes.read_lease_expired",
+          "defect": "Misreport ProviderCutoff as read_lease_expired"
+        },
+        "unit_contract_unit_code_l2": {
+          "function": "rtdb_unit_contract::error::error_step::unit_code",
+          "file": "rust/crates/unit-contract/src/error/error_step.rs",
+          "find": "UnitFault::CorruptUnit => codes.corrupt_unit",
+          "replace": "UnitFault::CorruptUnit => codes.malformed_unit",
+          "defect": "Misreport CorruptUnit as malformed_unit"
         }
       }
     },

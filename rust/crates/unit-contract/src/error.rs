@@ -198,29 +198,7 @@ impl Error {
     ///
     /// Every kind is named here, so a new one is not taken for a refusal before somebody has judged it.
     fn write_end(&self) -> WriteEnd {
-        match self {
-            // The system refused the call itself. A step that fails after the change goes through `after_change`.
-            Self::Io { source, .. } => WriteEnd::Local { denied: is_denied(source) },
-            // The copies of a key home that disagree can disagree because of this very write.
-            Self::Task(_) | Self::Remote { .. } | Self::KeyHomeUnsettled { .. } | Self::KeyHomeDamaged { .. } => WriteEnd::Unanswered,
-            Self::MultipartAbort { upload, abort } =>
-                WriteEnd::Aborted { upload: upload.is_unknown_write(), abort: abort.is_unknown_write() },
-            Self::Anomaly(anomaly) =>
-                WriteEnd::Judged { may_have_applied: anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied },
-            // Refused before anything was sent.
-            Self::Unsent(_) | Self::InvalidKey(_) | Self::Closed(_) | Self::ProbeRefused { .. } | Self::ForeignUploadToken { .. }
-            | Self::MemoryLimit { .. } | Self::MessageTooLarge { .. } | Self::ReadQueueFull | Self::ReadTransferLimit { .. }
-            | Self::IoLaneFull | Self::RecoveryNotMounted { .. } | Self::KeyLeaseExpired { .. } | Self::KeyHomeInvalid { .. }
-            | Self::UnsealedKeyFamily { .. } | Self::UntaggedUpload { .. } | Self::MalformedUnit { .. } | Self::Unsupported(_) => WriteEnd::Refused,
-            // The other side decided against it.
-            Self::PermissionDenied { .. } | Self::ConflictingObject(_) | Self::ImmutableLength { .. } | Self::RegisterChanged { .. }
-            | Self::KeyHomeBusy { .. } | Self::KeyHomeConflict { .. } | Self::SuccessorMoved { .. }
-            | Self::SwapGenerationClosed { .. } => WriteEnd::Refused,
-            // What a look says of an object or a key. No write ends with these.
-            Self::MissingObject(_) | Self::InvalidRange { .. } | Self::InvalidInventory { .. } | Self::ErasedUnderView
-            | Self::ReadLeaseExpired { .. } | Self::CorruptUnit { .. } | Self::KeyPunctured { .. } | Self::UnitKeyMissing { .. }
-            | Self::ForeignKeyring { .. } => WriteEnd::Refused,
-        }
+        error_step::conclusion(self.write_facts())
     }
 
     /// This error of a step that ran after the change itself was made, such as the sync of a new name. The change stands or it
@@ -258,166 +236,176 @@ fn aborted(upload: Error, abort: Error, message: String) -> rtdb_value::error::A
     anomaly
 }
 
-// Only fields that are carried in the diagnostic survive this projection.
-// A new error must name its family before the corresponding renderer can handle it.
-macro_rules! reports {
-    ($($family:ident { $($variant:ident $pattern:tt => { $($field:ident: $ty:ty),* }),+ $(,)? })+) => {
-        enum Report {
-            Original(rtdb_value::error::Anomaly),
-            Aborted(Box<Error>, Box<Error>),
-            $($family($family)),+
-        }
-        $(enum $family { $($variant { $($field: $ty),* }),+ })+
+type Detail = (Code, serde_json::Value);
 
+enum Report {
+    Original(rtdb_value::error::Anomaly),
+    Aborted(Box<Error>, Box<Error>),
+    Diagnostic(Detail),
+}
+
+// Keep field extraction exhaustive. Only the typed fault, not the JSON, selects a code.
+macro_rules! reports {
+    ($($family:ident => $detail:ident { $($tag:ident: $variant:ident $pattern:tt => $context:tt),+ $(,)? })+) => {
         fn report(error: Error) -> Report {
             match error {
                 Error::Anomaly(anomaly) => Report::Original(anomaly),
                 Error::MultipartAbort { upload, abort } => Report::Aborted(upload, abort),
-                $($(Error::$variant $pattern => Report::$family($family::$variant { $($field),* }),)+)+
+                Error::Io { path, source } => Report::Diagnostic((local_code(&source), serde_json::json!({"path": path}))),
+                $($(Error::$variant $pattern => Report::Diagnostic($detail(
+                    error_step::$family::$tag, serde_json::json!($context),
+                )),)+)+
+            }
+        }
+
+        impl Error {
+            #[allow(unused_variables)]
+            fn write_facts(&self) -> error_step::WriteFacts {
+                use error_step::WriteFacts;
+                match self {
+                    Error::Anomaly(anomaly) => WriteFacts::Judged(anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied),
+                    Error::MultipartAbort { upload, abort } => WriteFacts::Aborted(upload.is_unknown_write(), abort.is_unknown_write()),
+                    Error::Io { source, .. } => WriteFacts::Local(is_denied(source)),
+                    $($(Error::$variant $pattern => WriteFacts::$family(error_step::$family::$tag),)+)+
+                }
             }
         }
     };
 }
 
 reports! {
-    ObjectFault {
-        InvalidKey(key) => { key: String },
-        MissingObject(key) => { key: String },
-        InvalidRange { key, start, end, length } => { key: String, start: u64, end: u64, length: u64 },
-        ConflictingObject(key) => { key: String },
-        ImmutableLength { key, length } => { key: String, length: usize },
-        InvalidInventory { key } => { key: String },
-        RegisterChanged { key } => { key: String },
+    ObjectFault => object_detail {
+        InvalidKey: InvalidKey(key) => {"key": key},
+        MissingObject: MissingObject(key) => {"key": key},
+        InvalidRange: InvalidRange { key, start, end, length } => {"key": key, "start": start, "end": end, "length": length},
+        ConflictingObject: ConflictingObject(key) => {"key": key},
+        ImmutableLength: ImmutableLength { key, length } => {"key": key, "length": length},
+        InvalidInventory: InvalidInventory { key } => {"key": key},
+        RegisterChanged: RegisterChanged { key } => {"key": key},
     }
-    ProviderFault {
-        Io { path, source } => { path: PathBuf, source: Arc<std::io::Error> },
-        Closed(_) => {},
-        Unsupported(_) => {},
-        ProbeRefused { provider, reason } => { provider: String, reason: String },
-        ForeignUploadToken { token_namespace, store_namespace } => { token_namespace: String, store_namespace: String },
-        Remote { key, .. } => { key: String },
-        PermissionDenied { key, .. } => { key: String },
+    ProviderFault => provider_detail {
+        Closed: Closed(_) => {},
+        Unsupported: Unsupported(_) => {},
+        ProbeRefused: ProbeRefused { provider, reason } => {"provider": provider, "reason": reason},
+        ForeignUploadToken: ForeignUploadToken { token_namespace, store_namespace } => {"token-namespace": token_namespace, "store-namespace": store_namespace},
+        Remote: Remote { key, .. } => {"key": key},
+        PermissionDenied: PermissionDenied { key, .. } => {"key": key},
     }
-    CapacityFault {
-        MemoryLimit { requested, limit, retained } => { requested: usize, limit: usize, retained: usize },
-        MessageTooLarge { size, maximum } => { size: usize, maximum: usize },
-        IoLaneFull {} => {},
-        ReadQueueFull {} => {},
-        ReadTransferLimit { bytes, limit } => { bytes: usize, limit: usize },
-        Task(_) => {},
-        Unsent(_) => {},
+    CapacityFault => capacity_detail {
+        MemoryLimit: MemoryLimit { requested, limit, retained } => {"requested": requested, "limit": limit, "retained": retained},
+        MessageTooLarge: MessageTooLarge { size, maximum } => {"size": size, "maximum": maximum},
+        IoLaneFull: IoLaneFull {} => {},
+        ReadQueueFull: ReadQueueFull {} => {},
+        ReadTransferLimit: ReadTransferLimit { bytes, limit } => {"bytes": bytes, "limit": limit},
+        Task: Task(_) => {},
+        Unsent: Unsent(_) => {},
     }
-    HomeFault {
-        RecoveryNotMounted { key, bucket } => { key: String, bucket: String },
-        KeyHomeInvalid { key, .. } => { key: String },
-        KeyHomeDamaged { key, .. } => { key: String },
-        KeyHomeBusy { key, .. } => { key: String },
-        KeyHomeUnsettled { key, .. } => { key: String },
-        KeyHomeConflict { key } => { key: String },
+    HomeFault => home_detail {
+        RecoveryNotMounted: RecoveryNotMounted { key, bucket } => {"key": key, "bucket": bucket},
+        KeyHomeInvalid: KeyHomeInvalid { key, .. } => {"key": key},
+        KeyHomeDamaged: KeyHomeDamaged { key, .. } => {"key": key},
+        KeyHomeBusy: KeyHomeBusy { key, .. } => {"key": key},
+        KeyHomeUnsettled: KeyHomeUnsettled { key, .. } => {"key": key},
+        KeyHomeConflict: KeyHomeConflict { key } => {"key": key},
     }
-    UnitFault {
-        CorruptUnit { key, .. } => { key: String },
-        MalformedUnit { key, .. } => { key: String },
-        KeyPunctured { key } => { key: String },
-        UnitKeyMissing { key } => { key: String },
-        ForeignKeyring { key } => { key: String },
-        UnsealedKeyFamily { key } => { key: String },
-        UntaggedUpload { key } => { key: String },
+    UnitFault => unit_detail {
+        CorruptUnit: CorruptUnit { key, .. } => {"key": key},
+        MalformedUnit: MalformedUnit { key, .. } => {"key": key},
+        KeyPunctured: KeyPunctured { key } => {"key": key},
+        UnitKeyMissing: UnitKeyMissing { key } => {"key": key},
+        ForeignKeyring: ForeignKeyring { key } => {"key": key},
+        UnsealedKeyFamily: UnsealedKeyFamily { key } => {"key": key},
+        UntaggedUpload: UntaggedUpload { key } => {"key": key},
     }
-    ReadFault {
-        KeyLeaseExpired { key } => { key: String },
-        ErasedUnderView {} => {},
-        ReadLeaseExpired { cutoff } => { cutoff: LeaseCutoff },
-        SuccessorMoved { key, page } => { key: String, page: u32 },
-        SwapGenerationClosed { key, closed_through } => { key: String, closed_through: u64 },
-    }
-}
-
-type Detail = (Code, serde_json::Value);
-
-fn object_detail(fault: ObjectFault) -> Detail {
-    match fault {
-        ObjectFault::InvalidKey { key } => (INVALID_KEY, serde_json::json!({"key": key})),
-        ObjectFault::MissingObject { key } => (MISSING_OBJECT, serde_json::json!({"key": key})),
-        ObjectFault::InvalidRange { key, start, end, length } => (INVALID_RANGE, serde_json::json!({"key": key, "start": start, "end": end, "length": length})),
-        ObjectFault::ConflictingObject { key } => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key})),
-        ObjectFault::ImmutableLength { key, length } => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key, "length": length})),
-        ObjectFault::InvalidInventory { key } => (INVALID_INVENTORY, serde_json::json!({"key": key})),
-        ObjectFault::RegisterChanged { key } => (Kind::Conflict(ConflictKind::Conflict).code(), serde_json::json!({"key": key})),
+    ReadFault => read_detail {
+        KeyLeaseExpired: KeyLeaseExpired { key } => {"key": key},
+        ErasedUnderView: ErasedUnderView {} => {},
+        ReadLeaseExpired: ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => {},
+        ProviderCutoff: ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => {},
+        SuccessorMoved: SuccessorMoved { key, page } => {"key": key, "page": page},
+        SwapGenerationClosed: SwapGenerationClosed { key, closed_through } => {"key": key, "closed_through": closed_through},
     }
 }
 
-fn provider_detail(fault: ProviderFault) -> Detail {
-    match fault {
-        ProviderFault::Io { path, source } => (local_code(&source), serde_json::json!({"path": path})),
-        ProviderFault::Closed {} => (CLOSED, serde_json::json!({})),
-        ProviderFault::Unsupported {} => (UNSUPPORTED, serde_json::json!({})),
-        ProviderFault::ProbeRefused { provider, reason } => (PROBE_REFUSED, serde_json::json!({"provider": provider, "reason": reason})),
-        ProviderFault::ForeignUploadToken { token_namespace, store_namespace } => (FOREIGN_UPLOAD_TOKEN, serde_json::json!({"token-namespace": token_namespace, "store-namespace": store_namespace})),
-        ProviderFault::Remote { key } => (REMOTE, serde_json::json!({"key": key})),
-        ProviderFault::PermissionDenied { key } => (PERMISSION_DENIED, serde_json::json!({"key": key})),
-    }
+fn object_detail(fault: error_step::ObjectFault, context: serde_json::Value) -> Detail {
+    let code = error_step::object_code(fault, error_step::ObjectCodes {
+        invalid_key: INVALID_KEY,
+        missing_object: MISSING_OBJECT,
+        invalid_range: INVALID_RANGE,
+        immutable_object_conflict: IMMUTABLE_OBJECT_CONFLICT,
+        invalid_inventory: INVALID_INVENTORY,
+        conflict: Kind::Conflict(ConflictKind::Conflict).code(),
+    });
+    (code, context)
 }
 
-fn capacity_detail(fault: CapacityFault) -> Detail {
-    match fault {
-        CapacityFault::MemoryLimit { requested, limit, retained } => (MEMORY_LIMIT, serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),
-        CapacityFault::MessageTooLarge { size, maximum } => (MESSAGE_TOO_LARGE, serde_json::json!({"size": size, "maximum": maximum})),
-        CapacityFault::IoLaneFull {} => (IO_LANE_FULL, serde_json::json!({})),
-        CapacityFault::ReadQueueFull {} => (READ_QUEUE_FULL, serde_json::json!({})),
-        CapacityFault::ReadTransferLimit { bytes, limit } => (READ_TRANSFER_LIMIT, serde_json::json!({"bytes": bytes, "limit": limit})),
-        CapacityFault::Task {} | CapacityFault::Unsent {} => (TASK, serde_json::json!({})),
-    }
+fn provider_detail(fault: error_step::ProviderFault, context: serde_json::Value) -> Detail {
+    let code = error_step::provider_code(fault, error_step::ProviderCodes {
+        closed: CLOSED,
+        unsupported: UNSUPPORTED,
+        probe_refused: PROBE_REFUSED,
+        foreign_upload_token: FOREIGN_UPLOAD_TOKEN,
+        remote: REMOTE,
+        permission_denied: PERMISSION_DENIED,
+    });
+    (code, context)
 }
 
-fn home_detail(fault: HomeFault) -> Detail {
-    match fault {
-        HomeFault::RecoveryNotMounted { key, bucket } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "bucket": bucket})),
-        HomeFault::KeyHomeInvalid { key } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key})),
-        HomeFault::KeyHomeDamaged { key } => (KEY_HOME_DAMAGED, serde_json::json!({"key": key})),
-        HomeFault::KeyHomeBusy { key } => (KEY_HOME_BUSY, serde_json::json!({"key": key})),
-        HomeFault::KeyHomeUnsettled { key } => (KEY_HOME_UNSETTLED, serde_json::json!({"key": key})),
-        HomeFault::KeyHomeConflict { key } => (KEY_HOME_CONFLICT, serde_json::json!({"key": key})),
-    }
+fn capacity_detail(fault: error_step::CapacityFault, context: serde_json::Value) -> Detail {
+    let code = error_step::capacity_code(fault, error_step::CapacityCodes {
+        memory_limit: MEMORY_LIMIT,
+        message_too_large: MESSAGE_TOO_LARGE,
+        io_lane_full: IO_LANE_FULL,
+        read_queue_full: READ_QUEUE_FULL,
+        read_transfer_limit: READ_TRANSFER_LIMIT,
+        task: TASK,
+    });
+    (code, context)
 }
 
-fn unit_detail(fault: UnitFault) -> Detail {
-    match fault {
-        UnitFault::CorruptUnit { key } => (CORRUPT_UNIT, serde_json::json!({"key": key})),
-        UnitFault::MalformedUnit { key } => (MALFORMED_UNIT, serde_json::json!({"key": key})),
-        UnitFault::KeyPunctured { key } => (UNIT_UNREADABLE, serde_json::json!({"key": key})),
-        UnitFault::UnitKeyMissing { key } => (UNIT_KEY_MISSING, serde_json::json!({"key": key})),
-        UnitFault::ForeignKeyring { key } => (FOREIGN_KEYRING, serde_json::json!({"key": key})),
-        UnitFault::UnsealedKeyFamily { key } => (UNSEALED_KEY_FAMILY, serde_json::json!({"key": key})),
-        UnitFault::UntaggedUpload { key } => (UNTAGGED_UPLOAD, serde_json::json!({"key": key})),
-    }
+fn home_detail(fault: error_step::HomeFault, context: serde_json::Value) -> Detail {
+    let code = error_step::home_code(fault, error_step::HomeCodes {
+        invalid: Kind::Incorrect(IncorrectKind::Invalid).code(),
+        key_home_damaged: KEY_HOME_DAMAGED,
+        key_home_busy: KEY_HOME_BUSY,
+        key_home_unsettled: KEY_HOME_UNSETTLED,
+        key_home_conflict: KEY_HOME_CONFLICT,
+    });
+    (code, context)
 }
 
-fn read_detail(fault: ReadFault) -> Detail {
-    match fault {
-        ReadFault::KeyLeaseExpired { key } => (READ_LEASE_EXPIRED, serde_json::json!({"key": key})),
-        ReadFault::ErasedUnderView {} => (ERASED_UNDER_VIEW, serde_json::json!({})),
-        ReadFault::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
-        ReadFault::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),
-        ReadFault::SuccessorMoved { key, page } => (SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
-        ReadFault::SwapGenerationClosed { key, closed_through } => (SWAP_GENERATION_CLOSED, serde_json::json!({"key": key, "closed_through": closed_through})),
-    }
+fn unit_detail(fault: error_step::UnitFault, context: serde_json::Value) -> Detail {
+    let code = error_step::unit_code(fault, error_step::UnitCodes {
+        corrupt_unit: CORRUPT_UNIT,
+        malformed_unit: MALFORMED_UNIT,
+        unit_unreadable: UNIT_UNREADABLE,
+        unit_key_missing: UNIT_KEY_MISSING,
+        foreign_keyring: FOREIGN_KEYRING,
+        unsealed_key_family: UNSEALED_KEY_FAMILY,
+        untagged_upload: UNTAGGED_UPLOAD,
+    });
+    (code, context)
+}
+
+fn read_detail(fault: error_step::ReadFault, context: serde_json::Value) -> Detail {
+    let code = error_step::read_code(fault, error_step::ReadCodes {
+        read_lease_expired: READ_LEASE_EXPIRED,
+        erased_under_view: ERASED_UNDER_VIEW,
+        closed: CLOSED,
+        successor_moved: SUCCESSOR_MOVED,
+        swap_generation_closed: SWAP_GENERATION_CLOSED,
+    });
+    (code, context)
 }
 
 impl From<Error> for rtdb_value::error::Anomaly {
     fn from(error: Error) -> Self {
         let message = error.to_string();
-        let (code, context) = match report(error) {
-            Report::Original(anomaly) => return anomaly,
-            Report::Aborted(upload, abort) => return aborted(*upload, *abort, message),
-            Report::ObjectFault(fault) => object_detail(fault),
-            Report::ProviderFault(fault) => provider_detail(fault),
-            Report::CapacityFault(fault) => capacity_detail(fault),
-            Report::HomeFault(fault) => home_detail(fault),
-            Report::UnitFault(fault) => unit_detail(fault),
-            Report::ReadFault(fault) => read_detail(fault),
-        };
-        described(code, context, message)
+        match report(error) {
+            Report::Original(anomaly) => anomaly,
+            Report::Aborted(upload, abort) => aborted(*upload, *abort, message),
+            Report::Diagnostic((code, context)) => described(code, context, message),
+        }
     }
 }
 

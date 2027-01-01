@@ -14828,6 +14828,10 @@ rust/crates/flight-sql/src/upload.rs	upload_prepared_update	shell	runs the prepa
 rust/crates/flight-sql/src/upload.rs	upload_query_arguments	shell	binds the arguments that query_arguments keeps
 rust/crates/flight-sql/src/upload.rs	upload_statement	shell	settles the grant by query_charge and shared_charge, then runs the update
 rust/crates/flight-sql/src/upload.rs	validate_ingest	shell	is_foreign_catalog decides; then the fixed refusals of a target
+rust/crates/unit-contract/src/error.rs	probe_refused	shell	Copies provider and refusal wording into a typed probe error.
+rust/crates/unit-contract/src/error.rs	write_facts	shell	Copies error variants, local denial and multipart outcomes into WriteFacts.
+rust/crates/unit-contract/src/key.rs	new	shell	Passes key wording to validated and reports InvalidKey.
+rust/crates/unit-contract/src/layout.rs	nonnegative	shell	Maps storage_position rejection to NEGATIVE_POSITION.
 rust/crates/value/src/error.rs	cut_undone	shell	Supplies the cut refusal message and restore evidence to undone_by.
 rust/crates/value/src/error.rs	erased	shell	Formats the erased unit as hex and retains the original bytes in the conflict.
 rust/crates/value/src/error.rs	undone_by	shell	Attaches the restore facts to a CutUndone anomaly under the supplied code name.
@@ -39011,21 +39015,21 @@ rust/crates/unit-contract/src/collection_kind.rs	record	shell	Maps each end mark
 rust/crates/unit-contract/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
 rust/crates/unit-contract/src/error.rs	aborted	shell	error_step::either_is_unknown decides the doubt; puts the anomaly of the abort beside that of the upload
 rust/crates/unit-contract/src/error.rs	after_change	shell	keeps an error that is in doubt and tells every other one as a failure that is
-rust/crates/unit-contract/src/error.rs	capacity_detail	shell	copies resource bounds into their diagnostic fields and reports task failures
+rust/crates/unit-contract/src/error.rs	capacity_detail	shell	Supplies the capacity codes to capacity_code and preserves the JSON fields.
 rust/crates/unit-contract/src/error.rs	described	shell	attaches the rendered object fields to the typed anomaly
 rust/crates/unit-contract/src/error.rs	fmt	shell	one word for each cutoff
-rust/crates/unit-contract/src/error.rs	from	shell	dispatches the diagnostic family and preserves the original message or both multipart errors
-rust/crates/unit-contract/src/error.rs	home_detail	shell	renders the key home refusal with the key, bucket or judge it names
+rust/crates/unit-contract/src/error.rs	from	shell	Preserves originals, renders both abort causes or attaches the selected diagnostic.
+rust/crates/unit-contract/src/error.rs	home_detail	shell	Supplies the home codes to home_code and preserves the JSON fields.
 rust/crates/unit-contract/src/error.rs	io	shell	wraps the path and the error of the system
 rust/crates/unit-contract/src/error.rs	is_denied	shell	compares the kind of a system error with a denial
 rust/crates/unit-contract/src/error.rs	is_unknown_write	shell	error_step::is_unknown judges what write_end answers
 rust/crates/unit-contract/src/error.rs	local_code	shell	one code for each fault that error_step::local_fault names
-rust/crates/unit-contract/src/error.rs	object_detail	shell	renders object identity, range, size and register evidence
-rust/crates/unit-contract/src/error.rs	provider_detail	shell	renders provider diagnostics and uses local_code for operating system errors
-rust/crates/unit-contract/src/error.rs	read_detail	shell	renders read cutoffs, lost pages and closed swap generations
-rust/crates/unit-contract/src/error.rs	report	shell	projects each error into its namesake diagnostic fields and preserves original anomalies and abort pairs
-rust/crates/unit-contract/src/error.rs	unit_detail	shell	pairs each unit diagnostic with its object key
-rust/crates/unit-contract/src/error.rs	write_end	shell	names for each kind of error what it says of the write, with no arm for the rest
+rust/crates/unit-contract/src/error.rs	object_detail	shell	Supplies the object codes to object_code and preserves the JSON fields.
+rust/crates/unit-contract/src/error.rs	provider_detail	shell	Supplies the provider codes to provider_code and preserves the JSON fields.
+rust/crates/unit-contract/src/error.rs	read_detail	shell	Supplies the read codes to read_code and preserves the JSON fields.
+rust/crates/unit-contract/src/error.rs	report	shell	Projects each error into its typed fault and JSON fields, retaining original anomalies and abort pairs.
+rust/crates/unit-contract/src/error.rs	unit_detail	shell	Supplies the unit codes to unit_code and preserves the JSON fields.
+rust/crates/unit-contract/src/error.rs	write_end	shell	Projects the typed failure into conclusion for the write outcome.
 rust/crates/unit-contract/src/key.rs	deserialize	shell	ObjectKey::new decides whether the text is a key
 rust/crates/unit-contract/src/key.rs	fmt	shell	formats the key text or the slash denoting an empty storage root
 rust/crates/unit-contract/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
