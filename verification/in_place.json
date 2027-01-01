@@ -141461,8 +141461,8 @@
         "w16_c10_operators_needs_count_alone": {
           "function": "rtdb_query::open_columns::operators_step::needs_count_alone",
           "file": "rust/crates/query/src/open_columns/operators_step.rs",
-          "find": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && aggregates > 0 && ",
-          "replace": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && "
+          "find": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, supports_count: bool, all_count: bool) -> bool {\n    groups == 0 && aggregates > 0 && ",
+          "replace": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, supports_count: bool, all_count: bool) -> bool {\n    groups == 0 && "
         },
         "w16_c10_operators_planned_swap": {
           "function": "rtdb_query::open_columns::operators_step::planned_swap",

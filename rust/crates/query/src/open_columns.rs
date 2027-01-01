@@ -84,11 +84,11 @@ pub(crate) fn build_batch_input(
 
 fn build_batch_input_with_state(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    reserve_state: bool, count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Result<Option<BatchInput>>> {
     Box::pin(async move {
         let Some(shape) = batch_shape(&runtime)? else { return Ok(None); };
-        Ok(open_batch_cursor_with_state(runtime, execution, pushdowns, reserve_state, count_join_rows, row_number_limit)
+        Ok(open_batch_cursor_with_state(runtime, execution, pushdowns, reserve_state, count_rows, row_number_limit)
             .await?.map(|batches| BatchInput { batches, shape }))
     })
 }
@@ -111,7 +111,7 @@ fn start_node(execution: &mut Execution, physical: &rtdb_plan::PhysicalNode, rep
 /// Opens an operator, and reports its rows and its state where no other operator does.
 async fn open_reported(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    reserve_state: bool, count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Opened {
     let physical = Arc::clone(runtime.physical());
     let already_in_operator = execution.context.operator_root.is_some();
@@ -123,7 +123,7 @@ async fn open_reported(
     let analysis = execution.analysis.clone();
     let reservation = step::reserves_state(reserve_state, matches!(physical.operator(), Op::Let { .. }))
         .then(|| state_reservation(&runtime, &execution)).transpose()?;
-    let Some(mut input) = build_batches_at(runtime, execution, pushdowns, count_join_rows, row_number_limit).await? else { return Ok(None); };
+    let Some(mut input) = build_batches_at(runtime, execution, pushdowns, count_rows, row_number_limit).await? else { return Ok(None); };
     if let Some(reservation) = reservation { input = retain_batch_state(input, reservation); }
     if !reports { return Ok(Some(input)); }
     let input = crate::analysis::wrap_batches(input, analysis.clone(), &context);
@@ -132,9 +132,9 @@ async fn open_reported(
 
 fn open_batch_cursor_with_state(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    reserve_state: bool, count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Opened> {
-    let mut build = Box::pin(open_reported(runtime, execution, pushdowns, reserve_state, count_join_rows, row_number_limit));
+    let mut build = Box::pin(open_reported(runtime, execution, pushdowns, reserve_state, count_rows, row_number_limit));
     Box::pin(std::future::poll_fn(move |context| {
         stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || build.as_mut().poll(context))
     }))
@@ -142,7 +142,7 @@ fn open_batch_cursor_with_state(
 
 async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Opened {
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -154,7 +154,7 @@ async fn build_batches_at(
         Op::Filter { row_number_limit, .. } => open_filter(row_number_limit, runtime, execution, pushdowns).await,
         Op::Project { .. } | Op::Rename { .. } | Op::Extend { .. } => open_projection(runtime, execution, pushdowns).await,
         Op::Limit { offset, fetch, .. } => open_limit(offset.as_ref(), fetch.as_ref(), runtime, execution).await,
-        _ => build_complex_batches(runtime, execution, pushdowns, count_join_rows, row_number_limit).await,
+        _ => build_complex_batches(runtime, execution, pushdowns, count_rows, row_number_limit).await,
     }
 }
 
@@ -291,16 +291,16 @@ async fn open_limit(offset: Option<&Expr>, fetch: Option<&Expr>, runtime: Arc<Em
 #[cold]
 fn build_complex_batches(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Opened> {
-    Box::pin(build_complex_batches_inner(runtime, execution, pushdowns, count_join_rows, row_number_limit))
+    Box::pin(build_complex_batches_inner(runtime, execution, pushdowns, count_rows, row_number_limit))
 }
 
 /// Opens an operator that makes its rows itself or reads them by a name.
 #[cold]
 async fn build_complex_batches_inner(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Opened {
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -311,14 +311,14 @@ async fn build_complex_batches_inner(
         Op::ColumnTable { expr, .. } => open_column_table(expr, execution).await,
         Op::Let { binding, .. } => build_materialized_columns(&runtime, binding, execution).await,
         Op::Reference { binding } => open_reference(binding, execution).await,
-        _ => open_over_one(runtime, execution, pushdowns, count_join_rows, row_number_limit).await,
+        _ => open_over_one(runtime, execution, pushdowns, count_rows, row_number_limit).await,
     }
 }
 
 /// Opens an operator that reads one input, except one that puts it in order.
 async fn open_over_one(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+    count_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Opened {
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -330,13 +330,13 @@ async fn open_over_one(
         }
         Op::Distinct => open_distinct(runtime, execution, pushdowns).await,
         Op::Aggregate { groups, aggregates, .. } => open_aggregate(groups, aggregates, runtime, execution, pushdowns).await,
-        _ => open_ordered_or_paired(runtime, execution, pushdowns, count_join_rows).await,
+        _ => open_ordered_or_paired(runtime, execution, pushdowns, count_rows).await,
     }
 }
 
 /// Opens an operator that puts its input in order or reads two inputs.
 async fn open_ordered_or_paired(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, count_join_rows: bool,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, count_rows: bool,
 ) -> Opened {
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -349,7 +349,7 @@ async fn open_ordered_or_paired(
         Op::Mark { arguments, condition, comparison, .. } => open_mark(arguments, condition, comparison, runtime, execution).await,
         Op::Apply { arguments, kind, .. } => open_apply(arguments, kind, runtime, execution).await,
         Op::Join { kind, condition, evidence } => {
-            open_join(JoinPlan { kind, condition: condition.as_ref(), evidence }, runtime, execution, pushdowns, count_join_rows).await
+            open_join(JoinPlan { kind, condition: condition.as_ref(), evidence }, runtime, execution, pushdowns, count_rows).await
         }
         Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. } | Op::ColumnTable { .. }
         | Op::Scan { .. } | Op::Let { .. } | Op::Reference { .. } | Op::Filter { .. } | Op::Project { .. } | Op::Rename { .. }
@@ -494,10 +494,10 @@ async fn open_aggregate(
 ) -> Opened {
     let child = runtime.child(0)?;
     let schema = child.schema().clone();
-    let count_join_rows = needs_count_alone(&child, groups, aggregates);
+    let count_rows = needs_count_alone(&child, groups, aggregates);
     let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
     let Some(BatchInput { batches, shape }) = build_batch_input_with_state(
-        child, execution.child(0), filters, false, count_join_rows, None,
+        child, execution.child(0), filters, false, count_rows, None,
     ).await? else { return Ok(None); };
     let (batches, schema, groups) = crate::operators::expressions::project_group_keys(batches, schema, groups, &execution.expressions())?;
     let aggregate = crate::operators::aggregate::AggregateCursor::from_batches(BatchInput { batches, shape }, schema,

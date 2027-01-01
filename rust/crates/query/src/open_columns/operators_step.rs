@@ -84,12 +84,12 @@ pub(super) fn counts_rows(star: bool, argument: bool, filter: bool, distinct: bo
     star && !argument && !filter && !distinct && ordered_by == 0
 }
 
-/// Whether the inner join under an aggregate may give the number of its rows and no row.
+/// Whether the input under an aggregate may give the number of its rows and no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (groups == 0 && aggregates > 0 && inner_join && all_count),
+    ensures out <==> (groups == 0 && aggregates > 0 && supports_count && all_count),
 ))]
-pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {
-    groups == 0 && aggregates > 0 && inner_join && all_count
+pub(super) fn needs_count_alone(groups: usize, aggregates: usize, supports_count: bool, all_count: bool) -> bool {
+    groups == 0 && aggregates > 0 && supports_count && all_count
 }
 
 /// The column id after the greatest one. `None` where there is none.
