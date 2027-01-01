@@ -58486,7 +58486,7 @@
         "rtdb_effects::deterministic_step::applies": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::call_bucket": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::fragment_offset": "rust/crates/effects/src/deterministic_step.rs",
-        "rtdb_effects::actor::tla::tla_step::exclusive_act": "rust/crates/effects/src/actor/tla_step.rs",
+        "rtdb_effects::actor::tla::posture_step::exclusive_act": "rust/crates/effects/src/actor/tla.rs",
         "rtdb_effects::actor::tla::tla_step::ended_literal": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::actor::tla::tla_step::newly_reached": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::effects_step::thread_name": "rust/crates/effects/src/effects_step.rs",
@@ -58588,8 +58588,8 @@
           "defect": "Exclude the largest fragment."
         },
         "l2_effects_exclusive_act": {
-          "function": "rtdb_effects::actor::tla::tla_step::exclusive_act",
-          "file": "rust/crates/effects/src/actor/tla_step.rs",
+          "function": "rtdb_effects::actor::tla::posture_step::exclusive_act",
+          "file": "rust/crates/effects/src/actor/tla.rs",
           "find": "Posture::Ended => (None, true)",
           "replace": "Posture::Ended => (None, false)",
           "defect": "Treat an ended actor as resting."

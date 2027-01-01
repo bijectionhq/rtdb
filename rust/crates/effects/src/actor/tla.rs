@@ -15,6 +15,26 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::{contract::ActorCore, exclusive::ExclusiveCore};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod posture_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+    use super::super::exclusive::Posture;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match posture {
+        Posture::Resting => out == (None::<A>, false),
+        Posture::Acting(act) => out == (Some(act), false),
+        Posture::Ended => out == (None::<A>, true),
+    }))]
+    pub(super) fn exclusive_act<A>(posture: Posture<A>) -> (Option<A>, bool) {
+        match posture {
+            Posture::Resting => (None, false),
+            Posture::Acting(act) => (Some(act), false),
+            Posture::Ended => (None, true),
+        }
+    }
+}
+
 /// The TLA+ value of a state, a message or an effect.
 ///
 /// Two states that some message is answered differently in MUST have different values, or their rows merge into a choice
@@ -94,7 +114,7 @@ where
     C: ExclusiveCore,
     C::Source: Copy + Tla,
 {
-    let (act, ended) = tla_step::exclusive_act(state.posture());
+    let (act, ended) = posture_step::exclusive_act(state.posture());
     let acts: Vec<_> = act.into_iter().collect();
     let hears: Vec<_> = sources.iter().filter_map(|source| {
         state.rank(*source).map(|rank| format!("[source |-> {}, rank |-> {rank}]", source.tla()))
