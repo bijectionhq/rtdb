@@ -41746,10 +41746,15 @@ rust/crates/wire/src/basis.rs	decode_tx_basis	shell	Wraps the decoded transactio
 rust/crates/wire/src/basis.rs	encode	shell	Base64-encodes the prost bytes and attaches the supplied token prefix.
 rust/crates/wire/src/basis.rs	encode_time_basis	shell	puts the times of each database on the wire
 rust/crates/wire/src/basis.rs	encode_tx_basis	shell	Projects each database and its transaction identifiers into the transaction basis message.
+rust/crates/wire/src/basis.rs	field_len	shell	Supplies prost key and varint widths to basis_step::framed_len using length_word for the payload.
 rust/crates/wire/src/basis.rs	invalid	shell	Renders the supplied basis error with the invalid-basis code.
+rust/crates/wire/src/basis.rs	message_ids_len	shell	Composes field_len for the packed identifiers and their enclosing MessageIds message.
+rust/crates/wire/src/basis.rs	packed_len	shell	Folds prost varint widths with basis_step::append_width over basis_step::id_word values.
 rust/crates/wire/src/basis.rs	read_time	shell	reads an instant; basis_step::read_nanos and Instant::new refuse
 rust/crates/wire/src/basis.rs	supported	shell	refuses a second for which basis_step::is_supported does not stand
+rust/crates/wire/src/basis.rs	write_message_ids	shell	Writes the nested prost keys and varints to BufMut using field_len, packed_len and the basis_step word conversions.
 rust/crates/wire/src/basis.rs	write_time	shell	puts an instant on the wire; basis_step::written_nanos gives its nanoseconds
+rust/crates/wire/src/basis.rs	write_tx_basis	shell	Delegates ordered map encoding to prost with the MessageIds writer and size callbacks.
 rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
 rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	Copies the prost message into decode_with_message.
 rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	Decodes a contiguous or fragmented prost buffer and hands the error to decode_owned.

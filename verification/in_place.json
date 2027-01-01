@@ -241958,7 +241958,11 @@
         "rtdb_wire::whole_stream::step::answer_end_hint": "rust/crates/wire/src/whole_stream/step.rs",
         "rtdb_wire::whole_stream::step::answer_opens": "rust/crates/wire/src/whole_stream/step.rs",
         "rtdb_wire::whole_stream::step::answer_step": "rust/crates/wire/src/whole_stream/step.rs",
-        "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
+        "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs",
+        "rtdb_wire::basis::basis_step::append_width": "rust/crates/wire/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::framed_len": "rust/crates/wire/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::id_word": "rust/crates/wire/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::length_word": "rust/crates/wire/src/basis_step.rs"
       },
       "controls": {
         "a_birth_that_goes_on_has_ended": {
@@ -242657,6 +242661,34 @@
           "find": "Ok(true) => Admission::Decode(frame)",
           "replace": "Ok(true) => Admission::OverBudget",
           "defect": "Refuse an affordable frame after a successful field walk."
+        },
+        "wire_basis_append_width": {
+          "function": "rtdb_wire::basis::basis_step::append_width",
+          "file": "rust/crates/wire/src/basis_step.rs",
+          "find": "    packed + width",
+          "replace": "    packed",
+          "defect": "Omit the next identifier from the packed length."
+        },
+        "wire_basis_framed_len": {
+          "function": "rtdb_wire::basis::basis_step::framed_len",
+          "file": "rust/crates/wire/src/basis_step.rs",
+          "find": "    key + prefix + payload",
+          "replace": "    key + payload",
+          "defect": "Omit the length prefix from the framed size."
+        },
+        "wire_basis_id_word": {
+          "function": "rtdb_wire::basis::basis_step::id_word",
+          "file": "rust/crates/wire/src/basis_step.rs",
+          "find": "if id < 0 { (id as i128 + 0x1_0000_0000_0000_0000) as u64 }",
+          "replace": "if id < 0 { 0 }",
+          "defect": "Encode every negative transaction identifier as zero."
+        },
+        "wire_basis_length_word": {
+          "function": "rtdb_wire::basis::basis_step::length_word",
+          "file": "rust/crates/wire/src/basis_step.rs",
+          "find": "    bytes as u64",
+          "replace": "    0",
+          "defect": "Write zero for every payload length."
         }
       },
       "features": [

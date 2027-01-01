@@ -55,11 +55,11 @@ fn write_tx_basis(basis: &TxBasis, output: &mut impl BufMut) {
 }
 
 fn field_len(tag: u32, length: usize) -> usize {
-    key_len(tag) + encoded_len_varint(length as u64) + length
+    basis_step::framed_len(key_len(tag), encoded_len_varint(basis_step::length_word(length)), length)
 }
 
 fn packed_len(ids: &[TxId]) -> usize {
-    ids.iter().map(|id| encoded_len_varint(id.0 as u64)).sum()
+    ids.iter().map(|id| encoded_len_varint(basis_step::id_word(id.0))).fold(0, basis_step::append_width)
 }
 
 fn message_ids_len(tag: u32, ids: &[TxId]) -> usize {
@@ -69,11 +69,11 @@ fn message_ids_len(tag: u32, ids: &[TxId]) -> usize {
 fn write_message_ids(tag: u32, ids: &[TxId], output: &mut impl BufMut) {
     let packed = packed_len(ids);
     encode_key(tag, WireType::LengthDelimited, output);
-    encode_varint(field_len(1, packed) as u64, output);
+    encode_varint(basis_step::length_word(field_len(1, packed)), output);
     encode_key(1, WireType::LengthDelimited, output);
-    encode_varint(packed as u64, output);
+    encode_varint(basis_step::length_word(packed), output);
     for id in ids {
-        encode_varint(id.0 as u64, output);
+        encode_varint(basis_step::id_word(id.0), output);
     }
 }
 
