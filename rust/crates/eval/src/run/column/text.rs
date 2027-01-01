@@ -298,21 +298,28 @@ impl ProgramRun<'_> {
     ) -> Result<BatchValue> {
         let active = filtered_mask(mask, &wanted, ctx)?;
         let patterns = self.eval_vector(pattern, batch, &active, ctx)?;
+        let flags = regex_literal_flags(flag);
+        if let BatchValue::Scalar(Value::Utf8(pattern)) = &patterns {
+            ctx.check_cancelled()?;
+            let program = RegexProgram::compile(pattern, flags, ctx.allocation)?;
+            let text = self.eval_vector(text, batch, &active, ctx)?;
+            return Self::match_regex(&text, std::iter::repeat_n(&program, active.len()), &wanted, ctx);
+        }
         let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
             active.len(),
             size_of::<Option<Arc<RegexProgram>>>() + size_of::<(Cow<'_, str>, Arc<RegexProgram>)>(),
         )?)?;
-        let programs = regex_programs(&patterns, active.len(), regex_flags(flag), ctx)?;
+        let programs = regex_programs(&patterns, active.len(), flags, ctx)?;
         let demand = selection::lift_bits(&wanted, &programs.iter().map(Option::is_some).collect())?;
         let active = filtered_mask(mask, &demand, ctx)?;
         let text = self.eval_vector(text, batch, &active, ctx)?;
-        Self::match_regex(&text, programs, &demand, ctx)
+        Self::match_regex(&text, programs.into_iter().flatten(), &demand, ctx)
     }
 
-    fn match_regex(
-        text: &BatchValue, programs: Vec<Option<Arc<RegexProgram>>>, demand: &arrow_buffer::BooleanBuffer, ctx: &EvalContext<'_>,
+    fn match_regex<P: std::ops::Deref<Target = RegexProgram>>(
+        text: &BatchValue, programs: impl Iterator<Item = P>, demand: &arrow_buffer::BooleanBuffer, ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        let mut programs = programs.into_iter().flatten().enumerate();
+        let mut programs = programs.enumerate();
         evaluate_boolean_rows(demand.len(), ctx, |row| {
             if !demand.value(row) {
                 return Ok(None);
@@ -357,14 +364,6 @@ fn like_values(programs: &mut LikePatterns<'_>, text: Value, pattern: Value, cas
         (Value::Utf8(text), Value::Utf8(pattern)) => like_text(programs, &text, &pattern),
         (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => Ok(rtdb_lang::regex::bytes_like(&text, &pattern)),
         _ => Err(text_mismatch("LIKE requires matching text or binary operands")),
-    }
-}
-
-/// The flags of a regular expression, where they are a literal.
-fn regex_flags(flag: &ProgramNode) -> &str {
-    match flag {
-        ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(flags), .. }) => flags.as_str(),
-        _ => "",
     }
 }
 

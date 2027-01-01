@@ -256,6 +256,78 @@ mod tests {
     }
 
     #[test]
+    fn a_broadcast_regex_fits_one_program_and_the_truth_buffers() {
+        let effects = DeterministicEffects::new(Seed(25), FaultPlan::empty()).unwrap().effects();
+        let page = MemoryBudget::new(1 << 26);
+        let budget = page.scope_with_limit(2 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = LogicalType::Scalar(ScalarType::Utf8).maybe();
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let rows = [Value::Utf8("Alpha".into()), Value::Null, Value::Utf8("beta".into()), Value::Utf8("a".into())];
+        let values = rows.iter().cycle().take(32_768).cloned().collect::<Vec<_>>();
+        let mut batch = ColumnBatch::with_column_capacity(values.len(), 1, &page).unwrap();
+        let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, &page).unwrap();
+        batch.append_column(column, charge, &page).unwrap();
+        let text = |s: &str| Expr::Literal(Value::Utf8(s.to_owned()));
+        let expr = Expr::call(rtdb_lang::ScalarId::LikeRegex, vec![x, text("^a"), text("i")]).unwrap();
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let baseline = budget.used_bytes();
+        let truth = run.eval_truth(&batch, &ctx).unwrap();
+        let expected = [Some(true), None, Some(false), Some(true)];
+        assert!(truth.into_iter().eq(expected.into_iter().cycle().take(values.len())));
+        assert_eq!(budget.used_bytes(), baseline);
+        for (row, answer) in rows.iter().zip(expected) {
+            let row = ExpressionRow::Values(std::slice::from_ref(row));
+            assert_eq!(run.eval_row(row, &ctx).unwrap(), answer.map_or(Value::Null, Value::Bool));
+        }
+    }
+
+    #[test]
+    fn regex_flags_select_rows_before_compilation_and_patterns_precede_text() {
+        let effects = DeterministicEffects::new(Seed(26), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 24);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = LogicalType::Scalar(ScalarType::Utf8).maybe();
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let text = |s: &str| Expr::Literal(Value::Utf8(s.to_owned()));
+        let flags = Expr::Case {
+            branches: vec![(Expr::binary(BinaryOp::Eq, x.clone(), text("omit")), Expr::Literal(Value::Null))],
+            otherwise: Box::new(text("i")),
+        };
+        let rows = ["omit", "abc", "ABC", "omit", "abc"].map(|s| Value::Utf8(s.into()));
+        let mut batch = ColumnBatch::with_column_capacity(rows.len(), 1, &budget).unwrap();
+        let (column, charge) = rtdb_columnar::pack_evaluated_column(&rows, &budget).unwrap();
+        batch.append_column(column, charge, &budget).unwrap();
+        let params = BoundParameters::empty();
+        let regex = |input, pattern| Expr::call(rtdb_lang::ScalarId::LikeRegex, vec![input, pattern, flags.clone()]).unwrap();
+        for expr in [regex(x.clone(), text("abc")), regex(text("abc"), x)] {
+            let program = Program::bind_builtin(&expr, &schema).unwrap();
+            let mut run = ProgramRun::with_builtins(&program, &params);
+            let expected = [None, Some(true), Some(false), None, Some(true)];
+            assert_eq!(run.eval_truth(&batch, &ctx).unwrap(), expected);
+            for (row, answer) in rows.iter().zip(expected) {
+                let row = ExpressionRow::Values(std::slice::from_ref(row));
+                assert_eq!(run.eval_row(row, &ctx).unwrap(), answer.map_or(Value::Null, Value::Bool));
+            }
+        }
+        let missing = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let program = Program::bind_builtin(&regex(missing, text("[")), &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let row = |s: &str| Value::Utf8(s.to_owned());
+        assert_eq!(run.eval_row(ExpressionRow::Values(&[row("omit")]), &ctx).unwrap(), Value::Null);
+        assert_eq!(run.eval_row(ExpressionRow::Values(&[row("abc")]), &ctx).unwrap_err().code, rtdb_lang::errors::INVALID_PATTERN);
+        assert_eq!(run.eval_truth(&batch, &ctx).unwrap_err().code, rtdb_lang::errors::INVALID_PATTERN);
+    }
+
+    #[test]
     fn literal_membership_matches_row_truth_across_words_and_nulls() {
         let effects = DeterministicEffects::new(Seed(24), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);

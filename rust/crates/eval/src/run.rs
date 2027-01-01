@@ -524,51 +524,29 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_regex_predicate(
-        &mut self,
-        args: &[ProgramNode],
-        batch: EvalInput<'_>,
-        mask: &RowMask,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Vec<Value>> {
-        use rtdb_lang::errors;
+        &mut self, args: &[ProgramNode], input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        use rtdb_lang::{errors::FUNCTION_TYPE_MISMATCH, regex::RegexProgram};
 
         let [text, pattern, flag] = args else {
-            return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text, pattern and flags"));
+            return Err(Anomaly::from_code(FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text, pattern and flags"));
         };
-        let mut result = vec![Value::Null; mask.len()];
-        if args.iter().any(is_null_literal) { return Ok(result); }
-        let rows = self.regex_active_rows(flag, batch, mask, ctx)?;
-        let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
-        let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
-        let (compiled, matched) = compile_regex_rows(rows, &patterns, regex_literal_flags(flag), ctx)?;
-        self.apply_regex_matches(text, matched, &compiled, &mut result, batch, ctx)?;
-        Ok(result)
-    }
-
-    fn regex_active_rows(
-        &mut self, flag: &ProgramNode, batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<Vec<(usize, usize)>> {
-        let selected_flags = selects_payload(flag).then(|| self.eval_node_masked(flag, batch, mask, ctx)).transpose()?;
-        Ok(match &selected_flags {
-            Some(flags) => mask.iter().enumerate().zip(flags).filter_map(|(row, flag)| (!is_null(flag)).then_some(row)).collect(),
-            None => mask.iter().enumerate().collect(),
-        })
-    }
-
-    fn apply_regex_matches(
-        &mut self, text: &ProgramNode, matched: Vec<(usize, usize, &str)>,
-        compiled: &BTreeMap<&str, rtdb_lang::regex::RegexProgram>, result: &mut [Value],
-        batch: EvalInput<'_>, ctx: &EvalContext<'_>,
-    ) -> Result<()> {
-        let wanted = RowMask::Indices(matched.iter().map(|&(_, row, _)| row).collect());
-        for ((position, _, pattern), text) in matched.into_iter().zip(self.eval_node_masked(text, batch, &wanted, ctx)?) {
-            *result.get_mut(position).ok_or_else(row_missing)? = match text {
-                Value::Utf8(text) => Value::Bool(compiled.get(pattern).ok_or_else(row_missing)?.is_match(&text)),
-                Value::Null | Value::Undefined => Value::Null,
-                _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text input")),
-            };
+        if args.iter().any(is_null_literal)
+            || (selects_payload(flag) && is_null(self.eval_operand(flag, input, mask, ctx)?.as_ref()))
+        {
+            return Ok(Value::Null);
         }
-        Ok(())
+        let pattern = self.eval_operand(pattern, input, mask, ctx)?;
+        let program = match pattern.as_ref() {
+            Value::Null | Value::Undefined => return Ok(Value::Null),
+            Value::Utf8(pattern) => RegexProgram::compile(pattern, regex_literal_flags(flag), ctx.allocation)?,
+            _ => return Err(Anomaly::from_code(FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires a text pattern")),
+        };
+        match self.eval_operand(text, input, mask, ctx)?.as_ref() {
+            Value::Utf8(text) => Ok(Value::Bool(program.is_match(text))),
+            Value::Null | Value::Undefined => Ok(Value::Null),
+            _ => Err(Anomaly::from_code(FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text input")),
+        }
     }
 
     fn eval_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
@@ -628,6 +606,9 @@ impl<'a> ProgramRun<'a> {
         input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         let policy = dispatch.evaluation_policy();
+        if policy.access == OperandAccess::RegexPatternFirst {
+            return self.eval_regex_predicate(args, input, mask, ctx);
+        }
         if !run_step::plain_row_inputs(policy.order == ArgumentOrder::Eager, policy.access == OperandAccess::Values)
             || column::calls::evaluated_for_null(policy, args).is_some()
         {
@@ -693,7 +674,6 @@ impl<'a> ProgramRun<'a> {
         match policy.access {
             OperandAccess::Array(access) => self.eval_array_call(access, args, batch, mask, ctx).transpose(),
             OperandAccess::NullIf => self.eval_call_nullif(args, batch, mask, ctx),
-            OperandAccess::RegexPatternFirst => self.eval_regex_predicate(args, batch, mask, ctx).map(Some),
             _ => self.eval_call_null_access(policy.access, args, batch, mask, ctx),
         }
     }
@@ -1016,36 +996,12 @@ fn match_like(input: &Value, pattern: Option<&Value>, programs: &mut LikePattern
     }
 }
 
+/// A selection controls demand, but only a literal supplies flags to the compiler.
 fn regex_literal_flags(flag: &ProgramNode) -> &str {
     match flag {
         ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(flags), .. }) => flags.as_str(),
         _ => "",
     }
-}
-
-type CompiledRegexes<'a> = (BTreeMap<&'a str, rtdb_lang::regex::RegexProgram>, Vec<(usize, usize, &'a str)>);
-
-fn regex_pattern(pattern: &Value) -> Result<Option<&String>> {
-    match pattern {
-        Value::Utf8(text) => Ok(Some(text)),
-        Value::Null | Value::Undefined => Ok(None),
-        _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires a text pattern")),
-    }
-}
-
-fn compile_regex_rows<'a>(
-    rows: Vec<(usize, usize)>, patterns: &'a [Value], flags: &str, ctx: &EvalContext<'_>,
-) -> Result<CompiledRegexes<'a>> {
-    let mut compiled = BTreeMap::<&str, rtdb_lang::regex::RegexProgram>::new();
-    let mut matched = Vec::new();
-    for ((position, row), pattern) in rows.into_iter().zip(patterns) {
-        let Some(pattern) = regex_pattern(pattern)? else { continue; };
-        if let std::collections::btree_map::Entry::Vacant(entry) = compiled.entry(pattern.as_str()) {
-            entry.insert(rtdb_lang::regex::RegexProgram::compile(pattern, flags, ctx.allocation)?);
-        }
-        matched.push((position, row, pattern.as_str()));
-    }
-    Ok((compiled, matched))
 }
 
 fn patch_fields_args(node: &ProgramNode) -> Result<Option<[&ProgramNode; 2]>> {
