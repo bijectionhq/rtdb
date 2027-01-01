@@ -988,7 +988,11 @@ impl<T: AxisValue> AxisHistory<T> {
     }
 
     fn prune(&mut self, floor: Version) {
-        if let Some((baseline, _)) = self.at(floor) {
+        if let Some(first) = self.values.first()
+            && floor > first
+            && let Some((baseline, _)) = self.at(floor)
+            && baseline > first
+        {
             self.values.keep(baseline..=Version(u64::MAX));
         }
     }
@@ -1666,6 +1670,23 @@ mod tests {
         let empty = AxisLayout::<Option<i128>> { values: OrdMap::new() };
         assert_eq!(bincode::serialize(&axis).unwrap(), bincode::serialize(&empty).unwrap());
         Ok(())
+    }
+
+    #[test]
+    fn pruning_a_sparse_axis_advances_only_when_the_floor_reaches_the_next_sample() {
+        let mut axis = AxisHistory::new(Version(10).into(), 1_i128);
+        axis.publish(Version(100).into(), 2);
+        axis.publish(Version(u64::MAX).into(), 3);
+        for floor in [0, 10, 11, 99] {
+            axis.prune(Version(floor));
+            assert_eq!(axis.at(Version(99)), Some((Version(10), 1)));
+        }
+        axis.prune(Version(100));
+        assert_eq!(axis.at(Version(99)), None);
+        assert_eq!(axis.at(Version(100)), Some((Version(100), 2)));
+        axis.prune(Version(u64::MAX));
+        assert_eq!(axis.values.first(), Some(Version(u64::MAX)));
+        assert_eq!(axis.latest(), 3);
     }
 
     #[test]

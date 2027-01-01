@@ -201,7 +201,7 @@ impl<T: AxisValue> Samples<T> {
     }
 
     pub(super) fn first_after(&self, at: Version) -> Option<Version> {
-        self.0.as_ref()?.first_after(at)
+        self.0.as_ref().filter(|node| at < node.last)?.first_after(at)
     }
 
     pub(super) fn insert(&mut self, at: Version, sample: Sampled<T>) {
@@ -278,6 +278,22 @@ impl<T: AxisValue> FromIterator<(Version, Sampled<T>)> for Samples<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_after_obeys_both_edges_of_a_sparse_history_before_and_after_clipping() {
+        let mut versions: Vec<_> = (0..64).map(|bit| Version(1u64 << bit)).collect();
+        versions.push(Version(u64::MAX));
+        let mut tree: Samples<_> = versions.iter().rev()
+            .map(|&at| (at, Sampled { clock: None, value: i128::from(at.0) })).collect();
+        let queries = versions.iter().flat_map(|at| [at.0 - 1, at.0, at.0.saturating_add(1)]).collect::<Vec<_>>();
+        for kept in [0..=u64::MAX, 5..=8192, 8192..=8192, 9000..=10_000] {
+            tree.keep(Version(*kept.start())..=Version(*kept.end()));
+            versions.retain(|at| kept.contains(&at.0));
+            for &at in &queries {
+                assert_eq!(tree.first_after(Version(at)), versions.iter().copied().find(|next| next.0 > at));
+            }
+        }
+    }
 
     #[test]
     fn insertion_reuses_private_paths_and_detaches_old_adjustments_from_new_samples() -> Result<()> {
