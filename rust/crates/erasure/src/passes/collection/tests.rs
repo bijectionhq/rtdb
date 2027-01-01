@@ -1303,10 +1303,42 @@ async fn an_unreadable_owner_at_the_same_position_blocks_an_aborted_retirement()
 
 #[tokio::test]
 async fn retained_candidate_bytes_refuse_partial_totals() {
+    use rtdb_reclaim_ledger::collection::{CollectionKey, RetiredObject};
+
     let (_, store) = fixture();
-    let keys: Vec<_> = (0..257).map(|i| ObjectKey::new(format!("~objects/{}/{i}", CHILD.simple())).unwrap()).collect();
-    assert_eq!(super::retained_candidate_bytes(&store, keys.iter()).await, None);
-    assert_eq!(super::retained_candidate_bytes(&store, keys[..1].iter()).await, Some(0));
+    let records = CollectionRecords::new(&store);
+    let key = |i: u64| ObjectKey::new(format!("~objects/{}/{i}", CHILD.simple())).unwrap();
+    for (at, range) in [(1, 0..192), (2, 128..257)] {
+        let mut record = Retirement::from_keys(at, [1; 32], range.map(key), []).unwrap();
+        record.added.insert(RetiredObject::from_key(key(256)).unwrap());
+        records.write_retirement(CHILD, &record).await.unwrap();
+    }
+    let (count, retired) = Reclamation::audit_retirements(&records, CHILD).await.unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(retired, Some((0..256).map(key).collect()));
+    let duplicate = super::candidate_keys(retired.clone(), [key(255)]);
+    assert_eq!(super::retained_candidate_bytes(&store, duplicate).await, Some(0));
+    let extra = super::candidate_keys(retired, [key(256)]);
+    assert_eq!(super::retained_candidate_bytes(&store, extra).await, None);
+
+    for at in 3..=4 {
+        records.write_retirement(CHILD, &Retirement::from_keys(at, [2; 32], [key(256)], []).unwrap()).await.unwrap();
+    }
+    assert_eq!(Reclamation::audit_retirements(&records, CHILD).await.unwrap(), (4, None));
+    let bad = CollectionKey::Retirement { database: CHILD, identity: (5, [3; 32]) }.encode().unwrap();
+    store.put(&bad, Bytes::from_static(b"bad retirement")).await.unwrap();
+    assert_eq!(Reclamation::audit_retirements(&records, CHILD).await.unwrap_err().code, rtdb_reclaim_ledger::errors::RETIREMENT_RECORD);
+}
+
+#[test]
+fn allocation_prefix_borrows_the_directory_of_nested_published_files_only() {
+    let nested = ObjectKey::new("~objects/ø/sub/file").unwrap();
+    let prefix = super::allocation_prefix(&nested).unwrap();
+    assert_eq!(prefix, "~objects/ø");
+    assert_eq!(prefix.as_ptr(), nested.as_str().as_ptr());
+    for other in ["~objects/ø", "catalog/ø/sub/file", "~objects-other/ø/file"] {
+        assert_eq!(super::allocation_prefix(&ObjectKey::new(other).unwrap()), None);
+    }
 }
 
 #[tokio::test]

@@ -5524,19 +5524,34 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };
-        let records = collection.retirements(db).await?;
-        if let Some(retirements) = pass_step::audited(records.len()) { audit.retirements.insert(db, retirements); }
+        let (records, retired) = Self::audit_retirements(&collection, db).await?;
+        if let Some(retirements) = pass_step::audited(records) { audit.retirements.insert(db, retirements); }
         let claims = collection.claimed_objects(db).await?.into_value();
         if let Some(claims) = pass_step::audited(claims.len()) { audit.tagged.insert(db, claims); }
-        let retired = records.iter().flat_map(|(_, record)| record.retired.difference(&record.added))
-            .map(|object| object.key());
-        audit.retained_candidate_bytes = retained_candidate_bytes(store, retired.chain(claims.iter())).await;
-        drop(records);
+        let mut allocations = BTreeSet::new();
+        for prefix in claims.iter().filter_map(allocation_prefix) {
+            if !allocations.contains(prefix) { allocations.insert(prefix.to_owned()); }
+        }
+        audit.retained_candidate_bytes = retained_candidate_bytes(store, candidate_keys(retired, claims)).await;
         audit.disposed = usize::from(collection.is_disposed(db).await?);
-        let allocations = claims.iter().filter_map(allocation_prefix).collect();
-        drop(claims);
         (audit.strays, audit.unreadable) = self.strays(db, allocations).await?;
         Ok(audit)
+    }
+
+    /// Once the estimate is unknown the audit still counts and validates every record.
+    async fn audit_retirements(
+        collection: &CollectionRecords<'_>, db: Uuid,
+    ) -> Result<(usize, Option<BTreeSet<ObjectKey>>)> {
+        let records = collection.retirement_records(db).await?;
+        futures::pin_mut!(records);
+        let (mut count, mut keys) = (0, Some(BTreeSet::new()));
+        while let Some(record) = records.next().await {
+            let (_, record) = record?;
+            count += 1;
+            let retired = record.retired.into_iter().filter(|object| !record.added.contains(object));
+            keys = candidate_keys(keys, retired.map(|object| object.into_key()));
+        }
+        Ok((count, keys))
     }
 
     #[cfg(feature = "test-support")]
@@ -5692,18 +5707,17 @@ impl Reclamation<'_> {
 
 /// Bound fresh provider reads independently of the size of the backlog.
 /// A retry can find a missing object after deletion but before record settlement.
-async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Item = &'a ObjectKey>) -> Option<u64> {
-    let seen = candidate_keys(keys)?;
+async fn retained_candidate_bytes(store: &UnitStore, keys: Option<BTreeSet<ObjectKey>>) -> Option<u64> {
     let mut total = 0_u64;
-    for key in seen {
-        total = ring_step::accumulate_candidate_bytes(total, candidate_size(store, key).await?)?;
+    for key in keys? {
+        total = ring_step::accumulate_candidate_bytes(total, candidate_size(store, &key).await?)?;
     }
     Some(total)
 }
 
-fn candidate_keys<'a>(keys: impl Iterator<Item = &'a ObjectKey>) -> Option<BTreeSet<&'a ObjectKey>> {
+fn candidate_keys(prior: Option<BTreeSet<ObjectKey>>, keys: impl IntoIterator<Item = ObjectKey>) -> Option<BTreeSet<ObjectKey>> {
     const MAX_PROBES: usize = 256;
-    let mut seen = BTreeSet::new();
+    let mut seen = prior?;
     for key in keys {
         seen.insert(key);
         if !ring_step::probe_bytes_within_limit(seen.len(), MAX_PROBES) { return None; }
@@ -5847,10 +5861,12 @@ fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
 }
 
 /// The `~objects/<allocation>` prefix `key` lies under, if it is a published object.
-fn allocation_prefix(key: &ObjectKey) -> Option<String> {
+fn allocation_prefix(key: &ObjectKey) -> Option<&str> {
     let mut parts = key.as_str().splitn(3, '/');
     match (parts.next(), parts.next(), parts.next()) {
-        (Some(first), Some(allocation), rest) if pass_step::is_allocated(first == OBJECTS, rest.is_some()) => Some(format!("{OBJECTS}/{allocation}")),
+        (Some(first), Some(allocation), rest) if pass_step::is_allocated(first == OBJECTS, rest.is_some()) => {
+            key.as_str().get(..first.len() + 1 + allocation.len())
+        }
         _ => None,
     }
 }
