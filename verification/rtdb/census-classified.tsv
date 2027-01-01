@@ -26620,6 +26620,7 @@ rust/crates/pool-feed/src/position.rs	take_u32	shell	Reads the big-endian cursor
 rust/crates/pool-feed/src/position.rs	take_u64	shell	Reads a big-endian WAL position through take_bytes.
 rust/crates/pool-feed/src/position.rs	take_u8	shell	Reads one byte through take_bytes and converts it to a tag.
 rust/crates/query/src/operators/aggregate.rs	account_pages	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query/src/operators/aggregate.rs	accumulate_page	shell	Pairs each accumulator with its expression, filter and runtime types and forwards the page to AggregateColumn::aggregate, propagating errors.
 rust/crates/query/src/operators/aggregate.rs	accumulators	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	admit	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	admit_positions	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
