@@ -191,3 +191,29 @@ impl<E> Plan<Ask, Told<E>, End<E>> for KekRun {
         Next::Ask(at, KekRun { at, seals })
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(crate) enum Remote { Read, Settle, Offer, Open }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(crate) enum Port { Lease, Keep(bool), Remote(Remote) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Lease <==> ask is Lease,
+        ask matches Ask::Keep { settled } ==> out == Port::Keep(settled),
+        ask is Read ==> out == Port::Remote(Remote::Read),
+        ask is Settle ==> out == Port::Remote(Remote::Settle),
+        ask is Offer ==> out == Port::Remote(Remote::Offer),
+        ask is Open ==> out == Port::Remote(Remote::Open),
+))]
+pub(crate) fn port(ask: Ask) -> Port {
+    match ask {
+        Ask::Lease => Port::Lease,
+        Ask::Keep { settled } => Port::Keep(settled),
+        Ask::Read => Port::Remote(Remote::Read),
+        Ask::Settle => Port::Remote(Remote::Settle),
+        Ask::Offer => Port::Remote(Remote::Offer),
+        Ask::Open => Port::Remote(Remote::Open),
+    }
+}

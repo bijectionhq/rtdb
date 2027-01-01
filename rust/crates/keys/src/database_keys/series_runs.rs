@@ -349,3 +349,16 @@ impl<E> Plan<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {
         Next::Ask(Ask::Look(at + 1), SeriesEndRun { at: at + 1, step: Ending::Walk })
     }
 }
+
+/// A failed port call is an answer to the current plan, including during retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        call matches Ok(reply) ==> out == reply,
+        call matches Err(error) ==> out == Told::Failed(error),
+))]
+pub(super) fn answered_call<E>(call: Result<Told<E>, E>) -> Told<E> {
+    match call {
+        Ok(reply) => reply,
+        Err(error) => Told::Failed(error),
+    }
+}

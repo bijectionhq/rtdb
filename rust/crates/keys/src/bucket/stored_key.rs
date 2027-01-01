@@ -81,3 +81,19 @@ pub fn live(wrapped: &[u8]) -> Vec<u8> {
 /// What a slot stores in place of a destroyed generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == tombstone_bytes()))]
 pub fn tombstone() -> &'static [u8] { TOMBSTONE }
+
+/// Foreign bytes count as occupied and cannot confirm the exact copy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match held {
+        None => absent,
+        Some(StoredKey::Tombstone) => destroyed,
+        Some(StoredKey::Live(_)) | Some(StoredKey::Foreign) => occupied,
+    },
+))]
+pub(super) fn copy_state<S>(held: Option<StoredKey<'_>>, absent: S, destroyed: S, occupied: S) -> S {
+    match held {
+        None => absent,
+        Some(StoredKey::Tombstone) => destroyed,
+        Some(StoredKey::Live(_) | StoredKey::Foreign) => occupied,
+    }
+}

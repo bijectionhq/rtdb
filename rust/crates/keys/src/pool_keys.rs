@@ -82,13 +82,17 @@ impl PoolKeys {
             Prepare::Punctured => return Err(Error::Punctured),
             Prepare::Draw => {}
         }
+        self.draw(&home, &path).await
+    }
+
+    async fn draw(&self, home: &PublicationKeyHome, path: &str) -> Result<Key32> {
         let key = self.runtime.entropy.as_ref().draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?;
-        let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
+        let ciphertext = self.kms.wrap(&self.context(path), &key).await?;
         let wrapped = pool_keys_step::envelope(self.purpose.format(), &ciphertext);
-        let settled = home.storage().commit(&path, Change::Create(&wrapped)).await?;
+        let settled = home.storage().commit(path, Change::Create(&wrapped)).await?;
         match pool_keys_step::resolve(settled.won, key, slot(settled.held)) {
             Resolution::Drawn(key) => Ok(key),
-            Resolution::Open(stored) => self.unwrap(&path, stored.payload()).await,
+            Resolution::Open(stored) => self.unwrap(path, stored.payload()).await,
             Resolution::Punctured => Err(Error::Punctured),
             Resolution::Missing => Err(self.missing()),
         }

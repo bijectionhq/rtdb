@@ -312,30 +312,35 @@ impl MakePort<'_> {
 
         let service = self.service;
         Ok(match ask.what {
-            What::Look => {
-                let held = read_stored(service.primary.bucket.as_ref(), &self.name).await?;
-                let state = held.state();
-                if let Held::Live(wrapped) = held { self.kept = stored_key::live(&wrapped); }
-                Told::Slot(state)
-            }
-            What::Offer => {
-                let master = random_key(service.entropy())?;
-                let wrapped = service.primary.keystore.wrap(&master, &service.context(self.generation)).await?;
-                self.kept = stored_key::live(&wrapped);
-                Told::Bound(service.primary.bucket.create(&self.name, &self.kept).await?)
-            }
+            What::Look => self.look().await?,
+            What::Offer => self.offer().await?,
             What::Copy => Told::Bound(service.replica.bucket.create(&self.name, &self.kept).await?),
-            What::LookCopy => {
-                let held = service.replica.bucket.get(&self.name).await?;
-                // The bytes decide, so an object that does not decode differs like any other.
-                let slot = match held.as_deref().map(stored_key::read) {
-                    None => KeyState::Absent,
-                    Some(StoredKey::Tombstone) => KeyState::Destroyed,
-                    Some(StoredKey::Live(_) | StoredKey::Foreign) => KeyState::Live,
-                };
-                Told::Copied { slot, same: held.as_ref() == Some(&self.kept) }
-            }
+            What::LookCopy => self.look_copy().await?,
         })
+    }
+
+    async fn look(&mut self) -> Result<make_run::Told<Anomaly>> {
+        let held = read_stored(self.service.primary.bucket.as_ref(), &self.name).await?;
+        let state = held.state();
+        if let Some(wrapped) = crate::keyrings::leases::envelope(held) {
+            self.kept = stored_key::live(&wrapped);
+        }
+        Ok(make_run::Told::Slot(state))
+    }
+
+    async fn offer(&mut self) -> Result<make_run::Told<Anomaly>> {
+        let service = self.service;
+        let master = random_key(service.entropy())?;
+        let wrapped = service.primary.keystore.wrap(&master, &service.context(self.generation)).await?;
+        self.kept = stored_key::live(&wrapped);
+        Ok(make_run::Told::Bound(service.primary.bucket.create(&self.name, &self.kept).await?))
+    }
+
+    async fn look_copy(&self) -> Result<make_run::Told<Anomaly>> {
+        let held = self.service.replica.bucket.get(&self.name).await?;
+        let slot = stored_key::copy_state(held.as_deref().map(stored_key::read),
+            KeyState::Absent, KeyState::Destroyed, KeyState::Live);
+        Ok(make_run::Told::Copied { slot, same: held.as_ref() == Some(&self.kept) })
     }
 }
 

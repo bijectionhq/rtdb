@@ -22149,17 +22149,20 @@ rust/crates/embedded/src/journal/contract/mod.rs	place	shell	maps a position to 
 rust/crates/embedded/src/journal/contract/mod.rs	publish	shell	names_write decides over the receipt
 rust/crates/embedded/src/journal/contract/mod.rs	source	shell	gives the cause of a failed commit
 rust/crates/keys/src/bucket.rs	admit_change	shell	asks both media again until they showed their settings; is_in_step decides
-rust/crates/keys/src/bucket.rs	answer	shell	carries out the one step that make_run asks for
+rust/crates/keys/src/bucket.rs	answer	shell	Executes the primary and recovery requests of make_run with the retained bytes.
 rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the wrap context to the binding
 rust/crates/keys/src/bucket.rs	check	shell	reads the posture of both media; media_step decides the drift
 rust/crates/keys/src/bucket.rs	context	shell	Passes the service domain and generation to wrap_context.
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
+rust/crates/keys/src/bucket.rs	look	shell	Retains the live envelope and reports the slot state.
+rust/crates/keys/src/bucket.rs	look_copy	shell	Reports copy_state and exact byte equality from a single replica read.
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	media_drifted	shell	builds one fixed refusal
 rust/crates/keys/src/bucket.rs	medium	shell	names the medium of a region
 rust/crates/keys/src/bucket.rs	object	shell	passes the domain and the generation to object_name
 rust/crates/keys/src/bucket.rs	object_name	shell	formats the name of one key object
+rust/crates/keys/src/bucket.rs	offer	shell	Wraps the new master and creates the primary with exactly the retained bytes.
 rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or asks the keystore for one stored master
 rust/crates/keys/src/bucket.rs	open_local	shell	opens both local media with the single-host qualification ceiling
 rust/crates/keys/src/bucket.rs	open_with_ceiling	shell	Builds the service as drifted and passes its initial qualification to opening_evidence before returning it.
@@ -22175,6 +22178,8 @@ rust/crates/keys/src/bucket.rs	unwrap_to_lease	shell	passes the call to unwrap_m
 rust/crates/keys/src/bucket.rs	with_retirement	shell	passes the service to KeyRetirement::for_service
 rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wrap_with_key
 rust/crates/keys/src/bucket.rs	wrap_context	shell	Formats the domain, database id and generation for the wrapping service.
+rust/crates/keys/src/database_keys.rs	destroy_generation	shell	Applies the injected test delay and destroys the selected generation with its grant.
+rust/crates/keys/src/database_keys.rs	generation_gap	shell	Renders the missing predecessor or the generation zero refusal.
 rust/crates/keys/src/keyrings.rs	key_runtime	shell	Clones the monotonic clock and entropy handles into the key home runtime.
 rust/crates/keys/src/keyrings.rs	keyring_name	shell	Forwards the fixed keyring identifier to KeyringName::of_id.
 rust/crates/keys/src/keyrings/custody.rs	path	shell	Formats the lineage, origin and group into the custody storage path.
@@ -22182,10 +22187,17 @@ rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	Encodes all sixteen identif
 rust/crates/keys/src/keyrings/keyring.rs	path	shell	Formats the lineage and keyring name beneath the keyrings prefix.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_subtree	shell	Reads a fixed header and passes it to subtree_fields, preserving a short read.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_successor	shell	Decodes the source and patch page images in order, propagating either codec failure.
+rust/crates/keys/src/keyrings/leases.rs	after_refusal	shell	Uses unanswered and fallback to serve only a live lease after an unanswered renewal.
+rust/crates/keys/src/keyrings/leases.rs	keep_opened	shell	Stores only a successfully opened key using the deadline bounded by its opener.
+rust/crates/keys/src/keyrings/leases.rs	open_envelope	shell	Opens the retained envelope and applies ends_by to the two deadlines.
+rust/crates/keys/src/keyrings/leases.rs	read_envelope	shell	Reports the read state and keeps only the live envelope.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	path	shell	Formats the lineage id under the lineage prefix.
+rust/crates/keys/src/keyrings/lineage_secrets.rs	secondary_standing	shell	Races Keep with the secondary deadline and preserves secondary_failure.
 rust/crates/keys/src/lineage.rs	table	shell	Clones the id and table handles into TableIids.
 rust/crates/keys/src/pool_keys.rs	context	shell	Passes purpose, domain and path bytes to wrapping_context.
+rust/crates/keys/src/pool_keys.rs	draw	shell	Wraps and creates the requested path and executes resolve on the exact primary reply.
 rust/crates/keys/src/pool_keys.rs	missing	shell	Renders the missing pool key with its purpose.
+rust/crates/keys/src/pool_lineage.rs	remote	shell	Executes one KEK operation selected by port.
 rust/crates/keys/src/unit.rs	binding	shell	Binds the object and locator under the unit frame domain.
 rust/crates/keys/src/unit.rs	chunk_count	shell	Forwards the decoded frame chunk count.
 rust/crates/keys/src/unit.rs	page_count	shell	Forwards the decoded frame page count.
@@ -22242,9 +22254,9 @@ rust/crates/keys/src/custody.rs	stuck_secondary_repairs	shell	Forwards the key h
 rust/crates/keys/src/custody.rs	unwrap	shell	Forwards the exact context and wrapped bytes to the domain KMS and returns its future unchanged.
 rust/crates/keys/src/custody.rs	wrap	shell	Forwards the exact context and key to the domain KMS and returns its future unchanged.
 rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
-rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
+rust/crates/keys/src/database_keys.rs	create	shell	Drives mint without retirement and forwards service errors via answered_call.
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
-rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service identity and grant scope to end_series and drives the admitted plan with the same retirement handle
+rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	Drives end_series with the checked retirement handle and forwards failures via answered_call.
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or dr-recovery/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -22423,7 +22435,7 @@ rust/crates/keys/src/keyrings/leases.rs	live_cached	shell	reads one cached entry
 rust/crates/keys/src/keyrings/leases.rs	lock	shell	Awaits the lease slot gate and returns its guard
 rust/crates/keys/src/keyrings/leases.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings/leases.rs	runs	shell	passes both times in nanoseconds to lease_step::is_running, which decides
-rust/crates/keys/src/keyrings/leases.rs	serve	shell	drives renewal or serves the still live fallback after an unanswered attempt
+rust/crates/keys/src/keyrings/leases.rs	serve	shell	Checks can_use before filling and forwards failures to after_refusal.
 rust/crates/keys/src/keyrings/leases.rs	slot	shell	allocates or reuses the gate under the cache lock and counts its caller
 rust/crates/keys/src/keyrings/leases.rs	state	shell	projects a held key into its lease state
 rust/crates/keys/src/keyrings/leases.rs	tried_since	shell	reads the optional unanswered time under the lock and passes both clock readings to lease_step::shares_attempt
@@ -22460,7 +22472,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	read	shell	Passes the family ke
 rust/crates/keys/src/keyrings/lineage_secrets.rs	retired	shell	asks the key home whether the family is retired
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (dr-recovery/src/family_head.rs), hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	secondary_failure	shell	projects lookup errors into lineage_secrets_w49_step::resolve with the primary absence
-rust/crates/keys/src/keyrings/lineage_secrets.rs	standing	shell	Confirms a live primary through Create, returns a tombstone unchanged and races Keep against the secondary deadline only for an absence from read_slot.
+rust/crates/keys/src/keyrings/lineage_secrets.rs	standing	shell	Confirms a live result and invokes secondary_standing only for absence.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	unordered	shell	names the refusal of an unordered answer
 rust/crates/keys/src/keyrings/lineage_secrets.rs	with_clock	shell	makes a keyring with a given clock
 rust/crates/keys/src/keyrings/lineage_secrets.rs	wrapped	shell	wraps a key for its family
@@ -22535,7 +22547,7 @@ rust/crates/keys/src/pool_keys.rs	home	shell	Shares the first successful key hom
 rust/crates/keys/src/pool_keys.rs	new	shell	Stores the clients, domain, purpose and pool directory with an empty key home cache.
 rust/crates/keys/src/pool_keys.rs	open	shell	Passes the complete read to lookup, unwraps only its stored envelope under the same path and returns its missing or failed answer.
 rust/crates/keys/src/pool_keys.rs	slot	shell	Translates all three key home states and moves the live stored key unchanged.
-rust/crates/keys/src/pool_keys.rs	stage	shell	Executes prepare and resolve for one path, passing the create result and its exact primary envelope to resolve.
+rust/crates/keys/src/pool_keys.rs	stage	shell	Reaches draw only when prepare reports absence.
 rust/crates/keys/src/pool_keys.rs	unwrap	shell	Passes only the suffix accepted by ciphertext to the KMS under the supplied path and reports a malformed envelope as corrupt.
 rust/crates/keys/src/pool_lineage.rs	answer	shell	dispatches each kek_run request to its port operation
 rust/crates/keys/src/pool_lineage.rs	context	shell	encodes the domain and path into the wrapping context

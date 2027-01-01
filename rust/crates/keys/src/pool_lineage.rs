@@ -106,13 +106,21 @@ impl KekPort<'_> {
     }
 
     async fn answer(&mut self, ask: Ask) -> Result<Told<Error>> {
-        match ask {
-            Ask::Lease => Ok(self.lease()),
-            Ask::Read => self.read().await,
-            Ask::Settle => self.settle().await,
-            Ask::Offer => self.offer().await,
-            Ask::Open => self.open_key().await,
-            Ask::Keep { settled } => Ok(self.keep(settled)),
+        use kek_run::Port;
+        match kek_run::port(ask) {
+            Port::Lease => Ok(self.lease()),
+            Port::Keep(settled) => Ok(self.keep(settled)),
+            Port::Remote(call) => self.remote(call).await,
+        }
+    }
+
+    async fn remote(&mut self, call: kek_run::Remote) -> Result<Told<Error>> {
+        use kek_run::Remote;
+        match call {
+            Remote::Read => self.read().await,
+            Remote::Settle => self.settle().await,
+            Remote::Offer => self.offer().await,
+            Remote::Open => self.open_key().await,
         }
     }
 }

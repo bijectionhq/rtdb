@@ -99,10 +99,7 @@ impl From<Unfit<Anomaly>> for Anomaly {
 pub(crate) async fn of_recovery<T>(clock: &dyn Monotonic, read: impl Future<Output = Result<T>>) -> std::result::Result<T, Unfit<Anomaly>> {
     tokio::select! {
         biased;
-        read = read => read.map_err(|error| match error.retry() {
-            Retry::Never => Unfit::Refused(error),
-            Retry::Now | Retry::Later | Retry::ResolveFirst => Unfit::Unanswered(error),
-        }),
+        read = read => read.map_err(|error| bucket_step::recovery_failure(error.retry() == Retry::Never, error)),
         () = clock.sleep(RECOVERY_LIMIT) => Err(Unfit::Unanswered(Anomaly::from_code(
             Kind::Busy(BusyKind::Busy).code(), "The recovery region does not answer for its key bucket",
         ))),

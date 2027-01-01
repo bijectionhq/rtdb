@@ -179,6 +179,11 @@ impl PublicationKeyHome {
             leases::Held::Absent => {}
             leases::Held::Destroyed => return Ok(Held::Retired),
         }
+        self.secondary_standing(path).await
+    }
+
+    async fn secondary_standing(&self, path: &str) -> Result<Held<'_>> {
+        let home = self.storage();
         let kept = tokio::select! {
             biased;
             kept = home.commit(path, Change::Keep) => kept,

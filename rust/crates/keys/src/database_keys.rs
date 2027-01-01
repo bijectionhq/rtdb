@@ -55,14 +55,11 @@ impl DatabaseKeys {
     /// refuses, so that key never wrapped anything.
     pub async fn create(&self, generation: u64) -> Result<()> {
         let Ok(end) = drive(series_runs::mint(generation), |ask| async move {
-            Ok::<_, Infallible>(self.answer(None, ask).await.unwrap_or_else(Told::Failed))
+            Ok::<_, Infallible>(series_runs::answered_call(self.answer(None, ask).await))
         }).await;
         end.map_err(|refusal| match refusal {
             MintRefusal::Failed(error) => error,
-            MintRefusal::Gap => Anomaly::from_code(crate::errors::GENERATION_GAP, match generation.checked_sub(1) {
-                None => "Database key generations start at 1".to_owned(),
-                Some(before) => format!("Cannot create generation {generation} while predecessor {before} is absent"),
-            }),
+            MintRefusal::Gap => generation_gap(generation),
             MintRefusal::Destroyed => crate::KeyFailure::Destroyed.into(),
             MintRefusal::Stray => unordered(),
         })
@@ -77,14 +74,19 @@ impl DatabaseKeys {
                 Told::Done
             }
             Call::Destroy(generation, retirement) => {
-                if rtdb_buggify::buggify!("keys::delay_generation_retirement") {
-                    rtdb_effects::yield_now().await;
-                }
-                retirement.destroy_generation(self.name(generation)).await?;
+                self.destroy_generation(retirement, generation).await?;
                 Told::Done
             }
             Call::Stray => return Err(unordered()),
         })
+    }
+
+    async fn destroy_generation(&self, retirement: &KeyRetirement, generation: u64) -> Result<()> {
+        if rtdb_buggify::buggify!("keys::delay_generation_retirement") {
+            rtdb_effects::yield_now().await;
+        }
+        retirement.destroy_generation(self.name(generation)).await?;
+        Ok(())
     }
 
     /// Walks the dense series `1, 2, ...` to the first absent generation and mints it.
@@ -147,7 +149,7 @@ impl DatabaseKeys {
     async fn destroy_series_in(&self, retirement: &KeyRetirement, space: SpaceId) -> Result<()> {
         let first = series_runs::end_series(retirement.belongs_to(self.service.as_ref()), space == self.domain);
         let Ok(end) = drive(first, |ask| async move {
-            Ok::<_, Infallible>(self.answer(Some(retirement), ask).await.unwrap_or_else(Told::Failed))
+            Ok::<_, Infallible>(series_runs::answered_call(self.answer(Some(retirement), ask).await))
         }).await;
         end.map(drop).map_err(|refusal| match refusal {
             EndRefusal::Failed(error) => error,
@@ -162,6 +164,13 @@ impl DatabaseKeys {
             EndRefusal::Stray => unordered(),
         })
     }
+}
+
+fn generation_gap(generation: u64) -> Anomaly {
+    Anomaly::from_code(crate::errors::GENERATION_GAP, match generation.checked_sub(1) {
+        None => "Database key generations start at 1".to_owned(),
+        Some(before) => format!("Cannot create generation {generation} while predecessor {before} is absent"),
+    })
 }
 
 fn unordered() -> Anomaly {

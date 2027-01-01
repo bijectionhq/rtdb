@@ -122,3 +122,16 @@ pub(crate) fn take_state<S>(present: Option<bool>, absent: S, destroyed: S, live
         Some(true) => live,
     }
 }
+
+/// A conclusive empty read clears a previously held envelope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> held is Live,
+        held matches Held::Live(value) ==> out == Some(value),
+))]
+pub(crate) fn envelope<T>(held: Held<T>) -> Option<T> {
+    match held {
+        Held::Live(value) => Some(value),
+        Held::Absent | Held::Destroyed => None,
+    }
+}

@@ -3,7 +3,7 @@
 #[path = "leases_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leases_step;
-pub(crate) use leases_step::Held;
+pub(crate) use leases_step::{Held, envelope};
 #[cfg(feature = "key-home")]
 pub(super) use leases_step::{ReadFailure, read_slot};
 
@@ -199,21 +199,30 @@ where
                 self.until = self.slot.cache.now().saturating_add(L_KEY);
                 Told::Done
             }
-            Ask::Read => {
-                let held = self.reads.read().await?;
-                let state = held.state();
-                if let Held::Live(wrapped) = held { self.wrapped = Some(wrapped); }
-                Told::Found(state)
-            }
-            Ask::Open => {
-                let Some(wrapped) = self.wrapped.take() else { return Ok(Told::Found(KeyState::Absent)) };
-                let (key, opener) = self.reads.open(wrapped).await?;
-                self.until = ends_by(self.until, opener);
-                self.key = Some(key);
-                Told::Done
-            }
-            Ask::Keep => Told::Kept(self.key.as_ref().is_some_and(|key| self.slot.store(key.clone(), self.until))),
+            Ask::Read => self.read_envelope().await?,
+            Ask::Open => self.open_envelope().await?,
+            Ask::Keep => Told::Kept(self.keep_opened()),
         })
+    }
+
+    fn keep_opened(&self) -> bool {
+        self.key.as_ref().is_some_and(|key| self.slot.store(key.clone(), self.until))
+    }
+
+    async fn read_envelope(&mut self) -> Result<lease_run::Told<R::Error>, R::Error> {
+        let held = self.reads.read().await?;
+        let state = held.state();
+        self.wrapped = envelope(held);
+        Ok(lease_run::Told::Found(state))
+    }
+
+    async fn open_envelope(&mut self) -> Result<lease_run::Told<R::Error>, R::Error> {
+        use lease_run::Told;
+        let Some(wrapped) = self.wrapped.take() else { return Ok(Told::Found(KeyState::Absent)) };
+        let (key, opener) = self.reads.open(wrapped).await?;
+        self.until = ends_by(self.until, opener);
+        self.key = Some(key);
+        Ok(Told::Done)
     }
 }
 
@@ -245,23 +254,21 @@ where
     pub(crate) async fn serve<R: KeyReads<Key = V>>(
         &self, reads: &R, purpose: LeaseUse,
     ) -> Result<(V, Duration), lease_run::Refusal<R::Error>> {
-        if let Some((key, until)) = self.live()
-            && self.can_use(purpose, until)
-        {
-            return Ok((key, until));
+        if let Some(live) = self.live().filter(|(_, until)| self.can_use(purpose, *until)) {
+            return Ok(live);
         }
-        match self.fill(reads).await {
-            Err(refusal) if leases_step::unanswered(
-                matches!(&refusal, lease_run::Refusal::Failed(_)), matches!(&refusal, lease_run::Refusal::Late),
-            ) => {
-                self.leave_unanswered();
-                leases_step::fallback(self.live(), refusal)
-            }
-            Err(refusal) => {
-                self.clear();
-                Err(refusal)
-            }
-            opened => opened,
+        self.fill(reads).await.or_else(|refusal| self.after_refusal(refusal))
+    }
+
+    fn after_refusal<E>(&self, refusal: lease_run::Refusal<E>) -> Result<(V, Duration), lease_run::Refusal<E>> {
+        if leases_step::unanswered(
+            matches!(&refusal, lease_run::Refusal::Failed(_)), matches!(&refusal, lease_run::Refusal::Late),
+        ) {
+            self.leave_unanswered();
+            leases_step::fallback(self.live(), refusal)
+        } else {
+            self.clear();
+            Err(refusal)
         }
     }
 

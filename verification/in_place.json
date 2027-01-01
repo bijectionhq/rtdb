@@ -117084,7 +117084,12 @@
         "rtdb_keys::unit::unit_step::range_within": "rust/crates/keys/src/unit/unit_step.rs",
         "rtdb_keys::unit::unit_step::seal_capacity": "rust/crates/keys/src/unit/unit_step.rs",
         "rtdb_keys::unit::unit_step::stored_end": "rust/crates/keys/src/unit/unit_step.rs",
-        "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs"
+        "rtdb_keys::unit::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs",
+        "rtdb_keys::database_keys::series_runs::answered_call": "rust/crates/keys/src/database_keys/series_runs.rs",
+        "rtdb_keys::bucket::stored_key::copy_state": "rust/crates/keys/src/bucket/stored_key.rs",
+        "rtdb_keys::keyrings::leases::leases_step::envelope": "rust/crates/keys/src/keyrings/leases_step.rs",
+        "rtdb_keys::kek_run::port": "rust/crates/keys/src/kek_run.rs",
+        "rtdb_keys::media::bucket_step::recovery_failure": "rust/crates/keys/src/media/bucket_step.rs"
       },
       "controls": {
         "keys_ggm_split_leaves_no_half": {
@@ -118606,6 +118611,41 @@
           "find": "(Seen::Failed(why), _) => Next::Done(Err(why)),",
           "replace": "(Seen::Failed(_), _) => Next::Done(Ok(RegionalKey::Destroyed)),",
           "defect": "Lose the original failure in StateRun."
+        },
+        "keys_answered_call": {
+          "function": "rtdb_keys::database_keys::series_runs::answered_call",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Err(error) => Told::Failed(error),",
+          "replace": "Err(error) => Told::Done,",
+          "defect": "Convert failure to success."
+        },
+        "keys_copy_state": {
+          "function": "rtdb_keys::bucket::stored_key::copy_state",
+          "file": "rust/crates/keys/src/bucket/stored_key.rs",
+          "find": "Some(StoredKey::Live(_) | StoredKey::Foreign) => occupied,",
+          "replace": "Some(StoredKey::Live(_) | StoredKey::Foreign) => absent,",
+          "defect": "Report occupied recovery bytes as missing."
+        },
+        "keys_envelope": {
+          "function": "rtdb_keys::keyrings::leases::leases_step::envelope",
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "Held::Live(value) => Some(value),",
+          "replace": "Held::Live(value) => None,",
+          "defect": "Discard a live envelope."
+        },
+        "keys_port": {
+          "function": "rtdb_keys::kek_run::port",
+          "file": "rust/crates/keys/src/kek_run.rs",
+          "find": "Ask::Settle => Port::Remote(Remote::Settle)",
+          "replace": "Ask::Settle => Port::Remote(Remote::Read)",
+          "defect": "Read one region instead of settling both."
+        },
+        "keys_recovery_failure": {
+          "function": "rtdb_keys::media::bucket_step::recovery_failure",
+          "file": "rust/crates/keys/src/media/bucket_step.rs",
+          "find": "\n    if permanent { Unfit::Refused(error) }",
+          "replace": "\n    if permanent { Unfit::Unanswered(error) }",
+          "defect": "Retry a permanent refusal."
         }
       }
     },

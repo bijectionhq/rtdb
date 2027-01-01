@@ -46,3 +46,10 @@ fn an_unstated_answer_is_cached_but_an_unanswered_read_is_retried() {
     assert_eq!(opening_evidence(Assessment::Err(Unfit::Unanswered(3))), Ok(None));
     assert_eq!(opening_evidence(Assessment::Err(Unfit::Refused(5))), Err(5));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if permanent { Unfit::Refused(error) } else { Unfit::Unanswered(error) },
+))]
+pub(crate) fn recovery_failure<E>(permanent: bool, error: E) -> Unfit<E> {
+    if permanent { Unfit::Refused(error) } else { Unfit::Unanswered(error) }
+}
