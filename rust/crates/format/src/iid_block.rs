@@ -510,6 +510,17 @@ impl<'a> SelectionWalk<'a> {
         Self { probes, at }
     }
 
+    /// The first candidate still in play. After a miss, an ordered page can seek to
+    /// this IID without examining the rows between it and the missed IID.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> self.at < self.probes@.len(),
+        out matches Some(iid) ==> iid == self.probes@[self.at as int],
+    ))]
+    pub fn next_candidate(&self) -> Option<Iid> {
+        if self.at < self.probes.len() { Some(self.probes[self.at]) } else { None }
+    }
+
     /// Whether the selection holds `id`. No later question names a lower id.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

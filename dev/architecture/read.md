@@ -328,7 +328,8 @@ The ordinal is a separate 64-bit limb, since packing both domains into 128 bits 
 `Core.Temporal.positioned_earlier_iff` embeds these limbs into the fold's natural ordinal without a page-local counter.
 `positioned_pages_iff` includes the cross-page comparisons, and `compacted_positioned_fold` needs the retained marker in admission.
 The heap may order multiple physical occurrences by source, but replay into an already advanced basis resolver refuses a repeated coordinate.
-An unrestricted as-of scan with one ordered page walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
+An as-of scan with one ordered page and no fixed point constraints walks that page directly, applying the same cut, erasure, temporal resolution and winner visibility rules as the merge.
+After a join IID miss, the scan seeks the next selected IID and charges the rejected header interval to the same probe counters as individual comparisons.
 Located live rows summarize puts over a common valid interval by their extreme system times, greatest transaction position and distinct IID count.
 Each read checks the position cut, table and unit masks, generation, statement access and lifetime before using that summary to admit a whole page.
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.

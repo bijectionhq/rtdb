@@ -12,6 +12,7 @@ use rtdb_catalog::{CatalogTrie, erasure_units_of};
 use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
+use rtdb_format::SelectionWalk;
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, persisted::page_reaches, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
@@ -37,14 +38,10 @@ use crate::{invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders,
 
 const SCAN_BATCH_PAGES: usize = 4;
 
-pub trait IidProbe {
-    fn matches(&mut self, iid: Iid) -> bool;
-}
-
 pub trait PartitionNarrowing: Clone + Send + Sync {
     fn path_matches(&self, schema: &[Field], lower: Iid, upper: Iid, canonical: bool) -> bool;
     fn page_matches(&self, schema: &[Field], columns: &LeafStatistics<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool>;
-    fn sorted_iid_probe(&self, schema: &[Field], canonical: bool, lower: Iid) -> Option<impl IidProbe>;
+    fn sorted_iid_probe(&self, schema: &[Field], canonical: bool, lower: Iid) -> Option<SelectionWalk<'_>>;
 }
 
 /// A single total comparison on a UTF-8 field, after temporal resolution.
@@ -1363,7 +1360,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok((header.iid <= upper).then(|| standing(header, (priority, low, group))))
     }
 
-    fn make_join_iid_probe(&self, scope: Option<IidScope<'_>>, range_lower: Iid) -> Option<impl IidProbe> {
+    fn make_join_iid_probe(&self, scope: Option<IidScope<'_>>, range_lower: Iid) -> Option<SelectionWalk<'_>> {
         scope.is_none().then(|| {
             self.read.pushdowns.as_ref().and_then(|filters| {
                 filters.sorted_iid_probe(&self.read.scan.columns, self.read.canonical_entity_iids, range_lower)
@@ -1443,12 +1440,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
         let ResolvedGroups { groups, group_reservations, batches, .. } = &mut task;
-        if scope.is_none() && join_iids.is_none()
+        if scope.is_none()
             && let ([rows], [cap], [head], [group], Some(point)) =
                 (active, caps, heads.as_slice(), groups.as_mut_slice(), as_of.as_mut())
         {
             let start = head.rank.4;
-            if cap.cap.is_none()
+            if join_iids.is_none() && cap.cap.is_none()
                 && let ActiveRows::Live { rows: live, table } = rows
                 && let Some(puts) = live.puts()
                 && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
@@ -1470,7 +1467,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
                 *batches = self.resolve_put_span(rows, live, start, range_upper, puts, fragment, group, group_reservations)?;
             } else {
-                *batches = self.resolve_point_page(rows, cap, start, range_upper, point, group, group_reservations)?;
+                *batches = self.resolve_point_page(rows, cap, start, range_upper, point, join_iids, group, group_reservations)?;
             }
             return Ok(ResolvedScanTask::Groups(task));
         }
@@ -1502,15 +1499,28 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     #[allow(clippy::too_many_arguments)]
     fn resolve_point_page(
         &self, rows: &ActiveRows, cap: &PageHide, mut at: usize, upper: Iid, point: &mut AsOfResolver,
+        mut join_iids: Option<SelectionWalk<'_>>,
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
         let (mut batches, mut handles) = (Vec::new(), Vec::new());
         let headers = rows.headers();
-        let mut visited = 0;
+        let observation = self.join_filter_for(join_iids.is_some());
+        let (mut steps, mut admitted, mut rejected) = (0, 0, 0);
         while let Some(&raw) = headers.get(at) {
             if raw.iid > upper { break; }
-            self.read.evaluator.check_cancelled_at(visited)?;
-            visited += 1;
+            self.read.evaluator.check_cancelled_at(steps)?;
+            steps += 1;
+            if let Some(probe) = &mut join_iids && !probe.holds(&raw.iid) {
+                let next = match probe.next_candidate() {
+                    Some(target) if target <= upper => rows.seek(at + 1, |header| header.iid < target)?,
+                    _ if observation.is_none() => break,
+                    _ => rows.seek(at + 1, |header| header.iid <= upper)?,
+                };
+                rejected += next - at;
+                at = next;
+                continue;
+            }
+            admitted += 1;
             let ordinal = at;
             at += 1;
             let Some(header) = self.visible_head(rows, ordinal, raw, cap, true)? else { continue; };
@@ -1525,6 +1535,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 self.push_resolved_row(source, fragment.valid_time, fragment.system_time, group, reservations)?;
             }
         }
+        record_join_filter_headers(observation, admitted + rejected, rejected as u64);
         Ok(batches)
     }
 
@@ -1849,11 +1860,11 @@ fn next_standing_head(rows: &ActiveRows, ordinal: usize, priority: usize, place:
 }
 
 fn admit_head_iid(
-    scope: Option<IidScope<'_>>, join_iids: &mut Option<impl IidProbe>,
+    scope: Option<IidScope<'_>>, join_iids: &mut Option<SelectionWalk<'_>>,
     iid: Iid, track_rejected: bool, rejected_iids: &mut u64,
 ) -> bool {
     if let Some(scope) = scope { return scope.contains(&iid); }
-    if let Some(probe) = join_iids.as_mut() && !probe.matches(iid) {
+    if let Some(probe) = join_iids.as_mut() && !probe.holds(&iid) {
         if track_rejected { *rejected_iids = rejected_iids.saturating_add(1); }
         return false;
     }
@@ -2092,11 +2103,7 @@ mod pruning_tests {
     impl PartitionNarrowing for TestNarrow {
         fn path_matches(&self, _: &[Field], _: Iid, _: Iid, _: bool) -> bool { true }
         fn page_matches(&self, _: &[Field], _: &LeafStatistics<'_>, _: StatsSeed, _: &Arc<MemoryBudget>) -> Result<bool> { Ok(true) }
-        fn sorted_iid_probe(&self, _: &[Field], _: bool, _: Iid) -> Option<impl IidProbe> { Option::<NoProbe>::None }
-    }
-    struct NoProbe;
-    impl IidProbe for NoProbe {
-        fn matches(&mut self, _: Iid) -> bool { true }
+        fn sorted_iid_probe(&self, _: &[Field], _: bool, _: Iid) -> Option<SelectionWalk<'_>> { None }
     }
     struct TestFilter(Schema);
     impl PartitionFilter for TestFilter {

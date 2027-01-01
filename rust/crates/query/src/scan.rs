@@ -7,7 +7,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use crate::operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{
-    IidProbe, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan,
+    PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan,
     ScanEvaluator, ScanFragment, ScanParts, ScanPolicy,
     basis::ScanBasis,
 };
@@ -265,11 +265,6 @@ impl BatchCursor for ScanCursor {
 
 #[derive(Clone)]
 pub(crate) struct PushdownFilters(pub(crate) Arc<crate::operators::join_filters::Pushdowns>);
-struct SortedProbe<'a>(rtdb_format::SelectionWalk<'a>);
-
-impl IidProbe for SortedProbe<'_> {
-    fn matches(&mut self, iid: Iid) -> bool { self.0.holds(&iid) }
-}
 
 impl PartitionNarrowing for PushdownFilters {
     fn path_matches(&self, schema: &[rtdb_plan::Field], lower: Iid, upper: Iid, canonical: bool) -> bool {
@@ -280,8 +275,8 @@ impl PartitionNarrowing for PushdownFilters {
         self.0.page_matches(schema, columns, seed, memory)
     }
 
-    fn sorted_iid_probe(&self, schema: &[rtdb_plan::Field], canonical: bool, lower: Iid) -> Option<impl IidProbe> {
-        self.0.sorted_iid_probe(schema, canonical, lower).map(SortedProbe)
+    fn sorted_iid_probe(&self, schema: &[rtdb_plan::Field], canonical: bool, lower: Iid) -> Option<rtdb_format::SelectionWalk<'_>> {
+        self.0.sorted_iid_probe(schema, canonical, lower)
     }
 }
 

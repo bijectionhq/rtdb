@@ -214,10 +214,6 @@ mod tests {
 
     #[derive(Clone)]
     struct DummyNarrowing;
-    struct DummyProbe;
-    impl crate::IidProbe for DummyProbe {
-        fn matches(&mut self, _: Iid) -> bool { true }
-    }
     impl crate::PartitionNarrowing for DummyNarrowing {
         fn path_matches(&self, _: &[rtdb_plan::Field], _: Iid, _: Iid, _: bool) -> bool { true }
         fn page_matches(
@@ -229,8 +225,8 @@ mod tests {
         ) -> Result<bool> {
             Ok(true)
         }
-        fn sorted_iid_probe(&self, _: &[rtdb_plan::Field], _: bool, _: Iid) -> Option<impl crate::IidProbe> {
-            Option::<DummyProbe>::None
+        fn sorted_iid_probe(&self, _: &[rtdb_plan::Field], _: bool, _: Iid) -> Option<rtdb_format::SelectionWalk<'_>> {
+            None
         }
     }
     struct DummyFilter(rtdb_plan::Schema);

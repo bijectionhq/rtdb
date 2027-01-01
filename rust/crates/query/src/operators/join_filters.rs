@@ -612,6 +612,7 @@ mod tests {
         let mut probe = SelectionWalk::from(&exact.values, &Iid::MIN);
         for (byte, matches) in [(1, false), (2, true), (2, true), (4, false), (5, true), (7, true), (8, false)] {
             assert_eq!(probe.holds(&iid(byte)), matches);
+            assert_eq!(probe.next_candidate(), exact.values.iter().copied().find(|candidate| *candidate >= iid(byte)));
         }
         drop(exact);
         assert_eq!(memory.used_bytes(), 0);
