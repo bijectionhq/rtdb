@@ -690,3 +690,62 @@ fn survivor_cut_keeps_a_crossing_slice_for_the_next_group() {
     assert_eq!(repeat_position(true, 3, 7), 2);
     assert_eq!(repeat_position(false, 3, 7), 1);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (eligible && contains_source),
+))]
+pub(crate) fn relayout_target(eligible: bool, contains_source: bool) -> bool {
+    eligible && contains_source
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (physical && nulls),
+))]
+pub(crate) fn relayout_matches(physical: bool, nulls: bool) -> bool {
+    physical && nulls
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (present || nullable),
+))]
+pub(crate) fn scalar_pick(present: bool, nullable: bool) -> bool {
+    present || nullable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!physical || !logical),
+))]
+pub(crate) fn needs_retype(physical: bool, logical: bool) -> bool {
+    !physical || !logical
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!missing && (forced || selected < rows)),
+))]
+pub(crate) fn compact_part(missing: bool, forced: bool, selected: usize, rows: usize) -> bool {
+    !missing && (forced || selected < rows)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (null || same_kind),
+))]
+pub(crate) fn float_run_member(null: bool, same_kind: bool) -> bool {
+    null || same_kind
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (uses == 1),
+))]
+pub(crate) fn move_projected(uses: usize) -> bool {
+    uses == 1
+}
+
+#[test]
+fn projection_ownership_and_compaction_boundaries() {
+    assert!(!move_projected(2));
+    assert!(move_projected(1));
+    assert!(compact_part(false, false, 1, 2));
+    assert!(!compact_part(false, false, 2, 2));
+    assert!(compact_part(false, true, 2, 2));
+    assert!(!compact_part(true, true, 1, 2));
+}

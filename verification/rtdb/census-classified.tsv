@@ -8073,6 +8073,35 @@ rust/crates/columnar/src/batch.rs	take_source	shell	Uses place_of to charge and 
 rust/crates/columnar/src/batch.rs	uniform_sources	shell	Compares the referenced field and logical layouts to the first source.
 rust/crates/columnar/src/batch.rs	unnest_owner	shell	Borrows the reservation shared by unnest expansions.
 rust/crates/columnar/src/batch.rs	validate_selected	shell	Reuses or admits a cell read check for a selected source.
+rust/crates/columnar/src/batch.rs	adapt_declined	shell	Projects declined positions for bounded evaluation.
+rust/crates/columnar/src/batch.rs	append_run	shell	Appends the source vector and its contiguous picks.
+rust/crates/columnar/src/batch.rs	build_joined_union	shell	Interleaves mapped leg picks and validates the dense Arrow result.
+rust/crates/columnar/src/batch.rs	convert_compacted	shell	Reserves conversion storage after source compaction.
+rust/crates/columnar/src/batch.rs	copy_relayout	shell	Copies selected rows, covers output storage and checks relayout_nulls_permitted.
+rust/crates/columnar/src/batch.rs	copy_scalar_cells	shell	Provides the target layout for all-missing nullable copies.
+rust/crates/columnar/src/batch.rs	copyable_scalar	shell	Uses plain_scalar and copyable to identify the scalar gather layout.
+rust/crates/columnar/src/batch.rs	direct_cell	shell	Supplies Arrow source evidence to exact_result_cell.
+rust/crates/columnar/src/batch.rs	expression_layout	shell	Checks the declared type against decoded field metadata.
+rust/crates/columnar/src/batch.rs	first_present	shell	Queries the first run cell for non-null evidence.
+rust/crates/columnar/src/batch.rs	has_encoded_sources	shell	Checks selected fields for run-end children.
+rust/crates/columnar/src/batch.rs	indirect_pick	shell	Appends a widened or declined position according to can_widen_mixed_source.
+rust/crates/columnar/src/batch.rs	leg_array	shell	Borrows the mapped child or the empty layout for an absent leg.
+rust/crates/columnar/src/batch.rs	lend_single_run	shell	Projects run-end field evidence into conform_single_ree_eligible.
+rust/crates/columnar/src/batch.rs	list_union	shell	Builds list union children with matching tags and offsets.
+rust/crates/columnar/src/batch.rs	map_legs	shell	Populates LegMap from validated source and target tags.
+rust/crates/columnar/src/batch.rs	mixed_copy_bytes	shell	Accumulates copy charges over adapted and widened arrays.
+rust/crates/columnar/src/batch.rs	pack_calendar_run	shell	Admits expression dates under a temporary reservation before copying.
+rust/crates/columnar/src/batch.rs	pack_runs	shell	Collects funded float and typed runs in input order.
+rust/crates/columnar/src/batch.rs	project_one	shell	Uses move_projected to transfer the final reference or duplicate an earlier use.
+rust/crates/columnar/src/batch.rs	projection_uses	shell	Counts checked input positions for projection ownership.
+rust/crates/columnar/src/batch.rs	readable_fields	shell	Checks list readability recursively over struct fields.
+rust/crates/columnar/src/batch.rs	relayout_arrow_output	shell	Applies relayout_source_eligible and relayout_target before funding conversion.
+rust/crates/columnar/src/batch.rs	relayout_scratch	shell	Accumulates checked table and field metadata sizes.
+rust/crates/columnar/src/batch.rs	scalar_pick_size	shell	Maps an active scalar cell to its nullable pick and estimated size.
+rust/crates/columnar/src/batch.rs	slice_scratch	shell	Charges row picks only for selected columns with explicit positions.
+rust/crates/columnar/src/batch.rs	slice_views	shell	Borrows Arrow slices for the filter retention estimate.
+rust/crates/columnar/src/batch.rs	uniform_float_kind	shell	Applies float_run_member to each evaluated value.
+rust/crates/columnar/src/batch.rs	widened_input	shell	Supplies the widened array slot in the mixed input table.
 rust/crates/columnar/src/builders.rs	append	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_dense	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_n	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends

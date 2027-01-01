@@ -42728,7 +42728,14 @@
         "rtdb_columnar::batch_step::keep_payload": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::repeat_position": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::scan_fragments": "rust/crates/columnar/src/batch_step.rs",
-        "rtdb_columnar::batch_step::survivor_turn": "rust/crates/columnar/src/batch_step.rs"
+        "rtdb_columnar::batch_step::survivor_turn": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::compact_part": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::float_run_member": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::move_projected": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::needs_retype": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::relayout_matches": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::relayout_target": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::scalar_pick": "rust/crates/columnar/src/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47874,6 +47881,55 @@
           "find": "else if end > boundary { SliceTurn::Split }",
           "replace": "else if end >= boundary { SliceTurn::Split }",
           "defect": "Keep a slice ending exactly at the group boundary."
+        },
+        "columnar_compact_part_mutant": {
+          "function": "rtdb_columnar::batch_step::compact_part",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    !missing && (forced || selected < rows)\n",
+          "replace": "    !missing && (forced || selected <= rows)\n",
+          "defect": "Compact an entire source without a request."
+        },
+        "columnar_float_run_member_mutant": {
+          "function": "rtdb_columnar::batch_step::float_run_member",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    null || same_kind\n",
+          "replace": "    same_kind\n",
+          "defect": "Reject a null inside a float run."
+        },
+        "columnar_move_projected_mutant": {
+          "function": "rtdb_columnar::batch_step::move_projected",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    uses == 1\n",
+          "replace": "    uses > 1\n",
+          "defect": "Move the column before its final use."
+        },
+        "columnar_needs_retype_mutant": {
+          "function": "rtdb_columnar::batch_step::needs_retype",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    !physical || !logical\n",
+          "replace": "    !physical\n",
+          "defect": "Ignore logical retyping."
+        },
+        "columnar_relayout_matches_mutant": {
+          "function": "rtdb_columnar::batch_step::relayout_matches",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    physical && nulls\n",
+          "replace": "    physical\n",
+          "defect": "Accept nulls in a required target."
+        },
+        "columnar_relayout_target_mutant": {
+          "function": "rtdb_columnar::batch_step::relayout_target",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    eligible && contains_source\n",
+          "replace": "    eligible\n",
+          "defect": "Allow lossy relayout."
+        },
+        "columnar_scalar_pick_mutant": {
+          "function": "rtdb_columnar::batch_step::scalar_pick",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    present || nullable\n",
+          "replace": "    present\n",
+          "defect": "Decline a permitted null pick."
         }
       },
       "left_out": {
