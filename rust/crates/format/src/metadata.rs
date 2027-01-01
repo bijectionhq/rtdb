@@ -106,9 +106,22 @@ impl LeafColumns {
 pub struct LeafStatistics<'a>(StatisticsSource<'a>);
 enum StatisticsSource<'a> {
     Values { values: std::borrow::Cow<'a, [Value]>, base: usize },
-    /// Every row of a measured page's statistics, whose children count from `base`.
-    Page { records: &'a StructArray, base: usize },
-    Arrow { field: &'a Field, records: &'a dyn Array, rows: std::ops::Range<usize>, base: usize },
+    /// Direct rows of a measured page or a stored struct, whose children count from `base`.
+    Records { records: &'a StructArray, rows: std::ops::Range<usize>, base: usize },
+    Arrow { field: &'a Field, records: &'a dyn Array, rows: std::ops::Range<usize> },
+}
+
+impl<'a> StatisticsSource<'a> {
+    fn stored(field: &'a Field, records: &'a dyn Array, rows: std::ops::Range<usize>) -> Self {
+        // Check the whole parent once. A masked or encoded parent still needs per-cell resolution.
+        if let Some(records) = records.as_any().downcast_ref::<StructArray>()
+            && field.data_type() == records.data_type() && !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
+            && rows.end <= records.len() && records.null_count() == 0
+        {
+            return Self::Records { records, base: rows.start, rows };
+        }
+        Self::Arrow { field, records, rows }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -120,11 +133,11 @@ pub struct ColumnStatistics<'a>(StatisticCell<'a>);
 impl LeafColumns {
     pub fn statistics(&self) -> Result<LeafStatistics<'_>> {
         match self.0.as_ref() {
-            LeafSource::Page(records, _, base) => return Ok(LeafStatistics(StatisticsSource::Page { records, base: *base })),
+            LeafSource::Page(records, _, base) => return Ok(LeafStatistics(StatisticsSource::Records {
+                records, rows: 0..records.len(), base: *base,
+            })),
             LeafSource::Stored { statistics: Some(stats), .. } => {
-                return Ok(LeafStatistics(StatisticsSource::Arrow {
-                    field: &stats.field, records: stats.records.as_ref(), rows: stats.rows.clone(), base: stats.rows.start,
-                }));
+                return Ok(LeafStatistics(StatisticsSource::stored(&stats.field, stats.records.as_ref(), stats.rows.clone())));
             }
             LeafSource::Stored { field, columns, offset, .. } => {
                 let cell = ArrowCell { field, array: columns.as_ref(), row: *offset };
@@ -134,8 +147,7 @@ impl LeafColumns {
                         records.data_type() == field.data_type(),
                         typed_statistics_layout(field),
                     ) {
-                    let base = rows.start;
-                    return Ok(LeafStatistics(StatisticsSource::Arrow { field, records, rows, base }));
+                    return Ok(LeafStatistics(StatisticsSource::stored(field, records, rows)));
                 }
             }
             LeafSource::Decoded(_) => {}
@@ -170,8 +182,7 @@ impl LeafStatistics<'_> {
 
     fn len(&self) -> usize {
         match &self.0 {
-            StatisticsSource::Page { records, .. } => records.len(),
-            StatisticsSource::Arrow { rows, .. } => rows.len(),
+            StatisticsSource::Records { rows, .. } | StatisticsSource::Arrow { rows, .. } => rows.len(),
             StatisticsSource::Values { values, .. } => values.len(),
         }
     }
@@ -183,7 +194,8 @@ impl LeafStatistics<'_> {
 
     fn base_offset(&self) -> usize {
         match &self.0 {
-            StatisticsSource::Page { base, .. } | StatisticsSource::Arrow { base, .. } | StatisticsSource::Values { base, .. } => *base,
+            StatisticsSource::Records { base, .. } | StatisticsSource::Values { base, .. } => *base,
+            StatisticsSource::Arrow { rows, .. } => rows.start,
         }
     }
 
@@ -193,7 +205,7 @@ impl LeafStatistics<'_> {
             StatisticsSource::Arrow { field, records, rows, .. } => StatisticCell::Arrow(ArrowCell {
                 field, array: *records, row: rows.start + position,
             }),
-            StatisticsSource::Page { records, .. } => StatisticCell::Record(records, position),
+            StatisticsSource::Records { records, rows, .. } => StatisticCell::Record(records, rows.start + position),
             StatisticsSource::Values { values, .. } => StatisticCell::Value(values.get(position)?),
         }))
     }
@@ -2297,12 +2309,37 @@ mod metadata_wave_tests {
                 let MetadataNode::Leaf { columns, .. } = &loaded.nodes[2] else { panic!("expected leaf") };
                 let LeafSource::Stored { statistics: Some(cached), .. } = columns.0.as_ref() else { panic!("expected cached metadata positions") };
                 let stats = columns.statistics().unwrap();
-                let StatisticsSource::Arrow { records, .. } = &stats.0 else { panic!("expected typed statistics") };
-                assert!(std::ptr::eq(*records, cached.records.as_ref()));
+                let StatisticsSource::Records { records, .. } = &stats.0 else { panic!("expected typed statistics") };
+                assert!(std::ptr::eq(*records, cached.records.as_any().downcast_ref::<StructArray>().unwrap()));
                 assert_eq!(stats.root_column("b").unwrap().count(), Some(1));
             }
         }
 
+    }
+
+    #[test]
+    fn direct_statistics_preserve_leaf_offsets_and_respect_masked_structs() {
+        let fields = Fields::from(vec![
+            Field::new("col-name", DataType::Utf8, false),
+            Field::new("root-col?", DataType::Boolean, false),
+            Field::new("count", DataType::Int64, false),
+        ]);
+        let item = Field::new("column", DataType::Struct(fields.clone()), true);
+        for masked in [true, false] {
+            let rows = StructArray::try_new(fields.clone(), vec![
+                Arc::new(arrow_array::StringArray::from(vec!["_iid", "_iid", "_iid", "tail"])),
+                Arc::new(BooleanArray::from(vec![true, true, true, true])),
+                Arc::new(arrow_array::Int64Array::from(vec![7, 9, 11, 12])),
+            ], masked.then(|| NullBuffer::from(vec![true, false, true, true]))).unwrap();
+            let statistics = LeafStatistics(StatisticsSource::stored(&item, &rows, 1..3));
+            let general = LeafStatistics(StatisticsSource::Arrow { field: &item, records: &rows, rows: 1..3 });
+            assert_eq!(matches!(&statistics.0, StatisticsSource::Records { .. }), !masked);
+            assert_eq!(statistics.base_offset(), 1);
+            assert_eq!(statistics.rows(), Some(if masked { 11 } else { 9 }));
+            assert_eq!(statistics.rows(), general.rows());
+            assert!(statistics.root_column("tail").is_none());
+            assert_eq!(statistics.named("_iid").count(), general.named("_iid").count());
+        }
     }
 
     #[test]
