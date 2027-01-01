@@ -125,7 +125,7 @@ pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Res
     let body = unframed(&bytes, DESTROYED_FORMAT, rtdb_unit_contract::errors::BIRTH_RECORD_FORMAT, "A destroyed region record")?;
     let recorded: RegionDestruction = serde_json::from_slice(body).map_err(|_| malformed())?;
     let named = &recorded.statement.destroyed;
-    if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }
+    if !step::names_loss(named.loss == lost.loss(), named.source_cell == lost.cell()) { return Err(malformed()); }
     let RegionDestruction { recorded_at, statement } = recorded;
     Ok(Some(CheckedRegionDestruction { recorded_at, statement: checked_statement(store, statement).await? }))
 }
@@ -138,12 +138,16 @@ pub async fn record_region_destruction(
     statement.destroyed.check()?;
     let named = &statement.destroyed;
     let replaced = replaced_regions(store, database).await?;
-    let Some(lost) = replaced.iter().find(|lost| lost.loss() == named.loss && lost.cell() == named.source_cell) else {
+    let Some(lost) = replaced.iter().find(|lost| step::names_loss(lost.loss() == named.loss, lost.cell() == named.source_cell)) else {
         return Err(Anomaly::from_code(rtdb_unit_contract::errors::LOST_REGION_UNKNOWN,
             format!("The fork family of {database} was not imported from {} by the loss {}", named.source_cell, named.loss)));
     };
     let statement = checked_statement(store, statement).await?.signed().clone();
     let recorded = RegionDestruction { recorded_at, statement };
+    store_destruction(store, lost, recorded).await
+}
+
+async fn store_destruction(store: &UnitStore, lost: &ReplacedRegion, recorded: RegionDestruction) -> Result<RegionDestruction> {
     let body = serde_json::to_vec(&recorded).map_err(|error| Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
         format!("The destruction record of loss {} does not serialize: {error}", lost.loss())))?;
     match destruction_record(lost.loss())?.write(store, framed(DESTROYED_FORMAT, &body)).await {
@@ -163,18 +167,23 @@ pub async fn record_region_destruction(
 pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
     if step::needs_region_record(true, !replaced.is_empty()) { return Err(unnamed_region(database)); }
     require_foreign(store, database, founder).await?;
+    store_import(store, founder, replaced).await?;
+    super::lineage::enter_import(store, founder, database).await?;
+    write_family(store, database, FamilyBirth::Root(founder)).await
+}
+
+async fn store_import(store: &UnitStore, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
     match replaced_record(founder)?.write(store, framed(REPLACED_FORMAT, &replaced.encode())).await {
         Ok(_) => {}
         Err(StorageError::ConflictingObject(_)) => {
-            if read_replaced(store, founder).await?.is_none_or(|held| !held.same_losses(replaced)) {
+            if !step::accept_import(read_replaced(store, founder).await?.map(|held| held.same_losses(replaced))) {
                 return Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,
                     format!("The fork family of {founder} was already imported from other lost regions")));
             }
         }
         Err(error) => return Err(error.into()),
     }
-    super::lineage::enter_import(store, founder, database).await?;
-    write_family(store, database, FamilyBirth::Root(founder)).await
+    Ok(())
 }
 
 /// Records `database` in an imported family that this storage domain already holds: an import whose birth is retried, or
@@ -237,11 +246,19 @@ async fn require_family_medium(store: &UnitStore, founder: Uuid) -> Result<()> {
 
 async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> Result<()> {
     // The first immutable put wins even if its acknowledgement is lost.
-    if matches!(birth, FamilyBirth::Root(_)) && !has_birth(store, database).await? {
+    let root_birth = match birth {
+        FamilyBirth::Root(_) => Some(has_birth(store, database).await?),
+        FamilyBirth::Member(_) => None,
+    };
+    if step::commission_needed(root_birth) {
         recovery_record(birth.founder())?.write(store, recovery_binding(store)?).await?;
     } else {
         require_family_medium(store, birth.founder()).await?;
     }
+    store_birth(store, database, birth).await
+}
+
+async fn store_birth(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> Result<()> {
     match record(database)?.write(store, framed(FAMILY_FORMAT, &birth.encode())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(rtdb_unit_contract::errors::BIRTH_RECORD,

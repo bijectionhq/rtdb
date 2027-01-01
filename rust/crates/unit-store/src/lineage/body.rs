@@ -36,19 +36,19 @@ pub(super) fn written(write: Uuid, lineage: &Lineage) -> Option<Vec<u8>> {
         let ForkEdge { opened, newest, roots, owner: EdgeOwner::BirthAttempt { attempt, expires_at }, loss } = edge;
         Some(stored::Edge {
             child, opened: *opened,
-            newest: newest.map_or(stored::Newest::None, |found| stored::Newest::Root(root(found))),
+            newest: stored::newest(newest.map(root)),
             roots: roots.iter().copied().map(root).collect(),
             attempt: attempt.as_u128(), expires_at: *expires_at, loss: *loss,
         })
     }).collect::<Option<Vec<_>>>()?;
     stored::Body {
         write: write.as_u128(),
-        born_of: born_of.map_or(stored::Origin::None, |born| stored::Origin::Of(parent(born))),
+        born_of: stored::origin(born_of.map(parent)),
         edges,
         live_children: *live_children,
         child_edit: pending(*child_edit),
         unlinked: *unlinked,
-        unlink_refused: unlink_refused.map_or(stored::Refused::None, |unlink| stored::Refused::By(unlink.as_u128())),
+        unlink_refused: stored::refusal(unlink_refused.map(|unlink| unlink.as_u128())),
         closed: *closed,
         birth: match birth {
             Fate::Open => stored::Fate::Open,
@@ -67,28 +67,19 @@ pub(super) fn read(bytes: &[u8]) -> Option<Lineage> {
         let stored::Edge { child, opened, newest, roots, attempt, expires_at, loss } = edge;
         (edge_key(Uuid::from_u128(child)), ForkEdge {
             opened,
-            newest: match newest {
-                stored::Newest::None => None,
-                stored::Newest::Root(found) => Some(root_of(found)),
-            },
+            newest: stored::newest_of(newest).map(root_of),
             roots: roots.into_iter().map(root_of).collect(),
             owner: EdgeOwner::BirthAttempt { attempt: Uuid::from_u128(attempt), expires_at },
             loss,
         })
     }).collect();
     Some(Lineage {
-        born_of: match born_of {
-            stored::Origin::None => None,
-            stored::Origin::Of(born) => Some(parent_of(born)),
-        },
+        born_of: stored::origin_of(born_of).map(parent_of),
         edges,
         live_children,
         child_edit: edit_of(child_edit),
         unlinked,
-        unlink_refused: match unlink_refused {
-            stored::Refused::None => None,
-            stored::Refused::By(unlink) => Some(Uuid::from_u128(unlink)),
-        },
+        unlink_refused: stored::refusal_of(unlink_refused).map(Uuid::from_u128),
         closed,
         birth: match birth {
             stored::Fate::Open => Fate::Open,
@@ -141,14 +132,26 @@ fn time_of(time: stored::Time) -> Option<i64> {
     }
 }
 
+fn stored_birth(birth: Birth) -> stored::Birth {
+    match birth {
+        Birth::Fork { at, as_of } => stored::Birth::Fork { at, as_of: time(as_of) },
+        Birth::BitemporalFork { at, as_of, valid_time } => stored::Birth::BitemporalFork { at, as_of: time(as_of), valid_time },
+        Birth::DeclaredLoss => stored::Birth::DeclaredLoss,
+    }
+}
+
+fn birth_of(birth: stored::Birth) -> Birth {
+    match birth {
+        stored::Birth::Fork { at, as_of } => Birth::Fork { at, as_of: time_of(as_of) },
+        stored::Birth::BitemporalFork { at, as_of, valid_time } => Birth::BitemporalFork { at, as_of: time_of(as_of), valid_time },
+        stored::Birth::DeclaredLoss => Birth::DeclaredLoss,
+    }
+}
+
 fn parent(Parent { database, birth, source_through, t_birth_hi, born_on: BornOn { source, borrowed } }: Parent) -> stored::Parent {
     stored::Parent {
         database: database.as_u128(),
-        birth: match birth {
-            Birth::Fork { at, as_of } => stored::Birth::Fork { at, as_of: time(as_of) },
-            Birth::BitemporalFork { at, as_of, valid_time } => stored::Birth::BitemporalFork { at, as_of: time(as_of), valid_time },
-            Birth::DeclaredLoss => stored::Birth::DeclaredLoss,
-        },
+        birth: stored_birth(birth),
         source_through,
         t_birth_hi: time(t_birth_hi.map(|Timestamp(micros)| micros)),
         source: match source {
@@ -156,18 +159,14 @@ fn parent(Parent { database, birth, source_through, t_birth_hi, born_on: BornOn 
             Inherits::Nothing => stored::Inherits::Nothing,
             Inherits::Root(root) => stored::Inherits::Root(named(root)),
         },
-        borrowed: borrowed.map_or(stored::Borrowed::None, |root| stored::Borrowed::Root(named(root))),
+        borrowed: stored::borrowed(borrowed.map(named)),
     }
 }
 
 fn parent_of(stored::Parent { database, birth, source_through, t_birth_hi, source, borrowed }: stored::Parent) -> Parent {
     Parent {
         database: Uuid::from_u128(database),
-        birth: match birth {
-            stored::Birth::Fork { at, as_of } => Birth::Fork { at, as_of: time_of(as_of) },
-            stored::Birth::BitemporalFork { at, as_of, valid_time } => Birth::BitemporalFork { at, as_of: time_of(as_of), valid_time },
-            stored::Birth::DeclaredLoss => Birth::DeclaredLoss,
-        },
+        birth: birth_of(birth),
         source_through,
         t_birth_hi: time_of(t_birth_hi).map(Timestamp),
         born_on: BornOn {
@@ -176,10 +175,7 @@ fn parent_of(stored::Parent { database, birth, source_through, t_birth_hi, sourc
                 stored::Inherits::Nothing => Inherits::Nothing,
                 stored::Inherits::Root(root) => Inherits::Root(named_of(root)),
             },
-            borrowed: match borrowed {
-                stored::Borrowed::None => None,
-                stored::Borrowed::Root(root) => Some(named_of(root)),
-            },
+            borrowed: stored::borrowed_of(borrowed).map(named_of),
         },
     }
 }

@@ -98,3 +98,16 @@ pub(crate) fn owner_allows(owner: Option<u128>, database: u128) -> bool {
         Some(id) => id == database,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (owner, position, expires) {
+        (Some(id), Some(at), Some(end)) => Some((id, at, end)),
+        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => None,
+    },
+))]
+pub(crate) fn claim_fields<T>(owner: Option<T>, position: Option<u64>, expires: Option<u64>) -> Option<(T, u64, u64)> {
+    match (owner, position, expires) {
+        (Some(id), Some(at), Some(end)) => Some((id, at, end)),
+        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => None,
+    }
+}

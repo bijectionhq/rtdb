@@ -248,3 +248,83 @@ proof fn same_fields(one: Body, other: Body)
 }
 
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Some(value) => Newest::Root(value), None => Newest::None },
+))]
+pub(crate) fn newest(field: Option<Root>) -> Newest {
+    match field {
+        Some(value) => Newest::Root(value),
+        None => Newest::None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Newest::Root(value) => Some(value), Newest::None => None },
+))]
+pub(crate) fn newest_of(field: Newest) -> Option<Root> {
+    match field {
+        Newest::Root(value) => Some(value),
+        Newest::None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Some(value) => Origin::Of(value), None => Origin::None },
+))]
+pub(crate) fn origin(field: Option<Parent>) -> Origin {
+    match field {
+        Some(value) => Origin::Of(value),
+        None => Origin::None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Origin::Of(value) => Some(value), Origin::None => None },
+))]
+pub(crate) fn origin_of(field: Origin) -> Option<Parent> {
+    match field {
+        Origin::Of(value) => Some(value),
+        Origin::None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Some(value) => Refused::By(value), None => Refused::None },
+))]
+pub(crate) fn refusal(field: Option<u128>) -> Refused {
+    match field {
+        Some(value) => Refused::By(value),
+        None => Refused::None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Refused::By(value) => Some(value), Refused::None => None },
+))]
+pub(crate) fn refusal_of(field: Refused) -> Option<u128> {
+    match field {
+        Refused::By(value) => Some(value),
+        Refused::None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Some(value) => Borrowed::Root(value), None => Borrowed::None },
+))]
+pub(crate) fn borrowed(field: Option<NamedRoot>) -> Borrowed {
+    match field {
+        Some(value) => Borrowed::Root(value),
+        None => Borrowed::None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match field { Borrowed::Root(value) => Some(value), Borrowed::None => None },
+))]
+pub(crate) fn borrowed_of(field: Borrowed) -> Option<NamedRoot> {
+    match field {
+        Borrowed::Root(value) => Some(value),
+        Borrowed::None => None,
+    }
+}

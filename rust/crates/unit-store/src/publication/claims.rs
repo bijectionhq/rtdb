@@ -55,33 +55,32 @@ impl Claimant {
         }
     }
 
+    fn parse_epoch(rest: &str) -> Option<Self> {
+        let (epoch, projected, expires) = three_parts(rest, '.')?;
+        let (epoch, projected, expires) = claims_step::claim_fields(
+            decimal20::parse(epoch.as_bytes()), decimal20::parse(projected.as_bytes()), decimal20::parse(expires.as_bytes()),
+        )?;
+        Some(Self::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(projected), expires })
+    }
+
     fn parse_segment(text: &str) -> Option<Self> {
         use claims_step::Segment;
         let (tag, rest) = text.split_once('.')?;
         match claims_step::segment(tag)? {
-            Segment::Epoch => {
-                let (epoch, projected, expires) = three_parts(rest, '.')?;
-                Some(Self::WriterEpoch {
-                    epoch: WriterEpoch(decimal20::parse(epoch.as_bytes())?),
-                    projected: Version(decimal20::parse(projected.as_bytes())?),
-                    expires: decimal20::parse(expires.as_bytes())?,
-                })
-            }
+            Segment::Epoch => Self::parse_epoch(rest),
             Segment::Tail => {
                 let (position, projected) = rest.split_once('.')?;
-                Some(Self::LogTail {
-                    position: decimal20::parse(position.as_bytes())?,
-                    projected: Version(decimal20::parse(projected.as_bytes())?),
-                })
+                let position = decimal20::parse(position.as_bytes())?;
+                let projected = Version(decimal20::parse(projected.as_bytes())?);
+                Some(Self::LogTail { position, projected })
             }
             Segment::Rewrite => parse_simple_uuid(rest).map(Self::Rewrite),
             Segment::Erase => {
                 let (issuer, position, expires) = three_parts(rest, '.')?;
-                Some(Self::EraseJob {
-                    issuer: parse_simple_uuid(issuer)?,
-                    position: parse_u64_hex16(position)?,
-                    expires: decimal20::parse(expires.as_bytes())?,
-                })
+                let (issuer, position, expires) = claims_step::claim_fields(
+                    parse_simple_uuid(issuer), parse_u64_hex16(position), decimal20::parse(expires.as_bytes()),
+                )?;
+                Some(Self::EraseJob { issuer, position, expires })
             }
         }
     }

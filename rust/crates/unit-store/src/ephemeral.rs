@@ -102,14 +102,17 @@ impl crate::unit_store::UnitStore {
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
-            let observed = self.get_tagged(&key).await?;
-            let fence = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            let next = match fence.changed(change) {
-                Changed::Stands => return Ok(()),
-                Changed::Write(next) => next,
-                Changed::Exhausted => return Err(Error::ConflictingObject(key.to_string())),
-            };
-            if self.swap_witness_fence(&key, observed.as_ref().map(|(_, tag)| tag), next).await? { return Ok(()); }
+            if self.try_witness_change(&key, change).await? { return Ok(()); }
+        }
+    }
+
+    async fn try_witness_change(&self, key: &ObjectKey, change: WitnessChange) -> Result<bool> {
+        let observed = self.get_tagged(key).await?;
+        let fence = WitnessFence::decode(key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+        match fence.changed(change) {
+            Changed::Stands => Ok(true),
+            Changed::Write(next) => self.swap_witness_fence(key, observed.as_ref().map(|(_, tag)| tag), next).await,
+            Changed::Exhausted => Err(Error::ConflictingObject(key.to_string())),
         }
     }
 

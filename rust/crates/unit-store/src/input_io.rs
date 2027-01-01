@@ -57,7 +57,7 @@ pub async fn read_input_bytes(
     store: &UnitStore, key: &ObjectKey, position: u64,
     reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
 ) -> Result<RetainedBytes> {
-    if cancellation.is_cancelled() { return Err(closed()); }
+    check_download(cancellation)?;
     let bytes = match input_step::sealed_read(position, sealed) {
         Some(expected) =>
             reservation.finish(store.clone().with_cache_hint(CacheHint::Bypass).read_object(key, ObjectRead::Sealed(expected)).await?)?,
@@ -66,8 +66,13 @@ pub async fn read_input_bytes(
             store.get_reserved_scan_range(key, position..end, reservation).await?
         }
     };
-    if cancellation.is_cancelled() { return Err(closed()); }
+    check_download(cancellation)?;
     Ok(bytes)
+}
+
+fn check_download(cancellation: &CancellationToken) -> Result<()> {
+    if cancellation.is_cancelled() { return Err(closed()); }
+    Ok(())
 }
 
 /// Copies the `size` bytes of `key` to `file`. With `sealed`, what its catalog entry records of its stored bytes, the
@@ -76,18 +81,18 @@ pub async fn download_to(
     store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, sealed: Option<&ExpectedObject>,
     file: &mut (impl Write + Send), size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
-    if cancellation.is_cancelled() { return Err(closed()); }
+    check_download(cancellation)?;
     if let Some(expected) = sealed {
         return download_sealed(store, memory, key, expected, file, size, cancellation).await;
     }
     let mut position = 0;
-    while input_step::needs_part(position, size) {
-        if cancellation.is_cancelled() { return Err(closed()); }
-        let count = usize::try_from(input_step::part_length(position, size)).map_err(invalid)?;
+    while let Some((length, next)) = input_step::download_part(position, size) {
+        check_download(cancellation)?;
+        let count = usize::try_from(length).map_err(invalid)?;
         let reservation = reserve_input_read(store, key, count, memory, memory)?;
         let bytes = read_input_bytes(store, key, position, reservation, None, cancellation).await?;
         file.write_all(bytes.as_slice()).map_err(invalid)?;
-        position = input_step::after_part(position, size);
+        position = next;
     }
     Ok(())
 }
@@ -106,7 +111,7 @@ async fn download_sealed(
     loop {
         let _part = memory.reserve(stream.part_allocation()?)?;
         let Some(bytes) = stream.next().await? else { return Ok(()) };
-        if cancellation.is_cancelled() { return Err(closed()); }
+        check_download(cancellation)?;
         file.write_all(&bytes).map_err(invalid)?;
     }
 }

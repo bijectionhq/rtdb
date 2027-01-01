@@ -39,7 +39,7 @@ pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<DisposedUn
     for member in with_ancestors(store, database).await? {
         collect_flags(store, member, &mut flags).await?;
         if step::is_ancestor(member.as_u128(), database.as_u128())
-            && let Some(record) = of(store, member).await?.filter(|record| step::carries_loss(record.unreadable.len()))
+            && let Some(record) = step::loss_evidence(of(store, member).await?.map(|record| (record.unreadable.len(), record)))
         {
             flags.insert(member, record);
         }
@@ -82,8 +82,7 @@ where
         Some((_, tag)) => matches!(store.replace(key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
         None => matches!(store.create(key, bytes).await?, CreateOutcome::Created(_)),
     };
-    if stored { return Ok(()); }
-    Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Another disposal pass changed the disposal record"))
+    step::write_result(stored).ok_or_else(|| Anomaly::from_code(rtdb_store::errors::CONTENDED, "Another disposal pass changed the disposal record"))
 }
 
 pub(super) async fn read_record<T: serde::de::DeserializeOwned>(store: &UnitStore, key: &ObjectKey, format: u8) -> Result<Option<(T, Tag)>> {

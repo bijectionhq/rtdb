@@ -72,3 +72,23 @@ pub(crate) fn write_needed(equal: Option<bool>) -> bool {
 pub(crate) fn checked_record<T>(database: u128, stored: u128, record: T) -> Option<T> {
     if names_database(stored, database) { Some(record) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match record {
+        Some((n, incident)) => if n > 0 { Some(incident) } else { None },
+        None => None,
+    },
+))]
+pub(crate) fn loss_evidence<T>(record: Option<(usize, T)>) -> Option<T> {
+    match record {
+        Some((count, incident)) => if carries_loss(count) { Some(incident) } else { None },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> stored,
+))]
+pub(crate) fn write_result(stored: bool) -> Option<()> {
+    if stored { Some(()) } else { None }
+}

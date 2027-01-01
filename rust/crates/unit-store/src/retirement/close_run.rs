@@ -138,6 +138,12 @@ impl<T, E> Law<Compare<T>, Told<E>, End<E>> for CloseRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Plan<Compare<T>, Told<E>, End<E>> for CloseRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            answer is Changed ==> out == Next::Done(Ok(false)),
+            answer is Replaced ==> out == Next::Done(Ok(true)),
+            answer matches Told::Failed(e) ==> out == Next::Done(Err(Refusal::Failed(e))),
+    ))]
     fn step(self, answer: Told<E>) -> Turn<T, E> {
         Next::Done(match answer {
             Told::Replaced => Ok(true),

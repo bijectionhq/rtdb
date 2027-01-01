@@ -51,3 +51,13 @@ pub(super) fn is_foreign(recorded: Option<u128>, asked: u128) -> bool {
 pub(super) fn grew(before: usize, now: usize) -> bool {
     now > before
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if stored == Some(false) { None } else { Some(record) },
+))]
+pub(crate) fn handoff_complete<T>(record: T, stored: Option<bool>) -> Option<T> {
+    match stored {
+        Some(false) => None,
+        Some(true) | None => Some(record),
+    }
+}

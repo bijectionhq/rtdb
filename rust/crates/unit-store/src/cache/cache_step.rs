@@ -233,3 +233,10 @@ pub fn same_logical_pool(same_id: bool, same_budget: bool) -> bool {
 pub fn scan_known_range_valid(start: u64, end: u64, length: u64) -> bool {
     start <= end && end <= length
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if elapsed > u64::MAX { u64::MAX } else { elapsed as u64 },
+))]
+pub(crate) fn elapsed_micros(elapsed: u128) -> u64 {
+    if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }
+}

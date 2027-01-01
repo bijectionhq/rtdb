@@ -224404,7 +224404,24 @@
         "rtdb_unit_store::unit_store_step::valid_byte_range": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::valid_register_slice": "rust/crates/unit-store/src/unit_store_step.rs",
         "rtdb_unit_store::unit_store_step::verify_read_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
-        "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs"
+        "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::accept_import": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::lineage::body::stored::borrowed": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::borrowed_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::publication::claims::claims_step::claim_fields": "rust/crates/unit-store/src/publication/claims_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::commission_needed": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::input_io::input_step::download_part": "rust/crates/unit-store/src/input_io/input_step.rs",
+        "rtdb_unit_store::cache::cache_step::elapsed_micros": "rust/crates/unit-store/src/cache/cache_step.rs",
+        "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::handoff_complete": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::loss_evidence": "rust/crates/unit-store/src/lineage/unread_step.rs",
+        "rtdb_unit_store::birth_records::birth_records_step::names_loss": "rust/crates/unit-store/src/birth_records_step.rs",
+        "rtdb_unit_store::lineage::body::stored::newest": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::newest_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::origin": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::origin_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::refusal": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::body::stored::refusal_of": "rust/crates/unit-store/src/lineage/body/stored.rs",
+        "rtdb_unit_store::lineage::unread::unread_step::write_result": "rust/crates/unit-store/src/lineage/unread_step.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -227371,6 +227388,125 @@
           "find": "least % page <= least,",
           "replace": "least % page < least,",
           "defect": "Require a whole page below the least size, also where there is none."
+        },
+        "unit_store_accept_import": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::accept_import",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Some(same) => same,",
+          "replace": "Some(same) => !same,",
+          "defect": "Accept a conflicting history and reject the first history."
+        },
+        "unit_store_borrowed": {
+          "function": "rtdb_unit_store::lineage::body::stored::borrowed",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Some(value) => Borrowed::Root(value),\n",
+          "replace": "Some(value) => Borrowed::None,\n",
+          "defect": "Drop a present borrowed field on write."
+        },
+        "unit_store_borrowed_of": {
+          "function": "rtdb_unit_store::lineage::body::stored::borrowed_of",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Borrowed::Root(value) => Some(value),\n",
+          "replace": "Borrowed::Root(value) => None,\n",
+          "defect": "Discard a stored borrowed field on read."
+        },
+        "unit_store_claim_fields": {
+          "function": "rtdb_unit_store::publication::claims::claims_step::claim_fields",
+          "file": "rust/crates/unit-store/src/publication/claims_step.rs",
+          "find": "Some((id, at, end)),\n        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => None,\n    }\n}",
+          "replace": "Some((id, end, at)),\n        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => None,\n    }\n}",
+          "defect": "Interpret the claim deadline as its position."
+        },
+        "unit_store_commission_needed": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::commission_needed",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "Some(exists) => !exists,",
+          "replace": "Some(exists) => exists,",
+          "defect": "Overwrite a commissioned family on a repeated birth."
+        },
+        "unit_store_download_part": {
+          "function": "rtdb_unit_store::input_io::input_step::download_part",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
+          "find": "after_part(position, size)))",
+          "replace": "position))",
+          "defect": "Repeat the same download offset forever."
+        },
+        "unit_store_elapsed_micros": {
+          "function": "rtdb_unit_store::cache::cache_step::elapsed_micros",
+          "file": "rust/crates/unit-store/src/cache/cache_step.rs",
+          "find": "if elapsed > u64::MAX as u128 { u64::MAX }",
+          "replace": "if elapsed > u64::MAX as u128 { 0 }",
+          "defect": "Treat an overflowing scan duration as instantaneous."
+        },
+        "unit_store_handoff_complete": {
+          "function": "rtdb_unit_store::lineage::unconfirmed_holds::unconfirmed_holds_step::handoff_complete",
+          "file": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+          "find": "Some(false) => None,",
+          "replace": "Some(false) => Some(record),",
+          "defect": "Finish a handoff after a contended write."
+        },
+        "unit_store_loss_evidence": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::loss_evidence",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "if carries_loss(count) { Some(incident) }",
+          "replace": "if !carries_loss(count) { Some(incident) }",
+          "defect": "Keep only empty loss reports."
+        },
+        "unit_store_names_loss": {
+          "function": "rtdb_unit_store::birth_records::birth_records_step::names_loss",
+          "file": "rust/crates/unit-store/src/birth_records_step.rs",
+          "find": "    same_loss && same_cell",
+          "replace": "    same_loss || same_cell",
+          "defect": "Accept a destruction statement for another cell or loss."
+        },
+        "unit_store_newest": {
+          "function": "rtdb_unit_store::lineage::body::stored::newest",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Some(value) => Newest::Root(value),\n",
+          "replace": "Some(value) => Newest::None,\n",
+          "defect": "Drop a present newest field on write."
+        },
+        "unit_store_newest_of": {
+          "function": "rtdb_unit_store::lineage::body::stored::newest_of",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Newest::Root(value) => Some(value),\n",
+          "replace": "Newest::Root(value) => None,\n",
+          "defect": "Discard a stored newest field on read."
+        },
+        "unit_store_origin": {
+          "function": "rtdb_unit_store::lineage::body::stored::origin",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Some(value) => Origin::Of(value),\n",
+          "replace": "Some(value) => Origin::None,\n",
+          "defect": "Drop a present origin field on write."
+        },
+        "unit_store_origin_of": {
+          "function": "rtdb_unit_store::lineage::body::stored::origin_of",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Origin::Of(value) => Some(value),\n",
+          "replace": "Origin::Of(value) => None,\n",
+          "defect": "Discard a stored origin field on read."
+        },
+        "unit_store_refusal": {
+          "function": "rtdb_unit_store::lineage::body::stored::refusal",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Some(value) => Refused::By(value),\n",
+          "replace": "Some(value) => Refused::None,\n",
+          "defect": "Drop a present refusal field on write."
+        },
+        "unit_store_refusal_of": {
+          "function": "rtdb_unit_store::lineage::body::stored::refusal_of",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "Refused::By(value) => Some(value),\n",
+          "replace": "Refused::By(value) => None,\n",
+          "defect": "Discard a stored refusal field on read."
+        },
+        "unit_store_write_result": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::write_result",
+          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
+          "find": "    if stored { Some(()) } else { None }",
+          "replace": "    if stored { None } else { Some(()) }",
+          "defect": "Treat a lost disposal swap as durable."
         }
       },
       "left_out": {

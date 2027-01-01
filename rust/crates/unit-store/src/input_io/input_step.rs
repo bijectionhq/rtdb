@@ -76,3 +76,11 @@ pub(crate) fn part_length(position: u64, size: u64) -> u64 {
 pub(crate) fn after_part(position: u64, size: u64) -> u64 {
     range_end(position, part_length(position, size))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if position < size { Some((chunk(position, size) as u64, (position + chunk(position, size)) as u64)) } else { None },
+))]
+pub(crate) fn download_part(position: u64, size: u64) -> Option<(u64, u64)> {
+    if !needs_part(position, size) { return None; }
+    Some((part_length(position, size), after_part(position, size)))
+}

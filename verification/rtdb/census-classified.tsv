@@ -36381,6 +36381,19 @@ rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
 rust/crates/unit-store/src/allocation.rs	reserve	shell	one atomic update of the counter by allocation_step::advanced, and the exhausted refusal when it gives none
 rust/crates/unit-store/src/allocation.rs	reserve_file	shell	reserves allocation_step::file_span numbers and names the three objects by data_at, metadata_at and unit_set_at
+rust/crates/unit-store/src/artefact_io/staging.rs	path	shell	Borrows the path from the scratch directory.
+rust/crates/unit-store/src/birth_records.rs	into_record	shell	Copies the checked signature and its recorded timestamp.
+rust/crates/unit-store/src/birth_records.rs	store_birth	shell	Stores the immutable family record and maps a conflicting write to a birth anomaly.
+rust/crates/unit-store/src/birth_records.rs	store_destruction	shell	Serializes the signed statement and reads the winner after a conflicting write.
+rust/crates/unit-store/src/birth_records.rs	store_import	shell	Writes replacement history and uses accept_import on conflict.
+rust/crates/unit-store/src/birth_records.rs	unnamed_region	shell	Formats the typed birth record anomaly for an unnamed import.
+rust/crates/unit-store/src/cache.rs	reserve_scan	shell	Reserves a validated scan range against the pool or the fallback budget.
+rust/crates/unit-store/src/cache.rs	scan_byte_limit	shell	Reads the memory budget limit.
+rust/crates/unit-store/src/cache_budget.rs	fill_generation	shell	Samples the fill counter under the read guard.
+rust/crates/unit-store/src/cache_budget.rs	limit_bytes	shell	Reads the memory budget limit.
+rust/crates/unit-store/src/decoded_page/arrow.rs	intersects	shell	Delegates membership intersection to rtdb_format::intersects_iids.
+rust/crates/unit-store/src/ephemeral.rs	try_witness_change	shell	Applies WitnessFence::changed to one tagged read and swaps only on Write.
+rust/crates/unit-store/src/input_io.rs	check_download	shell	Samples the cancellation token and reports closure.
 rust/crates/unit-store/src/input_io.rs	closed	shell	constructs the maintenance scope cancellation anomaly
 rust/crates/unit-store/src/input_io.rs	create_file	shell	creates one file that must be new
 rust/crates/unit-store/src/input_io.rs	download_sealed	shell	checks catalog length and cancellation while streaming funded parts to the file
@@ -36587,6 +36600,7 @@ rust/crates/unit-store/src/lineage.rs	advance_family_edges	shell	delegates pure 
 rust/crates/unit-store/src/lineage.rs	answer_child_change	shell	translates the outcome of change_end
 rust/crates/unit-store/src/lineage.rs	answer_ended_parent	shell	translates the outcome of ended_parent_outcome
 rust/crates/unit-store/src/lineage.rs	apply_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	begin	shell	Initializes both listing cursors through ListingWalk::begin.
 rust/crates/unit-store/src/lineage.rs	begin_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	begin_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	birth_admitted	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -36736,12 +36750,15 @@ rust/crates/unit-store/src/lineage.rs	withdraw_birth_root	shell	passes the call 
 rust/crates/unit-store/src/lineage.rs	withdraw_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	written_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	written_register	shell	reads and decodes one register
+rust/crates/unit-store/src/lineage/body.rs	birth_of	shell	Reconstructs birth variants and decodes optional fork timestamps.
 rust/crates/unit-store/src/lineage/body.rs	child_id	shell	assembles the validated hexadecimal pairs in network byte order
 rust/crates/unit-store/src/lineage/body.rs	edit_of	shell	rebuilds the UUIDs and parent of a pending edit
+rust/crates/unit-store/src/lineage/body.rs	named	shell	Projects the owner UUID and copies the named root coordinates.
 rust/crates/unit-store/src/lineage/body.rs	parent	shell	encodes the source root and fork variant of a parent
 rust/crates/unit-store/src/lineage/body.rs	parent_of	shell	reconstructs parent metadata and borrowed roots
 rust/crates/unit-store/src/lineage/body.rs	pending	shell	maps a child edit to the stored link or unlink representation
 rust/crates/unit-store/src/lineage/body.rs	read	shell	reconstructs the manifest from the checked stored body
+rust/crates/unit-store/src/lineage/body.rs	stored_birth	shell	Translates birth variants and encodes optional fork timestamps.
 rust/crates/unit-store/src/lineage/body.rs	time	shell	encodes optional microseconds in the stored time variant
 rust/crates/unit-store/src/lineage/body.rs	time_of	shell	decodes the optional stored time
 rust/crates/unit-store/src/lineage/body.rs	written	shell	converts manifest fields and delegates validation to the stored body
@@ -36893,11 +36910,13 @@ rust/crates/unit-store/src/lineage/split_history.rs	of	shell	Reads the optional 
 rust/crates/unit-store/src/lineage/split_history.rs	record	shell	Serializes the evidence and forwards the framed record to create at the incident key.
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	decide	shell	releases decides whether a ruling releases; a record that is decided stays, another is marked, emptied and stored under its tag
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	encoded	shell	serialises and frames the record; unconfirmed_holds_step::fits decides the size
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	full	shell	Formats the typed holds size refusal.
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	hand_over	shell	Reads the tagged record, receives each instance and retries a conflicting write only when grew reports new holds.
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	is_over	shell	the verified hold_over decides; open callees: says (this file)
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	kept	shell	filters the holds by is_over; open callees: is_over (this file)
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	leaves_slot	shell	the verified leaves_slot decides; open callees: says (this file)
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	lost_requests	shell	projects the request ids that the record keeps and whether it could be read
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	missing	shell	Formats the typed missing holds anomaly.
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	of	shell	reads the record and drops its tag; open callees: read (this file)
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	open	shell	creates the first record; one that stands is kept
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	read	shell	reads the record through the store; unconfirmed_holds_step::is_foreign decides whether it is of another database
@@ -36906,6 +36925,7 @@ rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	record_key	shell	formats
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	says	shell	looks the instance up and copies the two marks
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	seen	shell	reads the tag and then the record; a missing or damaged record is answered as failed and any other error is passed on
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	stored	shell	replaces under the tag or creates, and answers whether the store wrote
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	try_handoff	shell	Reads and conditionally replaces the record, returning the result of handoff_complete.
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	unstated	shell	the record of a database that said nothing: told, not decided, no holds
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	waiting	shell	counts the distinct requests and the distinct units of the kept holds
 rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	waits	shell	asks whether a hold is kept; unconfirmed_holds_step::waits decides
@@ -36968,9 +36988,11 @@ rust/crates/unit-store/src/passthrough.rs	cas_backoff	shell	starts a backoff at 
 rust/crates/unit-store/src/passthrough.rs	delete_missing_ok	shell	forwards one deletion through the verified missing-object rule
 rust/crates/unit-store/src/passthrough.rs	framed	shell	converts bytes and typed framing errors around record_frame
 rust/crates/unit-store/src/passthrough.rs	misnamed_root	shell	formats a typed family path and passes it to object key admission
+rust/crates/unit-store/src/passthrough.rs	publication	shell	Wraps a key after ObjectKey validation.
 rust/crates/unit-store/src/passthrough.rs	register_entry	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	root	shell	formats a typed family path and passes it to object key admission
 rust/crates/unit-store/src/passthrough.rs	root_object	shell	formats a typed family path and passes it to object key admission
+rust/crates/unit-store/src/passthrough.rs	roots	shell	Formats the roots directory and delegates validation to ObjectKey.
 rust/crates/unit-store/src/passthrough.rs	segment	shell	reports invalid keys from first-byte admission
 rust/crates/unit-store/src/passthrough.rs	unframed	shell	converts bytes and typed framing errors around record_frame
 rust/crates/unit-store/src/passthrough.rs	wait	shell	applies the verified retry and jitter transitions before one clock sleep
@@ -37035,6 +37057,7 @@ rust/crates/unit-store/src/publication/claims.rs	encode_segment	shell	Formats cl
 rust/crates/unit-store/src/publication/claims.rs	key	shell	Forwards the stored fields to claim name encoding
 rust/crates/unit-store/src/publication/claims.rs	kind	shell	Maps the four claimant variants to the writer kinds required by the disposal gate
 rust/crates/unit-store/src/publication/claims.rs	parse	shell	Reads collection and object keys and applies the same ownership gate as encoding
+rust/crates/unit-store/src/publication/claims.rs	parse_epoch	shell	Parses the three decimal fields and assembles the epoch accepted by claim_fields.
 rust/crates/unit-store/src/publication/claims.rs	parse_ring	shell	Recognizes the unsealed tag before reading lineage and keyring bytes
 rust/crates/unit-store/src/publication/claims.rs	parse_segment	shell	Dispatches the decoded segment to the fixed-width decimal, hex and UUID readers
 rust/crates/unit-store/src/publication/claims.rs	publish	shell	Writes the claim and checks the ending and object gates before releasing the ticket
@@ -37208,6 +37231,7 @@ rust/crates/unit-store/src/unit_store.rs	page_range	shell	delegates pure storage
 rust/crates/unit-store/src/unit_store.rs	page_reads	shell	binds the clock to the opening runtime and pairs the executor chosen by page_executor with a fresh task group
 rust/crates/unit-store/src/unit_store.rs	part_allocation	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	physical_size	shell	reads the size of one fresh head; open callees: head_fresh (this file)
+rust/crates/unit-store/src/unit_store.rs	plaintext_length	shell	Reads the logical length from the unit header.
 rust/crates/unit-store/src/unit_store.rs	plaintext_resident_bytes	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	prefetch_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	prepare_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit

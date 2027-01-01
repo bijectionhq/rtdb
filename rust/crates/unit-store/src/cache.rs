@@ -149,7 +149,7 @@ impl Default for ScanTiming {
 
 impl ScanTiming {
     fn observe(&self, len: usize, elapsed: std::time::Duration) {
-        let micros = cache_step::scan_micros_floor(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX));
+        let micros = cache_step::scan_micros_floor(cache_step::elapsed_micros(elapsed.as_micros()));
         let (estimate, sample) = if cache_step::is_small_scan_sample(len) {
             (&self.latency_micros, cache_step::clamp_latency_sample(micros))
         } else {
@@ -404,15 +404,17 @@ impl BufferPool {
         Ok(lease)
     }
 
+    fn reserve_scan(&self, key: &ObjectKey, length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<ScanRange> {
+        let bytes = range_length(key, &range, length)?;
+        let allocation = self.store.scan_range_allocation(key, bytes)?;
+        let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
+        Ok(ScanRange { range, reservation })
+    }
+
     /// Each of `ranges` of the unit, in order, each charged to the pool's budget or else to `fallback`.
     pub fn scan_ranges(&self, key: &ObjectKey, length: u64, ranges: impl IntoIterator<Item = Range<u64>>,
         fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
-        let ranges = ranges.into_iter().map(|range| {
-            let bytes = range_length(key, &range, length)?;
-            let allocation = self.store.scan_range_allocation(key, bytes)?;
-            let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
-            Ok(ScanRange { range, reservation })
-        }).collect::<Result<Vec<_>>>()?;
+        let ranges = ranges.into_iter().map(|range| self.reserve_scan(key, length, range, fallback)).collect::<Result<Vec<_>>>()?;
         let read = ScanRead { key: key.clone(), length, ranges, scratch: Arc::clone(fallback) };
         let budget = Arc::clone(&self.budget);
         let pool = self.id;

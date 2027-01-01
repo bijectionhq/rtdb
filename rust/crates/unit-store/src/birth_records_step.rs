@@ -124,3 +124,30 @@ pub(crate) fn commission_matches(stored: &[u8], mounted: &[u8]) -> bool {
     proof! { assert(stored@ =~= mounted@); }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_loss && same_cell),
+))]
+pub(crate) fn names_loss(same_loss: bool, same_cell: bool) -> bool {
+    same_loss && same_cell
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_losses == Some(true),
+))]
+pub(crate) fn accept_import(same_losses: Option<bool>) -> bool {
+    match same_losses {
+        Some(same) => same,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> root_birth_exists == Some(false),
+))]
+pub(crate) fn commission_needed(root_birth_exists: Option<bool>) -> bool {
+    match root_birth_exists {
+        Some(exists) => !exists,
+        None => false,
+    }
+}

@@ -148,18 +148,27 @@ impl UnconfirmedHolds {
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
-            let (mut record, tag) = Self::read(store, database).await?.ok_or_else(|| missing(database))?;
-            let before = record.holds.len();
-            for instance in instances.clone() {
-                record.receive(instance);
-            }
-            if !unconfirmed_holds_step::grew(before, record.holds.len()) || record.stored(store, Some(&tag)).await? { return Ok(record); }
+            if let Some(record) = Self::try_handoff(store, database, instances.clone()).await? { return Ok(record); }
         }
+    }
+
+    async fn try_handoff<'a>(
+        store: &UnitStore, database: Uuid, instances: impl Iterator<Item = &'a FenceInstance>,
+    ) -> Result<Option<Self>> {
+        let (mut record, tag) = Self::read(store, database).await?.ok_or_else(|| missing(database))?;
+        let before = record.holds.len();
+        for instance in instances { record.receive(instance); }
+        let stored = if unconfirmed_holds_step::grew(before, record.holds.len()) {
+            Some(record.stored(store, Some(&tag)).await?)
+        } else {
+            None
+        };
+        Ok(unconfirmed_holds_step::handoff_complete(record, stored))
     }
 
     fn receive(&mut self, instance: &FenceInstance) {
         use unconfirmed_holds_w42_step::Handoff;
-        let known = self.holds.iter().any(|hold| hold.identity == instance.identity);
+        let known = self.says(&instance.identity).handed;
         let units = match unconfirmed_holds_w42_step::handoff(known, self.is_final()) {
             Handoff::Known => return,
             Handoff::Released => BTreeSet::new(),
