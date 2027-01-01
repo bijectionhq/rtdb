@@ -70,7 +70,7 @@ fn placed_iid(rows: &RowIids, id: &EntityId, locality: Option<&EntityId>) -> Res
 /// refuses [`crate::errors::PLACEMENT_LOCALITY`] for a value that is absent, null or of a type no id takes.
 pub(super) fn locality_value(table: &TableRef, column: &str, value: Option<Value>) -> Result<EntityId> {
     let stated = value.filter(|value| step::states_place(matches!(value, Value::Null), matches!(value, Value::Undefined)));
-    step::locality_id(stated.map(|value| value.owned_entity_id())).map_err(|refusal| locality_refused(table, column, &refusal))
+    step::locality_id(stated.map(crate::lower::into_owned_id)).map_err(|refusal| locality_refused(table, column, &refusal))
 }
 
 fn locality_refused(table: &TableRef, column: &str, refusal: &LocalityRefusal) -> Anomaly {
@@ -78,4 +78,22 @@ fn locality_refused(table: &TableRef, column: &str, refusal: &LocalityRefusal) -
         LocalityRefusal::Needed => format!("A write to {table} needs its locality column {column}"),
         LocalityRefusal::Untyped => format!("The locality column {column} of {table} holds a value no id takes"),
     })
+}
+
+#[test]
+fn placement_takes_the_decoded_buffer_and_distinguishes_absence_from_an_untyped_value() {
+    let table = TableRef::new("public", "orders");
+    let place = |value| locality_value(&table, "owner", value);
+    let text = "owner".repeat(48);
+    let address = text.as_ptr();
+    let EntityId::String(moved) = place(Some(Value::Utf8(text))).unwrap() else { panic!() };
+    assert_eq!(moved.as_ptr(), address);
+    let bytes = vec![7; 256];
+    let address = bytes.as_ptr();
+    let EntityId::Binary(moved) = place(Some(Value::Binary(bytes))).unwrap() else { panic!() };
+    assert_eq!(moved.as_ptr(), address);
+    for missing in [None, Some(Value::Undefined), Some(Value::Null)] {
+        assert_eq!(place(missing).unwrap_err(), locality_refused(&table, "owner", &LocalityRefusal::Needed));
+    }
+    assert_eq!(place(Some(Value::Bool(true))).unwrap_err(), locality_refused(&table, "owner", &LocalityRefusal::Untyped));
 }
