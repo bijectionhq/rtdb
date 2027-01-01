@@ -11853,6 +11853,7 @@ rust/crates/embedded/src/checkpoint.rs	charge_batch	shell	Measures the commit an
 rust/crates/embedded/src/checkpoint.rs	charge_events	shell	Hands the events of a copied batch to charge_page_events without absent cells.
 rust/crates/embedded/src/checkpoint.rs	charge_page_events	shell	Takes the outstanding reserve once and folds the stored size of every event through limits_step::event_charge.
 rust/crates/embedded/src/checkpoint.rs	charge_tables	shell	Checks same_table_layout and charges staged rows against the retained stream bounds.
+rust/crates/embedded/src/checkpoint.rs	try_append_compact	shell	Executes compact_charge, checks lineage masks and folds compact row sizes through event_charge before consuming the reserve.
 rust/crates/embedded/src/checkpoint.rs	check_delta	shell	Checks entry versions and rejects section repairs using predecessor coverage.
 rust/crates/embedded/src/checkpoint.rs	collect_table_keys	shell	Reads compact binary identifiers or page put_id values and inserts each key and its decoded place, when present, into the survivor sets.
 rust/crates/embedded/src/checkpoint.rs	compact_volatile	shell	Checks matches_cut and can_compact_volatile against the oldest held answer, masks live tables, filters covered entries, prunes metadata and rebuilds the census when rebuild_after_compaction selects it.
@@ -11964,6 +11965,9 @@ rust/crates/embedded/src/engine.rs	read_with_options	shell	Builds a read report 
 rust/crates/embedded/src/engine.rs	record	shell	Records the digest, applies hide_erased, rebuilds sections on redefinition and indexes applied erasure IDs at the cut.
 rust/crates/embedded/src/engine.rs	record_answers	shell	Binds the admitted read, retains each present replay and confirms the answer batch.
 rust/crates/embedded/src/engine.rs	record_digest	shell	Hashes the prior digest, database, position, time and bytes in order and stores the result at the cut.
+rust/crates/embedded/src/engine.rs	commit_prefix	shell	Reads the latest commit digest or the zero genesis digest and streams it with the database, position and time into SHA-256.
+rust/crates/embedded/src/engine.rs	install_digest	shell	Stores the supplied digest and current cut time in the commit map at the cut position.
+rust/crates/embedded/src/engine.rs	record_effects	shell	Applies hide_erased, rebuilds sections when definition_changed selects the head and indexes applied erasures at the cut.
 rust/crates/embedded/src/engine.rs	replay	shell	Decodes a transaction at successor and records the receipt returned by the shared fold.
 rust/crates/embedded/src/engine.rs	restore_answers	shell	Reserves, holds and confirms the supplied answer bodies under their original handles.
 rust/crates/embedded/src/engine.rs	seal_answers	shell	Seals available derived footprints for the requested witness mode in query order.

@@ -60028,6 +60028,7 @@
         "rtdb_embedded::checkpoint_step::byte_width": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::additive": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::stream_charge": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::compact_charge": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::omitted_rows": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::any_omission": "rust/crates/embedded/src/checkpoint_step.rs",
         "rtdb_embedded::checkpoint_step::declaration_at": "rust/crates/embedded/src/checkpoint_step.rs",
@@ -60160,6 +60161,13 @@
           "find": "} else if known && !redacted {",
           "replace": "} else if known || !redacted {",
           "defect": "Skip copying a batch with unknown fields."
+        },
+        "embedded_compact_charge": {
+          "function": "rtdb_embedded::checkpoint_step::compact_charge",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "None => CompactCharge::Copy,",
+          "replace": "None => CompactCharge::Count(0),",
+          "defect": "Count a subset with unknown overhead as a direct compact put."
         },
         "embedded_omitted_rows": {
           "function": "rtdb_embedded::checkpoint_step::omitted_rows",

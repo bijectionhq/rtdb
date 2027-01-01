@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
     BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite, identical_types}, persisted::rebuild_census,
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
-use crate::{checkpoint_step::{self, StreamCharge}, decision_log::Tip};
+use crate::{checkpoint_step::{self, CompactCharge, StreamCharge}, decision_log::Tip};
 use rtdb_fold_persisted::{HeadState, live::LiveIndex};
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
@@ -345,14 +345,13 @@ impl StreamBound {
         types: &StructFields<LogicalType>,
         charge: &StreamCharge,
     ) -> Option<Option<u64>> {
-        let extra = match charge {
-            StreamCharge::Reject => return Some(None),
-            StreamCharge::Direct => 0u64,
-            StreamCharge::Subset => match self.subset_put_overhead(rows, types) {
-                Some(extra) => extra,
-                None => return None,
-            },
-            StreamCharge::Copy => return None,
+        let overhead = if matches!(charge, StreamCharge::Subset) {
+            self.subset_put_overhead(rows, types)
+        } else { None };
+        let extra = match checkpoint_step::compact_charge(charge, overhead) {
+            CompactCharge::Reject => return Some(None),
+            CompactCharge::Count(bytes) => bytes,
+            CompactCharge::Copy => return None,
         };
         let masks = db.head().snapshot().lineage_erasures();
         if !masks.is_empty() {

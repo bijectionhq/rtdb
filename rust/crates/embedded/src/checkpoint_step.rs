@@ -48,6 +48,31 @@ pub(crate) fn stream_charge(same: bool, redacted: bool, known: bool) -> StreamCh
     }
 }
 
+pub(crate) enum CompactCharge { Reject, Count(u64), Copy }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *charge {
+        StreamCharge::Reject => out is Reject,
+        StreamCharge::Direct => out == CompactCharge::Count(0),
+        StreamCharge::Subset => match overhead {
+            Some(bytes) => out == CompactCharge::Count(bytes),
+            None => out is Copy,
+        },
+        StreamCharge::Copy => out is Copy,
+    },
+))]
+pub(crate) fn compact_charge(charge: &StreamCharge, overhead: Option<u64>) -> CompactCharge {
+    match charge {
+        StreamCharge::Reject => CompactCharge::Reject,
+        StreamCharge::Direct => CompactCharge::Count(0),
+        StreamCharge::Subset => match overhead {
+            Some(bytes) => CompactCharge::Count(bytes),
+            None => CompactCharge::Copy,
+        },
+        StreamCharge::Copy => CompactCharge::Copy,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (count != original)))]
 pub(crate) fn omitted_rows(count: usize, original: usize) -> bool {
     count != original
@@ -69,6 +94,15 @@ pub(crate) fn declaration_at(stream: bool, version: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_charge_distinguishes_rejection_from_schema_copy() {
+        assert!(matches!(compact_charge(&StreamCharge::Reject, None), CompactCharge::Reject));
+        assert!(matches!(compact_charge(&StreamCharge::Direct, None), CompactCharge::Count(0)));
+        assert!(matches!(compact_charge(&StreamCharge::Subset, Some(7)), CompactCharge::Count(7)));
+        assert!(matches!(compact_charge(&StreamCharge::Subset, None), CompactCharge::Copy));
+        assert!(matches!(compact_charge(&StreamCharge::Copy, None), CompactCharge::Copy));
+    }
 
     #[test]
     fn reserve_includes_validity_alignment_and_partial_bytes() {
