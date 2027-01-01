@@ -49,6 +49,31 @@ pub(super) fn keeps_unknown(connective: Option<Connective>) -> bool {
     }
 }
 
+/// Index only nontrivial lists bounded by the active page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cells == rows && 2 <= literals <= rows),
+))]
+pub(super) fn admits_literal_index(cells: usize, literals: usize, rows: usize) -> bool {
+    cells == rows && literals > 1 && literals <= rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> keys > 8))]
+pub(super) fn linear_lookup(keys: usize) -> bool {
+    keys <= 8
+}
+
+/// Record one non-null cell in the current word before applying SQL null and negation rules.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bit < 64,
+    ensures
+        out.0 == (if hit { matched | (1u64 << bit) } else { matched }),
+        out.1 == (present | (1u64 << bit)),
+))]
+pub(super) fn record_member(matched: u64, present: u64, bit: usize, hit: bool) -> (u64, u64) {
+    let lane = 1u64 << bit;
+    (if hit { matched | lane } else { matched }, present | lane)
+}
+
 /// Whether the asking rows are the whole page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> asking == len))]
 pub(super) fn whole_page(asking: usize, len: usize) -> bool {

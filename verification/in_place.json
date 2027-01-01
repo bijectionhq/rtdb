@@ -66184,6 +66184,10 @@
     },
     "rust/crates/eval": {
       "required": {
+        "rtdb_eval::run::column::selection::selection_step::admits_literal_index": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+        "rtdb_eval::run::column::selection::selection_step::linear_lookup": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+        "rtdb_eval::run_step::plain_row_inputs": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run::column::selection::selection_step::record_member": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::draws::Draws::ask": "rust/crates/eval/src/draws.rs",
         "rtdb_eval::draws::Draws::at": "rust/crates/eval/src/draws.rs",
         "rtdb_eval::draws::Draws::found": "rust/crates/eval/src/draws.rs",
@@ -66362,6 +66366,34 @@
           "find": "self.places[row] = Some((new, i));",
           "replace": "self.places[row] = Some((new, 0));",
           "defect": "Point every fresh row at the first value in its piece."
+        },
+        "eval_admits_literal_index": {
+          "function": "rtdb_eval::run::column::selection::selection_step::admits_literal_index",
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    cells == rows && literals > 1 && literals <= rows",
+          "replace": "    cells == rows && literals > 1 && literals < rows",
+          "defect": "Reject lists exactly as long as the page."
+        },
+        "eval_linear_lookup": {
+          "function": "rtdb_eval::run::column::selection::selection_step::linear_lookup",
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    keys <= 8",
+          "replace": "    keys < 8",
+          "defect": "Sort eight keys instead of scanning."
+        },
+        "eval_plain_row_inputs": {
+          "function": "rtdb_eval::run_step::plain_row_inputs",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    eager && values",
+          "replace": "    eager || values",
+          "defect": "Bypass special access for eager calls."
+        },
+        "eval_record_member": {
+          "function": "rtdb_eval::run::column::selection::selection_step::record_member",
+          "file": "rust/crates/eval/src/run/column/selection/selection_step.rs",
+          "find": "    (if hit { matched | lane } else { matched }, present | lane)",
+          "replace": "    (if hit { matched | lane } else { matched }, present)",
+          "defect": "Drop the presence bit for a non-null cell."
         },
         "eval_undrawn_uses_request_index": {
           "function": "rtdb_eval::draws::Draws::undrawn",

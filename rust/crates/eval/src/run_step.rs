@@ -320,3 +320,11 @@ pub(crate) fn conjunct_value(row: bool) -> ConjunctOutcome {
 pub(crate) fn conjunct_failure(row: bool) -> ConjunctOutcome {
     if row { ConjunctOutcome::RowError } else { ConjunctOutcome::FatalError }
 }
+
+/// Only eager calls over values can bypass special operand access.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (eager && values),
+))]
+pub(crate) fn plain_row_inputs(eager: bool, values: bool) -> bool {
+    eager && values
+}

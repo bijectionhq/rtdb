@@ -649,7 +649,7 @@ fn literal_membership<'a>(
 ) -> Result<Option<BooleanArray>> {
     let BatchValue::Array(vector) = lhs else { return Ok(None); };
     let array = vector.column.array();
-    if array.len() != len || values.len() < 2 || values.len() > len {
+    if !step::admits_literal_index(array.len(), values.len(), len) {
         return Ok(None);
     }
     match lhs.monomorphic_scalar() {
@@ -688,7 +688,7 @@ fn scan_literals<'a, T: Ord>(
             return Ok(None);
         }
     }
-    let rows = if keys.len() <= 8 {
+    let rows = if step::linear_lookup(keys.len()) {
         member_words(cells, |cell| keys.contains(cell), absent, negated, ctx)?
     } else {
         keys.sort_unstable();
@@ -710,8 +710,7 @@ fn member_words<T>(
         let (mut matched, mut present) = (0u64, 0u64);
         for (bit, cell) in cells.by_ref().take(64).enumerate() {
             if let Some(cell) = cell {
-                present |= 1u64 << bit;
-                if contains(&cell) { matched |= 1u64 << bit; }
+                (matched, present) = step::record_member(matched, present, bit, contains(&cell));
             }
         }
         let (value, known) = truth::within_words(matched, present, absent);

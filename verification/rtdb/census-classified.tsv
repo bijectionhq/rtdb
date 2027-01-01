@@ -14505,12 +14505,14 @@ rust/crates/eval/src/run.rs	eval_node_masked	shell	thin expression evaluator con
 rust/crates/eval/src/run.rs	eval_one_dynamic_like	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_one_text_score	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_one_value	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	eval_operand	shell	Checks cancellation and routes a demanded cell to the vector reader or recursive row evaluator, borrowing row values where possible.
 rust/crates/eval/src/run.rs	eval_patch_field	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_payload_args	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_predicate_selection	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_regex_predicate	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_right_first	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_row	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	eval_row_call	shell	Uses run_step::plain_row_inputs and calls::evaluated_for_null to select the call path, then assembles arguments and invokes the catalog kernel.
 rust/crates/eval/src/run.rs	eval_row_copy_node	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_row_only	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	eval_run_const	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
@@ -14673,6 +14675,7 @@ rust/crates/eval/src/run/column.rs	evaluate_truth_page	shell	thin columnar eval 
 rust/crates/eval/src/run/column.rs	fill_arguments	shell	Zips inputs with mutable slots and reads the rows selected by column_step::refresh_argument.
 rust/crates/eval/src/run/column.rs	finish_chunked_vectors	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	from_arrow	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
+rust/crates/eval/src/run/column.rs	into_one	shell	Moves a scalar or reads the first cell of the singleton Arrow vector.
 rust/crates/eval/src/run/column.rs	invoke_binary	shell	Uses binary_column_kernel_eligible to select column execution.
 rust/crates/eval/src/run/column.rs	invoke_kernel	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	invoke_rows	shell	Resolves and invokes the scalar kernel for each row.
@@ -14702,6 +14705,7 @@ rust/crates/eval/src/run/column.rs	read_boolean_vector	shell	thin columnar eval 
 rust/crates/eval/src/run/column.rs	read_column_values	shell	Reads selected values into the requested layout.
 rust/crates/eval/src/run/column.rs	read_ref	shell	Borrows the broadcast value or wraps the fallible Vector::read result as owned.
 rust/crates/eval/src/run/column.rs	read_vector	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
+rust/crates/eval/src/run/column.rs	read_vector_one	shell	Runs vector evaluation, polls cancellation and extracts the demanded cell through into_one.
 rust/crates/eval/src/run/column.rs	read_vector_values	shell	thin columnar eval wrapper delegating scalar materialization dispatch, scratch sizing, nullability/cancel checks, unary/binary kernel eligibility, demand coverage, chunk bounds, decimal preservation, and cast widening to column_step
 rust/crates/eval/src/run/column.rs	run_numeric	shell	Reserves numeric scratch, invokes Arrow and charges the result.
 rust/crates/eval/src/run/column.rs	scalar_pair	shell	Identifies two scalar operands.
@@ -14731,6 +14735,7 @@ rust/crates/eval/src/run/column/calls.rs	policy_payloads	shell	evaluates the lea
 rust/crates/eval/src/run/column/calls.rs	policy_remaining	shell	Routes interval and cast calls or reads eager arguments.
 rust/crates/eval/src/run/column/drawn.rs	draw_piece	shell	Reserves storage, evaluates the fresh mask and stores singleton results as scalars.
 rust/crates/eval/src/run/column/drawn.rs	drawn	shell	Reserves page storage and temporarily takes the slot, restoring it after draw and assembly errors.
+rust/crates/eval/src/run/column/drawn.rs	drawn_value	shell	Obtains the cached draw through drawn and extracts its single cell through into_one.
 rust/crates/eval/src/run/column/drawn.rs	drawn_values	shell	Reads the requested rows from the cached column in mask order.
 rust/crates/eval/src/run/column/drawn.rs	no_draws	shell	Constructs the typed column index anomaly for an absent draw slot or piece.
 rust/crates/eval/src/run/column/drawn.rs	open	shell	Resets each volatile slot at the page or row boundary.
@@ -14787,6 +14792,8 @@ rust/crates/eval/src/run/column/selection.rs	holds	shell	passes two read values 
 rust/crates/eval/src/run/column/selection.rs	interleave_pieces	shell	Gathers selected pieces using the gap and pick rules.
 rust/crates/eval/src/run/column/selection.rs	kleene	shell	joins two boolean columns by the verified word table
 rust/crates/eval/src/run/column/selection.rs	lift_bits	shell	passes words to the verified lift
+rust/crates/eval/src/run/column/selection.rs	literal_membership	shell	Checks index eligibility with admits_literal_index and downcasts supported Arrow columns for scan_literals.
+rust/crates/eval/src/run/column/selection.rs	member_words	shell	Streams Arrow cells in words, polls at looks_up intervals and packs record_member results through truth::within_words and truth::not_words.
 rust/crates/eval/src/run/column/selection.rs	membership	shell	Tests remaining candidates while none_ask permits progress.
 rust/crates/eval/src/run/column/selection.rs	merge_vectors	shell	checks that no row has two pieces and interleaves their columns
 rust/crates/eval/src/run/column/selection.rs	merged_type	shell	joins the types of the pieces
@@ -14800,6 +14807,7 @@ rust/crates/eval/src/run/column/selection.rs	passing	shell	joins the conjuncts o
 rust/crates/eval/src/run/column/selection.rs	picked	shell	Reserves and records positions with SelectedPiece::new and gathers arrays through Vector::pick while retaining broadcast scalars.
 rust/crates/eval/src/run/column/selection.rs	places	shell	lists the set places of a bitmap
 rust/crates/eval/src/run/column/selection.rs	resolve_failure	shell	Uses connected to decide whether the right truth absorbs the left failure.
+rust/crates/eval/src/run/column/selection.rs	scan_literals	shell	Reserves key storage, decodes typed literal nodes and selects the lookup implementation with linear_lookup, falling back on failed admission.
 rust/crates/eval/src/run/column/selection.rs	searched_case	shell	passes a CASE to its page path; the step says when it is read again by row
 rust/crates/eval/src/run/column/selection.rs	short_form	shell	joins the comparisons of an IN or a BETWEEN over the page
 rust/crates/eval/src/run/column/selection.rs	take_branch	shell	Evaluates and records a branch only for the selected rows.

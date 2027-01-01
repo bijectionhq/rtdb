@@ -628,7 +628,7 @@ impl<'a> ProgramRun<'a> {
         input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         let policy = dispatch.evaluation_policy();
-        if policy.order != ArgumentOrder::Eager || policy.access != OperandAccess::Values
+        if !run_step::plain_row_inputs(policy.order == ArgumentOrder::Eager, policy.access == OperandAccess::Values)
             || column::calls::evaluated_for_null(policy, args).is_some()
         {
             return self.eval_call(dispatch, args, result_type, input, mask, ctx)?.pop().ok_or_else(row_missing);
