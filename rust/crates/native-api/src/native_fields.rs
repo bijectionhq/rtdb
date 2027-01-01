@@ -191,12 +191,12 @@ pub(crate) enum DeclarationForm {
     Setting(TableSetting),
 }
 
+pub(crate) enum TableAction { Drop, SingleScopePerTx, Erasable }
+
 pub(crate) enum TableSetting {
     Ttl(Option<u64>),
-    Drop,
     Visibility(String),
-    SingleScopePerTx,
-    Erasable,
+    Action(TableAction),
     Current,
     Archive,
 }
@@ -208,10 +208,10 @@ pub(crate) enum TableSetting {
         Change::Index(i) => Some(DeclarationForm::Index(i)),
         Change::Constraint(c) => Some(DeclarationForm::Constraint(c)),
         Change::Ttl(t) => Some(DeclarationForm::Setting(TableSetting::Ttl(t.duration_micros))),
-        Change::Drop(_) => Some(DeclarationForm::Setting(TableSetting::Drop)),
+        Change::Drop(_) => Some(DeclarationForm::Setting(TableSetting::Action(TableAction::Drop))),
         Change::Visibility(v) => Some(DeclarationForm::Setting(TableSetting::Visibility(v.column))),
-        Change::SingleScopePerTx(_) => Some(DeclarationForm::Setting(TableSetting::SingleScopePerTx)),
-        Change::Erasable(_) => Some(DeclarationForm::Setting(TableSetting::Erasable)),
+        Change::SingleScopePerTx(_) => Some(DeclarationForm::Setting(TableSetting::Action(TableAction::SingleScopePerTx))),
+        Change::Erasable(_) => Some(DeclarationForm::Setting(TableSetting::Action(TableAction::Erasable))),
         Change::History(code) => if code == current {
             Some(DeclarationForm::Setting(TableSetting::Current))
         } else if code == archive {
@@ -225,10 +225,10 @@ pub(crate) fn declaration_form(change: Change, current: i32, archive: i32) -> Op
         Change::Index(index) => return Some(DeclarationForm::Index(index)),
         Change::Constraint(constraint) => return Some(DeclarationForm::Constraint(constraint)),
         Change::Ttl(proto::Ttl { duration_micros }) => TableSetting::Ttl(duration_micros),
-        Change::Drop(_) => TableSetting::Drop,
+        Change::Drop(_) => TableSetting::Action(TableAction::Drop),
         Change::Visibility(proto::Visibility { column }) => TableSetting::Visibility(column),
-        Change::SingleScopePerTx(_) => TableSetting::SingleScopePerTx,
-        Change::Erasable(_) => TableSetting::Erasable,
+        Change::SingleScopePerTx(_) => TableSetting::Action(TableAction::SingleScopePerTx),
+        Change::Erasable(_) => TableSetting::Action(TableAction::Erasable),
         Change::History(code) => {
             if code == current { TableSetting::Current }
             else if code == archive { TableSetting::Archive }

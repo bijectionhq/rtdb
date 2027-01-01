@@ -153,3 +153,24 @@ pub(crate) fn key_image<B, T>(include: bool, basis: Option<B>, valid: Option<T>)
         _ => KeyImage::Id,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_database { Some(basis) } else { None },
+))]
+pub(super) fn basis_for_database<T>(basis: T, same_database: bool) -> Option<T> {
+    if same_database { Some(basis) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if requested { image } else { None },
+))]
+pub(super) fn delivered_image<T>(requested: bool, image: Option<T>) -> Option<T> {
+    if requested { image } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if deliver { rows } else { 0usize },
+))]
+pub(super) fn row_limit(deliver: bool, rows: usize) -> usize {
+    if deliver { rows } else { 0 }
+}

@@ -126019,6 +126019,13 @@
         "rust/crates/native-api/src/native_fields.rs"
       ],
       "required": {
+        "rtdb_native_api::transact::transact_step::phase": "rust/crates/native-api/src/transact_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::delivered_image": "rust/crates/native-api/src/grpc/changes_step.rs",
+        "rtdb_native_api::grpc::session_service::session_service_step::enrollment_matches": "rust/crates/native-api/src/grpc/session_service_step.rs",
+        "rtdb_native_api::grpc::session_service::session_service_step::transaction_access": "rust/crates/native-api/src/grpc/session_service_step.rs",
+        "rtdb_native_api::transact::transact_step::constraint_change": "rust/crates/native-api/src/transact_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::basis_for_database": "rust/crates/native-api/src/grpc/changes_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::row_limit": "rust/crates/native-api/src/grpc/changes_step.rs",
         "rtdb_native_api::grpc::capabilities_step::change_features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::key_bounds": "rust/crates/native-api/src/grpc/capabilities_step.rs",
@@ -126090,6 +126097,55 @@
         "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs"
       },
       "controls": {
+        "native_api_phase_step": {
+          "function": "rtdb_native_api::transact::transact_step::phase",
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "if code == before { Phase::Before }",
+          "replace": "if code == before { Phase::After }",
+          "defect": "Count before the wrong transaction phase."
+        },
+        "native_api_delivered_image_step": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::delivered_image",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "    if requested { image } else { None }\n}",
+          "replace": "    if requested { None } else { image }\n}",
+          "defect": "Send an unrequested image."
+        },
+        "native_api_enrollment_matches_step": {
+          "function": "rtdb_native_api::grpc::session_service::session_service_step::enrollment_matches",
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    identity && scope\n}",
+          "replace": "    identity || scope\n}",
+          "defect": "Admit a mismatched replica scope."
+        },
+        "native_api_transaction_access_step": {
+          "function": "rtdb_native_api::grpc::session_service::session_service_step::transaction_access",
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "(any, right_asked(empty, any, all))",
+          "replace": "(all, right_asked(empty, any, all))",
+          "defect": "Skip erasure authorization in mixed writes."
+        },
+        "native_api_constraint_change_step": {
+          "function": "rtdb_native_api::transact::transact_step::constraint_change",
+          "file": "rust/crates/native-api/src/transact_step.rs",
+          "find": "if states_expression(bytes) { return Err(ConstraintError::Expression); }",
+          "replace": "if states_expression(bytes) { return Err(ConstraintError::Missing); }",
+          "defect": "Misreport an unsupported expression as a missing change."
+        },
+        "native_api_basis_for_database_step": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::basis_for_database",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "    if same_database { Some(basis) } else { None }\n}",
+          "replace": "    if same_database { None } else { Some(basis) }\n}",
+          "defect": "Resume a feed on the wrong database."
+        },
+        "native_api_row_limit_step": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::row_limit",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "    if deliver { rows } else { 0 }\n}",
+          "replace": "    if deliver { 0 } else { rows }\n}",
+          "defect": "Deliver rows in progress-only mode."
+        },
         "a_batch_is_sent_past_the_limit": {
           "function": "rtdb_native_api::grpc::query::page_cut::page_cut",
           "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",

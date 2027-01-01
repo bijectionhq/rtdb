@@ -14,7 +14,7 @@ use tonic::Status;
 
 use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::told::field::{present, Refused};
-use rtdb_adapter_api::v1 as proto;
+use rtdb_adapter_api::v1::{self as proto, tables::mutation::Op as WireOp};
 
 use crate::native_fields::{self, CountForm, CountGuardForm, WindowForm, WriteForm};
 
@@ -95,15 +95,17 @@ fn decode_guard(guard: rtdb_adapter_api::v1::tables::Guard, memory: &Arc<MemoryB
                 valid_at: said_time("guard.version.valid_at", version.valid_at)?,
                 expect: version_expected(version.expect)?,
             },
-            WireGuard::CountAtMost(count) => {
-                let CountGuardForm { table: name, range, when } = native_fields::count_guard(count);
-                Guard::CountAtMost {
-                    range: count_range(table(&name)?, range, memory)?,
-                    when: count_phase(when)?,
-                }
-            }
+            WireGuard::CountAtMost(count) => count_guard(native_fields::count_guard(count), memory)?,
         },
     )
+}
+
+fn count_guard(form: CountGuardForm, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
+    let CountGuardForm { table: name, range, when } = form;
+    Ok(Guard::CountAtMost {
+        range: count_range(table(&name)?, range, memory)?,
+        when: count_phase(when)?,
+    })
 }
 
 fn version_expected(expect: Option<proto::version::Expect>) -> Result<Version, Status> {
@@ -116,11 +118,11 @@ fn version_expected(expect: Option<proto::version::Expect>) -> Result<Version, S
 }
 
 fn count_phase(when: i32) -> Result<When, Status> {
-    match proto::When::try_from(when) {
-        Ok(proto::When::Before) => Ok(When::Before),
-        Ok(proto::When::After) => Ok(When::After),
-        Ok(proto::When::Unspecified) => Err(status::incorrect("count.when is missing")),
-        Err(_) => Err(status::incorrect("Invalid count phase")),
+    match step::phase(when, proto::When::Before as i32, proto::When::After as i32, proto::When::Unspecified as i32) {
+        step::Phase::Before => Ok(When::Before),
+        step::Phase::After => Ok(When::After),
+        step::Phase::Missing => Err(status::incorrect("count.when is missing")),
+        step::Phase::Unknown => Err(status::incorrect("Invalid count phase")),
     }
 }
 
@@ -153,43 +155,50 @@ fn decode_branch(ops: Vec<rtdb_adapter_api::v1::tables::Mutation>, memory: &Arc<
 }
 
 fn decode_op(op: rtdb_adapter_api::v1::tables::Mutation, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
-    use rtdb_adapter_api::v1::tables::mutation::Op as WireOp;
-    let decode_ids = |ids: Vec<proto::Cell>| -> Result<Vec<EntityId>, Status> {
-        ids.into_iter().map(|id| entity(Some(id), memory)).collect()
-    };
-    let row = match op.op.ok_or_else(|| status::incorrect("Missing operation"))? {
-        WireOp::PutRows(put) => RowWrite::Put {
-            table: table(&put.table)?,
-            rows: put
-                .rows
-                .into_iter()
-                .map(|row| decode_row(row, memory))
-                .collect::<Result<_, _>>()?,
-            if_absent: present("put.if_absent", put.if_absent).map_err(lost)?,
-        },
-        WireOp::DeleteRows(delete) => RowWrite::Delete {
-            table: table(&delete.table)?,
-            ids: decode_ids(delete.ids)?,
-            valid: match present("delete.ends", delete.ends).map_err(lost)? {
-                proto::delete::Ends::Valid(valid) => Some(interval(valid)?),
-                proto::delete::Ends::FromCommit(()) => None,
-            },
-        },
-        WireOp::EraseRows(erase) => RowWrite::Erase {
-            table: table(&erase.table)?,
-            ids: decode_ids(erase.ids)?,
-        },
+    match op.op.ok_or_else(|| status::incorrect("Missing operation"))? {
+        WireOp::PutRows(put) => decode_put(put, memory).map(|row| branch.write(row)),
+        WireOp::DeleteRows(delete) => decode_delete(delete, memory).map(|row| branch.write(row)),
+        WireOp::EraseRows(erase) => decode_erase(erase, memory).map(|row| branch.write(row)),
+        WireOp::Declare(declare) => decode_declaration(declare, branch, memory, validate_spec),
         WireOp::Define(_) | WireOp::DropTable(_) | WireOp::Put(_) | WireOp::AtomicAdd(_) | WireOp::Erase(_)
         | WireOp::Floor(_) | WireOp::Retract(_) | WireOp::RequireUnique(_) | WireOp::DeleteRow(_) | WireOp::InstantSeries(_) =>
-            return Err(status::incorrect("Unexpected mutation in statement transaction")),
-        WireOp::Declare(declare) => {
-            let table = table(&declare.table)?;
-            let change = declaration(&table, declare.change, memory, validate_spec)?;
-            return branch.declare(table, change).map_err(rtdb_wire::grpc::anomaly);
-        }
-    };
-    branch.write(row);
-    Ok(())
+            Err(status::incorrect("Unexpected mutation in statement transaction")),
+    }
+}
+
+fn decode_put(put: proto::Put, memory: &Arc<MemoryBudget>) -> Result<RowWrite, Status> {
+    Ok(RowWrite::Put {
+        table: table(&put.table)?,
+        rows: put.rows.into_iter().map(|row| decode_row(row, memory)).collect::<Result<_, _>>()?,
+        if_absent: present("put.if_absent", put.if_absent).map_err(lost)?,
+    })
+}
+
+fn decode_ids(ids: Vec<proto::Cell>, memory: &Arc<MemoryBudget>) -> Result<Vec<EntityId>, Status> {
+    ids.into_iter().map(|id| entity(Some(id), memory)).collect()
+}
+
+fn decode_delete(delete: proto::Delete, memory: &Arc<MemoryBudget>) -> Result<RowWrite, Status> {
+    Ok(RowWrite::Delete {
+        table: table(&delete.table)?,
+        ids: decode_ids(delete.ids, memory)?,
+        valid: match present("delete.ends", delete.ends).map_err(lost)? {
+            proto::delete::Ends::Valid(valid) => Some(interval(valid)?),
+            proto::delete::Ends::FromCommit(()) => None,
+        },
+    })
+}
+
+fn decode_erase(erase: proto::Erase, memory: &Arc<MemoryBudget>) -> Result<RowWrite, Status> {
+    Ok(RowWrite::Erase { table: table(&erase.table)?, ids: decode_ids(erase.ids, memory)? })
+}
+
+fn decode_declaration(
+    declare: proto::Declare, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>,
+) -> Result<(), Status> {
+    let table = table(&declare.table)?;
+    let change = declaration(&table, declare.change, memory, validate_spec)?;
+    branch.declare(table, change).map_err(rtdb_wire::grpc::anomaly)
 }
 
 fn declaration(
@@ -214,12 +223,19 @@ fn table_setting(setting: native_fields::TableSetting) -> Declaration {
     use native_fields::TableSetting;
     match setting {
         TableSetting::Ttl(duration) => Declaration::Ttl(duration),
-        TableSetting::Drop => Declaration::Drop,
+        TableSetting::Action(action) => table_action(action),
         TableSetting::Visibility(column) => Declaration::Visibility { column },
-        TableSetting::SingleScopePerTx => Declaration::SingleScopePerTx,
-        TableSetting::Erasable => Declaration::Erasable,
         TableSetting::Current => Declaration::History(HistoryAccess::Current),
         TableSetting::Archive => Declaration::History(HistoryAccess::Archive),
+    }
+}
+
+fn table_action(action: native_fields::TableAction) -> Declaration {
+    use native_fields::TableAction;
+    match action {
+        TableAction::Drop => Declaration::Drop,
+        TableAction::SingleScopePerTx => Declaration::SingleScopePerTx,
+        TableAction::Erasable => Declaration::Erasable,
     }
 }
 
@@ -308,17 +324,21 @@ fn index_options(options: Option<proto::index::Options>) -> Result<BTreeMap<Stri
 
 fn constraint_declaration(table: &TableRef, constraint: proto::Constraint, memory: &Arc<MemoryBudget>) -> Result<Declaration, Status> {
     use proto::constraint::Change;
-    if step::states_expression(constraint.expression.len()) {
-        return Err(status::unsupported("declare.constraint.expression"));
-    }
+    let change = step::constraint_change(constraint.expression.len(), constraint.change).map_err(constraint_error)?;
     let name = constraint.name;
-    match constraint.change {
-        Some(Change::CountRange(count)) => Ok(Declaration::Constraint {
+    match change {
+        Change::CountRange(count) => Ok(Declaration::Constraint {
             name, range: Some(count_range(table.clone(), native_fields::count_constraint(count), memory)?),
         }),
-        Some(Change::Drop(())) => Ok(Declaration::Constraint { name, range: None }),
-        Some(Change::GroupedCount(count)) => Ok(Declaration::GroupedConstraint { name, rule: grouped_count(count)? }),
-        None => Err(status::incorrect("Constraint needs a count range or an explicit drop")),
+        Change::Drop(()) => Ok(Declaration::Constraint { name, range: None }),
+        Change::GroupedCount(count) => Ok(Declaration::GroupedConstraint { name, rule: grouped_count(count)? }),
+    }
+}
+
+fn constraint_error(error: step::ConstraintError) -> Status {
+    match error {
+        step::ConstraintError::Expression => status::unsupported("declare.constraint.expression"),
+        step::ConstraintError::Missing => status::incorrect("Constraint needs a count range or an explicit drop"),
     }
 }
 
@@ -390,31 +410,43 @@ fn bound(value: Bound) -> ValidTimeBound {
 
 /// A bound is signed microseconds, or the microsecond that holds a zoned Arrow timestamp; a naive timestamp names no
 /// instant.
-fn valid_bound(value: Value) -> Result<Timestamp, Status> {
-    let literal = match value {
+fn time_literal(value: Value) -> Literal {
+    match value {
         Value::I64(micros) => Literal::Micros(micros),
         Value::Timestamp { value, unit, timezone: Some(_), .. } => Literal::Zoned(unit.timestamp_micros(value).ok().map(|at| at.0)),
         _ => Literal::Other,
-    };
-    match step::instant(literal) {
+    }
+}
+
+fn valid_bound(value: Value) -> Result<Timestamp, Status> {
+    match step::instant(time_literal(value)) {
         Instant::At(at) => Ok(Timestamp(at)),
         Instant::OutOfRange => Err(status::incorrect("The valid-time bound is out of range")),
         Instant::Unnamed => Err(status::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
     }
 }
 
-fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
-    use proto::interval::{From as Start, To as End};
-    let from = match present("valid.from", valid.from).map_err(lost)? {
+fn interval_start(start: proto::interval::From) -> Said {
+    use proto::interval::From as Start;
+    match start {
         Start::FromMicros(at) => Said::Micros(at),
         Start::FromTxOffsetMicros(offset) => Said::Offset(offset),
         Start::BeginningOfTime(()) => Said::Edge,
-    };
-    let to = match present("valid.to", valid.to).map_err(lost)? {
+    }
+}
+
+fn interval_end(end: proto::interval::To) -> Said {
+    use proto::interval::To as End;
+    match end {
         End::ToMicros(at) => Said::Micros(at),
         End::ToTxOffsetMicros(offset) => Said::Offset(offset),
         End::EndOfTime(()) => Said::Edge,
-    };
+    }
+}
+
+fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
+    let from = interval_start(present("valid.from", valid.from).map_err(lost)?);
+    let to = interval_end(present("valid.to", valid.to).map_err(lost)?);
     valid_interval(from, Some(to))
 }
 
@@ -493,6 +525,12 @@ fn basis(basis: rtdb_wire::v1::Basis) -> Result<Basis, Status> {
     Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly)
 }
 
+fn failed_indices(failed: Vec<usize>) -> Result<Vec<u32>, WriteEnd> {
+    failed.into_iter().map(step::wire_index).collect::<Option<_>>().ok_or_else(|| WriteEnd::behind(
+        Anomaly::from_code(crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame"),
+    ))
+}
+
 /// The reply for `receipt`, carrying the write admission committed with its events exactly as the writer recorded it.
 /// The reply names the key as the client sent it, since the ledger holds only its digest.
 /// The receipt is decided, so an error that keeps it from the client leaves the key unsettled.
@@ -510,13 +548,7 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<rtdb_adapte
         outcome: Some(match receipt.outcome {
             NativeOutcome::Then => Outcome::Then(()),
             NativeOutcome::Otherwise { failed } => Outcome::Otherwise(proto::Otherwise {
-                failed: failed
-                    .into_iter()
-                    .map(step::wire_index)
-                    .collect::<Option<_>>()
-                    .ok_or_else(|| WriteEnd::behind(Anomaly::from_code(
-                        crate::errors::RECEIPT_FRAME, "A failed guard's index does not fit in the wire frame",
-                    )))?,
+                failed: failed_indices(failed)?,
             }),
             NativeOutcome::Refused(anomaly) => Outcome::Refusal(rtdb_adapter_api::v1::tables::Refusal {
                 effect: rtdb_wire::error_codec::table::effect_number(anomaly.effect()),

@@ -159,6 +159,17 @@ impl NativeCall {
 pub(crate) struct ReadPlanCache(Mutex<VecDeque<(Uuid, PreparedSql)>>);
 
 impl ReadPlanCache {
+    fn reuse(&self, scope: Uuid, sql: &str, types: &[LogicalType], plans: Option<&Arc<SharedPlans>>) -> Option<PreparedSql> {
+        let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let index = cached.iter().position(|(name, plan)| {
+            session_service_step::plan_answers(*name == scope, plan.source() == sql, plan.parameter_types() == types)
+        })?;
+        let entry = cached.remove(index)?;
+        let plan = entry.1.clone().with_plan_cache(plans);
+        cached.push_back(entry);
+        Some(plan)
+    }
+
     pub(crate) fn prepare(
         &self,
         scope: Uuid,
@@ -167,15 +178,8 @@ impl ReadPlanCache {
         types: &[LogicalType],
         plans: Option<&Arc<SharedPlans>>,
     ) -> ValueResult<PreparedSql> {
-        {
-            let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(index) = cached.iter().position(|(name, plan)| {
-                session_service_step::plan_answers(*name == scope, plan.source() == sql, plan.parameter_types() == types)
-            }) && let Some(entry) = cached.remove(index) {
-                let plan = entry.1.clone().with_plan_cache(plans);
-                cached.push_back(entry);
-                return Ok(plan);
-            }
+        if let Some(plan) = self.reuse(scope, sql, types, plans) {
+            return Ok(plan);
         }
         let prepared = prepare_read(sql, context, types, plans)?;
         let mut cached = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -235,14 +239,21 @@ impl NativeService {
         self
     }
 
-    pub async fn v1_transact(&self, call: &NativeCall, mut request: rtdb_adapter_api::v1::TransactRequest) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
-        let issued = decode_retry_key(request.retry_identity.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
-        let key = issued.native_ledger_key();
-        let (uses_erasure, right) = asked_right(&request);
+    fn write_attachment(
+        &self, call: &NativeCall, request: &rtdb_adapter_api::v1::TransactRequest,
+    ) -> Result<(Arc<Database>, Right), WriteEnd> {
+        let (uses_erasure, right) = asked_right(request);
         if uses_erasure {
             call.caller.principal.require_erasure(&call.database).map_err(unasked)?;
         }
         let database = self.wire_attachment(call, right).map_err(unasked_status)?;
+        Ok((database, right))
+    }
+
+    pub async fn v1_transact(&self, call: &NativeCall, request: rtdb_adapter_api::v1::TransactRequest) -> Result<rtdb_adapter_api::v1::Receipt, WriteEnd> {
+        let issued = decode_retry_key(request.retry_identity.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
+        let key = issued.native_ledger_key();
+        let (database, right) = self.write_attachment(call, &request)?;
         let admitted = self.admit_attached(call, &database, right).map_err(unasked_status)?;
         let request = transact::request(
             request,
@@ -339,8 +350,11 @@ impl NativeService {
         }
         let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)?;
-        if !session_service_step::replica_identity(target.id, replica.read.database_id(), target.birth_key.len())
-            || !session_service_step::replica_scope(target.pool.as_str(), target.birth_key.as_slice(), replica.read.capability_scope())
+        let identity = session_service_step::replica_identity(target.id, replica.read.database_id(), target.birth_key.len());
+        let scope_matches = session_service_step::replica_scope(
+            target.pool.as_str(), target.birth_key.as_slice(), replica.read.capability_scope(),
+        );
+        if !session_service_step::enrollment_matches(identity, scope_matches)
             || self.node().catalog().database(&call.database).is_ok()
         {
             return Err(status::map_status(placement_changed()));
@@ -434,13 +448,18 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
 fn asked_right(request: &rtdb_adapter_api::v1::TransactRequest) -> (bool, Right) {
     let operations = || request.mutations.iter().chain(&request.otherwise);
     let erases = |op: &rtdb_adapter_api::v1::tables::Mutation| matches!(&op.op, Some(rtdb_adapter_api::v1::tables::mutation::Op::EraseRows(_)));
-    let uses_erasure = operations().any(erases);
-    let right = match session_service_step::right_asked(operations().next().is_none(), uses_erasure, operations().all(erases)) {
+    let (uses_erasure, asked) = session_service_step::transaction_access(
+        operations().next().is_none(), operations().any(erases), operations().all(erases),
+    );
+    (uses_erasure, requested_right(asked))
+}
+
+fn requested_right(asked: Asked) -> Right {
+    match asked {
         Asked::Erase => Right::Erase,
         Asked::Read => Right::Read,
         Asked::Write => Right::Write,
-    };
-    (uses_erasure, right)
+    }
 }
 
 /// `refused` before anybody looked up the key of the call, so it says nothing of an earlier call under it.

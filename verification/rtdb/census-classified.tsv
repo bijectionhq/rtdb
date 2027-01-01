@@ -23526,15 +23526,20 @@ rust/crates/maintenance/src/unit_purge.rs	forget_dropped	shell	unit_purge_step::
 rust/crates/maintenance/src/walk.rs	each	shell	drives the verified walk one awaited answer at a time
 rust/crates/maintenance/src/walk.rs	unless_failed	shell	passes the first failed item to the all-or-first-error decision
 rust/crates/maintenance/src/compact/key.rs	row_key	shell	Passes the place of a row to the rank of its event header.
-rust/crates/native-api/src/grpc/changes.rs	applied_changes	shell	Rechecks the delivery grant, caller and query release before each schema, restore, row and trailer frame.
+rust/crates/native-api/src/grpc/changes.rs	applied_changes	shell	Opens the admitted page and attaches its headers to change_stream.
 rust/crates/native-api/src/grpc/changes.rs	applied_image_array	shell	wraps a retained image buffer or a null Arrow singleton
 rust/crates/native-api/src/grpc/changes.rs	batch_error	shell	converts an Arrow failure to the internal stream status
-rust/crates/native-api/src/grpc/changes.rs	change_batch	shell	Encodes the key and value images selected by row_images and appends the requested position.
+rust/crates/native-api/src/grpc/changes.rs	change_batch	shell	Encodes only the key and delivered_image projections selected by row_images.
+rust/crates/native-api/src/grpc/changes.rs	change_frames	shell	Encodes the schema, restore, rows selected by row_limit and final coverage in wire order.
 rust/crates/native-api/src/grpc/changes.rs	change_images	shell	Translates the five protobuf image modes into their database counterparts.
 rust/crates/native-api/src/grpc/changes.rs	change_key	shell	Serializes the key fields selected by key_image under the image memory reservation.
+rust/crates/native-api/src/grpc/changes.rs	change_order	shell	Renders the protobuf change order or refuses an unknown code.
+rust/crates/native-api/src/grpc/changes.rs	change_rows	shell	Applies row_limit to each group while retaining its cut and row order.
 rust/crates/native-api/src/grpc/changes.rs	change_schema	shell	Adds the erased flag and requested applied position to the Arrow schema.
+rust/crates/native-api/src/grpc/changes.rs	change_stream	shell	Emits schema, restore, row frames and trailer under check_change_page.
 rust/crates/native-api/src/grpc/changes.rs	change_trailer	shell	Encodes the through cut and whole-page coverage flag in the final frame.
-rust/crates/native-api/src/grpc/changes.rs	decode_changes	shell	Parses table names and database cuts and applies admits_interval and deliver_rows before opening the feed.
+rust/crates/native-api/src/grpc/changes.rs	check_change_page	shell	Rechecks the delivery grant, caller and attachment in order.
+rust/crates/native-api/src/grpc/changes.rs	decode_changes	shell	Passes each parsed cursor through basis_for_database before checking admits_interval and deliver_rows.
 rust/crates/native-api/src/grpc/changes.rs	image_allocation	shell	maps a refused image charge to the wire allocation error
 rust/crates/native-api/src/grpc/changes.rs	open_changes	shell	Checks reader authority, opens the admitted page and obtains the initial delivery headers.
 rust/crates/native-api/src/grpc/changes.rs	restored_frame	shell	Encodes the database and restore marker with the cap time selected by restore_time.
@@ -23598,9 +23603,9 @@ rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the c
 rust/crates/native-api/src/grpc/replica.rs	database_id	shell	Forwards the database identifier from the placed replica.
 rust/crates/native-api/src/grpc/replica.rs	read_tokens	shell	Forwards the read tokens from the placed replica.
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
-rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Checks the requested name, obtains session admission and applies replica_identity and replica_scope before checking the local writer catalog.
+rust/crates/native-api/src/grpc/session_service.rs	admit_exact_replica	shell	Applies enrollment_matches to replica identity and scope and refuses a local catalog owner.
 rust/crates/native-api/src/grpc/session_service.rs	advertise	shell	Forwards the mutable capabilities response to advertise_streams for the service features and limits.
-rust/crates/native-api/src/grpc/session_service.rs	asked_right	shell	session_service_step::right_asked decides
+rust/crates/native-api/src/grpc/session_service.rs	asked_right	shell	Projects both mutation branches into transaction_access and renders the selected right.
 rust/crates/native-api/src/grpc/session_service.rs	begin_statement	shell	Installs a child cancellation token and starts the node statement clock on that token.
 rust/crates/native-api/src/grpc/session_service.rs	call	shell	Reads request admission and the traffic lane before constructing the native call.
 rust/crates/native-api/src/grpc/session_service.rs	changes	shell	builds the call and passes the body to v1_changes
@@ -23612,12 +23617,14 @@ rust/crates/native-api/src/grpc/session_service.rs	memory	shell	Borrows the admi
 rust/crates/native-api/src/grpc/session_service.rs	new	shell	refuses a call without a database; session_service_step::request_charge decides the memory
 rust/crates/native-api/src/grpc/session_service.rs	node	shell	Borrows the session service node.
 rust/crates/native-api/src/grpc/session_service.rs	placement_changed	shell	constructs the typed refusal
-rust/crates/native-api/src/grpc/session_service.rs	prepare	shell	session_service_step::plan_answers and plans_full decide
+rust/crates/native-api/src/grpc/session_service.rs	prepare	shell	Tries reuse before preparing and evicts according to plans_full.
 rust/crates/native-api/src/grpc/session_service.rs	prepare_read	shell	session_service_step::is_query decides
 rust/crates/native-api/src/grpc/session_service.rs	query	shell	Builds the admitted call and forwards the request to v1_query.
 rust/crates/native-api/src/grpc/session_service.rs	query_ipc	shell	puts the encapsulated frame into one message
 rust/crates/native-api/src/grpc/session_service.rs	refuse_unknown_headers	shell	Maps the wire header refusal to the native invalid request status.
+rust/crates/native-api/src/grpc/session_service.rs	requested_right	shell	Maps the verified Asked category to the corresponding session right.
 rust/crates/native-api/src/grpc/session_service.rs	retain_request_bytes	shell	passes the bytes and the reservation to retain
+rust/crates/native-api/src/grpc/session_service.rs	reuse	shell	Promotes the cached plan selected by plan_answers while holding the cache lock.
 rust/crates/native-api/src/grpc/session_service.rs	run	shell	runs the work until the call is cancelled
 rust/crates/native-api/src/grpc/session_service.rs	transact	shell	Runs v1_transact under cancellation and reports an interrupted write through WriteEnd::behind.
 rust/crates/native-api/src/grpc/session_service.rs	tx_status	shell	Runs v1_tx_status under cancellation and reports an interrupted lookup with an uncompared key.
@@ -23626,26 +23633,37 @@ rust/crates/native-api/src/grpc/session_service.rs	unasked_status	shell	passes t
 rust/crates/native-api/src/grpc/session_service.rs	v1_transact	shell	asked_right decides the right; then the key is bound and the write admitted
 rust/crates/native-api/src/grpc/session_service.rs	v1_tx_status	shell	resolves the birth of the key and reads its receipt
 rust/crates/native-api/src/grpc/session_service.rs	wire_attachment	shell	Forwards the caller, database, right and cancellation to resolve_and_check and maps admission errors.
+rust/crates/native-api/src/grpc/session_service.rs	write_attachment	shell	Enforces the erasure requirement from transaction_access before resolving the attachment.
 rust/crates/native-api/src/transact.rs	basis	shell	Basis::from_bytes decides
 rust/crates/native-api/src/transact.rs	bound	shell	Translates an absolute or transaction-relative Bound into ValidTimeBound.
 rust/crates/native-api/src/transact.rs	bound_bytes	shell	takes the bytes of a binary or a text value
 rust/crates/native-api/src/transact.rs	cell	shell	names each kind of cell
-rust/crates/native-api/src/transact.rs	constraint_declaration	shell	states_expression decides; decodes each kind of constraint
-rust/crates/native-api/src/transact.rs	count_phase	shell	names each phase and refuses the rest
+rust/crates/native-api/src/transact.rs	constraint_declaration	shell	Renders the change or refusal returned by constraint_change.
+rust/crates/native-api/src/transact.rs	constraint_error	shell	Maps unsupported expression and missing change refusals to distinct statuses.
+rust/crates/native-api/src/transact.rs	count_guard	shell	Projects CountGuardForm through count_range and count_phase.
+rust/crates/native-api/src/transact.rs	count_phase	shell	Renders the phase verdict including separate missing and unknown refusals.
 rust/crates/native-api/src/transact.rs	count_range	shell	limit_of decides over each end of the range
 rust/crates/native-api/src/transact.rs	declaration	shell	Dispatches the checked declaration form to its payload decoder and maps missing or invalid fields to wire errors.
 rust/crates/native-api/src/transact.rs	decode_anchor	shell	requires a locality and decodes it
 rust/crates/native-api/src/transact.rs	decode_branch	shell	decodes the operations in the order of the client
+rust/crates/native-api/src/transact.rs	decode_declaration	shell	Passes a decoded declaration to Branch::declare for table ordering.
+rust/crates/native-api/src/transact.rs	decode_delete	shell	Requires explicit ends and delegates the stated interval to interval_step.
+rust/crates/native-api/src/transact.rs	decode_erase	shell	Pairs a decoded table with its ordered entity ids.
 rust/crates/native-api/src/transact.rs	decode_guard	shell	decodes each kind of guard
+rust/crates/native-api/src/transact.rs	decode_ids	shell	Decodes each entity in wire order under the request budget.
 rust/crates/native-api/src/transact.rs	decode_op	shell	Decodes mutation fields in request order and shares entity decoding between delete and erase.
+rust/crates/native-api/src/transact.rs	decode_put	shell	Decodes rows in order and requires the explicit if_absent flag.
 rust/crates/native-api/src/transact.rs	decode_retry_key	shell	ClientKey::until decides
 rust/crates/native-api/src/transact.rs	decode_row	shell	takes the id and the valid time out of the cells and decodes the rest
 rust/crates/native-api/src/transact.rs	entity	shell	reads the id from its column, or from the literal
+rust/crates/native-api/src/transact.rs	failed_indices	shell	Converts each failed guard with wire_index and keeps a nonrepresentable receipt unsettled.
 rust/crates/native-api/src/transact.rs	grouped_count	shell	limit_of decides over the width; copies the other fields
 rust/crates/native-api/src/transact.rs	index_declaration	shell	index_plan decides
 rust/crates/native-api/src/transact.rs	index_kind	shell	names each kind of index
 rust/crates/native-api/src/transact.rs	index_options	shell	copies the options into the names of the specification
 rust/crates/native-api/src/transact.rs	interval	shell	Requires both delete bounds and projects them into valid_interval.
+rust/crates/native-api/src/transact.rs	interval_end	shell	Projects the stated upper bound for interval_step.
+rust/crates/native-api/src/transact.rs	interval_start	shell	Projects the stated lower bound for interval_step.
 rust/crates/native-api/src/transact.rs	literal	shell	takes the value of a literal cell and refuses the others
 rust/crates/native-api/src/transact.rs	lost	shell	puts the refusal of a field into words
 rust/crates/native-api/src/transact.rs	options_given	shell	names the options that are given
@@ -23660,7 +23678,9 @@ rust/crates/native-api/src/transact.rs	schema_declaration	shell	schema_bytes and
 rust/crates/native-api/src/transact.rs	side_index	shell	names the kind and hands the options to the validator of the specification
 rust/crates/native-api/src/transact.rs	status_anchor	shell	decodes the anchor where the request names one
 rust/crates/native-api/src/transact.rs	table	shell	TableRef::parse decides
-rust/crates/native-api/src/transact.rs	table_setting	shell	Wraps each decoded table property in its transaction declaration.
+rust/crates/native-api/src/transact.rs	table_action	shell	Renders the payload-free table action selected by declaration_form.
+rust/crates/native-api/src/transact.rs	table_setting	shell	Renders the fixed action, payload or history access selected by declaration_form.
+rust/crates/native-api/src/transact.rs	time_literal	shell	Projects signed microseconds or a zoned timestamp conversion for instant.
 rust/crates/native-api/src/transact.rs	valid_bound	shell	instant decides over the value
 rust/crates/native-api/src/transact.rs	valid_interval	shell	Builds ValidTime from the two bounds returned by interval_step.
 rust/crates/native-api/src/transact.rs	version_expected	shell	names each expectation

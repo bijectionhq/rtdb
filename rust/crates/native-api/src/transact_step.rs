@@ -238,3 +238,34 @@ pub(super) fn states_expression(bytes: usize) -> bool {
 pub(super) fn wire_index(index: usize) -> Option<u32> {
     if index <= u32::MAX as usize { Some(index as u32) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Phase { Before, After, Missing, Unknown }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum ConstraintError { Expression, Missing }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires before != after, before != unspecified, after != unspecified,
+    ensures
+        out is Before <==> code == before,
+        out is After <==> code == after,
+        out is Missing <==> code == unspecified,
+        out is Unknown <==> code != before && code != after && code != unspecified,
+))]
+pub(super) fn phase(code: i32, before: i32, after: i32, unspecified: i32) -> Phase {
+    if code == before { Phase::Before }
+    else if code == after { Phase::After }
+    else if code == unspecified { Phase::Missing }
+    else { Phase::Unknown }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures bytes > 0 ==> out == Err(ConstraintError::Expression),
+        bytes == 0 && change == None ==> out == Err(ConstraintError::Missing),
+        change matches Some(value) ==> (bytes == 0 ==> out == Ok(value)),
+))]
+pub(super) fn constraint_change<T>(bytes: usize, change: Option<T>) -> Result<T, ConstraintError> {
+    if states_expression(bytes) { return Err(ConstraintError::Expression); }
+    match change { Some(value) => Ok(value), None => Err(ConstraintError::Missing) }
+}

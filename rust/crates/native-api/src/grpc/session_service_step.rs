@@ -101,3 +101,20 @@ pub(super) fn plans_full(kept: usize, room: usize) -> bool {
 pub(super) fn is_query(writes: bool, selects_settings: bool) -> bool {
     !writes && !selects_settings
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == any,
+        out.1 is Erase <==> any && all,
+        out.1 is Read <==> empty && !(any && all),
+        out.1 is Write <==> !empty && !(any && all),
+))]
+pub(super) fn transaction_access(empty: bool, any: bool, all: bool) -> (bool, Asked) {
+    (any, right_asked(empty, any, all))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> identity && scope,
+))]
+pub(super) fn enrollment_matches(identity: bool, scope: bool) -> bool {
+    identity && scope
+}

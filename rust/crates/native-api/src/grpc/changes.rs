@@ -13,7 +13,7 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_adapter_feeds::feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes};
+use rtdb_adapter_feeds::feeds::{Reach, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes};
 use rtdb_session::{MaterializedDelivery, node_runtime::Database};
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 use {rtdb_storage_encoding::{id::TableRef, logical::TimeUnit, ordered::StructFields, value::Value}, rtdb_value::timestamp::Timestamp};
@@ -80,45 +80,65 @@ impl NativeService {
         request: rtdb_adapter_api::v1::ChangesScan,
     ) -> Result<Response<Output<rtdb_adapter_api::v1::ChangesFrame>>, Status> {
         let observe_positions = request.observe_applied_positions;
-        let OpenedChanges { page, images, deliver_rows, delivery, headers } =
-            self.open_changes(&call, &database, request).await?;
-        let schema = change_schema(observe_positions);
-        let service = self.clone();
-        let memory = Arc::clone(call.memory());
-        let stream: Output<rtdb_adapter_api::v1::ChangesFrame> = Box::pin(async_stream::try_stream! {
-            let through = page.through;
-            let check_page = || async {
-                delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                service.renew_caller(&call).await?;
-                service.check_query_delivery(&call, &database)
-            };
-            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
-            let database_id = bytes::Bytes::copy_from_slice(&through.database_id());
-            let schema_frame = changes_ipc(database_id.clone(), wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            check_page().await?;
-            yield schema_frame;
-            if let Some(mark) = page.restored {
-                check_page().await?;
-                yield restored_frame(through.database_id(), mark);
-            }
-            for group in page.groups {
-                for row in group.rows.into_iter().filter(|_| deliver_rows) {
-                    service.check_attachment(&call, &database)?;
-                    let batch = change_batch(&row, group.cut, images, observe_positions, &schema, &memory)?;
-                    for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
-                        let frame = changes_ipc(database_id.clone(), frame, &memory)?;
-                        check_page().await?;
-                        yield frame;
-                    }
-                }
-            }
-            check_page().await?;
-            yield change_trailer(through, page.coverage.reach());
-        });
-        let mut response = Response::new(stream);
+        let mut opened = self.open_changes(&call, &database, request).await?;
+        let headers = std::mem::take(&mut opened.headers);
+        let mut response = Response::new(self.clone().change_stream(call, database, opened, observe_positions));
         *response.metadata_mut() = headers;
         Ok(response)
     }
+
+    async fn check_change_page(&self, delivery: &MaterializedDelivery, call: &NativeCall, database: &Arc<Database>) -> Result<(), Status> {
+        delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        self.renew_caller(call).await?;
+        self.check_query_delivery(call, database)
+    }
+
+    fn change_stream(
+        self, call: NativeCall, database: Arc<Database>, opened: OpenedChanges, observe_positions: bool,
+    ) -> Output<proto::ChangesFrame> {
+        let OpenedChanges { page, images, deliver_rows, delivery, .. } = opened;
+        Box::pin(async_stream::try_stream! {
+            use futures::TryStreamExt;
+            let frames = self.change_frames(&call, &database, page, images, deliver_rows, observe_positions);
+            futures::pin_mut!(frames);
+            while let Some(frame) = frames.try_next().await? {
+                self.check_change_page(&delivery, &call, &database).await?;
+                yield frame;
+            }
+        })
+    }
+
+    fn change_frames<'a>(
+        &'a self, call: &'a NativeCall, database: &'a Arc<Database>, page: ChangePage,
+        images: ChangeImages, deliver_rows: bool, observe_positions: bool,
+    ) -> impl futures::Stream<Item = Result<proto::ChangesFrame, Status>> + Send + 'a {
+        async_stream::try_stream! {
+            let schema = change_schema(observe_positions);
+            let memory = call.memory();
+            let mut encoder = wire::Encoder::new(&schema, memory).map_err(status::map_status)?;
+            let database_id = bytes::Bytes::copy_from_slice(&page.through.database_id());
+            let data = wire::schema_data(&schema, memory).map_err(status::map_status)?;
+            yield changes_ipc(database_id.clone(), data, memory)?;
+            if let Some(mark) = page.restored {
+                yield restored_frame(page.through.database_id(), mark);
+            }
+            for (cut, row) in change_rows(page.groups, deliver_rows) {
+                self.check_attachment(call, database)?;
+                let batch = change_batch(&row, cut, images, observe_positions, &schema, memory)?;
+                for frame in encoder.batch(&batch, memory).map_err(status::map_status)? {
+                    yield changes_ipc(database_id.clone(), frame, memory)?;
+                }
+            }
+            yield change_trailer(page.through, page.coverage.reach());
+        }
+    }
+}
+
+fn change_rows(groups: Vec<ChangeGroup>, deliver: bool) -> impl Iterator<Item = (TimedCut, ChangeRow)> {
+    groups.into_iter().flat_map(move |group| {
+        let count = step::row_limit(deliver, group.rows.len());
+        group.rows.into_iter().take(count).map(move |row| (group.cut, row))
+    })
 }
 
 fn change_trailer(through: Basis, reach: Reach) -> rtdb_adapter_api::v1::ChangesFrame {
@@ -130,8 +150,7 @@ fn decode_changes(request: rtdb_adapter_api::v1::ChangesScan, database_id: [u8; 
     let tables = tables(&request.tables)?;
     let read_basis = |basis: rtdb_wire::v1::Basis| {
         let cut = Basis::from_bytes(&basis.value).map_err(|_| cursor_expired())?;
-        if cut.database_id() != database_id { return Err(cursor_expired()); }
-        Ok(cut)
+        step::basis_for_database(cut, cut.database_id() == database_id).ok_or_else(cursor_expired)
     };
     let after = request.after.map(read_basis).transpose()?;
     let until = request.until.map(read_basis).transpose()?;
@@ -140,16 +159,18 @@ fn decode_changes(request: rtdb_adapter_api::v1::ChangesScan, database_id: [u8; 
     if !step::admits_interval(wait.as_millis(), MAX_WAIT.as_millis(), request.limit, MAX_CHANGE_GROUPS, bounds) {
         return Err(status::incorrect("Invalid Changes interval, limit or wait"));
     }
-    let order = match proto::Order::try_from(request.order)
-        .map_err(|_| status::incorrect("Unknown change order"))?
-    {
-        proto::Order::Ascending => ChangeOrder::Ascending,
-        proto::Order::Descending => ChangeOrder::Descending,
-    };
+    let order = change_order(request.order)?;
     let images = change_images(request.images)?;
     let deliver_rows = step::deliver_rows(request.progress_only, images)
         .ok_or_else(|| status::incorrect("Progress-only Changes requires IMAGES_NONE"))?;
     Ok((Changes { tables, after, until, order, images, limit: request.limit as usize, wait }, deliver_rows))
+}
+
+fn change_order(order: i32) -> Result<ChangeOrder, Status> {
+    match proto::Order::try_from(order).map_err(|_| status::incorrect("Unknown change order"))? {
+        proto::Order::Ascending => Ok(ChangeOrder::Ascending),
+        proto::Order::Descending => Ok(ChangeOrder::Descending),
+    }
 }
 
 fn change_images(value: i32) -> Result<ChangeImages, Status> {
@@ -195,8 +216,8 @@ fn change_batch(
     let id = row.id.as_value();
     let key = change_key(include.key, row, &id, memory)?;
     let encode = |image: &Arc<StructFields<Value>>| write_change_image(image, &id, row.valid, memory);
-    let before = row.before.as_ref().filter(|_| include.before).map(encode).transpose()?;
-    let after = row.after.as_ref().filter(|_| include.after).map(encode).transpose()?;
+    let before = step::delivered_image(include.before, row.before.as_ref()).map(encode).transpose()?;
+    let after = step::delivered_image(include.after, row.after.as_ref()).map(encode).transpose()?;
     let key = applied_image_array(key).map_err(batch_error)?;
     let before = applied_image_array(before).map_err(batch_error)?;
     let after = applied_image_array(after).map_err(batch_error)?;
