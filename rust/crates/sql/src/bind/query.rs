@@ -1481,21 +1481,21 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             Some(alias) => identifier(&alias.name).normalized(),
             None => binding.name.table.table.clone(),
         };
-        let mut visible: Vec<String> = match alias.filter(|a| !a.columns.is_empty()) {
-            Some(alias) => alias.columns.iter().map(|column| identifier(column).normalized()).collect(),
-            None => binding.columns.keys().cloned().collect(),
+        let visible = match alias.filter(|a| !a.columns.is_empty()) {
+            Some(alias) => {
+                let mut seen = BTreeSet::new();
+                alias.columns.iter().map(|column| identifier(column).normalized())
+                    .filter(|name| Self::retain_visible(name, !seen.insert(name.clone()))).collect()
+            }
+            None => binding.columns.keys().filter(|name| Self::retain_visible(name, false)).cloned().collect(),
         };
-        Self::retain_visible(&mut visible);
         (qualifier, visible)
     }
 
-    fn retain_visible(visible: &mut Vec<String>) {
-        let mut seen = BTreeSet::new();
-        visible.retain(|name| {
-            let internal = rtdb_schema_vocab::SystemColumn::from_name(name)
-                .is_some_and(|col| col.addressability() == rtdb_schema_vocab::Addressability::Internal);
-            query_bind_step::visible_name(internal, !seen.insert(name.clone()))
-        });
+    fn retain_visible(name: &str, duplicate: bool) -> bool {
+        let internal = rtdb_schema_vocab::SystemColumn::from_name(name)
+            .is_some_and(|col| col.addressability() == rtdb_schema_vocab::Addressability::Internal);
+        query_bind_step::visible_name(internal, duplicate)
     }
 
     fn append_period_columns(&self, requested: &mut Vec<String>, purpose: TablePurpose) {
@@ -1512,8 +1512,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
     }
 
-    fn base_table_requested_columns(&self, binding: &TableBinding, visible: &[String], purpose: TablePurpose) -> Vec<String> {
-        let mut requested = visible.to_vec();
+    fn base_table_requested_columns(&self, binding: &TableBinding, mut requested: Vec<String>, purpose: TablePurpose) -> Vec<String> {
         // An external row has no identity and no history here, so a system column of it is an unknown name.
         if binding.source().is_external() { return requested; }
         Self::append_system_columns(&mut requested);
@@ -1542,27 +1541,31 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         &mut self,
         binding: &TableBinding,
         requested: Vec<String>,
-        visible: &[String],
+        visible_count: usize,
         purpose: TablePurpose,
         field_qualifier: &ColumnQualifier,
         system_time: &TemporalFilter,
-    ) -> Result<(Vec<Field>, Vec<Field>, Vec<Field>)> {
-        let (mut columns, mut periods, mut output) = (Vec::with_capacity(requested.len()), Vec::new(), Vec::with_capacity(requested.len()));
-        for name in requested {
-            let period = rtdb_schema_vocab::Period::from_name(name.as_str()).is_some();
-            let ty = Self::base_table_column_type(binding, name.as_str(), purpose, system_time);
-            let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
+    ) -> Result<(Vec<Field>, Option<Vec<Field>>)> {
+        let mut fields = Vec::with_capacity(requested.len());
+        for (position, name) in requested.into_iter().enumerate() {
+            let ty = Self::base_table_column_type(binding, &name, purpose, system_time);
+            let mut field = self.expressions.ids.field(name, None, ty)?;
             field.qualifier = Some(field_qualifier.clone());
-            if !visible.contains(&name) { self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
-            if query_bind_step::computed_period(purpose == TablePurpose::Query, period) { periods.push(field.clone()); } else { columns.push(field.clone()); }
-            output.push(field);
+            if position >= visible_count { self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
+            fields.push(field);
         }
-        Ok((columns, periods, output))
+        let period = |field: &Field| rtdb_schema_vocab::Period::from_name(&field.name).is_some();
+        if query_bind_step::computed_period(purpose == TablePurpose::Query, fields.iter().any(period)) {
+            let columns = fields.iter().filter(|field| !period(field)).cloned().collect();
+            Ok((columns, Some(fields)))
+        } else {
+            Ok((fields, None))
+        }
     }
 
-    fn project_base_table_periods(relation: Arc<Relation>, output: Vec<Field>, periods: Vec<Field>) -> Result<Arc<Relation>> {
+    fn project_base_table_periods(relation: Arc<Relation>, output: Vec<Field>) -> Result<Arc<Relation>> {
         let expressions = output.into_iter().map(|field| {
-            let expr = if periods.iter().any(|period| period.id == field.id) {
+            let expr = if rtdb_schema_vocab::Period::from_name(&field.name).is_some() {
                 let (from, to) = query_bind_step::period_endpoints(&field.name);
                 let endpoint = |name| {
                     relation.schema().fields().iter().find(|field| field.name == name)
@@ -1615,7 +1618,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let binding = resolve_table(self.queries.input.catalog, &names, &self.queries.input.options.search_path)?;
         let (valid_time, system_time) = Self::scan_times(&binding, purpose, !temporal.is_empty(), valid_time, system_time)?;
         let (qualifier, visible) = Self::base_table_visible_columns(&binding, alias);
-        let requested = self.base_table_requested_columns(&binding, &visible, purpose);
+        // The extra system and period names are appended after all wildcard-visible fields.
+        let visible_count = visible.len();
+        let requested = self.base_table_requested_columns(&binding, visible, purpose);
         let field_qualifier = query_bind_step::scan_qualifier(
             purpose == TablePurpose::Query,
             || ColumnQualifier::BaseTable {
@@ -1625,13 +1630,16 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             },
             || ColumnQualifier::Alias(Arc::from(qualifier.as_str())),
         );
-        let (columns, periods, output) = self.build_base_table_fields(&binding, requested, &visible, purpose, &field_qualifier, &system_time)?;
+        let (columns, output) = self.build_base_table_fields(&binding, requested, visible_count, purpose, &field_qualifier, &system_time)?;
         let scan = Scan {
             table: binding, columns, valid_time, system_time, clamp_valid_time,
             access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
         };
         let relation = self.bind_scan(scan, purpose, &qualifier)?;
-        if periods.is_empty() { Ok(relation) } else { Self::project_base_table_periods(relation, output, periods) }
+        match output {
+            Some(output) => Self::project_base_table_periods(relation, output),
+            None => Ok(relation),
+        }
     }
 
     fn configure_mutation_scan_extent(scan: &mut Scan, erase: bool) -> Result<()> {

@@ -151,6 +151,21 @@ fn temporal_projection_resolves_hidden_columns_without_expanding_wildcards() {
 }
 
 #[test]
+fn wildcards_keep_visible_periods_and_system_aliases_in_first_occurrence_order() {
+    let input = query("SELECT f.*, f._system_time AS p FROM foo AS f(region, _valid_time, region, _iid, price)");
+    assert_eq!(
+        input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(),
+        ["region", "_valid_time", "_iid", "price", "p"],
+    );
+    let columns = &find_scan(&input).columns;
+    assert_eq!(columns.iter().filter(|field| field.name == "_iid").count(), 1);
+    for endpoint in ["_valid_from", "_valid_to", "_system_from", "_system_to"] {
+        assert!(columns.iter().any(|field| field.name == endpoint));
+    }
+    assert!(!columns.iter().any(|field| matches!(field.name.as_str(), "_valid_time" | "_system_time")));
+}
+
+#[test]
 fn insert_records_selects_named_fields_in_column_list_order() {
     let sql = r#"INSERT INTO foo ("Where", _id, absent) RECORDS
         {_id: 1, "Where": 2, discarded: 1 / 0}, {_id: 3, discarded: 4}"#;
