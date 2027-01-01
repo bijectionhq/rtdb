@@ -1960,8 +1960,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-contract/src/key/path.rs",
-          "find": "path.push_str(text);",
-          "replace": "path.push_str(\"\");"
+          "find": "let text = base.as_str();\n            path.push_str(text);",
+          "replace": "let text = base.as_str();\n            path.push_str(\"\");"
         }
       ],
       "expect": [
@@ -2011,8 +2011,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-contract/src/key/path.rs",
-          "find": "let mut path = allocate(size);",
-          "replace": "let mut path = allocate(0);"
+          "find": "let size = space.extent(root, key);\n        if size > isize::MAX as usize { return Err(size); }\n        let mut path = allocate(size);",
+          "replace": "let size = space.extent(root, key);\n        if size > isize::MAX as usize { return Err(size); }\n        let mut path = allocate(0);"
         }
       ],
       "expect": [

@@ -87542,28 +87542,28 @@
         "fold_catalog_pages_census_shape_late_split": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::splits",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "{ rows > 64 }",
-          "replace": "{ rows > 65 }",
+          "find": "rows > 512 || changes > 512 - rows",
+          "replace": "rows > 513 || changes > 513 - rows",
           "defect": "Leave a 65-row census page unsplit."
         },
         "fold_catalog_pages_census_shape_reject_singleton": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_leaf",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "rows > 0 && !splits(rows)",
-          "replace": "rows > 1 && !splits(rows)",
+          "find": "rows > 0 && !splits(rows, changes)",
+          "replace": "rows > 1 && !splits(rows, changes)",
           "defect": "Reject a one-row census leaf."
         },
         "fold_catalog_pages_census_shape_reject_single_child": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::is_branch",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "children > 0 && depth < KEY_BYTES as usize",
-          "replace": "children > 1 && depth < KEY_BYTES as usize",
+          "find": "children > 0 && children <= 16 && depth < KEY_BYTES as usize",
+          "replace": "children > 1 && children <= 16 && depth < KEY_BYTES as usize",
           "defect": "Reject a branch with exactly one child."
         },
         "fold_catalog_pages_census_shape_repeat_table_byte": {
           "function": "rtdb_fold_persisted::catalog_image::pages::census_shape::byte_at",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/census_shape.rs",
-          "find": "else { table[depth - 16] }",
+          "find": "else { table[at - 16] }",
           "replace": "else { table[0] }",
           "defect": "Use the first table byte at every depth in the table half of the key."
         },
