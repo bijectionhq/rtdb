@@ -1636,18 +1636,26 @@ mod decisions {
             for effect in &tx.effects {
                 self.collect_effect_index_read(tx, effect, snapshot, &mut placements, &mut typed_writes, &mut sql_vector_rows, &mut keys);
             }
-            let erase_statistics = self.needs_erase_statistics_reads(tx);
+            self.complete_index_reads(tx, typed_writes, sql_vector_rows, &mut keys);
+            keys
+        }
+
+        fn complete_index_reads(&self, tx: &ResolvedTransact, typed_writes: bool, sql_vector_rows: bool, keys: &mut BTreeSet<ReadKey>) {
+            let statistics = self.needs_erase_statistics_reads(tx);
+            if state_step::index_reads_needs_definitions(typed_writes, statistics) {
+                self.collect_definition_read(tx, statistics, keys);
+            }
+            if state_step::index_reads_needs_routers(typed_writes, statistics, sql_vector_rows) {
+                router_reads(self.head().snapshot(), keys);
+            }
+        }
+
+        fn collect_definition_read(&self, tx: &ResolvedTransact, statistics: bool, keys: &mut BTreeSet<ReadKey>) {
             let registry = crate::typed::cells::definitions();
-            let writes_definitions = tx.effects.iter().any(|effect| effect.written_table() == Some(&registry));
-            if state_step::index_reads_needs_definitions(typed_writes, erase_statistics)
-                && (writes_definitions || erase_statistics || crate::typed::derive::cached_registry(self.head()).is_none())
-            {
+            let writes = tx.effects.iter().any(|effect| effect.written_table() == Some(&registry));
+            if state_w47_step::registry_bypass(writes, statistics) || crate::typed::derive::cached_registry(self.head()).is_none() {
                 keys.insert(whole_table(&registry));
             }
-            if state_step::index_reads_needs_routers(typed_writes, erase_statistics, sql_vector_rows) {
-                router_reads(snapshot, &mut keys);
-            }
-            keys
         }
 
         fn needs_erase_statistics_reads(&self, tx: &ResolvedTransact) -> bool {
@@ -1661,36 +1669,62 @@ mod decisions {
             placements: &mut BTreeMap<&'e TableRef, &'e rtdb_storage_encoding::id::PlacementClass>,
             typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
         ) {
-            if let Effect::Place { table, placement } = effect {
-                placements.insert(table, placement);
-                *typed_writes |= db_writer::typed_data_table(table);
-            }
+            *typed_writes |= Self::record_placement(effect, placements);
             let Some(table) = effect.written_table() else { return };
             let typed = db_writer::typed_data_table(table);
             let sql = self.index_definition(tx, table);
-            let sql_ordered = sql.is_some_and(|definition| !definition.indexes.is_empty());
-            let has_maintained = sql.into_iter().flat_map(|def| def.maintained_sql_indexes(tx.receipt.system_time.0))
-                .any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind));
-            if !state_step::index_reads_needs_table(typed, sql_ordered, has_maintained) { return; }
-            let class = match placements.get(table).copied() { Some(c) => c, None => snapshot.placement(table) };
+            if !Self::needs_table_read(tx, sql, typed) { return; }
+            let class = match placements.get(table) { Some(class) => *class, None => snapshot.placement(table) };
             let Some(iid) = self.effect_index_iid(tx, table, effect, class, snapshot, sql) else { return };
             self.insert_effect_index_key(tx, table, effect, class, iid, sql, typed, typed_writes, sql_vector_rows, keys);
+        }
+
+        fn record_placement<'e>(
+            effect: &'e Effect, placements: &mut BTreeMap<&'e TableRef, &'e rtdb_storage_encoding::id::PlacementClass>,
+        ) -> bool {
+            let Effect::Place { table, placement } = effect else { return false };
+            placements.insert(table, placement);
+            db_writer::typed_data_table(table)
+        }
+
+        fn needs_table_read(tx: &ResolvedTransact, sql: Option<&BranchTable>, typed: bool) -> bool {
+            let ordered = sql.is_some_and(|definition| !definition.indexes.is_empty());
+            let maintained = sql.into_iter().flat_map(|def| def.maintained_sql_indexes(tx.receipt.system_time.0))
+                .any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind));
+            state_step::index_reads_needs_table(typed, ordered, maintained)
+        }
+
+        fn index_read_from(effect: &Effect, head_time: Timestamp) -> Timestamp {
+            match effect {
+                Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } => valid.lower().min(head_time),
+                Effect::Erase { .. } | Effect::EraseVersions { .. } | Effect::EraseIid { .. } | Effect::CountGroup { .. }
+                | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FamilyErase { .. }
+                | Effect::RowsOwed { .. } | Effect::FoldExpired { .. } => Timestamp::MIN,
+            }
+        }
+
+        fn maintains_search(tx: &ResolvedTransact, sql: Option<&BranchTable>) -> bool {
+            sql.into_iter().flat_map(|def| def.maintained_sql_indexes(tx.receipt.system_time.0))
+                .any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
+        }
+
+        fn invalidates_checkpoint(&self, tx: &ResolvedTransact, table: &TableRef) -> bool {
+            tx.text_erase().is_none_or(|evidence| {
+                state_w47_step::checkpoint_sources(evidence.has_sources(), self.head().meta.has_unbacked_text_checkpoints(table))
+            })
         }
 
         fn effect_index_iid(
             &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_storage_encoding::id::PlacementClass,
             snapshot: &rtdb_fold_persisted::snapshot::Snapshot, sql: Option<&BranchTable>,
         ) -> Option<rtdb_storage_encoding::id::Iid> {
-            let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
-            match effect {
-                // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
-                Effect::EraseVersions { iid, .. } if class.column().is_some_and(|column| column != "_id")
-                    && tx.text_erase().is_none_or(|evidence| {
-                        evidence.has_sources() && self.head().meta.has_unbacked_text_checkpoints(table)
-                    })
-                    && sql_indexes().any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) => Some(*iid),
-                other => written_effect_iid(other, table, class, snapshot),
-            }
+            let Effect::EraseVersions { iid, .. } = effect else {
+                return written_effect_iid(effect, table, class, snapshot);
+            };
+            // Only legacy SQL checkpoint invalidation needs the erased version to locate its place.
+            let placed = class.column().is_some_and(|column| column != "_id");
+            state_w47_step::erased_version_read(placed, self.invalidates_checkpoint(tx, table), Self::maintains_search(tx, sql))
+                .then_some(*iid)
         }
 
         #[allow(clippy::too_many_arguments)]
@@ -1700,13 +1734,8 @@ mod decisions {
             typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
         ) {
             let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
-            let locates = effect.is_erase() && !class.is_home()
-                && sql_indexes().any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND);
-            let head_time = self.head().cut().system_time;
-            let from = match effect {
-                Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } => valid.lower().min(head_time),
-                _ => Timestamp::MIN,
-            };
+            let locates = state_w47_step::index_history(effect.is_erase(), class.is_home(), Self::maintains_search(tx, sql));
+            let from = Self::index_read_from(effect, self.head().cut().system_time);
             keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
             *typed_writes |= typed;
             *sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format_keys::vector_index_spec::VECTOR_KIND);
@@ -1782,9 +1811,12 @@ mod decisions {
         }
 
         fn index_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
+            self.effective_definition(tx, table).filter(|definition| !definition.dropped)
+        }
+
+        fn effective_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
             tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, definition)| definition)
                 .or_else(|| self.head().meta.table(table))
-                .filter(|definition| !definition.dropped)
         }
 
         fn sql_text_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
@@ -1809,22 +1841,60 @@ mod decisions {
             Ok(())
         }
 
+        fn sql_key_events<'k, 'r>(
+            key: &'k ReadKey, reads: &'r ReadSet,
+        ) -> Result<Option<(&'k TableRef, &'r [rtdb_format::event::StoredEvent])>> {
+            match key {
+                ReadKey::Point { table, iid } => Ok(Some((table, reads.point(table, *iid)?))),
+                ReadKey::Believed { table, iid, from } => Ok(Some((table, reads.standing(table, *iid, *from)?))),
+                ReadKey::Since { .. } | ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. }
+                | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Receipt { .. }
+                | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => Ok(None),
+            }
+        }
+
         fn collect_sql_key_bootstrap(
             &self, tx: &ResolvedTransact, key: &ReadKey, reads: &ReadSet,
             asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
         ) -> Result<()> {
-            let (table, events) = match key {
-                ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
-                ReadKey::Believed { table, iid, from } => (table, reads.standing(table, *iid, *from)?),
-                _ => return Ok(()),
-            };
+            let Some((table, events)) = Self::sql_key_events(key, reads)? else { return Ok(()) };
             let Some(definition) = self.sql_text_definition(tx, table) else { return Ok(()) };
             let class = self.head().snapshot().placement(table);
             if class.is_home() { return self.collect_sql_place_bootstrap(tx, table, definition, b"", reads, asked, bootstrap); }
+            self.collect_sql_events(tx, table, definition, events, reads, asked, bootstrap)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn collect_sql_events(
+            &self, tx: &ResolvedTransact, table: &TableRef, definition: &BranchTable, events: &[rtdb_format::event::StoredEvent],
+            reads: &ReadSet, asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
+        ) -> Result<()> {
             for event in events {
                 if let rtdb_format::event::StoredOperation::Put(cells) = &event.operation {
-                    self.collect_sql_place_bootstrap(tx, table, definition, &rtdb_fold_persisted::index::sql::put_place(table, class, cells)?, reads, asked, bootstrap)?;
+                    self.collect_sql_put_bootstrap(tx, table, definition, cells, reads, asked, bootstrap)?;
                 }
+            }
+            Ok(())
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn collect_sql_put_bootstrap(
+            &self, tx: &ResolvedTransact, table: &TableRef, definition: &BranchTable, cells: &StructFields<Value>,
+            reads: &ReadSet, asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
+        ) -> Result<()> {
+            let class = self.head().snapshot().placement(table);
+            let place = rtdb_fold_persisted::index::sql::put_place(table, class, cells)?;
+            self.collect_sql_place_bootstrap(tx, table, definition, &place, reads, asked, bootstrap)
+        }
+
+        fn collect_sql_effect_bootstrap(
+            &self, tx: &ResolvedTransact, effect: &Effect, reads: &ReadSet,
+            asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
+        ) -> Result<()> {
+            let Effect::Put { table, cells, .. } = effect else { return Ok(()) };
+            let Some(definition) = self.sql_text_definition(tx, table) else { return Ok(()) };
+            if !self.head().snapshot().placement(table).is_home() {
+                return self.collect_sql_put_bootstrap(tx, table, definition, cells, reads, asked, bootstrap);
             }
             Ok(())
         }
@@ -1837,13 +1907,7 @@ mod decisions {
                 self.collect_sql_key_bootstrap(tx, key, reads, &mut asked, &mut bootstrap)?;
             }
             for effect in &tx.effects {
-                let Effect::Put { table, cells, .. } = effect else { continue };
-                let Some(definition) = self.sql_text_definition(tx, table) else { continue };
-                let class = self.head().snapshot().placement(table);
-                if !class.is_home() {
-                    let place = rtdb_fold_persisted::index::sql::put_place(table, class, cells)?;
-                    self.collect_sql_place_bootstrap(tx, table, definition, &place, reads, &mut asked, &mut bootstrap)?;
-                }
+                self.collect_sql_effect_bootstrap(tx, effect, reads, &mut asked, &mut bootstrap)?;
             }
             Ok(bootstrap)
         }
@@ -1855,12 +1919,12 @@ mod decisions {
             visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
         ) -> Asked {
             use crate::typed::derive;
-            let forgets = begun.contains(&target.key) || derive::name_left_behind(&self.head().meta, &target.key, &target.projection);
+            let forgets = state_w47_step::epoch_forgotten(begun.contains(&target.key), derive::name_left_behind(&self.head().meta, &target.key, &target.projection));
             let told = tx.text_writes().is_some_and(|updates| {
                 derive::recorded_name(&target.key, &target.projection, updates.projections())
-                    .is_some_and(|name| name != target.key || updates.covers(&name, place))
+                    .is_some_and(|name| state_w47_step::projection_told(name == target.key, updates.covers(&name, place)))
             });
-            let retiring = tx.text_erase().is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place));
+            let retiring = tx.text_erase().is_some_and(|evidence| state_w47_step::retiring_place(evidence.has_sources(), evidence.covers_place(table, place)));
             Asked {
                 held: derive::typed_held(self.head().meta.current_text_checkpoint(&target.key, place, visibility)),
                 due: false, forgets, told, retiring,
@@ -1873,11 +1937,28 @@ mod decisions {
             target: &rtdb_index::derive::IndexTarget<'_, rtdb_schema::model::ColumnDef>,
             visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
         ) -> bool {
-            if !matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. })
-                || tx.text_erase().is_some_and(|evidence| evidence.covers(&target.key, place))
-            { return false; }
+            let text = matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. });
+            let covered = tx.text_erase().is_some_and(|evidence| evidence.covers(&target.key, place));
+            if !state_w47_step::bootstrap_candidate(text, covered) { return false; }
             needs_legacy_typed_erase(tx, effect)
                 || text_place_step::Rows::All == rows_to_read(self.epoch_bootstrap_asked(tx, table, place, target, visibility, begun))
+        }
+
+        fn epoch_metadata<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> (u64, Option<&'a str>) {
+            let definition = self.effective_definition(tx, table);
+            let generation = definition.map_or(0, |definition| definition.generation);
+            let visibility = definition.and_then(|definition| definition.visibility.as_ref()).map(|v| v.column.as_str());
+            (generation, visibility)
+        }
+
+        fn epoch_definition<'d>(
+            &self, table: &TableRef,
+            definitions: &'d BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
+        ) -> Option<(rtdb_schema::model::TableName, &'d rtdb_schema::model::Defined)> {
+            let name = rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
+            let defined = definitions.get(&name)?;
+            state_w47_step::epoch_available(defined.def.valid_time(), self.head().snapshot().contains_table(table))
+                .then_some((name, defined))
         }
 
         fn effect_epoch_bootstrap_key(
@@ -1887,12 +1968,8 @@ mod decisions {
         ) -> Option<ReadKey> {
             use crate::typed::derive;
             let (table, place) = effect_epoch_table_place(tx, effect)?;
-            let name = rtdb_schema::model::TableName::new(&table.schema, &table.table)?;
-            let defined = definitions.get(&name)?;
-            if defined.def.valid_time() || !self.head().snapshot().contains_table(table) { return None; }
-            let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head().meta.table(table));
-            let generation = definition.map_or(0, |definition| definition.generation);
-            let visibility = definition.and_then(|definition| definition.visibility.as_ref()).map(|v| v.column.as_str());
+            let (name, defined) = self.epoch_definition(table, definitions)?;
+            let (generation, visibility) = self.epoch_metadata(tx, table);
             let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
                 derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
             });
@@ -2606,6 +2683,19 @@ fn written_effect_iid(
     }
 }
 
+fn registry_put<'a>(effect: &'a Effect, registry: &TableRef) -> Option<&'a StructFields<Value>> {
+    let Effect::Put { table, cells, .. } = effect else { return None };
+    (table == registry).then_some(cells)
+}
+
+fn read_epoch_definitions(
+    reads: &ReadSet, registry: &TableRef,
+) -> Result<BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>> {
+    crate::typed::derive::registry_definitions(
+        reads.range(registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
+    )
+}
+
 fn epoch_definitions_with_tx_puts(
     head: &HeadState, tx: &ResolvedTransact, reads: &ReadSet,
 ) -> Result<(
@@ -2613,21 +2703,27 @@ fn epoch_definitions_with_tx_puts(
     BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
 )> {
     let registry = crate::typed::cells::definitions();
-    let has_def_puts = tx.effects.iter().any(|effect| matches!(effect, Effect::Put { table, .. } if table == &registry));
-    if !has_def_puts && let Some(cached) = crate::typed::derive::cached_registry(head) {
+    let mut puts = tx.effects.iter().filter_map(|effect| registry_put(effect, &registry)).peekable();
+    if puts.peek().is_none() && let Some(cached) = crate::typed::derive::cached_registry(head) {
         return Ok((cached.registry_only(), BTreeMap::new()));
     }
-    let mut definitions = crate::typed::derive::registry_definitions(
-        reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
-    )?;
+    let definitions = read_epoch_definitions(reads, &registry)?;
+    overlay_epoch_definitions(definitions, puts)
+}
+
+fn overlay_epoch_definitions<'a>(
+    mut definitions: BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
+    puts: impl Iterator<Item = &'a StructFields<Value>>,
+) -> Result<(
+    std::sync::Arc<BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>>,
+    BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
+)> {
     let mut replaced = BTreeMap::new();
-    for effect in &tx.effects {
-        if let Effect::Put { table, cells, .. } = effect && table == &registry {
-            let defined = crate::typed::cells::decode_definition(cells)?;
-            let name = defined.def.table.clone();
-            let previous = definitions.insert(name.clone(), defined);
-            replaced.entry(name).or_insert(previous);
-        }
+    for cells in puts {
+        let defined = crate::typed::cells::decode_definition(cells)?;
+        let name = defined.def.table.clone();
+        let previous = definitions.insert(name.clone(), defined);
+        replaced.entry(name).or_insert(previous);
     }
     Ok((std::sync::Arc::new(definitions), replaced))
 }
@@ -2645,19 +2741,21 @@ fn guard_read_keys<S>(
     meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys, head_time: Timestamp,
     request: &GuardedWriteOf<S>, keys: &mut BTreeSet<ReadKey>,
 ) {
-    for guard in request.requires.iter().chain(&request.guards) {
-        match guard {
-            Guard::Version { table, id, valid_at, .. } => {
-                let from = valid_at.map_or(head_time, |at| at.min(head_time));
-                keys.insert(row_read(table, lineage_keys.table(table).of(id), from));
-            }
-            Guard::CountAtMost { range, .. } => {
-                if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
-                    keys.insert(db_writer::count_key(range, index, at));
-                }
-            }
-            Guard::Unchanged(_) => {}
+    keys.extend(request.requires.iter().chain(&request.guards)
+        .filter_map(|guard| guard_read_key(meta, lineage_keys, head_time, guard)));
+}
+
+fn guard_read_key(
+    meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys, head_time: Timestamp, guard: &Guard,
+) -> Option<ReadKey> {
+    match guard {
+        Guard::Version { table, id, valid_at, .. } => {
+            let from = valid_at.map_or(head_time, |at| at.min(head_time));
+            Some(row_read(table, lineage_keys.table(table).of(id), from))
         }
+        Guard::CountAtMost { range, .. } => range.valid_at.zip(count_index(meta, range))
+            .map(|(at, index)| db_writer::count_key(range, index, at)),
+        Guard::Unchanged(_) => None,
     }
 }
 
@@ -2696,6 +2794,13 @@ fn erased_row_read_keys(
     iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
 }
 
+fn locality_id(cell: &Cell) -> Option<EntityId> {
+    match cell {
+        Cell::Value(value) => value.owned_entity_id().ok(),
+        Cell::TxTime | Cell::TxBasis => None,
+    }
+}
+
 fn put_row_read_keys(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
     table: &TableRef, rows: &[Row], keys: &mut BTreeSet<ReadKey>,
@@ -2703,37 +2808,38 @@ fn put_row_read_keys(
     let row_iids = rtdb_storage_encoding::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
     let column = row_iids.locality_column().map(str::to_owned);
     keys.extend(rows.iter().filter_map(|row| {
-        let locality = column.as_deref().and_then(|col| match row.cells.get(col) {
-            Some(Cell::Value(value)) => match value.owned_entity_id() { Ok(id) => Some(id), Err(_) => None },
-            _ => None,
-        });
+        let locality = column.as_deref().and_then(|col| row.cells.get(col)).and_then(locality_id);
         written_row_read_key(snapshot, head_time, table, &row.id, locality.as_ref(), row.valid)
     }));
+}
+
+fn collect_deleted_keys<'a>(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp, table: &TableRef, valid: Option<ValidTime>,
+    rows: impl Iterator<Item = (&'a EntityId, Option<&'a EntityId>)>, keys: &mut BTreeSet<ReadKey>,
+) {
+    keys.extend(rows.filter_map(|(id, locality)| written_row_read_key(snapshot, head_time, table, id, locality, valid)));
+}
+
+fn collect_erased_keys<'a>(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool, table: &TableRef,
+    rows: impl Iterator<Item = (&'a EntityId, Option<&'a EntityId>)>, keys: &mut BTreeSet<ReadKey>,
+) {
+    keys.extend(rows.flat_map(|(id, locality)| erased_row_read_keys(meta, snapshot, learned, table, id, locality)));
 }
 
 fn row_effect_read_keys(
     meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
     learned: bool, effect: &RowEffect, keys: &mut BTreeSet<ReadKey>,
 ) {
+    let table = effect.table();
     match effect {
-        RowEffect::Put { table, rows, .. } => { put_row_read_keys(snapshot, head_time, table, rows, keys); constrained(meta, table, keys); }
-        RowEffect::Delete { table, ids, valid } => {
-            keys.extend(ids.iter().filter_map(|id| written_row_read_key(snapshot, head_time, table, id, None, *valid)));
-            constrained(meta, table, keys);
-        }
-        RowEffect::DeletePlaced { table, rows, valid } => {
-            keys.extend(rows.iter().filter_map(|row| written_row_read_key(snapshot, head_time, table, &row.id, Some(&row.locality), *valid)));
-            constrained(meta, table, keys);
-        }
-        RowEffect::Erase { table, ids, .. } => {
-            keys.extend(ids.iter().flat_map(|id| erased_row_read_keys(meta, snapshot, learned, table, id, None)));
-            constrained(meta, table, keys);
-        }
-        RowEffect::ErasePlaced { table, rows, .. } => {
-            keys.extend(rows.iter().flat_map(|row| erased_row_read_keys(meta, snapshot, learned, table, &row.id, Some(&row.locality))));
-            constrained(meta, table, keys);
-        }
+        RowEffect::Put { rows, .. } => put_row_read_keys(snapshot, head_time, table, rows, keys),
+        RowEffect::Delete { ids, valid, .. } => collect_deleted_keys(snapshot, head_time, table, *valid, ids.iter().map(|id| (id, None)), keys),
+        RowEffect::DeletePlaced { rows, valid, .. } => collect_deleted_keys(snapshot, head_time, table, *valid, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
+        RowEffect::Erase { ids, .. } => collect_erased_keys(meta, snapshot, learned, table, ids.iter().map(|id| (id, None)), keys),
+        RowEffect::ErasePlaced { rows, .. } => collect_erased_keys(meta, snapshot, learned, table, rows.iter().map(|r| (&r.id, Some(&r.locality))), keys),
     }
+    constrained(meta, table, keys);
 }
 
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows
@@ -2750,18 +2856,23 @@ pub(super) fn read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     guard_read_keys(meta, lineage_keys, head_time, request, &mut keys);
-    if let Some(adapter) = &request.adapter {
-        super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, Some(snapshot), &mut keys);
-        router_reads(snapshot, &mut keys);
-        if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
-            for table in adapter.submit.borrow().tables() { constrained(meta, &table.table_ref(), &mut keys); }
-        }
-    }
+    adapter_read_keys(meta, snapshot, request, &mut keys);
     for branch in [&request.then, &request.otherwise] {
         catalog_read_keys(&branch.catalog, &mut keys);
         for effect in &branch.rows { row_effect_read_keys(meta, snapshot, head_time, learned, effect, &mut keys); }
     }
     keys
+}
+
+fn adapter_read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWriteOf<S>, keys: &mut BTreeSet<ReadKey>,
+) {
+    let Some(adapter) = &request.adapter else { return };
+    super::adapter_resolve::read_keys(snapshot.lineage_keys(), &|table| snapshot.placement(table).clone(), adapter, meta, Some(snapshot), keys);
+    router_reads(snapshot, keys);
+    if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
+        for table in adapter.submit.borrow().tables() { constrained(meta, &table.table_ref(), keys); }
+    }
 }
 
 /// A range constraint is a count; a grouped one is the fold's own count, read from the metadata.

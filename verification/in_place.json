@@ -211422,6 +211422,15 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::state::state_w47_step::bootstrap_candidate": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::checkpoint_sources": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::epoch_available": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::epoch_forgotten": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::erased_version_read": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::index_history": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::projection_told": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::registry_bypass": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+        "rtdb_tx::transact::state::state_w47_step::retiring_place": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::cache_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::guard_suffix": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::propagate_witness": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
@@ -212295,6 +212304,69 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_bootstrap_candidate_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::bootstrap_candidate",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    text && !covered\n",
+          "replace": "    text && covered\n",
+          "defect": "Bootstrap only covered text targets."
+        },
+        "tx_checkpoint_sources_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::checkpoint_sources",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    sources && unbacked\n",
+          "replace": "    sources || unbacked\n",
+          "defect": "Treat backed checkpoints as unbacked."
+        },
+        "tx_epoch_available_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::epoch_available",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    !valid_time && present\n",
+          "replace": "    valid_time && present\n",
+          "defect": "Bootstrap valid-time tables instead of ordinary tables."
+        },
+        "tx_epoch_forgotten_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::epoch_forgotten",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    begun || abandoned\n",
+          "replace": "    begun && abandoned\n",
+          "defect": "Keep an abandoned projection until restart."
+        },
+        "tx_erased_version_read_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::erased_version_read",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    placed && invalidates && search\n",
+          "replace": "    placed && search\n",
+          "defect": "Read an erased version without checkpoint invalidation."
+        },
+        "tx_index_history_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::index_history",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    erase && !home && search\n",
+          "replace": "    erase && home && search\n",
+          "defect": "Invert the placement condition for history."
+        },
+        "tx_projection_told_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::projection_told",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    !same || covered\n",
+          "replace": "    same || covered\n",
+          "defect": "Accept the current projection without coverage."
+        },
+        "tx_registry_bypass_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::registry_bypass",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    writes || statistics\n",
+          "replace": "    writes && statistics\n",
+          "defect": "Reuse a stale registry for definition writes without erasures."
+        },
+        "tx_retiring_place_mutant": {
+          "function": "rtdb_tx::transact::state::state_w47_step::retiring_place",
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "    sources && covered\n",
+          "replace": "    sources || covered\n",
+          "defect": "Retire an uncovered place."
+        },
         "tx_cache_at_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor::view_step::cache_at",
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",

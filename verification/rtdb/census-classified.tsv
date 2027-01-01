@@ -36090,6 +36090,28 @@ rust/crates/tx/src/transact/state.rs	adapter_publication_plain	shell	Projects wh
 rust/crates/tx/src/transact/state.rs	adapter_request_plain	shell	Projects which request parts are empty to rebind_step::plain_request, which decides.
 rust/crates/tx/src/transact/state.rs	adapter_staged_and_witnesses_plain	shell	Projects which evidence lists are empty to rebind_step::plain_evidence, which decides.
 rust/crates/tx/src/transact/state.rs	owed_notice	shell	Projects the newest notice of the owed erases.
+rust/crates/tx/src/transact/state.rs	adapter_read_keys	shell	Collects adapter and router reads and visits constrained tables.
+rust/crates/tx/src/transact/state.rs	collect_definition_read	shell	Projects registry writes and statistics to registry_bypass before consulting the head cache.
+rust/crates/tx/src/transact/state.rs	collect_deleted_keys	shell	Projects placed and unplaced deletes into standing read keys.
+rust/crates/tx/src/transact/state.rs	collect_erased_keys	shell	Expands erased row identifiers into storage read keys.
+rust/crates/tx/src/transact/state.rs	collect_sql_effect_bootstrap	shell	Routes non-home SQL puts to place bootstrap.
+rust/crates/tx/src/transact/state.rs	collect_sql_events	shell	Visits put events for SQL place bootstrap.
+rust/crates/tx/src/transact/state.rs	collect_sql_put_bootstrap	shell	Decodes a put location and hands it to place bootstrap.
+rust/crates/tx/src/transact/state.rs	complete_index_reads	shell	Passes accumulated write facts to the definition and router read rules.
+rust/crates/tx/src/transact/state.rs	effective_definition	shell	Looks up the transaction definition before the head definition.
+rust/crates/tx/src/transact/state.rs	epoch_definition	shell	Looks up the definition and projects validity and snapshot membership to epoch_available.
+rust/crates/tx/src/transact/state.rs	epoch_metadata	shell	Projects the effective table generation and visibility column.
+rust/crates/tx/src/transact/state.rs	guard_read_key	shell	Projects guard operands into storage keys.
+rust/crates/tx/src/transact/state.rs	index_read_from	shell	Projects the lower endpoint of interval writes at the head cut.
+rust/crates/tx/src/transact/state.rs	invalidates_checkpoint	shell	Projects erase evidence and head checkpoint backing to checkpoint_sources.
+rust/crates/tx/src/transact/state.rs	locality_id	shell	Extracts literal entity identifiers for placement lookup.
+rust/crates/tx/src/transact/state.rs	maintains_search	shell	Scans maintained declarations for the search kind.
+rust/crates/tx/src/transact/state.rs	needs_table_read	shell	Projects declared and maintained indexes to index_reads_needs_table.
+rust/crates/tx/src/transact/state.rs	overlay_epoch_definitions	shell	Applies registry puts in order while retaining each original definition.
+rust/crates/tx/src/transact/state.rs	read_epoch_definitions	shell	Reads the registry range and passes current events to the registry decoder.
+rust/crates/tx/src/transact/state.rs	record_placement	shell	Records a placement in effect order and reports its table kind.
+rust/crates/tx/src/transact/state.rs	registry_put	shell	Borrows the cells of registry puts in effect order.
+rust/crates/tx/src/transact/state.rs	sql_key_events	shell	Fetches event slices for point and believed reads.
 rust/crates/tx-derive/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry	shell	Hands the metadata and snapshot of the head to cached_registry_parts.
 rust/crates/tx-derive/src/typed/derive.rs	cached_registry_parts	shell	Reads the memo slot of the head under its lock; derive_step::registry_memo_current decides whether it still answers.
