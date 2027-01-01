@@ -1,5 +1,7 @@
 {
-  "requires": ["history-boundaries"],
+  "requires": [
+    "history-boundaries"
+  ],
   "checks": [
     {
       "paths": [
@@ -132,7 +134,7 @@
         "rust/crates/log/src/writer.rs"
       ],
       "require": {
-        "only the committed backend outcome supplies a verified append with its cursor and proof": "fn from\\(reply: logkeeper::AppendOutcome\\) -> Self \\{\\s*match reply \\{\\s*logkeeper::AppendOutcome::Committed\\(verified\\) => Self::Committed\\(VerifiedAppend \\{\\s*at: Lsn\\(verified\\.at\\.0\\),\\s*cursor: LogCursor\\(verified\\.through_cursor\\),\\s*proof: portable\\(verified\\.proof\\),\\s*\\}\\),\\s*logkeeper::AppendOutcome::Refused\\(reason\\) => Self::Refused\\(reason\\.into\\(\\)\\),\\s*logkeeper::AppendOutcome::Unknown\\(claim\\) => Self::Unknown\\(Claim\\(claim\\)\\),\\s*logkeeper::AppendOutcome::NeedsRoll\\(reason\\) => Self::NeedsRoll\\(match reason \\{\\s*logkeeper::Reason::GenerationChanged => RollReason::GenerationChanged,\\s*logkeeper::Reason::Lifetime => RollReason::Lifetime,\\s*logkeeper::Reason::Capacity => RollReason::Capacity,\\s*logkeeper::Reason::Reseal => RollReason::Reseal,\\s*\\}\\),\\s*\\}\\s*\\}"
+        "only the committed backend outcome supplies a verified append with its cursor and proof": "fn from\\(reply: logkeeper::AppendOutcome\\) -> Self \\{\\s*match reply \\{\\s*logkeeper::AppendOutcome::Committed\\(verified\\) => Self::Committed\\(VerifiedAppend \\{\\s*at: Lsn\\(verified\\.at\\.0\\),\\s*cursor: LogCursor\\(verified\\.through_cursor\\),\\s*proof: portable\\(verified\\.proof\\),\\s*\\}\\),\\s*logkeeper::AppendOutcome::Refused\\(reason\\) => Self::Refused\\(reason\\.into\\(\\)\\),\\s*logkeeper::AppendOutcome::Unknown\\(claim\\) => Self::Unknown\\(Claim\\(claim\\)\\),\\s*logkeeper::AppendOutcome::NeedsRoll\\(reason\\) => Self::NeedsRoll\\(roll_reason\\(reason\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {
@@ -165,7 +167,7 @@
         "rust/crates/log/src/frame.rs"
       ],
       "require": {
-        "the batch encodes every frame in order at its own position under one database and epoch": "fn encode\\(&self, at: Lsn\\) -> Bytes \\{\\s*let mut bytes = BytesMut::with_capacity\\(FRAME_HEADER_BYTES \\+ self\\.body\\.len\\(\\)\\);\\s*bytes\\.put_slice\\(FRAME_FORMAT\\);\\s*bytes\\.put_slice\\(&self\\.cut\\.database_id\\(\\)\\);\\s*bytes\\.put_u64\\(at\\.0\\);\\s*bytes\\.put_u64\\(self\\.cut\\.version\\(\\)\\.0\\);\\s*bytes\\.put_u64\\(self\\.epoch\\.0\\);\\s*bytes\\.put_slice\\(&self\\.body\\);\\s*bytes\\.freeze\\(\\)\\s*\\}[\\s\\S]*?pub fn new\\(at: Lsn, frames: &\\[Frame\\]\\) -> Result<Self, StorageRefusal> \\{\\s*let first = frames\\.first\\(\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\?;\\s*let database = first\\.cut\\.database;\\s*let mut payloads = Vec::with_capacity\\(frames\\.len\\(\\)\\);\\s*for \\(index, frame\\) in frames\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if !adapter_step::joins_batch\\(frame\\.cut\\.database == database, frame\\.epoch == first\\.epoch\\) \\{\\s*return Err\\(StorageRefusal::Invalid\\);\\s*\\}\\s*let offset = u64::try_from\\(index\\)\\.map_err\\(\\|_\\| StorageRefusal::Invalid\\)\\?;\\s*let position = adapter_step::batch_position\\(at\\.0, offset\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\?;\\s*payloads\\.push\\(frame\\.encode\\(Lsn\\(position\\)\\)\\);\\s*\\}\\s*Ok\\(Self \\{ database, at, epoch: first\\.epoch, payloads \\}\\)\\s*\\}"
+        "the batch encodes every frame in order at its own position under one database and epoch": "fn encode\\(&self, at: Lsn\\) -> Bytes \\{\\s*let mut bytes = BytesMut::with_capacity\\(FRAME_HEADER_BYTES \\+ self\\.body\\.len\\(\\)\\);\\s*bytes\\.put_slice\\(FRAME_FORMAT\\);\\s*bytes\\.put_slice\\(&self\\.cut\\.database_id\\(\\)\\);\\s*bytes\\.put_u64\\(at\\.0\\);\\s*bytes\\.put_u64\\(self\\.cut\\.version\\(\\)\\.0\\);\\s*bytes\\.put_u64\\(self\\.epoch\\.0\\);\\s*bytes\\.put_slice\\(&self\\.body\\);\\s*bytes\\.freeze\\(\\)\\s*\\}[\\s\\S]*?pub fn new\\(at: Lsn, frames: &\\[Frame\\]\\) -> Result<Self, StorageRefusal> \\{\\s*let first = frames\\.first\\(\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\?;\\s*let database = first\\.cut\\.database;\\s*let mut payloads = Vec::with_capacity\\(frames\\.len\\(\\)\\);\\s*for \\(index, frame\\) in frames\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let position = adapter_step::member_position\\(\\s*at\\.0, index, frame\\.cut\\.database == database, frame\\.epoch == first\\.epoch,\\s*\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\?;\\s*payloads\\.push\\(frame\\.encode\\(Lsn\\(position\\)\\)\\);\\s*\\}\\s*Ok\\(Self \\{ database, at, epoch: first\\.epoch, payloads \\}\\)\\s*\\}"
       }
     },
     {

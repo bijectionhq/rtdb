@@ -9,12 +9,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: erase_part = RTDB.Erase.PartRead.expirySource
-pub closed spec fn expiry_source_spec<T>(expires: bool, missing: usize, ended: Option<T>) -> Option<T> {
+pub open spec fn expiry_source_spec<T>(expires: bool, missing: usize, ended: Option<T>) -> Option<T> {
     if expires && missing == 0 { ended } else { None }
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.countDebt
-pub closed spec fn count_debt_spec(missing: usize, erased: usize) -> bool {
+pub open spec fn count_debt_spec(missing: usize, erased: usize) -> bool {
     missing > 0 && erased > 0
 }
 

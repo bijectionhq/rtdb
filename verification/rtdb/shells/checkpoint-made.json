@@ -128,7 +128,7 @@
         "rust/crates/log/src/writer.rs"
       ],
       "require": {
-        "a park succeeds only on the requested sealed position and root": "pub async fn park\\(&self, through: Lsn, digest: \\[u8; 32\\]\\) -> Result<\\(\\), MutationError> \\{\\s*if !adapter_step::parkable\\(digest == \\[0; 32\\], through\\.0\\) \\{\\s*return Err\\(MutationError::Refused\\(StorageRefusal::Invalid\\)\\);\\s*\\}\\s*let parked = self\\.0\\.park\\(logkeeper::Lsn\\(through\\.0\\), digest, None\\)\\.await\\?;\\s*match parked\\.phase \\{\\s*logkeeper::Phase::Sealed \\{ through: position, root \\} if adapter_step::parked_as_asked\\(position\\.0, through\\.0, root == digest\\) => Ok\\(\\(\\)\\),\\s*_ => Err\\(MutationError::Unknown\\),\\s*\\}\\s*\\}"
+        "a park succeeds only on the requested sealed position and root": "pub async fn park\\(&self, through: Lsn, digest: \\[u8; 32\\]\\) -> Result<\\(\\), MutationError> \\{\\s*if !adapter_step::parkable\\(digest == \\[0; 32\\], through\\.0\\) \\{\\s*return Err\\(MutationError::Refused\\(StorageRefusal::Invalid\\)\\);\\s*\\}\\s*let parked = self\\.0\\.park\\(logkeeper::Lsn\\(through\\.0\\), digest, None\\)\\.await\\?;\\s*let \\(position, root\\) = installed_seal\\(parked\\.phase\\)\\.ok_or\\(MutationError::Unknown\\)\\?;\\s*adapter_step::parked_as_asked\\(position, through\\.0, root == digest\\)\\s*\\.then_some\\(\\(\\)\\)\\.ok_or\\(MutationError::Unknown\\)\\s*\\}"
       }
     },
     {
