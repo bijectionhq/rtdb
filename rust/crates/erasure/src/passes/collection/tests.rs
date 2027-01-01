@@ -219,6 +219,13 @@ impl rtdb_recovery_proof::replaced::ControlStatements for SignsAsOne {
 fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
     let blob = MemoryBlobStore::new("ns-collection");
     let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
+    fixture_with_provider(keyrings, blob, opened, retirement)
+}
+
+fn fixture_with_provider(
+    keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>, blob: Arc<MemoryBlobStore>,
+    opened: rtdb_blob::OpenedProvider, retirement: rtdb_blob::RetirementHandle,
+) -> (Fixture, Arc<UnitStore>) {
     let (keys, key_retirement) = rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
