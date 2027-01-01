@@ -26,6 +26,11 @@ use super::{
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::TimeUnit, period_relation::Period}};
 
+pub(in crate::codec) enum TemporalTags {
+    Json,
+    Transit,
+}
+
 enum Temporal<'a> {
     Date(i64),
     Time(i128),
@@ -95,17 +100,25 @@ impl<'a> Temporal<'a> {
         })
     }
 
-    fn text(self) -> Result<(&'static str, String)> {
+    fn text(self, tags: TemporalTags) -> Result<(&'static str, String)> {
+        let tag = |json: &'static str, transit: &'static str| match tags {
+            TemporalTags::Json => json,
+            TemporalTags::Transit => transit,
+        };
         Ok(match self {
-            Self::Date(days) => ("xt:date", date_text(days)?),
-            Self::Time(value) => ("xt:time", time_text(value, false)?),
+            Self::Date(days) => (tag("xt:date", "time/date"), date_text(days)?),
+            Self::Time(value) => (tag("xt:time", "time/time"), time_text(value, false)?),
             Self::Timestamp(value, unit, zone) => (
-                scalar_step::timestamp_tag(zone.is_some(), "xt:timestamp", "xt:timestamptz"),
+                scalar_step::timestamp_tag(
+                    zone.is_some(),
+                    tag("xt:timestamp", "time/date-time"),
+                    tag("xt:timestamptz", "time/zoned-date-time"),
+                ),
                 timestamp_text(value, unit, zone, TextDialect::Iso8601)?,
             ),
-            Self::Duration(value) => ("xt:duration", duration_text(value)),
+            Self::Duration(value) => (tag("xt:duration", "time/duration"), duration_text(value)),
             Self::Interval(months, days, nanos) => {
-                ("xt:interval", interval_text(months, days, nanos))
+                (tag("xt:interval", "xtdb/interval"), interval_text(months, days, nanos))
             }
         })
     }
@@ -120,8 +133,8 @@ fn duration_ticks(array: &dyn arrow_array::Array, row: usize, unit: &arrow_schem
     }
 }
 
-pub(super) fn temporal_text(cell: ArrowCell<'_>) -> Result<Option<(&'static str, String)>> {
-    Temporal::read(cell).map(Temporal::text).transpose()
+pub(in crate::codec) fn temporal_text(cell: ArrowCell<'_>, tags: TemporalTags) -> Result<Option<(&'static str, String)>> {
+    Temporal::read(cell).map(|value| value.text(tags)).transpose()
 }
 
 pub(super) fn write_scalar(

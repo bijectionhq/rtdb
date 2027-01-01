@@ -24,7 +24,8 @@ use std::sync::Arc;
 mod arrow_step;
 mod scalar;
 use arrow_step::{Stored, Wanted};
-use scalar::{json_integer, range_bounds, temporal_text, write_scalar};
+pub(in crate::codec) use scalar::{TemporalTags, temporal_text};
+use scalar::{json_integer, range_bounds, write_scalar};
 
 /// One writer's scratch for a run of cells on the same budget.
 /// The caller covers the small float buffer alongside its row encoders.
@@ -906,7 +907,7 @@ fn json_temporal(
     output: &mut impl Write,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
-    if let Some((tag, text)) = temporal_text(cell)? {
+    if let Some((tag, text)) = temporal_text(cell, TemporalTags::Json)? {
         let text = if arrow_step::drops_zone(ld, tag == "xt:timestamptz") {
             text.split('[').next().unwrap_or(&text)
         } else {
@@ -954,7 +955,7 @@ fn json_leaf_key(
         }
         (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_uuid(key, false, output),
         _ => {
-            if let Some((_, text)) = temporal_text(key)? {
+            if let Some((_, text)) = temporal_text(key, TemporalTags::Json)? {
                 return write_json(output, &text);
             }
             validate_unrenderable_leaf(key, memory)?;

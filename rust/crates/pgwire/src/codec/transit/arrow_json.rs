@@ -11,12 +11,9 @@ use rtdb_columnar::ArrowCell;
 use rtdb_value::error::Result;
 use rtdb_storage_encoding::logical::{ListKind, TimeUnit};
 use rtdb_storage_encoding::period_relation::Period;
-use rtdb_storage_encoding::temporal_text::{
-    TextDialect, date as date_text, format_iso_duration, interval as interval_text, nanos,
-    time_text, timestamp_with_dialect as timestamp_text,
-};
+use rtdb_storage_encoding::temporal_text::{TextDialect, timestamp_with_dialect as timestamp_text};
 
-use crate::codec::output::decimal_display;
+use crate::codec::output::{TemporalTags, decimal_display, temporal_text};
 use super::codec::TransitCodec;
 use super::refusal::TransitRefusal;
 use super::wire::{MAX_DEPTH, TransitValue as T, invalid, stringable};
@@ -529,26 +526,11 @@ fn read_leaf(cell: ArrowCell<'_>) -> Result<T> {
 fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, depth: usize, top: bool) -> Result<bool> {
     let ArrowCell { field, array, row } = cell;
     let extension = field.extension_type_name();
-    macro_rules! value {
-        ($ty:ty) => {
-            array.as_primitive::<$ty>().value(row)
-        };
-    }
-    macro_rules! temporal {
-        ($unit:expr, $second:ty, $milli:ty, $micro:ty, $nano:ty) => {
-            match $unit {
-                ArrowTimeUnit::Second => (value!($second), TimeUnit::Second),
-                ArrowTimeUnit::Millisecond => (value!($milli), TimeUnit::Millisecond),
-                ArrowTimeUnit::Microsecond => (value!($micro), TimeUnit::Microsecond),
-                ArrowTimeUnit::Nanosecond => (value!($nano), TimeUnit::Nanosecond),
-            }
-        };
-    }
     let parsed_ext = match extension {
         None => None,
         Some(name) => Some(rtdb_storage_encoding::extension::ExtensionType::from_name(name)),
     };
-    let (tag, text) = match (field.data_type(), parsed_ext) {
+    match (field.data_type(), parsed_ext) {
         (
             DataType::Utf8,
             Some(Some(ext @ (rtdb_storage_encoding::extension::ExtensionType::Keyword | rtdb_storage_encoding::extension::ExtensionType::Uri))),
@@ -562,7 +544,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                 "~:"
             };
             quoted(output, top, |output| prefixed_text(output, prefix, value))?;
-            return Ok(true);
+            Ok(true)
         }
         (
             DataType::Int32,
@@ -577,8 +559,10 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                 rtdb_storage_encoding::extension::ExtensionType::RegClass => "xt/regclass",
                 _ => "xt/regproc",
             };
-            tagged(output, wire_tag, key, depth, |output| integer(output, i64::from(value!(Int32Type)), false))?;
-            return Ok(true);
+            tagged(output, wire_tag, key, depth, |output| {
+                integer(output, i64::from(array.as_primitive::<Int32Type>().value(row)), false)
+            })?;
+            Ok(true)
         }
         (DataType::FixedSizeList(_, 2), Some(Some(rtdb_storage_encoding::extension::ExtensionType::TimestampTzRange))) => {
             let Some((field, values, range)) = cell.sequence_range() else { return Ok(false); };
@@ -614,74 +598,69 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                 }
                 bytes(output, b"]")
             })?;
-            return Ok(true);
+            Ok(true)
         }
         (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => {
             let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
                 .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
             let value = uuid::Uuid::from_slice(array.value(row)).map_err(invalid)?;
             quoted(output, top, |output| prefixed_text(output, "~u", value))?;
-            return Ok(true);
+            Ok(true)
         }
         (DataType::FixedSizeBinary(_), None) => {
             let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
                 .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
             quoted(output, top, |output| binary(output, array.value(row)))?;
-            return Ok(true);
-        }
-        (DataType::Date32, None) => ("time/date", date_text(i64::from(value!(Date32Type)))?),
-        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY))?),
-        (DataType::Time32(ArrowTimeUnit::Second), None) => {
-            ("time/time", time_text(nanos(i64::from(value!(Time32SecondType)), TimeUnit::Second), false)?)
-        }
-        (DataType::Time32(ArrowTimeUnit::Millisecond), None) => {
-            ("time/time", time_text(nanos(i64::from(value!(Time32MillisecondType)), TimeUnit::Millisecond), false)?)
-        }
-        (DataType::Time64(ArrowTimeUnit::Microsecond), None) => {
-            ("time/time", time_text(nanos(value!(Time64MicrosecondType), TimeUnit::Microsecond), false)?)
-        }
-        (DataType::Time64(ArrowTimeUnit::Nanosecond), None) => {
-            ("time/time", time_text(nanos(value!(Time64NanosecondType), TimeUnit::Nanosecond), false)?)
-        }
-        (DataType::Timestamp(unit, timezone), None) => {
-            let (value, unit) = temporal!(unit, TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType);
-            let tag = if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" };
-            (tag, timestamp_text(value, unit, timezone.as_deref(), TextDialect::Iso8601)?)
-        }
-        (DataType::Duration(unit), None) => {
-            let (value, unit) = temporal!(unit, DurationSecondType, DurationMillisecondType, DurationMicrosecondType, DurationNanosecondType);
-            ("time/duration", format_iso_duration(nanos(value, unit)))
-        }
-        (DataType::Interval(arrow_schema::IntervalUnit::YearMonth), None) => {
-            ("xtdb/interval", interval_text(value!(IntervalYearMonthType), 0, 0))
-        }
-        (DataType::Interval(arrow_schema::IntervalUnit::DayTime), None) => {
-            let value = value!(IntervalDayTimeType);
-            ("xtdb/interval", interval_text(0, value.days, i64::from(value.milliseconds) * 1_000_000))
+            Ok(true)
         }
         (
             DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
-            None | Some(Some(rtdb_storage_encoding::extension::ExtensionType::Interval)),
-        ) => {
-            let value = value!(IntervalMonthDayNanoType);
-            ("xtdb/interval", interval_text(value.months, value.days, value.nanoseconds))
-        }
-        (_, None) => {
+            Some(Some(rtdb_storage_encoding::extension::ExtensionType::Interval)),
+        )
+        | (_, None) => {
+            if let Some((tag, text)) = temporal_text(cell, TemporalTags::Transit)? {
+                tagged(output, tag, key, depth, |output| json(output, &text))?;
+                return Ok(true);
+            }
             let Some((parameters, coefficient)) = cell.decimal_coefficient()? else { return Ok(false); };
             let value = decimal_display(parameters, coefficient)
                 .ok_or_else(|| invalid("A Transit decimal is wider than its coefficient"))?;
             quoted(output, top, |output| prefixed_text(output, "~f", value))?;
-            return Ok(true);
+            Ok(true)
         }
-        _ => return Ok(false),
-    };
-    tagged(output, tag, key, depth, |output| json(output, &text))?;
-    Ok(true)
+        _ => Ok(false),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporal_cells_share_iso_text_and_keep_each_protocols_tags() {
+        let cases: [(ArrayRef, &str, &str, &str); 6] = [
+            (Arc::new(arrow_array::Date64Array::from(vec![-1])), "xt:date", "time/date", "1969-12-31"),
+            (Arc::new(arrow_array::Time32SecondArray::from(vec![60])), "xt:time", "time/time", "00:01"),
+            (Arc::new(arrow_array::TimestampNanosecondArray::from(vec![-1])),
+                "xt:timestamp", "time/date-time", "1969-12-31T23:59:59.999999999"),
+            (Arc::new(arrow_array::TimestampMillisecondArray::from(vec![0]).with_timezone("UTC")),
+                "xt:timestamptz", "time/zoned-date-time", "1970-01-01T00:00Z[UTC]"),
+            (Arc::new(arrow_array::DurationMicrosecondArray::from(vec![-1])),
+                "xt:duration", "time/duration", "PT-0.000001S"),
+            (Arc::new(arrow_array::IntervalYearMonthArray::from(vec![14])),
+                "xt:interval", "xtdb/interval", "P1Y2M"),
+        ];
+        for (array, json, transit, expected) in cases {
+            let field = Field::new("x", array.data_type().clone(), false);
+            let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+            let (tag, text) = temporal_text(cell, TemporalTags::Json).unwrap().unwrap();
+            assert_eq!(tag, json);
+            assert_eq!(text.to_string(), expected);
+            let mut out = Vec::new();
+            write_arrow_json(&mut out, cell).unwrap();
+            assert_eq!(out, serde_json::to_vec(&(format!("~#{transit}"), expected)).unwrap());
+        }
+    }
 
     #[test]
     fn transit_columns_repeat_in_projection_order_without_a_route_table() {

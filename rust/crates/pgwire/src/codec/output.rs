@@ -22,7 +22,7 @@ use super::{
 mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
-pub(super) use arrow::decimal_display;
+pub(super) use arrow::{TemporalTags, decimal_display, temporal_text};
 pub(crate) use arrow::PrimitiveColumn;
 pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
 
