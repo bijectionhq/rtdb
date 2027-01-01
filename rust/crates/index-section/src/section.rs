@@ -532,7 +532,7 @@ pub struct HeadSection {
 
 impl PartialEq for HeadSection {
     fn eq(&self, other: &Self) -> bool {
-        self.entries.len() == other.entries.len() && self.entries().eq(other.entries())
+        self.entries.ptr_eq(&other.entries) || (self.entries.len() == other.entries.len() && self.entries().eq(other.entries()))
     }
 }
 
@@ -592,9 +592,11 @@ impl HeadSection {
 
     /// This section keeping only the entries accepted by `keep`.
     pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Self {
-        Self {
-            entries: self.entries.iter().filter(|entry| keep(&entry.0)).cloned().collect(),
-        }
+        let mut rest = self.entries.iter();
+        let Some(first_removed) = rest.position(|entry| !keep(&entry.0)) else { return self.clone() };
+        let prefix = self.entries.iter().take(first_removed);
+        let entries = prefix.chain(rest.filter(|entry| keep(&entry.0))).cloned().collect();
+        Self { entries }
     }
 
     pub fn len(&self) -> usize { self.entries.len() }
@@ -2746,6 +2748,29 @@ mod tests {
         bytes[first] = header;
         bytes[SECTION_FORMAT.len() - 1] = 2;
         assert!(Section::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn an_unchanged_head_shares_its_tree_and_a_mask_visits_each_entry_once() {
+        let entries: Vec<_> = (0..=u8::MAX).flat_map(|id| [
+            entry(&[id], id, 1, Sign::Plus, 1), entry(&[id], id, 2, Sign::Minus, 1),
+        ]).collect();
+        let head = HeadSection::default().applied(&entries);
+        let unchanged = head.masking(|_| false);
+        assert!(head.entries.ptr_eq(&unchanged.entries));
+        assert_eq!(head, unchanged);
+        for id in [0, 127, 255] {
+            let mut visits = Vec::new();
+            let kept = head.retaining(|entry| {
+                visits.push((entry.version, entry.sign));
+                entry.version.iid != [id; 16]
+            });
+            assert!(visits.into_iter().eq(entries.iter().map(|e| (e.version, e.sign))));
+            assert!(kept.entries().eq(entries.iter().filter(|e| e.version.iid != [id; 16])));
+            assert_ne!(head, kept);
+        }
+        assert!(head.masking(|_| true).is_empty());
+        assert!(head.entries().eq(entries.iter()));
     }
 
     #[test]
