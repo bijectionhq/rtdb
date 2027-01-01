@@ -177,7 +177,7 @@ impl PreparedQuery {
     }
 
     fn claimed(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
-        if relation_reads_database(self.relation(), track_catalog) {
+        if self.compiled.reads(&self.physical).reads_database(track_catalog) {
             return ClaimFootprint::default();
         }
         let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan_admission::ScanParameters(arguments), |name| {
@@ -451,7 +451,15 @@ impl PreparedQuery {
         parameters: Arc<BoundParameters>, query_span: Option<crate::trace::QueryTrace>) -> Result<QueryCursor> {
         let runtime_schema = self.emit_runtime_schema(&context, parameters.types())?;
         let analysis = self.maybe_analysis_node(runtime_schema.physical(), &context)?;
-        let (context, execution) = open_execution_with_text_scores(context, parameters, runtime_schema.relation(), analysis.clone()).await?;
+        let relation = runtime_schema.relation();
+        let scored = if Arc::ptr_eq(relation, self.relation()) {
+            self.compiled.reads(&self.physical).has_search_score()
+        } else {
+            crate::text_score_admission::has_search_score(relation)
+        };
+        let (context, execution) = open_execution_with_text_scores(
+            context, parameters, scored.then_some(relation.as_ref()), analysis.clone(),
+        ).await?;
         let input = self.build_column_input(Arc::clone(&runtime_schema), execution, Arc::clone(&context), fill_row_batches).await?;
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
@@ -563,40 +571,6 @@ fn query_output_for(
     }
 }
 
-fn relation_reads_database(root: &Relation, track_catalog: bool) -> bool {
-    let mut pending = vec![root];
-    while let Some(relation) = pending.pop() {
-        if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
-            || relation.expressions().into_iter().any(|expr| expr_reads_database(expr, track_catalog))
-        {
-            return true;
-        }
-        pending.extend(relation.children().into_iter().map(Arc::as_ref));
-    }
-    false
-}
-
-fn expr_reads_database(expr: &Expr, track_catalog: bool) -> bool {
-    let mut database_read = false;
-    expr.visit(&mut |node| {
-        database_read |= expr_node_reads_database(node, track_catalog);
-    });
-    database_read
-}
-
-fn expr_node_reads_database(expr: &Expr, track_catalog: bool) -> bool {
-    match expr {
-        Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
-            rtdb_plan::ScalarId::SearchScore => true,
-            // DML uses the fixed statement clock for its default valid time.
-            rtdb_plan::ScalarId::CurrentTimestamp => false,
-            _ => track_catalog && dispatch.volatility() >= rtdb_lang::Volatility::Stable,
-        },
-        Expr::Cast { plan, .. } => track_catalog && plan.volatility() >= rtdb_lang::Volatility::Stable,
-        _ => false,
-    }
-}
-
 fn catalog_database_at_cut(context: &QueryContext, database: &str) -> bool {
     // A cap below the cut shows versions that have ended at the cut.
     context.catalog.database(database).is_ok_and(|read| read.snapshots().all(|snapshot| {
@@ -657,12 +631,12 @@ fn projection_source_at<'a>(
 }
 
 async fn open_execution_with_text_scores(
-    mut context: Arc<QueryContext>, parameters: Arc<BoundParameters>, relation: &Relation,
+    mut context: Arc<QueryContext>, parameters: Arc<BoundParameters>, scored: Option<&Relation>,
     analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 ) -> Result<(Arc<QueryContext>, Execution)> {
     let outer = crate::operators::expression_execution::OuterRows::empty(&context.memory)?;
     let mut execution = Execution { context: Arc::clone(&context), parameters, outer, bindings: None, analysis };
-    if crate::text_score_admission::has_search_score(relation)
+    if let Some(relation) = scored
         && let Some(bindings) = crate::text_score_admission::open_boxed(relation, &execution).await?
     {
         Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));

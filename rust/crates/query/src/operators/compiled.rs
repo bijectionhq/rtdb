@@ -5,7 +5,7 @@ use compiled_step as step;
 
 use std::sync::{Arc, OnceLock};
 
-use rtdb_plan::{Expr, PhysicalNode, Relation, Schema, TableBinding};
+use rtdb_plan::{Expr, PhysicalNode, Relation, RelationNode, Schema, TableBinding};
 use rtdb_value::error::Result;
 
 use super::row_batch_policy::RowBatchPolicy;
@@ -54,20 +54,55 @@ impl CompiledQuery {
 /// The plan already owns the scan and its column definitions.
 pub(crate) struct PlanReads {
     scans: Box<[Arc<Relation>]>,
+    requirement: ReadRequirement,
 }
 
 fn scan_table(relation: &Relation) -> Option<&TableBinding> {
     match relation.node() {
-        rtdb_plan::RelationNode::Scan(scan) => Some(&scan.table),
+        RelationNode::Scan(scan) => Some(&scan.table),
         _ => None,
+    }
+}
+
+/// Each level includes the previous one's read obligations.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ReadRequirement { ScanKeys, Catalog, Database, SearchScore }
+
+impl ReadRequirement {
+    fn expression(expr: &Expr) -> Self {
+        use rtdb_plan::ScalarId;
+        match expr {
+            Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
+                ScalarId::SearchScore => Self::SearchScore,
+                // DML uses the fixed statement clock for its default valid time.
+                ScalarId::CurrentTimestamp => Self::ScanKeys,
+                _ if dispatch.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
+                _ => Self::ScanKeys,
+            },
+            Expr::Cast { plan, .. } if plan.volatility() >= rtdb_lang::Volatility::Stable => Self::Catalog,
+            _ => Self::ScanKeys,
+        }
+    }
+
+    fn include(&mut self, relation: &Relation) {
+        if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. }) {
+            *self = (*self).max(Self::Database);
+        }
+        relation.for_each_expression(|expr| {
+            if *self != Self::SearchScore {
+                expr.visit(&mut |node| *self = (*self).max(Self::expression(node)));
+            }
+        });
     }
 }
 
 impl PlanReads {
     fn of(physical: &PhysicalNode) -> Self {
         let mut scans = Vec::<Arc<Relation>>::new();
+        let mut requirement = ReadRequirement::ScanKeys;
         let mut pending = vec![physical];
         while let Some(node) = pending.pop() {
+            requirement.include(node.logical());
             if let Some(table) = scan_table(node.logical())
                 && !scans.iter().any(|scan| scan_table(scan) == Some(table))
             {
@@ -75,10 +110,20 @@ impl PlanReads {
             }
             pending.extend(node.children().iter().rev().map(Arc::as_ref));
         }
-        Self { scans: scans.into_boxed_slice() }
+        Self { scans: scans.into_boxed_slice(), requirement }
     }
 
     pub(crate) fn has_tables(&self) -> bool { !self.scans.is_empty() }
+
+    pub(crate) fn has_search_score(&self) -> bool { self.requirement == ReadRequirement::SearchScore }
+
+    pub(crate) fn reads_database(&self, track_catalog: bool) -> bool {
+        match self.requirement {
+            ReadRequirement::ScanKeys => false,
+            ReadRequirement::Catalog => track_catalog,
+            ReadRequirement::Database | ReadRequirement::SearchScore => true,
+        }
+    }
 
     pub(crate) fn tables(&self) -> TableRefs<'_> {
         let mut tables = self.scans.iter().filter_map(|scan| scan_table(scan));
@@ -243,7 +288,7 @@ impl Projections {
 mod tests {
     use super::super::runtime_schema::EmittedRelation;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_plan::{ColumnId, EmissionMode, Field, RelationNode};
+    use rtdb_plan::{ColumnId, EmissionMode, Field};
     use rtdb_storage_encoding::logical::LogicalType as L;
     use rtdb_storage_encoding::logical::ScalarType;
 
@@ -253,6 +298,40 @@ mod tests {
         let field = Field { id: ColumnId(0), name: "a".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone() };
         let parameter = Expr::Parameter { index: 0, data_type: ty };
         Arc::new(Relation::new(Schema::new(vec![field]).unwrap(), RelationNode::Values { rows: vec![vec![parameter]] }).unwrap())
+    }
+
+    #[test]
+    fn plan_reads_preserve_catalog_sensitive_claims_and_find_scores_below_an_apply() -> Result<()> {
+        use rtdb_plan::{ApplyKind, NamedExpr, ScalarId, UnaryOp};
+        use rtdb_storage_encoding::value::Value;
+        let text = || Expr::Literal(Value::Utf8("search".into()));
+        for (expr, tracks_catalog, scored) in [
+            (Expr::call(ScalarId::CurrentTimestamp, vec![])?, false, false),
+            (Expr::call(ScalarId::CurrentUser, vec![])?, true, false),
+            (Expr::call(ScalarId::Random, vec![])?, true, false),
+            (Expr::call(ScalarId::SearchScore, vec![text(), text()])?, true, true),
+        ] {
+            let expr = Expr::unary(UnaryOp::IsNull, expr);
+            let field = Field { id: ColumnId(1), name: "test".into(), qualifier: None, qualified_only: false,
+                unnamed: false, data_type: expr.data_type() };
+            let input = Arc::new(Relation::unit());
+            let dependent = Arc::new(Arc::clone(&input).project(vec![NamedExpr { field, expr }])?);
+            let kind = ApplyKind::Inner;
+            let schema = kind.result_schema(input.schema(), dependent.schema(), None)?;
+            let apply = Relation::new(schema, RelationNode::Apply {
+                input, dependent: Arc::clone(&dependent), kind, arguments: vec![], output: None,
+            })?;
+            for (root, whole, transaction) in [(dependent, scored, tracks_catalog), (Arc::new(apply), true, true)] {
+                let physical = PhysicalNode::lower(root);
+                let compiled = CompiledQuery::new();
+                let reads = compiled.reads(&physical);
+                assert_eq!(reads.reads_database(true), transaction);
+                assert_eq!(reads.reads_database(false), whole);
+                assert_eq!(reads.has_search_score(), scored);
+                assert_eq!(reads.has_search_score(), crate::text_score_admission::has_search_score(physical.logical()));
+            }
+        }
+        Ok(())
     }
 
     #[test]
