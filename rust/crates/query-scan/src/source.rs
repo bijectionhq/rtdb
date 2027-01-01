@@ -101,34 +101,49 @@ type PointPageKey = (TrieKey, u32);
 
 pub struct PointPages {
     put_columns: Vec<String>,
-    pages: parking_lot::Mutex<BTreeMap<PointPageKey, AdmittedPage>>,
+    kept: parking_lot::Mutex<KeptPages>,
+}
+
+#[derive(Default)]
+struct KeptPages {
+    pages: BTreeMap<PointPageKey, AdmittedPage>,
+    bytes: usize,
 }
 
 impl PointPages {
     pub fn new(put_columns: Vec<String>) -> Self {
-        Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
+        Self { put_columns, kept: parking_lot::Mutex::default() }
     }
 
     pub fn put_columns(&self) -> &[String] { &self.put_columns }
 
     pub fn keep(&self, key: (TrieKey, u32), batch: AdmittedPage) {
-        let mut pages = self.pages.lock();
-        let bytes = pages.values().fold(batch.charge().bytes(), |bytes, page| source_step::total_bytes(bytes, page.charge().bytes()));
+        let mut kept = self.kept.lock();
+        let bytes = source_step::total_bytes(kept.bytes, batch.charge().bytes());
         if source_step::fits_cache(bytes, batch.charge().budget().limit_bytes()) {
-            pages.insert(key, batch);
+            let replaced = kept.pages.insert(key, batch);
+            kept.bytes = bytes - replaced.as_ref().map_or(0, |page| page.charge().bytes());
         }
     }
 
     pub fn keep_selected(&self, inputs: &BTreeMap<TrieKey, BTreeSet<u32>>) {
-        self.pages.lock().retain(|(trie, page), _| source_step::selected(inputs.get(trie).map(|pages| pages.contains(page))));
+        let KeptPages { pages, bytes } = &mut *self.kept.lock();
+        pages.retain(|(trie, page), held| {
+            let keep = source_step::selected(inputs.get(trie).map(|pages| pages.contains(page)));
+            if !keep { *bytes -= held.charge().bytes(); }
+            keep
+        });
     }
 
     pub fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
-        let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
+        let mut kept = self.kept.lock();
+        let Some(held) = kept.pages.remove(&(trie.clone(), page)) else { return Ok(None); };
+        kept.bytes -= held.charge().bytes();
+        drop(kept);
         held.into_index_batch().map(Some)
     }
 
-    pub fn clear(&self) { self.pages.lock().clear(); }
+    pub fn clear(&self) { *self.kept.lock() = KeptPages::default(); }
 }
 
 

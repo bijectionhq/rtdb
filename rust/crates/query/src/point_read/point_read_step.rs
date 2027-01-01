@@ -42,12 +42,12 @@ pub(super) fn leaves_archive(bypass: bool, archive_empty: Option<bool>) -> bool 
     }
 }
 
-/// Only the pages of a single key are kept for the gathering.
+/// A point set can share its projected pages with the gather, subject to the same byte limit at every size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (keys == 1),
+    ensures out <==> (persisted && keys > 0),
 ))]
-pub(super) fn keeps_pages(keys: usize) -> bool {
-    keys == 1
+pub(super) fn keeps_pages(keys: usize, persisted: bool) -> bool {
+    persisted && keys > 0
 }
 
 /// Rows are gathered again only where the kept pages may have taken the memory that ran out.

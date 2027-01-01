@@ -142679,8 +142679,8 @@
         "w29_c18_point_read_keeps_pages": {
           "function": "rtdb_query::point_read::point_read_step::keeps_pages",
           "file": "rust/crates/query/src/point_read/point_read_step.rs",
-          "find": "    keys == 1\n",
-          "replace": "    true\n"
+          "find": "    persisted && keys > 0\n",
+          "replace": "    persisted && keys == 1\n"
         },
         "w29_c18_point_read_leaves_archive": {
           "function": "rtdb_query::point_read::point_read_step::leaves_archive",

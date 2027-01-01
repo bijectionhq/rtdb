@@ -1411,7 +1411,7 @@ async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_rou
 }
 
 #[tokio::test]
-async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_prefix_for_gathering() {
+async fn run_index_point_reads_and_reuses_only_the_prefix_and_routed_block() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
@@ -1443,8 +1443,8 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_p
     let visibility = rtdb_query_scan::RowVisibility::for_scan(&snapshot, &scan, window, execution.context.visibility());
     let columns = verifier.gather_point_rows(&scan, &rows, &visibility, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix, block.clone(), block]).await,
-        "the decoded prefix is kept");
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix, block]).await,
+        "the decoded prefix and verified block are kept");
 
     let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
     closed.close_units([rtdb_storage_encoding::key_id::KeyId::of(b"closed").0], Timestamp(100));
@@ -1461,12 +1461,14 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_p
 }
 
 #[tokio::test]
-async fn a_point_reuses_its_projected_page_with_and_without_a_pool_cache() {
-    point_page_reads(0, [1, 2]).await;
-    point_page_reads(2 << 20, [1, 1]).await;
+async fn point_sets_reuse_their_projected_pages_with_and_without_a_pool_cache() {
+    point_page_reads(&[1], 0, [1, 2]).await;
+    point_page_reads(&[1], 2 << 20, [1, 1]).await;
+    point_page_reads(&[0, 2], 0, [2, 4]).await;
+    point_page_reads(&[0, 2], 2 << 20, [2, 2]).await;
 }
 
-async fn point_page_reads(decoded_bytes: usize, expected: [usize; 2]) {
+async fn point_page_reads(indices: &[usize], decoded_bytes: usize, expected: [usize; 2]) {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
@@ -1485,13 +1487,16 @@ async fn point_page_reads(decoded_bytes: usize, expected: [usize; 2]) {
         valid_time: Interval::at(Timestamp(150)).unwrap(),
         system_time: Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap(),
     };
-    let keys = [events[1].iid].into();
+    let keys = indices.iter().map(|&index| events[index].iid).collect();
     let read = PointRead { gatherer: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
     let mut previous = None;
     for reads in expected {
         let PointOutcome::Batch(batch) = read.read(window, &keys).await.unwrap()
             else { panic!("Expected an admitted point batch"); };
-        assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
+        assert_eq!(batch.len, indices.len());
+        for (row, &index) in indices.iter().enumerate() {
+            assert_eq!(batch.columns[0].value(row).unwrap(), Value::I64(index as i64 + 1));
+        }
         assert_eq!(page_reads(&inner, &probe, &data).await.len(), reads);
         let fetched = page_reads(&inner, &probe, &metadata).await.len();
         assert!(fetched > 0);

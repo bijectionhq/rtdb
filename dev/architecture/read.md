@@ -353,6 +353,7 @@ A missing manifest key under live coverage is a fault, while release of the last
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 For an exact set of entity IDs, the point reader locates live rows once per segment and settles each ID independently before opening the surviving row sources.
 On a persisted page it takes the same projection, publication, lease and memory checks as a scan.
+Single and batched lookups can keep matching projected pages for the gather up to one eighth of the reader's allowance, dropping unselected pages before gathering and retrying without retention on memory exhaustion.
 A query can reuse a rooted trie index while the lease that opened the sealed metadata remains live in the same buffer pool.
 The reader matches the publication, index prefix and recorded row count and pays again for the decoded file and its directory.
 For a directory embedded in Arrow metadata the pool can reserve its decoded size alongside the index, then open it when the first page reader needs it.
