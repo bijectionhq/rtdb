@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fmt,
     sync::{Arc, Mutex},
     time::Duration,
@@ -14,7 +14,7 @@ use bijection_effects::{Monotonic, WallTime};
 #[cfg(any(test, feature = "deterministic"))]
 use crate::Effects;
 #[cfg(any(test, feature = "deterministic"))]
-use bijection_effects::{Entropy, EntropyFailed, Pause, Tick, WallClock};
+use bijection_effects::{Entropy, EntropyFailed, Host, Pause, Tick, WallClock};
 
 /// Default wall epoch for deterministic runs (2023-11-14T22:13:20Z).
 pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000);
@@ -617,7 +617,7 @@ impl FaultPlan {
 }
 
 /// Whether a recorded trace entry came from a call boundary or a stream boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TraceKind {
     Call,
     Stream,
@@ -648,7 +648,7 @@ pub struct TraceEntry {
     pub outcome: TraceOutcome,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct OccurrenceKey {
     kind: TraceKind,
     process: ProcessIdentity,
@@ -700,7 +700,7 @@ struct SchedulerState {
     dynamic_enabled: bool,
     call_partitions: Vec<(SiteFilter, CallFault)>,
     stream_partitions: Vec<(SiteFilter, StreamFault)>,
-    counts: HashMap<OccurrenceKey, usize>,
+    counts: BTreeMap<OccurrenceKey, usize>,
     trace: Vec<TraceEntry>,
 }
 
@@ -713,7 +713,7 @@ impl SchedulerState {
             dynamic_enabled: true,
             call_partitions: Vec::new(),
             stream_partitions: Vec::new(),
-            counts: HashMap::new(),
+            counts: BTreeMap::new(),
             trace: Vec::new(),
         }
     }
@@ -1090,8 +1090,10 @@ impl Consultation {
 /// Passive virtual time source deriving every reading from the paused runtime owned by [`DeterministicEffects`].
 /// Has neither a setter nor a public constructor.
 struct VirtualTime {
+    /// Reads the timeline of the runtime that the caller is on, which is paused.
+    timeline: Host,
     executor: tokio::runtime::Handle,
-    origin: tokio::time::Instant,
+    origin: Tick,
     epoch: WallTime,
     base_elapsed: Duration,
 }
@@ -1107,7 +1109,7 @@ impl Monotonic for VirtualTime {
     }
 
     fn now(&self) -> Tick {
-        Tick::from_std(tokio::time::Instant::now().into_std())
+        Monotonic::now(&self.timeline)
     }
 
     /// Virtual time never suspends: elapsed virtual time since this port's origin (including any
@@ -1115,7 +1117,7 @@ impl Monotonic for VirtualTime {
     fn through_suspend(&self) -> Option<Duration> {
         Some(
             self.base_elapsed
-                .saturating_add(tokio::time::Instant::now().saturating_duration_since(self.origin)),
+                .saturating_add(Monotonic::now(self).saturating_duration_since(self.origin)),
         )
     }
 
@@ -1137,7 +1139,7 @@ impl WallClock for VirtualTime {
     fn now(&self) -> WallTime {
         let elapsed = self
             .base_elapsed
-            .saturating_add(tokio::time::Instant::now().saturating_duration_since(self.origin));
+            .saturating_add(Monotonic::now(self).saturating_duration_since(self.origin));
         self.epoch.saturating_add(elapsed)
     }
 }
@@ -1210,7 +1212,7 @@ pub struct DeterministicEffects {
     runtime: tokio::runtime::Runtime,
     seed: Seed,
     epoch: WallTime,
-    origin: tokio::time::Instant,
+    origin: Tick,
     base_elapsed: Duration,
     state: Arc<Mutex<SchedulerState>>,
     effects: Effects,
@@ -1280,7 +1282,7 @@ impl DeterministicEffects {
     /// time after [`Self::fork_snapshot`]).
     pub fn elapsed(&self) -> Duration {
         let local = self.runtime.block_on(async {
-            tokio::time::Instant::now().saturating_duration_since(self.origin)
+            self.effects.monotonic().now().saturating_duration_since(self.origin)
         });
         self.base_elapsed.saturating_add(local)
     }
@@ -1308,8 +1310,13 @@ impl DeterministicEffects {
         let runtime = builder.build().map_err(|error| {
             Anomaly::from_code(crate::errors::DETERMINISTIC_RUNTIME, format!("Could not build paused deterministic runtime: {error}"))
         })?;
-        let origin = runtime.block_on(async { tokio::time::Instant::now() });
+        let (timeline, origin) = runtime.block_on(async {
+            let timeline = Host::new();
+            let origin = Monotonic::now(&timeline);
+            (timeline, origin)
+        });
         let time = Arc::new(VirtualTime {
+            timeline,
             origin,
             epoch,
             base_elapsed,
@@ -1811,14 +1818,17 @@ mod tests {
 /// Test clock whose timers follow paused Tokio time and whose boot reading also counts explicit host suspends.
 #[cfg(any(test, feature = "deterministic"))]
 pub struct SuspendClock {
-    origin: tokio::time::Instant,
+    timeline: Host,
+    origin: Tick,
     suspended: Mutex<Duration>,
 }
 
 #[cfg(any(test, feature = "deterministic"))]
 impl Default for SuspendClock {
     fn default() -> Self {
-        Self { origin: tokio::time::Instant::now(), suspended: Default::default() }
+        let timeline = Host::new();
+        let origin = Monotonic::now(&timeline);
+        Self { timeline, origin, suspended: Default::default() }
     }
 }
 
@@ -1831,8 +1841,8 @@ impl SuspendClock {
 
 #[cfg(any(test, feature = "deterministic"))]
 impl Monotonic for SuspendClock {
-    fn now(&self) -> Tick { Tick::from_std(tokio::time::Instant::now().into_std()) }
-    fn through_suspend(&self) -> Option<Duration> { Some(self.origin.elapsed() + *self.suspended.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
+    fn now(&self) -> Tick { Monotonic::now(&self.timeline) }
+    fn through_suspend(&self) -> Option<Duration> { Some(Monotonic::now(self).saturating_duration_since(self.origin) + *self.suspended.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) }
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
         Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
     }
