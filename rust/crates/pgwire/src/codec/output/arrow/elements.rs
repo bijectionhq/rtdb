@@ -10,14 +10,14 @@ use rtdb_columnar::{Cells, Raw};
 use super::{ArrayElement, ArrayWriter, Format, PgType, Result, arrow_step, size_error};
 use super::super::{holds_floats, output_w29_step};
 
-pub(super) struct NumericElements<'a> {
+pub(super) struct FlatElements<'a> {
     ty: PgType,
     cells: Cells<'a>,
     rows: Range<usize>,
     present: usize,
 }
 
-impl<'a> NumericElements<'a> {
+impl<'a> FlatElements<'a> {
     pub(super) fn open(ty: PgType, field: &Field, array: &'a dyn Array, rows: Range<usize>) -> Option<Self> {
         let storage = field.data_type();
         if !field.metadata().is_empty() || storage != array.data_type() || rows.start > rows.end || rows.end > array.len() {
@@ -113,7 +113,7 @@ mod tests {
             let (item, child, range) = cell.sequence_range().unwrap();
             let value = rtdb_columnar::read_value(&field, &lists, row).unwrap();
             for ty in [PgType::Int4s, PgType::Int8s, PgType::Float4s, PgType::Float8s] {
-                let numbers = NumericElements::open(ty, item, child, range.clone()).unwrap();
+                let numbers = FlatElements::open(ty, item, child, range.clone()).unwrap();
                 let bound = super::super::array_bound(ty, cell, range.len()).unwrap();
                 assert_eq!(numbers.bound().unwrap(), bound);
                 let memory = MemoryBudget::new(bound);
@@ -145,17 +145,17 @@ mod tests {
     fn flat_arrays_preserve_unsigned_width_refusal_and_float_payload_bits() {
         let values = UInt64Array::from(vec![u64::MAX]);
         let field = Field::new("x", values.data_type().clone(), false);
-        let numbers = NumericElements::open(PgType::Int8s, &field, &values, 0..1).unwrap();
+        let numbers = FlatElements::open(PgType::Int8s, &field, &values, 0..1).unwrap();
         let error = numbers.write(Format::Binary, &mut String::new(), &mut Vec::new()).unwrap_err();
         let expected = encode_value(PgType::Int8, Format::Binary, &Value::U64(u64::MAX), &SessionEnvironment::default());
         assert_eq!(error, expected.unwrap_err());
         let tagged = field.with_metadata([("label", "value")]);
-        assert!(NumericElements::open(PgType::Int8s, &tagged, &values, 0..1).is_none());
+        assert!(FlatElements::open(PgType::Int8s, &tagged, &values, 0..1).is_none());
 
         let values = Float32Array::from(vec![-0.0, f32::from_bits(0x7fa0_1234)]);
         let field = Field::new("x", values.data_type().clone(), false);
-        assert!(NumericElements::open(PgType::Int8s, &field, &values, 0..2).is_none());
-        let numbers = NumericElements::open(PgType::Float4s, &field, &values, 0..2).unwrap();
+        assert!(FlatElements::open(PgType::Int8s, &field, &values, 0..2).is_none());
+        let numbers = FlatElements::open(PgType::Float4s, &field, &values, 0..2).unwrap();
         let mut out = Vec::new();
         numbers.write(Format::Binary, &mut String::new(), &mut out).unwrap();
         let words = [1i32, 0, 700, 2, 1, 4, i32::MIN, 4, 0x7fa0_1234];

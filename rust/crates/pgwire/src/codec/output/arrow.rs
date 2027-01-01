@@ -24,10 +24,10 @@ use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
-mod numbers;
+mod elements;
 mod scalar;
 use arrow_step::{Stored, Wanted};
-use numbers::{NumericElements, typed_numeric_element};
+use elements::{FlatElements, typed_numeric_element};
 pub(in crate::codec) use scalar::{TemporalTags, temporal_text};
 use scalar::{json_integer, range_bounds, write_scalar};
 
@@ -642,13 +642,13 @@ fn encode_sequence(
     let Some((field, array, range)) = cell.sequence_range() else {
         return Ok(None);
     };
-    if let Some(numbers) = NumericElements::open(ty, field, array, range.clone()) {
-        let reservation = memory.reserve(numbers.bound()?)?;
+    if let Some(elements) = FlatElements::open(ty, field, array, range.clone()) {
+        let reservation = memory.reserve(elements.bound()?)?;
         let mut bytes = Vec::new();
         if format == Format::Binary {
-            bytes.try_reserve_exact(numbers.binary_len()?).map_err(|_| size_error())?;
+            bytes.try_reserve_exact(elements.binary_len()?).map_err(|_| size_error())?;
         }
-        numbers.write(format, &mut String::new(), &mut bytes)?;
+        elements.write(format, &mut String::new(), &mut bytes)?;
         return settle(bytes, reservation);
     }
     let reservation = memory.reserve(array_bound(ty, cell, range.len())?)?;
@@ -691,8 +691,8 @@ fn write_arrow_array(
     let Some((field, array, range)) = cell.sequence_range() else {
         return Ok(ArrowWrite::Unsupported);
     };
-    if let Some(numbers) = NumericElements::open(ty, field, array, range.clone()) {
-        scratch.with_workspace(numbers.bound()?, |float| numbers.write(format, float, output))?;
+    if let Some(elements) = FlatElements::open(ty, field, array, range.clone()) {
+        scratch.with_workspace(elements.bound()?, |float| elements.write(format, float, output))?;
         return Ok(ArrowWrite::Written);
     }
     let values = || range.clone().map(move |row| ArrowCell { field, array, row });
