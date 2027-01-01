@@ -285,295 +285,299 @@ impl RowHistories for Reads<'_> {
 
 }
 
-impl<'a> Reads<'a> {
-    /// `head` is the head `set` was prefetched for, whose database keys every point read.
-    pub(crate) fn new(set: &'a ReadSet, head: &'a HeadState) -> Self {
-        Self {
-            set, head, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
-            placed: RefCell::default(), misses: RefCell::default(),
-        }
-    }
+mod prefetched_reads {
+    use super::*;
 
-    pub(crate) fn head(&self) -> &HeadState { self.head }
-
-    pub(crate) fn cut(&self) -> Cut { self.set.cut() }
-
-    /// Records that the decision keys `id`'s row of placed `table` at `iid` for a read or a write other than a put or a
-    /// delete: see [`Self::note_keyed`].
-    pub(crate) fn note_placed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> Result<()> {
-        self.note_keyed(table, id, iid, PlacedWrite::Other)
-    }
-
-    /// Records that the decision keys `id`'s row of placed `table` at `iid` for `write`. One decision writes one `_id` of
-    /// a table at one place, except as a move (SHARD-v1 §7): a put at a second place after the decision's last write
-    /// at the first deleted the row there, which deletes it at its old place and puts it at its new one. Refuses
-    /// [`PLACEMENT_LOCALITY`] any other second iid, and a third.
-    pub(crate) fn note_keyed(&self, table: &TableRef, id: &EntityId, iid: Iid, write: PlacedWrite) -> Result<()> {
-        let mut placed = self.placed.borrow_mut();
-        let key = (table.clone(), id.clone());
-        let held = placed.get(&key).copied();
-        let same = held.is_some_and(|row| row.iid == iid);
-        let row = note(held, same, iid, write).ok_or_else(|| {
-            Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!(
-                "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one"))
-        })?;
-        placed.insert(key, row);
-        Ok(())
-    }
-
-    /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
-    pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
-        let placed = self.placed.borrow();
-        if placed.is_empty() { return None; }
-        placed.get(&(table.clone(), id.clone())).map(|row| row.iid)
-    }
-
-    /// The iid `id`'s row of placed `table` was deleted at where the decision moved it to another place.
-    pub(crate) fn vacated_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
-        let placed = self.placed.borrow();
-        if placed.is_empty() { return None; }
-        placed.get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
-    }
-
-    /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, at the
-    /// place `_id` gives a table placed by id, or at the place a typed table's key carries when the table is placed by
-    /// its key's place (SHARD-v2): a typed row is read where it was written, whatever the decision has keyed. Refuses
-    /// [`PLACEMENT_LOCALITY`] for another placed table's row the decision has not keyed, whose locality value it does not
-    /// know.
-    pub(crate) fn entity_iid(&self, table: &TableRef, id: &EntityId) -> Result<Iid> {
-        if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
-        let class = self.catalog.placement(table);
-        if let (true, EntityId::Binary(key)) = (typed_data_table(table) && class.placed_by_key_place(), id) {
-            return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
-        }
-        rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
-    }
-
-    /// The iid of the entry at `key` of `index`, an index table whose keys start with their row's place. It lies at that place.
-    pub(crate) fn entry_iid(&self, index: &TableRef, key: &[u8]) -> Result<Iid> {
-        crate::typed::placer::row_iid(&self.lineage_keys, self.catalog.placement(index), index, key)
-    }
-
-    fn held(&self, key: ReadKey) -> Result<()> {
-        if self.set.contains(&key) { return Ok(()); }
-        self.misses.borrow_mut().insert(key);
-        Err(need_reads())
-    }
-
-    pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
-
-    pub(super) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
-
-    /// Every event of the row `iid`, newest first ([`history_read`]).
-    pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        if let Some(found) = self.set.try_point(table, iid) {
-            return found;
-        }
-        self.misses.borrow_mut().insert(history_read(table, iid));
-        Err(need_reads())
-    }
-
-    /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
-    pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        let least = least_read(table, from);
-        if let Some(found) = self.set.try_believed(table, iid, least) {
-            return found;
-        }
-        self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from: least });
-        Err(need_reads())
-    }
-
-    /// The columns that the versions of [`Self::believed`] lack, because no reader decodes their cells. An erase of the row goes on
-    /// without them, and nothing may be concluded from a cell that is missing there.
-    pub(crate) fn aside(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<BTreeSet<String>> {
-        Ok(self.set.aside_of(table, RowHistories::standing(self, table, iid, from)?))
-    }
-
-    /// The versions of [`Self::standing`] for a row that is erased, each with the columns that it lacks.
-    pub(super) fn erased_standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<(Version, BTreeSet<String>)>> {
-        let events = RowHistories::standing(self, table, self.entity_iid(table, id)?, from)?;
-        Ok(events.iter().map_while(|event| {
-            Some((Version::from_event(event)?, self.set.aside_of(table, std::slice::from_ref(event))))
-        }).collect())
-    }
-
-    /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
-    /// ([`changes_read`]).
-    pub(crate) fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
-        if let Some(found) = self.set.try_since(table, iid, since) {
-            return found;
-        }
-        self.misses.borrow_mut().insert(changes_read(table, iid, since));
-        Err(need_reads())
-    }
-
-    /// What the versions of a row ever showed in the columns of `read`.
-    pub(crate) fn shown(&self, read: &ShownRead) -> Result<&Shown> {
-        self.held(ReadKey::Shown(read.clone()))?;
-        self.set.shown(read)
-    }
-
-    /// The versions of a row that carry an erased unit, as many as `read` asks for.
-    pub(crate) fn carriers(&self, read: CarrierRead) -> Result<&Carriers> {
-        self.held(ReadKey::Carriers(read.clone()))?;
-        self.set.carriers(&read)
-    }
-
-    /// The keys that [`Self::seek`] of the same bounds finds.
-    pub(crate) fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
-        if let Some(found) = self.set.try_keys(table, lo, hi) {
-            return Ok(found);
-        }
-        self.misses.borrow_mut().insert(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-        Err(need_reads())
-    }
-
-    pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        if let Some(found) = self.set.try_range(table, lo, hi) {
-            return Ok(found);
-        }
-        self.misses.borrow_mut().insert(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-        Err(need_reads())
-    }
-
-    /// The entities of `table` with a visible put whose binary key lies in `[lo, hi)`, sought through the key index.
-    pub(crate) fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        if let Some(found) = self.set.try_seek(table, lo, hi) {
-            return Ok(found);
-        }
-        self.misses.borrow_mut().insert(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-        Err(need_reads())
-    }
-
-    pub(super) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
-        self.point(table, self.entity_iid(table, id)?)
-    }
-
-    /// The events of one entity that stand at the cut from `from` on, newest first.
-    pub(super) fn standing_events(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<&[StoredEvent]> {
-        self.believed(table, self.entity_iid(table, id)?, from)
-    }
-
-    /// The versions of one entity that stand at the cut from `from` on, newest first.
-    pub(crate) fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
-        Ok(versions(self.standing_events(table, id, from)?))
-    }
-
-    pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<Vec<Version>> {
-        Ok(versions(self.believed(table, iid, from)?))
-    }
-
-    /// Every version of one entity, newest first.
-    pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        Ok(versions(self.events(table, id)?))
-    }
-
-    /// The versions of a claimed row that [`claim_read`] asks for, newest first. `None` if an erase of the row came after `at`:
-    /// the versions end at an erase, so they would not tell of it. The read since a cut comes without masks, so it takes them here.
-    pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
-        let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
-        if self.erased_after(table, Some(iid), events, at) { return Ok(None); }
-        if !standing { return Ok(Some(versions(events))); }
-        let masks = self.head.snapshot().lineage_erasures();
-        let shown: Vec<StoredEvent> = events.iter()
-            .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, table, event.clone())).collect();
-        Ok(Some(versions(&shown)))
-    }
-
-    /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
-    /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
-    /// An erase that closed its units and has yet to name its rows, one whose entry is retired, and one whose rows the masks
-    /// left in the ledger may have taken any row.
-    fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
-        let later = |seen| erase_after(at.basis.position(), at.system_time.0, seen);
-        let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
-        let named_after = |issuer, position| later(EraseSeen::Entry(meta.erase_on_history(issuer, position).map(|at| at.0)));
-        let Ok(rows) = masks.named_rows(table, |left| named_after(left.issuer, left.position)) else { return true };
-        let retired_after = self.head.erases_named_from(|_| false).is_some_and(|named| later(EraseSeen::Retired(named.0)));
-        let closing_after = meta.closings_reaching(masks, table, |closed| later(EraseSeen::Closing(closed))).next().is_some();
-        let entry_after = rows.is_some_and(|rows| named_rows_erased_after(rows, iid, &named_after));
-        if writer_step::erased_after_metadata_hit(retired_after, closing_after, entry_after) { return true; }
-        let taken = masks.table(table);
-        events.into_iter().any(|event| event_erased_after(event, rows, taken, &later))
-    }
-
-    /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
-    /// event ordinal.
-    /// Dropping a hidden version uncovers the one before it, so this answers only whether any model image remains.
-    pub(crate) fn unmasked_router_models(&self, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
-        let table = &rtdb_index::generation::router_models_table();
-        let events = self.point(table, self.entity_iid(table, id)?)?;
-        Ok(events.iter()
-            .filter(|event| matches!(event.operation, StoredOperation::Erase)
-                || !erasures.hides(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal(), event.valid_time))
-            .map_while(Version::from_event).collect())
-    }
-
-    /// Every entity of a table with its iid and versions, newest first.
-    pub(crate) fn table_iids(&self, table: &TableRef) -> Result<Vec<(Iid, Vec<Version>)>> {
-        let entries = self.range(table, &[], &[])?;
-        let mut entities = Vec::with_capacity(entries.len());
-        for (_, events) in entries.iter() {
-            let Some(iid) = events.first().map(|event| event.iid) else { continue; };
-            entities.push((iid, versions(events)));
-        }
-        Ok(entities)
-    }
-
-    /// Every entity of a table with its versions, newest first. A whole-table predicate's
-    /// cost is this read, bounded by the request's admission.
-    pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
-        let entries = self.range(table, &[], &[])?;
-        let mut entities = Vec::with_capacity(entries.len());
-        for (_, events) in entries.iter() {
-            let id = events.iter().find_map(|event| match &event.operation {
-                StoredOperation::Put(cells) => cells.get("_id").map(Value::owned_entity_id),
-                _ => None,
-            });
-            if let Some(id) = id { entities.push((id?, versions(events))); }
-        }
-        Ok(entities)
-    }
-
-    /// Whether an erase of a row of `table` committed after `at`. The versions of a row end at its erase, so a claim over the
-    /// table asks this too.
-    pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
-        Ok(self.erased_after(table, None, self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events), at))
-    }
-
-    pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
-        self.held(key.clone())?;
-        self.set.count(&key).ok_or_else(need_reads)
-    }
-
-    /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
-    /// erase left of it once it covered a unit the receipt depends on.
-    /// The receipt row at `(anchor, namespace, key)`: its body, and the decision binding it holds beside it.
-    pub(crate) fn receipt_at(
-        &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
-    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<rtdb_submit::submit::decision::Binding>), u64, Timestamp)>>> {
-        let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
-        let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
-        super::receipts::from_read(row, |cells| {
-            let (place, scope, identity, body) = ReceiptRow::columns(cells)?;
-            if !super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
-                return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
+    impl<'a> Reads<'a> {
+        /// `head` is the head `set` was prefetched for, whose database keys every point read.
+        pub(crate) fn new(set: &'a ReadSet, head: &'a HeadState) -> Self {
+            Self {
+                set, head, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
+                placed: RefCell::default(), misses: RefCell::default(),
             }
-            Ok((body, ReceiptRow::decision(cells)?))
-        })
-    }
+        }
 
-    /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
-    pub(crate) fn batch_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        self.held(ReadKey::BatchTime { pos: position })?;
-        self.set.batch_time(position)
-    }
+        pub(crate) fn head(&self) -> &HeadState { self.head }
 
-    /// What the signed sections of `table` say of the index of projection `identity` under `generation`
-    /// ([`ReadKey::Coverage`]).
-    pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
-        self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
-        self.set.coverage(table, &identity, generation)
+        pub(crate) fn cut(&self) -> Cut { self.set.cut() }
+
+        /// Records that the decision keys `id`'s row of placed `table` at `iid` for a read or a write other than a put or a
+        /// delete: see [`Self::note_keyed`].
+        pub(crate) fn note_placed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> Result<()> {
+            self.note_keyed(table, id, iid, PlacedWrite::Other)
+        }
+
+        /// Records that the decision keys `id`'s row of placed `table` at `iid` for `write`. One decision writes one `_id` of
+        /// a table at one place, except as a move (SHARD-v1 §7): a put at a second place after the decision's last write
+        /// at the first deleted the row there, which deletes it at its old place and puts it at its new one. Refuses
+        /// [`PLACEMENT_LOCALITY`] any other second iid, and a third.
+        pub(crate) fn note_keyed(&self, table: &TableRef, id: &EntityId, iid: Iid, write: PlacedWrite) -> Result<()> {
+            let mut placed = self.placed.borrow_mut();
+            let key = (table.clone(), id.clone());
+            let held = placed.get(&key).copied();
+            let same = held.is_some_and(|row| row.iid == iid);
+            let row = note(held, same, iid, write).ok_or_else(|| {
+                Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!(
+                    "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one"))
+            })?;
+            placed.insert(key, row);
+            Ok(())
+        }
+
+        /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
+        pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
+            let placed = self.placed.borrow();
+            if placed.is_empty() { return None; }
+            placed.get(&(table.clone(), id.clone())).map(|row| row.iid)
+        }
+
+        /// The iid `id`'s row of placed `table` was deleted at where the decision moved it to another place.
+        pub(crate) fn vacated_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
+            let placed = self.placed.borrow();
+            if placed.is_empty() { return None; }
+            placed.get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
+        }
+
+        /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, at the
+        /// place `_id` gives a table placed by id, or at the place a typed table's key carries when the table is placed by
+        /// its key's place (SHARD-v2): a typed row is read where it was written, whatever the decision has keyed. Refuses
+        /// [`PLACEMENT_LOCALITY`] for another placed table's row the decision has not keyed, whose locality value it does not
+        /// know.
+        pub(crate) fn entity_iid(&self, table: &TableRef, id: &EntityId) -> Result<Iid> {
+            if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
+            let class = self.catalog.placement(table);
+            if let (true, EntityId::Binary(key)) = (typed_data_table(table) && class.placed_by_key_place(), id) {
+                return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
+            }
+            rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
+        }
+
+        /// The iid of the entry at `key` of `index`, an index table whose keys start with their row's place. It lies at that place.
+        pub(crate) fn entry_iid(&self, index: &TableRef, key: &[u8]) -> Result<Iid> {
+            crate::typed::placer::row_iid(&self.lineage_keys, self.catalog.placement(index), index, key)
+        }
+
+        pub(super) fn held(&self, key: ReadKey) -> Result<()> {
+            if self.set.contains(&key) { return Ok(()); }
+            self.misses.borrow_mut().insert(key);
+            Err(need_reads())
+        }
+
+        pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
+
+        pub(in crate::transact) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
+
+        /// Every event of the row `iid`, newest first ([`history_read`]).
+        pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+            if let Some(found) = self.set.try_point(table, iid) {
+                return found;
+            }
+            self.misses.borrow_mut().insert(history_read(table, iid));
+            Err(need_reads())
+        }
+
+        /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
+        pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+            let least = least_read(table, from);
+            if let Some(found) = self.set.try_believed(table, iid, least) {
+                return found;
+            }
+            self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from: least });
+            Err(need_reads())
+        }
+
+        /// The columns that the versions of [`Self::believed`] lack, because no reader decodes their cells. An erase of the row goes on
+        /// without them, and nothing may be concluded from a cell that is missing there.
+        pub(crate) fn aside(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<BTreeSet<String>> {
+            Ok(self.set.aside_of(table, RowHistories::standing(self, table, iid, from)?))
+        }
+
+        /// The versions of [`Self::standing`] for a row that is erased, each with the columns that it lacks.
+        pub(in crate::transact) fn erased_standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<(Version, BTreeSet<String>)>> {
+            let events = RowHistories::standing(self, table, self.entity_iid(table, id)?, from)?;
+            Ok(events.iter().map_while(|event| {
+                Some((Version::from_event(event)?, self.set.aside_of(table, std::slice::from_ref(event))))
+            }).collect())
+        }
+
+        /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
+        /// ([`changes_read`]).
+        pub(crate) fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
+            if let Some(found) = self.set.try_since(table, iid, since) {
+                return found;
+            }
+            self.misses.borrow_mut().insert(changes_read(table, iid, since));
+            Err(need_reads())
+        }
+
+        /// What the versions of a row ever showed in the columns of `read`.
+        pub(crate) fn shown(&self, read: &ShownRead) -> Result<&Shown> {
+            self.held(ReadKey::Shown(read.clone()))?;
+            self.set.shown(read)
+        }
+
+        /// The versions of a row that carry an erased unit, as many as `read` asks for.
+        pub(crate) fn carriers(&self, read: CarrierRead) -> Result<&Carriers> {
+            self.held(ReadKey::Carriers(read.clone()))?;
+            self.set.carriers(&read)
+        }
+
+        /// The keys that [`Self::seek`] of the same bounds finds.
+        pub(crate) fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
+            if let Some(found) = self.set.try_keys(table, lo, hi) {
+                return Ok(found);
+            }
+            self.misses.borrow_mut().insert(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+            Err(need_reads())
+        }
+
+        pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+            if let Some(found) = self.set.try_range(table, lo, hi) {
+                return Ok(found);
+            }
+            self.misses.borrow_mut().insert(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+            Err(need_reads())
+        }
+
+        /// The entities of `table` with a visible put whose binary key lies in `[lo, hi)`, sought through the key index.
+        pub(crate) fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+            if let Some(found) = self.set.try_seek(table, lo, hi) {
+                return Ok(found);
+            }
+            self.misses.borrow_mut().insert(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+            Err(need_reads())
+        }
+
+        pub(in crate::transact) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
+            self.point(table, self.entity_iid(table, id)?)
+        }
+
+        /// The events of one entity that stand at the cut from `from` on, newest first.
+        pub(in crate::transact) fn standing_events(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<&[StoredEvent]> {
+            self.believed(table, self.entity_iid(table, id)?, from)
+        }
+
+        /// The versions of one entity that stand at the cut from `from` on, newest first.
+        pub(crate) fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+            Ok(versions(self.standing_events(table, id, from)?))
+        }
+
+        pub(crate) fn standing_iid(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<Vec<Version>> {
+            Ok(versions(self.believed(table, iid, from)?))
+        }
+
+        /// Every version of one entity, newest first.
+        pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+            Ok(versions(self.events(table, id)?))
+        }
+
+        /// The versions of a claimed row that [`claim_read`] asks for, newest first. `None` if an erase of the row came after `at`:
+        /// the versions end at an erase, so they would not tell of it. The read since a cut comes without masks, so it takes them here.
+        pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
+            let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
+            if self.erased_after(table, Some(iid), events, at) { return Ok(None); }
+            if !standing { return Ok(Some(versions(events))); }
+            let masks = self.head.snapshot().lineage_erasures();
+            let shown: Vec<StoredEvent> = events.iter()
+                .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, table, event.clone())).collect();
+            Ok(Some(versions(&shown)))
+        }
+
+        /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
+        /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
+        /// An erase that closed its units and has yet to name its rows, one whose entry is retired, and one whose rows the masks
+        /// left in the ledger may have taken any row.
+        fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
+            let later = |seen| erase_after(at.basis.position(), at.system_time.0, seen);
+            let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
+            let named_after = |issuer, position| later(EraseSeen::Entry(meta.erase_on_history(issuer, position).map(|at| at.0)));
+            let Ok(rows) = masks.named_rows(table, |left| named_after(left.issuer, left.position)) else { return true };
+            let retired_after = self.head.erases_named_from(|_| false).is_some_and(|named| later(EraseSeen::Retired(named.0)));
+            let closing_after = meta.closings_reaching(masks, table, |closed| later(EraseSeen::Closing(closed))).next().is_some();
+            let entry_after = rows.is_some_and(|rows| named_rows_erased_after(rows, iid, &named_after));
+            if writer_step::erased_after_metadata_hit(retired_after, closing_after, entry_after) { return true; }
+            let taken = masks.table(table);
+            events.into_iter().any(|event| event_erased_after(event, rows, taken, &later))
+        }
+
+        /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
+        /// event ordinal.
+        /// Dropping a hidden version uncovers the one before it, so this answers only whether any model image remains.
+        pub(crate) fn unmasked_router_models(&self, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
+            let table = &rtdb_index::generation::router_models_table();
+            let events = self.point(table, self.entity_iid(table, id)?)?;
+            Ok(events.iter()
+                .filter(|event| matches!(event.operation, StoredOperation::Erase)
+                    || !erasures.hides(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal(), event.valid_time))
+                .map_while(Version::from_event).collect())
+        }
+
+        /// Every entity of a table with its iid and versions, newest first.
+        pub(crate) fn table_iids(&self, table: &TableRef) -> Result<Vec<(Iid, Vec<Version>)>> {
+            let entries = self.range(table, &[], &[])?;
+            let mut entities = Vec::with_capacity(entries.len());
+            for (_, events) in entries.iter() {
+                let Some(iid) = events.first().map(|event| event.iid) else { continue; };
+                entities.push((iid, versions(events)));
+            }
+            Ok(entities)
+        }
+
+        /// Every entity of a table with its versions, newest first. A whole-table predicate's
+        /// cost is this read, bounded by the request's admission.
+        pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
+            let entries = self.range(table, &[], &[])?;
+            let mut entities = Vec::with_capacity(entries.len());
+            for (_, events) in entries.iter() {
+                let id = events.iter().find_map(|event| match &event.operation {
+                    StoredOperation::Put(cells) => cells.get("_id").map(Value::owned_entity_id),
+                    _ => None,
+                });
+                if let Some(id) = id { entities.push((id?, versions(events))); }
+            }
+            Ok(entities)
+        }
+
+        /// Whether an erase of a row of `table` committed after `at`. The versions of a row end at its erase, so a claim over the
+        /// table asks this too.
+        pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
+            Ok(self.erased_after(table, None, self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events), at))
+        }
+
+        pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
+            self.held(key.clone())?;
+            self.set.count(&key).ok_or_else(need_reads)
+        }
+
+        /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
+        /// erase left of it once it covered a unit the receipt depends on.
+        /// The receipt row at `(anchor, namespace, key)`: its body, and the decision binding it holds beside it.
+        pub(crate) fn receipt_at(
+            &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
+        ) -> Result<Option<super::super::receipts::Retained<((&[u8], Option<rtdb_submit::submit::decision::Binding>), u64, Timestamp)>>> {
+            let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
+            let row = super::super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
+            super::super::receipts::from_read(row, |cells| {
+                let (place, scope, identity, body) = ReceiptRow::columns(cells)?;
+                if !super::super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
+                    return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
+                }
+                Ok((body, ReceiptRow::decision(cells)?))
+            })
+        }
+
+        /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
+        pub(crate) fn batch_time(&self, position: u64) -> Result<Option<Timestamp>> {
+            self.held(ReadKey::BatchTime { pos: position })?;
+            self.set.batch_time(position)
+        }
+
+        /// What the signed sections of `table` say of the index of projection `identity` under `generation`
+        /// ([`ReadKey::Coverage`]).
+        pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
+            self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
+            self.set.coverage(table, &identity, generation)
+        }
     }
 }
 

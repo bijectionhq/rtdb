@@ -124,85 +124,89 @@ pub(super) struct Decided {
     pub(super) author: Author,
 }
 
-impl Rows for Candidate<'_> {
-    fn meta(&self) -> &DbHead { &self.meta }
-    fn reads(&self) -> &Reads<'_> { self.view.reads }
-    fn head(&self) -> Cut { self.cut }
+mod candidate_reads {
+    use super::*;
 
-    fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
-        Ok(current_generation(&self.meta, table, self.over(table, id, |reads, table, id| reads.standing(table, id, from))?))
+    impl Rows for Candidate<'_> {
+        fn meta(&self) -> &DbHead { &self.meta }
+        fn reads(&self) -> &Reads<'_> { self.view.reads }
+        fn head(&self) -> Cut { self.cut }
+
+        fn standing(&self, table: &TableRef, id: &EntityId, from: Timestamp) -> Result<Vec<Version>> {
+            Ok(current_generation(&self.meta, table, self.over(table, id, |reads, table, id| reads.standing(table, id, from))?))
+        }
+
+        fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
+            let own = self.own.get(table).and_then(|rows| rows.get(id));
+            // Even a covering local write needs the same predecessor read-set check as standing().
+            let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
+            let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
+            if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
+                .find(|version| candidate_step::local_version_visible(
+                    version.valid.contains(at), version.put.is_some(), self.cut.basis.position(), generation,
+                ))
+            {
+                return version.put.map(|_| version.materialize(self)).transpose();
+            }
+            Ok(Version::visible_event(prior, generation, at))
+        }
+
+        fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
+            let mut entities: BTreeMap<EntityId, Vec<Version>> = self.view.reads.table(table)?.into_iter().collect();
+            for (id, own) in self.own.get(table).into_iter().flatten() {
+                let prior = entities.remove(id).filter(|_| !own.erased).unwrap_or_default();
+                let history = own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
+                    .collect::<Result<Vec<_>>>()?;
+                entities.insert(id.clone(), history);
+            }
+            Ok(entities.into_iter()
+                .map(|(id, history)| (id, current_generation(&self.meta, table, history)))
+                .filter(|(_, history)| !history.is_empty())
+                .collect())
+        }
+
+        fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
+            let in_range = |history: &[Version]| visible(history, at)
+                .and_then(|version| version.cells.as_ref())
+                .is_some_and(|cells| range.counts(index, cells));
+            if self.declared.contains(&range.table) {
+                return Ok(self.entities(&range.table)?.iter().filter(|(_, history)| in_range(history)).count() as u64);
+            }
+            let mut count = self.view.count(range, index, at)?;
+            let table = &range.table;
+            for (id, _) in self.own.get(table).into_iter().flatten() {
+                // A row this decision moved to another place was counted at the place it left.
+                let vacated = match self.view.reads.vacated_iid(table, id) {
+                    Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid, at)?)),
+                    None => false,
+                };
+                let head = !vacated && in_range(&self.view.standing(table, id, at)?);
+                let after = in_range(&self.standing(table, id, at)?);
+                count = counted_row::recount(count, vacated, head, after);
+            }
+            Ok(count)
+        }
     }
 
-    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
-        let own = self.own.get(table).and_then(|rows| rows.get(id));
-        // Even a covering local write needs the same predecessor read-set check as standing().
-        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
-        let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
-        if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
-            .find(|version| candidate_step::local_version_visible(
-                version.valid.contains(at), version.put.is_some(), self.cut.basis.position(), generation,
-            ))
-        {
-            return version.put.map(|_| version.materialize(self)).transpose();
+    /// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
+    /// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
+    /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
+    impl rtdb_query::erase::ErasedUnits for Candidate<'_> {
+        fn is_erased(&self, unit: &[u8]) -> Result<bool> {
+            let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
+            // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
+            // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
+            // closure from the root's ledger entry, which every family member reads before it decides a write.
+            let in_family = self.view.head.snapshot().closes_one([digest]);
+            if matches!(in_family, Ok(true)) {
+                return Ok(true);
+            }
+            if self.closing.contains(&digest) {
+                return Ok(true);
+            }
+            let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
+            super::super::adapter_resolve::is_closed(in_family, marked)
         }
-        Ok(Version::visible_event(prior, generation, at))
-    }
-
-    fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
-        let mut entities: BTreeMap<EntityId, Vec<Version>> = self.view.reads.table(table)?.into_iter().collect();
-        for (id, own) in self.own.get(table).into_iter().flatten() {
-            let prior = entities.remove(id).filter(|_| !own.erased).unwrap_or_default();
-            let history = own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
-                .collect::<Result<Vec<_>>>()?;
-            entities.insert(id.clone(), history);
-        }
-        Ok(entities.into_iter()
-            .map(|(id, history)| (id, current_generation(&self.meta, table, history)))
-            .filter(|(_, history)| !history.is_empty())
-            .collect())
-    }
-
-    fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
-        let in_range = |history: &[Version]| visible(history, at)
-            .and_then(|version| version.cells.as_ref())
-            .is_some_and(|cells| range.counts(index, cells));
-        if self.declared.contains(&range.table) {
-            return Ok(self.entities(&range.table)?.iter().filter(|(_, history)| in_range(history)).count() as u64);
-        }
-        let mut count = self.view.count(range, index, at)?;
-        let table = &range.table;
-        for (id, _) in self.own.get(table).into_iter().flatten() {
-            // A row this decision moved to another place was counted at the place it left.
-            let vacated = match self.view.reads.vacated_iid(table, id) {
-                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.standing_iid(table, iid, at)?)),
-                None => false,
-            };
-            let head = !vacated && in_range(&self.view.standing(table, id, at)?);
-            let after = in_range(&self.standing(table, id, at)?);
-            count = counted_row::recount(count, vacated, head, after);
-        }
-        Ok(count)
-    }
-}
-
-/// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
-/// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
-/// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
-impl rtdb_query::erase::ErasedUnits for Candidate<'_> {
-    fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
-        // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
-        // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
-        // closure from the root's ledger entry, which every family member reads before it decides a write.
-        let in_family = self.view.head.snapshot().closes_one([digest]);
-        if matches!(in_family, Ok(true)) {
-            return Ok(true);
-        }
-        if self.closing.contains(&digest) {
-            return Ok(true);
-        }
-        let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
-        super::adapter_resolve::is_closed(in_family, marked)
     }
 }
 

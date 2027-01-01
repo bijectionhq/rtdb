@@ -318,685 +318,689 @@ impl ZoneMapPruningStats {
     }
 }
 
-impl PageReader {
-    pub fn storage(&self) -> &BufferPool { &self.storage }
-    pub fn key(&self) -> &ObjectKey { &self.key }
-    pub fn opened(&self) -> Option<&OpenedLayout> { self.opened.as_ref() }
-    pub fn directory(&self) -> Option<&Arc<PageDirectory>> {
-        self.opened.as_ref().and_then(|opened| opened.layout.directory.as_ref())
-    }
-    pub fn zone_map(&self, page: usize) -> Option<&PageZoneMap> {
-        self.directory().and_then(|dir| dir.zone_map(page))
-    }
-    pub fn zone_map_salt(&self) -> Option<&[u8; 32]> {
-        self.directory().and_then(|dir| dir.zone_map_salt())
-    }
-    pub fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
-        self.directory()
-            .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map(page, filter))
-    }
-    pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
-        self.directory().and_then(|dir| dir.compile_zone_map_query(query))
-    }
-    pub fn evaluate_compiled_zone_map_query(
-        &self,
-        page: usize,
-        compiled: &CompiledZoneMapQuery,
-    ) -> ZoneMapDecision {
-        self.directory().map_or(ZoneMapDecision::MayMatch, |dir| {
-            dir.evaluate_compiled_zone_map_query(page, compiled)
-        })
-    }
-    pub fn clear_layout(&mut self) {
-        self.opened = None;
-        #[cfg(feature = "parquet")]
-        { self.parquet = None; }
-    }
+mod decoding {
+    use super::*;
 
-    /// Immediately purges every cached decoded page for `key` across all projections in `storage`.
-    pub fn invalidate_decoded_unit(storage: &BufferPool, key: &ObjectKey) -> usize {
-        storage.budget().invalidate_decoded_unit(key)
-    }
-
-    /// Immediately purges every cached decoded page for this reader's unit across all projections.
-    pub fn invalidate_decoded(&self) -> usize {
-        self.storage.budget().invalidate_decoded_unit(&self.key)
-    }
-
-    /// Total cold Arrow IPC / Zstd page decodes executed across `storage`'s cache budget.
-    pub fn page_decodes(storage: &BufferPool) -> u64 {
-        storage.budget().page_decodes()
-    }
-
-    /// Estimated wire/in-flight byte size of `page` used for lookahead prefetch backpressure.
-    pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
-        let range = self.opened.as_ref().and_then(|opened| opened.layout.decoder.page_range(page).ok());
-        reader_step::wire_estimate(range.map(|range| (range.start, range.end)))
-    }
-
-    pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        let known_format = rtdb_format_keys::DataFormat::from_key(key.as_str());
-        Self {
-            storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, leaves: None,
+    impl PageReader {
+        pub fn storage(&self) -> &BufferPool { &self.storage }
+        pub fn key(&self) -> &ObjectKey { &self.key }
+        pub fn opened(&self) -> Option<&OpenedLayout> { self.opened.as_ref() }
+        pub fn directory(&self) -> Option<&Arc<PageDirectory>> {
+            self.opened.as_ref().and_then(|opened| opened.layout.directory.as_ref())
+        }
+        pub fn zone_map(&self, page: usize) -> Option<&PageZoneMap> {
+            self.directory().and_then(|dir| dir.zone_map(page))
+        }
+        pub fn zone_map_salt(&self) -> Option<&[u8; 32]> {
+            self.directory().and_then(|dir| dir.zone_map_salt())
+        }
+        pub fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+            self.directory()
+                .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map(page, filter))
+        }
+        pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
+            self.directory().and_then(|dir| dir.compile_zone_map_query(query))
+        }
+        pub fn evaluate_compiled_zone_map_query(
+            &self,
+            page: usize,
+            compiled: &CompiledZoneMapQuery,
+        ) -> ZoneMapDecision {
+            self.directory().map_or(ZoneMapDecision::MayMatch, |dir| {
+                dir.evaluate_compiled_zone_map_query(page, compiled)
+            })
+        }
+        pub fn clear_layout(&mut self) {
+            self.opened = None;
             #[cfg(feature = "parquet")]
-            parquet: None,
+            { self.parquet = None; }
         }
-    }
 
-    pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
-        let mut reader = Self::new(storage, trie.data_key());
-        reader.known_format = trie.data_format.or(reader.known_format);
-        reader.published = trie.data_object();
-        reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
-        if reader_step::trie_inferred_arrow(reader.known_format.is_some(), u32::try_from(trie.key.level()).unwrap_or(u32::MAX), trie.run_index.is_some()) {
-            reader.known_format = Some(rtdb_format_keys::DataFormat::ArrowIpc);
+        /// Immediately purges every cached decoded page for `key` across all projections in `storage`.
+        pub fn invalidate_decoded_unit(storage: &BufferPool, key: &ObjectKey) -> usize {
+            storage.budget().invalidate_decoded_unit(key)
         }
-        Ok(reader)
-    }
 
-    fn published_digest(&self) -> Option<[u8; 32]> { self.published.map(|object| object.sha256) }
+        /// Immediately purges every cached decoded page for this reader's unit across all projections.
+        pub fn invalidate_decoded(&self) -> usize {
+            self.storage.budget().invalidate_decoded_unit(&self.key)
+        }
 
-    fn parquet_open(&self) -> bool {
-        #[cfg(feature = "parquet")]
-        { self.parquet.is_some() }
-        #[cfg(not(feature = "parquet"))]
-        { false }
-    }
+        /// Total cold Arrow IPC / Zstd page decodes executed across `storage`'s cache budget.
+        pub fn page_decodes(storage: &BufferPool) -> u64 {
+            storage.budget().page_decodes()
+        }
 
-    /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
-    /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
-    /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic and
-    /// decide by [`rtdb_format::detect_format`]: a file shorter than four bytes or with an unknown magic is
-    /// refused, never read as Arrow.
-    pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format_keys::DataFormat> {
-        #[cfg(test)]
-        FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
-        let size = self.probe_file_size().await?;
-        match reader_step::format_probe_action(self.opened.is_some(), self.parquet_open(), self.known_format.is_some(), size) {
-            reader_step::FormatProbeAction::ArrowOpened => Ok(rtdb_format_keys::DataFormat::ArrowIpc),
-            reader_step::FormatProbeAction::ParquetOpened => Ok(rtdb_format_keys::DataFormat::Parquet),
-            reader_step::FormatProbeAction::Known => self.known_format.ok_or_else(|| unrecognized_magic(&self.key)),
-            reader_step::FormatProbeAction::TooShort => Err(unrecognized_magic(&self.key)),
-            reader_step::FormatProbeAction::PeekMagic => {
-                let prefix = self.read_range(0..reader_step::magic_prefix_len(size), memory).await?;
-                rtdb_format::detect_format(prefix.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))
+        /// Estimated wire/in-flight byte size of `page` used for lookahead prefetch backpressure.
+        pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
+            let range = self.opened.as_ref().and_then(|opened| opened.layout.decoder.page_range(page).ok());
+            reader_step::wire_estimate(range.map(|range| (range.start, range.end)))
+        }
+
+        pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
+            let known_format = rtdb_format_keys::DataFormat::from_key(key.as_str());
+            Self {
+                storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, leaves: None,
+                #[cfg(feature = "parquet")]
+                parquet: None,
             }
         }
-    }
 
-    async fn probe_file_size(&self) -> Result<u64> {
-        if self.opened.is_some() || self.parquet_open() || self.known_format.is_some() {
-            return Ok(0);
-        }
-        match self.published_size {
-            Some(size) => Ok(size),
-            None => Ok(self.storage.scan_length(&self.key).await?),
-        }
-    }
-
-    /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
-    pub async fn is_parquet_data(&self, memory: &Arc<MemoryBudget>) -> Result<bool> {
-        Ok(self.detect_format(memory).await? == rtdb_format_keys::DataFormat::Parquet)
-    }
-
-    /// Opens and caches this reader's Parquet file iff its data is encoded as Apache Parquet (`PAR1`).
-    /// Returns `Ok(None)` for Arrow IPC data files without reading their body.
-    #[cfg(feature = "parquet")]
-    pub async fn ensure_parquet(
-        &mut self,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
-        match reader_step::parquet_ensure_action(self.parquet_open(), self.opened.is_some()) {
-            reader_step::ParquetEnsureAction::AlreadyOpen => Ok(self.parquet.as_ref().map(|o| Arc::clone(&o.file))),
-            reader_step::ParquetEnsureAction::SkipArrow => Ok(None),
-            reader_step::ParquetEnsureAction::Detect => self.open_detected_parquet(memory).await,
-        }
-    }
-
-    #[cfg(feature = "parquet")]
-    async fn open_detected_parquet(
-        &mut self, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
-        let format = self.detect_format(memory).await?;
-        self.known_format = Some(format);
-        if format != rtdb_format_keys::DataFormat::Parquet {
-            return Ok(None);
-        }
-        let (event_file, opening) = self.open_event_file(memory).await?;
-        let rtdb_format::EventFile::Parquet(file) = event_file else {
-            return Ok(None);
-        };
-        let file = Arc::new(file);
-        self.parquet = Some(OpenedParquet { file: Arc::clone(&file), _opening: opening });
-        Ok(Some(file))
-    }
-
-    #[cfg(feature = "parquet")]
-    fn decode_parquet_page(
-        &self,
-        parquet: &rtdb_format::parquet::ParquetEventFile,
-        page: usize,
-        memory: &Arc<MemoryBudget>,
-        projection: DataProjection<'_>,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let decoded = match projection {
-            DataProjection::Full => parquet.read_row_group_reserved(page, None, true, memory),
-            DataProjection::PutColumns(columns) => parquet.read_row_group_reserved(page, Some(columns), false, memory),
-        }.map_err(|error| self.told(error))?;
-        self.storage.record_page_decode();
-        Ok(decoded)
-    }
-
-    /// Opens this persisted data file through [`BufferPool`] as a unified [`rtdb_format::EventFile`]
-    /// (Arrow IPC or Apache Parquet) under `memory`.
-    ///
-    /// The whole object is read here, so it is held to the digest its descriptor records. A Parquet file has no page
-    /// directory, and this is the check its pages rest on. Where its metadata was opened, it has a leaf for each page.
-    pub async fn open_event_file(
-        &self,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
-        self.load_event_file(memory).await.map_err(|error| self.told(error))
-    }
-
-    async fn load_event_file(&self, memory: &Arc<MemoryBudget>) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
-        let lease = match (self.published_size, &self.published) {
-            (Some(length), Some(expected)) => {
-                let size = usize::try_from(length).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
-                self.storage.get_sealed_exact_or(&self.key, expected, size, memory).await?
+        pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
+            let mut reader = Self::new(storage, trie.data_key());
+            reader.known_format = trie.data_format.or(reader.known_format);
+            reader.published = trie.data_object();
+            reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
+            if reader_step::trie_inferred_arrow(reader.known_format.is_some(), u32::try_from(trie.key.level()).unwrap_or(u32::MAX), trie.run_index.is_some()) {
+                reader.known_format = Some(rtdb_format_keys::DataFormat::ArrowIpc);
             }
-            (Some(length), None) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
-            (None, _) => self.storage.get_or(&self.key, memory).await?,
-        };
-        let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))?;
-        match format {
-            rtdb_format_keys::DataFormat::ArrowIpc => {
-                rtdb_catalog::io::open_event_input_with_format(
-                    Cursor::new(lease),
-                    rtdb_format_keys::DataFormat::ArrowIpc,
-                    memory,
-                )
-            }
+            Ok(reader)
+        }
+
+        pub(super) fn published_digest(&self) -> Option<[u8; 32]> { self.published.map(|object| object.sha256) }
+
+        pub(super) fn parquet_open(&self) -> bool {
+            #[cfg(feature = "parquet")]
+            { self.parquet.is_some() }
             #[cfg(not(feature = "parquet"))]
-            rtdb_format_keys::DataFormat::Parquet => Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder")),
-            #[cfg(feature = "parquet")]
-            rtdb_format_keys::DataFormat::Parquet => {
-                let (file, reservation) = rtdb_format::parquet::ParquetEventFile::from_bytes_reserved(
-                    Bytes::from_owner(lease),
-                    memory,
-                )?;
-                if let Some(leaves) = self.leaves { self.require_leaf_per_page(leaves, file.page_count())?; }
-                Ok((rtdb_format::EventFile::Parquet(file), reservation))
-            }
+            { false }
         }
-    }
 
-    /// The error of this data file for what `message` says of its stored bytes. It names the file and is told once.
-    pub fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { self.told(damaged_file(&self.key, message)) }
-
-    /// `error` of a read of this data file, told to an operator where it says that the file is damaged.
-    pub fn told(&self, error: Anomaly) -> Anomaly { data_told(self.storage.object_store(), &self.key, error) }
-
-    /// A page of this data file as events.
-    pub fn events(&self, page: arrow_array::RecordBatch) -> Result<EventBatch> { EventBatch::new(page).map_err(|error| self.told(error)) }
-
-    fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
-        rtdb_format::metadata::require_leaf_per_page(leaves, pages)
-            .map_err(|error| self.told(error))
-    }
-
-    fn with_page_directory(
-        mut self, key: &ObjectKey, index: StoredPages<'_>, required: bool, memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let mut query_charge = None;
-        let reserve = |bound: usize| -> Result<Arc<MemoryReservation>> {
-            let opening = memory.reserve(bound)?;
-            query_charge = Some(Arc::clone(&opening));
-            Ok(opening)
-        };
-        let directory = match index {
-            StoredPages::Whole(file) => file.page_directory(reserve),
-            StoredPages::Unrooted(index) => index.page_directory(reserve),
-        };
-        let Some((directory, decoder)) = directory.map_err(|error| metadata_told(self.storage.object_store(), key, error))? else {
-            if required { return Err(self.damaged("Published trie lacks its page directory")); }
-            return Ok(self);
-        };
-        let file_size = directory.file_size();
-        self.check_directory_length(file_size)?;
-        let layout = Arc::new(CachedLayout {
-            decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
-            _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
-        });
-        self.opened = Some(OpenedLayout {
-            layout, _opening: query_charge.ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page directory reserved no memory for its layout"))?,
-        });
-        Ok(self)
-    }
-
-    pub fn with_point_directory(mut self, point: &PointDirectory, opening: Arc<MemoryReservation>) -> Result<Self> {
-        let file_size = point.pages.file_size();
-        self.check_directory_length(file_size)?;
-        let layout = Arc::new(CachedLayout {
-            decoder: Arc::clone(&point.decoder), file_size, builder_bound: OnceLock::new(),
-            _reservation: Arc::clone(point.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(&point.pages)),
-        });
-        self.opened = Some(OpenedLayout { layout, _opening: opening });
-        Ok(self)
-    }
-
-    pub fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut file = self.with_every_page(metadata, required, memory)?;
-        if metadata.point.is_some() { return Ok(file); }
-        let leaves = metadata.file.leaf_count();
-        match file.opened.as_ref().map(|opened| opened.layout.decoder.page_count()) {
-            Some(pages) => file.require_leaf_per_page(leaves, pages)?,
-            None => file.leaves = Some(leaves),
-        }
-        Ok(file)
-    }
-
-    /// As [`Self::with_metadata`], for whoever reads each page by its place in the file and asks no leaf where a row is.
-    fn with_every_page(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        match &metadata.point {
-            Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
-            None => self.with_page_directory(&metadata.key, StoredPages::Whole(&metadata.file), required, memory),
-        }
-    }
-
-    fn check_directory_length(&self, file_size: u64) -> Result<()> {
-        if !reader_step::directory_length_valid(self.published_size, file_size) {
-            return Err(self.damaged("Page directory differs from the published data length"));
-        }
-        Ok(())
-    }
-
-    pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        let opened = self.open_layout_held()?;
-        let range = opened.layout.decoder.page_range(page)?;
-        let bytes = match self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let anomaly: Anomaly = error.into();
-                if anomaly.has_detail(public::KEY_LOST) {
-                    self.invalidate_decoded();
+        /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
+        /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
+        /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic and
+        /// decide by [`rtdb_format::detect_format`]: a file shorter than four bytes or with an unknown magic is
+        /// refused, never read as Arrow.
+        pub async fn detect_format(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_format_keys::DataFormat> {
+            #[cfg(test)]
+            FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
+            let size = self.probe_file_size().await?;
+            match reader_step::format_probe_action(self.opened.is_some(), self.parquet_open(), self.known_format.is_some(), size) {
+                reader_step::FormatProbeAction::ArrowOpened => Ok(rtdb_format_keys::DataFormat::ArrowIpc),
+                reader_step::FormatProbeAction::ParquetOpened => Ok(rtdb_format_keys::DataFormat::Parquet),
+                reader_step::FormatProbeAction::Known => self.known_format.ok_or_else(|| unrecognized_magic(&self.key)),
+                reader_step::FormatProbeAction::TooShort => Err(unrecognized_magic(&self.key)),
+                reader_step::FormatProbeAction::PeekMagic => {
+                    let prefix = self.read_range(0..reader_step::magic_prefix_len(size), memory).await?;
+                    rtdb_format::detect_format(prefix.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))
                 }
-                return Err(anomaly);
             }
-        };
-        opened.layout.verify_page(page, &bytes).map_err(|error| self.told(error))?;
-        Ok(bytes)
-    }
+        }
 
-    pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
-        if self.opened.is_none() {
-            #[cfg(not(feature = "parquet"))]
-            if self.is_parquet_data(memory).await? {
-                return Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder"));
+        async fn probe_file_size(&self) -> Result<u64> {
+            if self.opened.is_some() || self.parquet_open() || self.known_format.is_some() {
+                return Ok(0);
             }
-            let (layout, opening) = self.open_layout(memory).await.map_err(|error| self.told(error))?;
-            self.opened = Some(OpenedLayout { layout, _opening: opening });
+            match self.published_size {
+                Some(size) => Ok(size),
+                None => Ok(self.storage.scan_length(&self.key).await?),
+            }
         }
-        self.open_layout_held()
-    }
 
-    fn open_layout_held(&self) -> Result<&OpenedLayout> {
-        self.opened.as_ref().ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page was read before its data file was opened"))
-    }
+        /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
+        pub async fn is_parquet_data(&self, memory: &Arc<MemoryBudget>) -> Result<bool> {
+            Ok(self.detect_format(memory).await? == rtdb_format_keys::DataFormat::Parquet)
+        }
 
-    pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        /// Opens and caches this reader's Parquet file iff its data is encoded as Apache Parquet (`PAR1`).
+        /// Returns `Ok(None)` for Arrow IPC data files without reading their body.
         #[cfg(feature = "parquet")]
-        if let Some(parquet) = self.ensure_parquet(memory).await? {
-            return parquet.page_rows(page);
+        pub async fn ensure_parquet(
+            &mut self,
+            memory: &Arc<MemoryBudget>,
+        ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
+            match reader_step::parquet_ensure_action(self.parquet_open(), self.opened.is_some()) {
+                reader_step::ParquetEnsureAction::AlreadyOpen => Ok(self.parquet.as_ref().map(|o| Arc::clone(&o.file))),
+                reader_step::ParquetEnsureAction::SkipArrow => Ok(None),
+                reader_step::ParquetEnsureAction::Detect => self.open_detected_parquet(memory).await,
+            }
         }
-        self.open(memory).await?;
-        let opened = self.open_layout_held()?;
-        self.opened_page_rows(page, memory, &opened.layout.decoder).await
-    }
 
-    async fn opened_page_rows(&self, page: usize, memory: &Arc<MemoryBudget>, decoder: &PageDecoder) -> Result<usize> {
-        let metadata = self.read_range(decoder.page_metadata_range(page)?, memory).await?;
-        decoder.page_rows(page, metadata.as_slice()).map_err(|error| self.told(error))
-    }
-
-    pub async fn decode_event_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        self.storage.record_batch_requested();
         #[cfg(feature = "parquet")]
-        if let Some(parquet) = self.ensure_parquet(memory).await? {
-            return self.decode_parquet_page(&parquet, page, memory, projection);
+        async fn open_detected_parquet(
+            &mut self, memory: &Arc<MemoryBudget>,
+        ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
+            let format = self.detect_format(memory).await?;
+            self.known_format = Some(format);
+            if format != rtdb_format_keys::DataFormat::Parquet {
+                return Ok(None);
+            }
+            let (event_file, opening) = self.open_event_file(memory).await?;
+            let rtdb_format::EventFile::Parquet(file) = event_file else {
+                return Ok(None);
+            };
+            let file = Arc::new(file);
+            self.parquet = Some(OpenedParquet { file: Arc::clone(&file), _opening: opening });
+            Ok(Some(file))
         }
-        self.open(memory).await?;
-        self.decode_opened_event_page(page, memory, projection, include_builder_bound).await
-    }
 
-    async fn decode_entry(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>,
-    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire).await
-    }
-
-    async fn decode_entry_prepared(
-        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>,
-    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.load_where_it_fits(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
-    }
-
-    /// The page held in `memory`. An erase goes through one page after another, so a page that does not fit beside what its reads
-    /// hold already is held alone.
-    async fn load_where_it_fits(
-        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>,
-    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        match self.load_entry(page, memory, prepared, include_builder_bound, wire).await {
-            Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => match memory.pages_of_erase()? {
-                Some(pages) => self.load_entry(page, &pages, prepared, include_builder_bound, None).await,
-                None => Err(refused),
-            },
-            read => read,
+        #[cfg(feature = "parquet")]
+        fn decode_parquet_page(
+            &self,
+            parquet: &rtdb_format::parquet::ParquetEventFile,
+            page: usize,
+            memory: &Arc<MemoryBudget>,
+            projection: DataProjection<'_>,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            let decoded = match projection {
+                DataProjection::Full => parquet.read_row_group_reserved(page, None, true, memory),
+                DataProjection::PutColumns(columns) => parquet.read_row_group_reserved(page, Some(columns), false, memory),
+            }.map_err(|error| self.told(error))?;
+            self.storage.record_page_decode();
+            Ok(decoded)
         }
-    }
 
-    async fn load_entry(
-        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>,
-    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        let layout = &self.open_layout_held()?.layout;
-        let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
-        if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
-        // The small fingerprint selects a candidate only. Bind the complete projection,
-        // published object and page commitment before considering it a hit.
-        let reusable = reader_step::page_cache_reusable(digest.is_some(), self.published_digest().is_some());
-        if reusable && let Some(hit) = self.lookup_cached_page(layout, page, memory, prepared, digest, include_builder_bound)? {
-            return Ok(hit);
+        /// Opens this persisted data file through [`BufferPool`] as a unified [`rtdb_format::EventFile`]
+        /// (Arrow IPC or Apache Parquet) under `memory`.
+        ///
+        /// The whole object is read here, so it is held to the digest its descriptor records. A Parquet file has no page
+        /// directory, and this is the check its pages rest on. Where its metadata was opened, it has a leaf for each page.
+        pub async fn open_event_file(
+            &self,
+            memory: &Arc<MemoryBudget>,
+        ) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
+            self.load_event_file(memory).await.map_err(|error| self.told(error))
         }
-        let bytes = match wire { Some(bytes) => bytes, None => self.read_page(page, memory).await? };
-        self.decode_and_publish_page(layout, page, memory, prepared, include_builder_bound, reusable, digest, bytes)
-    }
 
-    fn lookup_cached_page(
-        &self, layout: &CachedLayout, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        digest: Option<[u8; 32]>, include_builder_bound: bool,
-    ) -> Result<Option<(Arc<CachedEventPage>, Arc<MemoryReservation>)>> {
-        let Some(cached) = self.storage.get_decoded::<ResidentPage>(&self.key, page, prepared.fp, |cached| {
-            cached.lease.admits(&self.storage, &self.key)
-                && cached.projection == prepared.identity && cached.digest == digest
-                && cached.object == self.published_digest()
-        }) else {
-            return Ok(None);
-        };
-        self.storage.record_decoded_hit();
-        refuse_uncleared(cached.entry.rows_only, memory)?;
-        let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
-        Ok(Some((Arc::clone(&cached.entry), memory.reserve(bound)?)))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn decode_and_publish_page(
-        &self, layout: &CachedLayout, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, reusable: bool, digest: Option<[u8; 32]>, bytes: CacheLease,
-    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        let reader = &layout.decoder;
-        let lease = bytes.decoded_lease().cloned();
-        let base = reader.page_bound(page, bytes.as_slice())?;
-        let charged = memory.reserve(layout.with_builder_bound(base, include_builder_bound)?)?;
-        let owned = own_or_borrow_page(reader, page, bytes, reader_step::cache_owns_buffer(reusable, lease.is_some()))?;
-        let batch = decode_with_projection(reader, page, owned, prepared.projection)?;
-        self.storage.record_page_decode();
-        let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
-        refuse_uncleared(rows_only, memory)?;
-        let size_bytes = decoded_page_size_bytes(&batch);
-        let entry = build_cached_event_page(batch, rows_only);
-        if let Some(lease) = lease.filter(|_| reusable) {
-            self.publish_cached_page(page, prepared, digest, base, size_bytes, &entry, lease);
+        async fn load_event_file(&self, memory: &Arc<MemoryBudget>) -> Result<(rtdb_format::EventFile, Arc<MemoryReservation>)> {
+            let lease = match (self.published_size, &self.published) {
+                (Some(length), Some(expected)) => {
+                    let size = usize::try_from(length).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
+                    self.storage.get_sealed_exact_or(&self.key, expected, size, memory).await?
+                }
+                (Some(length), None) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
+                (None, _) => self.storage.get_or(&self.key, memory).await?,
+            };
+            let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))?;
+            match format {
+                rtdb_format_keys::DataFormat::ArrowIpc => {
+                    rtdb_catalog::io::open_event_input_with_format(
+                        Cursor::new(lease),
+                        rtdb_format_keys::DataFormat::ArrowIpc,
+                        memory,
+                    )
+                }
+                #[cfg(not(feature = "parquet"))]
+                rtdb_format_keys::DataFormat::Parquet => Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder")),
+                #[cfg(feature = "parquet")]
+                rtdb_format_keys::DataFormat::Parquet => {
+                    let (file, reservation) = rtdb_format::parquet::ParquetEventFile::from_bytes_reserved(
+                        Bytes::from_owner(lease),
+                        memory,
+                    )?;
+                    if let Some(leaves) = self.leaves { self.require_leaf_per_page(leaves, file.page_count())?; }
+                    Ok((rtdb_format::EventFile::Parquet(file), reservation))
+                }
+            }
         }
-        Ok((entry, charged))
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    fn publish_cached_page(
-        &self, page: usize, prepared: PreparedProjection<'_>, digest: Option<[u8; 32]>,
-        base: usize, size_bytes: usize, entry: &Arc<CachedEventPage>, lease: rtdb_unit_store::cache::DecodedLease,
-    ) {
-        lease.publish(&self.storage, &self.key, || {
-            let resident = Arc::new(ResidentPage {
-                entry: Arc::clone(entry), lease: lease.clone(), projection: prepared.identity,
-                object: self.published_digest(), digest, bound: base,
+        /// The error of this data file for what `message` says of its stored bytes. It names the file and is told once.
+        pub fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { self.told(damaged_file(&self.key, message)) }
+
+        /// `error` of a read of this data file, told to an operator where it says that the file is damaged.
+        pub fn told(&self, error: Anomaly) -> Anomaly { data_told(self.storage.object_store(), &self.key, error) }
+
+        /// A page of this data file as events.
+        pub fn events(&self, page: arrow_array::RecordBatch) -> Result<EventBatch> { EventBatch::new(page).map_err(|error| self.told(error)) }
+
+        fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
+            rtdb_format::metadata::require_leaf_per_page(leaves, pages)
+                .map_err(|error| self.told(error))
+        }
+
+        pub(super) fn with_page_directory(
+            mut self, key: &ObjectKey, index: StoredPages<'_>, required: bool, memory: &Arc<MemoryBudget>,
+        ) -> Result<Self> {
+            let mut query_charge = None;
+            let reserve = |bound: usize| -> Result<Arc<MemoryReservation>> {
+                let opening = memory.reserve(bound)?;
+                query_charge = Some(Arc::clone(&opening));
+                Ok(opening)
+            };
+            let directory = match index {
+                StoredPages::Whole(file) => file.page_directory(reserve),
+                StoredPages::Unrooted(index) => index.page_directory(reserve),
+            };
+            let Some((directory, decoder)) = directory.map_err(|error| metadata_told(self.storage.object_store(), key, error))? else {
+                if required { return Err(self.damaged("Published trie lacks its page directory")); }
+                return Ok(self);
+            };
+            let file_size = directory.file_size();
+            self.check_directory_length(file_size)?;
+            let layout = Arc::new(CachedLayout {
+                decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
+                _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
             });
-            self.storage.insert_decoded(self.key.clone(), page, prepared.fp, resident, size_bytes);
-        });
-    }
-
-    pub async fn decode_opened_event_page(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None).await?;
-        Ok((entry.batch.as_ref().clone(), charged))
-    }
-
-    /// Decodes an already-opened event page as `Arc<EventBatch>`, serving hot pages via O(1) `Arc::clone`.
-    pub async fn decode_opened_event_batch(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        self.admit_event_batch(page, memory, projection, include_builder_bound).await
-    }
-
-    async fn admit_event_batch(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool,
-    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (events, _, charged) = self
-            .admit_event_batch_with_order(page, memory, projection, include_builder_bound)
-            .await?;
-        Ok((events, charged))
-    }
-
-    async fn admit_event_batch_with_order(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound).await
-    }
-
-    async fn admit_event_batch_prepared(
-        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        #[cfg(feature = "parquet")]
-        if let Some(opened) = &self.parquet {
-            let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
-            let built = Arc::new(self.events(batch)?);
-            let sorted = event_batch_iids_sorted(&built);
-            return Ok((built, sorted, charged));
+            self.opened = Some(OpenedLayout {
+                layout, _opening: query_charge.ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page directory reserved no memory for its layout"))?,
+            });
+            Ok(self)
         }
-        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
-        let (events, iids_sorted) = match &entry.events {
-            Some(events) => (Arc::clone(events), entry.iids_sorted),
-            None => {
-                let built = Arc::new(self.events(entry.batch.as_ref().clone())?);
-                let sorted = event_batch_iids_sorted(&built);
-                (built, sorted)
+
+        pub fn with_point_directory(mut self, point: &PointDirectory, opening: Arc<MemoryReservation>) -> Result<Self> {
+            let file_size = point.pages.file_size();
+            self.check_directory_length(file_size)?;
+            let layout = Arc::new(CachedLayout {
+                decoder: Arc::clone(&point.decoder), file_size, builder_bound: OnceLock::new(),
+                _reservation: Arc::clone(point.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(&point.pages)),
+            });
+            self.opened = Some(OpenedLayout { layout, _opening: opening });
+            Ok(self)
+        }
+
+        pub fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
+            let mut file = self.with_every_page(metadata, required, memory)?;
+            if metadata.point.is_some() { return Ok(file); }
+            let leaves = metadata.file.leaf_count();
+            match file.opened.as_ref().map(|opened| opened.layout.decoder.page_count()) {
+                Some(pages) => file.require_leaf_per_page(leaves, pages)?,
+                None => file.leaves = Some(leaves),
             }
-        };
-        Ok((events, iids_sorted, charged))
-    }
-
-    /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
-    /// Only an erase reads here, so a page that has something beside its rows is not refused: the erase clears it.
-    async fn decode_event_page_uncached(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        self.load_event_page(page, memory, projection, include_builder_bound).await.map_err(|error| self.told(error))
-    }
-
-    async fn load_event_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        self.storage.record_batch_requested();
-        self.open(memory).await?;
-        let opened = self.open_layout_held()?;
-        let reader = &opened.layout.decoder;
-        let bytes = self.read_page(page, memory).await?;
-        let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
-        let charged = memory.reserve(bound)?;
-        let bytes = page_buffer(reader, page, bytes)?;
-        let batch = match projection {
-            DataProjection::Full => reader.decode_page(page, bytes)?,
-            DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
-        };
-        self.storage.record_page_decode();
-        Ok((batch, charged))
-    }
-
-    pub async fn decode_scan_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
-    ) -> Result<Arc<IndexBatch>> {
-        self.load_scan_page(page, memory, wire, put_columns).await.map_err(|error| self.told(error))
-    }
-
-    async fn load_scan_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
-    ) -> Result<Arc<IndexBatch>> {
-        self.storage.record_batch_requested();
-        #[cfg(feature = "parquet")]
-        if let Some(parquet) = self.ensure_parquet(memory).await? {
-            let selected = put_columns();
-            let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(&selected))?;
-            return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
+            Ok(file)
         }
-        self.open(memory).await?;
-        let selected = put_columns();
-        let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(&selected);
-        let Some(projection) = narrow else {
-            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
-            return IndexBatch::from_funded(FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory);
-        };
-        self.decode_narrow_scan_page(page, memory, wire, projection).await
-    }
 
-    async fn decode_narrow_scan_page(
-        &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, projection: PageProjection<'_>,
-    ) -> Result<Arc<IndexBatch>> {
-        let opened = self.open_layout_held()?;
-        let wire = match wire {
-            Some(wire) => { opened.layout.verify_page(page, &wire)?; wire }
-            None => self.read_page(page, memory).await?,
-        };
-        let (batch, charged) = self.decode_or_fallback_projected(opened, page, wire, projection, memory)?;
-        refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
-        IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
-    }
+        /// As [`Self::with_metadata`], for whoever reads each page by its place in the file and asks no leaf where a row is.
+        pub(super) fn with_every_page(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
+            match &metadata.point {
+                Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
+                None => self.with_page_directory(&metadata.key, StoredPages::Whole(&metadata.file), required, memory),
+            }
+        }
 
-    fn decode_or_fallback_projected(
-        &self, opened: &OpenedLayout, page: usize, wire: CacheLease, projection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
-    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let reader = &opened.layout.decoder;
-        let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-        let decoded = if let Some(projected) = decode_projected_page(reader, page, &wire, projection, memory)? {
-            projected
-        } else {
+        pub(super) fn check_directory_length(&self, file_size: u64) -> Result<()> {
+            if !reader_step::directory_length_valid(self.published_size, file_size) {
+                return Err(self.damaged("Page directory differs from the published data length"));
+            }
+            Ok(())
+        }
+
+        pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
+            let opened = self.open_layout_held()?;
+            let range = opened.layout.decoder.page_range(page)?;
+            let bytes = match self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    let anomaly: Anomaly = error.into();
+                    if anomaly.has_detail(public::KEY_LOST) {
+                        self.invalidate_decoded();
+                    }
+                    return Err(anomaly);
+                }
+            };
+            opened.layout.verify_page(page, &bytes).map_err(|error| self.told(error))?;
+            Ok(bytes)
+        }
+
+        pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
+            if self.opened.is_none() {
+                #[cfg(not(feature = "parquet"))]
+                if self.is_parquet_data(memory).await? {
+                    return Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder"));
+                }
+                let (layout, opening) = self.open_layout(memory).await.map_err(|error| self.told(error))?;
+                self.opened = Some(OpenedLayout { layout, _opening: opening });
+            }
+            self.open_layout_held()
+        }
+
+        fn open_layout_held(&self) -> Result<&OpenedLayout> {
+            self.opened.as_ref().ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page was read before its data file was opened"))
+        }
+
+        pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
+            #[cfg(feature = "parquet")]
+            if let Some(parquet) = self.ensure_parquet(memory).await? {
+                return parquet.page_rows(page);
+            }
+            self.open(memory).await?;
+            let opened = self.open_layout_held()?;
+            self.opened_page_rows(page, memory, &opened.layout.decoder).await
+        }
+
+        async fn opened_page_rows(&self, page: usize, memory: &Arc<MemoryBudget>, decoder: &PageDecoder) -> Result<usize> {
+            let metadata = self.read_range(decoder.page_metadata_range(page)?, memory).await?;
+            decoder.page_rows(page, metadata.as_slice()).map_err(|error| self.told(error))
+        }
+
+        pub async fn decode_event_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            self.storage.record_batch_requested();
+            #[cfg(feature = "parquet")]
+            if let Some(parquet) = self.ensure_parquet(memory).await? {
+                return self.decode_parquet_page(&parquet, page, memory, projection);
+            }
+            self.open(memory).await?;
+            self.decode_opened_event_page(page, memory, projection, include_builder_bound).await
+        }
+
+        async fn decode_entry(
+            &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+            include_builder_bound: bool, wire: Option<CacheLease>,
+        ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+            self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire).await
+        }
+
+        async fn decode_entry_prepared(
+            &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            include_builder_bound: bool, wire: Option<CacheLease>,
+        ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+            self.load_where_it_fits(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
+        }
+
+        /// The page held in `memory`. An erase goes through one page after another, so a page that does not fit beside what its reads
+        /// hold already is held alone.
+        async fn load_where_it_fits(
+            &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            include_builder_bound: bool, wire: Option<CacheLease>,
+        ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+            match self.load_entry(page, memory, prepared, include_builder_bound, wire).await {
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => match memory.pages_of_erase()? {
+                    Some(pages) => self.load_entry(page, &pages, prepared, include_builder_bound, None).await,
+                    None => Err(refused),
+                },
+                read => read,
+            }
+        }
+
+        async fn load_entry(
+            &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            include_builder_bound: bool, wire: Option<CacheLease>,
+        ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+            let layout = &self.open_layout_held()?.layout;
+            let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
+            if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
+            // The small fingerprint selects a candidate only. Bind the complete projection,
+            // published object and page commitment before considering it a hit.
+            let reusable = reader_step::page_cache_reusable(digest.is_some(), self.published_digest().is_some());
+            if reusable && let Some(hit) = self.lookup_cached_page(layout, page, memory, prepared, digest, include_builder_bound)? {
+                return Ok(hit);
+            }
+            let bytes = match wire { Some(bytes) => bytes, None => self.read_page(page, memory).await? };
+            self.decode_and_publish_page(layout, page, memory, prepared, include_builder_bound, reusable, digest, bytes)
+        }
+
+        fn lookup_cached_page(
+            &self, layout: &CachedLayout, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            digest: Option<[u8; 32]>, include_builder_bound: bool,
+        ) -> Result<Option<(Arc<CachedEventPage>, Arc<MemoryReservation>)>> {
+            let Some(cached) = self.storage.get_decoded::<ResidentPage>(&self.key, page, prepared.fp, |cached| {
+                cached.lease.admits(&self.storage, &self.key)
+                    && cached.projection == prepared.identity && cached.digest == digest
+                    && cached.object == self.published_digest()
+            }) else {
+                return Ok(None);
+            };
+            self.storage.record_decoded_hit();
+            refuse_uncleared(cached.entry.rows_only, memory)?;
+            let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
+            Ok(Some((Arc::clone(&cached.entry), memory.reserve(bound)?)))
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn decode_and_publish_page(
+            &self, layout: &CachedLayout, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            include_builder_bound: bool, reusable: bool, digest: Option<[u8; 32]>, bytes: CacheLease,
+        ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+            let reader = &layout.decoder;
+            let lease = bytes.decoded_lease().cloned();
+            let base = reader.page_bound(page, bytes.as_slice())?;
+            let charged = memory.reserve(layout.with_builder_bound(base, include_builder_bound)?)?;
+            let owned = own_or_borrow_page(reader, page, bytes, reader_step::cache_owns_buffer(reusable, lease.is_some()))?;
+            let batch = decode_with_projection(reader, page, owned, prepared.projection)?;
+            self.storage.record_page_decode();
+            let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
+            refuse_uncleared(rows_only, memory)?;
+            let size_bytes = decoded_page_size_bytes(&batch);
+            let entry = build_cached_event_page(batch, rows_only);
+            if let Some(lease) = lease.filter(|_| reusable) {
+                self.publish_cached_page(page, prepared, digest, base, size_bytes, &entry, lease);
+            }
+            Ok((entry, charged))
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn publish_cached_page(
+            &self, page: usize, prepared: PreparedProjection<'_>, digest: Option<[u8; 32]>,
+            base: usize, size_bytes: usize, entry: &Arc<CachedEventPage>, lease: rtdb_unit_store::cache::DecodedLease,
+        ) {
+            lease.publish(&self.storage, &self.key, || {
+                let resident = Arc::new(ResidentPage {
+                    entry: Arc::clone(entry), lease: lease.clone(), projection: prepared.identity,
+                    object: self.published_digest(), digest, bound: base,
+                });
+                self.storage.insert_decoded(self.key.clone(), page, prepared.fp, resident, size_bytes);
+            });
+        }
+
+        pub async fn decode_opened_event_page(
+            &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None).await?;
+            Ok((entry.batch.as_ref().clone(), charged))
+        }
+
+        /// Decodes an already-opened event page as `Arc<EventBatch>`, serving hot pages via O(1) `Arc::clone`.
+        pub async fn decode_opened_event_batch(
+            &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+        ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+            self.admit_event_batch(page, memory, projection, include_builder_bound).await
+        }
+
+        pub(super) async fn admit_event_batch(
+            &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+            include_builder_bound: bool,
+        ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+            let (events, _, charged) = self
+                .admit_event_batch_with_order(page, memory, projection, include_builder_bound)
+                .await?;
+            Ok((events, charged))
+        }
+
+        pub(super) async fn admit_event_batch_with_order(
+            &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+            include_builder_bound: bool,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound).await
+        }
+
+        pub(super) async fn admit_event_batch_prepared(
+            &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+            include_builder_bound: bool,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            #[cfg(feature = "parquet")]
+            if let Some(opened) = &self.parquet {
+                let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
+                let built = Arc::new(self.events(batch)?);
+                let sorted = event_batch_iids_sorted(&built);
+                return Ok((built, sorted, charged));
+            }
+            let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
+            let (events, iids_sorted) = match &entry.events {
+                Some(events) => (Arc::clone(events), entry.iids_sorted),
+                None => {
+                    let built = Arc::new(self.events(entry.batch.as_ref().clone())?);
+                    let sorted = event_batch_iids_sorted(&built);
+                    (built, sorted)
+                }
+            };
+            Ok((events, iids_sorted, charged))
+        }
+
+        /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
+        /// Only an erase reads here, so a page that has something beside its rows is not refused: the erase clears it.
+        pub(super) async fn decode_event_page_uncached(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            self.load_event_page(page, memory, projection, include_builder_bound).await.map_err(|error| self.told(error))
+        }
+
+        async fn load_event_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            self.storage.record_batch_requested();
+            self.open(memory).await?;
+            let opened = self.open_layout_held()?;
+            let reader = &opened.layout.decoder;
+            let bytes = self.read_page(page, memory).await?;
+            let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
             let charged = memory.reserve(bound)?;
-            (reader.decode_page(page, page_buffer(reader, page, wire)?)?, charged)
-        };
-        self.storage.record_page_decode();
-        Ok(decoded)
-    }
-
-    pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        self.load_iid_page(page, memory, expected_metadata).await.map_err(|error| self.told(error))
-    }
-
-    async fn load_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        self.storage.record_batch_requested();
-        self.open(memory).await?;
-        let opened = self.open_layout_held()?;
-        let reader = &opened.layout.decoder;
-        let wire = self.read_page(page, memory).await?;
-        if !wire.as_slice().starts_with(expected_metadata) {
-            return Err(invalid(crate::errors::PAGE_METADATA, "Arrow page header changed after row admission"));
-        }
-        if let Some(projected) = decode_projected_page(reader, page, &wire, PageProjection::Iid, memory)? {
-            return Ok(projected);
+            let bytes = page_buffer(reader, page, bytes)?;
+            let batch = match projection {
+                DataProjection::Full => reader.decode_page(page, bytes)?,
+                DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
+            };
+            self.storage.record_page_decode();
+            Ok((batch, charged))
         }
 
-        let bound = reader.full_page_decode_bound(page, wire.as_slice())?;
-        let charge = memory.reserve(bound)?;
-        let batch = reader.decode_page(page, Buffer::from(Bytes::from_owner(wire)))?;
-        Ok((batch, charge))
-    }
-
-    pub async fn read_range(&self, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        let length = self.published_size
-            .or_else(|| self.opened.as_ref().map(|opened| opened.layout.file_size));
-        Ok(match length {
-            Some(length) => self.storage.scan_range_with_length(&self.key, length, range, memory).await?,
-            None => self.storage.scan_range(&self.key, range, memory).await?,
-        })
-    }
-
-    async fn open_layout(&self, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
-        let file_size = match self.published_size {
-            Some(size) => size,
-            None => self.storage.scan_length(&self.key).await?,
-        };
-        let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| self.damaged(TailFault::Short))?;
-        let trailer = self.read_range(tail..file_size, memory).await?;
-        let trailer: [u8; TAIL_BYTES] = trailer.as_slice().try_into().map_err(|_| self.damaged("Arrow footer trailer is truncated"))?;
-        let footer = footer_place(file_size, trailer).map_err(|error| self.damaged(error))?;
-        let bytes = self.read_range(footer.clone(), memory).await?;
-        let length = bytes.as_slice().len();
-        let bound = ByteSum::of(length).times(16).plus(65_536).get()
-            .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
-        let opening = memory.reserve(bound)?;
-        let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer.start, None)?;
-        let mut dictionaries = Vec::new();
-        for index in 0..decoder.dictionary_count() {
-            let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
-            let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
-            dictionaries.push(memory.reserve(bound)?);
-            // The layout outlives this read, so a dictionary does not keep the rest of a whole object.
-            let owned = if bytes.is_partial_allocation() { decoder.own_dictionary(index, bytes.as_slice())? } else { Buffer::from(Bytes::from_owner(bytes)) };
-            decoder.load_dictionary(index, owned)?;
+        pub async fn decode_scan_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
+        ) -> Result<Arc<IndexBatch>> {
+            self.load_scan_page(page, memory, wire, put_columns).await.map_err(|error| self.told(error))
         }
-        let layout = Arc::new(CachedLayout {
-            decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
-        });
-        Ok((layout, opening))
+
+        async fn load_scan_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
+        ) -> Result<Arc<IndexBatch>> {
+            self.storage.record_batch_requested();
+            #[cfg(feature = "parquet")]
+            if let Some(parquet) = self.ensure_parquet(memory).await? {
+                let selected = put_columns();
+                let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(&selected))?;
+                return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
+            }
+            self.open(memory).await?;
+            let selected = put_columns();
+            let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(&selected);
+            let Some(projection) = narrow else {
+                let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
+                return IndexBatch::from_funded(FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory);
+            };
+            self.decode_narrow_scan_page(page, memory, wire, projection).await
+        }
+
+        async fn decode_narrow_scan_page(
+            &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, projection: PageProjection<'_>,
+        ) -> Result<Arc<IndexBatch>> {
+            let opened = self.open_layout_held()?;
+            let wire = match wire {
+                Some(wire) => { opened.layout.verify_page(page, &wire)?; wire }
+                None => self.read_page(page, memory).await?,
+            };
+            let (batch, charged) = self.decode_or_fallback_projected(opened, page, wire, projection, memory)?;
+            refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
+            IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
+        }
+
+        fn decode_or_fallback_projected(
+            &self, opened: &OpenedLayout, page: usize, wire: CacheLease, projection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
+        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            let reader = &opened.layout.decoder;
+            let bound = opened.layout.page_decode_bound(page, &wire, true)?;
+            let decoded = if let Some(projected) = decode_projected_page(reader, page, &wire, projection, memory)? {
+                projected
+            } else {
+                let charged = memory.reserve(bound)?;
+                (reader.decode_page(page, page_buffer(reader, page, wire)?)?, charged)
+            };
+            self.storage.record_page_decode();
+            Ok(decoded)
+        }
+
+        pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            self.load_iid_page(page, memory, expected_metadata).await.map_err(|error| self.told(error))
+        }
+
+        async fn load_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+            self.storage.record_batch_requested();
+            self.open(memory).await?;
+            let opened = self.open_layout_held()?;
+            let reader = &opened.layout.decoder;
+            let wire = self.read_page(page, memory).await?;
+            if !wire.as_slice().starts_with(expected_metadata) {
+                return Err(invalid(crate::errors::PAGE_METADATA, "Arrow page header changed after row admission"));
+            }
+            if let Some(projected) = decode_projected_page(reader, page, &wire, PageProjection::Iid, memory)? {
+                return Ok(projected);
+            }
+
+            let bound = reader.full_page_decode_bound(page, wire.as_slice())?;
+            let charge = memory.reserve(bound)?;
+            let batch = reader.decode_page(page, Buffer::from(Bytes::from_owner(wire)))?;
+            Ok((batch, charge))
+        }
+
+        pub async fn read_range(&self, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
+            let length = self.published_size
+                .or_else(|| self.opened.as_ref().map(|opened| opened.layout.file_size));
+            Ok(match length {
+                Some(length) => self.storage.scan_range_with_length(&self.key, length, range, memory).await?,
+                None => self.storage.scan_range(&self.key, range, memory).await?,
+            })
+        }
+
+        async fn open_layout(&self, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
+            let file_size = match self.published_size {
+                Some(size) => size,
+                None => self.storage.scan_length(&self.key).await?,
+            };
+            let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| self.damaged(TailFault::Short))?;
+            let trailer = self.read_range(tail..file_size, memory).await?;
+            let trailer: [u8; TAIL_BYTES] = trailer.as_slice().try_into().map_err(|_| self.damaged("Arrow footer trailer is truncated"))?;
+            let footer = footer_place(file_size, trailer).map_err(|error| self.damaged(error))?;
+            let bytes = self.read_range(footer.clone(), memory).await?;
+            let length = bytes.as_slice().len();
+            let bound = ByteSum::of(length).times(16).plus(65_536).get()
+                .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
+            let opening = memory.reserve(bound)?;
+            let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer.start, None)?;
+            let mut dictionaries = Vec::new();
+            for index in 0..decoder.dictionary_count() {
+                let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
+                let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
+                dictionaries.push(memory.reserve(bound)?);
+                // The layout outlives this read, so a dictionary does not keep the rest of a whole object.
+                let owned = if bytes.is_partial_allocation() { decoder.own_dictionary(index, bytes.as_slice())? } else { Buffer::from(Bytes::from_owner(bytes)) };
+                decoder.load_dictionary(index, owned)?;
+            }
+            let layout = Arc::new(CachedLayout {
+                decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
+            });
+            Ok((layout, opening))
+        }
     }
-}
 
-fn own_or_borrow_page(reader: &PageDecoder, page: usize, bytes: CacheLease, own: bool) -> Result<Buffer> {
-    if own {
-        let copy = reader.own_page(page, bytes.as_slice())?;
-        drop(bytes);
-        Ok(copy)
-    } else {
-        page_buffer(reader, page, bytes)
+    fn own_or_borrow_page(reader: &PageDecoder, page: usize, bytes: CacheLease, own: bool) -> Result<Buffer> {
+        if own {
+            let copy = reader.own_page(page, bytes.as_slice())?;
+            drop(bytes);
+            Ok(copy)
+        } else {
+            page_buffer(reader, page, bytes)
+        }
     }
-}
 
-fn decode_with_projection(
-    reader: &PageDecoder, page: usize, owned: Buffer, projection: DataProjection<'_>,
-) -> Result<arrow_array::RecordBatch> {
-    match projection {
-        DataProjection::Full => reader.decode_page(page, owned),
-        DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns),
+    fn decode_with_projection(
+        reader: &PageDecoder, page: usize, owned: Buffer, projection: DataProjection<'_>,
+    ) -> Result<arrow_array::RecordBatch> {
+        match projection {
+            DataProjection::Full => reader.decode_page(page, owned),
+            DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns),
+        }
     }
-}
 
-fn decoded_page_size_bytes(batch: &arrow_array::RecordBatch) -> usize {
-    reader_step::decoded_charge(
-        unique_batch_memory_size(batch), std::mem::size_of::<ResidentPage>(), std::mem::size_of::<EventBatch>(),
-    )
-}
+    fn decoded_page_size_bytes(batch: &arrow_array::RecordBatch) -> usize {
+        reader_step::decoded_charge(
+            unique_batch_memory_size(batch), std::mem::size_of::<ResidentPage>(), std::mem::size_of::<EventBatch>(),
+        )
+    }
 
-fn build_cached_event_page(batch: arrow_array::RecordBatch, rows_only: bool) -> Arc<CachedEventPage> {
-    let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
-    let iids_sorted = events.as_deref().is_some_and(event_batch_iids_sorted);
-    Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, rows_only })
+    fn build_cached_event_page(batch: arrow_array::RecordBatch, rows_only: bool) -> Arc<CachedEventPage> {
+        let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
+        let iids_sorted = events.as_deref().is_some_and(event_batch_iids_sorted);
+        Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, rows_only })
+    }
 }
 
 pub fn point_cancelled() -> Anomaly { Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Primary point read cancelled") }
@@ -1180,92 +1184,98 @@ pub async fn read_point_directory(
     load_point_directory(storage, key, trie, memory).await.map_err(|error| metadata_told(storage.object_store(), key, error))
 }
 
-async fn load_point_directory(
-    storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
-    let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
-    index.validate_length(length)?;
-    let meta_digest = trie.and_then(|trie| trie.metadata_file.expected.as_ref().map(|expected| expected.sha256));
-    if let Some(hit) = lookup_point_directory(storage, key, meta_digest, length, index.prefix_length, memory)? {
-        return Ok(Some(hit));
+use point_directory::load_point_directory;
+
+mod point_directory {
+    use super::*;
+
+    pub(super) async fn load_point_directory(
+        storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
+        let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
+        index.validate_length(length)?;
+        let meta_digest = trie.and_then(|trie| trie.metadata_file.expected.as_ref().map(|expected| expected.sha256));
+        if let Some(hit) = lookup_point_directory(storage, key, meta_digest, length, index.prefix_length, memory)? {
+            return Ok(Some(hit));
+        }
+        let bytes = read_point_prefix_bytes(storage, key, length, index.prefix_length, memory).await?;
+        index.verify_prefix(bytes.as_slice(), length)?;
+        let bound = PointDirectory::allocation_bound(bytes.as_slice())?;
+        let charge = memory.reserve(bound)?;
+        let point = decode_and_cache_point_directory(storage, key, meta_digest, length, index.prefix_length, bound, bytes, &charge)?;
+        Ok(Some((point, charge)))
     }
-    let bytes = read_point_prefix_bytes(storage, key, length, index.prefix_length, memory).await?;
-    index.verify_prefix(bytes.as_slice(), length)?;
-    let bound = PointDirectory::allocation_bound(bytes.as_slice())?;
-    let charge = memory.reserve(bound)?;
-    let point = decode_and_cache_point_directory(storage, key, meta_digest, length, index.prefix_length, bound, bytes, &charge)?;
-    Ok(Some((point, charge)))
-}
 
-fn lookup_point_directory(
-    storage: &BufferPool, key: &ObjectKey, meta_digest: Option<[u8; 32]>, length: u64,
-    prefix_length: u32, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
-    let Some(digest) = meta_digest else { return Ok(None); };
-    let fp = point_directory_cache_fingerprint(&digest, length, prefix_length);
-    let Some(cached) = storage.get_decoded::<ResidentPointDirectory>(key, 0, fp, |cached| {
-        cached.lease.admits(storage, key)
-            && cached.object_digest == digest
-            && cached.length == length && cached.prefix_length == prefix_length
-    }) else {
-        return Ok(None);
-    };
-    storage.record_decoded_hit();
-    Ok(Some((Arc::clone(&cached.point), memory.reserve(cached.charge_bytes)?)))
-}
+    fn lookup_point_directory(
+        storage: &BufferPool, key: &ObjectKey, meta_digest: Option<[u8; 32]>, length: u64,
+        prefix_length: u32, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
+        let Some(digest) = meta_digest else { return Ok(None); };
+        let fp = point_directory_cache_fingerprint(&digest, length, prefix_length);
+        let Some(cached) = storage.get_decoded::<ResidentPointDirectory>(key, 0, fp, |cached| {
+            cached.lease.admits(storage, key)
+                && cached.object_digest == digest
+                && cached.length == length && cached.prefix_length == prefix_length
+        }) else {
+            return Ok(None);
+        };
+        storage.record_decoded_hit();
+        Ok(Some((Arc::clone(&cached.point), memory.reserve(cached.charge_bytes)?)))
+    }
 
-async fn read_point_prefix_bytes(
-    storage: &BufferPool, key: &ObjectKey, length: u64, prefix_length: u32, memory: &Arc<MemoryBudget>,
-) -> Result<CacheLease> {
-    match storage.scan_known_range(key, length, 0..u64::from(prefix_length), memory).await {
-        Ok(bytes) => Ok(bytes),
-        Err(error) => {
-            let anomaly: Anomaly = error.into();
-            if anomaly.has_detail(public::KEY_LOST) {
-                storage.budget().invalidate_decoded_unit(key);
+    async fn read_point_prefix_bytes(
+        storage: &BufferPool, key: &ObjectKey, length: u64, prefix_length: u32, memory: &Arc<MemoryBudget>,
+    ) -> Result<CacheLease> {
+        match storage.scan_known_range(key, length, 0..u64::from(prefix_length), memory).await {
+            Ok(bytes) => Ok(bytes),
+            Err(error) => {
+                let anomaly: Anomaly = error.into();
+                if anomaly.has_detail(public::KEY_LOST) {
+                    storage.budget().invalidate_decoded_unit(key);
+                }
+                Err(anomaly)
             }
-            Err(anomaly)
         }
     }
-}
 
-#[allow(clippy::too_many_arguments)]
-fn decode_and_cache_point_directory(
-    storage: &BufferPool, key: &ObjectKey, meta_digest: Option<[u8; 32]>, length: u64,
-    prefix_length: u32, bound: usize, bytes: CacheLease, charge: &Arc<MemoryReservation>,
-) -> Result<Arc<PointDirectory>> {
-    let decoded_lease = bytes.decoded_lease().cloned();
-    let cache_limit = storage.budget().decoded_cache().max_bytes();
-    let cache_bytes = reader_step::metadata_charge_bytes(bound, 1, std::mem::size_of::<ResidentPointDirectory>());
-    if reader_step::point_cache_admitted(cache_limit, cache_bytes, meta_digest.is_some(), decoded_lease.is_some())
-        && let Some((digest, decoded_lease)) = meta_digest.zip(decoded_lease)
-    {
-        return cache_point_directory(storage, key, digest, length, prefix_length, bound, cache_bytes, bytes, decoded_lease);
+    #[allow(clippy::too_many_arguments)]
+    fn decode_and_cache_point_directory(
+        storage: &BufferPool, key: &ObjectKey, meta_digest: Option<[u8; 32]>, length: u64,
+        prefix_length: u32, bound: usize, bytes: CacheLease, charge: &Arc<MemoryReservation>,
+    ) -> Result<Arc<PointDirectory>> {
+        let decoded_lease = bytes.decoded_lease().cloned();
+        let cache_limit = storage.budget().decoded_cache().max_bytes();
+        let cache_bytes = reader_step::metadata_charge_bytes(bound, 1, std::mem::size_of::<ResidentPointDirectory>());
+        if reader_step::point_cache_admitted(cache_limit, cache_bytes, meta_digest.is_some(), decoded_lease.is_some())
+            && let Some((digest, decoded_lease)) = meta_digest.zip(decoded_lease)
+        {
+            return cache_point_directory(storage, key, digest, length, prefix_length, bound, cache_bytes, bytes, decoded_lease);
+        }
+        let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(charge))?);
+        point.statistics_offset(length)?;
+        Ok(point)
     }
-    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(charge))?);
-    point.statistics_offset(length)?;
-    Ok(point)
-}
 
-#[allow(clippy::too_many_arguments)]
-fn cache_point_directory(
-    storage: &BufferPool, key: &ObjectKey, digest: [u8; 32], length: u64, prefix_length: u32,
-    bound: usize, cache_bytes: usize, bytes: CacheLease, decoded_lease: rtdb_unit_store::cache::DecodedLease,
-) -> Result<Arc<PointDirectory>> {
-    let owned_budget = MemoryBudget::new(bound);
-    let owned_charge = owned_budget.reserve(bound)?;
-    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), owned_charge)?);
-    point.statistics_offset(length)?;
-    drop(bytes);
-    let fp = point_directory_cache_fingerprint(&digest, length, prefix_length);
-    decoded_lease.publish(storage, key, || {
-        let resident = Arc::new(ResidentPointDirectory {
-            point: Arc::clone(&point), lease: decoded_lease.clone(), object_digest: digest,
-            length, prefix_length, charge_bytes: bound,
+    #[allow(clippy::too_many_arguments)]
+    fn cache_point_directory(
+        storage: &BufferPool, key: &ObjectKey, digest: [u8; 32], length: u64, prefix_length: u32,
+        bound: usize, cache_bytes: usize, bytes: CacheLease, decoded_lease: rtdb_unit_store::cache::DecodedLease,
+    ) -> Result<Arc<PointDirectory>> {
+        let owned_budget = MemoryBudget::new(bound);
+        let owned_charge = owned_budget.reserve(bound)?;
+        let point = Arc::new(PointDirectory::decode(bytes.as_slice(), owned_charge)?);
+        point.statistics_offset(length)?;
+        drop(bytes);
+        let fp = point_directory_cache_fingerprint(&digest, length, prefix_length);
+        decoded_lease.publish(storage, key, || {
+            let resident = Arc::new(ResidentPointDirectory {
+                point: Arc::clone(&point), lease: decoded_lease.clone(), object_digest: digest,
+                length, prefix_length, charge_bytes: bound,
+            });
+            storage.insert_decoded(key.clone(), 0, fp, resident, cache_bytes);
         });
-        storage.insert_decoded(key.clone(), 0, fp, resident, cache_bytes);
-    });
-    Ok(point)
+        Ok(point)
+    }
 }
 
 /// The metadata file `key`, for whoever asks its index which pages can hold a row. An index that does not lead to every row
@@ -1280,78 +1290,84 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
     whole.map_err(|error| metadata_told(storage.object_store(), &key, error))
 }
 
-/// The metadata file `key`, whatever its index leads to, for an erase and its search. They read every page where the index
-/// does not say which hold a row.
-async fn read_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
-    let index = load_index(storage, key, Some(trie), memory).await.map_err(|error| metadata_told(storage.object_store(), key, error))?;
-    if matches!(index, OpenedIndex::Unrooted(..)) { let _told = metadata_told(storage.object_store(), key, unrooted()); }
-    Ok(index)
-}
+use metadata_index::{read_index, require_every_row, load_index};
 
-/// Refuses an index whose leaves hold another number of rows than the catalog records of `trie`. A reader would find nothing
-/// in the pages that such an index leaves out.
-fn require_every_row(metadata: &MetadataFile, trie: Option<&CatalogTrie>) -> Result<()> {
-    let count = |rows: i64| u64::try_from(rows).map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error));
-    let mut leaves = Vec::new();
-    for node in metadata.nodes() {
-        let MetadataNode::Leaf { columns, .. } = node else { continue };
-        leaves.push(columns.statistics()?.rows().map(count).transpose()?);
+mod metadata_index {
+    use super::*;
+
+    /// The metadata file `key`, whatever its index leads to, for an erase and its search. They read every page where the index
+    /// does not say which hold a row.
+    pub(super) async fn read_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
+        let index = load_index(storage, key, Some(trie), memory).await.map_err(|error| metadata_told(storage.object_store(), key, error))?;
+        if matches!(index, OpenedIndex::Unrooted(..)) { let _told = metadata_told(storage.object_store(), key, unrooted()); }
+        Ok(index)
     }
-    let recorded = trie.and_then(|trie| trie.metadata.as_ref()).and_then(|metadata| metadata.row_count).map(count).transpose()?;
-    if super::page_routes::leads_to_every_row(&leaves, recorded) { return Ok(()); }
-    Err(rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie does not lead to every row of its data file"))
-}
 
-async fn load_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
-    memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
-    let length = trie.and_then(|trie| trie.metadata_file_size);
-    let index = trie.and_then(|trie| trie.run_index.as_ref());
-    let (lease, cache_owned) = read_index_lease(storage, key, length, trie.and_then(CatalogTrie::metadata_object), memory).await?;
-    let measured = lease.as_slice().len() as u64;
-    let mut cursor = Cursor::new(lease);
-    if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
-        let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |_| None)?;
-        return Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
-            key: key.clone(), length: measured, file: Arc::new(opened.file), point: opened.point, _reservation: opened.reservation,
-        }));
-    }
-    decode_arrow_index(key, measured, cursor, cache_owned, memory)
-}
-
-async fn read_index_lease(
-    storage: &BufferPool, key: &ObjectKey, length: Option<u64>, expected: Option<rtdb_blob::ExpectedObject>,
-    memory: &Arc<MemoryBudget>,
-) -> Result<(CacheLease, bool)> {
-    match (length, expected) {
-        (Some(length), Some(expected)) => {
-            let size = usize::try_from(length).map_err(|_| invalid(crate::errors::PAGE_METADATA,
-                "Published metadata length exceeds the address space"))?;
-            Ok((storage.get_sealed_exact_or(key, &expected, size, memory).await?, false))
+    /// Refuses an index whose leaves hold another number of rows than the catalog records of `trie`. A reader would find nothing
+    /// in the pages that such an index leaves out.
+    pub(super) fn require_every_row(metadata: &MetadataFile, trie: Option<&CatalogTrie>) -> Result<()> {
+        let count = |rows: i64| u64::try_from(rows).map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error));
+        let mut leaves = Vec::new();
+        for node in metadata.nodes() {
+            let MetadataNode::Leaf { columns, .. } = node else { continue };
+            leaves.push(columns.statistics()?.rows().map(count).transpose()?);
         }
-        (Some(length), None) => Ok((storage.scan_known_range(key, length, 0..length, memory).await?, false)),
-        (None, _) => match storage.get(key).await {
-            Ok(lease) => Ok((lease, true)),
-            Err(rtdb_unit_contract::error::Error::MemoryLimit { .. }) => Ok((storage.get_or(key, memory).await?, false)),
-            Err(error) => Err(error.into()),
-        },
+        let recorded = trie.and_then(|trie| trie.metadata.as_ref()).and_then(|metadata| metadata.row_count).map(count).transpose()?;
+        if super::super::page_routes::leads_to_every_row(&leaves, recorded) { return Ok(()); }
+        Err(rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie does not lead to every row of its data file"))
     }
-}
 
-fn decode_arrow_index(
-    key: &ObjectKey, measured: u64, mut cursor: Cursor<CacheLease>, cache_owned: bool, memory: &Arc<MemoryBudget>,
-) -> Result<OpenedIndex> {
-    let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
-    let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-    let file = if cache_owned {
-        rtdb_format::ipc::ArrowFile::from_inspected_buffer(Buffer::from(Bytes::from_owner(cursor.into_inner())), None, layout)?
-    } else {
-        rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
-    };
-    match MetadataFile::read_index(file)? {
-        StoredIndex::Rooted(file) => Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
-            key: key.clone(), length: measured, file: Arc::new(file), point: None, _reservation: reservation,
-        })),
-        StoredIndex::Unrooted(index) => Ok(OpenedIndex::Unrooted(index, reservation)),
+    pub(super) async fn load_index(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>,
+        memory: &Arc<MemoryBudget>) -> Result<OpenedIndex> {
+        let length = trie.and_then(|trie| trie.metadata_file_size);
+        let index = trie.and_then(|trie| trie.run_index.as_ref());
+        let (lease, cache_owned) = read_index_lease(storage, key, length, trie.and_then(CatalogTrie::metadata_object), memory).await?;
+        let measured = lease.as_slice().len() as u64;
+        let mut cursor = Cursor::new(lease);
+        if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+            let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |_| None)?;
+            return Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
+                key: key.clone(), length: measured, file: Arc::new(opened.file), point: opened.point, _reservation: opened.reservation,
+            }));
+        }
+        decode_arrow_index(key, measured, cursor, cache_owned, memory)
+    }
+
+    async fn read_index_lease(
+        storage: &BufferPool, key: &ObjectKey, length: Option<u64>, expected: Option<rtdb_blob::ExpectedObject>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(CacheLease, bool)> {
+        match (length, expected) {
+            (Some(length), Some(expected)) => {
+                let size = usize::try_from(length).map_err(|_| invalid(crate::errors::PAGE_METADATA,
+                    "Published metadata length exceeds the address space"))?;
+                Ok((storage.get_sealed_exact_or(key, &expected, size, memory).await?, false))
+            }
+            (Some(length), None) => Ok((storage.scan_known_range(key, length, 0..length, memory).await?, false)),
+            (None, _) => match storage.get(key).await {
+                Ok(lease) => Ok((lease, true)),
+                Err(rtdb_unit_contract::error::Error::MemoryLimit { .. }) => Ok((storage.get_or(key, memory).await?, false)),
+                Err(error) => Err(error.into()),
+            },
+        }
+    }
+
+    fn decode_arrow_index(
+        key: &ObjectKey, measured: u64, mut cursor: Cursor<CacheLease>, cache_owned: bool, memory: &Arc<MemoryBudget>,
+    ) -> Result<OpenedIndex> {
+        let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let file = if cache_owned {
+            rtdb_format::ipc::ArrowFile::from_inspected_buffer(Buffer::from(Bytes::from_owner(cursor.into_inner())), None, layout)?
+        } else {
+            rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
+        };
+        match MetadataFile::read_index(file)? {
+            StoredIndex::Rooted(file) => Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
+                key: key.clone(), length: measured, file: Arc::new(file), point: None, _reservation: reservation,
+            })),
+            StoredIndex::Unrooted(index) => Ok(OpenedIndex::Unrooted(index, reservation)),
+        }
     }
 }
 
@@ -1390,64 +1406,68 @@ enum Topology<'a> {
     Full(&'a [MetadataNode]),
 }
 
-impl<'a> Topology<'a> {
-    /// The root is the last node.
-    fn root(&self) -> Option<usize> {
-        match self {
-            Self::Compact(nodes) => nodes.len(),
-            Self::Full(nodes) => nodes.len(),
-        }.checked_sub(1)
-    }
+mod topology {
+    use super::*;
 
-    #[allow(clippy::indexing_slicing, reason = "Opening either index refuses a child that names no node, and the root is the last node.")]
-    fn route(&self, node: usize) -> PointRoute<'a> {
-        match self {
-            Self::Compact(nodes) => PointRoute::from(&nodes[node]),
-            Self::Full(nodes) => PointRoute::from(&nodes[node]),
+    impl<'a> Topology<'a> {
+        /// The root is the last node.
+        pub(super) fn root(&self) -> Option<usize> {
+            match self {
+                Self::Compact(nodes) => nodes.len(),
+                Self::Full(nodes) => nodes.len(),
+            }.checked_sub(1)
         }
-    }
 
-    /// The data page of the leaf `node` with the rows recorded of it. `None` for any other node.
-    fn published_page(&self, node: usize) -> Result<Option<(usize, Option<usize>)>> {
-        Ok(match self {
-            Self::Compact(nodes) => match nodes.get(node) {
-                Some(PointNode::Leaf { page, rows }) => Some((*page, Some(*rows))),
-                _ => None,
-            },
-            Self::Full(nodes) => match nodes.get(node) {
-                Some(MetadataNode::Leaf { data_page_index, columns }) => {
-                    let rows = columns.statistics()?.rows().map(usize::try_from).transpose()
-                        .map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error))?;
-                    Some((*data_page_index, rows))
-                }
-                _ => None,
-            },
-        })
-    }
-    /// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
-    fn kind(&self, node: usize) -> NodeKind {
-        match self.route(node) {
-            PointRoute::Nil => NodeKind::Nil,
-            PointRoute::Leaf => NodeKind::Leaf,
-            PointRoute::IidBranch(_) => NodeKind::Digits,
-            PointRoute::RecencyBranch(_) => NodeKind::Dates,
+        #[allow(clippy::indexing_slicing, reason = "Opening either index refuses a child that names no node, and the root is the last node.")]
+        pub(super) fn route(&self, node: usize) -> PointRoute<'a> {
+            match self {
+                Self::Compact(nodes) => PointRoute::from(&nodes[node]),
+                Self::Full(nodes) => PointRoute::from(&nodes[node]),
+            }
         }
-    }
 
-    fn fan(&self, node: usize) -> usize {
-        match self.route(node) {
-            PointRoute::Nil | PointRoute::Leaf => 0,
-            PointRoute::IidBranch(children) => children.len(),
-            PointRoute::RecencyBranch(children) => children.len(),
+        /// The data page of the leaf `node` with the rows recorded of it. `None` for any other node.
+        pub(super) fn published_page(&self, node: usize) -> Result<Option<(usize, Option<usize>)>> {
+            Ok(match self {
+                Self::Compact(nodes) => match nodes.get(node) {
+                    Some(PointNode::Leaf { page, rows }) => Some((*page, Some(*rows))),
+                    _ => None,
+                },
+                Self::Full(nodes) => match nodes.get(node) {
+                    Some(MetadataNode::Leaf { data_page_index, columns }) => {
+                        let rows = columns.statistics()?.rows().map(usize::try_from).transpose()
+                            .map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error))?;
+                        Some((*data_page_index, rows))
+                    }
+                    _ => None,
+                },
+            })
         }
-    }
+        /// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
+        pub(super) fn kind(&self, node: usize) -> NodeKind {
+            match self.route(node) {
+                PointRoute::Nil => NodeKind::Nil,
+                PointRoute::Leaf => NodeKind::Leaf,
+                PointRoute::IidBranch(_) => NodeKind::Digits,
+                PointRoute::RecencyBranch(_) => NodeKind::Dates,
+            }
+        }
 
-    #[allow(clippy::indexing_slicing, reason = "The walk asks only for slots below `fan`.")]
-    fn child(&self, node: usize, slot: usize) -> Option<usize> {
-        match self.route(node) {
-            PointRoute::Nil | PointRoute::Leaf => None,
-            PointRoute::IidBranch(children) => children[slot],
-            PointRoute::RecencyBranch(children) => Some(children[slot].1),
+        pub(super) fn fan(&self, node: usize) -> usize {
+            match self.route(node) {
+                PointRoute::Nil | PointRoute::Leaf => 0,
+                PointRoute::IidBranch(children) => children.len(),
+                PointRoute::RecencyBranch(children) => children.len(),
+            }
+        }
+
+        #[allow(clippy::indexing_slicing, reason = "The walk asks only for slots below `fan`.")]
+        pub(super) fn child(&self, node: usize, slot: usize) -> Option<usize> {
+            match self.route(node) {
+                PointRoute::Nil | PointRoute::Leaf => None,
+                PointRoute::IidBranch(children) => children[slot],
+                PointRoute::RecencyBranch(children) => Some(children[slot].1),
+            }
         }
     }
 }
@@ -1461,123 +1481,127 @@ struct MembershipReader {
     meta_digest: Option<[u8; 32]>,
 }
 
-impl MembershipReader {
-    fn new(key: ObjectKey, length: u64, point: &Arc<PointDirectory>, meta_digest: Option<[u8; 32]>) -> Option<Self> {
-        point.has_membership().then(|| Self { key, length, point: Arc::clone(point), meta_digest })
-    }
+mod membership {
+    use super::*;
 
-    fn block(&self, page: usize) -> Result<&rtdb_format::run_index::IidBlock> {
-        self.point.iid_block(page)?.ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "A point directory lacks the membership block of a leaf"))
-    }
-
-    async fn admits(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
-        matches: impl FnOnce(&Membership<'_>) -> bool,
-    ) -> Result<bool> {
-        let block = self.block(page)?;
-        let range = block.range();
-        if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
-        let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
-        Ok(matches(&block.verify(lease.as_slice())?))
-    }
-
-    async fn admits_points(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
-    ) -> Result<bool> {
-        self.admits_keys(storage, memory, page, |block_keys| rtdb_format::intersects_iids(block_keys, keys)).await
-    }
-
-    async fn admits_keys(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
-        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
-    ) -> Result<bool> {
-        let block = self.block(page)?;
-        let range = block.range();
-        if range.is_empty() {
-            let _ = block.verify(&[])?;
-            return Ok(matches(&[]));
+    impl MembershipReader {
+        pub(super) fn new(key: ObjectKey, length: u64, point: &Arc<PointDirectory>, meta_digest: Option<[u8; 32]>) -> Option<Self> {
+            point.has_membership().then(|| Self { key, length, point: Arc::clone(point), meta_digest })
         }
-        if let Some(digest) = self.meta_digest {
-            return self.admits_cached_keys(storage, memory, page, block, range, digest, matches).await;
-        }
-        let lease = self.read_membership_range(storage, range, memory).await?;
-        let _ = block.verify(lease.as_slice())?;
-        let (chunks, _) = lease.as_slice().as_chunks::<16>();
-        Ok(matches(chunks))
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn admits_cached_keys(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
-        block: &rtdb_format::run_index::IidBlock, range: std::ops::Range<u64>, digest: [u8; 32],
-        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
-    ) -> Result<bool> {
-        let fp = membership_cache_fingerprint(&digest, page, &range);
-        if let Some(cached) = self.lookup_cached_membership_block(storage, memory, page, &range, digest, fp)? {
-            return Ok(matches(&cached.keys));
+        pub(super) fn block(&self, page: usize) -> Result<&rtdb_format::run_index::IidBlock> {
+            self.point.iid_block(page)?.ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "A point directory lacks the membership block of a leaf"))
         }
-        let lease = self.read_membership_range(storage, range.clone(), memory).await?;
-        let decoded_lease = lease.decoded_lease().cloned();
-        let _ = block.verify(lease.as_slice())?;
-        let (chunks, _) = lease.as_slice().as_chunks::<16>();
-        let hit = matches(chunks);
-        if let Some(decoded_lease) = decoded_lease {
-            self.publish_membership_block(storage, page, fp, range, digest, lease, decoded_lease);
+
+        pub(super) async fn admits(
+            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+            matches: impl FnOnce(&Membership<'_>) -> bool,
+        ) -> Result<bool> {
+            let block = self.block(page)?;
+            let range = block.range();
+            if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
+            let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
+            Ok(matches(&block.verify(lease.as_slice())?))
         }
-        Ok(hit)
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    fn lookup_cached_membership_block(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
-        range: &std::ops::Range<u64>, digest: [u8; 32], fp: u64,
-    ) -> Result<Option<Arc<ResidentMembershipBlock>>> {
-        let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(&self.key, page, fp, |cached| {
-            reader_step::membership_hit(
-                cached.lease.admits(storage, &self.key), cached.object_digest == digest,
-                (cached.range.start, cached.range.end), (range.start, range.end),
-            )
-        }) else {
-            return Ok(None);
-        };
-        storage.record_decoded_hit();
-        let _charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
-        Ok(Some(cached))
-    }
+        pub(super) async fn admits_points(
+            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
+        ) -> Result<bool> {
+            self.admits_keys(storage, memory, page, |block_keys| rtdb_format::intersects_iids(block_keys, keys)).await
+        }
 
-    async fn read_membership_range(
-        &self, storage: &BufferPool, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>,
-    ) -> Result<CacheLease> {
-        match storage.scan_known_range(&self.key, self.length, range, memory).await {
-            Ok(lease) => Ok(lease),
-            Err(error) => {
-                let anomaly: Anomaly = error.into();
-                if anomaly.has_detail(public::KEY_LOST) {
-                    storage.budget().invalidate_decoded_unit(&self.key);
+        pub(super) async fn admits_keys(
+            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+            mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+        ) -> Result<bool> {
+            let block = self.block(page)?;
+            let range = block.range();
+            if range.is_empty() {
+                let _ = block.verify(&[])?;
+                return Ok(matches(&[]));
+            }
+            if let Some(digest) = self.meta_digest {
+                return self.admits_cached_keys(storage, memory, page, block, range, digest, matches).await;
+            }
+            let lease = self.read_membership_range(storage, range, memory).await?;
+            let _ = block.verify(lease.as_slice())?;
+            let (chunks, _) = lease.as_slice().as_chunks::<16>();
+            Ok(matches(chunks))
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        async fn admits_cached_keys(
+            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+            block: &rtdb_format::run_index::IidBlock, range: std::ops::Range<u64>, digest: [u8; 32],
+            mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+        ) -> Result<bool> {
+            let fp = membership_cache_fingerprint(&digest, page, &range);
+            if let Some(cached) = self.lookup_cached_membership_block(storage, memory, page, &range, digest, fp)? {
+                return Ok(matches(&cached.keys));
+            }
+            let lease = self.read_membership_range(storage, range.clone(), memory).await?;
+            let decoded_lease = lease.decoded_lease().cloned();
+            let _ = block.verify(lease.as_slice())?;
+            let (chunks, _) = lease.as_slice().as_chunks::<16>();
+            let hit = matches(chunks);
+            if let Some(decoded_lease) = decoded_lease {
+                self.publish_membership_block(storage, page, fp, range, digest, lease, decoded_lease);
+            }
+            Ok(hit)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn lookup_cached_membership_block(
+            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+            range: &std::ops::Range<u64>, digest: [u8; 32], fp: u64,
+        ) -> Result<Option<Arc<ResidentMembershipBlock>>> {
+            let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(&self.key, page, fp, |cached| {
+                reader_step::membership_hit(
+                    cached.lease.admits(storage, &self.key), cached.object_digest == digest,
+                    (cached.range.start, cached.range.end), (range.start, range.end),
+                )
+            }) else {
+                return Ok(None);
+            };
+            storage.record_decoded_hit();
+            let _charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
+            Ok(Some(cached))
+        }
+
+        async fn read_membership_range(
+            &self, storage: &BufferPool, range: std::ops::Range<u64>, memory: &Arc<MemoryBudget>,
+        ) -> Result<CacheLease> {
+            match storage.scan_known_range(&self.key, self.length, range, memory).await {
+                Ok(lease) => Ok(lease),
+                Err(error) => {
+                    let anomaly: Anomaly = error.into();
+                    if anomaly.has_detail(public::KEY_LOST) {
+                        storage.budget().invalidate_decoded_unit(&self.key);
+                    }
+                    Err(metadata_told(storage.object_store(), &self.key, anomaly))
                 }
-                Err(metadata_told(storage.object_store(), &self.key, anomaly))
             }
         }
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    fn publish_membership_block(
-        &self, storage: &BufferPool, page: usize, fp: u64, range: std::ops::Range<u64>,
-        digest: [u8; 32], lease: CacheLease, decoded_lease: rtdb_unit_store::cache::DecodedLease,
-    ) {
-        let (chunks, tail) = lease.as_slice().as_chunks::<16>();
-        if !reader_step::complete_membership(tail.len()) { return; }
-        let owned: Arc<[[u8; 16]]> = Arc::from(chunks);
-        let size_bytes = reader_step::metadata_charge_bytes(
-            reader_step::membership_bytes(owned.len()), 1, std::mem::size_of::<ResidentMembershipBlock>(),
-        );
-        drop(lease);
-        decoded_lease.publish(storage, &self.key, || {
-            let resident = Arc::new(ResidentMembershipBlock {
-                keys: Arc::clone(&owned), range: range.clone(), lease: decoded_lease.clone(), object_digest: digest,
+        #[allow(clippy::too_many_arguments)]
+        fn publish_membership_block(
+            &self, storage: &BufferPool, page: usize, fp: u64, range: std::ops::Range<u64>,
+            digest: [u8; 32], lease: CacheLease, decoded_lease: rtdb_unit_store::cache::DecodedLease,
+        ) {
+            let (chunks, tail) = lease.as_slice().as_chunks::<16>();
+            if !reader_step::complete_membership(tail.len()) { return; }
+            let owned: Arc<[[u8; 16]]> = Arc::from(chunks);
+            let size_bytes = reader_step::metadata_charge_bytes(
+                reader_step::membership_bytes(owned.len()), 1, std::mem::size_of::<ResidentMembershipBlock>(),
+            );
+            drop(lease);
+            decoded_lease.publish(storage, &self.key, || {
+                let resident = Arc::new(ResidentMembershipBlock {
+                    keys: Arc::clone(&owned), range: range.clone(), lease: decoded_lease.clone(), object_digest: digest,
+                });
+                storage.insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
             });
-            storage.insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
-        });
+        }
     }
 }
 
@@ -1591,118 +1615,122 @@ pub struct RoutedPages {
     _full: Option<OpenedTrieMetadata>,
 }
 
-impl RoutedPages {
-    /// Only nomination may exclude pages by put keys. Deletes and predecessor slices in the
-    /// history pass follow their IID even when the page contains no keys at all.
-    pub(super) async fn retain_feed_keys(
-        &mut self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, keys: &[(&[u8], &[u8])],
-    ) -> Result<()> {
-        if reader_step::skip_feed_keys(self.pages.len(), keys) { return Ok(()); }
-        let loaded = self.load_feed_metadata(trie, memory).await?;
-        let metadata = self._full.as_ref().or(loaded.as_ref()).ok_or_else(|| self.file.damaged("Missing metadata"))?;
-        let _scratch = memory.reserve(reader_step::feed_scratch(self.pages.len()))?;
-        let mut admitted = BTreeMap::new();
-        for node in metadata.file.nodes() {
-            let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
-            if !self.pages.contains_key(data_page_index) { continue; }
-            let stats = columns.statistics()?;
-            let possible = page_choice::keys_meet(stats.root_column("_id").and_then(|column| column.byte_bounds()), keys);
-            let seen = admitted.entry(*data_page_index).or_insert(false);
-            *seen = reader_step::include_leaf(*seen, possible);
-        }
-        self.pages.retain(|page, _| reader_step::keep_feed_page(admitted.get(page).copied()));
-        Ok(())
-    }
+mod routing {
+    use super::*;
 
-    async fn load_feed_metadata(&self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<Option<OpenedTrieMetadata>> {
-        if self._full.is_some() { return Ok(None); }
-        Ok(Some(read_metadata(&self.file.storage, trie.metadata_key(), Some(trie), memory).await?))
-    }
-
-    /// Reduce a point selection using complete physical membership before any data page reads.
-    /// A legacy route without exact blocks keeps all its pages.
-    pub async fn retain_matching(
-        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
-        mut matches: impl FnMut(&Membership<'_>) -> bool,
-    ) -> Result<()> {
-        let Some(reader) = &self.membership else { return Ok(()); };
-        for (page, bounds) in std::mem::take(&mut self.pages) {
-            check()?;
-            if reader.admits(self.file.storage(), memory, page, &mut matches).await? {
-                self.pages.insert(page, bounds);
+    impl RoutedPages {
+        /// Only nomination may exclude pages by put keys. Deletes and predecessor slices in the
+        /// history pass follow their IID even when the page contains no keys at all.
+        pub(in crate::persisted) async fn retain_feed_keys(
+            &mut self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, keys: &[(&[u8], &[u8])],
+        ) -> Result<()> {
+            if reader_step::skip_feed_keys(self.pages.len(), keys) { return Ok(()); }
+            let loaded = self.load_feed_metadata(trie, memory).await?;
+            let metadata = self._full.as_ref().or(loaded.as_ref()).ok_or_else(|| self.file.damaged("Missing metadata"))?;
+            let _scratch = memory.reserve(reader_step::feed_scratch(self.pages.len()))?;
+            let mut admitted = BTreeMap::new();
+            for node in metadata.file.nodes() {
+                let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+                if !self.pages.contains_key(data_page_index) { continue; }
+                let stats = columns.statistics()?;
+                let possible = page_choice::keys_meet(stats.root_column("_id").and_then(|column| column.byte_bounds()), keys);
+                let seen = admitted.entry(*data_page_index).or_insert(false);
+                *seen = reader_step::include_leaf(*seen, possible);
             }
+            self.pages.retain(|page, _| reader_step::keep_feed_page(admitted.get(page).copied()));
+            Ok(())
         }
-        check()
-    }
 
-    /// Cached variant of [`Self::retain_matching`] backed by [`ResidentMembershipBlock`].
-    async fn retain_matching_keys(
-        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
-        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
-    ) -> Result<()> {
-        let Some(reader) = &self.membership else { return Ok(()); };
-        for (page, bounds) in std::mem::take(&mut self.pages) {
-            check()?;
-            if reader.admits_keys(self.file.storage(), memory, page, &mut matches).await? {
-                self.pages.insert(page, bounds);
+        async fn load_feed_metadata(&self, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<Option<OpenedTrieMetadata>> {
+            if self._full.is_some() { return Ok(None); }
+            Ok(Some(read_metadata(&self.file.storage, trie.metadata_key(), Some(trie), memory).await?))
+        }
+
+        /// Reduce a point selection using complete physical membership before any data page reads.
+        /// A legacy route without exact blocks keeps all its pages.
+        pub async fn retain_matching(
+            &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+            mut matches: impl FnMut(&Membership<'_>) -> bool,
+        ) -> Result<()> {
+            let Some(reader) = &self.membership else { return Ok(()); };
+            for (page, bounds) in std::mem::take(&mut self.pages) {
+                check()?;
+                if reader.admits(self.file.storage(), memory, page, &mut matches).await? {
+                    self.pages.insert(page, bounds);
+                }
             }
+            check()
         }
-        check()
-    }
 
-    /// Leaves the pages that may hold a row of `iids`, which `learning` observes. A file without membership blocks keeps its
-    /// pages and teaches nothing here.
-    pub(super) async fn retain_points(
-        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>, iids: &[Iid],
-        learning: Option<super::point_routes::Learning>,
-    ) -> Result<Option<super::point_routes::Learning>> {
-        if self.membership.is_none() { return Ok(None); }
-        let mut learning = learning;
-        self.retain_matching_keys(memory, check, |keys| {
-            if let Some(route) = &mut learning { route.observe_keys(keys); }
-            rtdb_format::intersects_iids(keys, iids)
-        }).await?;
-        Ok(learning)
-    }
-
-    /// Decodes a routed page whole, and says whether its rows are in the order of their ids.
-    pub(super) async fn routed_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
-        #[cfg(feature = "parquet")]
-        self.file.ensure_parquet(memory).await?;
-        if !self.file.parquet_open() { self.file.open(memory).await?; }
-        self.file.storage().record_batch_requested();
-        let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true).await?;
-        self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
-        if !reader_step::routed_row_count_matches(rows, read.0.len()) {
-            return Err(self.file.damaged("Data page differs from its published row count"));
-        }
-        Ok(read)
-    }
-
-    /// Prunes routed pages in O(1) using `RTDBDIR3` per-page zone maps BEFORE fetching or decoding any page.
-    /// Legacy tries without zone maps retain every routed page with zero false negatives.
-    /// Returns the number of pages skipped.
-    pub fn prune_by_zone_map(
-        &mut self,
-        filter: &ZoneMapFilter<'_>,
-        mut stats: Option<&mut ZoneMapPruningStats>,
-    ) -> usize {
-        let mut skipped = 0usize;
-        for (page, bounds) in std::mem::take(&mut self.pages) {
-            let decision = self.file.evaluate_zone_map(page, filter);
-            if let Some(s) = stats.as_deref_mut() {
-                s.record_decision(decision);
+        /// Cached variant of [`Self::retain_matching`] backed by [`ResidentMembershipBlock`].
+        pub(super) async fn retain_matching_keys(
+            &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+            mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+        ) -> Result<()> {
+            let Some(reader) = &self.membership else { return Ok(()); };
+            for (page, bounds) in std::mem::take(&mut self.pages) {
+                check()?;
+                if reader.admits_keys(self.file.storage(), memory, page, &mut matches).await? {
+                    self.pages.insert(page, bounds);
+                }
             }
-            if decision.may_match() {
-                self.pages.insert(page, bounds);
-            } else {
-                skipped += 1;
-            }
+            check()
         }
-        skipped
+
+        /// Leaves the pages that may hold a row of `iids`, which `learning` observes. A file without membership blocks keeps its
+        /// pages and teaches nothing here.
+        pub(in crate::persisted) async fn retain_points(
+            &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>, iids: &[Iid],
+            learning: Option<super::super::point_routes::Learning>,
+        ) -> Result<Option<super::super::point_routes::Learning>> {
+            if self.membership.is_none() { return Ok(None); }
+            let mut learning = learning;
+            self.retain_matching_keys(memory, check, |keys| {
+                if let Some(route) = &mut learning { route.observe_keys(keys); }
+                rtdb_format::intersects_iids(keys, iids)
+            }).await?;
+            Ok(learning)
+        }
+
+        /// Decodes a routed page whole, and says whether its rows are in the order of their ids.
+        pub(in crate::persisted) async fn routed_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
+            #[cfg(feature = "parquet")]
+            self.file.ensure_parquet(memory).await?;
+            if !self.file.parquet_open() { self.file.open(memory).await?; }
+            self.file.storage().record_batch_requested();
+            let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true).await?;
+            self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
+            if !reader_step::routed_row_count_matches(rows, read.0.len()) {
+                return Err(self.file.damaged("Data page differs from its published row count"));
+            }
+            Ok(read)
+        }
+
+        /// Prunes routed pages in O(1) using `RTDBDIR3` per-page zone maps BEFORE fetching or decoding any page.
+        /// Legacy tries without zone maps retain every routed page with zero false negatives.
+        /// Returns the number of pages skipped.
+        pub fn prune_by_zone_map(
+            &mut self,
+            filter: &ZoneMapFilter<'_>,
+            mut stats: Option<&mut ZoneMapPruningStats>,
+        ) -> usize {
+            let mut skipped = 0usize;
+            for (page, bounds) in std::mem::take(&mut self.pages) {
+                let decision = self.file.evaluate_zone_map(page, filter);
+                if let Some(s) = stats.as_deref_mut() {
+                    s.record_decision(decision);
+                }
+                if decision.may_match() {
+                    self.pages.insert(page, bounds);
+                } else {
+                    skipped += 1;
+                }
+            }
+            skipped
+        }
     }
 }
 
@@ -2255,158 +2283,164 @@ pub async fn trie_events_in_with_zone_map_prefetch(
     visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, prefetch, visit).await
 }
 
-pub(super) async fn visit_routed(
-    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
-) -> Result<()> {
-    visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, None, PrefetchConfig::default(), visit).await
-}
+pub(super) use routed_visits::{visit_routed, visit_routed_pages, visit_routed_rows, visit_routed_with_zone_map_prefetch};
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn visit_routed_with_zone_map_prefetch(
-    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    learning: Option<&mut super::point_routes::Learning>,
-    zone_map_filter: Option<&ZoneMapFilter<'_>>,
-    stats: Option<&mut ZoneMapPruningStats>,
-    prefetch: PrefetchConfig,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()> + Send,
-) -> Result<()> {
-    visit_routed_rows(
-        routed, memory, cancellation, selected, put_columns, learning, zone_map_filter, stats, prefetch,
-        |events, row| visit(events.read_event(row)?),
-    ).await
-}
+mod routed_visits {
+    use super::*;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn visit_routed_rows<'a>(
-    routed: RoutedPages, memory: &'a Arc<MemoryBudget>, cancellation: &'a tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'a>, put_columns: Option<&'a [String]>,
-    mut learning: Option<&'a mut super::point_routes::Learning>,
-    zone_map_filter: Option<&'a ZoneMapFilter<'a>>,
-    mut stats: Option<&'a mut ZoneMapPruningStats>,
-    prefetch: PrefetchConfig,
-    mut visit: impl FnMut(&EventBatch, usize) -> Result<()> + Send + 'a,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
-    Box::pin(async move {
-        let mut routed = routed;
-        if let Some(filter) = zone_map_filter { routed.prune_by_zone_map(filter, stats.as_deref_mut()); }
-        if reader_step::selection_uses_membership(selection_is_points(selected), routed.membership.is_some()) {
-            retain_selected_membership(&mut routed, memory, cancellation, selected, learning.take()).await?;
+    pub(in crate::persisted) async fn visit_routed(
+        routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+        selected: super::super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+        learning: Option<&mut super::super::point_routes::Learning>, visit: impl FnMut(super::super::StoredEvent) -> Result<()> + Send,
+    ) -> Result<()> {
+        visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, None, PrefetchConfig::default(), visit).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::persisted) async fn visit_routed_with_zone_map_prefetch(
+        routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+        selected: super::super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+        learning: Option<&mut super::super::point_routes::Learning>,
+        zone_map_filter: Option<&ZoneMapFilter<'_>>,
+        stats: Option<&mut ZoneMapPruningStats>,
+        prefetch: PrefetchConfig,
+        mut visit: impl FnMut(super::super::StoredEvent) -> Result<()> + Send,
+    ) -> Result<()> {
+        visit_routed_rows(
+            routed, memory, cancellation, selected, put_columns, learning, zone_map_filter, stats, prefetch,
+            |events, row| visit(events.read_event(row)?),
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::persisted) fn visit_routed_rows<'a>(
+        routed: RoutedPages, memory: &'a Arc<MemoryBudget>, cancellation: &'a tokio_util::sync::CancellationToken,
+        selected: super::super::read_set::EventSelection<'a>, put_columns: Option<&'a [String]>,
+        mut learning: Option<&'a mut super::super::point_routes::Learning>,
+        zone_map_filter: Option<&'a ZoneMapFilter<'a>>,
+        mut stats: Option<&'a mut ZoneMapPruningStats>,
+        prefetch: PrefetchConfig,
+        mut visit: impl FnMut(&EventBatch, usize) -> Result<()> + Send + 'a,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut routed = routed;
+            if let Some(filter) = zone_map_filter { routed.prune_by_zone_map(filter, stats.as_deref_mut()); }
+            if reader_step::selection_uses_membership(selection_is_points(selected), routed.membership.is_some()) {
+                retain_selected_membership(&mut routed, memory, cancellation, selected, learning.take()).await?;
+            }
+            visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
+                visit_matching_rows(page, events, selected, learning.as_deref_mut(), &mut visit)
+            }).await
+        })
+    }
+
+    fn selection_is_points(selected: super::super::read_set::EventSelection<'_>) -> bool {
+        use super::super::read_set::EventSelection;
+        match selected {
+            EventSelection::Span(lo, hi) => lo == hi,
+            EventSelection::Selected(_) => true,
+            EventSelection::Intervals { iids, .. } => iids != [(Iid::MIN, Iid::MAX)],
         }
-        visit_routed_pages(routed, memory, cancellation, put_columns, stats, prefetch, |page, events| {
-            visit_matching_rows(page, events, selected, learning.as_deref_mut(), &mut visit)
+    }
+
+    async fn retain_selected_membership(
+        routed: &mut RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+        selected: super::super::read_set::EventSelection<'_>, mut evidence: Option<&mut super::super::point_routes::Learning>,
+    ) -> Result<()> {
+        let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
+        routed.retain_matching_keys(memory, check, |keys| {
+            if let Some(route) = &mut evidence { route.observe_keys(keys); }
+            membership_keys_match_selection(keys, selected)
         }).await
-    })
-}
-
-fn selection_is_points(selected: super::read_set::EventSelection<'_>) -> bool {
-    use super::read_set::EventSelection;
-    match selected {
-        EventSelection::Span(lo, hi) => lo == hi,
-        EventSelection::Selected(_) => true,
-        EventSelection::Intervals { iids, .. } => iids != [(Iid::MIN, Iid::MAX)],
     }
-}
 
-async fn retain_selected_membership(
-    routed: &mut RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    selected: super::read_set::EventSelection<'_>, mut evidence: Option<&mut super::point_routes::Learning>,
-) -> Result<()> {
-    let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
-    routed.retain_matching_keys(memory, check, |keys| {
-        if let Some(route) = &mut evidence { route.observe_keys(keys); }
-        membership_keys_match_selection(keys, selected)
-    }).await
-}
-
-fn sorted_keys_meet(keys: &[[u8; 16]], lower: &[u8; 16], upper: &[u8; 16]) -> bool {
-    let at = keys.partition_point(|key| key < lower);
-    reader_step::block_meets(keys.get(at).map(|key| key <= upper))
-}
-
-fn membership_keys_match_selection(keys: &[[u8; 16]], selected: super::read_set::EventSelection<'_>) -> bool {
-    use super::read_set::EventSelection;
-    match selected {
-        EventSelection::Span(lo, hi) => sorted_keys_meet(keys, &lo.0, &hi.0),
-        EventSelection::Selected(iids) => rtdb_format::intersects_iids(keys, iids),
-        EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| sorted_keys_meet(keys, &lo.0, &hi.0)),
+    fn sorted_keys_meet(keys: &[[u8; 16]], lower: &[u8; 16], upper: &[u8; 16]) -> bool {
+        let at = keys.partition_point(|key| key < lower);
+        reader_step::block_meets(keys.get(at).map(|key| key <= upper))
     }
-}
 
-fn visit_matching_rows(
-    page: usize, events: &EventBatch, selected: super::read_set::EventSelection<'_>,
-    mut learning: Option<&mut super::point_routes::Learning>, mut visit: impl FnMut(&EventBatch, usize) -> Result<()>,
-) -> Result<()> {
-    let iids = events.iids()?;
-    for row in 0..events.len() {
-        let iid = iids.get(row)?;
-        if let Some(route) = &mut learning { route.observe(iid); }
-        if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
-    }
-    Ok(())
-}
-
-/// Decodes the routed pages in their order, and reads ahead of `visit` where the file allows it.
-pub(super) async fn visit_routed_pages(
-    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
-    mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
-) -> Result<()> {
-    let RoutedPages { mut file, pages, .. } = routed;
-    if pages.is_empty() { return Ok(()); }
-    if file.opened.is_none() && file.is_parquet_data(memory).await? {
-        return visit_parquet_routed_pages(&file, pages, memory, cancellation, put_columns, stats, visit).await;
-    }
-    file.open(memory).await?;
-    let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-    visit_opened_pages_prefetched(&file, pages.into_iter().map(|(p, (_, r))| (p, r)), memory, cancellation, projection, prefetch, |page, rows, events| {
-        deliver_routed_page(&file, page, rows, &events, stats.as_deref_mut(), &mut visit)
-    }).await
-}
-
-async fn visit_parquet_routed_pages(
-    file: &PageReader, pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>, memory: &Arc<MemoryBudget>,
-    cancellation: &tokio_util::sync::CancellationToken, put_columns: Option<&[String]>,
-    mut stats: Option<&mut ZoneMapPruningStats>, mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
-) -> Result<()> {
-    let (mut event_file, _opening) = file.open_event_file(memory).await?;
-    for (page, (_, rows)) in pages {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (events, _funded, _charge) = read_parquet_routed_batch(file, &mut event_file, page, put_columns, memory)?;
-        deliver_routed_page(file, page, rows, &events, stats.as_deref_mut(), &mut visit)?;
-    }
-    Ok(())
-}
-
-fn read_parquet_routed_batch(
-    file: &PageReader, event_file: &mut rtdb_format::EventFile, page: usize,
-    put_columns: Option<&[String]>, memory: &Arc<MemoryBudget>,
-) -> Result<(EventBatch, Option<FundedBatch>, Option<Arc<MemoryReservation>>)> {
-    match put_columns {
-        Some(columns) => {
-            let (batch, charge) = event_file.read_event_page_reserved(page, columns, memory).map_err(|error| file.told(error))?;
-            Ok((file.events(batch)?, None, Some(charge)))
-        }
-        None => {
-            let funded = rtdb_catalog::io::read_event_page(event_file, page, memory).map_err(|error| file.told(error))?;
-            let events = file.events(funded.as_record_batch().clone())?;
-            Ok((events, Some(funded), None))
+    fn membership_keys_match_selection(keys: &[[u8; 16]], selected: super::super::read_set::EventSelection<'_>) -> bool {
+        use super::super::read_set::EventSelection;
+        match selected {
+            EventSelection::Span(lo, hi) => sorted_keys_meet(keys, &lo.0, &hi.0),
+            EventSelection::Selected(iids) => rtdb_format::intersects_iids(keys, iids),
+            EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| sorted_keys_meet(keys, &lo.0, &hi.0)),
         }
     }
-}
 
-fn deliver_routed_page(
-    file: &PageReader, page: usize, rows: Option<usize>, events: &EventBatch,
-    stats: Option<&mut ZoneMapPruningStats>, visit: &mut impl FnMut(usize, &EventBatch) -> Result<()>,
-) -> Result<()> {
-    file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
-    if let Some(s) = stats { s.record_decoded(); }
-    if !reader_step::routed_row_count_matches(rows, events.len()) {
-        return Err(file.damaged("Data page differs from its published row count"));
+    fn visit_matching_rows(
+        page: usize, events: &EventBatch, selected: super::super::read_set::EventSelection<'_>,
+        mut learning: Option<&mut super::super::point_routes::Learning>, mut visit: impl FnMut(&EventBatch, usize) -> Result<()>,
+    ) -> Result<()> {
+        let iids = events.iids()?;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            if let Some(route) = &mut learning { route.observe(iid); }
+            if selected.meets(iid, iid) { visit(events, row).map_err(|error| crate::unread_cell::on_page(error, page))?; }
+        }
+        Ok(())
     }
-    visit(page, events)
+
+    /// Decodes the routed pages in their order, and reads ahead of `visit` where the file allows it.
+    pub(in crate::persisted) async fn visit_routed_pages(
+        routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+        put_columns: Option<&[String]>, mut stats: Option<&mut ZoneMapPruningStats>, prefetch: PrefetchConfig,
+        mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
+    ) -> Result<()> {
+        let RoutedPages { mut file, pages, .. } = routed;
+        if pages.is_empty() { return Ok(()); }
+        if file.opened.is_none() && file.is_parquet_data(memory).await? {
+            return visit_parquet_routed_pages(&file, pages, memory, cancellation, put_columns, stats, visit).await;
+        }
+        file.open(memory).await?;
+        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+        visit_opened_pages_prefetched(&file, pages.into_iter().map(|(p, (_, r))| (p, r)), memory, cancellation, projection, prefetch, |page, rows, events| {
+            deliver_routed_page(&file, page, rows, &events, stats.as_deref_mut(), &mut visit)
+        }).await
+    }
+
+    async fn visit_parquet_routed_pages(
+        file: &PageReader, pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>, memory: &Arc<MemoryBudget>,
+        cancellation: &tokio_util::sync::CancellationToken, put_columns: Option<&[String]>,
+        mut stats: Option<&mut ZoneMapPruningStats>, mut visit: impl FnMut(usize, &EventBatch) -> Result<()>,
+    ) -> Result<()> {
+        let (mut event_file, _opening) = file.open_event_file(memory).await?;
+        for (page, (_, rows)) in pages {
+            if cancellation.is_cancelled() { return Err(point_cancelled()); }
+            let (events, _funded, _charge) = read_parquet_routed_batch(file, &mut event_file, page, put_columns, memory)?;
+            deliver_routed_page(file, page, rows, &events, stats.as_deref_mut(), &mut visit)?;
+        }
+        Ok(())
+    }
+
+    fn read_parquet_routed_batch(
+        file: &PageReader, event_file: &mut rtdb_format::EventFile, page: usize,
+        put_columns: Option<&[String]>, memory: &Arc<MemoryBudget>,
+    ) -> Result<(EventBatch, Option<FundedBatch>, Option<Arc<MemoryReservation>>)> {
+        match put_columns {
+            Some(columns) => {
+                let (batch, charge) = event_file.read_event_page_reserved(page, columns, memory).map_err(|error| file.told(error))?;
+                Ok((file.events(batch)?, None, Some(charge)))
+            }
+            None => {
+                let funded = rtdb_catalog::io::read_event_page(event_file, page, memory).map_err(|error| file.told(error))?;
+                let events = file.events(funded.as_record_batch().clone())?;
+                Ok((events, Some(funded), None))
+            }
+        }
+    }
+
+    fn deliver_routed_page(
+        file: &PageReader, page: usize, rows: Option<usize>, events: &EventBatch,
+        stats: Option<&mut ZoneMapPruningStats>, visit: &mut impl FnMut(usize, &EventBatch) -> Result<()>,
+    ) -> Result<()> {
+        file.storage().record_page_visit(|| events.arrow().get_array_memory_size());
+        if let Some(s) = stats { s.record_decoded(); }
+        if !reader_step::routed_row_count_matches(rows, events.len()) {
+            return Err(file.damaged("Data page differs from its published row count"));
+        }
+        visit(page, events)
+    }
 }
 
 /// One persisted trie opened for a key-ordered read: each data page with the `_id` byte bounds and the IID bounds its
@@ -2494,119 +2528,123 @@ std::thread_local! {
     static FORMAT_DETECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-impl KeyedTrie {
-    pub(crate) async fn open(
-        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
-    ) -> Result<Self> {
-        let meta_key = trie.metadata_key();
-        let meta_digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
-        let file = PageReader::for_trie(storage, trie)?;
-        if let (Some(digest), Some(length)) = (meta_digest, trie.metadata_file_size) {
-            if let Some(cached) = open_cached_keyed_trie(storage, memory, &meta_key, digest, length, &file.key, file.published_digest(), file.known_format)? {
-                return finish_cached_keyed_trie(file, meta_key, digest, cached, memory);
+mod keyed_reads {
+    use super::*;
+
+    impl KeyedTrie {
+        pub(crate) async fn open(
+            storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
+        ) -> Result<Self> {
+            let meta_key = trie.metadata_key();
+            let meta_digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
+            let file = PageReader::for_trie(storage, trie)?;
+            if let (Some(digest), Some(length)) = (meta_digest, trie.metadata_file_size) {
+                if let Some(cached) = open_cached_keyed_trie(storage, memory, &meta_key, digest, length, &file.key, file.published_digest(), file.known_format)? {
+                    return finish_cached_keyed_trie(file, meta_key, digest, cached, memory);
+                }
+                if reader_step::keyed_metadata_cacheable(storage.budget().decoded_cache().max_bytes(), usize::try_from(length).unwrap_or(usize::MAX)) {
+                    return decode_and_cache_keyed_trie(storage, memory, trie, meta_key, digest, length, file).await;
+                }
             }
-            if reader_step::keyed_metadata_cacheable(storage.budget().decoded_cache().max_bytes(), usize::try_from(length).unwrap_or(usize::MAX)) {
-                return decode_and_cache_keyed_trie(storage, memory, trie, meta_key, digest, length, file).await;
-            }
+            open_uncached_keyed_trie(storage, memory, trie, meta_key, meta_digest, file).await
         }
-        open_uncached_keyed_trie(storage, memory, trie, meta_key, meta_digest, file).await
-    }
 
-    /// Leaves out the pages whose versions all begin after `cut`.
-    pub(crate) fn show_at(&mut self, cut: Timestamp, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
-        let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
-        self._shown = Some(memory.reserve(bytes)?);
-        self.pages = rtdb_storage_encoding::rows::gather(self.pages.len(),
-            |at| self.pages.get(at).filter(|page| page.times.may_show_at(cut)).cloned()).into();
-        Ok(())
-    }
-
-    pub(super) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {
-        let Some(reader) = &self.membership else { return Ok(true); };
-        reader.admits_points(self.file.storage(), memory, page, keys).await
-    }
-
-    pub(crate) async fn ensure_open(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        #[cfg(feature = "parquet")]
-        if self.file.ensure_parquet(memory).await?.is_some() {
-            return Ok(());
+        /// Leaves out the pages whose versions all begin after `cut`.
+        pub(crate) fn show_at(&mut self, cut: Timestamp, memory: &Arc<MemoryBudget>) -> Result<()> {
+            if self.pages.iter().all(|page| page.times.may_show_at(cut)) { return Ok(()); }
+            let bytes = self.pages.iter().filter(|page| page.times.may_show_at(cut)).map(KeyedPage::memory_bytes).sum();
+            self._shown = Some(memory.reserve(bytes)?);
+            self.pages = rtdb_storage_encoding::rows::gather(self.pages.len(),
+                |at| self.pages.get(at).filter(|page| page.times.may_show_at(cut)).cloned()).into();
+            Ok(())
         }
-        self.file.open(memory).await?;
-        Ok(())
-    }
 
-    pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
-        self.file.estimated_page_bytes(page)
-    }
-
-    pub(crate) async fn event_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns).await?;
-        Ok((events, charge))
-    }
-
-    pub(crate) async fn event_page_with_order(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        self.ensure_open(memory).await?;
-        self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_with_order(page, memory, projection, true).await
-    }
-
-    /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
-    pub(crate) async fn opened_event_batch(
-        &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        self.opened_event_batch_prepared(page, memory, PreparedProjection::new(projection)).await
-    }
-
-    pub(crate) async fn opened_event_batch_prepared(
-        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_prepared(page, memory, prepared, true).await
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
-        self.file.evaluate_zone_map(page, filter)
-    }
-
-    pub(crate) fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
-        self.file.compile_zone_map_query(query)
-    }
-
-    pub(crate) fn evaluate_compiled_zone_map_query(
-        &self,
-        page: usize,
-        compiled: &CompiledZoneMapQuery,
-    ) -> ZoneMapDecision {
-        self.file.evaluate_compiled_zone_map_query(page, compiled)
-    }
-
-    pub(crate) fn prune_by_zone_map(
-        &mut self,
-        filter: &ZoneMapFilter<'_>,
-        mut stats: Option<&mut ZoneMapPruningStats>,
-    ) -> usize {
-        let before = self.pages.len();
-        let mut kept = Vec::with_capacity(before);
-        for page in self.pages.iter() {
-            let decision = self.file.evaluate_zone_map(page.page, filter);
-            if let Some(s) = stats.as_deref_mut() {
-                s.record_decision(decision);
-            }
-            if decision.may_match() {
-                kept.push(page.clone());
-            }
+        pub(in crate::persisted) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {
+            let Some(reader) = &self.membership else { return Ok(true); };
+            reader.admits_points(self.file.storage(), memory, page, keys).await
         }
-        let skipped = before - kept.len();
-        self.pages = kept.into();
-        skipped
+
+        pub(crate) async fn ensure_open(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
+            #[cfg(feature = "parquet")]
+            if self.file.ensure_parquet(memory).await?.is_some() {
+                return Ok(());
+            }
+            self.file.open(memory).await?;
+            Ok(())
+        }
+
+        pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
+            self.file.estimated_page_bytes(page)
+        }
+
+        pub(crate) async fn event_page(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+        ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+            let (events, _, charge) = self.event_page_with_order(page, memory, put_columns).await?;
+            Ok((events, charge))
+        }
+
+        pub(crate) async fn event_page_with_order(
+            &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+            self.ensure_open(memory).await?;
+            self.file.storage().record_batch_requested();
+            self.file.admit_event_batch_with_order(page, memory, projection, true).await
+        }
+
+        /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
+        pub(crate) async fn opened_event_batch(
+            &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+            self.opened_event_batch_prepared(page, memory, PreparedProjection::new(projection)).await
+        }
+
+        pub(crate) async fn opened_event_batch_prepared(
+            &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+            self.file.storage().record_batch_requested();
+            self.file.admit_event_batch_prepared(page, memory, prepared, true).await
+        }
+
+        #[allow(dead_code)]
+        pub(crate) fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+            self.file.evaluate_zone_map(page, filter)
+        }
+
+        pub(crate) fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
+            self.file.compile_zone_map_query(query)
+        }
+
+        pub(crate) fn evaluate_compiled_zone_map_query(
+            &self,
+            page: usize,
+            compiled: &CompiledZoneMapQuery,
+        ) -> ZoneMapDecision {
+            self.file.evaluate_compiled_zone_map_query(page, compiled)
+        }
+
+        pub(crate) fn prune_by_zone_map(
+            &mut self,
+            filter: &ZoneMapFilter<'_>,
+            mut stats: Option<&mut ZoneMapPruningStats>,
+        ) -> usize {
+            let before = self.pages.len();
+            let mut kept = Vec::with_capacity(before);
+            for page in self.pages.iter() {
+                let decision = self.file.evaluate_zone_map(page.page, filter);
+                if let Some(s) = stats.as_deref_mut() {
+                    s.record_decision(decision);
+                }
+                if decision.may_match() {
+                    kept.push(page.clone());
+                }
+            }
+            let skipped = before - kept.len();
+            self.pages = kept.into();
+            skipped
+        }
     }
 }
 

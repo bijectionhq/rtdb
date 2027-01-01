@@ -775,397 +775,401 @@ impl PersistedTimeSeriesBlock {
     }
 }
 
-impl InstantSeriesManifest {
-    fn verify_manifest_versions(&self, head: Version, outside: &impl Fn(Version) -> bool) -> Result<()> {
-        if self.events.keys().chain(self.edit_times.keys().map(|(_, at)| at)).chain(self.registered_tables.values()).any(|&v| outside(v)) {
-            return Err(invalid("Instant series checkpoint registration or event outside selected history"));
-        }
-        // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
-        if self.erased.by_table.values().any(|marks| store_step::after_cut(marks.newest(), head.0)) {
-            return Err(invalid("Instant series erase above the head"));
-        }
-        Ok(())
-    }
+mod manifest {
+    use super::*;
 
-    fn collect_manifest_edits(&self) -> BTreeMap<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>> {
-        let mut edits = BTreeMap::<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>>::new();
-        for (&version, events) in self.events.iter() {
-            for edit in events.values() {
-                let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-                edits.entry(key).or_default().entry(version).or_default().push(&edit.op);
+    impl InstantSeriesManifest {
+        fn verify_manifest_versions(&self, head: Version, outside: &impl Fn(Version) -> bool) -> Result<()> {
+            if self.events.keys().chain(self.edit_times.keys().map(|(_, at)| at)).chain(self.registered_tables.values()).any(|&v| outside(v)) {
+                return Err(invalid("Instant series checkpoint registration or event outside selected history"));
+            }
+            // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
+            if self.erased.by_table.values().any(|marks| store_step::after_cut(marks.newest(), head.0)) {
+                return Err(invalid("Instant series erase above the head"));
+            }
+            Ok(())
+        }
+
+        fn collect_manifest_edits(&self) -> BTreeMap<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>> {
+            let mut edits = BTreeMap::<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>>::new();
+            for (&version, events) in self.events.iter() {
+                for edit in events.values() {
+                    let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+                    edits.entry(key).or_default().entry(version).or_default().push(&edit.op);
+                }
+            }
+            edits
+        }
+
+        fn verify_manifest_creations(
+            &self,
+            mut edits: BTreeMap<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>>,
+            outside: &impl Fn(Version) -> bool,
+            undone: &UndoneVersions,
+        ) -> Result<()> {
+            for (key, store) in self.series.iter() {
+                let history = match edits.remove(key) {
+                    Some(history) => history,
+                    None => BTreeMap::new(),
+                };
+                store.require_creations(self.retained_floor(), history, outside, undone)?;
+            }
+            for history in edits.into_values() {
+                if history.into_values().any(|ops| history_step::needs_block(reduce_ops(ops).append.len())) {
+                    return Err(invalid("Missing series for retained transaction starts"));
+                }
+            }
+            Ok(())
+        }
+
+        /// Rewind physically discards undone starts and masks. A valid block
+        /// descriptor alone cannot establish that its origins survived a restore.
+        pub(crate) fn require_history(&self, head: Version, floor: u64, spans: impl Iterator<Item = UndoneSpan>) -> Result<()> {
+            // The read floor can have settled the series above the last raise, and never above the head.
+            if !store_step::history_floor_in_bounds(self.retained_floor, floor, head.0) {
+                return Err(invalid("Instant series floor outside the raised history floor and the head"));
+            }
+            if self.is_empty() { return Ok(()); }
+            let mut undone = UndoneVersions::new();
+            for span in spans { undone.enter(span); }
+            let outside = |v: Version| history_step::outside_history(v.0, head.0, || undone.undid(v.0));
+            self.verify_manifest_versions(head, &outside)?;
+            // A series can disappear entirely after erasure, leaving point edits.
+            // Walk the union, so omitting the last block cannot hide an owed Put.
+            let edits = self.collect_manifest_edits();
+            self.verify_manifest_creations(edits, &outside, &undone)
+        }
+
+        /// The register codec checks the floor against retention. The catalog
+        /// installs the independently authenticated block and feed index afterwards.
+        pub(crate) fn floor_snapshot(&self) -> Self {
+            Self { retained_floor: self.retained_floor, value_through: self.value_through, ..Self::default() }
+        }
+
+        /// The oldest cut that the series answer. It lies at the raised history floor or above it.
+        pub fn retained_floor(&self) -> Version { Version(self.retained_floor) }
+
+        /// A replay needs the original basis as well as today's selection.
+        pub fn check_retained_version(&self, cut: Version) -> Result<AdmittedCut> {
+            admit_cut(self.retained_floor, cut)
+        }
+
+        pub fn record_edits(&mut self, version: Version, edits: &[rtdb_series::instant::Edit]) {
+            let charge = history_step::feed_charge(edits.len(), || {
+                let mut batch = Revisions::default();
+                for (i, edit) in edits.iter().enumerate() {
+                    batch.insert(history_step::edit_position(i), edit.clone());
+                }
+                self.events.insert(version, batch)
+            });
+            match charge {
+                FeedCharge::Skip => (),
+                FeedCharge::Recount => self.recount_feed(),
+                FeedCharge::Append => self.charge_edits(version, edits),
             }
         }
-        edits
-    }
 
-    fn verify_manifest_creations(
-        &self,
-        mut edits: BTreeMap<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>>,
-        outside: &impl Fn(Version) -> bool,
-        undone: &UndoneVersions,
-    ) -> Result<()> {
-        for (key, store) in self.series.iter() {
-            let history = match edits.remove(key) {
-                Some(history) => history,
-                None => BTreeMap::new(),
+        /// Ordering uses only commitments and the visibility index.
+        pub fn select_samples(
+            &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
+            access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
+            closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
+            purpose: rtdb_read::read::series::Purpose,
+        ) -> Result<rtdb_read::read::series::Selection> {
+            rtdb_read::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
+        }
+
+        pub async fn read_samples(
+            &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
+            access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
+            closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
+            purpose: rtdb_read::read::series::Purpose,
+        ) -> Result<rtdb_read::read::series::Selection> {
+            let at = self.check_retained_version(at)?;
+            let zones = if access.is_allowed() {
+                ZoneMapQuery::unrestricted()
+            } else {
+                ZoneMapQuery::unrestricted().with_labels(rtdb_format::zone_map::ScopeDomain::Any, std::iter::empty())
             };
-            store.require_creations(self.retained_floor(), history, outside, undone)?;
+            use rtdb_read::read::series;
+            let table = query.predicate.table.table_ref();
+            series::select_with(self, query, |(place, id)| {
+                let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
+                let (key, store) = self.series.range(lower..).next()?;
+                let (key, store) = history_step::read_candidate(key.table == table, (key, store))?;
+                Some(((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
+            }, time, access, visibility, closed, budget, purpose).await
         }
-        for history in edits.into_values() {
-            if history.into_values().any(|ops| history_step::needs_block(reduce_ops(ops).append.len())) {
-                return Err(invalid("Missing series for retained transaction starts"));
+
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        pub fn is_empty(&self) -> bool {
+            store_step::manifest_is_empty_state(
+                self.retained_floor,
+                self.events.is_empty(),
+                self.registered_tables.is_empty(),
+                self.series.is_empty(),
+                self.erased.is_empty(),
+                self.edit_times.is_empty(),
+            )
+        }
+
+        /// The newest erase at or above the feed floor that took a sample of `table`.
+        pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).map(|marks| Version(marks.newest())) }
+
+        pub fn has_tables(&self) -> bool { store_step::has_registrations(self.registered_tables.len()) }
+
+        pub fn erased(&self) -> &ErasedTables { &self.erased }
+
+        pub fn events(&self) -> &Revisions<Version, Revisions<u64, Edit>> { &self.events }
+
+        pub fn series(&self) -> &Revisions<InstantSeriesKey, PersistedTimeSeriesStore> { &self.series }
+
+        pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
+            self.registered_tables.contains_key(table)
+        }
+
+        pub fn series_store(&self, key: &InstantSeriesKey) -> Option<&PersistedTimeSeriesStore> {
+            self.series.get(key)
+        }
+
+        /// Installs a block in an inherited series image.
+        #[cfg(any(test, feature = "test-support"))]
+        pub fn append_inherited(&mut self, key: InstantSeriesKey, block: PersistedTimeSeriesBlock) -> Result<()> {
+            let mut next = self.clone();
+            next.append_block(key, block)?;
+            next.update_catalog(self);
+            *self = next;
+            Ok(())
+        }
+
+        pub(super) fn block_cut(&self) -> BlockCut { BlockCut { floor: self.retained_floor, through: self.value_through } }
+
+        fn append_block(&mut self, key: InstantSeriesKey, block: PersistedTimeSeriesBlock) -> Result<()> {
+            let cut = self.block_cut();
+            self.series.ensure(key, Default::default).append_registered(block, Version(0), cut)
+        }
+
+        pub(super) fn require_transaction_version(&self, version: Version) -> Result<()> {
+            if !store_step::transaction_follows_floor(version.0, self.retained_floor) {
+                return Err(invalid("Transaction does not follow the retained series floor"));
             }
+            Ok(())
         }
-        Ok(())
-    }
 
-    /// Rewind physically discards undone starts and masks. A valid block
-    /// descriptor alone cannot establish that its origins survived a restore.
-    pub(crate) fn require_history(&self, head: Version, floor: u64, spans: impl Iterator<Item = UndoneSpan>) -> Result<()> {
-        // The read floor can have settled the series above the last raise, and never above the head.
-        if !store_step::history_floor_in_bounds(self.retained_floor, floor, head.0) {
-            return Err(invalid("Instant series floor outside the raised history floor and the head"));
+        /// Folds the series section of the commit at `cut`.
+        pub(crate) fn fold_commit(&mut self, delta: &InstantSeriesDelta, cut: TimedCut) -> Result<()> {
+            self.apply_delta(delta)?;
+            let at = cut.basis.version();
+            if self.events.contains_key(&at) { self.edit_times.insert((cut.system_time, at), ()); }
+            Ok(())
         }
-        if self.is_empty() { return Ok(()); }
-        let mut undone = UndoneVersions::new();
-        for span in spans { undone.enter(span); }
-        let outside = |v: Version| history_step::outside_history(v.0, head.0, || undone.undid(v.0));
-        self.verify_manifest_versions(head, &outside)?;
-        // A series can disappear entirely after erasure, leaving point edits.
-        // Walk the union, so omitting the last block cannot hide an owed Put.
-        let edits = self.collect_manifest_edits();
-        self.verify_manifest_creations(edits, &outside, &undone)
-    }
 
-    /// The register codec checks the floor against retention. The catalog
-    /// installs the independently authenticated block and feed index afterwards.
-    pub(crate) fn floor_snapshot(&self) -> Self {
-        Self { retained_floor: self.retained_floor, value_through: self.value_through, ..Self::default() }
-    }
-
-    /// The oldest cut that the series answer. It lies at the raised history floor or above it.
-    pub fn retained_floor(&self) -> Version { Version(self.retained_floor) }
-
-    /// A replay needs the original basis as well as today's selection.
-    pub fn check_retained_version(&self, cut: Version) -> Result<AdmittedCut> {
-        admit_cut(self.retained_floor, cut)
-    }
-
-    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_series::instant::Edit]) {
-        let charge = history_step::feed_charge(edits.len(), || {
-            let mut batch = Revisions::default();
-            for (i, edit) in edits.iter().enumerate() {
-                batch.insert(history_step::edit_position(i), edit.clone());
+        fn collect_delta_reductions(
+            edits: &[Edit],
+            manifest: &InstantSeriesManifest,
+        ) -> Result<BTreeMap<InstantSeriesKey, Reduction>> {
+            let mut reductions = BTreeMap::new();
+            for edit in edits {
+                let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+                if !store_step::registered_edit(edit.valid(), || manifest.is_instant_series_table(&key.table)) {
+                    return Err(invalid("Invalid or unregistered series edit"));
+                }
+                reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
             }
-            self.events.insert(version, batch)
-        });
-        match charge {
-            FeedCharge::Skip => (),
-            FeedCharge::Recount => self.recount_feed(),
-            FeedCharge::Append => self.charge_edits(version, edits),
+            Ok(reductions)
         }
-    }
 
-    /// Ordering uses only commitments and the visibility index.
-    pub fn select_samples(
-        &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
-        access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_read::read::series::Purpose,
-    ) -> Result<rtdb_read::read::series::Selection> {
-        rtdb_read::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
-    }
-
-    pub async fn read_samples(
-        &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
-        access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_read::read::series::Purpose,
-    ) -> Result<rtdb_read::read::series::Selection> {
-        let at = self.check_retained_version(at)?;
-        let zones = if access.is_allowed() {
-            ZoneMapQuery::unrestricted()
-        } else {
-            ZoneMapQuery::unrestricted().with_labels(rtdb_format::zone_map::ScopeDomain::Any, std::iter::empty())
-        };
-        use rtdb_read::read::series;
-        let table = query.predicate.table.table_ref();
-        series::select_with(self, query, |(place, id)| {
-            let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
-            let (key, store) = self.series.range(lower..).next()?;
-            let (key, store) = history_step::read_candidate(key.table == table, (key, store))?;
-            Some(((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
-        }, time, access, visibility, closed, budget, purpose).await
-    }
-
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        store_step::manifest_is_empty_state(
-            self.retained_floor,
-            self.events.is_empty(),
-            self.registered_tables.is_empty(),
-            self.series.is_empty(),
-            self.erased.is_empty(),
-            self.edit_times.is_empty(),
-        )
-    }
-
-    /// The newest erase at or above the feed floor that took a sample of `table`.
-    pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).map(|marks| Version(marks.newest())) }
-
-    pub fn has_tables(&self) -> bool { store_step::has_registrations(self.registered_tables.len()) }
-
-    pub fn erased(&self) -> &ErasedTables { &self.erased }
-
-    pub fn events(&self) -> &Revisions<Version, Revisions<u64, Edit>> { &self.events }
-
-    pub fn series(&self) -> &Revisions<InstantSeriesKey, PersistedTimeSeriesStore> { &self.series }
-
-    pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
-        self.registered_tables.contains_key(table)
-    }
-
-    pub fn series_store(&self, key: &InstantSeriesKey) -> Option<&PersistedTimeSeriesStore> {
-        self.series.get(key)
-    }
-
-    /// Installs a block in an inherited series image.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn append_inherited(&mut self, key: InstantSeriesKey, block: PersistedTimeSeriesBlock) -> Result<()> {
-        let mut next = self.clone();
-        next.append_block(key, block)?;
-        next.update_catalog(self);
-        *self = next;
-        Ok(())
-    }
-
-    fn block_cut(&self) -> BlockCut { BlockCut { floor: self.retained_floor, through: self.value_through } }
-
-    fn append_block(&mut self, key: InstantSeriesKey, block: PersistedTimeSeriesBlock) -> Result<()> {
-        let cut = self.block_cut();
-        self.series.ensure(key, Default::default).append_registered(block, Version(0), cut)
-    }
-
-    fn require_transaction_version(&self, version: Version) -> Result<()> {
-        if !store_step::transaction_follows_floor(version.0, self.retained_floor) {
-            return Err(invalid("Transaction does not follow the retained series floor"));
-        }
-        Ok(())
-    }
-
-    /// Folds the series section of the commit at `cut`.
-    pub(crate) fn fold_commit(&mut self, delta: &InstantSeriesDelta, cut: TimedCut) -> Result<()> {
-        self.apply_delta(delta)?;
-        let at = cut.basis.version();
-        if self.events.contains_key(&at) { self.edit_times.insert((cut.system_time, at), ()); }
-        Ok(())
-    }
-
-    fn collect_delta_reductions(
-        edits: &[Edit],
-        manifest: &InstantSeriesManifest,
-    ) -> Result<BTreeMap<InstantSeriesKey, Reduction>> {
-        let mut reductions = BTreeMap::new();
-        for edit in edits {
-            let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-            if !store_step::registered_edit(edit.valid(), || manifest.is_instant_series_table(&key.table)) {
-                return Err(invalid("Invalid or unregistered series edit"));
-            }
-            reductions.entry(key).or_insert_with(Reduction::default).push(&edit.op);
-        }
-        Ok(reductions)
-    }
-
-    fn collect_displaced_masks(
-        store: &PersistedTimeSeriesStore,
-        reduction: &Reduction,
-    ) -> BTreeMap<usize, RoaringBitmap> {
-        let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
-        for (first, last) in reduction.displaced() {
-            for (_, chain) in store.slots.range(first..=last) {
-                if let Some((index, slot)) = history_step::newest_slot(chain) {
-                    masks.entry(index).or_default().insert(slot);
+        fn collect_displaced_masks(
+            store: &PersistedTimeSeriesStore,
+            reduction: &Reduction,
+        ) -> BTreeMap<usize, RoaringBitmap> {
+            let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
+            for (first, last) in reduction.displaced() {
+                for (_, chain) in store.slots.range(first..=last) {
+                    if let Some((index, slot)) = history_step::newest_slot(chain) {
+                        masks.entry(index).or_default().insert(slot);
+                    }
                 }
             }
+            masks
         }
-        masks
-    }
 
-    fn apply_store_displacements(
-        store: &mut PersistedTimeSeriesStore,
-        version: Version,
-        reduction: &Reduction,
-    ) -> Result<()> {
-        if !store_step::block_strictly_newer(store.blocks.last().map(|b| b.created_at.0), version.0) {
-            return Err(invalid("Expected ordered transaction blocks"));
-        }
-        let masks = Self::collect_displaced_masks(store, reduction);
-        for (index, mask) in masks {
-            let newly_hidden = store.block_mut(index)?.retract_at(version, mask)?;
+        fn apply_store_displacements(
+            store: &mut PersistedTimeSeriesStore,
+            version: Version,
+            reduction: &Reduction,
+        ) -> Result<()> {
+            if !store_step::block_strictly_newer(store.blocks.last().map(|b| b.created_at.0), version.0) {
+                return Err(invalid("Expected ordered transaction blocks"));
+            }
+            let masks = Self::collect_displaced_masks(store, reduction);
+            for (index, mask) in masks {
+                let newly_hidden = store.block_mut(index)?.retract_at(version, mask)?;
+                if let Some(view) = &mut store.evidence {
+                    view.since = Version(history_step::displaced_since(view.since.0, version.0, newly_hidden));
+                }
+            }
             if let Some(view) = &mut store.evidence {
-                view.since = Version(history_step::displaced_since(view.since.0, version.0, newly_hidden));
+                for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
             }
+            Ok(())
         }
-        if let Some(view) = &mut store.evidence {
-            for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
-        }
-        Ok(())
-    }
 
-    /// Deterministically applies one durable [`InstantSeriesDelta`].
-    pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
-        let InstantSeriesDelta { version, registrations, edits } = delta;
-        self.require_transaction_version(*version)?;
-        if !store_step::after_cut(version.0, self.value_through) { return Err(invalid("Series transaction precedes checkpoint")); }
-        let mut next = self.clone();
-        for table in registrations {
-            next.registered_tables.entry(table.clone()).or_insert(*version);
-        }
-        let reductions = Self::collect_delta_reductions(edits, &next)?;
-        for (key, reduction) in reductions {
-            if let Some(store) = next.series.get_mut(&key) {
-                Self::apply_store_displacements(store, *version, &reduction)?;
+        /// Deterministically applies one durable [`InstantSeriesDelta`].
+        pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
+            let InstantSeriesDelta { version, registrations, edits } = delta;
+            self.require_transaction_version(*version)?;
+            if !store_step::after_cut(version.0, self.value_through) { return Err(invalid("Series transaction precedes checkpoint")); }
+            let mut next = self.clone();
+            for table in registrations {
+                next.registered_tables.entry(table.clone()).or_insert(*version);
             }
-            if history_step::needs_block(reduction.append.len()) {
-                let samples = reduction.append.into_values().collect::<Vec<_>>();
-                let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
-                next.append_block(key, block)?;
+            let reductions = Self::collect_delta_reductions(edits, &next)?;
+            for (key, reduction) in reductions {
+                if let Some(store) = next.series.get_mut(&key) {
+                    Self::apply_store_displacements(store, *version, &reduction)?;
+                }
+                if history_step::needs_block(reduction.append.len()) {
+                    let samples = reduction.append.into_values().collect::<Vec<_>>();
+                    let block = PersistedTimeSeriesBlock::from_samples(*version, &samples)?;
+                    next.append_block(key, block)?;
+                }
             }
+            next.record_edits(*version, edits);
+            next.update_catalog(self);
+            *self = next;
+            Ok(())
         }
-        next.record_edits(*version, edits);
-        next.update_catalog(self);
-        *self = next;
-        Ok(())
-    }
 
-    /// Reconstructs a manifest deterministically by replaying a sequence of [`InstantSeriesDelta`]s.
-    pub fn replay<'a>(deltas: impl IntoIterator<Item = &'a InstantSeriesDelta>) -> Result<Self> {
-        let mut manifest = Self::default();
-        for delta in deltas {
-            manifest.apply_delta(delta)?;
-        }
-        Ok(manifest)
-    }
-
-    /// Returns a cut-capped copy for fork inheritance at `cut`: retains only blocks created at or
-    /// before `cut` and caps every block's [`SeriesMasks`] at `cut`.
-    pub fn through(&self, cut: Version) -> Result<Self> {
-        let mut capped = self.clone();
-        capped.rewind(cut)?;
-        // The child's own cursors begin with its birth, and no cut of it shows a sample erased before.
-        for (table, marks) in capped.erased.clone().by_table.iter() {
-            if !store_step::after_cut(marks.newest(), cut.0) { continue; }
-            if let Some(kept) = marks.kept(0, cut.0) { capped.erased.insert(table.clone(), kept); }
-            else { capped.erased.remove(table); }
-        }
-        capped.update_catalog(self);
-        Ok(capped)
-    }
-
-    /// The restore to `cut`. An erase above it stays applied, and so does its mark.
-    pub fn rewind(&mut self, cut: Version) -> Result<()> {
-        admit_cut(self.retained_floor, cut)?;
-        self.value_through = store_step::checkpoint_at_cut(self.value_through, cut.0);
-        for (table, at) in self.registered_tables.clone().iter() {
-            if store_step::after_cut(at.0, cut.0) {
-                self.registered_tables.remove(table);
-                self.erased.remove(table);
+        /// Reconstructs a manifest deterministically by replaying a sequence of [`InstantSeriesDelta`]s.
+        pub fn replay<'a>(deltas: impl IntoIterator<Item = &'a InstantSeriesDelta>) -> Result<Self> {
+            let mut manifest = Self::default();
+            for delta in deltas {
+                manifest.apply_delta(delta)?;
             }
+            Ok(manifest)
         }
-        self.events.retain(|at, _| !store_step::after_cut(at.0, cut.0));
-        self.recount_feed();
-        while let Some((key, _)) = self.edit_times.get_max().copied().filter(|((_, at), _)| store_step::after_cut(at.0, cut.0)) {
-            self.edit_times.remove(&key);
-        }
-        self.rewind_series(cut);
-        self.recount_catalog();
-        Ok(())
-    }
 
-    fn rewind_series(&mut self, cut: Version) {
-        for (key, old) in self.series.clone().iter() {
-            let mut store = old.clone();
-            store.rewind(cut, self.value_through);
-            match history_step::rewound_store(store.is_empty(), || store != *old) {
-                history_step::Rewind::Remove => self.series.remove(key),
-                history_step::Rewind::Replace => { self.series.insert(key.clone(), store); }
-                history_step::Rewind::Keep => {}
+        /// Returns a cut-capped copy for fork inheritance at `cut`: retains only blocks created at or
+        /// before `cut` and caps every block's [`SeriesMasks`] at `cut`.
+        pub fn through(&self, cut: Version) -> Result<Self> {
+            let mut capped = self.clone();
+            capped.rewind(cut)?;
+            // The child's own cursors begin with its birth, and no cut of it shows a sample erased before.
+            for (table, marks) in capped.erased.clone().by_table.iter() {
+                if !store_step::after_cut(marks.newest(), cut.0) { continue; }
+                if let Some(kept) = marks.kept(0, cut.0) { capped.erased.insert(table.clone(), kept); }
+                else { capped.erased.remove(table); }
             }
+            capped.update_catalog(self);
+            Ok(capped)
         }
-    }
 
-    /// Whether any retained series edit below `floor` has not yet been settled.
-    pub(crate) fn needs_compact_below(&self, floor: Timestamp) -> bool {
-        self.settlement_below(floor).is_some()
-    }
+        /// The restore to `cut`. An erase above it stays applied, and so does its mark.
+        pub fn rewind(&mut self, cut: Version) -> Result<()> {
+            admit_cut(self.retained_floor, cut)?;
+            self.value_through = store_step::checkpoint_at_cut(self.value_through, cut.0);
+            for (table, at) in self.registered_tables.clone().iter() {
+                if store_step::after_cut(at.0, cut.0) {
+                    self.registered_tables.remove(table);
+                    self.erased.remove(table);
+                }
+            }
+            self.events.retain(|at, _| !store_step::after_cut(at.0, cut.0));
+            self.recount_feed();
+            while let Some((key, _)) = self.edit_times.get_max().copied().filter(|((_, at), _)| store_step::after_cut(at.0, cut.0)) {
+                self.edit_times.remove(&key);
+            }
+            self.rewind_series(cut);
+            self.recount_catalog();
+            Ok(())
+        }
 
-    fn settlement_below(&self, floor: Timestamp) -> Option<Version> {
-        let latest = self.edit_times.range(..(floor, Version(0))).next_back().map(|((_, at), _)| at.0);
-        store_step::settlement_target(latest, self.retained_floor).map(Version)
-    }
-
-    /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest
-    /// commit before the floor that edited a series becomes the floor of the series: a read as of the floor shows the series
-    /// as that commit left them, and every cut below it is retired. So each older edit goes without an ordered raise, and so
-    /// does each older mark. The commit itself stays until a later one passes the floor.
-    pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Option<Self>> {
-        let Some(settled) = self.settlement_below(floor) else { return Ok(None) };
-        // A creation or displacement above the last floor must have a
-        // surviving edit. An erased sentinel never masks a surviving slot.
-        let mut touched = std::collections::BTreeSet::new();
-        for (_, edits) in self.events.range((std::ops::Bound::Excluded(self.retained_floor()), std::ops::Bound::Included(settled))) {
-            for edit in edits.values() {
-                if !edit.names_no_series() {
-                    touched.insert(InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone()));
+        fn rewind_series(&mut self, cut: Version) {
+            for (key, old) in self.series.clone().iter() {
+                let mut store = old.clone();
+                store.rewind(cut, self.value_through);
+                match history_step::rewound_store(store.is_empty(), || store != *old) {
+                    history_step::Rewind::Remove => self.series.remove(key),
+                    history_step::Rewind::Replace => { self.series.insert(key.clone(), store); }
+                    history_step::Rewind::Keep => {}
                 }
             }
         }
-        let mut next = self.clone();
-        next.settle(settled, touched.iter())?;
-        Ok(Some(next))
-    }
 
-    /// Stage every replacement before dropping any feed history or installing a base mask.
-    pub fn compact_through(&mut self, floor: Version) -> Result<()> {
-        admit_cut(self.retained_floor, floor)?;
-        let series = self.series.clone();
-        self.settle(floor, series.keys())
-    }
-
-    fn settle<'a>(&mut self, floor: Version, keys: impl Iterator<Item = &'a InstantSeriesKey>) -> Result<()> {
-        let old = self.clone();
-        let mut series = self.series.clone();
-        for key in keys {
-            let Some(store) = self.series.get(key) else { continue };
-            let packed = store.merge_settled(self.block_cut(), floor)?;
-            if packed != *store { series.insert(key.clone(), packed); }
+        /// Whether any retained series edit below `floor` has not yet been settled.
+        pub(crate) fn needs_compact_below(&self, floor: Timestamp) -> bool {
+            self.settlement_below(floor).is_some()
         }
-        self.series = series;
-        self.retained_floor = floor.0;
-        // A feed page may have stopped inside the floor commit.
-        self.retire_before(floor);
-        self.erased.retire_before(floor.0);
-        self.update_catalog(&old);
-        while let Some((key, _)) = self.edit_times.get_min().copied().filter(|((_, at), _)| store_step::retire_edit_time(at.0, floor.0)) {
-            self.edit_times.remove(&key);
+
+        fn settlement_below(&self, floor: Timestamp) -> Option<Version> {
+            let latest = self.edit_times.range(..(floor, Version(0))).next_back().map(|((_, at), _)| at.0);
+            store_step::settlement_target(latest, self.retained_floor).map(Version)
         }
-        Ok(())
-    }
 
-    /// Encodes this manifest (including an empty manifest) for standalone durable snapshot persistence.
-    pub fn encode_standalone(&self) -> Result<Vec<u8>> {
-        Ok(encode_manifest_proto(self)?.encode_to_vec())
-    }
+        /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest
+        /// commit before the floor that edited a series becomes the floor of the series: a read as of the floor shows the series
+        /// as that commit left them, and every cut below it is retired. So each older edit goes without an ordered raise, and so
+        /// does each older mark. The commit itself stays until a later one passes the floor.
+        pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Option<Self>> {
+            let Some(settled) = self.settlement_below(floor) else { return Ok(None) };
+            // A creation or displacement above the last floor must have a
+            // surviving edit. An erased sentinel never masks a surviving slot.
+            let mut touched = std::collections::BTreeSet::new();
+            for (_, edits) in self.events.range((std::ops::Bound::Excluded(self.retained_floor()), std::ops::Bound::Included(settled))) {
+                for edit in edits.values() {
+                    if !edit.names_no_series() {
+                        touched.insert(InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone()));
+                    }
+                }
+            }
+            let mut next = self.clone();
+            next.settle(settled, touched.iter())?;
+            Ok(Some(next))
+        }
 
-    /// Decodes a standalone encoded manifest (accepting an empty manifest).
-    pub fn decode_standalone(bytes: &[u8]) -> Result<Self> {
-        let msg = proto::InstantSeriesManifest::decode(bytes).map_err(malformed)?;
-        decode_manifest_proto(msg)
-    }
+        /// Stage every replacement before dropping any feed history or installing a base mask.
+        pub fn compact_through(&mut self, floor: Version) -> Result<()> {
+            admit_cut(self.retained_floor, floor)?;
+            let series = self.series.clone();
+            self.settle(floor, series.keys())
+        }
 
+        pub(super) fn settle<'a>(&mut self, floor: Version, keys: impl Iterator<Item = &'a InstantSeriesKey>) -> Result<()> {
+            let old = self.clone();
+            let mut series = self.series.clone();
+            for key in keys {
+                let Some(store) = self.series.get(key) else { continue };
+                let packed = store.merge_settled(self.block_cut(), floor)?;
+                if packed != *store { series.insert(key.clone(), packed); }
+            }
+            self.series = series;
+            self.retained_floor = floor.0;
+            // A feed page may have stopped inside the floor commit.
+            self.retire_before(floor);
+            self.erased.retire_before(floor.0);
+            self.update_catalog(&old);
+            while let Some((key, _)) = self.edit_times.get_min().copied().filter(|((_, at), _)| store_step::retire_edit_time(at.0, floor.0)) {
+                self.edit_times.remove(&key);
+            }
+            Ok(())
+        }
+
+        /// Encodes this manifest (including an empty manifest) for standalone durable snapshot persistence.
+        pub fn encode_standalone(&self) -> Result<Vec<u8>> {
+            Ok(encode_manifest_proto(self)?.encode_to_vec())
+        }
+
+        /// Decodes a standalone encoded manifest (accepting an empty manifest).
+        pub fn decode_standalone(bytes: &[u8]) -> Result<Self> {
+            let msg = proto::InstantSeriesManifest::decode(bytes).map_err(malformed)?;
+            decode_manifest_proto(msg)
+        }
+
+    }
 }
 
 impl Schema for InstantSeriesManifest {

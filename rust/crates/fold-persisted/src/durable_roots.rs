@@ -212,70 +212,74 @@ impl ForkRoot {
 }
 
 
-impl ForkRoot {
-    /// The line of a child born on this root: its log begins at one and its versions follow `frontier`.
-    pub fn line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
-        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), self.frontier)
-    }
+mod fork_origin {
+    use super::*;
 
-    /// Where the birth record of a child born on this root is sealed, and with it the child's staged selection.
-    pub fn birth_address(&self) -> Result<rtdb_frame_evidence::frame_header::FrameAddress> {
-        self.line()?.address(Lsn(1))
-    }
-
-    /// The position that the catalog the child opens is named at. An inherited catalog is the parent's, at the parent's
-    /// position. A projected one is the child's own and stands where its log begins, below every root that the child cuts.
-    pub fn catalog_at(&self) -> rtdb_storage_encoding::coord::Lsn {
-        rtdb_storage_encoding::coord::Lsn(durable_roots_w40_step::catalog_place(false, self.shared.is_some(), self.at))
-    }
-
-    /// The parent system time the child reads its inherited root as of, within the cap its basis names.
-    pub fn as_of(&self) -> Option<Timestamp> {
-        reads_as_of(self.read_time()).map(Timestamp)
-    }
-
-    fn read_time(&self) -> ReadTime {
-        match (self.cut, self.cut.exact()) {
-            (_, Some(cut)) => ReadTime::Exact { cap: cut.cap.map(|cap| cap.0) },
-            (ForkCut::DeclaredLoss { .. }, None) => ReadTime::Loss { shared: self.shared.as_ref().map(|image| image.time.0) },
-            (ForkCut::Head | ForkCut::Exact { .. }, None) => ReadTime::Head,
+    impl ForkRoot {
+        /// The line of a child born on this root: its log begins at one and its versions follow `frontier`.
+        pub fn line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+            rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), self.frontier)
         }
-    }
 
-    /// The valid-time upper bound for a bitemporal fork, if set.
-    pub fn valid_time(&self) -> Option<Timestamp> {
-        self.cut.exact().and_then(|cut| cut.valid_time)
-    }
+        /// Where the birth record of a child born on this root is sealed, and with it the child's staged selection.
+        pub fn birth_address(&self) -> Result<rtdb_frame_evidence::frame_header::FrameAddress> {
+            self.line()?.address(Lsn(1))
+        }
 
-    pub fn catalog_owner(&self) -> Uuid {
-        self.shared.as_ref().map(|image| image.owner).unwrap_or(self.parent)
-    }
+        /// The position that the catalog the child opens is named at. An inherited catalog is the parent's, at the parent's
+        /// position. A projected one is the child's own and stands where its log begins, below every root that the child cuts.
+        pub fn catalog_at(&self) -> rtdb_storage_encoding::coord::Lsn {
+            rtdb_storage_encoding::coord::Lsn(durable_roots_w40_step::catalog_place(false, self.shared.is_some(), self.at))
+        }
 
-    fn check_catalog(&self) -> Result<()> { fork_catalog::judge(self.catalog_facts()).map_err(unsound_catalog) }
+        /// The parent system time the child reads its inherited root as of, within the cap its basis names.
+        pub fn as_of(&self) -> Option<Timestamp> {
+            reads_as_of(self.read_time()).map(Timestamp)
+        }
 
-    fn catalog_facts(&self) -> CatalogFacts {
-        CatalogFacts {
-            at: self.at,
-            frontier: self.frontier.0,
-            cut: match self.cut {
-                ForkCut::Head => CutFacts::Head,
-                ForkCut::Exact { position, time, .. } => CutFacts::Exact(Point { position, time: time.0 }),
-                ForkCut::DeclaredLoss { lost, inherited } => CutFacts::Loss {
-                    of_parent: lost == self.parent, inherited: inherited.map(|cut| cut.position),
+        fn read_time(&self) -> ReadTime {
+            match (self.cut, self.cut.exact()) {
+                (_, Some(cut)) => ReadTime::Exact { cap: cut.cap.map(|cap| cap.0) },
+                (ForkCut::DeclaredLoss { .. }, None) => ReadTime::Loss { shared: self.shared.as_ref().map(|image| image.time.0) },
+                (ForkCut::Head | ForkCut::Exact { .. }, None) => ReadTime::Head,
+            }
+        }
+
+        /// The valid-time upper bound for a bitemporal fork, if set.
+        pub fn valid_time(&self) -> Option<Timestamp> {
+            self.cut.exact().and_then(|cut| cut.valid_time)
+        }
+
+        pub fn catalog_owner(&self) -> Uuid {
+            self.shared.as_ref().map(|image| image.owner).unwrap_or(self.parent)
+        }
+
+        pub(super) fn check_catalog(&self) -> Result<()> { fork_catalog::judge(self.catalog_facts()).map_err(unsound_catalog) }
+
+        pub(super) fn catalog_facts(&self) -> CatalogFacts {
+            CatalogFacts {
+                at: self.at,
+                frontier: self.frontier.0,
+                cut: match self.cut {
+                    ForkCut::Head => CutFacts::Head,
+                    ForkCut::Exact { position, time, .. } => CutFacts::Exact(Point { position, time: time.0 }),
+                    ForkCut::DeclaredLoss { lost, inherited } => CutFacts::Loss {
+                        of_parent: lost == self.parent, inherited: inherited.map(|cut| cut.position),
+                    },
                 },
-            },
-            filtered: None,
-            shared: self.shared.as_ref().map(|image| SharedFacts { time: image.time.0, of_parent: image.owner == self.parent }),
+                filtered: None,
+                shared: self.shared.as_ref().map(|image| SharedFacts { time: image.time.0, of_parent: image.owner == self.parent }),
+            }
         }
-    }
 
-    pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
-        rtdb_storage_encoding::object::ObjectRef {
-            name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(self.catalog_owner()), self.catalog_at()),
-            digest: self.shared.as_ref().map(|image| image.digest).unwrap_or(self.root),
+        pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
+            rtdb_storage_encoding::object::ObjectRef {
+                name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(self.catalog_owner()), self.catalog_at()),
+                digest: self.shared.as_ref().map(|image| image.digest).unwrap_or(self.root),
+            }
         }
-    }
 
+    }
 }
 
 /// A regional replacement's birth root, on `RootBasis::Empty` at position zero (IDEAL §0.2, Ruling 4: only `Empty`
@@ -305,91 +309,95 @@ pub struct ImportedRoot {
     pub witnessed_floor: Option<Timestamp>,
 }
 
-impl ImportedRoot {
-    /// The family may have advanced since the first attempt at this exact certificate.
-    /// `realm` is the Cell the replacement is born in, which renames the source's audience.
-    pub fn matches_birth(&self, owner: Uuid, binding: &ImageBinding, image: &CertifiedImage, realm: &CellName) -> bool {
-        self.owner == owner && self.lost.is_none() && self.binding == *binding
-            && image.birth().replacement_terms(realm).is_ok_and(|terms| self.terms == terms)
-            && self.owed == image.birth_closures()
-    }
+mod import_origin {
+    use super::*;
 
-    /// The top page of the imported catalog, named for its owner at position zero.
-    pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
-        crate::root_ref::root(self.owner, &self.root_publish)
-    }
-
-    /// The version the database's history begins at: the certified cut's, in the source's version space.
-    pub fn birth_version(&self) -> Version {
-        self.root_publish.frontier
-    }
-
-    /// The database whose declared loss the database born on this root succeeds: the in-Cell predecessor, or the
-    /// regional source.
-    pub fn predecessor(&self) -> Uuid {
-        self.lost.unwrap_or(self.binding.source)
-    }
-
-    fn check(&self) -> Result<()> {
-        let (publish, cut) = (&self.root_publish, &self.binding.cut);
-        let import = Import {
-            owner: self.owner.as_u128(), source: self.binding.source.as_u128(), lost: self.lost.map(|lost| lost.as_u128()),
-            cut_of: u128::from_be_bytes(cut.basis.database_id()),
-            through: publish.through.0, frontier: publish.frontier.0, cut_version: cut.basis.version().0,
-            time: publish.t_through.0, cut_time: cut.system_time.0,
-        };
-        if !import.is_at_its_cut() {
-            return Err(malformed("an imported root disagrees with its certified cut"));
+    impl ImportedRoot {
+        /// The family may have advanced since the first attempt at this exact certificate.
+        /// `realm` is the Cell the replacement is born in, which renames the source's audience.
+        pub fn matches_birth(&self, owner: Uuid, binding: &ImageBinding, image: &CertifiedImage, realm: &CellName) -> bool {
+            self.owner == owner && self.lost.is_none() && self.binding == *binding
+                && image.birth().replacement_terms(realm).is_ok_and(|terms| self.terms == terms)
+                && self.owed == image.birth_closures()
         }
-        check_owed(&self.owed)
-    }
 
-    fn encode(&self) -> Result<Vec<u8>> {
-        self.check()?;
-        let binding = &self.binding;
-        let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
-        let mut bytes = image(&stored::ImportedBirth {
-            owner: self.owner.into_bytes(),
-            terms: stored_terms(self.terms),
-            lost: match self.lost {
-                None => stored::Predecessor::None,
-                Some(lost) => stored::Predecessor::Lost { database: lost.into_bytes() },
-            },
-            source: binding.source.into_bytes(),
-            lineage: binding.lineage.into_bytes(),
-            certificate_digest: binding.certificate_digest,
-            base_digest: binding.base_digest,
-            position: binding.position,
-            version: binding.cut.basis.version().0,
-            system_time: binding.cut.system_time.0,
-        });
-        put_owed(&mut bytes, &self.owed)?;
-        bytes.extend_from_slice(&root_publish);
-        Ok(bytes)
-    }
+        /// The top page of the imported catalog, named for its owner at position zero.
+        pub fn catalog_root(&self) -> rtdb_storage_encoding::object::ObjectRef {
+            crate::root_ref::root(self.owner, &self.root_publish)
+        }
 
-    fn decode_body(bytes: &[u8]) -> Result<Self> {
-        let (head, mut bytes) = stored::ImportedBirth::restore(bytes).map_err(|_| malformed("an imported root is truncated or its loss predecessor is malformed"))?;
-        let owed = take_owed(&mut bytes)?;
-        let root_publish = named_publication(bytes, "an imported root names no publication")?;
-        let source = Uuid::from_bytes(head.source);
-        let binding = ImageBinding {
-            source, lineage: Uuid::from_bytes(head.lineage), certificate_digest: head.certificate_digest, base_digest: head.base_digest,
-            position: head.position,
-            cut: rtdb_storage_encoding::coord::TimedCut {
-                basis: rtdb_storage_encoding::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
-            },
-        };
-        let lost = match head.lost {
-            stored::Predecessor::None => None,
-            stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
-        };
-        let root = Self {
-            owner: Uuid::from_bytes(head.owner), terms: birth_terms(&head.terms)?, lost, binding, root_publish, owed,
-            witnessed_floor: None,
-        };
-        root.check()?;
-        Ok(root)
+        /// The version the database's history begins at: the certified cut's, in the source's version space.
+        pub fn birth_version(&self) -> Version {
+            self.root_publish.frontier
+        }
+
+        /// The database whose declared loss the database born on this root succeeds: the in-Cell predecessor, or the
+        /// regional source.
+        pub fn predecessor(&self) -> Uuid {
+            self.lost.unwrap_or(self.binding.source)
+        }
+
+        pub(super) fn check(&self) -> Result<()> {
+            let (publish, cut) = (&self.root_publish, &self.binding.cut);
+            let import = Import {
+                owner: self.owner.as_u128(), source: self.binding.source.as_u128(), lost: self.lost.map(|lost| lost.as_u128()),
+                cut_of: u128::from_be_bytes(cut.basis.database_id()),
+                through: publish.through.0, frontier: publish.frontier.0, cut_version: cut.basis.version().0,
+                time: publish.t_through.0, cut_time: cut.system_time.0,
+            };
+            if !import.is_at_its_cut() {
+                return Err(malformed("an imported root disagrees with its certified cut"));
+            }
+            check_owed(&self.owed)
+        }
+
+        pub(super) fn encode(&self) -> Result<Vec<u8>> {
+            self.check()?;
+            let binding = &self.binding;
+            let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
+            let mut bytes = image(&stored::ImportedBirth {
+                owner: self.owner.into_bytes(),
+                terms: stored_terms(self.terms),
+                lost: match self.lost {
+                    None => stored::Predecessor::None,
+                    Some(lost) => stored::Predecessor::Lost { database: lost.into_bytes() },
+                },
+                source: binding.source.into_bytes(),
+                lineage: binding.lineage.into_bytes(),
+                certificate_digest: binding.certificate_digest,
+                base_digest: binding.base_digest,
+                position: binding.position,
+                version: binding.cut.basis.version().0,
+                system_time: binding.cut.system_time.0,
+            });
+            put_owed(&mut bytes, &self.owed)?;
+            bytes.extend_from_slice(&root_publish);
+            Ok(bytes)
+        }
+
+        pub(super) fn decode_body(bytes: &[u8]) -> Result<Self> {
+            let (head, mut bytes) = stored::ImportedBirth::restore(bytes).map_err(|_| malformed("an imported root is truncated or its loss predecessor is malformed"))?;
+            let owed = take_owed(&mut bytes)?;
+            let root_publish = named_publication(bytes, "an imported root names no publication")?;
+            let source = Uuid::from_bytes(head.source);
+            let binding = ImageBinding {
+                source, lineage: Uuid::from_bytes(head.lineage), certificate_digest: head.certificate_digest, base_digest: head.base_digest,
+                position: head.position,
+                cut: rtdb_storage_encoding::coord::TimedCut {
+                    basis: rtdb_storage_encoding::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
+                },
+            };
+            let lost = match head.lost {
+                stored::Predecessor::None => None,
+                stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
+            };
+            let root = Self {
+                owner: Uuid::from_bytes(head.owner), terms: birth_terms(&head.terms)?, lost, binding, root_publish, owed,
+                witnessed_floor: None,
+            };
+            root.check()?;
+            Ok(root)
+        }
     }
 }
 
@@ -447,73 +455,77 @@ pub struct RootObject {
     pub basis: RootBasis,
 }
 
-impl RootObject {
-    pub fn encode(&self) -> Result<Bytes> {
-        object_frame::join(&self.root, &basis_codec::bytes(&self.basis)).map(Bytes::from).ok_or_else(|| malformed("a root exceeds the object range"))
-    }
+mod object_codec {
+    use super::*;
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (root, basis) = object_frame::split(bytes).map_err(|unframed| match unframed {
-            Unframed::Truncated => malformed("a root object is truncated"),
-            Unframed::Format(format) => object_format(format),
-        })?;
-        let root = Bytes::copy_from_slice(root);
-        let basis = basis_codec::read(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
-        let object = Self { root, basis };
-        // The frame and basis codecs would otherwise read an object from bytes that are not its encoding. Accepting only
-        // the writer's encoding gives every object one stored form (the decision catalog pages end with).
-        if !rtdb_value::canonical::is_encoding(bytes, &object.encode()?) {
-            return Err(malformed("a root object is not its canonical encoding"));
+    impl RootObject {
+        pub fn encode(&self) -> Result<Bytes> {
+            object_frame::join(&self.root, &basis_codec::bytes(&self.basis)).map(Bytes::from).ok_or_else(|| malformed("a root exceeds the object range"))
         }
-        Ok(object)
-    }
 
-    /// The stored form of a birth root of `db`. The name of a birth object is fixed before its content is, so the content
-    /// carries the digest that a publication's name carries. It covers the database id: an empty birth has no other
-    /// field that says which database it belongs to.
-    ///
-    /// The digest detects damage and an object under another database's name. It is no proof of origin: whoever can write
-    /// the bucket can also compute it, and that stays with assumption X-8.
-    pub fn encode_birth(&self, db: Uuid) -> Result<Bytes> {
-        let mut bytes = self.encode()?.to_vec();
-        let digest = birth_digest(db, &bytes);
-        bytes.extend_from_slice(&digest);
-        Ok(bytes.into())
-    }
-
-    fn decode_birth(db: Uuid, bytes: &[u8]) -> Result<Self> {
-        // An object of another format need not end with this digest, so its format is named before the digest is checked.
-        if let Err(Unframed::Format(format)) = object_frame::split(bytes) {
-            return Err(object_format(format));
+        pub fn decode(bytes: &[u8]) -> Result<Self> {
+            let (root, basis) = object_frame::split(bytes).map_err(|unframed| match unframed {
+                Unframed::Truncated => malformed("a root object is truncated"),
+                Unframed::Format(format) => object_format(format),
+            })?;
+            let root = Bytes::copy_from_slice(root);
+            let basis = basis_codec::read(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
+            let object = Self { root, basis };
+            // The frame and basis codecs would otherwise read an object from bytes that are not its encoding. Accepting only
+            // the writer's encoding gives every object one stored form (the decision catalog pages end with).
+            if !rtdb_value::canonical::is_encoding(bytes, &object.encode()?) {
+                return Err(malformed("a root object is not its canonical encoding"));
+            }
+            Ok(object)
         }
-        let Some((framed, digest)) = bytes.split_last_chunk::<32>() else {
-            return Err(malformed("a birth root object is truncated"));
-        };
-        if birth_digest(db, framed) != *digest {
-            return Err(malformed("a birth root object disagrees with its digest or belongs to another database"));
+
+        /// The stored form of a birth root of `db`. The name of a birth object is fixed before its content is, so the content
+        /// carries the digest that a publication's name carries. It covers the database id: an empty birth has no other
+        /// field that says which database it belongs to.
+        ///
+        /// The digest detects damage and an object under another database's name. It is no proof of origin: whoever can write
+        /// the bucket can also compute it, and that stays with assumption X-8.
+        pub fn encode_birth(&self, db: Uuid) -> Result<Bytes> {
+            let mut bytes = self.encode()?.to_vec();
+            let digest = birth_digest(db, &bytes);
+            bytes.extend_from_slice(&digest);
+            Ok(bytes.into())
         }
-        Self::decode(framed)
-    }
 
-    /// The root this object holds, decoded, with its basis.
-    pub fn image(&self) -> Result<ColdImage> {
-        self.checked_root().map(|(image, _)| image)
-    }
+        fn decode_birth(db: Uuid, bytes: &[u8]) -> Result<Self> {
+            // An object of another format need not end with this digest, so its format is named before the digest is checked.
+            if let Err(Unframed::Format(format)) = object_frame::split(bytes) {
+                return Err(object_format(format));
+            }
+            let Some((framed, digest)) = bytes.split_last_chunk::<32>() else {
+                return Err(malformed("a birth root object is truncated"));
+            };
+            if birth_digest(db, framed) != *digest {
+                return Err(malformed("a birth root object disagrees with its digest or belongs to another database"));
+            }
+            Self::decode(framed)
+        }
 
-    fn checked_root(&self) -> Result<(ColdImage, ColdRoot)> {
-        let root = ColdRoot::decode(&self.root)?;
-        Ok((ColdImage::of(&root, self.basis.clone())?, root))
-    }
+        /// The root this object holds, decoded, with its basis.
+        pub fn image(&self) -> Result<ColdImage> {
+            self.checked_root().map(|(image, _)| image)
+        }
 
-    /// Check the outer object (including the basis) before exposing its inner reference.
-    pub fn stored(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<ColdImage> {
-        let birth = names_birth(db, key);
-        let object = if birth { Self::decode_birth(db, bytes)? } else { Self::decode(bytes)? };
-        let (image, root) = object.checked_root()?;
-        let held = held_root(db, key, bytes, &image, &root);
-        match misfiled(held, birth, Some(root.object_position()) == root_key_position(db, key)) {
-            None => Ok(image),
-            Some(why) => Err(misfiled_error(why)),
+        fn checked_root(&self) -> Result<(ColdImage, ColdRoot)> {
+            let root = ColdRoot::decode(&self.root)?;
+            Ok((ColdImage::of(&root, self.basis.clone())?, root))
+        }
+
+        /// Check the outer object (including the basis) before exposing its inner reference.
+        pub fn stored(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<ColdImage> {
+            let birth = names_birth(db, key);
+            let object = if birth { Self::decode_birth(db, bytes)? } else { Self::decode(bytes)? };
+            let (image, root) = object.checked_root()?;
+            let held = held_root(db, key, bytes, &image, &root);
+            match misfiled(held, birth, Some(root.object_position()) == root_key_position(db, key)) {
+                None => Ok(image),
+                Some(why) => Err(misfiled_error(why)),
+            }
         }
     }
 }
@@ -560,363 +572,367 @@ pub struct ColdImage {
     pub last_masking: Lsn,
 }
 
-impl ColdImage {
-    /// The root that a database is created with, keeping superseded versions for `window` from its first
-    /// cut. Refuses `rtdb/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
-    /// is written.
-    pub fn empty(window: Duration, terms: BirthTerms) -> Result<Self> {
-        Self::empty_birth(window, terms)
-    }
+mod cold_image {
+    use super::*;
 
-    /// The birth root of a Create, whose repeat writes the same bytes again. A release that changes this must first finish or end every open Create.
-    pub fn empty_birth(window: Duration, terms: BirthTerms) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None }, RootBasis::Empty)
-    }
+    impl ColdImage {
+        /// The root that a database is created with, keeping superseded versions for `window` from its first
+        /// cut. Refuses `rtdb/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
+        /// is written.
+        pub fn empty(window: Duration, terms: BirthTerms) -> Result<Self> {
+            Self::empty_birth(window, terms)
+        }
 
-    /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where the log of the child begins.
-    pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
-        let through = Self::position(root, &basis)?;
-        let image = Self { root: root.encode()?, basis, through, last_masking: root.last_masking() };
-        image.check_reference(root)?;
-        Ok(image)
-    }
+        /// The birth root of a Create, whose repeat writes the same bytes again. A release that changes this must first finish or end every open Create.
+        pub fn empty_birth(window: Duration, terms: BirthTerms) -> Result<Self> {
+            Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None }, RootBasis::Empty)
+        }
 
-    fn position(root: &ColdRoot, basis: &RootBasis) -> Result<Lsn> {
-        match roots_step::cut_basis_kind(root.kind_tag(), basis_kind_tag(basis)) {
-            roots_step::CutBasisDecision::OwnedCut => {}
-            roots_step::CutBasisDecision::OwnedNeedsCut => return Err(malformed("an owned root is on its own basis")),
-            roots_step::CutBasisDecision::EmptyBirth => {}
-            roots_step::CutBasisDecision::ForkBirth => {
-                let (ColdRoot::Fork(fork), RootBasis::Fork { parent }) = (root, basis) else {
-                    return Err(malformed("a birth root is not on its birth basis"));
-                };
-                check_fork_basis(fork, parent)?;
+        /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where the log of the child begins.
+        pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
+            let through = Self::position(root, &basis)?;
+            let image = Self { root: root.encode()?, basis, through, last_masking: root.last_masking() };
+            image.check_reference(root)?;
+            Ok(image)
+        }
+
+        pub(super) fn position(root: &ColdRoot, basis: &RootBasis) -> Result<Lsn> {
+            match roots_step::cut_basis_kind(root.kind_tag(), basis_kind_tag(basis)) {
+                roots_step::CutBasisDecision::OwnedCut => {}
+                roots_step::CutBasisDecision::OwnedNeedsCut => return Err(malformed("an owned root is on its own basis")),
+                roots_step::CutBasisDecision::EmptyBirth => {}
+                roots_step::CutBasisDecision::ForkBirth => {
+                    let (ColdRoot::Fork(fork), RootBasis::Fork { parent }) = (root, basis) else {
+                        return Err(malformed("a birth root is not on its birth basis"));
+                    };
+                    check_fork_basis(fork, parent)?;
+                }
+                roots_step::CutBasisDecision::BirthBasisMismatch => return Err(malformed("a birth root is not on its birth basis")),
             }
-            roots_step::CutBasisDecision::BirthBasisMismatch => return Err(malformed("a birth root is not on its birth basis")),
+            Ok(basis.through())
         }
-        Ok(basis.through())
-    }
 
-    fn require_owner(&self, db: Uuid) -> Result<()> {
-        if self.is_owned_by(db) { Ok(()) } else { Err(malformed(OWNED_ELSEWHERE)) }
-    }
-
-    fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.own().map(|cut| cut.database.as_u128())) }
-
-    fn check_reference(&self, root: &ColdRoot) -> Result<()> {
-        if !rtdb_catalog::page_names::readback::admits_masking(root.last_masking().0, self.last_masking.0, self.through.0) {
-            return Err(malformed("the head disagrees with its root's masking position"));
+        pub(super) fn require_owner(&self, db: Uuid) -> Result<()> {
+            if self.is_owned_by(db) { Ok(()) } else { Err(malformed(OWNED_ELSEWHERE)) }
         }
-        if let ColdRoot::Root(own) = root {
-            let Some(cut) = self.basis.own() else {
-                return Err(malformed("an owned root is on its own basis"));
+
+        pub(super) fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.own().map(|cut| cut.database.as_u128())) }
+
+        fn check_reference(&self, root: &ColdRoot) -> Result<()> {
+            if !rtdb_catalog::page_names::readback::admits_masking(root.last_masking().0, self.last_masking.0, self.through.0) {
+                return Err(malformed("the head disagrees with its root's masking position"));
+            }
+            if let ColdRoot::Root(own) = root {
+                let Some(cut) = self.basis.own() else {
+                    return Err(malformed("an owned root is on its own basis"));
+                };
+                if !rtdb_catalog::page_names::readback::reference_agrees(
+                    cut.digest == root_digest(&self.root), own.through.0, self.through.0, cut.through.0,
+                ) {
+                    return Err(malformed("the basis disagrees with its root bytes or position"));
+                }
+            }
+            Ok(())
+        }
+
+        /// This image under a head whose last masking record is at `frontier`. The head's can pass the root's, since a record
+        /// above the root's own mark can mask, and never falls below it.
+        pub fn masked_through(self, frontier: Lsn) -> Result<Self> {
+            let image = Self { last_masking: frontier, ..self };
+            image.decode()?;
+            Ok(image)
+        }
+
+        /// The digest by which the log and a later root name this root.
+        pub fn digest(&self) -> [u8; 32] { root_digest(&self.root) }
+
+        /// `root`, which `database` cut from its own log at `root.through`.
+        pub fn own(database: Uuid, root: &RootRef) -> Result<Self> {
+            let stated = ColdRoot::Root(root.clone());
+            let digest = root_digest(&stated.encode()?);
+            Self::of(&stated, RootBasis::Own(RootCut { database, through: root.through, digest }))
+        }
+
+        /// The root that the bytes hold, checked against the basis and the cut.
+        pub fn decode(&self) -> Result<ColdRoot> {
+            let root = ColdRoot::decode(&self.root)?;
+            if Self::position(&root, &self.basis)? != self.through {
+                return Err(malformed("the head disagrees with its basis"));
+            }
+            self.check_reference(&root)?;
+            Ok(root)
+        }
+
+        /// [`Self::decode`], kept as the evidence that this build opened the root (see [`Opened`]).
+        pub fn opened(&self) -> Result<Opened<ColdRoot>> {
+            Ok(Opened { root: self.decode()?, last_masking: self.last_masking })
+        }
+
+        /// The identity of a parked root, or of the root that a wake went on from.
+        /// The caller establishes separately that the log installed it.
+        pub fn parked_publication(&self, db: Uuid) -> Result<rtdb_reclaim_ledger::collection::RegisteredRoot> {
+            self.require_owner(db)?;
+            let is_cp = self.basis.own().is_some();
+            let decoded = self.decode()?;
+            let ColdRoot::Root(root) = decoded else {
+                return Err(parked_check_err(roots_step::parked_publication_valid(is_cp, false, 0, self.through.0)));
             };
-            if !rtdb_catalog::page_names::readback::reference_agrees(
-                cut.digest == root_digest(&self.root), own.through.0, self.through.0, cut.through.0,
-            ) {
-                return Err(malformed("the basis disagrees with its root bytes or position"));
+            if root.root_publish.through.0 != self.through.0 {
+                return Err(parked_check_err(roots_step::parked_publication_valid(is_cp, true, root.root_publish.through.0, self.through.0)));
+            }
+            match roots_step::parked_publication_valid(is_cp, true, root.root_publish.through.0, self.through.0) {
+                roots_step::ParkedCheck::Valid => Ok((self.through.0, root.root_publish.root)),
+                other => Err(parked_check_err(other)),
             }
         }
-        Ok(())
-    }
 
-    /// This image under a head whose last masking record is at `frontier`. The head's can pass the root's, since a record
-    /// above the root's own mark can mask, and never falls below it.
-    pub fn masked_through(self, frontier: Lsn) -> Result<Self> {
-        let image = Self { last_masking: frontier, ..self };
-        image.decode()?;
-        Ok(image)
-    }
-
-    /// The digest by which the log and a later root name this root.
-    pub fn digest(&self) -> [u8; 32] { root_digest(&self.root) }
-
-    /// `root`, which `database` cut from its own log at `root.through`.
-    pub fn own(database: Uuid, root: &RootRef) -> Result<Self> {
-        let stated = ColdRoot::Root(root.clone());
-        let digest = root_digest(&stated.encode()?);
-        Self::of(&stated, RootBasis::Own(RootCut { database, through: root.through, digest }))
-    }
-
-    /// The root that the bytes hold, checked against the basis and the cut.
-    pub fn decode(&self) -> Result<ColdRoot> {
-        let root = ColdRoot::decode(&self.root)?;
-        if Self::position(&root, &self.basis)? != self.through {
-            return Err(malformed("the head disagrees with its basis"));
+        /// This image as a root object.
+        pub fn object(&self) -> RootObject {
+            RootObject { root: self.root.clone(), basis: self.basis.clone() }
         }
-        self.check_reference(&root)?;
-        Ok(root)
-    }
 
-    /// [`Self::decode`], kept as the evidence that this build opened the root (see [`Opened`]).
-    pub fn opened(&self) -> Result<Opened<ColdRoot>> {
-        Ok(Opened { root: self.decode()?, last_masking: self.last_masking })
-    }
-
-    /// The identity of a parked root, or of the root that a wake went on from.
-    /// The caller establishes separately that the log installed it.
-    pub fn parked_publication(&self, db: Uuid) -> Result<rtdb_reclaim_ledger::collection::RegisteredRoot> {
-        self.require_owner(db)?;
-        let is_cp = self.basis.own().is_some();
-        let decoded = self.decode()?;
-        let ColdRoot::Root(root) = decoded else {
-            return Err(parked_check_err(roots_step::parked_publication_valid(is_cp, false, 0, self.through.0)));
-        };
-        if root.root_publish.through.0 != self.through.0 {
-            return Err(parked_check_err(roots_step::parked_publication_valid(is_cp, true, root.root_publish.through.0, self.through.0)));
-        }
-        match roots_step::parked_publication_valid(is_cp, true, root.root_publish.through.0, self.through.0) {
-            roots_step::ParkedCheck::Valid => Ok((self.through.0, root.root_publish.root)),
-            other => Err(parked_check_err(other)),
-        }
-    }
-
-    /// This image as a root object.
-    pub fn object(&self) -> RootObject {
-        RootObject { root: self.root.clone(), basis: self.basis.clone() }
-    }
-
-    /// The object of this image, a publication by `publisher` or a birth without one, with its bytes, once a read of it gives this root back. A recovery
-    /// refuses an object that reads as anything else, so none is written.
-    fn named_object(&self, db: Uuid, publisher: Option<u64>) -> Result<(Passthrough, Bytes)> {
-        let bytes = self.stored_bytes(db)?;
-        let object = match publisher {
-            Some(publisher) => root_object(db, self.through, publisher, self.catalog()?, &bytes)?,
-            None => birth_object_path(db)?,
-        };
-        if RootObject::stored(db, object.key(), &bytes)?.object() != self.object() {
-            return Err(malformed("a root object does not read back as its image"));
-        }
-        Ok((object, bytes))
-    }
-
-    /// The bytes of the object that holds this image for `db`.
-    pub fn stored_bytes(&self, db: Uuid) -> Result<Bytes> {
-        match self.decode()? {
-            ColdRoot::Root(_) => self.object().encode(),
-            ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => self.object().encode_birth(db),
-        }
-    }
-
-    /// The digest of the catalog this image publishes, which the last part of its object's name starts with.
-    pub fn catalog(&self) -> Result<[u8; 32]> {
-        match self.decode()? {
-            ColdRoot::Root(root) => Ok(root.root_publish.root),
-            _ => Err(malformed("a birth root publishes no catalog of its own")),
-        }
-    }
-
-    /// How many forks deep the database this root belongs to is.
-    pub fn depth(&self) -> Result<u32> {
-        Ok(self.decode()?.depth())
-    }
-
-    /// The history window a database born on this root keeps from its first cut; `None` for a root of the database's
-    /// own, whose window is in its fold.
-    pub fn birth_window(&self) -> Result<Option<Duration>> {
-        Ok(self.decode()?.birth_window())
-    }
-}
-
-impl ColdRoot {
-    /// The last masking position at or below the root's cut, in the log of its database. A birth stands before every record.
-    fn last_masking(&self) -> Lsn {
-        Lsn(durable_roots_w40_step::last_masked(match self {
-            Self::Root(root) => Some(root.last_masking.0),
-            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => None,
-        }))
-    }
-
-    /// How far the versions of a database on this root lie above its log positions.
-    pub fn version_line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
-        use rtdb_frame_evidence::frame_header::FrameCoordinates;
-        match self {
-            Self::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
-            // A regional replacement's stream is aligned at its certified cut from its birth.
-            Self::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
-            Self::Fork(fork) => fork.line(),
-            Self::Empty { .. } => Ok(FrameCoordinates::default()),
-        }
-    }
-
-    fn kind_tag(&self) -> roots_step::RootKindTag {
-        match self {
-            Self::Root(_) => roots_step::RootKindTag::Own,
-            Self::Empty { .. } => roots_step::RootKindTag::Empty,
-            Self::Imported(_) => roots_step::RootKindTag::Imported,
-            Self::Fork(_) => roots_step::RootKindTag::Fork,
-        }
-    }
-
-    /// The position the root's object is named for: zero for a birth root, which its creator writes before it knows
-    /// anything else of the database.
-    fn object_position(&self) -> Lsn {
-        match self {
-            Self::Root(root) => Lsn(roots_step::object_position_for(true, root.through.0)),
-            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => Lsn(roots_step::object_position_for(false, 0)),
-        }
-    }
-
-    /// An imported root's catalog is projected into its owner's own files, so it is no fork deep.
-    pub fn depth(&self) -> u32 {
-        match self {
-            Self::Root(root) => roots_step::root_depth_for(true, root.depth),
-            Self::Fork(fork) => fork.depth,
-            Self::Empty { .. } | Self::Imported(_) => roots_step::root_depth_for(false, 0),
-        }
-    }
-
-    /// The database whose declared loss this root's database succeeds in this Cell: it serves only once that
-    /// database's checked `End` names it as its lost successor.
-    /// A regional replacement names none: its source's loss was declared in another Cell, and the replacement serves
-    /// once this Cell's Control records its signed receipt.
-    pub fn lost(&self) -> Option<Uuid> {
-        match self {
-            Self::Empty { lost, .. } => *lost,
-            Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, .. }, .. }) => Some(*lost),
-            Self::Imported(imported) => imported.lost,
-            Self::Fork(_) | Self::Root(_) => None,
-        }
-    }
-
-    /// The window a database born on this root keeps from its first cut; `None` for a root whose catalog carries its
-    /// fold, as an imported root's carries the source's window.
-    pub fn birth_window(&self) -> Option<Duration> {
-        match self {
-            Self::Empty { window, .. } => Some(*window),
-            Self::Fork(fork) => Some(fork.window),
-            Self::Root(_) | Self::Imported(_) => None,
-        }
-    }
-
-    /// What the first writer born on this root signs in the birth; `None` for a published root, whose database's signed
-    /// birth already holds it.
-    pub fn terms(&self) -> Option<BirthTerms> {
-        match self {
-            Self::Empty { terms, .. } => Some(*terms),
-            Self::Fork(fork) => Some(fork.terms),
-            Self::Imported(imported) => Some(imported.terms),
-            Self::Root(_) => None,
-        }
-    }
-
-    pub fn imported(&self) -> Option<&ImportedRoot> {
-        match self {
-            Self::Imported(imported) => Some(imported),
-            Self::Empty { .. } | Self::Root(_) | Self::Fork(_) => None,
-        }
-    }
-
-    /// The family erases a database opened on this root owes a resolution of its own history, which no erase ledger
-    /// of this storage domain records.
-    pub fn owed(&self) -> &[AppliedClosure] {
-        match self {
-            Self::Root(root) => &root.owed,
-            Self::Fork(fork) => &fork.owed,
-            Self::Imported(imported) => &imported.owed,
-            Self::Empty { .. } => &[],
-        }
-    }
-
-    pub fn encode(&self) -> Result<Bytes> {
-        let mut bytes = self.encode_bare()?;
-        // An imported root carries its own list in its body.
-        if let Self::Root(RootRef { owed, .. }) | Self::Fork(ForkRoot { owed, .. }) = self && !owed.is_empty() {
-            check_owed(owed)?;
-            let mut owing = vec![FORMAT, OWING];
-            put_owed(&mut owing, owed)?;
-            owing.put_slice(&bytes);
-            bytes = owing.into();
-        }
-        let floor = match self {
-            Self::Fork(fork) => fork.witnessed_floor,
-            Self::Imported(imported) => imported.witnessed_floor,
-            Self::Root(_) | Self::Empty { .. } => None,
-        };
-        let witnessed_floor = floor.map(|floor| floor.0.cast_unsigned());
-        Ok(root_layout::join(&Marks { witnessed_floor }, &bytes).into())
-    }
-
-    fn encode_bare(&self) -> Result<Bytes> {
-        let mut bytes = BytesMut::new();
-        bytes.put_u8(FORMAT);
-        match self {
-            Self::Empty { window, terms, lost, .. } => {
-                encode_empty_bare(&mut bytes, *window, *terms, *lost)?;
+        /// The object of this image, a publication by `publisher` or a birth without one, with its bytes, once a read of it gives this root back. A recovery
+        /// refuses an object that reads as anything else, so none is written.
+        pub(super) fn named_object(&self, db: Uuid, publisher: Option<u64>) -> Result<(Passthrough, Bytes)> {
+            let bytes = self.stored_bytes(db)?;
+            let object = match publisher {
+                Some(publisher) => root_object(db, self.through, publisher, self.catalog()?, &bytes)?,
+                None => birth_object_path(db)?,
+            };
+            if RootObject::stored(db, object.key(), &bytes)?.object() != self.object() {
+                return Err(malformed("a root object does not read back as its image"));
             }
-            Self::Root(root) => {
-                bytes.put_u8(ROOT);
-                bytes.put_slice(&root.encode()?);
+            Ok((object, bytes))
+        }
+
+        /// The bytes of the object that holds this image for `db`.
+        pub fn stored_bytes(&self, db: Uuid) -> Result<Bytes> {
+            match self.decode()? {
+                ColdRoot::Root(_) => self.object().encode(),
+                ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => self.object().encode_birth(db),
             }
-            Self::Imported(imported) => {
-                bytes.put_u8(IMPORTED);
-                bytes.put_slice(&imported.encode()?);
+        }
+
+        /// The digest of the catalog this image publishes, which the last part of its object's name starts with.
+        pub fn catalog(&self) -> Result<[u8; 32]> {
+            match self.decode()? {
+                ColdRoot::Root(root) => Ok(root.root_publish.root),
+                _ => Err(malformed("a birth root publishes no catalog of its own")),
             }
-            Self::Fork(fork) => encode_fork_bare(&mut bytes, fork)?,
         }
-        Ok(bytes.freeze())
-    }
 
-    /// Stored root bytes as a root this build opens: [`Self::decode`], kept as evidence.
-    pub fn open(bytes: &[u8]) -> Result<Opened<Self>> {
-        let root = Self::decode(bytes)?;
-        Ok(Opened { last_masking: root.last_masking(), root })
-    }
-
-    /// A birth root this build made, opened as a stored one would be: its own encoding, which names this build's fold
-    /// encoder, read back by [`Self::open`]. A published root opens only from the bytes its writer stored.
-    pub fn opened_birth(&self) -> Result<Opened<Self>> {
-        if let Self::Root(_) = self {
-            return Err(malformed("A published root opens only from its stored bytes"));
+        /// How many forks deep the database this root belongs to is.
+        pub fn depth(&self) -> Result<u32> {
+            Ok(self.decode()?.depth())
         }
-        Self::open(&self.encode()?)
-    }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let root = Self::decode_marked(bytes)?;
-        // CBOR and protobuf read one value from several spellings. A root is only the one its writer gives.
-        if !rtdb_value::canonical::is_encoding(bytes, &root.encode()?) {
-            return Err(malformed("a root is not its canonical encoding"));
+        /// The history window a database born on this root keeps from its first cut; `None` for a root of the database's
+        /// own, whose window is in its fold.
+        pub fn birth_window(&self) -> Result<Option<Duration>> {
+            Ok(self.decode()?.birth_window())
         }
-        Ok(root)
     }
 
-    fn decode_marked(bytes: &[u8]) -> Result<Self> {
-        let (marks, bare) = root_layout::split(bytes).ok_or_else(|| malformed("a root's marks are truncated, repeated or out of order"))?;
-        let (format_ok, tag) = bare.first().zip(bare.get(1)).map_or((false, u8::MAX), |(&f, &t)| (f == FORMAT, t));
-        match roots_step::mark_kind_valid(marks.witnessed_floor.is_some(), format_ok, tag) {
-            roots_step::MarkValidation::InvalidWitnessedFloor => return Err(malformed("A witnessed-floor mark requires a fork or imported birth root")),
-            roots_step::MarkValidation::Valid => {}
+    impl ColdRoot {
+        /// The last masking position at or below the root's cut, in the log of its database. A birth stands before every record.
+        pub(super) fn last_masking(&self) -> Lsn {
+            Lsn(durable_roots_w40_step::last_masked(match self {
+                Self::Root(root) => Some(root.last_masking.0),
+                Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => None,
+            }))
         }
-        let mut root = Self::decode_bare(bare)?;
-        apply_witnessed_floor(&mut root, marks.witnessed_floor)?;
-        Ok(root)
-    }
 
-    fn decode_bare(mut bytes: &[u8]) -> Result<Self> {
-        require_format(&mut bytes)?;
-        let tag = take_u8(&mut bytes)?;
-        let bytes = strip_fold_encoder(tag, bytes)?;
-        match roots_step::bare_tag_kind(tag) {
-            roots_step::BareRootTag::Fork => {
-                let (head, bytes) = stored::ForkBirth::restore(bytes)
-                    .map_err(|_| malformed("a fork root is truncated, or its cut or catalog image is malformed"))?;
-                let cut = fork_cut(head.cut);
-                let shared = match head.image {
-                    stored::BirthImage::Parent if bytes.is_empty() => None,
-                    stored::BirthImage::Shared { owner, digest, time } if bytes.is_empty() =>
-                        Some(CappedFork { owner: Uuid::from_bytes(owner), digest, time: Timestamp(time) }),
-                    _ => return Err(malformed("bytes follow a fork root's catalog image")),
-                };
-                let fork = ForkRoot {
-                    parent: Uuid::from_bytes(head.parent), at: head.at, frontier: Version(head.frontier), root: head.root, cut,
-                    depth: head.depth, window: decoded_window(head.window)?, birth_time: Timestamp(head.birth_time),
-                    terms: birth_terms(&head.terms)?, shared, owed: Vec::new(), witnessed_floor: None,
-                };
-                fork.check_catalog()?;
-                Ok(Self::Fork(fork))
+        /// How far the versions of a database on this root lie above its log positions.
+        pub fn version_line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+            use rtdb_frame_evidence::frame_header::FrameCoordinates;
+            match self {
+                Self::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
+                // A regional replacement's stream is aligned at its certified cut from its birth.
+                Self::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
+                Self::Fork(fork) => fork.line(),
+                Self::Empty { .. } => Ok(FrameCoordinates::default()),
             }
-            other => decode_non_fork_bare(other, bytes),
+        }
+
+        fn kind_tag(&self) -> roots_step::RootKindTag {
+            match self {
+                Self::Root(_) => roots_step::RootKindTag::Own,
+                Self::Empty { .. } => roots_step::RootKindTag::Empty,
+                Self::Imported(_) => roots_step::RootKindTag::Imported,
+                Self::Fork(_) => roots_step::RootKindTag::Fork,
+            }
+        }
+
+        /// The position the root's object is named for: zero for a birth root, which its creator writes before it knows
+        /// anything else of the database.
+        pub(super) fn object_position(&self) -> Lsn {
+            match self {
+                Self::Root(root) => Lsn(roots_step::object_position_for(true, root.through.0)),
+                Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => Lsn(roots_step::object_position_for(false, 0)),
+            }
+        }
+
+        /// An imported root's catalog is projected into its owner's own files, so it is no fork deep.
+        pub fn depth(&self) -> u32 {
+            match self {
+                Self::Root(root) => roots_step::root_depth_for(true, root.depth),
+                Self::Fork(fork) => fork.depth,
+                Self::Empty { .. } | Self::Imported(_) => roots_step::root_depth_for(false, 0),
+            }
+        }
+
+        /// The database whose declared loss this root's database succeeds in this Cell: it serves only once that
+        /// database's checked `End` names it as its lost successor.
+        /// A regional replacement names none: its source's loss was declared in another Cell, and the replacement serves
+        /// once this Cell's Control records its signed receipt.
+        pub fn lost(&self) -> Option<Uuid> {
+            match self {
+                Self::Empty { lost, .. } => *lost,
+                Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, .. }, .. }) => Some(*lost),
+                Self::Imported(imported) => imported.lost,
+                Self::Fork(_) | Self::Root(_) => None,
+            }
+        }
+
+        /// The window a database born on this root keeps from its first cut; `None` for a root whose catalog carries its
+        /// fold, as an imported root's carries the source's window.
+        pub fn birth_window(&self) -> Option<Duration> {
+            match self {
+                Self::Empty { window, .. } => Some(*window),
+                Self::Fork(fork) => Some(fork.window),
+                Self::Root(_) | Self::Imported(_) => None,
+            }
+        }
+
+        /// What the first writer born on this root signs in the birth; `None` for a published root, whose database's signed
+        /// birth already holds it.
+        pub fn terms(&self) -> Option<BirthTerms> {
+            match self {
+                Self::Empty { terms, .. } => Some(*terms),
+                Self::Fork(fork) => Some(fork.terms),
+                Self::Imported(imported) => Some(imported.terms),
+                Self::Root(_) => None,
+            }
+        }
+
+        pub fn imported(&self) -> Option<&ImportedRoot> {
+            match self {
+                Self::Imported(imported) => Some(imported),
+                Self::Empty { .. } | Self::Root(_) | Self::Fork(_) => None,
+            }
+        }
+
+        /// The family erases a database opened on this root owes a resolution of its own history, which no erase ledger
+        /// of this storage domain records.
+        pub fn owed(&self) -> &[AppliedClosure] {
+            match self {
+                Self::Root(root) => &root.owed,
+                Self::Fork(fork) => &fork.owed,
+                Self::Imported(imported) => &imported.owed,
+                Self::Empty { .. } => &[],
+            }
+        }
+
+        pub fn encode(&self) -> Result<Bytes> {
+            let mut bytes = self.encode_bare()?;
+            // An imported root carries its own list in its body.
+            if let Self::Root(RootRef { owed, .. }) | Self::Fork(ForkRoot { owed, .. }) = self && !owed.is_empty() {
+                check_owed(owed)?;
+                let mut owing = vec![FORMAT, OWING];
+                put_owed(&mut owing, owed)?;
+                owing.put_slice(&bytes);
+                bytes = owing.into();
+            }
+            let floor = match self {
+                Self::Fork(fork) => fork.witnessed_floor,
+                Self::Imported(imported) => imported.witnessed_floor,
+                Self::Root(_) | Self::Empty { .. } => None,
+            };
+            let witnessed_floor = floor.map(|floor| floor.0.cast_unsigned());
+            Ok(root_layout::join(&Marks { witnessed_floor }, &bytes).into())
+        }
+
+        fn encode_bare(&self) -> Result<Bytes> {
+            let mut bytes = BytesMut::new();
+            bytes.put_u8(FORMAT);
+            match self {
+                Self::Empty { window, terms, lost, .. } => {
+                    encode_empty_bare(&mut bytes, *window, *terms, *lost)?;
+                }
+                Self::Root(root) => {
+                    bytes.put_u8(ROOT);
+                    bytes.put_slice(&root.encode()?);
+                }
+                Self::Imported(imported) => {
+                    bytes.put_u8(IMPORTED);
+                    bytes.put_slice(&imported.encode()?);
+                }
+                Self::Fork(fork) => encode_fork_bare(&mut bytes, fork)?,
+            }
+            Ok(bytes.freeze())
+        }
+
+        /// Stored root bytes as a root this build opens: [`Self::decode`], kept as evidence.
+        pub fn open(bytes: &[u8]) -> Result<Opened<Self>> {
+            let root = Self::decode(bytes)?;
+            Ok(Opened { last_masking: root.last_masking(), root })
+        }
+
+        /// A birth root this build made, opened as a stored one would be: its own encoding, which names this build's fold
+        /// encoder, read back by [`Self::open`]. A published root opens only from the bytes its writer stored.
+        pub fn opened_birth(&self) -> Result<Opened<Self>> {
+            if let Self::Root(_) = self {
+                return Err(malformed("A published root opens only from its stored bytes"));
+            }
+            Self::open(&self.encode()?)
+        }
+
+        pub fn decode(bytes: &[u8]) -> Result<Self> {
+            let root = Self::decode_marked(bytes)?;
+            // CBOR and protobuf read one value from several spellings. A root is only the one its writer gives.
+            if !rtdb_value::canonical::is_encoding(bytes, &root.encode()?) {
+                return Err(malformed("a root is not its canonical encoding"));
+            }
+            Ok(root)
+        }
+
+        fn decode_marked(bytes: &[u8]) -> Result<Self> {
+            let (marks, bare) = root_layout::split(bytes).ok_or_else(|| malformed("a root's marks are truncated, repeated or out of order"))?;
+            let (format_ok, tag) = bare.first().zip(bare.get(1)).map_or((false, u8::MAX), |(&f, &t)| (f == FORMAT, t));
+            match roots_step::mark_kind_valid(marks.witnessed_floor.is_some(), format_ok, tag) {
+                roots_step::MarkValidation::InvalidWitnessedFloor => return Err(malformed("A witnessed-floor mark requires a fork or imported birth root")),
+                roots_step::MarkValidation::Valid => {}
+            }
+            let mut root = Self::decode_bare(bare)?;
+            apply_witnessed_floor(&mut root, marks.witnessed_floor)?;
+            Ok(root)
+        }
+
+        pub(super) fn decode_bare(mut bytes: &[u8]) -> Result<Self> {
+            require_format(&mut bytes)?;
+            let tag = take_u8(&mut bytes)?;
+            let bytes = strip_fold_encoder(tag, bytes)?;
+            match roots_step::bare_tag_kind(tag) {
+                roots_step::BareRootTag::Fork => {
+                    let (head, bytes) = stored::ForkBirth::restore(bytes)
+                        .map_err(|_| malformed("a fork root is truncated, or its cut or catalog image is malformed"))?;
+                    let cut = fork_cut(head.cut);
+                    let shared = match head.image {
+                        stored::BirthImage::Parent if bytes.is_empty() => None,
+                        stored::BirthImage::Shared { owner, digest, time } if bytes.is_empty() =>
+                            Some(CappedFork { owner: Uuid::from_bytes(owner), digest, time: Timestamp(time) }),
+                        _ => return Err(malformed("bytes follow a fork root's catalog image")),
+                    };
+                    let fork = ForkRoot {
+                        parent: Uuid::from_bytes(head.parent), at: head.at, frontier: Version(head.frontier), root: head.root, cut,
+                        depth: head.depth, window: decoded_window(head.window)?, birth_time: Timestamp(head.birth_time),
+                        terms: birth_terms(&head.terms)?, shared, owed: Vec::new(), witnessed_floor: None,
+                    };
+                    fork.check_catalog()?;
+                    Ok(Self::Fork(fork))
+                }
+                other => decode_non_fork_bare(other, bytes),
+            }
         }
     }
 }
@@ -1798,92 +1814,96 @@ struct BirthWrite<'a> {
     bytes: Bytes,
 }
 
-impl BirthWrite<'_> {
-    async fn apply(&self, step: Step) -> Result<()> {
-        let (store, child) = (self.store, self.child);
-        match step {
-            Step::Place => record_birth(store, child, self.root).await?,
-            Step::Refer => if let Some((owner, at, digest)) = self.borrowed {
-                rtdb_unit_store::lineage::reference_birth_root(store, owner, child, at, digest).await?;
-            },
-            Step::Recheck => self.recheck().await?,
-            Step::Admit => self.admit_birth().await?,
-            Step::Store => self.store_object().await?,
-            Step::Confirm => self.confirm().await?,
-        }
-        Ok(())
-    }
+mod birth_write {
+    use super::*;
 
-    // Collection may have passed between the previous hold ending and the reference becoming durable.
-    async fn recheck(&self) -> Result<()> {
-        let (store, child) = (self.store, self.child);
-        if let Err(refused) = require_birth_source(store, child, self.root, self.basis).await {
-            if refused.code == crate::errors::BASIS_RETIRED && let Some((owner, ..)) = self.borrowed {
-                rtdb_unit_store::lineage::refuse_birth(store, owner, child).await?;
+    impl BirthWrite<'_> {
+        pub(super) async fn apply(&self, step: Step) -> Result<()> {
+            let (store, child) = (self.store, self.child);
+            match step {
+                Step::Place => record_birth(store, child, self.root).await?,
+                Step::Refer => if let Some((owner, at, digest)) = self.borrowed {
+                    rtdb_unit_store::lineage::reference_birth_root(store, owner, child, at, digest).await?;
+                },
+                Step::Recheck => self.recheck().await?,
+                Step::Admit => self.admit_birth().await?,
+                Step::Store => self.store_object().await?,
+                Step::Confirm => self.confirm().await?,
             }
-            return Err(refused);
+            Ok(())
         }
-        Ok(())
-    }
 
-    async fn admit_birth(&self) -> Result<()> {
-        let (store, child, version, witnessed, borrowed) = (self.store, self.child, self.version, self.witnessed, self.borrowed);
-        let t_birth_hi = witnessed.map(|witness| witness.upper());
-        let born_on = BornOn {
-            source: inherits(self.root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
-        };
-        let admitted = match self.birth {
-            Birth::Founder => Ok(()),
-            Birth::Successor { lost, .. } => {
-                rtdb_unit_store::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
+        // Collection may have passed between the previous hold ending and the reference becoming durable.
+        pub(super) async fn recheck(&self) -> Result<()> {
+            let (store, child) = (self.store, self.child);
+            if let Err(refused) = require_birth_source(store, child, self.root, self.basis).await {
+                if refused.code == crate::errors::BASIS_RETIRED && let Some((owner, ..)) = self.borrowed {
+                    rtdb_unit_store::lineage::refuse_birth(store, owner, child).await?;
+                }
+                return Err(refused);
             }
-            Birth::Fork { parent, fork } => {
-                rtdb_unit_store::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
+            Ok(())
+        }
+
+        async fn admit_birth(&self) -> Result<()> {
+            let (store, child, version, witnessed, borrowed) = (self.store, self.child, self.version, self.witnessed, self.borrowed);
+            let t_birth_hi = witnessed.map(|witness| witness.upper());
+            let born_on = BornOn {
+                source: inherits(self.root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
+            };
+            let admitted = match self.birth {
+                Birth::Founder => Ok(()),
+                Birth::Successor { lost, .. } => {
+                    rtdb_unit_store::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
+                }
+                Birth::Fork { parent, fork } => {
+                    rtdb_unit_store::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
+                }
+            };
+            if let Err(error) = admitted {
+                self.rollback(&error).await;
+                return Err(error);
             }
-        };
-        if let Err(error) = admitted {
-            self.rollback(&error).await;
-            return Err(error);
+            Ok(())
         }
-        Ok(())
-    }
 
-    // A competing birth keeps its reference. Only the losing owner's reference is withdrawn.
-    async fn rollback(&self, error: &Anomaly) {
-        let (store, child, borrowed) = (self.store, self.child, self.borrowed);
-        if roots_step::birth_admit_rollback(
-            borrowed.is_some(),
-            error.code == rtdb_unit_contract::errors::FORK_PARENT_CONFLICT,
-            error.code == rtdb_unit_contract::errors::LINEAGE_UNLINKED,
-        ) && let Some((owner, ..)) = borrowed
-        {
-            let _ = rtdb_unit_store::lineage::refuse_birth(store, owner, child).await;
+        // A competing birth keeps its reference. Only the losing owner's reference is withdrawn.
+        async fn rollback(&self, error: &Anomaly) {
+            let (store, child, borrowed) = (self.store, self.child, self.borrowed);
+            if roots_step::birth_admit_rollback(
+                borrowed.is_some(),
+                error.code == rtdb_unit_contract::errors::FORK_PARENT_CONFLICT,
+                error.code == rtdb_unit_contract::errors::LINEAGE_UNLINKED,
+            ) && let Some((owner, ..)) = borrowed
+            {
+                let _ = rtdb_unit_store::lineage::refuse_birth(store, owner, child).await;
+            }
         }
-    }
 
-    async fn store_object(&self) -> Result<()> {
-        let (store, child, parent) = (self.store, self.child, self.birth.parent());
-        let (object, bytes) = (&self.object, &self.bytes);
-        if let Err(refused) = object.write(store, bytes.clone()).await {
-            let refused = Anomaly::from(refused);
-            // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
-            // that disposal refuses before it.
-            if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_contract::errors::CLAIMS_CLOSED].contains(&refused.code) {
+        async fn store_object(&self) -> Result<()> {
+            let (store, child, parent) = (self.store, self.child, self.birth.parent());
+            let (object, bytes) = (&self.object, &self.bytes);
+            if let Err(refused) = object.write(store, bytes.clone()).await {
+                let refused = Anomaly::from(refused);
+                // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
+                // that disposal refuses before it.
+                if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_contract::errors::CLAIMS_CLOSED].contains(&refused.code) {
+                    require_birth_open(store, child, parent).await?;
+                }
+                return Err(refused);
+            }
+            Ok(())
+        }
+
+        async fn confirm(&self) -> Result<()> {
+            let (store, child, parent) = (self.store, self.child, self.birth.parent());
+            if parent.is_some() {
+                withdrawn(store, child, rtdb_unit_store::lineage::confirm_birth(store, child).await).await?;
+            } else {
                 require_birth_open(store, child, parent).await?;
             }
-            return Err(refused);
+            Ok(())
         }
-        Ok(())
-    }
-
-    async fn confirm(&self) -> Result<()> {
-        let (store, child, parent) = (self.store, self.child, self.birth.parent());
-        if parent.is_some() {
-            withdrawn(store, child, rtdb_unit_store::lineage::confirm_birth(store, child).await).await?;
-        } else {
-            require_birth_open(store, child, parent).await?;
-        }
-        Ok(())
     }
 }
 
