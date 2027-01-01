@@ -41,18 +41,16 @@ impl PointCell {
     }
 
     pub fn resolve(&mut self, header: EventHeader) -> Result<ControlFlow<Option<TemporalBounds>>> {
-        if let Some(admitted) = &mut self.admitted {
-            let step = admitted.classify(&header)?;
-            let applies = step.applies;
-            admitted.advance(&header, step);
-            if !applies {
-                return Ok(ControlFlow::Continue(()));
-            }
-        }
+        if !self.admit_point(&header)? { return Ok(ControlFlow::Continue(())); }
         self.cell.begin_version(self.iid == Some(header.iid));
         self.iid = Some(header.iid);
         let valid = (header.valid_time.lower().0, header.valid_time.upper().0);
-        match self.cell.meet(header.op, header.system_from.0, self.bounds.system_time.upper().0, valid) {
+        let met = self.cell.meet(header.op, header.system_from.0, self.bounds.system_time.upper().0, valid);
+        self.point_result(header, met)
+    }
+
+    fn point_result(&self, header: EventHeader, met: Met) -> Result<ControlFlow<Option<TemporalBounds>>> {
+        match met {
             Met::Next => Ok(ControlFlow::Continue(())),
             Met::Ends => Ok(ControlFlow::Break(None)),
             Met::Shown(part) => {
@@ -65,6 +63,16 @@ impl PointCell {
             }
             Met::Refused => Err(Anomaly::from_code(crate::errors::ERASED_ASSERTION, "A selected assertion was erased")),
         }
+    }
+
+    fn admit_point(&mut self, header: &EventHeader) -> Result<bool> {
+        if let Some(admitted) = &mut self.admitted {
+            let step = admitted.classify(header)?;
+            let applies = step.applies;
+            admitted.advance(header, step);
+            return Ok(applies);
+        }
+        Ok(true)
     }
 }
 

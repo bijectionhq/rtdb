@@ -114,17 +114,22 @@ impl Dependencies {
         let mut entries = self.units.clone();
         let rows = self.rows.values().map(BTreeSet::len).fold(0, attachment::count_rows);
         let list_rows = dependency_step::lists_rows(rows, MAX_NAMED);
-        if list_rows {
-            for (table, rows) in &self.rows {
-                let base = table_hasher(table);
-                for &iid in rows {
-                    entries.insert(named_array_from_hasher(base.clone(), Some(iid)).to_vec());
-                }
-            }
-            if self.tables.is_empty() && !self.any {
-                return entries;
+        if list_rows { self.insert_rows(&mut entries); }
+        if dependency_step::rows_complete(list_rows, self.tables.is_empty(), self.any) { return entries; }
+        self.insert_tables(&mut entries, list_rows);
+        entries
+    }
+
+    fn insert_rows(&self, entries: &mut BTreeSet<Vec<u8>>) {
+        for (table, rows) in &self.rows {
+            let base = table_hasher(table);
+            for &iid in rows {
+                entries.insert(named_array_from_hasher(base.clone(), Some(iid)).to_vec());
             }
         }
+    }
+
+    fn insert_tables(&self, entries: &mut BTreeSet<Vec<u8>>, list_rows: bool) {
         let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
         if !list_rows {
             tables.extend(self.rows.keys());
@@ -136,7 +141,6 @@ impl Dependencies {
         if attachment::names_tables(&coverage) {
             entries.extend(tables.into_iter().map(|table| named(table, None)));
         }
-        entries
     }
 }
 

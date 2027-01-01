@@ -67385,7 +67385,12 @@
         "rtdb_fold_core::temporal::time_map::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::address::namespace_frame": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
-        "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
+        "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
+        "rtdb_fold_core::erasure::dependency_step::rows_complete": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+        "rtdb_fold_core::erasure::dependency_step::lookup_dependency": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+        "rtdb_fold_core::temporal::temporal_step::visit_event": "rust/crates/fold-core/src/temporal/temporal_step.rs",
+        "rtdb_fold_core::erasure::mask::mask_step::retained_sources": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+        "rtdb_fold_core::erasure::mask::mask_step::projected_bound": "rust/crates/fold-core/src/erasure/mask/mask_step.rs"
       },
       "controls": {
         "a_plan_without_a_witness_is_false": {
@@ -69224,6 +69229,41 @@
           "find": "RunLookup::Skip => false,",
           "replace": "RunLookup::Skip => true,",
           "defect": "Look up a unit that current runs already settle."
+        },
+        "rows_complete_mutant": {
+          "function": "rtdb_fold_core::erasure::dependency_step::rows_complete",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "fn rows_complete(listed: bool, empty: bool, any: bool) -> bool {\n    listed && empty && !any\n}",
+          "replace": "fn rows_complete(listed: bool, empty: bool, any: bool) -> bool {\n    listed && empty\n}",
+          "defect": "Omit lineage coverage when only the any marker remains."
+        },
+        "lookup_dependency_mutant": {
+          "function": "rtdb_fold_core::erasure::dependency_step::lookup_dependency",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "fn lookup_dependency(entry: Dependency, held: bool) -> Dependency {\n    if held { Dependency::Withheld } else { entry }\n}",
+          "replace": "fn lookup_dependency(entry: Dependency, held: bool) -> Dependency {\n    entry\n}",
+          "defect": "Look up dependents for a digest already closed in memory."
+        },
+        "visit_event_mutant": {
+          "function": "rtdb_fold_core::temporal::temporal_step::visit_event",
+          "file": "rust/crates/fold-core/src/temporal/temporal_step.rs",
+          "find": "fn visit_event(applies: bool, basis: bool, erase: bool) -> bool {\n    applies && !(basis && erase)\n}",
+          "replace": "fn visit_event(applies: bool, basis: bool, erase: bool) -> bool {\n    applies && !erase\n}",
+          "defect": "Skip ordinary erases without a basis."
+        },
+        "retained_sources_mutant": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::retained_sources",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "fn retained_sources(count: usize) -> bool {\n    count != 0\n}",
+          "replace": "fn retained_sources(count: usize) -> bool {\n    count > 1\n}",
+          "defect": "Drop the last retained source or row."
+        },
+        "projected_bound_mutant": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::projected_bound",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "fn projected_bound(version: u64, projected: Option<Option<(u64, Option<u64>)>>) -> (u64, Option<u64>) {\n    match projected {\n        None => (version, Some(u64::MAX)),\n        Some(None) => (u64::MAX, None),\n        Some(Some(bound)) => bound,\n    }\n}",
+          "replace": "fn projected_bound(version: u64, projected: Option<Option<(u64, Option<u64>)>>) -> (u64, Option<u64>) {\n    (version, Some(u64::MAX))\n}",
+          "defect": "Treat an unreflected erase as local."
         }
       },
       "left_out": {

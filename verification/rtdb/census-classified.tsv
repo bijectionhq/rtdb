@@ -14600,6 +14600,8 @@ rust/crates/fold-core/src/erasure/dependency.rs	any	shell	records the explicit r
 rust/crates/fold-core/src/erasure/dependency.rs	any_digest	shell	reads the cached ANY unit digest
 rust/crates/fold-core/src/erasure/dependency.rs	entries	shell	materializes rows, widened tables and the marker selected by lists_rows, coverage, table_marker and names_tables
 rust/crates/fold-core/src/erasure/dependency.rs	extend	shell	unions the raw units, rows and tables and merges lineage scope with attachment_step::merge_scope
+rust/crates/fold-core/src/erasure/dependency.rs	insert_rows	shell	Hashes the rows admitted by lists_rows with one base per table.
+rust/crates/fold-core/src/erasure/dependency.rs	insert_tables	shell	Materializes coverage markers and table names chosen by coverage and attachment.
 rust/crates/fold-core/src/erasure/dependency.rs	named	shell	copies the fixed-width entry of named_array into a vector
 rust/crates/fold-core/src/erasure/dependency.rs	named_array	shell	hands the hasher of the table names and the optional IID to named_array_from_hasher
 rust/crates/fold-core/src/erasure/dependency.rs	named_array_from_hasher	shell	appends the optional IID to the hashed names; attachment_step::named_entry lays out the domain, tag and hash
@@ -14611,11 +14613,13 @@ rust/crates/fold-core/src/erasure/dependency.rs	unresolved_digest	shell	reads th
 rust/crates/fold-core/src/erasure/dependency.rs	withheld	shell	passes the WITHHELD tag to reserved
 rust/crates/fold-core/src/erasure/dependency.rs	withheld_digest	shell	reads the cached WITHHELD unit digest
 rust/crates/fold-core/src/erasure/mask.rs	add	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	add_exact	shell	Applies each exact subject to erase_version after whole rows.
 rust/crates/fold-core/src/erasure/mask.rs	affected_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	ancestor_read_through_entry	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	applied_ledger_mark	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	asks	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	before_resolution	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	bind_foreign	shell	Materializes the foreign projection chosen by history_projection_mode with Binding.
 rust/crates/fold-core/src/erasure/mask.rs	clone	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	close_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	closed_dependencies	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14627,6 +14631,7 @@ rust/crates/fold-core/src/erasure/mask.rs	closes_on_member	shell	thin erasure-ma
 rust/crates/fold-core/src/erasure/mask.rs	closings	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	closure_coverage	shell	hashes the retired ledgers and the commitment of each prefix that the scope contains
 rust/crates/fold-core/src/erasure/mask.rs	closure_evidence	shell	hashes the retired ledgers and one commitment for each prefix; mask_w38_step decides the marker of a run and where a prefix ends
+rust/crates/fold-core/src/erasure/mask.rs	closure_prefixes	shell	Hashes each ordered group delimited by same_prefix.
 rust/crates/fold-core/src/erasure/mask.rs	closure_revision	shell	hashes the read fingerprint and how far each ledger was retired, once
 rust/crates/fold-core/src/erasure/mask.rs	collect_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	contains	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14634,6 +14639,7 @@ rust/crates/fold-core/src/erasure/mask.rs	dependents	shell	thin erasure-mask she
 rust/crates/fold-core/src/erasure/mask.rs	due_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	earliest_missed	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	earliest_unheld_deadline	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	entry_standing	shell	Projects the optional standing lookup into projected_bound.
 rust/crates/fold-core/src/erasure/mask.rs	eq	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	erase_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	erase_version	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14653,6 +14659,7 @@ rust/crates/fold-core/src/erasure/mask.rs	held	shell	thin erasure-mask shell ove
 rust/crates/fold-core/src/erasure/mask.rs	hides	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	hold_erase_at	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	holds_erase_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	inherit_deadlines	shell	Collects table and left-out times and combines them with latest_erase.
 rust/crates/fold-core/src/erasure/mask.rs	inherited_t_e	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	inherited_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	inherits_erase_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14669,6 +14676,9 @@ rust/crates/fold-core/src/erasure/mask.rs	mark	shell	thin erasure-mask shell ove
 rust/crates/fold-core/src/erasure/mask.rs	may_name_version_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	merge	shell	Joins the row masks and lineage closures, preserving earlier deadlines and invalidating derived projections.
 rust/crates/fold-core/src/erasure/mask.rs	merge_boundaries	shell	Shares newly named rows and inserts missing boundaries into occupied rows.
+rust/crates/fold-core/src/erasure/mask.rs	merge_left_out	shell	Inserts absent left-out entries or joins existing positions.
+rust/crates/fold-core/src/erasure/mask.rs	merge_tables	shell	Joins each table through ErasedIids::merge for local and lineage maps.
+rust/crates/fold-core/src/erasure/mask.rs	missed_boundaries	shell	Folds missing boundary deadlines using earliest_of and earliest_in.
 rust/crates/fold-core/src/erasure/mask.rs	name_row	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	named_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	names_rows_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14677,15 +14687,20 @@ rust/crates/fold-core/src/erasure/mask.rs	none	shell	thin erasure-mask shell ove
 rust/crates/fold-core/src/erasure/mask.rs	of	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	on_history	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	open_runs	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	open_unresolved	shell	Removes closed units selected by family_owed_retained from the read copy.
 rust/crates/fold-core/src/erasure/mask.rs	prune_boundaries_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	reach	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	read_fingerprint	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	read_own_through	shell	drops the stamp and records how far the own ledger was read
 rust/crates/fold-core/src/erasure/mask.rs	read_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	record_boundaries	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	record_exact	shell	Records each exact mask and names the same sources in the ledger.
 rust/crates/fold-core/src/erasure/mask.rs	record_part	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	resolution_parts	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	resolve	shell	drops the stamp and keeps the earlier resolution by join_step::note
+rust/crates/fold-core/src/erasure/mask.rs	retain_before	shell	Installs surviving boundaries and returns the row_boundary_retention verdict.
+rust/crates/fold-core/src/erasure/mask.rs	retain_owed	shell	Applies family_owed_retained to the owed set and family map together.
+rust/crates/fold-core/src/erasure/mask.rs	retain_prefix	shell	Prunes exact marks with source_prefix_covers and empty collections with retained_sources.
 rust/crates/fold-core/src/erasure/mask.rs	retire_through	shell	drops the stamp and keeps the further position by join_step::note
 rust/crates/fold-core/src/erasure/mask.rs	runs_to_ask	shell	Looks up each retired issuer, propagates absent or stale runs as None, and clones only the runs selected by closes_step::run_lookup.
 rust/crates/fold-core/src/erasure/mask.rs	slot	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -14730,6 +14745,7 @@ rust/crates/fold-core/src/temporal/mod.rs	meets	shell	passes Interval::intersect
 rust/crates/fold-core/src/temporal/mod.rs	new	shell	validates polygon shape or initializes resolver storage
 rust/crates/fold-core/src/temporal/mod.rs	new_in	shell	selects point or general history resolution
 rust/crates/fold-core/src/temporal/mod.rs	new_with_basis	shell	validates the cap and installs the basis on the selected calculator
+rust/crates/fold-core/src/temporal/mod.rs	polygon	shell	Borrows the held row ceiling or the initial unbounded cells for the visitor.
 rust/crates/fold-core/src/temporal/mod.rs	push	shell	grows checked row storage before materializing a fragment
 rust/crates/fold-core/src/temporal/mod.rs	range_recency	shell	visits cells backwards until recency_step finishes
 rust/crates/fold-core/src/temporal/mod.rs	ranges	shell	delegates window clipping to cell_in
@@ -14750,9 +14766,11 @@ rust/crates/fold-core/src/temporal/mod.rs	visit_winners	shell	routes selected im
 rust/crates/fold-core/src/temporal/repr/coverage.rs	admit	shell	reserves and installs storage sized by reserve_runs, grown_capacity and allocation_bytes
 rust/crates/fold-core/src/temporal/repr/coverage.rs	new	shell	starts the calculator at the bounds with an empty ValidCoverage and no reserved room
 rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calculator state and streams each_uncovered after adds_coverage and runs_after_join
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	admit_point	shell	Classifies and advances the optional basis before reporting applicability.
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	covers_history	shell	projects the header and bounds endpoints into hides_older, which decides
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	point_result	shell	Translates Met and shown_slice into temporal intervals or typed refusal.
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	resolve	shell	advances admission and passes IID equality to Cell::begin_version, mapping Cell::meet and shown_slice to bounds or refusal
 rust/crates/fold-core/src/temporal/time_map.rs	anchored_receipt_id	shell	wraps address::encode output as a binary ID with the supplied anchor
 rust/crates/fold-core/src/temporal/time_map.rs	batches_columns	shell	materializes the fixed batch schema

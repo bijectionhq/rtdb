@@ -54,14 +54,18 @@ impl ErasedSubjects {
             return Cow::Borrowed(self);
         }
         let mut subjects = self.clone();
-        subjects.versions.retain(|_, rows| {
+        subjects.retain_prefix(through);
+        Cow::Owned(subjects)
+    }
+
+    fn retain_prefix(&mut self, through: u64) {
+        self.versions.retain(|_, rows| {
             rows.retain(|_, marks| {
                 marks.retain(|mark| mask_step::source_prefix_covers(mark.version, through));
-                !marks.is_empty()
+                mask_step::retained_sources(marks.len())
             });
-            !rows.is_empty()
+            mask_step::retained_sources(rows.len())
         });
-        Cow::Owned(subjects)
     }
 
     /// The whole subjects of `table` with their erases' ordinals, where the erase names any.
@@ -122,6 +126,13 @@ pub struct ResolutionParts {
 }
 
 impl RowBoundaries {
+    fn retain_before(&mut self, later: impl Fn(&LedgerBoundary) -> bool) -> bool {
+        let kept = self.without(later);
+        let retain = mask_step::row_boundary_retention(kept.as_ref().map_or(0, |b| b.len()));
+        if let Some(kept) = kept { *self = kept; }
+        retain == mask_step::RowRetention::Keep
+    }
+
     fn insert(&mut self, boundary: LedgerBoundary) {
         if let Some(at) = mask_w50_step::insertion(self.0.binary_search(&boundary), self.0.len()) {
             let mut boundaries = self.0.to_vec();
@@ -387,6 +398,10 @@ impl LineageErasures {
         for (table, iids) in &subjects.tables {
             for (iid, ordinal) in iids { self.erase_through(table, *iid, EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }); }
         }
+        self.add_exact(subjects);
+    }
+
+    fn add_exact(&mut self, subjects: &ErasedSubjects) {
         for (table, iids) in &subjects.versions {
             for (iid, versions) in iids {
                 for version in versions { self.erase_version(table, *iid, *version, (subjects.t_e, subjects.version)); }
@@ -411,6 +426,11 @@ impl LineageErasures {
                 name_row(boundaries, iid, LedgerBoundary { issuer, version, time, target: LedgerTarget::Whole { ordinal } });
             }
         }
+        self.record_exact(issuer, subjects);
+    }
+
+    fn record_exact(&mut self, issuer: [u8; 16], subjects: &ErasedSubjects) {
+        let (version, time) = (Version(subjects.version), subjects.t_e);
         for (table, iids) in &subjects.versions {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, exact) in iids {
@@ -520,12 +540,7 @@ impl LineageErasures {
     ) {
         for table in named.keys() {
             if let Some(rows) = self.boundaries.get_mut(table) {
-                rows.retain(|_, boundaries| {
-                    let kept = boundaries.without(later);
-                    let retain = mask_step::row_boundary_retention(kept.as_ref().map_or(0, |b| b.len()));
-                    if let Some(kept) = kept { *boundaries = kept; }
-                    retain == mask_step::RowRetention::Keep
-                });
+                rows.retain(|_, boundaries| boundaries.retain_before(later));
             }
         }
     }
@@ -547,6 +562,10 @@ impl LineageErasures {
             }
             mask_step::ProjectionMode::BindForeign => {}
         }
+        self.bind_foreign(receiving, shared_prefix, reflection)
+    }
+
+    fn bind_foreign(&self, receiving: [u8; 16], shared_prefix: impl Fn([u8; 16]) -> Option<u64>, reflection: impl Fn([u8; 16], u64) -> Option<Version>) -> Cow<'_, Self> {
         let mut next = self.clone();
         let binding = Binding { receiving, shared: shared_prefix, seen: reflection };
         let Ok(tables) = each_entry(&self.boundaries, self.local.clone(), |mut tables: BTreeMap<TableRef, ErasedIids>, (table, rows)| {
@@ -607,8 +626,7 @@ impl LineageErasures {
     pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
         let held = self.closes_in_memory(digest);
         let entry = dependency::entry_of(digest);
-        let (below, owes) = match entry {
-            _ if held => (None, false),
+        let (below, owes) = match dependency_step::lookup_dependency(entry, held) {
             Dependency::Withheld => (None, false),
             Dependency::Unresolved => (None, self.has_unresolved()),
             Dependency::Any => (Some(self.dependents().any), self.has_unresolved()),
@@ -619,11 +637,16 @@ impl LineageErasures {
 
     fn dependents(&self) -> &ClosedDependencies { self.dependents.0.get_or_init(|| self.closed_dependencies()) }
 
+    fn entry_standing(&self, issuer: [u8; 16], version: Version) -> Standing {
+        let projected = self.projected_entries.as_ref().map(|entries| {
+            entries.get(&(issuer, version)).map(|bound| (bound.below, bound.shared))
+        });
+        let (below, shared) = mask_step::projected_bound(version.0, projected);
+        Standing { below, shared }
+    }
+
     fn closed_dependencies(&self) -> ClosedDependencies {
-        let standing = |issuer, version: Version| match &self.projected_entries {
-            None => Standing { below: version.0, shared: Some(u64::MAX) },
-            Some(entries) => entries.get(&(issuer, version)).copied().unwrap_or(Standing { below: u64::MAX, shared: None }),
-        };
+        let standing = |issuer, version: Version| self.entry_standing(issuer, version);
         let mut closed = ClosedDependencies::default();
         for &(issuer, version) in &self.entries { closed.close_any(standing(issuer, version).below); }
         let Ok(closed) = each_entry(&self.boundaries, closed, |mut closed: ClosedDependencies, (table, rows)| {
@@ -662,15 +685,19 @@ impl LineageErasures {
             masks.projected = None;
             masks.projected_entries = None;
         }
+        self.open_unresolved(&mut masks);
+        masks
+    }
+
+    fn open_unresolved(&self, masks: &mut Self) {
         for (key, units) in &self.family {
-            if !self.resolved.contains_key(key) {
+            if mask_step::family_owed_retained(self.resolved.contains_key(key)) {
                 for unit in units.0.iter() {
                     masks.closure_stamp = ClosureStamp::default();
                     masks.closed.remove(unit);
                 }
             }
         }
-        masks
     }
 
     /// The masks a rewrite makes permanent. An unresolved family erase closes every fold a receipt depends on, but only
@@ -806,10 +833,25 @@ impl LineageErasures {
         stamp.finalize().into()
     }
 
+    fn closure_prefixes(&self) -> Vec<(u16, [u8; 32])> {
+        use sha2::{Digest, Sha256};
+        use rtdb_domain::closure_scope::ClosureScope;
+        let mut prefixes = Vec::new();
+        let mut keys = self.closed.keys().peekable();
+        while let Some(first) = keys.next() {
+            let prefix = ClosureScope::prefix(first);
+            let mut digest = Sha256::new_with_prefix(first);
+            while let Some(unit) = keys.next_if(|unit| mask_w38_step::same_prefix(ClosureScope::prefix(unit), prefix)) {
+                digest.update(unit);
+            }
+            prefixes.push((prefix, digest.finalize().into()));
+        }
+        prefixes
+    }
+
     fn closure_evidence(&self) -> &ClosureEvidence {
         self.closure_stamp.0.get_or_init(|| {
             use sha2::{Digest, Sha256};
-            use rtdb_domain::closure_scope::ClosureScope;
             let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/closure/v1\0");
             stamp.update(self.read_fingerprint());
             let mut retired = Sha256::new_with_prefix(b"rtdb/lineage/retired/v1\0");
@@ -826,16 +868,7 @@ impl LineageErasures {
             }
             // Sorted keys let us finalize one prefix at a time. At most
             // 65536 commitments are shared across clones of this snapshot.
-            let mut prefixes = Vec::new();
-            let mut keys = self.closed.keys().peekable();
-            while let Some(first) = keys.next() {
-                let prefix = ClosureScope::prefix(first);
-                let mut digest = Sha256::new_with_prefix(first);
-                while let Some(unit) = keys.next_if(|unit| mask_w38_step::same_prefix(ClosureScope::prefix(unit), prefix)) {
-                    digest.update(unit);
-                }
-                prefixes.push((prefix, digest.finalize().into()));
-            }
+            let prefixes = self.closure_prefixes();
             std::sync::Arc::new(ClosureEvidence {
                 revision: stamp.finalize().into(), retired: retired.finalize().into(), prefixes,
             })
@@ -897,6 +930,10 @@ impl LineageErasures {
                 self.family.entry(*erase).or_default().join(units);
             }
         }
+        self.retain_owed();
+    }
+
+    fn retain_owed(&mut self) {
         let (family, resolved) = (&mut self.family, &self.resolved);
         self.rows_owed.retain(|erase| {
             let owed = mask_step::family_owed_retained(resolved.contains_key(erase));
@@ -948,13 +985,21 @@ impl LineageErasures {
         join(&mut self.inflight_until, inflight_until, sooner);
         self.issuers.extend(issuers);
         self.merge_boundaries(boundaries);
-        for (table, iids) in tables { self.tables.entry(table.clone()).or_default().merge(iids); }
-        for (table, iids) in local { self.local.entry(table.clone()).or_default().merge(iids); }
+        Self::merge_tables(&mut self.tables, tables);
+        Self::merge_tables(&mut self.local, local);
         self.entries.extend(entries);
         self.projected = None;
         self.projected_entries = None;
         self.dependents = Dependents::default();
         self.closings.extend(closings);
+        self.merge_left_out(left_out);
+    }
+
+    fn merge_tables(into: &mut BTreeMap<TableRef, ErasedIids>, from: &BTreeMap<TableRef, ErasedIids>) {
+        for (table, iids) in from { into.entry(table.clone()).or_default().merge(iids); }
+    }
+
+    fn merge_left_out(&mut self, left_out: &BTreeMap<LeftKey, LeftOut>) {
         for ((issuer, table), left) in left_out {
             match self.left_out.entry((*issuer, table.clone())) {
                 Entry::Vacant(entry) => { entry.insert(left.clone()); }
@@ -983,6 +1028,10 @@ impl LineageErasures {
         for (&key, units) in &other.family {
             self.family.entry(key).or_default().join(units);
         }
+        self.inherit_deadlines(other);
+    }
+
+    fn inherit_deadlines(&mut self, other: &Self) {
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
             let Some(latest) = whole.chain(iids.exact().map(|(_, _, (t_e, _))| t_e)).max() else { continue };
@@ -1046,15 +1095,7 @@ impl LineageErasures {
     fn earliest_missed(&self, held: &Self) -> Result<Option<Timestamp>, Unrecorded> {
         let recorded = &self.inflight_until;
         let earliest = earliest_of(&self.closed, None, |unit, deadline| Ok((!held.closes_in_memory(unit)).then_some(*deadline)))?;
-        let earliest = each_entry(&self.boundaries, earliest, |earliest, (table, rows)| {
-            let known = held.boundaries.get(table);
-            earliest_of(rows, earliest, |iid, boundaries| {
-                let known = known.and_then(|rows| rows.get(iid));
-                earliest_in(boundaries, |boundary| if known.is_some_and(|known| known.contains(boundary)) { Ok(None) } else {
-                    recorded.get(&boundary.time).copied().map(Some).ok_or(Unrecorded)
-                })
-            })
-        })?;
+        let earliest = self.missed_boundaries(held, earliest)?;
         let missed = each_entry(&self.tables, BTreeMap::new(), |mut missed, (table, iids)| {
             let held = held.tables.get(table);
             missed_spans(&mut missed, &iids.erased, |iid, mark| mark_span(*mark, held.and_then(|held| held.mark(*iid))));
@@ -1065,6 +1106,20 @@ impl LineageErasures {
             Ok::<_, Unrecorded>(missed)
         })?;
         earliest_of(&missed, earliest, |span, ()| span_deadline(recorded, *span).map(Some))
+    }
+
+    fn missed_boundaries(&self, held: &Self, earliest: Option<Timestamp>) -> Result<Option<Timestamp>, Unrecorded> {
+        let recorded = &self.inflight_until;
+        let earliest = each_entry(&self.boundaries, earliest, |earliest, (table, rows)| {
+            let known = held.boundaries.get(table);
+            earliest_of(rows, earliest, |iid, boundaries| {
+                let known = known.and_then(|rows| rows.get(iid));
+                earliest_in(boundaries, |boundary| if known.is_some_and(|known| known.contains(boundary)) { Ok(None) } else {
+                    recorded.get(&boundary.time).copied().map(Some).ok_or(Unrecorded)
+                })
+            })
+        })?;
+        Ok(earliest)
     }
 
     /// Whether these masks hold the erase that the ledger of `issuer` names at `position`: its entry was read, or the ledger

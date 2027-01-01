@@ -132,3 +132,10 @@ pub(crate) fn rows_full(rows: usize, capacity: usize) -> bool {
 pub(crate) fn overlaps_both(valid: bool, system: bool) -> bool {
     valid && system
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (applies && !(basis && erase)),
+))]
+pub(crate) fn visit_event(applies: bool, basis: bool, erase: bool) -> bool {
+    applies && !(basis && erase)
+}

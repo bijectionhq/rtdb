@@ -306,17 +306,21 @@ impl Resolver {
         if !step.same_entity { self.held.begin(); }
         // An admitted full erase masks the entire remaining IID. No older event
         // can observe the ceiling of a pending reinsert.
-        if !step.applies || (self.state.basis.is_some() && header.op == EventOp::Erase) {
+        if !temporal_step::visit_event(step.applies, self.state.basis.is_some(), header.op == EventOp::Erase) {
             self.state.advance(header, step);
             return Ok(None);
         }
         let replaced = self.admit(header.valid_time)?;
-        let (valid, system) = self.held.cells().unwrap_or((INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS));
-        let result = visitor(PolygonView::new(valid, system, header.valid_time));
+        let result = visitor(self.polygon(header.valid_time));
         self.held.take(header.valid_time.lower(), header.valid_time.upper(), header.system_from);
         drop(replaced);
         self.state.advance(header, step);
         result.map(Some)
+    }
+
+    fn polygon(&self, interval: Interval) -> PolygonView<'_> {
+        let (valid, system) = self.held.cells().unwrap_or((INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS));
+        PolygonView::new(valid, system, interval)
     }
 }
 

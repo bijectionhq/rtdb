@@ -235,3 +235,25 @@ pub fn mask_is_empty(all_tables_empty: bool, has_closed_units: bool, left_out_em
 pub fn source_prefix_covers(mark_version: u64, through: u64) -> bool {
     mark_version <= through
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (count > 0),
+))]
+pub(crate) fn retained_sources(count: usize) -> bool {
+    count != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match projected {
+        None => (version, Some(u64::MAX)),
+        Some(None) => (u64::MAX, None),
+        Some(Some(bound)) => bound,
+    },
+))]
+pub(crate) fn projected_bound(version: u64, projected: Option<Option<(u64, Option<u64>)>>) -> (u64, Option<u64>) {
+    match projected {
+        None => (version, Some(u64::MAX)),
+        Some(None) => (u64::MAX, None),
+        Some(Some(bound)) => bound,
+    }
+}

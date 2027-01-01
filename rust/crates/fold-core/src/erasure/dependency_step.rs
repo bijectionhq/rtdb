@@ -85,3 +85,17 @@ pub(super) fn coverage(any: bool, tables: usize, bound: usize) -> Coverage {
     else if tables == 0 { Coverage::RowsOnly }
     else { Coverage::TablesAndUnresolved }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (listed && empty && !any),
+))]
+pub(crate) fn rows_complete(listed: bool, empty: bool, any: bool) -> bool {
+    listed && empty && !any
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if held { Dependency::Withheld } else { entry }),
+))]
+pub(super) fn lookup_dependency(entry: Dependency, held: bool) -> Dependency {
+    if held { Dependency::Withheld } else { entry }
+}
