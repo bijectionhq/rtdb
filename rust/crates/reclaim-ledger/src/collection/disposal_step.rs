@@ -322,3 +322,26 @@ mod tests {
         assert_eq!(publication_step(bound, Some(Completion { end: 4, ..raised })), None);
     }
 }
+
+/// Carry the joined deadline across a lost comparison.
+/// A successful final attempt wins over exhaustion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left > 0,
+    ensures
+        done ==> out == Some(Ok(next)),
+        out is None <==> (!done && left == 1),
+        !done && left > 1 ==> out == Some(Err(((left - 1) as usize, next))),
+))]
+pub(super) fn lease_reply<T>(left: usize, done: bool, next: T) -> Option<Result<T, (usize, T)>> {
+    if done { return Some(Ok(next)); }
+    if left <= 1 { return None; }
+    Some(Err((left - 1, next)))
+}
+
+#[cfg(test)]
+#[test]
+fn the_last_lease_comparison_can_still_succeed() {
+    assert_eq!(lease_reply(2, false, 17), Some(Err((1, 17))));
+    assert_eq!(lease_reply(1, false, 19), None);
+    assert_eq!(lease_reply(1, true, 19), Some(Ok(19)));
+}

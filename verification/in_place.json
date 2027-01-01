@@ -159557,7 +159557,9 @@
         "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::on": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::birth_packet": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::narrow": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::retry_manifest": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::retry_manifest": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::changed_row": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::lease_reply": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -163803,6 +163805,20 @@
           "find": "    matches!(write, Some(false))",
           "replace": "    matches!(write, Some(true))",
           "defect": "Retry a committed manifest instead of a lost comparison."
+        },
+        "reclaim_ledger_changed_row": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::changed_row",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "    if same { None } else { Some(proposal) }",
+          "replace": "    if same { Some(proposal) } else { None }",
+          "defect": "Send only unchanged rows."
+        },
+        "reclaim_ledger_lease_reply": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::lease_reply",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if left <= 1 { return None; }",
+          "replace": "if left <= 2 { return None; }",
+          "defect": "Deny the last lease comparison."
         }
       },
       "areas_only": [

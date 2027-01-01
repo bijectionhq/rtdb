@@ -166,3 +166,11 @@ pub(super) fn root_send_step<E>(reply: Result<bool, (bool, E)>) -> Result<RootSe
         Err((false, error)) => Err(error),
     }
 }
+
+/// An unchanged register needs no new identity or conditional send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same { None } else { Some(proposal) },
+))]
+pub(super) fn changed_row<R>(same: bool, proposal: R) -> Option<R> {
+    if same { None } else { Some(proposal) }
+}

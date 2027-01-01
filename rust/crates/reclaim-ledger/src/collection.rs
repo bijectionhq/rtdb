@@ -349,6 +349,30 @@ use key_step::{RootOutcome, RootSend};
 use std::ops::ControlFlow;
 
 type RootAnswer = (Option<RegisteredRoot>, Option<StagedRoot>);
+type PendingRoot = Option<(RootWrite, RootAnswer)>;
+
+fn root_read_error(database: Uuid, error: Anomaly, unknown: bool) -> Anomaly {
+    if unknown {
+        rtdb_store::register::outcome_unknown(
+            format!("Read-back to settle a root register write for {database} failed: {error}"),
+        )
+    } else {
+        error
+    }
+}
+
+fn root_outcome(
+    database: Uuid, outcome: RootOutcome<RootWrite, RootAnswer, Anomaly>,
+) -> Result<ControlFlow<RootAnswer, PendingRoot>> {
+    match outcome {
+        RootOutcome::Applied(answer) => Ok(ControlFlow::Break(answer)),
+        RootOutcome::Retry(pending) => Ok(ControlFlow::Continue(pending)),
+        RootOutcome::Uncertain(error) => Err(rtdb_store::register::outcome_unknown(
+            format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
+        )),
+        RootOutcome::Failed(error) => Err(error),
+    }
+}
 
 /// One scheduled root-register edit: its exact bytes and the observed write it replaces, or none to create.
 ///
@@ -976,37 +1000,42 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, edit: RootEdit<'_>,
     ) -> Result<RootAnswer> {
         let key = CollectionKey::RootRegister { database }.encode()?;
+        self.retry_edits((CreateDoubt::none(), None), |state| self.root_attempt(database, &key, epoch, edit, state)).await
+    }
+
+    async fn retry_edits<S, T, F: std::future::Future<Output = Result<ControlFlow<T, S>>>>(
+        &self, mut state: S, mut attempt: impl FnMut(S) -> F,
+    ) -> Result<T> {
         let mut backoff = self.store.cas_backoff();
-        let mut in_doubt = None;
-        let mut creates = CreateDoubt::none();
         loop {
             backoff.wait().await;
-            if rtdb_buggify::buggify!("reclaim_ledger::delay_root_edit") {
-                rtdb_effects::yield_now().await;
-            }
-            let observed = match self.read_root_edit(database, &key, &mut creates, in_doubt).await? {
+            match attempt(state).await? {
                 ControlFlow::Break(answer) => return Ok(answer),
-                ControlFlow::Continue(observed) => observed,
-            };
-            match self.send_root_edit(database, &key, epoch, edit, observed, creates.is_open()).await? {
-                ControlFlow::Break(answer) => return Ok(answer),
-                ControlFlow::Continue(pending) => in_doubt = pending,
+                ControlFlow::Continue(next) => state = next,
             }
         }
+    }
+
+    async fn root_attempt(
+        &self, database: Uuid, key: &ObjectKey, epoch: u64, edit: RootEdit<'_>, (mut creates, pending): (CreateDoubt, PendingRoot),
+    ) -> Result<ControlFlow<RootAnswer, (CreateDoubt, PendingRoot)>> {
+        if rtdb_buggify::buggify!("reclaim_ledger::delay_root_edit") {
+            rtdb_effects::yield_now().await;
+        }
+        let observed = match self.read_root_edit(database, key, &mut creates, pending).await? {
+            ControlFlow::Break(answer) => return Ok(ControlFlow::Break(answer)),
+            ControlFlow::Continue(observed) => observed,
+        };
+        let turn = self.send_root_edit(database, key, epoch, edit, observed, creates.is_open()).await?;
+        Ok(turn.map_continue(|pending| (creates, pending)))
     }
 
     async fn read_root_edit(
         &self, database: Uuid, key: &ObjectKey, creates: &mut CreateDoubt, in_doubt: Option<(RootWrite, RootAnswer)>,
     ) -> Result<ControlFlow<RootAnswer, Option<ObservedRoot>>> {
-        let observed = observe_root(self.store, key).await.map_err(|error| {
-            if creates.unknown_on_read_error(in_doubt.is_some()) {
-                rtdb_store::register::outcome_unknown(
-                    format!("Read-back to settle a root register write for {database} failed: {error}"),
-                )
-            } else {
-                error
-            }
-        })?;
+        let observed = observe_root(self.store, key).await.map_err(|error|
+            root_read_error(database, error, creates.unknown_on_read_error(in_doubt.is_some()))
+        )?;
         let unanswered = readback::unanswered_create_step(in_doubt.as_ref().map(|(write, _)| write.predecessor.as_ref()));
         let next = creates.read(observed.is_some(), unanswered);
         let prior = in_doubt.map(|(write, answer)| (write.settle(observed.as_ref()), answer));
@@ -1030,17 +1059,12 @@ impl<'a> CollectionRecords<'a> {
         let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
         let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
         let answer = (edited.answer(), staged);
-        if edited.register() == current { return Ok(ControlFlow::Break(answer)); }
+        let Some(edited) = key_step::changed_row(edited.register() == current, edited) else {
+            return Ok(ControlFlow::Break(answer));
+        };
         let write = RootWrite::schedule(self.store.keys().entropy().as_ref(), &edited, observed.as_ref())?;
         let reply = write.send(self.store, key).await;
-        match key_step::root_reply_step(reply, write, answer, open) {
-            RootOutcome::Applied(answer) => Ok(ControlFlow::Break(answer)),
-            RootOutcome::Retry(pending) => Ok(ControlFlow::Continue(pending)),
-            RootOutcome::Uncertain(error) => Err(rtdb_store::register::outcome_unknown(
-                format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
-            )),
-            RootOutcome::Failed(error) => Err(error),
-        }
+        root_outcome(database, key_step::root_reply_step(reply, write, answer, open))
     }
 
     /// Projects one opened writer's roots. A withheld root the register no longer holds is refused `ROOT_RELEASED` and
@@ -1337,16 +1361,29 @@ impl<'a> CollectionRecords<'a> {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'b>> {
         Box::pin(async move {
             let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
-            let mut backoff = self.store.cas_backoff();
-            for _ in 0..MAX_LEASE_CAS_ATTEMPTS {
-                backoff.wait().await;
-                let end = self.run_lease_edit_once(&key, &update).await;
-                if let Some(result) = lease_edit_run::retry_step(end) {
-                    return result.map_err(lease_edit_error);
+            self.lease_attempts((), |()| self.update_lease_once(&key, &update)).await
+        })
+    }
+
+    async fn update_lease_once(&self, key: &ObjectKey, update: &impl Fn(&mut RetiredKeyLeases) -> Result<()>) -> Result<(bool, ())> {
+        let end = self.run_lease_edit_once(key, update).await;
+        let done = lease_edit_run::retry_step(end).transpose().map_err(lease_edit_error)?;
+        Ok((done.is_some(), ()))
+    }
+
+    async fn lease_attempts<T, F: std::future::Future<Output = Result<(bool, T)>>>(
+        &self, state: T, attempt: impl Fn(T) -> F,
+    ) -> Result<T> {
+        self.retry_edits((MAX_LEASE_CAS_ATTEMPTS, state), |(left, current)| {
+            let pending = attempt(current);
+            async move {
+                let (done, next) = pending.await?;
+                match disposal_step::lease_reply(left, done, next).ok_or_else(busy)? {
+                    Ok(value) => Ok(ControlFlow::Break(value)),
+                    Err(retry) => Ok(ControlFlow::Continue(retry)),
                 }
             }
-            Err(busy())
-        })
+        }).await
     }
 
     /// Carries out one act of [`lease_edit_run`] on the row at `key`. An error says nothing of whether a write landed.
@@ -1636,15 +1673,12 @@ impl<'a> CollectionRecords<'a> {
 
     async fn write_disposal_ready(&self, database: Uuid, record: DisposalSettled) -> Result<()> {
         let key = CollectionKey::DisposalReady { database }.encode()?;
-        let mut backoff = self.store.cas_backoff();
-        for _ in 0..MAX_LEASE_CAS_ATTEMPTS {
-            backoff.wait().await;
+        self.lease_attempts((), |()| async {
             if rtdb_buggify::buggify!("reclaim_ledger::delay_disposal_ready") {
                 rtdb_effects::yield_now().await;
             }
-            if self.write_disposal_ready_once(&key, record).await? { return Ok(()); }
-        }
-        Err(busy())
+            Ok((self.write_disposal_ready_once(&key, record).await?, ()))
+        }).await
     }
 
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
@@ -1675,20 +1709,16 @@ impl<'a> CollectionRecords<'a> {
     /// leaves either an open row to reconsider or a fence with its bound already durable.
     async fn seal_disposal_leases(&self, database: Uuid, record: DisposalSettled) -> Result<Completion> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
-        let mut backoff = self.store.cas_backoff();
-        let mut bound = Completion::from(record);
-        for _ in 0..MAX_LEASE_CAS_ATTEMPTS {
-            backoff.wait().await;
-            let (row, tag) = self.tagged_lease_row(&key).await?;
-            let LeaseRow::Open(leases) = row else { return Ok(bound) };
-            let made = bound.joined(leases.last_micros());
-            self.write_disposal_ready(database, made.into()).await?;
-            if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {
-                return Ok(made);
-            }
-            bound = made;
-        }
-        Err(busy())
+        self.lease_attempts(Completion::from(record), |bound| self.seal_lease_once(database, &key, bound)).await
+    }
+
+    async fn seal_lease_once(&self, database: Uuid, key: &ObjectKey, bound: Completion) -> Result<(bool, Completion)> {
+        let (row, tag) = self.tagged_lease_row(key).await?;
+        let LeaseRow::Open(leases) = row else { return Ok((true, bound)) };
+        let made = bound.joined(leases.last_micros());
+        self.write_disposal_ready(database, made.into()).await?;
+        let sealed = self.publish_lease_row(key, tag.as_ref(), LeaseRow::Sealed).await?;
+        Ok((sealed, made))
     }
 
     /// Only publish after closing admission and recording the joined deadline. A retry can resume at any of these cuts.

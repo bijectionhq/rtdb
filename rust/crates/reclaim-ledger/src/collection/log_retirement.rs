@@ -111,17 +111,21 @@ impl CollectionRecords<'_> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if rtdb_buggify::buggify!("reclaim_ledger::delay_log_retirement") { rtdb_effects::yield_now().await; }
-            let (current, tag) = self.tagged_log_retirement(&key).await?;
-            let mut next = current.clone();
-            edit(&mut next)?;
-            let outcome = if current == next {
-                step::Edit::Unchanged
-            } else {
-                step::Edit::CompareAndSet(self.write_tagged_bytes(&key, tag.as_ref(), next.encode()?).await?)
-            };
-            if let Some(row) = step::finish_edit(outcome, next) { return Ok(row); }
+            if let Some(row) = self.log_attempt(&key, &edit).await? { return Ok(row); }
         }
+    }
+
+    async fn log_attempt(&self, key: &ObjectKey, edit: &impl Fn(&mut LogRetirement) -> Result<()>) -> Result<Option<LogRetirement>> {
+        if rtdb_buggify::buggify!("reclaim_ledger::delay_log_retirement") { rtdb_effects::yield_now().await; }
+        let (current, tag) = self.tagged_log_retirement(key).await?;
+        let mut next = current.clone();
+        edit(&mut next)?;
+        let outcome = if current == next {
+            step::Edit::Unchanged
+        } else {
+            step::Edit::CompareAndSet(self.write_tagged_bytes(key, tag.as_ref(), next.encode()?).await?)
+        };
+        Ok(step::finish_edit(outcome, next))
     }
 
     /// Keep a durable intent before asking the backend to trim.
