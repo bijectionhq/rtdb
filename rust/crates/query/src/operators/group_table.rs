@@ -12,7 +12,7 @@ use arrow_array::types::{
     TimestampSecondType,
 };
 use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
-use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
+use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
@@ -106,11 +106,11 @@ impl Keys for Texts {
     }
 }
 
-/// One key column of a grouping by several, with its NULL cells.
+/// One key column in group order, with an Arrow validity bitmap only after the first NULL.
 enum KeyStore {
-    Integers { cells: Integers, present: Vec<bool> },
+    Integers { cells: Integers, present: NullBufferBuilder },
     Bools(Vec<Option<bool>>),
-    Texts { cells: Texts, present: Vec<bool> },
+    Texts { cells: Texts, present: NullBufferBuilder },
 }
 
 fn flat_key_tag(kind: KeyKind) -> FlatKeyTag {
@@ -128,9 +128,10 @@ impl KeyStore {
     fn new(kind: KeyKind) -> Option<Self> {
         if !group_table_step::key_store_supported(flat_key_tag(kind)) { return None; }
         match kind {
-            KeyKind::I64 | KeyKind::Instant(_) => Some(Self::Integers { cells: Integers::default(), present: Vec::new() }),
+            KeyKind::I64 | KeyKind::Instant(_) =>
+                Some(Self::Integers { cells: Integers::default(), present: NullBufferBuilder::new(0) }),
             KeyKind::Bool => Some(Self::Bools(Vec::new())),
-            KeyKind::Utf8 => Some(Self::Texts { cells: Texts::default(), present: Vec::new() }),
+            KeyKind::Utf8 => Some(Self::Texts { cells: Texts::default(), present: NullBufferBuilder::new(0) }),
             KeyKind::Binary => None,
         }
     }
@@ -139,9 +140,9 @@ impl KeyStore {
     #[allow(clippy::indexing_slicing, reason = "Every group number is below the number of pushed keys.")]
     fn cell(&self, group: usize) -> KeyCell<'_> {
         match self {
-            Self::Integers { cells, present } if present[group] => KeyCell::I64(cells.key(group)),
+            Self::Integers { cells, present } if present.is_valid(group) => KeyCell::I64(cells.key(group)),
             Self::Bools(cells) => cells[group].map_or(KeyCell::Null, KeyCell::Bool),
-            Self::Texts { cells, present } if present[group] => KeyCell::Bytes(cells.key(group)),
+            Self::Texts { cells, present } if present.is_valid(group) => KeyCell::Bytes(cells.key(group)),
             Self::Integers { .. } | Self::Texts { .. } => KeyCell::Null,
         }
     }
@@ -150,21 +151,21 @@ impl KeyStore {
         match (self, cell) {
             (Self::Integers { cells, present }, KeyCell::I64(value)) => {
                 cells.push(Some(value))?;
-                present.push(true);
+                present.append_non_null();
             }
             (Self::Integers { cells, present }, KeyCell::Null) => {
                 cells.push(None)?;
-                present.push(false);
+                present.append_null();
             }
             (Self::Bools(cells), KeyCell::Bool(value)) => cells.push(Some(value)),
             (Self::Bools(cells), KeyCell::Null) => cells.push(None),
             (Self::Texts { cells, present }, KeyCell::Bytes(text)) => {
                 cells.push(Some(text))?;
-                present.push(true);
+                present.append_non_null();
             }
             (Self::Texts { cells, present }, KeyCell::Null) => {
                 cells.push(None)?;
-                present.push(false);
+                present.append_null();
             }
             _ => return Err(super::broken("A group key has another kind than its column")),
         }
@@ -173,9 +174,9 @@ impl KeyStore {
 
     fn retained_bytes(&self) -> usize {
         match self {
-            Self::Integers { cells, present } => cells.retained_bytes().saturating_add(present.capacity()),
+            Self::Integers { cells, present } => cells.retained_bytes().saturating_add(present.allocated_size()),
             Self::Bools(cells) => cells.capacity().saturating_mul(size_of::<Option<bool>>()),
-            Self::Texts { cells, present } => cells.retained_bytes().saturating_add(present.capacity()),
+            Self::Texts { cells, present } => cells.retained_bytes().saturating_add(present.allocated_size()),
         }
     }
 
@@ -183,7 +184,7 @@ impl KeyStore {
         let base = without_nullability(declared);
         let (array, has_nulls): (ArrayRef, bool) = match self {
             Self::Integers { cells: Integers(values), present } => {
-                let nulls = some_null(NullBuffer::from(present));
+                let nulls = present.build();
                 let has_nulls = nulls.is_some();
                 let array: ArrayRef = match base {
                     LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(zone) }) =>
@@ -199,7 +200,7 @@ impl KeyStore {
                 (Arc::new(BooleanArray::new(bits, nulls)), has_nulls)
             }
             Self::Texts { cells: Texts { bytes, offsets }, present } => {
-                let nulls = some_null(NullBuffer::from(present));
+                let nulls = present.build();
                 let has_nulls = nulls.is_some();
                 let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
                 (Arc::new(StringArray::new(offsets, Buffer::from_vec(bytes), nulls)), has_nulls)
@@ -309,7 +310,20 @@ impl<K: Keys> Groups<K> {
         self.numbers.has_value(group).then(|| self.keys.key(group))
     }
 
-    fn present(&self) -> Vec<bool> { (0..self.numbers.len()).map(|group| self.numbers.has_value(group)).collect() }
+    /// A single key can have at most one NULL group.
+    fn into_cells(self) -> (K, NullBufferBuilder) {
+        drop(self.slots);
+        let len = self.numbers.len();
+        let mut present = NullBufferBuilder::new(len);
+        if let Some(null) = self.numbers.null() {
+            present.append_n_non_nulls(null);
+            present.append_null();
+            present.append_n_non_nulls(len - null - 1);
+        } else {
+            present.append_n_non_nulls(len);
+        }
+        (self.keys, present)
+    }
 }
 
 impl<K: Keys> Numbering for Groups<K> {
@@ -501,25 +515,38 @@ impl GroupTable {
     }
 
     /// The keys of the groups, by group number.
-    pub(crate) fn into_group_keys(self, key_schema: &rtdb_plan::Schema) -> Result<Option<ColumnBatch>> {
+    pub(crate) fn into_group_keys(mut self, key_schema: &rtdb_plan::Schema) -> Result<Option<ColumnBatch>> {
         let len = self.len();
         if len == 0 { return Ok(None); }
-        let stores = match self.groups {
-            KeyGroups::Integers(groups) => vec![KeyStore::Integers { present: groups.present(), cells: groups.keys }],
-            KeyGroups::Bools(groups) => vec![KeyStore::Bools(groups.keys)],
-            KeyGroups::Texts(groups) => vec![KeyStore::Texts { present: groups.present(), cells: groups.keys }],
-            KeyGroups::Rows(groups) => groups.keys.0,
+        let width = self.kinds.len();
+        if key_schema.fields().len() != width { return Err(super::broken("Group keys and schema differ in width")); }
+        let mut bytes = group_table_step::group_keys_header_bytes(width, size_of::<Column>());
+        let lease = super::sole(&mut self.reservation)?;
+        lease.cover(bytes)?;
+        let mut columns = Vec::with_capacity(width);
+        let mut emit = |store: KeyStore| -> Result<()> {
+            let field = key_schema.fields().get(columns.len()).ok_or_else(|| super::broken("Missing group key field"))?;
+            bytes = bytes.saturating_add(store.retained_bytes());
+            lease.cover(bytes)?;
+            columns.push(store.into_column(&field.name, &field.data_type)?);
+            Ok(())
         };
-        let columns = stores.into_iter().zip(key_schema.fields())
-            .map(|(column, field)| column.into_column(&field.name, &field.data_type))
-            .collect::<Result<Vec<_>>>()?;
-        let mut bytes = group_table_step::group_keys_header_bytes(columns.len(), size_of::<Column>());
-        for column in &columns {
-            bytes = bytes.saturating_add(column.retained_bytes()?);
+        match self.groups {
+            KeyGroups::Integers(groups) => {
+                let (cells, present) = groups.into_cells();
+                emit(KeyStore::Integers { cells, present })?;
+            }
+            KeyGroups::Bools(groups) => emit(KeyStore::Bools(groups.keys))?,
+            KeyGroups::Texts(groups) => {
+                let (cells, present) = groups.into_cells();
+                emit(KeyStore::Texts { cells, present })?;
+            }
+            KeyGroups::Rows(groups) => {
+                drop(groups.slots);
+                for store in groups.keys.0 { emit(store)?; }
+            }
         }
-        let charge = self.memory.reserve(bytes)?;
-        drop(self.reservation);
-        ColumnBatch::settled(columns, len, charge).map(Some)
+        ColumnBatch::settled(columns, len, self.reservation).map(Some)
     }
 }
 
@@ -687,6 +714,53 @@ mod tests {
                 .map(|row| out.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
             assert_eq!(rows, expected);
         }
+    }
+
+    #[test]
+    fn single_key_output_reuses_the_table_charge_and_packs_just_the_null_group() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let schema = schema(&[LogicalType::Scalar(ScalarType::I64).maybe()]);
+        for null in [None, Some(0), Some(65), Some(1023)] {
+            let values = (0..1024).map(|row| (Some(row) != null).then_some(row as i64)).collect::<Vec<_>>();
+            let page = batch(&schema, vec![Arc::new(Int64Array::from(values.clone()))], &memory);
+            let mut table = GroupTable::try_new(&schema, &memory).unwrap().unwrap();
+            assert!(table.try_admit_batch(&page, &[0], &work, |_, _, _| Ok(true)).unwrap());
+            let KeyGroups::Integers(groups) = &table.groups else { panic!() };
+            let cells = groups.keys.0.as_ptr();
+            let owner = Arc::as_ptr(&table.reservation);
+            let _held = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
+            let output = table.into_group_keys(&schema).unwrap().unwrap();
+            assert_eq!(Arc::as_ptr(output.column_reservation(0)), owner);
+            let Column::Arrow { array, .. } = &output.columns[0] else { panic!() };
+            let array = array.as_any().downcast_ref::<Int64Array>().unwrap();
+            assert_eq!(array.values().as_ptr(), cells);
+            assert_eq!(array.nulls().is_some(), null.is_some());
+            assert!(array.iter().eq(values));
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn composite_keys_transfer_their_sparse_validity_but_allocate_none_for_total_columns() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = Work(Arc::clone(&memory));
+        let schema = schema(&[LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8).maybe()]);
+        let page = batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![7, 7, 7, 9])),
+            Arc::new(StringArray::from(vec![Some(""), None, None, Some("nine")])),
+        ], &memory);
+        let mut table = GroupTable::try_new(&schema, &memory).unwrap().unwrap();
+        assert!(table.try_admit_batch(&page, &[0, 1], &work, |_, _, _| Ok(true)).unwrap());
+        let KeyGroups::Rows(groups) = &table.groups else { panic!() };
+        let KeyStore::Integers { present, .. } = &groups.keys.0[0] else { panic!() };
+        assert_eq!(present.allocated_size(), 0);
+        let KeyStore::Texts { present, .. } = &groups.keys.0[1] else { panic!() };
+        let validity = present.as_slice().unwrap().as_ptr();
+        let output = table.into_group_keys(&schema).unwrap().unwrap();
+        let Column::Arrow { array, .. } = &output.columns[1] else { panic!() };
+        assert_eq!(array.nulls().unwrap().validity().as_ptr(), validity);
+        assert!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().eq([Some(""), None, Some("nine")]));
     }
 
     #[test]
