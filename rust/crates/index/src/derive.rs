@@ -210,14 +210,15 @@ fn write_slices<I: ProjectableImage>(
     let changes = changes.iter().filter(|change| derive_w35_step::holds_instant(change.slice.0, change.slice.1));
     let mut remaining = changes.clone().count();
     if remaining == 0 { return; }
-    let mut derived = projection.derive(projected, routing);
-    if derived.entries.is_empty() { return; }
+    let mut postings = projection.postings(projected, routing);
+    let bodies = postings.as_mut_slice();
+    if bodies.is_empty() { return; }
     let version = projected.version();
     let folded = holding(projection) == Holding::Present;
     let expiry = derive_w35_step::slice_expiry(folded, image.expires());
     let version_bytes = version.to_bytes();
     let expiry_bytes = expiry.to_be_bytes();
-    for (key, payload, _) in &mut derived.entries {
+    for (key, payload, _) in bodies.iter_mut() {
         key.reserve_exact(version_bytes.len() + SLICE_BYTES);
         key.extend_from_slice(&version_bytes);
         payload.reserve_exact(expiry_bytes.len());
@@ -225,7 +226,7 @@ fn write_slices<I: ProjectableImage>(
     }
 
     // Keep slice-major order. The last (usually only) slice takes the originals.
-    entries.reserve(remaining.saturating_mul(derived.entries.len()));
+    entries.reserve(remaining.saturating_mul(bodies.len()));
     for &Change { asserts, slice: (from, to) } in changes {
         let finish = |(mut key, payload, summary): (Vec<u8>, Vec<u8>, Summary)| {
             ValidSlice { from, to }.append(&mut key);
@@ -235,11 +236,11 @@ fn write_slices<I: ProjectableImage>(
             }
         };
         if remaining == 1 {
-            entries.extend(derived.entries.into_iter().map(finish));
+            postings.append_signed(entries, finish);
             return;
         }
         remaining -= 1;
-        entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
+        entries.extend(bodies.iter().map(|(key, payload, summary)| {
             let mut copy = Vec::with_capacity(key.len().saturating_add(SLICE_BYTES));
             copy.extend_from_slice(key);
             finish((copy, payload.clone(), summary.clone()))

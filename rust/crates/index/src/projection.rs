@@ -276,6 +276,32 @@ pub struct Derived {
     pub entries: Vec<(Vec<u8>, Vec<u8>, Summary)>,
 }
 
+type PostingBody = (Vec<u8>, Vec<u8>, Summary);
+
+/// Ordered and vector projections emit at most one posting per version.
+/// Only text and spatial projections need a collection while signing.
+pub(crate) enum Postings {
+    Single(Option<PostingBody>),
+    Many(Derived),
+}
+
+impl Postings {
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [PostingBody] {
+        match self {
+            Self::Single(entry) => entry.as_mut_slice(),
+            Self::Many(derived) => &mut derived.entries,
+        }
+    }
+
+    pub(crate) fn append_signed(self, out: &mut Vec<SignedEntry>, mut sign: impl FnMut(PostingBody) -> SignedEntry) {
+        match self {
+            Self::Single(None) => {}
+            Self::Single(Some(entry)) => out.push(sign(entry)),
+            Self::Many(derived) => out.extend(derived.entries.into_iter().map(sign)),
+        }
+    }
+}
+
 #[cfg(feature = "sim")]
 thread_local! {
     static OTHER_BUILD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -455,30 +481,37 @@ impl Projection {
         Some(EntryFrame { prefix, filters: self.filter_payload(row), id })
     }
 
-    fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
+    fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Option<PostingBody> {
         let form = ordered.key_form();
         let id = row.id();
-        let Some(mut key) = self.prefix(row, id.len().saturating_add(32)) else { return Derived::default() };
+        let mut key = self.prefix(row, id.len().saturating_add(32))?;
         for column in ordered.columns() {
-            if !form.append(row, column, &mut key) { return Derived::default(); }
+            if !form.append(row, column, &mut key) { return None; }
         }
         key.reserve(id.len().saturating_add(2));
         ordered_bytes(id, &mut key);
         let filters = self.filter_payload(row);
-        Derived { entries: vec![(key, filters, self.contribution(row, 0))] }
+        Some((key, filters, self.contribution(row, 0)))
     }
 
     /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
     /// index, the router generation in force. No I/O, no clock.
     pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
+        match self.postings(row, routing) {
+            Postings::Single(entry) => Derived { entries: entry.into_iter().collect() },
+            Postings::Many(derived) => derived,
+        }
+    }
+
+    pub(crate) fn postings(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Postings {
         match &self.kind {
-            Kind::Ordered(ordered) => self.derive_ordered(ordered, row),
+            Kind::Ordered(ordered) => Postings::Single(self.derive_ordered(ordered, row)),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
-                self.derive_text(column, *analyzer, row)
+                Postings::Many(self.derive_text(column, *analyzer, row))
             }
-            Kind::Spatial { column, .. } => self.derive_spatial(column, row),
+            Kind::Spatial { column, .. } => Postings::Many(self.derive_spatial(column, row)),
             Kind::Vector { column, dimensions, encoding, .. } => {
-                self.derive_vector(column, *dimensions, encoding, row, routing)
+                Postings::Single(self.derive_vector(column, *dimensions, encoding, row, routing))
             }
         }
     }
@@ -521,14 +554,12 @@ impl Projection {
         encoding: &VectorEncoding,
         row: &dyn RowImage,
         routing: &dyn VectorRouting,
-    ) -> Derived {
+    ) -> Option<PostingBody> {
         let generation = routing.generation();
-        let Some(posting) = vector_posting(row, column, dimensions, encoding, generation) else {
-            return Derived::default();
-        };
+        let posting = vector_posting(row, column, dimensions, encoding, generation)?;
         let id = row.id();
         let id_len = id.len().saturating_add(2);
-        let Some(mut key) = self.prefix(row, id_len.saturating_add(cell_bytes(&[]))) else { return Derived::default() };
+        let mut key = self.prefix(row, id_len.saturating_add(cell_bytes(&[])))?;
         let mut payload = self.filter_payload(row);
         match posting {
             VectorPosting::Cell { point, exact } => {
@@ -547,7 +578,7 @@ impl Projection {
             }
         }
         ordered_bytes(id, &mut key);
-        Derived { entries: vec![(key, payload, self.contribution(row, 0))] }
+        Some((key, payload, self.contribution(row, 0)))
     }
 
     /// Why this index cannot hold `row`, so that its build stops there: the row has a vector, and no distance to any probe.
@@ -568,9 +599,9 @@ impl Projection {
         for (sign, row) in [(Sign::Minus, before), (Sign::Plus, after)] {
             let Some(row) = row else { continue };
             let version = row.version();
-            signed.extend(self.derive(row, routing).entries.into_iter().map(|(key, payload, summary)| SignedEntry {
+            self.postings(row, routing).append_signed(signed, |(key, payload, summary)| SignedEntry {
                 key, version, at, time, sign, payload, summary,
-            }));
+            });
         }
     }
 
@@ -884,6 +915,32 @@ mod tests {
             ..projection(Kind::Vector {
                 column: "v".into(), dimensions: 2, encoding, router: RouterScheme::LearnedPerPartition,
             })
+        }
+    }
+
+    #[test]
+    fn singleton_postings_move_into_the_section_with_original_key_and_payload_storage() {
+        let row = version(1, [("rank", Owned::Int(5)), ("v", Owned::Vector(vec![1.0, -0.5]))]);
+        let vector = vectors(VectorEncoding::Typed { model: None });
+        assert!(matches!(vector.postings(&version(2, []), &FlatRouting), Postings::Single(None)));
+        let ordered = Projection {
+            filters: vec!["rank".into()],
+            ..projection(Kind::Ordered(Ordered::Rows { columns: vec!["rank".into()] }))
+        };
+        for projection in [ordered, vector, vectors(VectorEncoding::SqlCosine)] {
+            let mut postings = projection.postings(&row, &Learned);
+            assert!(matches!(postings, Postings::Single(Some(_))));
+            let [(key, payload, _)] = postings.as_mut_slice() else { panic!("one posting") };
+            let storage = (key.as_ptr(), payload.as_ptr());
+            let mut entries = Vec::new();
+            postings.append_signed(&mut entries, |(key, payload, summary)| SignedEntry {
+                key, payload, summary, version: row.version(), sign: Sign::Minus, at: 5, time: 12,
+            });
+            let [entry] = entries.as_slice() else { panic!("one entry") };
+            assert_eq!(storage, (entry.key.as_ptr(), entry.payload.as_ptr()));
+            let mut delta = Vec::new();
+            projection.delta((5, 12), Some(&row), None, &Learned, &mut delta);
+            assert_eq!(entries, delta);
         }
     }
 
