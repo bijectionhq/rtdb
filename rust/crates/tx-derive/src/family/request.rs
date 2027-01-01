@@ -29,12 +29,12 @@ use {
 use prost::Message as _;
 use rtdb_domain::claim::evidence::Claim;
 use rtdb_storage_encoding::id::Place;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::ordered::StructFields};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
 use super::{
-    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields, WindowEnds, WriteFields, WriteRow}, placement, placement_of, required,
+    array, cut, cut_of, each_once, entity_id, entity_id_of, fields_once, interval, interval_of, invalid, kept_fields::{self, CountFields, WindowEnds, WriteFields, WriteRow}, placement, placement_of, required,
     table_of, table_ref, typed, value, value_of,
 };
 use crate::errors::invalid_record;
@@ -247,31 +247,32 @@ fn valid_time_of(valid: Option<proto::ValidTime>) -> Result<Option<ValidTime>> {
 
 fn row(row: &Row) -> proto::RequestRow {
     use proto::request_cell::Kind;
-    let cells: BTreeMap<_, _> = row.cells.iter().collect();
+    let mut cells: Vec<_> = row.cells.iter().map(|(name, cell)| proto::RequestCell {
+        name: Some(name.clone()),
+        kind: Some(match cell {
+            Cell::Value(literal) => Kind::Value(value_of(literal)),
+            Cell::TxTime => Kind::TxTime(proto::Empty {}),
+            Cell::TxBasis => Kind::TxBasis(proto::Empty {}),
+        }),
+    }).collect();
+    cells.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     proto::RequestRow {
         id: Some(entity_id(&row.id)),
         valid: Some(valid_time(row.valid)),
-        cells: cells.into_iter().map(|(name, cell)| proto::RequestCell {
-            name: Some(name.clone()),
-            kind: Some(match cell {
-                Cell::Value(literal) => Kind::Value(value_of(literal)),
-                Cell::TxTime => Kind::TxTime(proto::Empty {}),
-                Cell::TxBasis => Kind::TxBasis(proto::Empty {}),
-            }),
-        }).collect(),
+        cells,
     }
 }
 
 fn row_of(row: proto::RequestRow) -> Result<Row> {
     use proto::request_cell::Kind;
-    let cells = each_once(row.cells, |cell| {
+    let cells = fields_once(row.cells, |cell| {
         let decoded = match required(cell.kind, "a cell's kind")? {
             Kind::Value(literal) => Cell::Value(value(Some(literal))?),
             Kind::TxTime(_) => Cell::TxTime,
             Kind::TxBasis(_) => Cell::TxBasis,
         };
         Ok((required(cell.name, "a cell's name")?, decoded))
-    }, |cells: &StructFields<Cell>| cells.len(), "a row's cells")?;
+    }, "a row's cells")?;
     Ok(Row { id: entity_id_of(row.id)?, valid: valid_time_of(row.valid)?, cells })
 }
 
@@ -619,13 +620,20 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
 
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
-        Ok(self.canonical_request()?.as_bytes().len() as u64)
+        self.validate_canonical()?;
+        let prefix = match self.anchor {
+            Place::Home => 0,
+            Place::At(place) => ANCHOR_CANONICAL.len() + place.len(),
+        };
+        guarded_write(self).encoded_len().checked_add(prefix).map(|size| size as u64)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The canonical request exceeds this platform's size limit"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage_encoding::ordered::StructFields;
     type GuardedWrite = crate::model::GuardedWrite<(), ()>;
     use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
     use {rtdb_domain::{retry_identity::RetryIdentity}, rtdb_storage_encoding::coord::Cut, rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}};
@@ -646,7 +654,30 @@ mod tests {
         };
         assert!(nested(47).canonical_request().unwrap().decode::<(), ()>().is_ok());
         assert_eq!(nested(48).canonical_request().unwrap_err().code, crate::errors::TRANSACTION_ENCODING);
+        assert_eq!(nested(48).admission_bytes().unwrap_err().code, crate::errors::TRANSACTION_ENCODING);
         assert!(proto::GuardedWrite::decode(guarded_write(&nested(48)).encode_to_vec().as_slice()).is_err());
+    }
+
+    #[test]
+    fn canonical_cells_sort_the_outer_names_only_and_reject_duplicates() {
+        let nested = StructFields::from([("z".into(), Value::Null), ("a".into(), Value::I64(4))]);
+        let input = Row {
+            id: EntityId::Integer(1), valid: None,
+            cells: StructFields::from([
+                ("z".into(), Cell::TxTime), ("a".into(), Cell::Value(Value::Struct(nested))),
+                ("µ".into(), Cell::TxBasis), ("".into(), Cell::Value(Value::Binary(vec![1]))),
+            ]),
+        };
+        let mut message = row(&input);
+        let decoded = row_of(message.clone()).unwrap();
+        let names = |r: &Row| r.cells.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&input), ["z", "a", "µ", ""]);
+        assert_eq!(names(&decoded), ["", "a", "z", "µ"]);
+        assert_eq!(row(&decoded), message);
+        let Some(Cell::Value(Value::Struct(fields))) = decoded.cells.get("a") else { panic!("a struct") };
+        assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a"]);
+        message.cells.push(message.cells[0].clone());
+        assert_eq!(row_of(message).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
     }
 
     #[test]
@@ -692,7 +723,9 @@ mod tests {
         assert_eq!(decoded.anchor, Place::At([1, 2, 3, 4]));
         assert_eq!(decoded.require, vec!["a".to_owned(), "b".to_owned()]);
         assert_eq!(decoded.canonical_request()?, canonical);
-        assert!(request.admission_bytes()? == canonical.as_bytes().len() as u64);
+        assert_eq!(request.admission_bytes()?, canonical.as_bytes().len() as u64);
+        let home = GuardedWrite { anchor: Place::Home, ..request.clone() };
+        assert_eq!(home.admission_bytes()?, home.canonical_request()?.as_bytes().len() as u64);
 
         let mut non_canonical = guarded_write(&request);
         non_canonical.require = vec!["z".into(), "a".into()];

@@ -81,10 +81,28 @@ pub(crate) fn each_once<I, T, C: FromIterator<T>>(
 ) -> Result<C> {
     let count = items.len();
     let once: C = items.into_iter().map(read).collect::<Result<C>>()?;
-    if !family_step::named_once(count, held(&once)) {
+    check_count(count, held(&once), name)?;
+    Ok(once)
+}
+
+fn fields_once<I, V>(
+    fields: Vec<I>, mut read: impl FnMut(I) -> Result<(String, V)>, name: &str,
+) -> Result<StructFields<V>> {
+    let count = fields.len();
+    let mut once = StructFields::with_capacity(count);
+    for field in fields {
+        let (key, value) = read(field)?;
+        once.insert(key, value);
+    }
+    check_count(count, once.len(), name)?;
+    Ok(once)
+}
+
+fn check_count(count: usize, held: usize, name: &str) -> Result<()> {
+    if !family_step::named_once(count, held) {
         return Err(invalid(format!("A tx outcome record names one of {name} twice")));
     }
-    Ok(once)
+    Ok(())
 }
 
 /// `bytes` as an array of exactly `N` bytes.
@@ -185,9 +203,9 @@ pub fn fields(cells: &StructFields<Value>) -> proto::Fields {
 
 pub fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
     let cells = required(cells, "a struct's fields")?;
-    each_once(
+    fields_once(
         cells.fields, |field| Ok((required(field.name, "a field's name")?, value(field.value)?)),
-        |fields: &StructFields<Value>| fields.len(), "a struct's fields",
+        "a struct's fields",
     )
 }
 
