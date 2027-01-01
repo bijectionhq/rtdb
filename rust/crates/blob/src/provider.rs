@@ -43,8 +43,8 @@ async fn create(store: &dyn Objects, key: &ObjectKey, bytes: Bytes) -> Result<Cr
     }
 }
 
-async fn replace(store: &dyn Objects, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-    match store.put_if(key.as_str(), bytes, Condition::Matches(tag.clone())).await {
+async fn replace(store: &dyn Objects, key: &ObjectKey, tag: Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+    match store.put_if(key.as_str(), bytes, Condition::Matches(tag)).await {
         Ok(tag) => Ok(ReplaceOutcome::Replaced(tag)),
         Err(RegisterError::Lost) => Ok(ReplaceOutcome::Conflict),
         Err(error) => Err(failure(key.as_str(), error)),
@@ -386,7 +386,7 @@ impl BlobStore for Provider {
         let key = self.physical(key)?;
         let tag = tag.clone();
         self.run(&ReadContext::foreground(), bytes.len() as u64, move |store| async move {
-            replace(store.as_ref(), &key, &tag, bytes).await
+            replace(store.as_ref(), &key, tag, bytes).await
         }).await
     }
 
@@ -898,6 +898,31 @@ mod tests {
         assert!(matches!(failure(key, RegisterError::Busy), Error::IoLaneFull));
         let denied = RegisterError::Denied { operation: ObjectOperation::Put, object: key.into() };
         assert!(matches!(failure(key, denied), Error::PermissionDenied { key: name, .. } if name == key));
+    }
+
+    #[tokio::test]
+    async fn replace_transfers_the_admitted_tag_to_the_single_conditional_send() {
+        use futures::future::BoxFuture;
+        struct EchoCondition;
+        impl Objects for EchoCondition {
+            fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+                panic!("unexpected read")
+            }
+            fn put_if<'a>(
+                &'a self, key: &'a str, bytes: Bytes, condition: Condition,
+            ) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+                assert_eq!(key, "registers/one");
+                assert_eq!(bytes, Bytes::from_static(b"second"));
+                let Condition::Matches(tag) = condition else { panic!("missing condition") };
+                Box::pin(async move { Ok(tag) })
+            }
+        }
+        let tag = Tag("version".into());
+        let address = tag.0.as_ptr();
+        let key = ObjectKey::new("registers/one").unwrap();
+        let outcome = replace(&EchoCondition, &key, tag, Bytes::from_static(b"second")).await.unwrap();
+        let ReplaceOutcome::Replaced(echo) = outcome else { panic!("lost condition") };
+        assert_eq!(echo.0.as_ptr(), address);
     }
 
     #[tokio::test]
