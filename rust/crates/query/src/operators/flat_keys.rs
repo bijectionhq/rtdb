@@ -206,10 +206,10 @@ impl<T: Copy> SourceReaders<T> {
     }
 
     /// Check every key before admitting a row. A failed binding leaves the whole batch for the general path.
-    pub(crate) fn bind<'a>(
-        &'a mut self, batch: &'a ColumnBatch, positions: &[usize], views: &mut [KeyView<'a, T>],
-        work: &(impl BatchWork + ?Sized), direct: impl Fn(usize, &'a Column) -> Option<T>,
-        selected: impl Fn(usize, Option<&'a StoredVector>) -> Option<T>,
+    pub(crate) fn bind<'a, 'b: 'a>(
+        &'a mut self, batch: &'b ColumnBatch, positions: &[usize], views: &mut [KeyView<'a, T>],
+        work: &(impl BatchWork + ?Sized), direct: impl Fn(usize, &'b Column) -> Option<T>,
+        selected: impl Fn(usize, Option<&'b StoredVector>) -> Option<T>,
     ) -> rtdb_value::error::Result<bool> {
         if positions.len() != views.len() { return Ok(false); }
         let mut readers = match self {

@@ -255,9 +255,9 @@ impl TopKHeap {
         self.heap.len()
     }
 
-    fn bind_keys<'a>(
-        &self, batch: &'a ColumnBatch, sources: &'a mut SourceReaders<SortColumn<'a>>, columns: &mut [TopColumn<'a>],
-        work: &impl BatchWork,
+    fn bind_keys<'a, 'b: 'a>(
+        &self, batch: &'b ColumnBatch, sources: &'a mut SourceReaders<SortColumn<'b>>,
+        columns: &mut [KeyView<'a, SortColumn<'b>>], work: &impl BatchWork,
     ) -> Result<bool> {
         sources.bind(batch, &self.key_columns, columns, work,
             |i, column| SortColumn::bind(column, batch.len, self.keys.get(i)?.kind),
@@ -285,7 +285,7 @@ impl TopKHeap {
             return Ok(Some(batch));
         };
         let mut inline = [TopColumn::Direct(empty); 2];
-        let mut wide;
+        let mut wide = Vec::new();
         let columns = match inline.get_mut(..self.keys.len()) {
             Some(columns) => columns,
             None => {
@@ -294,7 +294,7 @@ impl TopKHeap {
             }
         };
         if !self.bind_keys(&batch, &mut sources, columns, &plan.work)? { return Ok(Some(batch)); }
-        let columns = &*columns;
+        let columns: &[TopColumn<'_>] = &*columns;
         let leading = *columns.first().ok_or_else(absent_source)?;
 
         // Choose a slot before any eviction. Slots released during this pass may
@@ -340,6 +340,7 @@ impl TopKHeap {
             accepted_from_batch = self.apply_offer(accepted_from_batch, incoming, offer, plan)?;
         }
         drop(worker_heaps);
+        drop(wide);
         drop(sources);
         self.next_seq = next_seq;
 
