@@ -210711,6 +210711,12 @@
     },
     "rust/crates/store": {
       "required": {
+        "rtdb_store::register::answer_step::settlement_flags": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::delete_result": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::revalidated": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::discard_last": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::page_size": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::direct_child": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::offer_reply": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
@@ -210738,6 +210744,48 @@
         "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs"
       },
       "controls": {
+        "l2_store_settlement_flags": {
+          "function": "rtdb_store::register::answer_step::settlement_flags",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "WriteEvidence::Other => (true, false, false)",
+          "replace": "WriteEvidence::Other => (true, true, false)",
+          "defect": "Treat another write as our own."
+        },
+        "l2_store_delete_result": {
+          "function": "rtdb_store::register::answer_step::delete_result",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "DeleteDone::Absent) => Answer::Done(absent)",
+          "replace": "DeleteDone::Absent) => Answer::Done(deleted)",
+          "defect": "Claim a missing key was deleted."
+        },
+        "l2_store_revalidated": {
+          "function": "rtdb_store::register::answer_step::revalidated",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Some((true, _)) => unchanged",
+          "replace": "Some((true, _)) => missing",
+          "defect": "Lose an unchanged reading."
+        },
+        "l2_store_discard_last": {
+          "function": "rtdb_store::register::answer_step::discard_last",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "\n    distinct > limit\n",
+          "replace": "\n    distinct >= limit\n",
+          "defect": "Drop the last name at capacity."
+        },
+        "l2_store_page_size": {
+          "function": "rtdb_store::register::answer_step::page_size",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if short { 1 } else { normal }",
+          "replace": "if short { normal } else { 1 }",
+          "defect": "Invert the short page policy."
+        },
+        "l2_store_direct_child": {
+          "function": "rtdb_store::register::answer_step::direct_child",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Ok(key) if direct => Some(key)",
+          "replace": "Ok(key) if !direct => Some(key)",
+          "defect": "Reject direct children."
+        },
         "missing_offer_reply_allows_retry": {
           "function": "rtdb_store::register::answer_step::offer_reply",
           "file": "rust/crates/store/src/register/answer_step.rs",

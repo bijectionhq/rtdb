@@ -47,8 +47,8 @@ mod numbered_edit;
 mod tag;
 pub use answer_step::DeleteProof;
 use answer_step::{
-    Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told, WriteEvidence,
-    cas_reply_answer, delete_reply_answer, is_non_nil_bytes, proved, same_write_id,
+    Answer, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
+    cas_reply_answer, is_non_nil_bytes, proved, same_write_id,
     settle_tagged_delete, settled_landing as answer_settled_landing, told, unwritten_answer, write_decision, write_evidence,
 };
 pub(crate) use answer_step::format_matches;
@@ -269,13 +269,9 @@ pub fn settle_identified(
         }
     };
     let evidence = write_evidence(write.0.as_u128(), observed.map(|(_, held)| held.0.as_u128()), predecessor);
+    let (present, own, prior) = answer_step::settlement_flags(evidence);
     settle_tagged_mutation(
-        predecessor.is_none(),
-        discipline.allows_replace(),
-        discipline.allows_delete(),
-        !matches!(evidence, WriteEvidence::Absent),
-        matches!(evidence, WriteEvidence::Own),
-        matches!(evidence, WriteEvidence::Predecessor),
+        predecessor.is_none(), discipline.allows_replace(), discipline.allows_delete(), present, own, prior,
     )
 }
 
@@ -515,6 +511,16 @@ impl<T> Exchanged<T, Anomaly> {
     }
 }
 
+fn round_result<T, R>(after: After<T, Tag>) -> std::ops::ControlFlow<Exchanged<T, R>, u64> {
+    use std::ops::ControlFlow::{Break, Continue};
+    match after {
+        After::Written { value, at } => Break(Exchanged::Written(Tagged { value, tag: at })),
+        After::JudgeAgain { pause_micros } => Continue(pause_micros),
+        After::Contended => Break(Exchanged::Contended),
+        After::Unsettled => Break(Exchanged::Unsettled),
+    }
+}
+
 /// The anomaly of a write that may have landed.
 pub fn unsettled(key: &str) -> Anomaly {
     outcome_unknown(format!("{key} register update outcome is unsettled"))
@@ -561,13 +567,7 @@ fn removed(reply: Result<DeleteOutcome>) -> Answer<DeleteSendOutcome, Anomaly> {
                 DeleteOutcome::Missing => DeleteReply::Missing,
                 DeleteOutcome::Conflict => DeleteReply::Conflict,
             };
-            match delete_reply_answer::<Anomaly>(raw) {
-                Answer::Done(DeleteDone::Deleted) => Answer::Done(DeleteSendOutcome::Deleted),
-                Answer::Done(DeleteDone::Absent) => Answer::Done(DeleteSendOutcome::Absent),
-                Answer::Refused => Answer::Refused,
-                Answer::Unanswered => Answer::Unanswered,
-                Answer::Failed(error) => Answer::Failed(error),
-            }
+            answer_step::delete_result(raw, DeleteSendOutcome::Deleted, DeleteSendOutcome::Absent)
         }
         Err(error) => unwritten(error),
     }
@@ -762,11 +762,10 @@ impl RegisterStore {
     pub async fn read_tagged(&self, known: &Tag) -> Result<RegisterRead<Bytes>> {
         let key = known.key();
         if rtdb_buggify::buggify!("store::revalidate_without_conditional_get") {
-            return Ok(match self.get_tagged(key).await? {
-                Some((_, tag)) if &tag == known => RegisterRead::Unchanged,
-                Some((value, tag)) => RegisterRead::Changed(Tagged { value, tag }),
-                None => RegisterRead::Missing,
+            let read = self.get_tagged(key).await?.map(|(value, tag)| {
+                (&tag == known, RegisterRead::Changed(Tagged { value, tag }))
             });
+            return Ok(answer_step::revalidated(read, RegisterRead::Missing, RegisterRead::Unchanged));
         }
         let read = self.space.get_if_changed(&register_object_key(key)?, known.object(), &self.context.current()).await;
         Ok(match read.map_err(read_error)? {
@@ -838,12 +837,7 @@ impl RegisterStore {
             rtdb_effects::yield_now().await;
         }
         let landing = self.offer::<T>(place, offer).await?;
-        Ok(match proposal.answered(landing, rounds) {
-            After::Written { value, at } => std::ops::ControlFlow::Break(Exchanged::Written(Tagged { value, tag: at })),
-            After::JudgeAgain { pause_micros } => std::ops::ControlFlow::Continue(pause_micros),
-            After::Contended => std::ops::ControlFlow::Break(Exchanged::Contended),
-            After::Unsettled => std::ops::ControlFlow::Break(Exchanged::Unsettled),
-        })
+        Ok(round_result(proposal.answered(landing, rounds)))
     }
 
     async fn read_record<T: DeserializeOwned>(&self, place: RecordPlace<'_>) -> Result<Option<Identified<T>>> {
@@ -859,10 +853,7 @@ impl RegisterStore {
     /// Sends one offer once, and says what became of it. An error says that it did not land.
     async fn offer<T: DeserializeOwned>(&self, place: RecordPlace<'_>, offer: Offer) -> Result<Landing<Tag>> {
         let Offer { precondition, write, bytes } = offer;
-        let reply = match &precondition {
-            WritePrecondition::Absent => self.create(place.key, bytes).await,
-            WritePrecondition::Matches { tag, .. } => self.replace(tag, bytes).await,
-        };
+        let reply = self.send_offer(place.key, &precondition, bytes).await;
         if rtdb_buggify::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
         }
@@ -870,6 +861,13 @@ impl RegisterStore {
             SettledLanding::Landed(tag) => Ok(Landing::Landed(tag)),
             SettledLanding::NotLanded => Ok(Landing::NotLanded),
             SettledLanding::Unknown => Ok(self.settle_unknown_offer::<T>(place, &precondition, write).await),
+        }
+    }
+
+    async fn send_offer(&self, key: &str, condition: &WritePrecondition, bytes: Bytes) -> Result<CasOutcome> {
+        match condition {
+            WritePrecondition::Absent => self.create(key, bytes).await,
+            WritePrecondition::Matches { tag, .. } => self.replace(tag, bytes).await,
         }
     }
 
@@ -968,28 +966,31 @@ impl RegisterStore {
         let mut names = BTreeSet::new();
         let mut walk = ListingWalk::begin();
         let context = self.context.current();
-        let page_limit = if rtdb_buggify::buggify!("store::short_register_pages") {
-            1
-        } else {
-            rtdb_blob::DEFAULT_LIST_PAGE_LIMIT
-        };
+        let page_limit = answer_step::page_size(
+            rtdb_buggify::buggify!("store::short_register_pages"), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT,
+        );
         while let Some(after) = walk.asks() {
             let page = self.space.list_page(directory.as_ref(), after, page_limit, &context).await.map_err(read_error)?;
             for meta in page.entries {
                 let key = meta.key.as_str();
-                if let Some(name) = select(key) {
-                    register_object_key(key)?;
-                    names.insert(name.to_owned());
-                    if names.len() > limit {
-                        names.pop_last();
-                    }
-                }
+                retain_name(&mut names, limit, key, select(key))?;
             }
             walk.advance(page.next, directory.as_ref())
                 .map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))?;
         }
         Ok(names.into_iter().collect())
     }
+}
+
+fn retain_name(names: &mut BTreeSet<String>, limit: usize, key: &str, selected: Option<&str>) -> Result<()> {
+    if let Some(name) = selected {
+        register_object_key(key)?;
+        names.insert(name.to_owned());
+        if answer_step::discard_last(names.len(), limit) {
+            names.pop_last();
+        }
+    }
+    Ok(())
 }
 
 /// [`ListingWalk::resume`] at the place that an earlier walk kept.
@@ -1086,14 +1087,10 @@ impl<T> Register<T> {
         let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.space
             .list_children(&directory, request, &self.store.context.current()).await.map_err(read_error)?;
         let keys = keys.into_iter().filter_map(|key| {
-            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(valid_component)
-                && let Ok(address) = RegisterKey::parse(self.family, key.as_str())
-            {
-                Some(address)
-            } else {
-                unreadable += 1;
-                None
-            }
+            let direct = key.as_str().strip_prefix(prefix.as_str()).is_some_and(valid_component);
+            let child = answer_step::direct_child(direct, RegisterKey::parse(self.family, key.as_str()));
+            if child.is_none() { unreadable += 1; }
+            child
         }).collect();
         Ok(ChildPage { keys, child_prefixes, unreadable, missing_names, tail })
     }
@@ -1434,14 +1431,8 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
         next: impl Fn(Option<&T>, NonZeroU64) -> T,
     ) -> Result<NumberedEdit<T>> where T: Clone {
         let ended = self.exchange(key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
-            match numbered_edit::numbering(held.map(&number_of), held.is_some_and(&same), seen) {
-                Ruling::Keep => Ruling::Keep,
-                Ruling::Write(number) => match NonZeroU64::new(number) {
-                    Some(number) => Ruling::Write(next(held, number)),
-                    None => Ruling::Refuse(held.cloned()),
-                },
-                Ruling::Refuse(()) => Ruling::Refuse(held.cloned()),
-            }
+            let ruling = numbered_edit::numbering(held.map(&number_of), held.is_some_and(&same), seen);
+            numbered_ruling(ruling, held, &next)
         }).await?;
         numbered_result(key, ended)
     }
@@ -1453,6 +1444,19 @@ fn told_send_outcome(outcome: Told<Tag, Anomaly>) -> Result<SendOutcome> {
         Told::NotDone => Ok(SendOutcome::NotApplied),
         Told::Unknown => Ok(SendOutcome::Unknown),
         Told::Failed(error) => Err(error),
+    }
+}
+
+fn numbered_ruling<T: Clone>(
+    ruling: Ruling<u64, ()>, held: Option<&T>, next: impl FnOnce(Option<&T>, NonZeroU64) -> T,
+) -> Ruling<T, Option<T>> {
+    match ruling {
+        Ruling::Keep => Ruling::Keep,
+        Ruling::Write(number) => match NonZeroU64::new(number) {
+            Some(number) => Ruling::Write(next(held, number)),
+            None => Ruling::Refuse(held.cloned()),
+        },
+        Ruling::Refuse(()) => Ruling::Refuse(held.cloned()),
     }
 }
 

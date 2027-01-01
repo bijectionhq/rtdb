@@ -355,6 +355,68 @@ pub(super) fn is_non_nil_bytes(bytes: &[u8; 16]) -> bool {
     false
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == !(evidence is Absent),
+    out.1 == (evidence is Own),
+    out.2 == (evidence is Predecessor),
+))]
+pub(super) fn settlement_flags(evidence: WriteEvidence) -> (bool, bool, bool) {
+    match evidence {
+        WriteEvidence::Absent => (false, false, false),
+        WriteEvidence::Own => (true, true, false),
+        WriteEvidence::Predecessor => (true, false, true),
+        WriteEvidence::Other => (true, false, false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match raw {
+    DeleteReply::Deleted => out == Answer::<D, E>::Done(deleted),
+    DeleteReply::Missing => out == Answer::<D, E>::Done(absent),
+    DeleteReply::Conflict => out is Refused,
+}))]
+pub(super) fn delete_result<D, E>(raw: DeleteReply, deleted: D, absent: D) -> Answer<D, E> {
+    match delete_reply_answer(raw) {
+        Answer::Done(DeleteDone::Deleted) => Answer::Done(deleted),
+        Answer::Done(DeleteDone::Absent) => Answer::Done(absent),
+        Answer::Refused => Answer::Refused,
+        Answer::Unanswered => Answer::Unanswered,
+        Answer::Failed(error) => Answer::Failed(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match read {
+    None => out == missing,
+    Some((same, changed)) => out == if same { unchanged } else { changed },
+}))]
+pub(super) fn revalidated<T>(read: Option<(bool, T)>, missing: T, unchanged: T) -> T {
+    match read {
+        None => missing,
+        Some((true, _)) => unchanged,
+        Some((false, changed)) => changed,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (distinct > limit)))]
+pub(super) fn discard_last(distinct: usize, limit: usize) -> bool {
+    distinct > limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if short { 1usize } else { normal }))]
+pub(super) fn page_size(short: bool, normal: usize) -> usize {
+    if short { 1 } else { normal }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(key) ==> direct && parsed == Result::<K, E>::Ok(key),
+    out is None <==> !direct || parsed is Err,
+))]
+pub(super) fn direct_child<K, E>(direct: bool, parsed: Result<K, E>) -> Option<K> {
+    match parsed {
+        Ok(key) if direct => Some(key),
+        Ok(_) | Err(_) => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
