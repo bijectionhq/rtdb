@@ -1,6 +1,6 @@
 use super::*;
 use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
-use arrow_array::{ArrayRef, StringArray};
+use arrow_array::{ArrayRef, Int64Array, StringArray};
 use arrow_schema::Field;
 use rtdb_budget::memory::MemoryBudget;
 
@@ -47,4 +47,42 @@ fn join_locations_respect_empty_pages_short_tails_and_duplicate_byte_keys() {
         drop(index);
         assert_eq!(memory.used_bytes(), before);
     }
+}
+
+#[test]
+fn links_are_funded_only_on_the_first_repeated_non_null_key() {
+    let limit = 1 << 20;
+    let exec = TestExecution::new(TestOptions::default(), limit);
+    let memory = &exec.context.memory;
+    let input = |last| {
+        let keys = vec![None, Some(i64::MAX), Some(0), None, Some(i64::MIN), Some(17), Some(22), Some(last)];
+        [page(Arc::new(Int64Array::from(keys)), memory)]
+    };
+    let (unique, repeated) = (input(23), input(0));
+    let probe = page(Arc::new(Int64Array::from(vec![Some(0), None, Some(22)])), memory);
+    let before = memory.used_bytes();
+    let index = FlatJoinIndex::try_build(&unique, 0, 8, &exec).unwrap().unwrap();
+    assert!(matches!(index.links, BuildLinks::Unique));
+    let bytes = memory.used_bytes() - before;
+    let bound = index.bind(&unique, &probe, 0).unwrap();
+    assert_eq!(bound.find(0).unwrap().count(), 1);
+    assert_eq!(bound.find(0).unwrap().rows().collect::<Vec<_>>(), [(2, (0, 2))]);
+    assert!(bound.find(1).is_none());
+    drop(index);
+
+    let hold = memory.reserve(limit - before - bytes).unwrap();
+    assert!(FlatJoinIndex::try_build(&repeated, 0, 8, &exec).unwrap().is_none());
+    assert_eq!(memory.used_bytes(), limit - bytes);
+    assert!(FlatJoinIndex::try_build(&unique, 0, 8, &exec).unwrap().is_some());
+    drop(hold);
+    let index = FlatJoinIndex::try_build(&repeated, 0, 8, &exec).unwrap().unwrap();
+    assert_eq!(memory.used_bytes() - before, bytes + 8 * size_of::<Row<u32>>());
+    let bound = index.bind(&repeated, &probe, 0).unwrap();
+    let zero = bound.find(0).unwrap();
+    assert_eq!(zero.count(), 2);
+    assert_eq!(zero.rows().collect::<Vec<_>>(), [(2, (0, 2)), (7, (0, 7))]);
+    assert!(bound.find(1).is_none());
+    assert_eq!(bound.find(2).unwrap().count(), 1);
+    drop(index);
+    assert_eq!(memory.used_bytes(), before);
 }

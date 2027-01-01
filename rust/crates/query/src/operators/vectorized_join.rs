@@ -87,10 +87,43 @@ pub(crate) struct FlatJoinIndex {
     kind: KeyKind,
     key: usize,
     positions: BuildPositions,
-    /// Each row keeps how many rows have its key, at the first of them only.
-    rows: Chains<u32>,
+    links: BuildLinks,
     firsts: FirstRows,
     _reservation: Arc<MemoryReservation>,
+}
+
+/// A unique build key needs only the first row already in its slot.
+enum BuildLinks {
+    Unique,
+    Repeated { chains: Chains<u32>, _reservation: Arc<MemoryReservation> },
+}
+
+struct DuplicateRuns {
+    runs: Runs<u32>,
+    reservation: Arc<MemoryReservation>,
+    _ends: Arc<MemoryReservation>,
+}
+
+impl DuplicateRuns {
+    /// Before the first duplicate each ordinal stands alone. Null ordinals have no slot and are never followed.
+    fn start(work: &dyn BatchWork, rows: usize, seen: usize) -> Result<Option<Self>> {
+        let Some((links, ends)) = array_bytes(rows, size_of::<Row<u32>>()).zip(array_bytes(rows, size_of::<u32>())) else {
+            return Ok(None);
+        };
+        let Some(reservation) = work.memory().try_reserve(links) else { return Ok(None) };
+        let Some(ends) = work.memory().try_reserve(ends) else { return Ok(None) };
+        let mut runs = Runs::new();
+        runs.reserve(rows);
+        for ordinal in 0..seen {
+            work.check_cancelled_at(ordinal)?;
+            runs.start(1).ok_or_else(super::errors::join_size_error)?;
+        }
+        Ok(Some(Self { runs, reservation, _ends: ends }))
+    }
+
+    fn finish(self) -> BuildLinks {
+        BuildLinks::Repeated { chains: self.runs.finish(), _reservation: self.reservation }
+    }
 }
 
 fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(KeyKind, usize)> {
@@ -106,17 +139,7 @@ fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(Key
 
 fn reservation_bytes(rows: usize, size: usize, is_bytes: bool, positions: &BuildPositions) -> Option<usize> {
     let slot = vectorized_join_step::slot_width(is_bytes, size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>());
-    index_storage(rows, positions.row_bytes() + size_of::<Row<u32>>(), size, slot)
-}
-
-fn reserve_index(
-    work: &dyn BatchWork, rows: usize, size: usize, is_bytes: bool, positions: &BuildPositions,
-) -> Option<(Arc<MemoryReservation>, Arc<MemoryReservation>)> {
-    let bytes = reservation_bytes(rows, size, is_bytes, positions)?;
-    let memory = work.memory();
-    let index = memory.try_reserve(bytes)?;
-    let ends = memory.try_reserve(array_bytes(rows, size_of::<u32>())?)?;
-    Some((index, ends))
+    index_storage(rows, positions.row_bytes(), size, slot)
 }
 
 fn append_row(runs: &mut Runs<u32>, first: Option<usize>, ordinal: usize) -> Result<()> {
@@ -139,39 +162,44 @@ impl FlatJoinIndex {
         let Some((kind, size)) = build_layout(batches, key, rows) else { return Ok(None) };
         let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
         let Some(mut positions) = BuildPositions::layout(batches) else { return Ok(None) };
-        let Some((reservation, _ends)) = reserve_index(work, rows, size, is_bytes, &positions) else { return Ok(None) };
+        let Some(bytes) = reservation_bytes(rows, size, is_bytes, &positions) else { return Ok(None) };
+        let Some(reservation) = work.memory().try_reserve(bytes) else { return Ok(None) };
         if let BuildPositions::Explicit(entries) = &mut positions { entries.reserve_exact(rows); }
         let mut index = Self {
             kind,
             key,
             positions,
-            rows: Runs::new().finish(),
+            links: BuildLinks::Unique,
             firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
         };
-        let Some(chains) = index.populate(batches, rows, work)? else { return Ok(None) };
-        index.rows = chains;
+        let Some(links) = index.populate(batches, rows, work)? else { return Ok(None) };
+        index.links = links;
         Ok(Some(index))
     }
 
-    fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<Chains<u32>>> {
-        let mut runs = Runs::new();
-        runs.reserve(rows);
+    fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<BuildLinks>> {
+        let mut duplicates = None;
+        let mut ordinal = 0;
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
             let Some((_, column)) = batch.columns.get(self.key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
                 return Ok(None);
             };
             for row in 0..batch.len {
-                let ordinal = runs.len();
                 work.check_cancelled_at(ordinal)?;
                 if let BuildPositions::Explicit(entries) = &mut self.positions {
                     entries.push((page as u32, row as u32));
                 }
                 let first = self.first_of(batches, column.cell(row), ordinal)?;
-                append_row(&mut runs, first, ordinal)?;
+                if duplicates.is_none() && first.is_some_and(|head| head != ordinal) {
+                    let Some(links) = DuplicateRuns::start(work, rows, ordinal)? else { return Ok(None) };
+                    duplicates = Some(links);
+                }
+                if let Some(links) = &mut duplicates { append_row(&mut links.runs, first, ordinal)?; }
+                ordinal += 1;
             }
         }
-        Ok(Some(runs.finish()))
+        Ok(Some(duplicates.map_or(BuildLinks::Unique, DuplicateRuns::finish)))
     }
 
     /// The first build row with the key of build row `ordinal`, which may be that row. `None` for a NULL key.
@@ -283,13 +311,22 @@ pub(crate) struct EqualRows<'a> {
 
 impl<'a> EqualRows<'a> {
     /// How many there are, at least one.
-    pub(crate) fn count(self) -> usize { self.index.rows.item(self.first.number()) as usize }
+    pub(crate) fn count(self) -> usize {
+        match &self.index.links {
+            BuildLinks::Unique => 1,
+            BuildLinks::Repeated { chains, .. } => chains.item(self.first.number()) as usize,
+        }
+    }
 
     /// Their numbers and positions in input order.
     #[inline]
     pub(crate) fn rows(self) -> impl Iterator<Item = (usize, (usize, usize))> + use<'a> {
         let index = self.index;
-        std::iter::successors(Some(self.first.number()), move |&row| index.rows.after(row))
+        let links = match &index.links {
+            BuildLinks::Unique => None,
+            BuildLinks::Repeated { chains, .. } => Some(chains),
+        };
+        std::iter::successors(Some(self.first.number()), move |&row| links?.after(row))
             .map(move |row| (row, index.positions.position(row)))
     }
 }
