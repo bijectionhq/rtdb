@@ -6,7 +6,7 @@ mod index_derive_w50_step;
 mod epoch_step;
 use epoch_step::{ErasedEpochs, Immediate};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_fold_persisted::{
     index::sql,
@@ -131,8 +131,25 @@ fn due_rows(held: &PlaceEpochs, time: i64) -> BTreeSet<Iid> {
 }
 
 type SqlEdits = BTreeMap<Vec<u8>, SqlTextWriteEdit>;
-type SqlRows = BTreeMap<Iid, Vec<StoredEvent>>;
+type SqlRows<'a> = BTreeMap<Iid, SqlHistory<'a>>;
 type PlaceWork = (Vec<u8>, SourceDeltas, Option<PlaceEpochs>, BTreeSet<TextLabel>, PlaceStep);
+
+/// A row as read, followed by its events in this write. A complete recount can have a longer prefix
+/// than the versions needed to derive the signed changes.
+struct SqlHistory<'a> {
+    rows: Cow<'a, [StoredEvent]>,
+    before: usize,
+}
+
+impl<'a> SqlHistory<'a> {
+    fn held(rows: &'a [StoredEvent]) -> Self { Self { rows: Cow::Borrowed(rows), before: rows.len() } }
+
+    fn written(&self) -> &[StoredEvent] { self.rows.split_at(self.before).1 }
+}
+
+impl AsRef<[StoredEvent]> for SqlHistory<'_> {
+    fn as_ref(&self) -> &[StoredEvent] { &self.rows }
+}
 
 struct TextRecord<'a> {
     recorded: Option<&'a SqlTextWriteProjections>,
@@ -152,11 +169,10 @@ struct TextTable<'a> {
     time: i64,
     cut: rtdb_storage_encoding::coord::TimedCut,
     floor: Version,
-    events: Vec<StoredEvent>,
-    written_rows: SqlRows,
+    written_rows: SqlRows<'a>,
     iids: BTreeSet<Iid>,
     labels: BTreeMap<VersionId, TextLabel>,
-    corpus: Option<SqlRows>,
+    corpus: Option<SqlRows<'a>>,
 }
 
 /// Derives SQL entries at apply over the same row history used by file repair.
@@ -292,16 +308,14 @@ impl<'a> TextTable<'a> {
         meta: &DbHead, at: u64, time: i64, rows: sql::WrittenRows,
     ) -> Self {
         let visibility = meta.visibility(table).cloned();
-        let (events, mut written_rows) = rows.into_parts();
+        let (events, written_rows) = rows.into_parts();
         let iids: BTreeSet<_> = written_rows.keys().copied().collect();
         let labels = written_rows.values().flatten().chain(&events)
             .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
-        for event in &events {
-            written_rows.entry(event.iid).or_default().push(event.clone());
-        }
+        let written_rows = written_histories(written_rows, events);
         Self {
             table, class, histories, snapshot, visibility, at, time, cut: meta.head(), floor: meta.floor_version(),
-            events, written_rows, iids, labels, corpus: None,
+            written_rows, iids, labels, corpus: None,
         }
     }
 
@@ -371,14 +385,14 @@ impl<'a> TextTable<'a> {
     }
 
     fn rebuild_due(&mut self, target: &IndexTarget<'_>, work: &[PlaceWork]) -> Result<PlaceSourceDeltas> {
-        let Self { table, snapshot, histories, class, visibility, events, corpus: rows, .. } = self;
+        let Self { table, snapshot, histories, class, visibility, written_rows, corpus: rows, .. } = self;
         let (time, at) = (self.time, self.at);
         let due_places: BTreeSet<_> = work.iter().filter(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time))
             .map(|(place, ..)| place.as_slice()).collect();
         if due_places.is_empty() { return Ok(PlaceSourceDeltas::new()); }
         let corpus = match rows {
             Some(corpus) => &*corpus,
-            None => &*rows.insert(rows_after_write(table, snapshot, *histories, events)?),
+            None => &*rows.insert(rows_after_write(stored_rows(table, snapshot, *histories)?, written_rows)),
         };
         rebuild_partitions(target, class, corpus.values(), snapshot, visibility.as_ref(), at, time, &due_places)
     }
@@ -408,7 +422,8 @@ impl<'a> TextTable<'a> {
     fn read_due(
         &self, target: &IndexTarget<'_>, work: &[PlaceWork], due_iids: BTreeSet<Iid>,
         written_places: &BTreeSet<&[u8]>, publication: &mut TextPublication<'_>,
-    ) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
+    ) -> Result<(BTreeSet<Iid>, Vec<SqlHistory<'a>>)> {
+        if due_iids.is_empty() { return Ok((due_iids, Vec::new())); }
         let (table, histories, time) = (self.table, self.histories, self.time);
         // A row that is left keeps the boundary that passed. So a read still counts from the rows, and the next write finds it.
         let held = work.iter().filter_map(|(place, _, previous, ..)| Some((place.as_slice(), previous.as_ref()?)))
@@ -417,7 +432,7 @@ impl<'a> TextTable<'a> {
         due_rows_with_room(due_iids, &held, due_room(publication, &mut unbounded),
             |iid| {
                 let history = histories.standing(table, iid, Timestamp(time))?;
-                Ok(histories.aside_of(table, history).is_empty().then(|| history.to_vec()))
+                Ok(histories.aside_of(table, history).is_empty().then_some(history))
             },
             |history| rebuild_partitions(target, self.class, [history], self.snapshot, self.visibility.as_ref(), self.at, time, written_places),
         )
@@ -571,48 +586,51 @@ fn due_room<'r>(publication: &'r mut TextPublication<'_>, unbounded: &'r mut Due
 /// The rows of `due` for which `room` has room, in order, and the histories of those that have one. `held` are the counts that
 /// the new counts of a row, from `count`, replace. A row that `read` gives no history of lacks a cell that no reader decodes. It
 /// is left, so it holds up no write of another row, and waits until it is erased.
-fn due_rows_with_room(
+fn due_rows_with_room<'a>(
     due: BTreeSet<Iid>, held: &BTreeMap<&[u8], &PlaceEpochs>, room: &mut DueRoom,
-    read: impl Fn(Iid) -> Result<Option<Vec<StoredEvent>>>, count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>,
-) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
-    let mut counted = (BTreeSet::new(), Vec::new());
+    read: impl Fn(Iid) -> Result<Option<&'a [StoredEvent]>>, count: impl Fn(&[StoredEvent]) -> Result<PlaceSourceDeltas>,
+) -> Result<(BTreeSet<Iid>, Vec<SqlHistory<'a>>)> {
+    let (mut taken, mut histories) = (BTreeSet::new(), Vec::new());
     let mut due = due.into_iter();
     let mut wanted = DUE_ROWS;
-    while room.is_open() {
-        let page: Vec<_> = due.by_ref().take(wanted).collect();
-        if page.is_empty() { break; }
-        if !take_page(read_page(page, &read)?, held, room, &count, &mut counted)? { break; }
+    let mut page = Vec::new();
+    while room.is_open() && due.len() != 0 {
+        read_page(due.by_ref().take(wanted), &read, &mut page)?;
+        for (iid, history) in page.drain(..) {
+            if !room.take(replaced_bytes(iid, held, count(history)?)?) { return Ok((taken, histories)); }
+            taken.insert(iid);
+            if !history.is_empty() { histories.push(SqlHistory::held(history)); }
+        }
         wanted = derive_step::next_round(wanted);
     }
-    Ok(counted)
+    Ok((taken, histories))
 }
 
-/// The readable histories of a page. Each one is asked for before the first refusal, so that one more round of reads brings the
-/// whole page.
-fn read_page(page: Vec<Iid>, read: impl Fn(Iid) -> Result<Option<Vec<StoredEvent>>>) -> Result<Vec<(Iid, Vec<StoredEvent>)>> {
-    let read: Vec<_> = page.iter().map(|&iid| read(iid)).collect();
-    let histories = read.into_iter().collect::<Result<Vec<_>>>()?;
-    Ok(page.into_iter().zip(histories).filter_map(|(iid, history)| Some((iid, history?))).collect())
-}
-
-/// Takes the rows of a page in order, and answers false at the first one that `room` refuses.
-fn take_page(
-    page: Vec<(Iid, Vec<StoredEvent>)>, held: &BTreeMap<&[u8], &PlaceEpochs>, room: &mut DueRoom,
-    count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>, (taken, histories): &mut (BTreeSet<Iid>, Vec<Vec<StoredEvent>>),
-) -> Result<bool> {
-    for (iid, history) in page {
-        if !room.take(replaced_bytes(iid, held, count(&history)?)?) { return Ok(false); }
-        taken.insert(iid);
-        if !history.is_empty() { histories.push(history); }
+/// Ask for the complete page before reporting its first refusal.
+fn read_page<'a>(
+    wanted: impl ExactSizeIterator<Item = Iid>, read: impl Fn(Iid) -> Result<Option<&'a [StoredEvent]>>,
+    page: &mut Vec<(Iid, &'a [StoredEvent])>,
+) -> Result<()> {
+    page.reserve_exact(wanted.len());
+    let mut status = Ok(());
+    for iid in wanted {
+        let found = read(iid);
+        if status.is_ok() {
+            status = found.map(|history| {
+                if let Some(history) = history { page.push((iid, history)); }
+            });
+        }
     }
-    Ok(true)
+    status
 }
 
 /// What the new counts `counted` of one row take in a record, over each place whose `held` counts they replace.
 fn replaced_bytes(iid: Iid, held: &BTreeMap<&[u8], &PlaceEpochs>, mut counted: PlaceSourceDeltas) -> Result<usize> {
     let mut bytes = 0_usize;
+    if held.is_empty() { return Ok(bytes); }
+    let replaced = BTreeSet::from([iid]);
     for (place, previous) in held {
-        let changes = previous.replace_written_sources(&BTreeSet::from([iid]), counted.remove(*place).unwrap_or_default())?;
+        let changes = previous.replace_written_sources(&replaced, counted.remove(*place).unwrap_or_default())?;
         bytes = changes.values().map(count_bytes).fold(bytes, derive_step::add_bytes);
     }
     Ok(bytes)
@@ -713,21 +731,37 @@ fn initialize_epochs(
     Ok(())
 }
 
-fn rows_after_write(
-    table: &TableRef, snapshot: &Snapshot, histories: &dyn RowHistories, events: &[StoredEvent],
-) -> Result<BTreeMap<Iid, Vec<StoredEvent>>> {
-    let mut rows = stored_rows(table, snapshot, histories)?;
+fn written_histories(
+    previous: BTreeMap<Iid, Vec<StoredEvent>>, events: Vec<StoredEvent>,
+) -> SqlRows<'static> {
+    let mut rows: SqlRows<'static> = previous.into_iter().map(|(iid, held)| {
+        (iid, SqlHistory { before: held.len(), rows: Cow::Owned(held) })
+    }).collect();
     for event in events {
-        rows.entry(event.iid).or_default().push(event.clone());
+        rows.entry(event.iid).or_insert_with(|| SqlHistory::held(&[])).rows.to_mut().push(event);
     }
-    Ok(rows)
+    rows
+}
+
+/// Only a whole-table recount needs a second image of a written row.
+fn rows_after_write<'a>(mut rows: SqlRows<'a>, written: &SqlRows<'_>) -> SqlRows<'a> {
+    for (&iid, history) in written {
+        let updates = history.written();
+        if updates.is_empty() { continue; }
+        let row = rows.entry(iid).or_insert_with(|| SqlHistory::held(&[]));
+        let mut joined = Vec::with_capacity(row.rows.len() + updates.len());
+        joined.extend_from_slice(&row.rows);
+        joined.extend_from_slice(updates);
+        row.rows = Cow::Owned(joined);
+    }
+    rows
 }
 
 /// The rows of a stored table. A table that no snapshot holds has none.
-fn stored_rows(table: &TableRef, snapshot: &Snapshot, histories: &dyn RowHistories) -> Result<BTreeMap<Iid, Vec<StoredEvent>>> {
+fn stored_rows<'a>(table: &TableRef, snapshot: &Snapshot, histories: &'a dyn RowHistories) -> Result<SqlRows<'a>> {
     if !snapshot.contains_table(table) { return Ok(BTreeMap::new()); }
     Ok(histories.catalog_rows(table)?.into_iter()
-        .filter_map(|history| Some((history.first()?.iid, history.to_vec()))).collect())
+        .filter_map(|history| Some((history.first()?.iid, SqlHistory::held(history)))).collect())
 }
 
 /// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts,
@@ -780,12 +814,13 @@ fn counted_times(history: &[StoredEvent], time: i64) -> BTreeSet<i64> {
     history.iter().map(|event| event.valid_time.lower().0).filter(|from| derive_step::begins_later(*from, time)).chain([time]).collect()
 }
 
-fn rebuild_partitions<'a>(
-    target: &IndexTarget<'_>, class: &PlacementClass, rows: impl IntoIterator<Item = &'a Vec<StoredEvent>>,
+fn rebuild_partitions(
+    target: &IndexTarget<'_>, class: &PlacementClass, rows: impl IntoIterator<Item = impl AsRef<[StoredEvent]>>,
     snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>, at: u64, time: i64, due_places: &BTreeSet<&[u8]>,
 ) -> Result<PlaceSourceDeltas> {
     let mut rebuilt = PlaceSourceDeltas::new();
     for history in rows {
+        let history = history.as_ref();
         let entries = sql::current_text_entries(target, class, history, at, time)?;
         let labels = history_labels(history, visibility, snapshot);
         for (place, partitions) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
@@ -982,7 +1017,7 @@ mod tests {
         let (damaged, sound) = (Iid([1; 16]), Iid([2; 16]));
         let (taken, histories) = due_rows_with_room(
             BTreeSet::from([damaged, sound]), &BTreeMap::new(), &mut DueRoom::unbounded(),
-            |iid| Ok((iid != damaged).then(Vec::new)), |_| Ok(PlaceSourceDeltas::new()),
+            |iid| Ok((iid != damaged).then_some(&[])), |_| Ok(PlaceSourceDeltas::new()),
         )?;
         assert_eq!((taken, histories.len()), (BTreeSet::from([sound]), 0));
         Ok(())
@@ -1001,6 +1036,57 @@ mod tests {
                     Value::Binary(rtdb_storage_encoding::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
+    }
+
+    #[test]
+    fn a_recount_joins_the_written_suffix_once_and_borrows_untouched_rows() {
+        let event = |id, body: &str| put(id, "east", body, Interval::ALL);
+        let first = event(1, "first");
+        let bytes = |event: &StoredEvent| {
+            let StoredOperation::Put(fields) = &event.operation else { unreachable!() };
+            let Value::Utf8(body) = &fields["body"] else { unreachable!() };
+            body.as_ptr()
+        };
+        let owner = bytes(&first);
+        let (a, b, c) = (first.iid, Iid([2; 16]), Iid([3; 16]));
+        let before = BTreeMap::from([(a, vec![event(1, "prior")]), (c, Vec::new())]);
+        let written = written_histories(before, vec![first, event(3, "new"), event(1, "last")]);
+        assert_eq!(bytes(&written[&a].written()[0]), owner);
+        assert_eq!(written[&a].written(), [event(1, "first"), event(1, "last")]);
+        let older = [event(1, "prior"), event(1, "oldest")];
+        let untouched = [event(2, "kept")];
+        let catalog = BTreeMap::from([(a, SqlHistory::held(&older)), (b, SqlHistory::held(&untouched))]);
+        let all = rows_after_write(catalog, &written);
+        assert_eq!(all[&a].as_ref(), [event(1, "prior"), event(1, "oldest"), event(1, "first"), event(1, "last")]);
+        assert_eq!(all[&b].as_ref().as_ptr(), untouched.as_ptr());
+        assert_eq!(all[&c].as_ref(), [event(3, "new")]);
+    }
+
+    #[test]
+    fn due_histories_borrow_their_events_and_a_refusal_still_reads_the_complete_page() -> Result<()> {
+        use std::cell::Cell;
+
+        let history = [put(1, "", "kept", Interval::ALL)];
+        let (_, found) = due_rows_with_room(
+            BTreeSet::from([history[0].iid]), &BTreeMap::new(), &mut DueRoom::unbounded(),
+            |_| Ok(Some(history.as_slice())), |_| Ok(PlaceSourceDeltas::new()),
+        )?;
+        assert_eq!(found[0].as_ref().as_ptr(), history.as_ptr());
+
+        let visits = Cell::new(0);
+        let due = (0..=DUE_ROWS).map(|id| Iid([id as u8; 16])).collect();
+        let outcome = due_rows_with_room(
+            due, &BTreeMap::new(), &mut DueRoom::unbounded(),
+            |iid| {
+                visits.set(visits.get() + 1);
+                if iid == Iid([0; 16]) { return Err(corrupt_statistics_entry()); }
+                Err(crate::errors::invalid_record())
+            },
+            |_| unreachable!(),
+        );
+        assert!(matches!(outcome, Err(cause) if cause.code == rtdb_index::errors::CORRUPT_SECTION));
+        assert_eq!(visits.get(), DUE_ROWS);
+        Ok(())
     }
 
     #[test]
