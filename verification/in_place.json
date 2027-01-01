@@ -230856,6 +230856,8 @@
     },
     "rust/crates/typed-plan": {
       "required": {
+        "rtdb_typed_plan::planning::scope_admitted::rejection_name": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+        "rtdb_typed_plan::planning::scope_admitted::basis_name": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
         "rtdb_typed_plan::algebra::algebra_step::clock_bound": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
         "rtdb_typed_plan::algebra::algebra_step::ends_at_depth": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
         "rtdb_typed_plan::algebra::algebra_step::grouped_rows": "rust/crates/typed-plan/src/algebra/algebra_step.rs",
@@ -230915,6 +230917,18 @@
         "rtdb_typed_plan::section_access::order_refusal": "rust/crates/typed-plan/src/section_access.rs"
       },
       "controls": {
+        "rejection_name_mislabel": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::rejection_name",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "RejectionReason::DisallowedByScope => \"disallowed_by_scope\",",
+          "replace": "RejectionReason::DisallowedByScope => \"requires_exact_answer\","
+        },
+        "basis_name_mislabel": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::basis_name",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "SelectionBasis::OnlyLegalCandidate => \"only_legal_candidate\",",
+          "replace": "SelectionBasis::OnlyLegalCandidate => \"complete_zero\","
+        },
         "anonymous_pair": {
           "function": "rtdb_typed_plan::algebra::properties::Identity::is_stable",
           "file": "rust/crates/typed-plan/src/algebra/properties.rs",

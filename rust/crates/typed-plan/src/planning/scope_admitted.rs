@@ -142,3 +142,85 @@ impl RejectionReason {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (clear || !tells_of_data(self))))]
     pub const fn is_shown(self, clear: bool) -> bool { clear || !self.is_data_dependent() }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match value {
+        SelectionBasis::OnlyLegalCandidate => out@ == "only_legal_candidate"@,
+        SelectionBasis::CompleteZero => out@ == "complete_zero"@,
+        SelectionBasis::CostEstimated => out@ == "cost_estimated"@,
+        SelectionBasis::DeclarativePreference => out@ == "declarative_preference"@,
+        SelectionBasis::AdaptiveRuntime => out@ == "adaptive_runtime"@,
+        SelectionBasis::DeterministicFallback => out@ == "deterministic_fallback"@,
+    },
+))]
+pub(super) const fn basis_name(value: SelectionBasis) -> &'static str {
+    match value {
+        SelectionBasis::OnlyLegalCandidate => "only_legal_candidate",
+        SelectionBasis::CompleteZero => "complete_zero",
+        SelectionBasis::CostEstimated => "cost_estimated",
+        SelectionBasis::DeclarativePreference => "declarative_preference",
+        SelectionBasis::AdaptiveRuntime => "adaptive_runtime",
+        SelectionBasis::DeterministicFallback => "deterministic_fallback",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match value {
+        RejectionReason::DisallowedByScope => out@ == "disallowed_by_scope"@,
+        RejectionReason::RequiresExactAnswer => out@ == "requires_exact_answer"@,
+        RejectionReason::ContinuationForbidsApproximate => out@ == "continuation_forbids_approximate"@,
+        RejectionReason::StagedOverlayPresent => out@ == "staged_overlay_present"@,
+        RejectionReason::ExpiryProjectionRequired => out@ == "expiry_projection_required"@,
+        RejectionReason::ValidTimeIncompatible => out@ == "valid_time_incompatible"@,
+        RejectionReason::RowExclusionSensitive => out@ == "row_exclusion_sensitive"@,
+        RejectionReason::MissingIndex => out@ == "missing_index"@,
+        RejectionReason::OrderNotSatisfied => out@ == "order_not_satisfied"@,
+        RejectionReason::NonUniqueKey => out@ == "non_unique_key"@,
+        RejectionReason::ResidualPredicatePresent => out@ == "residual_predicate_present"@,
+        RejectionReason::OverflowRequiresCompleteFold => out@ == "overflow_requires_complete_fold"@,
+        RejectionReason::EagerBoundCheckRequired => out@ == "eager_bound_check_required"@,
+        RejectionReason::OverMemoryBound => out@ == "over_memory_bound"@,
+        RejectionReason::NoActiveRouter => out@ == "no_active_router"@,
+        RejectionReason::NoRetainedState => out@ == "no_retained_state"@,
+        RejectionReason::NotDeltaEligible => out@ == "not_delta_eligible"@,
+        RejectionReason::HigherEstimatedCost => out@ == "higher_estimated_cost"@,
+        RejectionReason::SpeculationBudgetExhausted => out@ == "speculation_budget_exhausted"@,
+        RejectionReason::StatisticsUnavailable => out@ == "statistics_unavailable"@,
+        RejectionReason::UnsupportedShape => out@ == "unsupported_shape"@,
+        RejectionReason::StatisticsStale => out@ == "statistics_stale"@,
+    },
+))]
+pub(super) const fn rejection_name(value: RejectionReason) -> &'static str {
+    match value {
+        RejectionReason::DisallowedByScope => "disallowed_by_scope",
+        RejectionReason::RequiresExactAnswer => "requires_exact_answer",
+        RejectionReason::ContinuationForbidsApproximate => "continuation_forbids_approximate",
+        RejectionReason::StagedOverlayPresent => "staged_overlay_present",
+        RejectionReason::ExpiryProjectionRequired => "expiry_projection_required",
+        RejectionReason::ValidTimeIncompatible => "valid_time_incompatible",
+        RejectionReason::RowExclusionSensitive => "row_exclusion_sensitive",
+        RejectionReason::MissingIndex => "missing_index",
+        RejectionReason::OrderNotSatisfied => "order_not_satisfied",
+        RejectionReason::NonUniqueKey => "non_unique_key",
+        RejectionReason::ResidualPredicatePresent => "residual_predicate_present",
+        RejectionReason::OverflowRequiresCompleteFold => "overflow_requires_complete_fold",
+        RejectionReason::EagerBoundCheckRequired => "eager_bound_check_required",
+        RejectionReason::OverMemoryBound => "over_memory_bound",
+        RejectionReason::NoActiveRouter => "no_active_router",
+        RejectionReason::NoRetainedState => "no_retained_state",
+        RejectionReason::NotDeltaEligible => "not_delta_eligible",
+        RejectionReason::HigherEstimatedCost => "higher_estimated_cost",
+        RejectionReason::SpeculationBudgetExhausted => "speculation_budget_exhausted",
+        RejectionReason::StatisticsUnavailable => "statistics_unavailable",
+        RejectionReason::UnsupportedShape => "unsupported_shape",
+        RejectionReason::StatisticsStale => "statistics_stale",
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn receipt_names_distinguish_cost_selection_from_cost_rejection() {
+    assert_eq!(basis_name(SelectionBasis::CostEstimated), "cost_estimated");
+    assert_eq!(rejection_name(RejectionReason::HigherEstimatedCost), "higher_estimated_cost");
+    assert_eq!(rejection_name(RejectionReason::StatisticsStale), "statistics_stale");
+}

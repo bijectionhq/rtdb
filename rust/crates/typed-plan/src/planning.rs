@@ -76,69 +76,13 @@ impl PhysicalStrategy {
 
 impl SelectionBasis {
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::OnlyLegalCandidate => "only_legal_candidate",
-            Self::CompleteZero => "complete_zero",
-            Self::CostEstimated => "cost_estimated",
-            Self::DeclarativePreference => "declarative_preference",
-            Self::AdaptiveRuntime => "adaptive_runtime",
-            Self::DeterministicFallback => "deterministic_fallback",
-        }
+        scope_admitted::basis_name(self)
     }
 }
 
 impl RejectionReason {
     pub const fn as_str(self) -> &'static str {
-        if let Some(name) = self.as_str_scope_temporal() { return name; }
-        if let Some(name) = self.as_str_index_filter() { return name; }
-        if let Some(name) = self.as_str_state_bound() { return name; }
-        self.as_str_cost_stats()
-    }
-
-    const fn as_str_scope_temporal(self) -> Option<&'static str> {
-        match self {
-            Self::DisallowedByScope => Some("disallowed_by_scope"),
-            Self::RequiresExactAnswer => Some("requires_exact_answer"),
-            Self::ContinuationForbidsApproximate => Some("continuation_forbids_approximate"),
-            Self::StagedOverlayPresent => Some("staged_overlay_present"),
-            Self::ExpiryProjectionRequired => Some("expiry_projection_required"),
-            Self::ValidTimeIncompatible => Some("valid_time_incompatible"),
-            _ => None,
-        }
-    }
-
-    const fn as_str_index_filter(self) -> Option<&'static str> {
-        match self {
-            Self::RowExclusionSensitive => Some("row_exclusion_sensitive"),
-            Self::MissingIndex => Some("missing_index"),
-            Self::OrderNotSatisfied => Some("order_not_satisfied"),
-            Self::NonUniqueKey => Some("non_unique_key"),
-            Self::ResidualPredicatePresent => Some("residual_predicate_present"),
-            Self::OverflowRequiresCompleteFold => Some("overflow_requires_complete_fold"),
-            _ => None,
-        }
-    }
-
-    const fn as_str_state_bound(self) -> Option<&'static str> {
-        match self {
-            Self::EagerBoundCheckRequired => Some("eager_bound_check_required"),
-            Self::OverMemoryBound => Some("over_memory_bound"),
-            Self::NoActiveRouter => Some("no_active_router"),
-            Self::NoRetainedState => Some("no_retained_state"),
-            Self::NotDeltaEligible => Some("not_delta_eligible"),
-            _ => None,
-        }
-    }
-
-    const fn as_str_cost_stats(self) -> &'static str {
-        match self {
-            Self::HigherEstimatedCost => "higher_estimated_cost",
-            Self::SpeculationBudgetExhausted => "speculation_budget_exhausted",
-            Self::StatisticsUnavailable => "statistics_unavailable",
-            Self::UnsupportedShape => "unsupported_shape",
-            Self::StatisticsStale => "statistics_stale",
-            _ => "",
-        }
+        scope_admitted::rejection_name(self)
     }
 }
 
