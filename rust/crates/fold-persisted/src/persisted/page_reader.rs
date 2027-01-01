@@ -1087,13 +1087,13 @@ async fn visit_opened_pages_prefetched<M>(
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         while let Some((page, meta, place)) = next_prefetch_slot(file, &mut pending, &mut ahead, lookahead, memory, !in_flight.is_empty()) {
             in_flight.push_back(async move {
-                let decoded = file.admit_event_batch_prepared(page, memory, prepared, true).await;
+                let decoded = file.admit_page(page, memory, prepared, true).await;
                 (page, meta, place, decoded)
             });
         }
         let Some((page, meta, place, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else { break; };
         ahead.end(place);
-        let (events, _, _charge) = decoded?;
+        let (events, _, _charge) = decoded?.into_events();
         on_page(page, meta, events)?;
     }
     Ok(())
