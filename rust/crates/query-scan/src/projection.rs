@@ -22,9 +22,9 @@ fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column
 pub(crate) fn no_batch() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch") }
 
 /// The put leg each event batch stores a resolved row's cells in.
-struct Source {
-    batch: Arc<IndexBatch>,
-    put: StructArray,
+struct Source<'a> {
+    batch: &'a IndexBatch,
+    put: &'a StructArray,
     custody: Arc<MemoryReservation>,
 }
 
@@ -34,13 +34,14 @@ pub fn gather(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], 
     gather_with_funded_columns(rows, sources_in, columns, memory, |position| Ok(derived(position)?.map(|column| (column, None))))
 }
 
-type BatchLegs = (UnionArray, Arc<MemoryReservation>, Vec<(i8, usize)>);
+type BatchLegs<'a> = (&'a UnionArray, Arc<MemoryReservation>, Vec<(i8, usize)>);
 type FundedColumn = (Column, Option<Arc<MemoryReservation>>);
 
-fn resolve_cell(
-    batch: &mut BatchLegs, row_batch: &Arc<IndexBatch>, sources: &mut Vec<Source>, position: usize,
+fn resolve_cell<'a>(
+    batch: &mut BatchLegs<'a>, row_batch: &'a IndexBatch, sources: &mut Vec<Source<'a>>, position: usize,
 ) -> Result<(usize, usize)> {
     let (op, custody, legs) = batch;
+    let op = *op;
     if !projection_step::within_batch(position, op.len()) {
         return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
     }
@@ -48,8 +49,8 @@ fn resolve_cell(
     let source = match projection_step::cached_leg(legs, leg) {
         Some(source) => source,
         None => {
-            let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?.clone();
-            sources.push(Source { batch: Arc::clone(row_batch), put, custody: Arc::clone(custody) });
+            let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?;
+            sources.push(Source { batch: row_batch, put, custody: Arc::clone(custody) });
             legs.push((leg, sources.len() - 1));
             sources.len() - 1
         }
@@ -63,7 +64,7 @@ fn resolve_cell(
 
 fn project(
     name: &str, rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>],
-    sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, memory: &Arc<MemoryBudget>,
+    sources: &[Source<'_>], cells: &Arc<Vec<(usize, usize)>>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if let Some(column) = temporal_column(name, rows) { return Ok((column, None)); }
     if name != "_iid" { return stored(sources, cells, name, memory); }
@@ -102,12 +103,12 @@ fn fund_column(
     Ok(())
 }
 
-fn resolve_sources(
-    rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-) -> Result<(Vec<Source>, Vec<(usize, usize)>)> {
-    let mut sources: Vec<Source> = Vec::new();
+fn resolve_sources<'a>(
+    rows: &[ResolvedRow<(u32, u32)>], sources_in: &'a [Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
+) -> Result<(Vec<Source<'a>>, Vec<(usize, usize)>)> {
+    let mut sources = Vec::new();
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
-    let mut batches: Vec<BatchLegs> = Vec::new();
+    let mut batches = Vec::new();
     let mut index = vec![None; sources_in.len()];
     let mut cells = Vec::with_capacity(rows.len());
     for row in rows {
@@ -120,7 +121,7 @@ fn resolve_sources(
                     .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
                 let owners = funded.column(operation)?.owners();
                 let custody = memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?;
-                batches.push((row_batch.view().operations()?.clone(), custody, Vec::new()));
+                batches.push((row_batch.view().operations()?, custody, Vec::new()));
                 *known = Some(batches.len() - 1);
                 batches.len() - 1
             }
@@ -154,7 +155,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
 }
 
-fn stored_child(source: &Source, name: &str) -> Option<StoredVector> {
+fn stored_child(source: &Source<'_>, name: &str) -> Option<StoredVector> {
     let DataType::Struct(fields) = source.put.data_type() else { return None };
     let (index, field) = fields.iter().enumerate().find(|(_, field)| field.name() == name)?;
     Some((Arc::clone(source.put.column(index)), Arc::clone(field), source.batch.put_field_type(index).cloned(),
@@ -171,7 +172,7 @@ fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
     projection_step::retained(headers, 0, logical_bytes).ok_or_else(size_error)
 }
 
-fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>)
+fn stored(sources: &[Source<'_>], cells: &Arc<Vec<(usize, usize)>>, name: &str, memory: &Arc<MemoryBudget>)
     -> Result<(Column, Option<Arc<MemoryReservation>>)> {
     let children: Vec<_> = sources.iter().map(|source| stored_child(source, name)).collect();
     // A contiguous slice retains the source allocation. Keep its original
@@ -317,6 +318,11 @@ mod tests {
                 valid_time: Interval::ALL,
                 system_time: Interval::ALL,
             });
+            let owners = Arc::strong_count(put.column(0));
+            let (sources, _) = resolve_sources(&rows, std::slice::from_ref(&source), &memory).unwrap();
+            assert!(std::ptr::eq(sources[0].put, put));
+            assert_eq!(Arc::strong_count(put.column(0)), owners);
+            drop(sources);
             let batch = gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
             let column = &batch.columns[0];
             if selection == [0, 1] {
