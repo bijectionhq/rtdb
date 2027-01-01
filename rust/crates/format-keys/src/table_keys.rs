@@ -1,6 +1,6 @@
 //! Storage keys for table files, compacted tries, and their derived artefacts.
 
-use std::{fmt, str::FromStr};
+use std::{borrow::Cow, fmt, str::FromStr};
 
 use rtdb_storage_encoding::coord::Version;
 use {rtdb_storage_encoding::{
@@ -259,7 +259,7 @@ impl TrieKey {
 
     /// The key that the whole of `name` says behind `lead`.
     fn read(name: &str, lead: u8) -> Option<Self> {
-        let plain = name.replacen("-r+", "-r", 1);
+        let plain = if name.contains('+') { Cow::Owned(name.replacen("-r+", "-r", 1)) } else { Cow::Borrowed(name) };
         let (place, end) = table_name::read_place(plain.as_bytes(), 0, lead)?;
         let key = Self::at_place(place)?;
         let valid = table_keys_step::read_key_exact(
@@ -352,9 +352,17 @@ impl ArtefactPack {
     pub const MAX_MEMBERS: usize = 8;
 
     pub fn new(mut members: Vec<TrieKey>) -> Result<Self> {
-        members.sort_by(|a, b| a.part().cmp(b.part()));
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK,
+            "An artefact pack needs bounded, disjoint primary members with a shared recency");
+        if !table_keys_step::pack_members_len_valid(members.len(), Self::MAX_MEMBERS) { return Err(invalid()); }
+        members.sort_unstable_by(|a, b| a.part().cmp(b.part()));
         let recency = members.first().map(TrieKey::recency);
-        let length = members.iter().map(|key| key.to_string().len() + 1).sum::<usize>();
+        let mut text = Vec::new();
+        let length = members.iter().map(|key| {
+            text.clear();
+            table_name::push_place(&mut text, table_name::TRIE, &key.place());
+            text.len() + 1
+        }).sum::<usize>();
         let has_invalid = members.iter().any(|key| key.level() == 0 || Some(key.recency()) != recency);
         let parts: Vec<&[u8]> = members.iter().map(TrieKey::part).collect();
         if !table_keys_step::artefact_pack_valid(
@@ -364,7 +372,7 @@ impl ArtefactPack {
             has_invalid,
             trie_place::all_apart(&parts),
         ) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK, "An artefact pack needs bounded, disjoint primary members with a shared recency"));
+            return Err(invalid());
         }
         Ok(Self(members))
     }
@@ -390,9 +398,8 @@ impl ArtefactOwner {
             Owner::Group(place) => TrieKey::at_place(place).and_then(PartGroup::under).map(Self::Group),
             Owner::Pack(places) => {
                 let members = places.into_iter().map(TrieKey::at_place).collect::<Option<Vec<_>>>()?;
-                let pack = ArtefactPack::new(members.clone());
-                let canonical = pack.as_ref().is_ok_and(|pack| pack.members() == members);
-                table_keys_step::canonical_pack(pack, canonical).map(Self::Pack)
+                let canonical = members.is_sorted_by(|left, right| left.part() <= right.part());
+                table_keys_step::canonical_pack(ArtefactPack::new(members), canonical).map(Self::Pack)
             }
         }
     }
@@ -463,6 +470,33 @@ mod catalog_retirement_tests {
         let overflowing_level = format!("l{}-rc-b00", lex_hex(i64::MAX as u64 + 1));
         assert_eq!(overflowing_level.parse::<TrieKey>().unwrap_err().code,
             invalid_storage_key("").code);
+    }
+
+    #[test]
+    fn trie_name_parsing_keeps_the_year_and_end_checks() {
+        for raw in ["l01-rc-b05", "l02-r99991231-p1-b05", "l03-r100000101-p21-b07-s04-e01"] {
+            assert_eq!(raw.parse::<TrieKey>().unwrap().to_string(), raw);
+            assert!(format!("{raw}x").parse::<TrieKey>().is_err());
+        }
+        let extended = "l03-r+100000101-p21-b07-s04-e01".parse::<TrieKey>().unwrap();
+        assert_eq!(extended.to_string(), "l03-r100000101-p21-b07-s04-e01");
+        for bad in ["l01-r+c-b05", "l01-r+99991231-b05", "l01-r++100000101-b05", "l01-rc-b+05"] {
+            assert!(bad.parse::<TrieKey>().is_err());
+        }
+    }
+
+    #[test]
+    fn a_pack_counts_each_separator_and_requires_sorted_disjoint_names_on_disk() {
+        let member = |bucket, length| TrieKey::new(2, None, vec![bucket; length], Version(1)).unwrap();
+        let (a, b) = (member(0, 243), member(1, 243));
+        let pack = ArtefactPack::new(vec![b.clone(), a.clone()]).unwrap();
+        let canonical = format!("pack~{a}~{b}");
+        assert_eq!(canonical.len(), "pack".len() + 512);
+        assert_eq!(canonical.parse::<ArtefactOwner>().unwrap(), ArtefactOwner::Pack(pack));
+        assert!(format!("pack~{b}~{a}").parse::<ArtefactOwner>().is_err());
+        assert!(format!("pack~{a}~{a}").parse::<ArtefactOwner>().is_err());
+        assert!(ArtefactPack::new(vec![a, member(1, 244)]).is_err());
+        assert!(ArtefactPack::new(vec![b; ArtefactPack::MAX_MEMBERS + 1]).is_err());
     }
 
     #[test]
