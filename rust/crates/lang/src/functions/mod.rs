@@ -95,18 +95,13 @@ pub fn builtin_scalars() -> Vec<FunctionDef> {
 
 /// Returns all built-in window-only callable definitions.
 pub fn builtin_windows() -> Vec<WindowDef> {
-    use crate::call_id::{WindowSignature as S, window_signatures};
+    use crate::call_id::window_signatures;
     window_signatures().into_iter().map(|(id, name, signature)| {
-        let value = ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe()));
-        let integer = ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64));
-        let (params, result) = match signature {
-            S::NullaryInteger => (Params::fixed([]), integer),
-            S::NullaryFraction => (Params::fixed([]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64))),
-            S::IntegerToInteger => (Params::fixed([TypePattern::Int]), integer),
-            S::OffsetValue => (Params::Optional { min: 1, max: 3, pattern: TypePattern::Any }, value),
-            S::SingleValue => (Params::fixed([TypePattern::Any]), value),
-            S::IndexedValue => (Params::fixed([TypePattern::Any, TypePattern::Int]), value),
-        };
+        let params = window_params(signature);
+        let result = crate::call_id::window_result(signature,
+            ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
+            ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64)),
+            ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())));
         WindowDef { id, names: Nameable::named(name), params, result }
     }).collect()
 }
@@ -162,4 +157,15 @@ pub fn builtin_table_fns() -> Vec<TableFnDef> {
             params: Params::fixed([TypePattern::List]),
         },
     ]
+}
+
+fn window_params(signature: crate::call_id::WindowSignature) -> Params {
+    use crate::call_id::WindowSignature as S;
+    match signature {
+        S::NullaryInteger | S::NullaryFraction => Params::fixed([]),
+        S::IntegerToInteger => Params::fixed([TypePattern::Int]),
+        S::OffsetValue => Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
+        S::SingleValue => Params::fixed([TypePattern::Any]),
+        S::IndexedValue => Params::fixed([TypePattern::Any, TypePattern::Int]),
+    }
 }

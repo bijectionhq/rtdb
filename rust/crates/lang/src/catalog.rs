@@ -238,7 +238,7 @@ pub enum TypePattern {
 
 impl TypePattern {
     pub fn matches(&self, ty: &LogicalType) -> bool {
-        if matches!(self, Self::Any) || matches!(ty, LogicalType::Null | LogicalType::Nothing) {
+        if catalog_step::unrestricted_pattern(matches!(self, Self::Any), crate::types::is_null_only(ty)) {
             return true;
         }
         self.matches_inner(match ty {
@@ -248,11 +248,10 @@ impl TypePattern {
     }
 
     fn matches_inner(&self, inner: &LogicalType) -> bool {
-        match inner {
-            LogicalType::Scalar(scalar) => self.matches_scalar(scalar),
-            LogicalType::List { kind, .. } => self.matches_list(kind),
-            LogicalType::Struct(_) => matches!(self, Self::Struct),
-            LogicalType::Null | LogicalType::Nothing => matches!(self, Self::Null),
+        match (self, inner) {
+            (_, LogicalType::Scalar(scalar)) => self.matches_scalar(scalar),
+            (_, LogicalType::List { kind, .. }) => self.matches_list(kind),
+            (Self::Struct, LogicalType::Struct(_)) | (Self::Null, LogicalType::Null | LogicalType::Nothing) => true,
             _ => false,
         }
     }
@@ -274,23 +273,23 @@ impl TypePattern {
 
     fn matches_numeric_scalar(&self, scalar: &ScalarType) -> bool {
         match (self, scalar) {
-            (Self::Bool, ScalarType::Bool) => true,
+            (Self::Bool, ScalarType::Bool)
+            | (Self::SignedInt, ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)
+            | (Self::Decimal, ScalarType::Decimal { .. }) => true,
             (Self::Int, s) => is_integer_scalar(s),
-            (Self::SignedInt, ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => true,
             (Self::Numeric, s) => is_numeric_scalar(s),
-            (Self::Decimal, ScalarType::Decimal { .. }) => true,
             _ => false,
         }
     }
 
     fn matches_text_or_time_scalar(&self, scalar: &ScalarType) -> bool {
         match (self, scalar) {
-            (Self::Text, ScalarType::Utf8) => true,
-            (Self::Binary, ScalarType::Binary | ScalarType::FixedSizeBinary(_)) => true,
-            (Self::Date, ScalarType::DateDay | ScalarType::DateMilli) => true,
-            (Self::Time, ScalarType::Time { .. }) => true,
-            (Self::Timestamp, ScalarType::Timestamp { .. }) => true,
-            (Self::ZonedTimestamp, ScalarType::Timestamp { timezone: Some(_), .. }) => true,
+            (Self::Text, ScalarType::Utf8)
+            | (Self::Binary, ScalarType::Binary | ScalarType::FixedSizeBinary(_))
+            | (Self::Date, ScalarType::DateDay | ScalarType::DateMilli)
+            | (Self::Time, ScalarType::Time { .. })
+            | (Self::Timestamp, ScalarType::Timestamp { .. })
+            | (Self::ZonedTimestamp, ScalarType::Timestamp { timezone: Some(_), .. }) => true,
             _ => false,
         }
     }
@@ -306,10 +305,10 @@ impl TypePattern {
 
     fn matches_named_scalar(&self, scalar: &ScalarType) -> bool {
         match (self, scalar) {
-            (Self::Uuid, ScalarType::Uuid) => true,
-            (Self::Uri, ScalarType::Uri) => true,
-            (Self::Keyword, ScalarType::Keyword) => true,
-            (Self::Oid, ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc) => true,
+            (Self::Uuid, ScalarType::Uuid)
+            | (Self::Uri, ScalarType::Uri)
+            | (Self::Keyword, ScalarType::Keyword)
+            | (Self::Oid, ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc) => true,
             (Self::Exact(expected), actual) => expected == actual,
             _ => false,
         }
@@ -362,8 +361,7 @@ pub enum ResultRule {
 impl std::fmt::Debug for ResultRule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Fixed(ty) => f.debug_tuple("Fixed").field(ty).finish(),
-            Self::FixedNullable(ty) => f.debug_tuple("FixedNullable").field(ty).finish(),
+            Self::Fixed(ty) | Self::FixedNullable(ty) => f.debug_tuple(self.fixed_label()).field(ty).finish(),
             Self::SameAsArg(idx) => f.debug_tuple("SameAsArg").field(idx).finish(),
             Self::PromoteArgs => f.write_str("PromoteArgs"),
             Self::PromotePresent => f.write_str("PromotePresent"),
@@ -373,15 +371,32 @@ impl std::fmt::Debug for ResultRule {
 }
 
 impl ResultRule {
+    fn fixed_label(&self) -> &'static str {
+        if matches!(self, Self::FixedNullable(_)) { "FixedNullable" } else { "Fixed" }
+    }
+
     pub fn derive(&self, args: &[LogicalType]) -> Result<LogicalType> {
-        let any_nullable = args.iter().any(LogicalType::nullable);
         match self {
-            Self::Fixed(ty) => Ok(ty.clone()),
-            Self::FixedNullable(ty) => derive_fixed_nullable(ty, args, any_nullable),
-            Self::SameAsArg(idx) => derive_same_as_arg(*idx, args, any_nullable),
-            Self::PromoteArgs => derive_promote_args(args),
-            Self::PromotePresent => derive_promote_present(args),
+            Self::Fixed(ty) | Self::FixedNullable(ty) => self.derive_fixed(ty, args),
+            Self::SameAsArg(idx) => derive_same_as_arg(*idx, args, args.iter().any(LogicalType::nullable)),
+            Self::PromoteArgs | Self::PromotePresent => self.promote(args),
             Self::Derived(func) => func(args),
+        }
+    }
+
+    fn promote(&self, args: &[LogicalType]) -> Result<LogicalType> {
+        if matches!(self, Self::PromotePresent) {
+            derive_promote_present(args)
+        } else {
+            derive_promote_args(args)
+        }
+    }
+
+    fn derive_fixed(&self, ty: &LogicalType, args: &[LogicalType]) -> Result<LogicalType> {
+        if matches!(self, Self::FixedNullable(_)) {
+            derive_fixed_nullable(ty, args, args.iter().any(LogicalType::nullable))
+        } else {
+            Ok(ty.clone())
         }
     }
 }
@@ -714,27 +729,25 @@ fn scalar_argument_order(scalar: ScalarId) -> ArgumentOrder {
 
 fn scalar_literal_null(scalar: ScalarId) -> LiteralNull {
     match scalar {
-        ScalarId::Compare | ScalarId::Power | ScalarId::SqlPower | ScalarId::Log | ScalarId::SqlLog
-        | ScalarId::Substring | ScalarId::Replace | ScalarId::SqlReplace | ScalarId::Like | ScalarId::Ilike => {
-            LiteralNull::SelectBeforeFirst
-        }
+        id if crate::scalar_id::select_before_null(id) => LiteralNull::SelectBeforeFirst,
         // A NULL delimiter splits into characters, and a NULL null string stands for none.
         ScalarId::FormatType | ScalarId::StringToArray => LiteralNull::SelectBeforePrefix(1),
         ScalarId::Mod => LiteralNull::SelectAll,
-        scalar if scalar.is_bitwise() => LiteralNull::SkipAll,
-        _ => LiteralNull::Kernel,
+        _ => default_null_access(scalar),
     }
 }
 
 fn scalar_operand_access(scalar: ScalarId) -> OperandAccess {
-    if let Some(array) = scalar_array_access(scalar) {
-        return OperandAccess::Array(array);
+    if matches!(scalar, ScalarId::ColDescription | ScalarId::PgIndexamHasProperty) {
+        return OperandAccess::AlwaysNull;
     }
-    if let Some(cmp) = scalar_comparison_access(scalar) {
-        return cmp;
-    }
+    scalar_array_access(scalar).map(OperandAccess::Array)
+        .or_else(|| scalar_comparison_access(scalar))
+        .unwrap_or_else(|| scalar_special_access(scalar))
+}
+
+fn scalar_special_access(scalar: ScalarId) -> OperandAccess {
     match scalar {
-        ScalarId::ColDescription | ScalarId::PgIndexamHasProperty => OperandAccess::AlwaysNull,
         ScalarId::MetaDouble => OperandAccess::NumericType,
         ScalarId::LikeRegex => OperandAccess::RegexPatternFirst,
         ScalarId::EntitySortKey => OperandAccess::ParameterEntityId,
@@ -754,27 +767,18 @@ fn scalar_comparison_access(scalar: ScalarId) -> Option<OperandAccess> {
 }
 
 fn scalar_array_access(scalar: ScalarId) -> Option<ArrayAccess> {
-    if let Some(bound) = scalar_array_bound_access(scalar) {
-        return Some(bound);
+    match scalar {
+        ScalarId::TrimArray => Some(ArrayAccess::Trim),
+        ScalarId::SqlTrimArray => Some(ArrayAccess::SqlTrim),
+        ScalarId::Cardinality => Some(ArrayAccess::Cardinality),
+        ScalarId::Nth => Some(ArrayAccess::Element),
+        _ => scalar_array_bound_access(scalar),
     }
-    Some(match scalar {
-        ScalarId::TrimArray => ArrayAccess::Trim,
-        ScalarId::SqlTrimArray => ArrayAccess::SqlTrim,
-        ScalarId::Cardinality => ArrayAccess::Cardinality,
-        ScalarId::Nth => ArrayAccess::Element,
-        _ => return None,
-    })
 }
 
 fn scalar_array_bound_access(scalar: ScalarId) -> Option<ArrayAccess> {
-    Some(match scalar {
-        ScalarId::ArrayLength => ArrayAccess::Length,
-        ScalarId::ArrayLower => ArrayAccess::Lower,
-        ScalarId::ArrayUpper => ArrayAccess::Upper,
-        ScalarId::SqlArrayLength | ScalarId::SqlArrayUpper => ArrayAccess::SqlUpper,
-        ScalarId::SqlArrayLower => ArrayAccess::SqlLower,
-        _ => return None,
-    })
+    crate::scalar_id::array_bound(scalar, ArrayAccess::Length, ArrayAccess::Lower,
+        ArrayAccess::Upper, ArrayAccess::SqlUpper, ArrayAccess::SqlLower)
 }
 
 fn checked_overload_index(idx: usize) -> Result<OverloadIndex> {
@@ -844,24 +848,30 @@ fn find_compute_overload<'a>(
         .iter()
         .enumerate()
         .find(|(_, ov)| ov.params.matches(args))
-        .ok_or_else(|| {
-            let all_mismatch = overloads.iter().all(|ov| !ov.params.matches_arity(args.len()));
-            let arity_mismatch = catalog_step::compute_mismatch_is_arity_error(def.id == ScalarId::LikeRegex, all_mismatch);
-            let code = if arity_mismatch {
-                crate::errors::INVALID_FUNCTION_ARITY
-            } else {
-                crate::errors::FUNCTION_TYPE_MISMATCH
-            };
-            Anomaly::from_code(
-                code,
-                format!(
-                    "No matching overload for {} with {} argument(s): {:?}",
-                    def.names.canonical().unwrap_or_else(|| def.id.canonical_name().trim_start_matches("_sql_")),
-                    args.len(),
-                    args
-                ),
-            )
-        })
+        .ok_or_else(|| compute_error(def, overloads, args))
+}
+
+fn compute_error(def: &FunctionDef, overloads: &[ComputeOverload], args: &[LogicalType]) -> Anomaly {
+    let all_mismatch = overloads.iter().all(|ov| !ov.params.matches_arity(args.len()));
+    let arity_mismatch = catalog_step::compute_mismatch_is_arity_error(def.id == ScalarId::LikeRegex, all_mismatch);
+    let code = if arity_mismatch {
+        crate::errors::INVALID_FUNCTION_ARITY
+    } else {
+        crate::errors::FUNCTION_TYPE_MISMATCH
+    };
+    Anomaly::from_code(
+        code,
+        format!(
+            "No matching overload for {} with {} argument(s): {:?}",
+            compute_name(def),
+            args.len(),
+            args
+        ),
+    )
+}
+
+fn compute_name(def: &FunctionDef) -> &str {
+    def.names.canonical().unwrap_or_else(|| def.id.canonical_name().trim_start_matches("_sql_"))
 }
 
 fn planned_leg_matches(types: &[LogicalType], actual: &[LogicalType]) -> bool {
@@ -918,16 +928,7 @@ fn union_combinations(arg_types: &[LogicalType]) -> Vec<Vec<LogicalType>> {
     for ty in arg_types {
         let legs: Vec<LogicalType> = ty.legs().into_iter().collect();
         let legs = if legs.is_empty() { vec![LogicalType::Null] } else { legs };
-        let cap = catalog_step::union_combo_next_capacity(combos.len(), legs.len()).unwrap_or(0);
-        let mut next = Vec::with_capacity(cap);
-        for prefix in &combos {
-            for leg in &legs {
-                let mut extended = prefix.clone();
-                extended.push(leg.clone());
-                next.push(extended);
-            }
-        }
-        combos = next;
+        combos = append_legs(&combos, &legs);
     }
     combos
 }
@@ -1030,7 +1031,7 @@ fn build_scalars(
     for def in defs {
         let id = def.id;
         register_callable_names(by_name, &def.names, Resolved::Scalar(id))?;
-        if matches!(&def.body, Body::Compute(overloads) if overloads.iter().any(|overload| overload.volatility.is_volatile())) {
+        if draws_values(&def.body) {
             drawing.extend(def.names.all_names());
         }
         if scalars.insert(id, def).is_some() {
@@ -1083,4 +1084,28 @@ fn build_tables(
         }
     }
     Ok(tables)
+}
+
+fn append_legs(combos: &[Vec<LogicalType>], legs: &[LogicalType]) -> Vec<Vec<LogicalType>> {
+    let cap = catalog_step::union_combo_next_capacity(combos.len(), legs.len()).map_or(0, |size| size);
+    let mut next = Vec::with_capacity(cap);
+    for prefix in combos {
+        for leg in legs {
+            let mut extended = prefix.clone();
+            extended.push(leg.clone());
+            next.push(extended);
+        }
+    }
+    next
+}
+
+fn draws_values(body: &Body) -> bool {
+    match body {
+        Body::Compute(overloads) => overloads.iter().any(|overload| overload.volatility.is_volatile()),
+        Body::Effect(_) => false,
+    }
+}
+
+fn default_null_access(scalar: ScalarId) -> LiteralNull {
+    if scalar.is_bitwise() { LiteralNull::SkipAll } else { LiteralNull::Kernel }
 }

@@ -117765,7 +117765,11 @@
         "rtdb_lang::calendar_fields::clock_quantum_nanos": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::functions::spatial::spatial_step::invalid_envelope": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::point_pair": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::probe_band": "rust/crates/lang/src/functions/spatial_step.rs"
+        "rtdb_lang::functions::spatial::spatial_step::probe_band": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::scalar_id::array_bound": "rust/crates/lang/src/scalar_id.rs",
+        "rtdb_lang::scalar_id::select_before_null": "rust/crates/lang/src/scalar_id.rs",
+        "rtdb_lang::catalog_step::unrestricted_pattern": "rust/crates/lang/src/catalog_step.rs",
+        "rtdb_lang::call_id::window_result": "rust/crates/lang/src/call_id.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121653,6 +121657,34 @@
           "find": "    !held && pristine\n",
           "replace": "    held && pristine\n",
           "defect": "Incorrect spatial admission for probe_band"
+        },
+        "lang_array_bound_mutant": {
+          "function": "rtdb_lang::scalar_id::array_bound",
+          "file": "rust/crates/lang/src/scalar_id.rs",
+          "find": "ScalarId::ArrayLower => Some(lower)",
+          "replace": "ScalarId::ArrayLower => Some(upper)",
+          "defect": "Confuse native array bounds."
+        },
+        "lang_select_before_null_mutant": {
+          "function": "rtdb_lang::scalar_id::select_before_null",
+          "file": "rust/crates/lang/src/scalar_id.rs",
+          "find": "ScalarId::SqlReplace | ScalarId::Like | ScalarId::Ilike)",
+          "replace": "ScalarId::SqlReplace | ScalarId::Like)",
+          "defect": "Ignore case-insensitive LIKE."
+        },
+        "lang_unrestricted_pattern_mutant": {
+          "function": "rtdb_lang::catalog_step::unrestricted_pattern",
+          "file": "rust/crates/lang/src/catalog_step.rs",
+          "find": "    any || null_only",
+          "replace": "    any && null_only",
+          "defect": "Reject null-only inputs for concrete patterns."
+        },
+        "lang_window_result_mutant": {
+          "function": "rtdb_lang::call_id::window_result",
+          "file": "rust/crates/lang/src/call_id.rs",
+          "find": "WindowSignature::NullaryFraction => fraction,",
+          "replace": "WindowSignature::NullaryFraction => integer,",
+          "defect": "Use integral result for fractional window."
         }
       }
     },
@@ -230599,7 +230631,7 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "    !recorded && !(non_successor && empty)\n}",
           "replace": "    !recorded && !empty\n}",
-          "defect": "Skip an empty successor\u2019s origin."
+          "defect": "Skip an empty successor’s origin."
         },
         "unit_store_pin_pending": {
           "function": "rtdb_unit_store::lineage::lineage_step::pin_pending",

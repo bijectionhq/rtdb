@@ -242,3 +242,8 @@ pub(crate) fn planned_leg_matches_row(
 pub(crate) fn union_combo_next_capacity(combos_len: usize, legs_len: usize) -> Option<usize> {
     combos_len.checked_mul(legs_len)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (any || null_only),))]
+pub(crate) fn unrestricted_pattern(any: bool, null_only: bool) -> bool {
+    any || null_only
+}

@@ -1737,6 +1737,7 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_event_with_put_
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	reserve_event_read	shell	Delegates the row projection charge to the source with the caller budget.
 rust/crates/lang/src/functions/mod.rs	builtins	shell	Builds the catalog from the fixed built-in definitions.
 rust/crates/lang/src/functions/mod.rs	shared_builtins	shell	Shares the immutable catalog through OnceLock.
+rust/crates/lang/src/functions/mod.rs	window_params	shell	Construct parameter patterns from the fixed window signatures.
 rust/crates/lang/src/functions/mod.rs	with_builtins	shell	Collects scalar, aggregate, window and table definitions for the catalog builder.
 rust/crates/lang/src/lift.rs	check_row	shell	Calls the context cancellation port when kernel_step::poll_due selects the row.
 rust/crates/maintenance/src/compact/step.rs	row_bytes	shell	row_size decides
@@ -21897,6 +21898,7 @@ rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/keys/src/session_state.rs	new	shell	passes the purpose, the names and the buckets to the pool keys
 rust/crates/keys/src/session_state.rs	open	shell	Widens the session generation losslessly and forwards it to PoolKeys::open.
 rust/crates/keys/src/session_state.rs	stage	shell	Widens the session generation losslessly and forwards it to PoolKeys::stage.
+rust/crates/lang/src/aggregate.rs	average_action	shell	Project numeric and duration facts into the verified average decision.
 rust/crates/lang/src/aggregate.rs	avg_or_stat_output	shell	constructs the fixed floating result type
 rust/crates/lang/src/aggregate.rs	avg_output	shell	maps average to a retained duration, float or typed refusal
 rust/crates/lang/src/aggregate.rs	bool_agg_output	shell	constructs a boolean answer after checking the input legs
@@ -21950,6 +21952,7 @@ rust/crates/lang/src/cast.rs	span_of_scalar	shell	Pass disjoint storage span var
 rust/crates/lang/src/cast.rs	target_volatility	shell	Project session and catalog dependencies into cast_plan_forces_stable.
 rust/crates/lang/src/catalog.rs	aggregate	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	all_names	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	append_legs	shell	Allocate the checked product and materialize prefixes in argument order.
 rust/crates/lang/src/catalog.rs	apply_promote_action	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	arg_at	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	build	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -21960,19 +21963,25 @@ rust/crates/lang/src/catalog.rs	build_windows	shell	thin function catalog wrappe
 rust/crates/lang/src/catalog.rs	canonical	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	canonical_name	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	checked_overload_index	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	compute_error	shell	Pack the checked mismatch classification into a catalog anomaly.
 rust/crates/lang/src/catalog.rs	compute_leg	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	compute_name	shell	Render the canonical or SQL-stripped overload name.
 rust/crates/lang/src/catalog.rs	compute_overload	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	default_null_access	shell	Project the verified bitwise classification to literal null policy.
 rust/crates/lang/src/catalog.rs	derive	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	derive_fixed	shell	Route nullable fixed results through the existing derivation step.
 rust/crates/lang/src/catalog.rs	derive_fixed_nullable	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	derive_promote_args	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	derive_promote_present	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	derive_same_as_arg	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	draws_values	shell	Read volatility metadata only on compute overloads.
 rust/crates/lang/src/catalog.rs	effect_leg	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	effect_overload	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	evaluation_policy	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	filtered	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	find_compute_overload	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	find_effect_overload	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	fixed_label	shell	Name fixed result rules in debug output.
 rust/crates/lang/src/catalog.rs	fmt	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	is_total	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	matches	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -21987,6 +21996,7 @@ rust/crates/lang/src/catalog.rs	matches_text_or_time_scalar	shell	thin function 
 rust/crates/lang/src/catalog.rs	may_draw	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	permits_bind_fold	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	planned_leg_matches	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	promote	shell	Dispatch result promotion with or without null-only inputs.
 rust/crates/lang/src/catalog.rs	register_callable_names	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	register_plugin_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	register_plugin_scalars	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -22000,6 +22010,7 @@ rust/crates/lang/src/catalog.rs	scalar_comparison_access	shell	thin function cat
 rust/crates/lang/src/catalog.rs	scalar_id	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	scalar_literal_null	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	scalar_operand_access	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
+rust/crates/lang/src/catalog.rs	scalar_special_access	shell	Adapt special scalar access modes to kernel requests.
 rust/crates/lang/src/catalog.rs	select_compute_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	select_effect_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	select_scalar	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -22019,14 +22030,18 @@ rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_relation	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_schema	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/declared_integers.rs	any_short	shell	Traverse nested union legs or record fields until first short integer.
 rust/crates/lang/src/declared_integers.rs	candidate_leg	shell	projects scalar widths, list kinds and exact membership for the declared leg rules
 rust/crates/lang/src/declared_integers.rs	declared_leg	shell	Projects exact matches, equal list kinds and record forms and folds integer_leg candidates with preferred_leg, stopping at exact membership and passing the winner to rewrite_leg.
 rust/crates/lang/src/declared_integers.rs	declared_member	shell	applies the declaration of a named map or record field when present
 rust/crates/lang/src/declared_integers.rs	declared_scalar	shell	constructs the width returned by restore and propagates overflow
 rust/crates/lang/src/declared_integers.rs	has_short_integer	shell	Walks the nested type tree, asking short_integer at each scalar and stopping at the first positive answer.
 rust/crates/lang/src/declared_integers.rs	listed	shell	charges the rebuild size from members before narrowing a list
+rust/crates/lang/src/declared_integers.rs	rewrite_associative	shell	Repack rewritten sets and map entries.
+rust/crates/lang/src/declared_integers.rs	rewrite_list	shell	Apply declared types to matching list, set or map storage.
 rust/crates/lang/src/declared_integers.rs	rewrite_value	shell	dispatches the selected leg to matching scalar and collection representations
 rust/crates/lang/src/declared_integers.rs	typed_map	shell	narrows keys and values under their own declarations and retains sort order
+rust/crates/lang/src/declared_integers.rs	unwrapped	shell	Expose the data type inside nullable and run-end wrappers.
 rust/crates/lang/src/declared_integers.rs	with_declared_integers	shell	Walks matching value and declaration shapes with declared_leg and has_short_integer, applies restore to held cells and funds the members plan before recursion. Name lookup, container reconstruction and Value::set deduplication remain with the caller.
 rust/crates/lang/src/env.rs	new	shell	materialize locale, principal, path or session fields from caller inputs
 rust/crates/lang/src/env.rs	root	shell	Construct the locale from the language and region supplied by env_step.

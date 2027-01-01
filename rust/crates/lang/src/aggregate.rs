@@ -71,13 +71,18 @@ fn avg_output(input: &LogicalType) -> Result<LogicalType> {
     let promoted = common_leg(input).ok_or_else(|| {
         Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in AVG aggregate: {input:?}"))
     })?;
-    let numeric = matches!(&promoted, LogicalType::Scalar(s) if is_numeric_scalar(s));
-    let duration = matches!(&promoted, LogicalType::Scalar(ScalarType::Duration(_)));
-    match aggregate_step::average(empty_input(&promoted), numeric, duration) {
+    let action = average_action(&promoted);
+    match action {
         Average::Duration => Ok(promoted),
         Average::Float => avg_or_stat_output(input),
         Average::Reject => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compute AVERAGE over type {promoted:?}"))),
     }
+}
+
+fn average_action(promoted: &LogicalType) -> Average {
+    let numeric = matches!(promoted, LogicalType::Scalar(s) if is_numeric_scalar(s));
+    let duration = matches!(promoted, LogicalType::Scalar(ScalarType::Duration(_)));
+    aggregate_step::average(empty_input(promoted), numeric, duration)
 }
 
 fn avg_or_stat_output(_input: &LogicalType) -> Result<LogicalType> {

@@ -8,13 +8,19 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{list_value::ListValue, l
 
 /// Whether a value of `ty` can hold an integer of a type shorter than BIGINT, itself or within.
 pub fn has_short_integer(ty: &LogicalType) -> bool {
-    match ty {
+    match unwrapped(ty) {
         LogicalType::Scalar(scalar) => short_integer(scalar),
-        LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } | LogicalType::List { element: inner, .. } =>
-            has_short_integer(inner),
-        LogicalType::Struct(fields) => fields.values().any(has_short_integer),
-        LogicalType::Union(legs) => legs.iter().any(has_short_integer),
-        LogicalType::Nothing | LogicalType::Null => false,
+        LogicalType::List { element, .. } => has_short_integer(element),
+        LogicalType::Struct(fields) => any_short(fields.values()),
+        LogicalType::Union(legs) => any_short(legs.iter()),
+        _ => false,
+    }
+}
+
+fn unwrapped(ty: &LogicalType) -> &LogicalType {
+    match ty {
+        LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => unwrapped(inner),
+        _ => ty,
     }
 }
 
@@ -23,8 +29,7 @@ pub fn has_short_integer(ty: &LogicalType) -> bool {
 /// is, and the writer of the column refuses it. `fund` pays for the members of a list that is written anew.
 /// Two members of a set that differed only in their type are one afterwards.
 pub fn with_declared_integers(value: Value, declared: &LogicalType, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
-    let leg = match declared {
-        LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => return with_declared_integers(value, inner, fund),
+    let leg = match unwrapped(declared) {
         LogicalType::Union(legs) => match declared_leg(&value, legs.iter()) {
             Some(leg) => leg,
             None => return Ok(value),
@@ -77,13 +82,7 @@ fn declared_scalar(value: Value, scalar: &rtdb_storage_encoding::logical::Scalar
 fn rewrite_value(leg: &LogicalType, value: Value, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
     match (leg, value) {
         (LogicalType::Scalar(scalar), value) => declared_scalar(value, scalar),
-        (LogicalType::List { kind: ListKind::List, element }, Value::List(values)) => Ok(Value::List(listed(values, element, fund)?)),
-        (LogicalType::List { kind: ListKind::FixedSizeList(_), element }, Value::FixedSizeList(values)) =>
-            Ok(Value::FixedSizeList(listed(values, element, fund)?)),
-        (LogicalType::List { kind: ListKind::Set, element }, Value::Set(values)) =>
-            Ok(Value::set(values.into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<_>>()?)),
-        (LogicalType::List { kind: ListKind::Map { .. }, element }, Value::Map { entries, sorted }) =>
-            typed_map(entries, sorted, element, fund),
+        (LogicalType::List { kind, element }, value) => rewrite_list(kind, element, value, fund),
         (LogicalType::Struct(types), Value::Struct(fields)) => Ok(Value::Struct(fields.into_iter().map(|(name, value)| {
             let value = declared_member(value, types.get(&name), fund)?;
             Ok((name, value))
@@ -93,8 +92,8 @@ fn rewrite_value(leg: &LogicalType, value: Value, fund: &mut dyn FnMut(usize) ->
 }
 
 fn candidate_leg<'a>(own: &LogicalType, leg: &'a LogicalType) -> Leg<&'a LogicalType> {
+    if own == leg { return Leg::Exact; }
     match (own, leg) {
-        (a, b) if a == b => Leg::Exact,
         (LogicalType::Scalar(from), LogicalType::Scalar(to)) => integer_leg(from, to, leg),
         (LogicalType::List { kind: a, .. }, LogicalType::List { kind: b, .. }) => leg::list_leg_step(a == b, leg),
         (LogicalType::Struct(_), LogicalType::Struct(_)) => Leg::Shape(leg),
@@ -173,4 +172,27 @@ fn record_and_map_members_use_their_own_declarations_and_sets_collapse_after_nar
     let ty = LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(S::I32)) };
     let input = Value::Set(vec![Value::I64(3), Value::I16(3), Value::I8(1)]);
     assert_eq!(with_declared_integers(input, &ty, &mut |_| Ok(())), Ok(Value::Set(vec![Value::I32(3), Value::I32(1)])));
+}
+
+fn rewrite_list(kind: &ListKind, element: &LogicalType, value: Value, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
+    match (kind, value) {
+        (ListKind::List, Value::List(values)) => Ok(Value::List(listed(values, element, fund)?)),
+        (ListKind::FixedSizeList(_), Value::FixedSizeList(values)) =>
+            Ok(Value::FixedSizeList(listed(values, element, fund)?)),
+        (kind, value) => rewrite_associative(kind, value, element, fund),
+    }
+}
+
+fn rewrite_associative(kind: &ListKind, value: Value, element: &LogicalType, fund: &mut dyn FnMut(usize) -> Result<()>) -> Result<Value> {
+    match (kind, value) {
+        (ListKind::Set, Value::Set(values)) =>
+            Ok(Value::set(values.into_iter().map(|value| with_declared_integers(value, element, fund)).collect::<Result<_>>()?)),
+        (ListKind::Map { .. }, Value::Map { entries, sorted }) =>
+            typed_map(entries, sorted, element, fund),
+        (_, value) => Ok(value),
+    }
+}
+
+fn any_short<'a>(mut types: impl Iterator<Item = &'a LogicalType>) -> bool {
+    types.any(has_short_integer)
 }

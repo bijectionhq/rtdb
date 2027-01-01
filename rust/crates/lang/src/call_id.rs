@@ -123,3 +123,16 @@ pub(crate) fn window_signatures() -> [(WindowId, &'static str, WindowSignature);
         (W::NthValue, "nth_value", S::IndexedValue),
     ]
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (signature is NullaryInteger || signature is IntegerToInteger) ==> out == integer,
+    (signature is NullaryFraction) ==> out == fraction,
+    (signature is OffsetValue || signature is SingleValue || signature is IndexedValue) ==> out == value,
+))]
+pub(crate) fn window_result<T>(signature: WindowSignature, integer: T, fraction: T, value: T) -> T {
+    match signature {
+        WindowSignature::NullaryInteger | WindowSignature::IntegerToInteger => integer,
+        WindowSignature::NullaryFraction => fraction,
+        WindowSignature::OffsetValue | WindowSignature::SingleValue | WindowSignature::IndexedValue => value,
+    }
+}

@@ -114,3 +114,40 @@ fn session_dependent_comparisons_and_operator_only_calls_keep_their_own_identiti
     assert!(!extension.is_bitwise());
     assert!(!extension.compares_in_session_zone());
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (id is Compare || id is Power || id is SqlPower || id is Log || id is SqlLog
+        || id is Substring || id is Replace || id is SqlReplace || id is Like || id is Ilike),
+))]
+pub(crate) fn select_before_null(id: ScalarId) -> bool {
+    matches!(id, ScalarId::Compare | ScalarId::Power | ScalarId::SqlPower | ScalarId::Log | ScalarId::SqlLog
+        | ScalarId::Substring | ScalarId::Replace | ScalarId::SqlReplace | ScalarId::Like | ScalarId::Ilike)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (id is ArrayLength) ==> out == Some(length),
+    (id is ArrayLower) ==> out == Some(lower),
+    (id is ArrayUpper) ==> out == Some(upper),
+    (id is SqlArrayLength || id is SqlArrayUpper) ==> out == Some(sql_upper),
+    (id is SqlArrayLower) ==> out == Some(sql_lower),
+    (out is Some) <==> (id is ArrayLength || id is ArrayLower || id is ArrayUpper
+        || id is SqlArrayLength || id is SqlArrayUpper || id is SqlArrayLower),
+))]
+pub(crate) fn array_bound<T>(id: ScalarId, length: T, lower: T, upper: T, sql_upper: T, sql_lower: T) -> Option<T> {
+    match id {
+        ScalarId::ArrayLength => Some(length),
+        ScalarId::ArrayLower => Some(lower),
+        ScalarId::ArrayUpper => Some(upper),
+        ScalarId::SqlArrayLength | ScalarId::SqlArrayUpper => Some(sql_upper),
+        ScalarId::SqlArrayLower => Some(sql_lower),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn sql_array_length_reads_the_upper_bound_and_like_stops_at_null() {
+    assert_eq!(array_bound(ScalarId::SqlArrayLength, 1, 2, 3, 4, 5), Some(4));
+    assert!(select_before_null(ScalarId::Ilike));
+    assert!(!select_before_null(ScalarId::StringToArray));
+}
