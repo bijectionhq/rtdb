@@ -71149,6 +71149,10 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::typed_definition::envelope::displaced_slot": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::metadata_source": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::census::fold::fold_step::row_updates": "rust/crates/fold-persisted/src/census/fold_step.rs",
+        "rtdb_fold_persisted::typed_definition::envelope::same_definition": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::live::rows::rows_step::operation_at_offset": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::extend_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::known_page_order": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -73242,6 +73246,34 @@
         "rtdb_fold_persisted::snapshot::snapshot_step::unmasked_puts": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs"
       },
       "controls": {
+        "fold_persisted_displaced_slot_mutant": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::displaced_slot",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "if held >= capacity && held > 0",
+          "replace": "if held > capacity && held > 0",
+          "defect": "Skip eviction at exact capacity."
+        },
+        "fold_persisted_metadata_source_mutant": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::metadata_source",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "BatchStorage::Arrow(arrow) => Some(arrow),",
+          "replace": "BatchStorage::Arrow(_) => None,",
+          "defect": "Hide the metadata source for native Arrow rows."
+        },
+        "fold_persisted_row_updates_mutant": {
+          "function": "rtdb_fold_persisted::census::fold::fold_step::row_updates",
+          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
+          "find": "(reschedule, !counted && next.is_none())",
+          "replace": "(reschedule, !counted || next.is_none())",
+          "defect": "Discard rows that still have a future change."
+        },
+        "fold_persisted_same_definition_mutant": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::same_definition",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "let same = raw.starts_with(body);",
+          "replace": "let same = raw.len() == body.len();",
+          "defect": "Reuse a different definition of the same length."
+        },
         "fold_persisted_operation_leg_mutant": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::operation_at_offset",
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",

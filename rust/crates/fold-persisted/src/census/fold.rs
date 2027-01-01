@@ -291,13 +291,16 @@ impl CensusFold {
         new_next: Option<Timestamp>,
     ) -> Result<()> {
         self.aggregate.replace(id.0, old_current, new_current)?;
-        if old_next != new_next {
+        let (reschedule, discard) = step::row_updates(
+            old_next.map(|time| time.0), new_next.map(|time| time.0), new_current.is_some(),
+        );
+        if reschedule {
             if let Some(time) = old_next {
                 self.due.remove(&(time, id));
             }
             held::schedule(&mut self.due, id, new_next);
         }
-        if new_next.is_none() && new_current.is_none() {
+        if discard {
             self.rows.remove(&id);
         }
         Ok(())

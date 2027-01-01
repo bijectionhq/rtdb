@@ -29,8 +29,8 @@ fn definition_cache() -> &'static RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)
 fn tls_lookup(body: &[u8]) -> Option<Arc<Defined>> {
     TLS_DEFINITIONS.with(|cell| {
         let mut cache = cell.borrow_mut();
-        let pos = cache.iter().position(|(raw, _)| raw.len() == body.len() && raw.as_ref() == body)?;
-        let found = Arc::clone(&cache[pos].1);
+        let pos = cache.iter().position(|(raw, _)| envelope::same_definition(raw, body))?;
+        let found = Arc::clone(&cache.get(pos)?.1);
         if pos != 0 {
             let entry = cache.remove(pos);
             cache.insert(0, entry);
@@ -42,10 +42,9 @@ fn tls_lookup(body: &[u8]) -> Option<Arc<Defined>> {
 fn tls_insert(raw: Arc<[u8]>, parsed: Arc<Defined>) {
     TLS_DEFINITIONS.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if let Some(pos) = cache.iter().position(|(existing, _)| existing.len() == raw.len() && existing.as_ref() == raw.as_ref()) {
+        let existing = cache.iter().position(|(body, _)| envelope::same_definition(body, &raw));
+        if let Some(pos) = envelope::displaced_slot(existing, cache.len(), TLS_CACHE_CAP) {
             cache.remove(pos);
-        } else if cache.len() >= TLS_CACHE_CAP {
-            cache.pop();
         }
         cache.insert(0, (raw, parsed));
     });
@@ -89,7 +88,7 @@ pub fn decode_definition_bytes_shared(body: Option<&[u8]>) -> Result<Arc<Defined
     let key = envelope::fingerprint(body);
     if let Ok(cache) = definition_cache().read()
         && let Some((raw, parsed)) = cache.get(&key)
-        && raw.as_ref() == body
+        && envelope::same_definition(raw, body)
     {
         let parsed = Arc::clone(parsed);
         tls_insert(Arc::clone(raw), Arc::clone(&parsed));

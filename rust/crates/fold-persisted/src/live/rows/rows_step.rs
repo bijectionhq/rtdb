@@ -210,6 +210,18 @@ pub(super) fn is_compact<A, C>(storage: &BatchStorage<A, C>) -> bool {
     }
 }
 
+/// Only native Arrow storage carries entity keys and origins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (*storage) is Compact,
+    out matches Some(arrow) ==> *storage == BatchStorage::Arrow(*arrow),
+))]
+pub(super) fn metadata_source<A, C>(storage: &BatchStorage<A, C>) -> Option<&A> {
+    match storage {
+        BatchStorage::Arrow(arrow) => Some(arrow),
+        BatchStorage::Compact(_) => None,
+    }
+}
+
 pub(super) const MAX_COMPACT_ROWS: usize = 4;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

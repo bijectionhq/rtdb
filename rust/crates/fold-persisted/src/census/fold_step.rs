@@ -77,3 +77,17 @@ pub(super) fn check_clocks(at: i64, held: i64, moment: i64, previous: i64) -> Ad
         Advance::Allowed
     }
 }
+
+/// Reschedule only a changed deadline and discard rows with neither present nor future counts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> previous != next,
+    out.1 <==> (!counted && next is None),
+))]
+pub(super) fn row_updates(previous: Option<i64>, next: Option<i64>, counted: bool) -> (bool, bool) {
+    let reschedule = match (previous, next) {
+        (Some(old), Some(new)) => old != new,
+        (None, None) => false,
+        (Some(_), None) | (None, Some(_)) => true,
+    };
+    (reschedule, !counted && next.is_none())
+}

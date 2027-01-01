@@ -1905,6 +1905,7 @@ rust/crates/fold-persisted/src/live/rows/compact.rs	reserve_event_read	shell	Sup
 rust/crates/fold-persisted/src/live/rows/compact.rs	row_ref	shell	Pairs a checked header lookup with the optional retry horizon and borrows the schema and compact owner.
 rust/crates/fold-persisted/src/live/rows/compact.rs	try_concat	shell	Checks physical schema agreement, uses concat_rows, concat_cells and concat_reservation to size the funded buffers, and copies cells and horizons with rebased offsets.
 rust/crates/fold-persisted/src/live/rows/compact.rs	try_new	shell	Uses rows_step compact shape, event and allocation checks to pack typed documents and settle the shared Arrow reservation.
+rust/crates/fold-persisted/src/live/rows/compact.rs	resident_view	shell	Projects the event batch from OnceLock::get without initializing the cache.
 rust/crates/fold-persisted/src/live/state/staged.rs	empty_declared_columns	shell	Shares the lazily allocated empty declaration map via Arc.
 rust/crates/fold-persisted/src/live/state/staged.rs	apply_types	shell	Reuses the batch layout when type_absorbs holds for every declared field and delegates widening to declare_column_types.
 rust/crates/fold-persisted/src/live/state/staged.rs	from_batch_with_types	shell	Builds a shared batch write and applies the supplied declarations.
@@ -16065,6 +16066,9 @@ rust/crates/fold-persisted/src/census/fold.rs	serialize	shell	gives back what `s
 rust/crates/fold-persisted/src/census/fold.rs	succeed	shell	regresses judges the time given; refuses another register
 rust/crates/fold-persisted/src/census/fold.rs	update_index_bytes	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	visible_version	shell	copies three fields of the version that the timeline holds, or none if it holds none
+rust/crates/fold-persisted/src/census/fold.rs	finish_in_place	shell	Applies aggregate replacement and fold_step::row_updates to the due set and row map.
+rust/crates/fold-persisted/src/census/fold.rs	insert_fresh	shell	Passes the current contribution to aggregate replacement and delegates row retention and scheduling to held::hold.
+rust/crates/fold-persisted/src/census/fold.rs	mutate_existing	shell	Borrows the held timeline and forwards the mutation callback’s change report to finish_in_place only for a changed row.
 rust/crates/fold-persisted/src/census/live.rs	census_mut	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/census/live.rs	encode	shell	passes both clocks and the encoded aggregate through summary::write to the three matching protobuf fields
 rust/crates/fold-persisted/src/census/live.rs	eq	shell	compares both summaries directly, including the clocks and register aggregate
@@ -18954,6 +18958,9 @@ rust/crates/fold-persisted/src/unread_cell.rs	told	shell	logs the table and cell
 rust/crates/fold-persisted/src/unread_cell.rs	told_by	shell	attaches the serialized cell location to the original refusal when serialization succeeds
 rust/crates/fold-persisted/src/live/rows.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
 rust/crates/fold-persisted/src/live/rows.rs	write_events	shell	builds the batch under the schema of the hint with equal put columns
+rust/crates/fold-persisted/src/live/rows.rs	entity_key	shell	Reads entity_key from rows_step::metadata_source or propagates the compact header bounds check before returning absence.
+rust/crates/fold-persisted/src/live/rows.rs	origin	shell	Reads origin from rows_step::metadata_source or propagates the compact header bounds check before returning absence.
+rust/crates/fold-persisted/src/live/rows.rs	resident_view	shell	Borrows the Arrow batch directly or reads the compact owner’s resident view without initiating materialization.
 rust/crates/fold-persisted/src/live/transaction.rs	iids	shell	looks the keys of the table up in those of the base
 rust/crates/fold-persisted/src/live/transaction.rs	live_batch_hint	shell	the default for a base that holds no live batch: no hint
 rust/crates/fold-persisted/src/live/transaction.rs	new_borrowed	shell	Hands its arguments to new_with_doc.
@@ -19045,6 +19052,8 @@ rust/crates/fold-persisted/src/timeseries_store/series_masks.rs	rewind	shell	rew
 rust/crates/fold-persisted/src/typed_cell.rs	timestamp	shell	makes a UTC instant of the microseconds
 rust/crates/fold-persisted/src/typed_definition.rs	definition_id	shell	hands the bytes of both names to envelope::registry_key
 rust/crates/fold-persisted/src/typed_definition.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/typed_definition.rs	tls_insert	shell	Applies envelope::same_definition and displaced_slot to the thread-local vector before inserting the newest entry first.
+rust/crates/fold-persisted/src/typed_definition.rs	tls_lookup	shell	Borrows the thread-local vector, clones the first envelope::same_definition hit and moves that entry to the front.
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum

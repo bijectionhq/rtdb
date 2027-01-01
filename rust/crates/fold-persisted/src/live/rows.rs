@@ -915,16 +915,16 @@ impl IndexBatch {
 
     /// Compact puts carry neither entity keys nor origins. Check the row without expanding their documents.
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
-        match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.entity_key(row),
-            BatchStorage::Compact(_) => self.header(row).map(|_| None),
+        match rows_step::metadata_source(&self.storage) {
+            Some(arrow) => arrow.1.entity_key(row),
+            None => self.header(row).map(|_| None),
         }
     }
 
     pub fn origin(&self, row: usize) -> Result<Option<EventOrigin>> {
-        match &self.storage {
-            BatchStorage::Arrow(arrow) => arrow.1.origin(row),
-            BatchStorage::Compact(_) => self.header(row).map(|_| None),
+        match rows_step::metadata_source(&self.storage) {
+            Some(arrow) => arrow.1.origin(row),
+            None => self.header(row).map(|_| None),
         }
     }
 

@@ -137,3 +137,26 @@ pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
 pub(super) fn starts_over(held: usize, capacity: usize) -> bool {
     held >= capacity
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> raw@ == body@))]
+pub(super) fn same_definition(raw: &[u8], body: &[u8]) -> bool {
+    if raw.len() != body.len() { return false; }
+    let same = raw.starts_with(body);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(raw@.take(body@.len() as int) =~= raw@); }
+    same
+}
+
+/// A replacement frees its own slot, even in a full cache.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    existing is Some ==> out == existing,
+    existing is None && held < capacity ==> out is None,
+    existing is None && held >= capacity && held > 0 ==> out == Some((held - 1) as usize),
+    existing is None && held == 0 ==> out is None,
+))]
+pub(super) fn displaced_slot(existing: Option<usize>, held: usize, capacity: usize) -> Option<usize> {
+    match existing {
+        Some(index) => Some(index),
+        None => if held >= capacity && held > 0 { Some(held - 1) } else { None },
+    }
+}
