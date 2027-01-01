@@ -68,45 +68,28 @@ macro_rules! charged {
     }};
 }
 
-impl ChargedFlight {
-    fn call_unary(
-        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
-    ) -> <Self as Serve<http::Request<Body>>>::Future {
-        match method {
-            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
-            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
-            Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
-            method => self.call_answering(method, request, memory),
-        }
+/// Decode the unary request as tonic does for server streams, with the same charged decoder and message limit.
+/// DoGet supplies its own response body because tonic requires a contiguous buffer for every encoded message.
+async fn ticket_request(
+    mut request: http::Request<Body>, memory: DecodeMemory, largest: usize,
+) -> Result<Request<flight::Ticket>, Status> {
+    if let Some(encoding) = request.headers().get("grpc-encoding").filter(|value| value.as_bytes() != b"identity") {
+        let raw = encoding.as_bytes();
+        let name = std::str::from_utf8(raw).map(std::borrow::Cow::Borrowed)
+            .unwrap_or_else(|_| std::borrow::Cow::Owned(format!("{raw:?}")));
+        let mut status = Status::unimplemented(format!("Content is compressed with `{name}` which isn't supported"));
+        status.metadata_mut().insert("grpc-accept-encoding", tonic::metadata::MetadataValue::from_static("identity"));
+        return Err(status);
     }
-
-    /// The methods that answer one message with a stream.
-    fn call_answering(
-        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
-    ) -> <Self as Serve<http::Request<Body>>>::Future {
-        match method {
-            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, memory),
-            Some("DoGet") => charged!(self, request, server_streaming, do_get, memory),
-            Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
-            Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
-            method => self.call_uploading(method, request, memory),
-        }
+    request.extensions_mut().insert(memory.clone());
+    let (mut parts, body) = request.into_parts();
+    let decoder = ChargedDecoder::<flight::Ticket>(PhantomData, memory);
+    let mut stream = tonic::Streaming::new_request(decoder, body, None, Some(largest));
+    let ticket = stream.message().await?.ok_or_else(|| Status::internal("Missing request message."))?;
+    if let Some(trailers) = stream.trailers().await? {
+        parts.headers.extend(trailers.into_headers());
     }
-
-    /// The methods that take a stream.
-    fn call_uploading(
-        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
-    ) -> <Self as Serve<http::Request<Body>>>::Future {
-        match method {
-            Some("DoPut") => {
-                // The upload reads its messages after the login and charges what it keeps of each.
-                let memory = memory.passing();
-                charged!(self, request, streaming, do_put, memory)
-            }
-            // A handshake and an exchange end without reading a message.
-            _ => Serve::call(&mut self.generated, request),
-        }
-    }
+    Ok(Request::from_http(http::Request::from_parts(parts, ticket)))
 }
 
 impl Serve<http::Request<Body>> for ChargedFlight {
@@ -123,8 +106,34 @@ impl Serve<http::Request<Body>> for ChargedFlight {
         };
         request.extensions_mut().insert(pending);
         let memory = self.unadmitted.decoding();
-        let method = request.uri().path().rsplit_once('/').map(|(_, method)| method.to_owned());
-        self.call_unary(method.as_deref(), request, memory)
+        match request.uri().path().rsplit_once('/').map(|(_, method)| method) {
+            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
+            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
+            Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
+            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, memory),
+            Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
+            Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
+            Some("DoGet") => {
+                let (service, largest) = (self.service.clone(), self.largest);
+                Box::pin(async move {
+                    let ticket = match ticket_request(request, memory, largest).await {
+                        Ok(ticket) => ticket,
+                        Err(status) => return Ok(status.into_http()),
+                    };
+                    Ok(match service.do_get(ticket).await {
+                        Ok(answer) => rtdb_grpc::flight::flight_response(answer, largest, service.memory().clone()),
+                        Err(status) => status.into_http(),
+                    })
+                })
+            }
+            Some("DoPut") => {
+                // The upload reads its messages after the login and charges what it keeps of each.
+                let memory = memory.passing();
+                charged!(self, request, streaming, do_put, memory)
+            }
+            // A handshake and an exchange end without reading a message.
+            _ => Serve::call(&mut self.generated, request),
+        }
     }
 }
 
@@ -236,6 +245,44 @@ impl<M: FlightMessage> Decoder for ChargedDecoder<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ticket_body() -> http::Request<Body> {
+        http::Request::new(Body::new(String::from("\0\0\0\0\x05\x0a\x03abc")))
+    }
+
+    #[tokio::test]
+    async fn a_ticket_keeps_the_request_metadata_and_charge_through_admission() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(5);
+        let mut request = ticket_body();
+        request.headers_mut().insert("grpc-encoding", http::HeaderValue::from_static("identity"));
+        request.headers_mut().insert("authorization", http::HeaderValue::from_static("Bearer caller"));
+        request.extensions_mut().insert(31u32);
+        let ticket = ticket_request(request, DecodeMemory::new(&memory), 5).await.unwrap();
+        assert_eq!(ticket.get_ref().ticket.as_ref(), b"abc");
+        assert_eq!(ticket.metadata().get("authorization").unwrap(), "Bearer caller");
+        assert_eq!(ticket.extensions().get::<u32>(), Some(&31));
+        assert_eq!(memory.used_bytes(), 5);
+        ticket.extensions().get::<DecodeMemory>().unwrap().release();
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_requires_one_complete_uncompressed_message_within_both_limits() {
+        let error = ticket_request(ticket_body(), DecodeMemory::alone(), 4).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::OutOfRange);
+        let small = rtdb_budget::memory::MemoryBudget::new(4);
+        assert!(ticket_request(ticket_body(), DecodeMemory::new(&small), 5).await.is_err());
+        assert_eq!(small.used_bytes(), 0);
+        for body in [Body::empty(), Body::new(String::from("\0\0\0\0\x05\x0a\x03ab"))] {
+            let error = ticket_request(http::Request::new(body), DecodeMemory::alone(), 5).await.unwrap_err();
+            assert_eq!(error.code(), tonic::Code::Internal);
+        }
+        let mut compressed = ticket_body();
+        compressed.headers_mut().insert("grpc-encoding", http::HeaderValue::from_static("gzip"));
+        let error = ticket_request(compressed, DecodeMemory::alone(), 5).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Unimplemented);
+        assert_eq!(error.metadata().get("grpc-accept-encoding").unwrap(), "identity");
+    }
 
     #[test]
     fn each_path_of_a_descriptor_is_counted_however_short() {

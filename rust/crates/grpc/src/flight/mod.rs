@@ -2,6 +2,9 @@
 
 pub mod arrow;
 mod decode;
+mod reply;
+
+pub use reply::flight_response;
 
 pub fn arrow_error(error: impl std::fmt::Display) -> tonic::Status { tonic::Status::invalid_argument(error.to_string()) }
 
