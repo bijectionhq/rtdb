@@ -5,6 +5,7 @@ use std::{mem::size_of, sync::Arc};
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::paid::PaidVec;
 use rtdb_ipc::RecordSpans;
 use rtdb_plan::Schema;
 use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
@@ -186,16 +187,21 @@ struct SpillRecord {
     _reservation: Arc<MemoryReservation>,
 }
 
+impl SpillRecord {
+    fn write_single(&self, writer: &mut BlockingWriter, memory: &Arc<MemoryBudget>) -> Result<()> {
+        writer.write_single_join_record(&self.record, memory)
+    }
+}
+
 pub struct BlockWriter {
     writer: SpillWriter,
     schema: SpillSchema,
     blocks: usize,
     block_rows: i64,
     threshold: i64,
-    queued: Vec<SpillRecord>,
+    queued: PaidVec<SpillRecord>,
     queued_rows: usize,
     queued_bytes: usize,
-    _inventory: Arc<MemoryReservation>,
 }
 
 impl BlockWriter {
@@ -206,10 +212,9 @@ impl BlockWriter {
             blocks: 0,
             block_rows: 0,
             threshold: context.join_build_rows(),
-            queued: Vec::new(),
+            queued: PaidVec::new(context.memory()),
             queued_rows: 0,
             queued_bytes: 0,
-            _inventory: context.memory().reserve(FRAME_ROWS.checked_mul(size_of::<SpillRecord>()).ok_or_else(size_error)?)?,
         })
     }
 
@@ -234,14 +239,22 @@ impl BlockWriter {
 
     async fn queue(&mut self, record: SpillRecord, context: &dyn JoinWork) -> Result<()> {
         let rows = record.record.num_rows();
+        if step::frame_full(rows, FRAME_ROWS) {
+            if !self.queued.is_empty() { self.flush(context).await?; }
+            context.check_cancelled()?;
+            let memory = Arc::clone(context.memory());
+            return self.writer.apply(move |writer| record.write_single(writer, &memory)).await;
+        }
         let bytes = record.record.get_array_memory_size();
         let too_long = step::passes(self.queued_rows, rows, FRAME_ROWS);
         let too_large = step::passes(self.queued_bytes, bytes, context.memory().limit_bytes() / 16);
         if step::writes_first(self.queued.len(), too_long, too_large) { self.flush(context).await?; }
-        self.queued_rows = self.queued_rows.checked_add(rows).ok_or_else(size_error)?;
-        self.queued_bytes = self.queued_bytes.checked_add(bytes).ok_or_else(size_error)?;
-        if self.queued.is_empty() { self.queued.reserve_exact(FRAME_ROWS); }
-        self.queued.push(record);
+        let queued_rows = self.queued_rows.checked_add(rows).ok_or_else(size_error)?;
+        let queued_bytes = self.queued_bytes.checked_add(bytes).ok_or_else(size_error)?;
+        self.queued.room_for(1)?;
+        self.queued.push(record)?;
+        self.queued_rows = queued_rows;
+        self.queued_bytes = queued_bytes;
         if step::frame_full(self.queued_rows, FRAME_ROWS) { self.flush(context).await?; }
         Ok(())
     }
@@ -249,14 +262,12 @@ impl BlockWriter {
     async fn flush(&mut self, context: &dyn JoinWork) -> Result<()> {
         context.check_cancelled()?;
         if self.queued.is_empty() { return Ok(()); }
-        let queued = std::mem::take(&mut self.queued);
+        let mut queued = std::mem::replace(&mut self.queued, PaidVec::new(context.memory()));
         let memory = Arc::clone(context.memory());
         let schema = Arc::clone(&self.schema.physical);
-        let inventory = Arc::clone(&self._inventory);
         self.queued = self.writer.apply(move |writer| {
-            let _inventory = inventory;
-            match queued.as_slice() {
-                [record] => writer.write_single_join_record(&record.record, &memory)?,
+            match queued.as_ref() {
+                [record] => record.write_single(writer, &memory)?,
                 many => {
                     let _references = memory.reserve(many.len().checked_mul(size_of::<&RecordBatch>()).ok_or_else(size_error)?)?;
                     let records = many.iter().map(|record| &record.record).collect::<Vec<_>>();
@@ -267,9 +278,8 @@ impl BlockWriter {
                     }
                 }
             }
-            let mut queue = queued;
-            queue.clear();
-            Ok(queue)
+            queued.truncate(0);
+            Ok(queued)
         }).await?;
         self.queued_rows = 0;
         self.queued_bytes = 0;
@@ -396,3 +406,53 @@ impl Partitions {
 }
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(super::errors::JOIN_SIZE, "Join spill exceeds supported row or allocation bounds") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_storage_encoding::value::Value;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::timestamp::Timestamp;
+    use std::collections::BTreeMap;
+    use tokio_util::sync::CancellationToken;
+
+    #[tokio::test]
+    async fn whole_join_frames_skip_queue_storage_and_preserve_the_tail_on_either_side() {
+        let database = crate::DatabaseSnapshot::without_partitions(
+            Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source,
+        );
+        let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let context = crate::QueryContext::new(
+            catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Database,
+            crate::QueryOptions::default(), &CancellationToken::new(),
+        ).unwrap();
+        let key = rtdb_plan::Binder::default().field("k", None, LogicalType::Scalar(ScalarType::I64)).unwrap();
+        let schema = Schema::new(vec![key]).unwrap();
+        let baseline = memory.used_bytes();
+        let mut writer = BlockWriter::new(&schema, context.as_ref()).await.unwrap();
+        let page = |value, rows| ColumnBatch::from_rows(&vec![vec![Value::I64(value)]; rows], &memory).unwrap();
+        assert_eq!(writer.queued.capacity(), 0);
+        writer.append(page(1, FRAME_ROWS), context.as_ref()).await.unwrap();
+        assert_eq!(writer.queued.capacity(), 0);
+        writer.append(page(2, 1), context.as_ref()).await.unwrap();
+        writer.append(page(3, 1), context.as_ref()).await.unwrap();
+        assert_eq!(writer.queued.len(), 2);
+        assert!(writer.queued.capacity() < FRAME_ROWS);
+        writer.append(page(4, FRAME_ROWS + 1), context.as_ref()).await.unwrap();
+        assert!(writer.queued.is_empty());
+        writer.append(page(5, 1), context.as_ref()).await.unwrap();
+        let blocks = writer.finish(context.as_ref()).await.unwrap();
+        let mut reader = context.spill_reader(&blocks.file).await.unwrap();
+        for (len, first, last) in [(FRAME_ROWS, 1, 1), (2, 2, 3), (FRAME_ROWS + 1, 4, 4), (1, 5, 5)] {
+            let page = blocks.schema.read(&mut reader, None).await.unwrap().unwrap();
+            assert_eq!(page.len, len);
+            assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(first));
+            assert_eq!(page.columns[0].value(len - 1).unwrap(), Value::I64(last));
+        }
+        assert!(blocks.schema.read(&mut reader, None).await.unwrap().is_none());
+        drop((reader, blocks));
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}

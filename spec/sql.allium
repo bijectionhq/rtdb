@@ -329,6 +329,7 @@
 -- It can hash a flat key window in one pass and compare candidates in the original Arrow buffers.
 -- Spilled membership and joins route their rows by the same page hashes as the in-memory join index, using the statement's time zone.
 -- A spill split can send a whole nonempty page to one part when every hash names that part.
+-- A join writes a full Arrow frame directly after any pending partial frame, charging queue capacity only for the records it buffers.
 -- Joins, groupings and set operations retain the input order within each part, including after a further split on higher bits.
 -- A hash collision still requires equality of the keys, including across numeric widths and build pages.
 -- An exact validity bitmap contributes the presence of NULL only within the selected rows of a nonempty key page.
