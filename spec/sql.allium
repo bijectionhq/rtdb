@@ -133,6 +133,7 @@
 -- A later row tied with the last retained row on the first sort key loses immediately only when there are no more keys to compare.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- A hash join funds one key layout in build and probe order and returns columns in logical order whichever input it builds.
+-- Binding the runtime fields grows that reservation before constructing the runtime projection.
 -- A primitive equality join retains the ordinal of each build row, including a NULL key that cannot match under ordinary equality.
 -- An inner join may retain equally long consecutive runs on both sides as Arrow slices when the retained storage fits the output allowance.
 -- A repeated row, gap or page change preserves the full sequence of matching pairs in probe order and then build order.

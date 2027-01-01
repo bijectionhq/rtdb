@@ -23,8 +23,8 @@ pub fn schema_allocation_bound(schema: &Schema) -> Result<usize> {
 
 impl Schema {
     /// Bounds the two sets of fields together, including the schema overhead once.
-    pub fn concat_allocation_bound(&self, other: &Self) -> Result<usize> {
-        fields_allocation_bound(self.fields().iter().chain(other.fields()))
+    pub fn appended_allocation_bound(&self, fields: &[Field]) -> Result<usize> {
+        fields_allocation_bound(self.fields().iter().chain(fields))
     }
 }
 
@@ -209,7 +209,7 @@ fn joined_field_bound_matches_the_materialized_schema() {
     let right = Schema::new(vec![binder.field("tags", None, LogicalType::list(ty)).unwrap()]).unwrap();
     let empty = Schema::default();
     for (a, b) in [(&empty, &empty), (&left, &empty), (&empty, &right), (&left, &right), (&right, &left)] {
-        assert_eq!(a.concat_allocation_bound(b).unwrap(), schema_allocation_bound(&a.concat(b).unwrap()).unwrap());
+        assert_eq!(a.appended_allocation_bound(b.fields()).unwrap(), schema_allocation_bound(&a.concat(b).unwrap()).unwrap());
     }
 }
 

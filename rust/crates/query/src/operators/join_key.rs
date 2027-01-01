@@ -66,7 +66,7 @@ pub struct JoinLayout {
     pub right: JoinInput,
     pub condition: Option<Expr>,
     pub comparisons: Vec<Expr>,
-    _reservation: Arc<MemoryReservation>,
+    reservation: Arc<MemoryReservation>,
 }
 
 struct InputBuilder<'a> { original: &'a Schema, appended: Vec<Field>, expressions: Vec<Expr>, key_positions: Vec<usize> }
@@ -117,32 +117,35 @@ impl JoinLayout {
         let condition = comparisons.iter().cloned().reduce(|first,second|Expr::binary(BinaryOp::And,first,second));
         let left = left.finish()?; let right = right.finish()?;
         left.schema.check_disjoint(&right.schema)?;
-        Ok(Self { left, right, condition, comparisons, _reservation: reservation })
+        Ok(Self { left, right, condition, comparisons, reservation })
     }
-    pub fn resolve_types(&mut self, left: &Schema, right: &Schema, execution: &ExpressionExecution) -> Result<()> {
-        let scope = execution.scope()?;
+
+    /// Fund the runtime fields and any computed suffixes before rebuilding either side.
+    pub fn resolve_types(mut self, left: &Schema, right: &Schema) -> Result<Self> {
         let left_bound = rtdb_plan::schema_allocation_bound(left)?;
         let right_bound = rtdb_plan::schema_allocation_bound(right)?;
-        let bound = layout_bytes(left_bound, right_bound, self._reservation.bytes()).ok_or_else(size_error)?;
-        scope.reserve(bound)?;
-        self.left.resolve_types(left)?;
-        self.right.resolve_types(right)?;
         let originals = sum_of(left_bound, right_bound).ok_or_else(size_error)?;
         let bound = join_key_step::resolved_bytes(
             originals,
-            self.left.projected_bound(left_bound)?,
-            self.right.projected_bound(right_bound)?,
-            self._reservation.bytes(),
+            self.left.projected_bound(left, left_bound)?,
+            self.right.projected_bound(right, right_bound)?,
+            self.reservation.bytes(),
         ).ok_or_else(size_error)?;
-        self._reservation = execution.context.memory().reserve(bound)?;
-        Ok(())
+        super::sole(&mut self.reservation)?.cover(bound)?;
+        self.left.resolve_types(left)?;
+        self.right.resolve_types(right)?;
+        Ok(self)
     }
 }
 
 impl JoinInput {
-    fn projected_bound(&self, original: usize) -> Result<usize> {
+    fn key_fields(&self) -> Result<&[Field]> {
+        self.schema.fields().get(self.original.len()..).ok_or_else(|| super::broken("A join key layout lost its input columns"))
+    }
+
+    fn projected_bound(&self, input: &Schema, original: usize) -> Result<usize> {
         if self.expressions.is_empty() { return Ok(original); }
-        rtdb_plan::schema_allocation_bound(&self.schema).map_err(|_| size_error())
+        input.appended_allocation_bound(self.key_fields()?).map_err(|_| size_error())
     }
 
     fn resolve_types(&mut self, input: &Schema) -> Result<()> {
@@ -157,8 +160,7 @@ impl JoinInput {
             }
         }
         self.schema = if self.expressions.is_empty() { input.clone() } else {
-            let keys = self.schema.fields().iter().skip(self.original.len());
-            Schema::new(input.fields().iter().chain(keys).cloned().collect())?
+            Schema::new(input.fields().iter().chain(self.key_fields()?).cloned().collect())?
         };
         self.original = input.clone();
         Ok(())
@@ -348,6 +350,32 @@ mod tests {
         let Err(error) = JoinLayout::new(&input(3), &input(3), None, &memory) else { panic!() };
         assert_eq!(error.code, rtdb_plan::errors::DUPLICATE_COLUMN_ID);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn resolving_a_computed_key_fits_the_final_reservation() {
+        let left = input(0);
+        let right = input(1);
+        let runtime = left.schema().nullable().unwrap();
+        let key = Expr::Coalesce(vec![left.schema().fields()[0].expression(), Expr::Literal(Value::I64(0))]);
+        let condition = Expr::binary(BinaryOp::Eq, key, right.schema().fields()[0].expression());
+        let resolve = |memory: &Arc<MemoryBudget>| {
+            JoinLayout::new(&left, &right, Some(&condition), memory)?.resolve_types(&runtime, right.schema())
+        };
+        let budget = MemoryBudget::new(1 << 20);
+        let layout = resolve(&budget).unwrap();
+        let held = layout.reservation.bytes();
+        assert_eq!(budget.peak_bytes(), held);
+        assert_eq!(layout.left.schema.fields()[0], runtime.fields()[0]);
+        assert_eq!(layout.left.key_positions(), &[1]);
+        drop(layout);
+        assert_eq!(budget.used_bytes(), 0);
+        let exact = MemoryBudget::new(held);
+        drop(resolve(&exact).unwrap());
+        assert_eq!(exact.used_bytes(), 0);
+        let short = MemoryBudget::new(held - 1);
+        assert!(resolve(&short).is_err());
+        assert_eq!(short.used_bytes(), 0);
     }
 
     #[test]

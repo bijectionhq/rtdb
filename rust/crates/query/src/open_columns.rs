@@ -660,10 +660,14 @@ fn open_membership(
     )))
 }
 
+/// The keys by which a mark finds candidates, when an equality connects its inputs.
 fn marked_layout(
     condition: &Option<Expr>, comparison: &Expr, build: &EmittedRelation, probe: &EmittedRelation, execution: &Execution,
 ) -> Result<Option<JoinLayout>> {
-    keys_of_mark(build.relation(), probe.relation(), condition, comparison, build.schema(), probe.schema(), &execution.expressions())
+    let Some(equalities) = crate::operators::mark::hashed_equalities(condition, comparison) else { return Ok(None) };
+    let layout = JoinLayout::new(build.relation(), probe.relation(), Some(&equalities), &execution.context.memory)?;
+    if layout.left.key_count() == 0 { return Ok(None); }
+    layout.resolve_types(build.schema(), probe.schema()).map(Some)
 }
 
 fn open_marked_pairs(
@@ -731,9 +735,8 @@ impl JoinPlan<'_> {
     /// The keys of the join where it builds the input `build` and probes with `probe`.
     fn layout(&self, runtime: &EmittedRelation, build: usize, probe: usize, execution: &Execution) -> Result<JoinLayout> {
         let (build, probe) = (runtime.child(build)?, runtime.child(probe)?);
-        let mut layout = JoinLayout::new(build.relation(), probe.relation(), self.condition, &execution.context.memory)?;
-        layout.resolve_types(build.schema(), probe.schema(), &execution.expressions())?;
-        Ok(layout)
+        JoinLayout::new(build.relation(), probe.relation(), self.condition, &execution.context.memory)?
+            .resolve_types(build.schema(), probe.schema())
     }
 }
 
@@ -863,17 +866,6 @@ fn with_schema(bound: usize, schema: &Schema) -> Result<usize> {
 /// Whether the subtree opens as batches, and if so whether they pass through a projection; the same for either batch output.
 fn batch_shape(runtime: &Arc<EmittedRelation>) -> Result<Option<BatchShape>> {
     runtime.operators().shape(|| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || batch_shape_at(runtime)))
-}
-
-/// The keys by which a mark finds the candidates of a row. `None` where no equality of its condition is between the two sides.
-fn keys_of_mark(dependent: &Relation, input: &Relation, condition: &Option<Expr>, comparison: &Expr, build: &Schema, probe: &Schema,
-    expressions: &crate::operators::expression_execution::ExpressionExecution,
-) -> Result<Option<JoinLayout>> {
-    let Some(equalities) = crate::operators::mark::hashed_equalities(condition, comparison) else { return Ok(None) };
-    let mut layout = JoinLayout::new(dependent, input, Some(&equalities), expressions.context.memory())?;
-    if layout.left.key_count() == 0 { return Ok(None); }
-    layout.resolve_types(build, probe, expressions)?;
-    Ok(Some(layout))
 }
 
 fn template_mismatch() -> rtdb_value::error::Anomaly { invalid(crate::errors::OPERATOR_TEMPLATE, "Operator template disagrees with its plan") }

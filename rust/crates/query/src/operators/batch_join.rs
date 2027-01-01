@@ -212,7 +212,7 @@ impl Residual {
             return Err(invalid(super::errors::JOIN_KEY, "A residual join requires one predicate"));
         };
         let bytes = layout_bytes(
-            layout.left.schema.concat_allocation_bound(&layout.right.schema)?,
+            layout.left.schema.appended_allocation_bound(layout.right.schema.fields())?,
             rtdb_plan::expression_allocation_bound(expression)?,
             1024,
         ).ok_or_else(size_error)?;
