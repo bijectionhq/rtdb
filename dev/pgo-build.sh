@@ -35,6 +35,10 @@ fi
 # CARGO_ENCODED_RUSTFLAGS replaces Cargo config. Keep the workspace host flags.
 [[ -z ${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-} ]] || die "Unset ambient Rust flags for this build."
 flags=(--cfg tokio_unstable)
+case "$host" in
+    aarch64-apple-darwin) flags+=(--cfg aes_armv8) ;;
+    aarch64-unknown-linux-gnu) flags+=(-Cforce-frame-pointers=yes --cfg aes_armv8) ;;
+esac
 $native && flags+=(-Ctarget-cpu=native)
 $bolt && flags+=(-Clink-arg=-Wl,--emit-relocs)
 set_flags() {
@@ -64,15 +68,19 @@ train() {
 
 if $pgo; then
     mkdir "$work/raw"
-    set_flags "-Cprofile-generate=$work/raw"
+    # Cargo invokes rustc here. Test executables run in their package directories.
+    profile=${work#"$PWD/"}
+    set_flags "-Cprofile-generate=$profile/raw"
     export LLVM_PROFILE_FILE="$work/raw/%m-%p.profraw"
-    train -p rtdb-typed-memory --lib -- memory::tests::
+    train -p rtdb-query --lib -- profile_full_block_order --ignored
+    train -p rtdb-query --lib -- profile_top_100_order --ignored
     train -p rtdb-query --test scan --
+    train -p rtdb-writer --lib -- disjoint_writer_throughput --ignored
     unset LLVM_PROFILE_FILE
     raw=("$work"/raw/*.profraw)
     [[ -s ${raw[0]} ]] || die "Training produced no profile data."
     "$profdata" merge -o "$work/merged.profdata" "${raw[@]}"
-    set_flags "-Cprofile-use=$work/merged.profdata" -Cllvm-args=-pgo-warn-missing-function=false
+    set_flags "-Cprofile-use=$profile/merged.profdata" -Cllvm-args=-pgo-warn-missing-function=false
 else
     set_flags
 fi
