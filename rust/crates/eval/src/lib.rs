@@ -86,7 +86,7 @@ mod tests {
 
     use super::*;
 
-    fn test_ctx<'a>(
+    pub(super) fn test_ctx<'a>(
         effects: &'a Effects,
         budget: &'a Arc<MemoryBudget>,
         allocation: &'a AllocationScope,
@@ -126,6 +126,27 @@ mod tests {
         let (column, res) = rtdb_columnar::pack_evaluated_column(&values, budget).unwrap();
         batch.append_column(column, res, budget).unwrap();
         batch
+    }
+
+    #[test]
+    fn list_output_keeps_the_declared_field_and_the_shared_element_layout() {
+        let effects = DeterministicEffects::new(Seed(34), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let field = int_field(0, "source");
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let expr = Expr::List(vec![x, Expr::Literal(Value::Null), Expr::Literal(Value::I64(9))]);
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let batch = batch_with_i64(vec![Value::I64(2), Value::I64(3)], &budget);
+        let (column, _charge) = ProgramRun::with_builtins(&program, &params).eval_column(&batch, &ctx).unwrap();
+        let Column::Arrow { field, logical: Some(ty), .. } = &column else { panic!() };
+        assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", ty).unwrap());
+        for (row, n) in [2, 3].into_iter().enumerate() {
+            assert_eq!(column.value(row).unwrap(), Value::list(vec![Value::I64(n), Value::Null, Value::I64(9)]));
+        }
     }
 
     #[test]

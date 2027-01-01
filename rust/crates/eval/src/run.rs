@@ -125,7 +125,7 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<ChargedColumn> {
-        let (charged, _) = self.evaluate_page(batch, ctx)?;
+        let (charged, _, _) = self.evaluate_page(batch, ctx)?;
         Ok(charged)
     }
 
@@ -135,8 +135,7 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<(Column, Arc<MemoryReservation>)> {
-        let (charged, ty) = self.evaluate_page(batch, ctx)?;
-        let field = Arc::new(rtdb_columnar::to_field("value", &ty)?);
+        let (charged, field, ty) = self.evaluate_page(batch, ctx)?;
         let owner = match charged.charge() {
             Some(charge) => Arc::clone(charge),
             None => ctx.budget.reserve(0)?,

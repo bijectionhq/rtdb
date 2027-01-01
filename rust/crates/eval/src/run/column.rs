@@ -76,21 +76,22 @@ impl Vector {
         Self::new(ChargedColumn::built(array, ctx.budget)?, logical)
     }
 
-    fn conform(self, target: &LogicalType, ctx: &EvalContext<'_>) -> Result<Self> {
-        let field = Arc::new(rtdb_columnar::to_field("value", target)?);
+    fn conform(self, logical: LogicalType, ctx: &EvalContext<'_>) -> Result<Self> {
+        let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
+        let column = self.into_layout(&field, ctx)?;
+        Ok(Self { column, field, logical })
+    }
+
+    fn into_layout(self, field: &Field, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
         if self.column.array().data_type() == field.data_type() {
-            return Ok(Self {
-                column: self.column,
-                field,
-                logical: target.clone(),
-            });
+            return Ok(self.column);
         }
         let array = self.column.into_array();
-        let bound = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &self.field, &field)?;
+        let bound = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &self.field, field)?;
         let scratch = ctx.budget.reserve(bound)?;
-        let (_, array) = rtdb_columnar::relayout_arrow_column(array, &self.field, &field)?;
+        let (_, array) = rtdb_columnar::relayout_arrow_column(array, &self.field, field)?;
         drop(scratch);
-        Self::new(ChargedColumn::built(array, ctx.budget)?, target.clone())
+        ChargedColumn::built(array, ctx.budget)
     }
 
     fn read(&self, row: usize) -> Result<Value> {
@@ -220,17 +221,18 @@ impl BatchValue {
         let single = rtdb_columnar::build_funded_column(&scalar_type, &[value], ctx.budget)?;
         let single = Vector::new(ChargedColumn::from_funded(single, ctx.budget)?, scalar_type)?;
         if plan == MaterializeScalarPlan::Single {
-            return single.conform(&ty, ctx);
+            return single.conform(ty, ctx);
         }
-        Self::broadcast(single, &ty, len, ctx)
+        Self::broadcast(single, ty, len, ctx)
     }
 
-    fn broadcast(single: Vector, ty: &LogicalType, len: usize, ctx: &EvalContext<'_>) -> Result<Vector> {
+    fn broadcast(single: Vector, ty: LogicalType, len: usize, ctx: &EvalContext<'_>) -> Result<Vector> {
         let bytes = column_step::pick_indices_bytes(len, size_of::<u32>())
             .ok_or_else(column_index_error)?;
         let _indices = ctx.budget.reserve(bytes)?;
         let array = kernel::take_from_array(single.column.array().as_ref(), &UInt32Array::from(vec![0; len]), ctx.budget)?;
-        Vector::new(ChargedColumn::from_funded(array, ctx.budget)?, single.logical)?.conform(ty, ctx)
+        let column = ChargedColumn::from_funded(array, ctx.budget)?;
+        Vector { column, ..single }.conform(ty, ctx)
     }
 
     fn materialize(
@@ -242,7 +244,7 @@ impl BatchValue {
         match self {
             Self::Array(vector) => {
                 let target = declared.join(&vector.logical);
-                vector.conform(&target, ctx)
+                vector.conform(target, ctx)
             }
             Self::Scalar(value) => Self::materialize_scalar(value, declared, len, ctx),
         }
@@ -286,14 +288,14 @@ impl ProgramRun<'_> {
         &mut self,
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
-    ) -> Result<(ChargedColumn, LogicalType)> {
+    ) -> Result<(ChargedColumn, Arc<Field>, LogicalType)> {
         self.open();
         let root = &self.program.root;
         let result_type = output_type(root, ctx);
         let result = self
             .eval_vector(root, batch, &RowMask::All(batch.len), ctx)?
             .materialize(&result_type, batch.len, ctx)?;
-        Ok((result.column, result.logical))
+        Ok((result.column, result.field, result.logical))
     }
 
     pub(super) fn read_vector_one(
@@ -891,16 +893,16 @@ impl ProgramRun<'_> {
     }
 }
 
-fn output_type(node: &ProgramNode, ctx: &EvalContext<'_>) -> LogicalType {
+fn output_type<'a>(node: &'a ProgramNode, ctx: &EvalContext<'_>) -> Cow<'a, LogicalType> {
     if let ProgramNode::Lowered(LoweredNode::Cast { plan, .. }) = node
         && plan.target.reads_session_zone()
     {
-        return plan
+        return Cow::Owned(plan
             .target
             .bind_timezone(&ctx.timezone.to_string())
-            .result_type(&plan.source);
+            .result_type(&plan.source));
     }
-    node.data_type().clone()
+    Cow::Borrowed(node.data_type())
 }
 
 fn build_values(ty: &LogicalType, values: &[Value], ctx: &EvalContext<'_>) -> Result<Vector> {
@@ -940,18 +942,21 @@ fn finish_chunked_vectors(
     logical: LogicalType,
     ctx: &EvalContext<'_>,
 ) -> Result<BatchValue> {
-    let chunks = chunks.into_iter().map(|chunk| chunk.conform(&logical, ctx)).collect::<Result<Vec<_>>>()?;
     let mut chunks = chunks.into_iter();
     let Some(first) = chunks.next() else {
         return build_values(ty, &[], ctx).map(BatchValue::Array);
     };
     if chunks.len() == 0 {
-        return Ok(BatchValue::Array(first));
+        return first.conform(logical, ctx).map(BatchValue::Array);
     }
-    let rest = chunks.collect::<Vec<_>>();
-    let arrays = std::iter::once(&first).chain(&rest).map(|v| v.column.array().as_ref()).collect::<Vec<_>>();
+    let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
+    let columns = std::iter::once(first).chain(chunks)
+        .map(|chunk| chunk.into_layout(&field, ctx))
+        .collect::<Result<Vec<_>>>()?;
+    let arrays = columns.iter().map(|column| column.array().as_ref()).collect::<Vec<_>>();
     let funded = kernel::concat_from_arrays(&arrays, ctx.budget)?;
-    Vector::new(ChargedColumn::from_funded(funded, ctx.budget)?, logical).map(BatchValue::Array)
+    let column = ChargedColumn::from_funded(funded, ctx.budget)?;
+    Ok(BatchValue::Array(Vector { column, field, logical }))
 }
 
 /// Temporary cells are needed only where the scalar ABI returns nested or varying types.
@@ -1327,6 +1332,34 @@ fn widen_array(input: &Vector, ty: &LogicalType, ctx: &EvalContext<'_>) -> Resul
     let _scratch = ctx.budget.reserve(bytes)?;
     let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(result, ctx.budget)?, ty)
+}
+
+#[cfg(test)]
+#[test]
+fn chunk_layout_widens_once_across_empty_null_and_integer_outputs() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let effects = DeterministicEffects::new(Seed(35), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 22);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = crate::tests::test_ctx(&effects, &budget, &scope, &[]);
+    let literal = ProgramNode::Lowered(LoweredNode::Literal { value: Value::Null, data_type: LogicalType::Null });
+    assert!(std::ptr::eq(output_type(&literal, &ctx).as_ref(), literal.data_type()));
+    let baseline = budget.used_bytes();
+    let cell = |row: usize| if (128..256).contains(&row) { Value::I64(row as i64) } else { Value::Null };
+    for len in [0, 1, 128, 129, 257] {
+        let result = evaluate_chunked(&LogicalType::Nothing, 0, len, &ctx, |row| Ok(cell(row)), vec![], None).unwrap();
+        let BatchValue::Array(vector) = result else { panic!() };
+        let ty = if len <= 128 { LogicalType::Null } else { LogicalType::Scalar(ScalarType::I64).maybe() };
+        assert_eq!(vector.column.array().len(), len);
+        assert_eq!(vector.logical, ty);
+        assert_eq!(vector.field.as_ref(), &rtdb_columnar::to_field("value", &ty).unwrap());
+        for row in 0..len {
+            assert_eq!(vector.read(row).unwrap(), cell(row));
+        }
+        drop(vector);
+        assert_eq!(budget.used_bytes(), baseline);
+    }
 }
 
 #[cfg(test)]

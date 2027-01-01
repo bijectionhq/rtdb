@@ -167,13 +167,14 @@ fn finish_list(
 
 /// The elements of all lists, row by row. There is at least one vector.
 fn list_values(vectors: Vec<Vector>, element: &LogicalType, cells: usize, ctx: &EvalContext<'_>) -> Result<ArrayRef> {
-    let vectors = vectors
+    let field = rtdb_columnar::to_field("value", element)?;
+    let columns = vectors
         .into_iter()
-        .map(|value| value.conform(element, ctx))
+        .map(|value| value.into_layout(&field, ctx))
         .collect::<Result<Vec<_>>>()?;
-    let arrays = vectors
+    let arrays = columns
         .iter()
-        .map(|value| value.column.array().as_ref())
+        .map(|column| column.array().as_ref())
         .collect::<Vec<_>>();
     let picks = (0..cells).map(|place| nested_step::pick_of(place, arrays.len())).collect::<Vec<_>>();
     let bound = kernel::interleave_arrays_bound(&arrays, &picks)?;
