@@ -323,11 +323,17 @@ impl PageDirectory {
         Self::decode_bytes(bytes, memory.reserve(allocation_bound(bytes.len())?)?)
     }
 
-    pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
+    fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
         let mut rest = bytes;
         let head = read_head(&mut rest).map_err(misread)?;
         let decoder = decoder(head.footer, head.footer_start, damaged).map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
         let parts = read_parts(&mut rest, head.format, decoder.page_count()).map_err(misread)?;
+        Self::from_parts(head, decoder, parts, rest, charge)
+    }
+
+    fn from_parts(
+        head: parts::Head<'_>, decoder: PageDecoder, parts: parts::Parts<'_>, mut rest: &[u8], charge: Arc<MemoryReservation>,
+    ) -> Result<(Self, PageDecoder)> {
         let audit = match parts.audit {
             Some(Salted { salt: dir_salt, mut entries }) => {
                 let mut pages = Vec::with_capacity(decoder.page_count());
@@ -442,7 +448,10 @@ fn read_frames(
 
 /// The pages of a footer. `refuse` tells a stored footer from that of a file that is being written.
 fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly) -> Result<PageDecoder> {
-    let decoder = PageDecoder::from_footer(footer, footer_start, None)?;
+    independent_pages(PageDecoder::from_footer(footer, footer_start, None)?, refuse)
+}
+
+fn independent_pages(decoder: PageDecoder, refuse: fn(&'static str) -> Anomaly) -> Result<PageDecoder> {
     if !page_directory_step::independent_frames(decoder.dictionary_count()) { return Err(refuse("Run frames require an independently decodable schema")); }
     let mut end = 0;
     for page in 0..decoder.page_count() {
@@ -451,11 +460,32 @@ fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly
     Ok(decoder)
 }
 
-/// Read the same block vector as PageDecoder without materializing the schema or the blocks.
-pub(crate) fn encoded_page_count(mut bytes: &[u8]) -> Result<usize> {
-    let head = read_head(&mut bytes).map_err(misread)?;
-    let footer = rtdb_arrow_ipc::root_as_footer(head.footer).map_err(|_| damaged("Invalid page directory footer"))?;
-    Ok(footer.recordBatches().ok_or_else(|| damaged("Arrow footer has no record-batch inventory"))?.len())
+/// A run index must count the blocks before it can reserve the schema and block vectors.
+/// Keep the verified footer tied to the bytes from which that count was taken.
+pub(crate) struct DirectoryInventory<'a> {
+    head: parts::Head<'a>,
+    footer: rtdb_arrow_ipc::Footer<'a>,
+    rest: &'a [u8],
+    pages: usize,
+}
+
+impl<'a> DirectoryInventory<'a> {
+    pub(crate) fn read(mut bytes: &'a [u8]) -> Result<Self> {
+        let head = read_head(&mut bytes).map_err(misread)?;
+        let footer = rtdb_arrow_ipc::root_as_footer(head.footer).map_err(|_| damaged("Invalid page directory footer"))?;
+        let pages = footer.recordBatches().ok_or_else(|| damaged("Arrow footer has no record-batch inventory"))?.len();
+        Ok(Self { head, footer, rest: bytes, pages })
+    }
+
+    pub(crate) fn page_count(&self) -> usize { self.pages }
+
+    pub(crate) fn decode(mut self, charge: Arc<MemoryReservation>) -> Result<(PageDirectory, PageDecoder)> {
+        let decoder = PageDecoder::from_parsed_footer(self.footer, self.head.footer_start, None)
+            .and_then(|decoder| independent_pages(decoder, damaged))
+            .map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
+        let parts = read_parts(&mut self.rest, self.head.format, decoder.page_count()).map_err(misread)?;
+        PageDirectory::from_parts(self.head, decoder, parts, self.rest, charge)
+    }
 }
 
 fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
@@ -659,6 +689,37 @@ mod tests {
     fn row_roots(pages: u8) -> super::PageDirectoryAudit {
         let page = |page| super::PageAuditEntry { page_salt: [page; 32], row_root: super::TreeRoot::of(&[[page; 32]]) };
         super::PageDirectoryAudit { dir_salt: [0x11; 32], pages: (0..pages).map(page).collect() }
+    }
+
+    #[test]
+    fn a_measured_directory_borrows_the_footer_and_checks_every_section_on_decode() {
+        let memory = MemoryBudget::new(1 << 24);
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![42])) as arrow_array::ArrayRef)]).unwrap();
+        let data = write_file(&batch.schema(), &[batch.clone(), batch], &memory).unwrap();
+        let mut directory = PageDirectory::capture_bytes_with_zone_maps(&data, &[8; 32], None, &memory).unwrap();
+        directory.audit = Some(row_roots(2));
+        let mut bytes = Vec::new();
+        directory.encode_into(&mut bytes).unwrap();
+        let decode = |bytes: &[u8]| {
+            let view = super::DirectoryInventory::read(bytes)?;
+            assert_eq!(view.page_count(), 2);
+            assert_eq!(view.head.footer.as_ptr(), bytes[super::HEADER_LEN..].as_ptr());
+            view.decode(memory.reserve(super::allocation_bound(bytes.len())?)?)
+        };
+        let (opened, decoder) = decode(&bytes).unwrap();
+        assert_eq!(decoder.page_count(), 2);
+        assert_eq!(opened.encode().unwrap(), directory.encode().unwrap());
+        let digests = super::HEADER_LEN + directory.footer.len();
+        for end in [digests, digests + 2 * super::DIGEST_LEN, bytes.len() - 1] {
+            let expected = PageDirectory::open(&bytes[..end], &memory).err().unwrap();
+            assert_eq!(decode(&bytes[..end]).err().unwrap(), expected);
+        }
+        bytes.push(0);
+        assert!(decode(&bytes).is_err());
+        bytes[super::HEADER_LEN..digests].fill(255);
+        assert!(super::DirectoryInventory::read(&bytes).is_err());
+        drop(bytes);
+        assert_eq!(opened.digest(1).unwrap(), directory.digest(1).unwrap());
     }
 
     #[test]

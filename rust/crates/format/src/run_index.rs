@@ -9,7 +9,7 @@ use crate::{
     iid_block,
     ipc::PageDecoder,
     trie::proto,
-    page_directory::PageDirectory,
+    page_directory::{DirectoryInventory, PageDirectory},
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -171,31 +171,52 @@ impl PointDirectory {
 
     /// Charge the directory at its standalone rate and the topology by its actual inventories.
     pub fn allocation_bound(bytes: &[u8]) -> Result<usize> {
-        let Header { nodes, directory, topology, .. } = header::read(bytes).map_err(misread)?;
-        let pages = crate::page_directory::encoded_page_count(directory)?;
-        // Every node has a tag. The topology reader rejects a larger count before allocating.
-        // The extra byte per node and per page covers the parent and leaf marks.
-        let nodes = (nodes as usize).min(topology.len());
-        let node_size = size_of::<PointNode>() + 1;
-        let page_size = size_of::<topology::BlockPlace>() + size_of::<IidBlock>() + 1;
-        step::allocation_room(directory.len(), topology.len(), nodes, node_size, pages, page_size)
-            .ok_or_else(|| invalid("Run index prefix allocation exceeds addressable memory"))
+        Ok(PointPrefix::read(bytes)?.allocation_bound())
     }
 
     pub fn decode(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<Self> {
-        if !step::covers(charge.bytes(), Self::allocation_bound(bytes)?) {
+        PointPrefix::read(bytes)?.decode(charge)
+    }
+}
+
+/// The immutable prefix borrowed across admission. Only a funded decode materializes its inventories.
+pub(crate) struct PointPrefix<'a> {
+    header: Header<'a>,
+    inventory: DirectoryInventory<'a>,
+    length: u64,
+    bound: usize,
+}
+
+impl<'a> PointPrefix<'a> {
+    pub(crate) fn read(bytes: &'a [u8]) -> Result<Self> {
+        let header = header::read(bytes).map_err(misread)?;
+        let inventory = DirectoryInventory::read(header.directory)?;
+        // Every node has a tag. The topology reader rejects a larger count before allocating.
+        // The extra byte per node and per page covers the parent and leaf marks.
+        let nodes = (header.nodes as usize).min(header.topology.len());
+        let node_size = size_of::<PointNode>() + 1;
+        let page_size = size_of::<topology::BlockPlace>() + size_of::<IidBlock>() + 1;
+        let bound = step::allocation_room(header.directory.len(), header.topology.len(), nodes, node_size, inventory.page_count(), page_size)
+            .ok_or_else(|| invalid("Run index prefix allocation exceeds addressable memory"))?;
+        Ok(Self { header, inventory, length: bytes.len() as u64, bound })
+    }
+
+    pub(crate) fn allocation_bound(&self) -> usize { self.bound }
+
+    pub(crate) fn decode(self, charge: Arc<MemoryReservation>) -> Result<PointDirectory> {
+        if !step::covers(charge.bytes(), self.bound) {
             return Err(invalid("Run index reservation does not cover its prefix"));
         }
-        let Header { exact, nodes, directory, topology } = header::read(bytes).map_err(misread)?;
-        let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
-        let read = topology::read(topology, nodes as usize, decoder.page_count(), exact, bytes.len() as u64)
+        let Header { exact, nodes, topology, .. } = self.header;
+        let (pages, decoder) = self.inventory.decode(charge)?;
+        let read = topology::read(topology, nodes as usize, decoder.page_count(), exact, self.length)
             .map_err(|why| damaged(why.reason()))?;
         let mut blocks = read.blocks;
         blocks.sort_unstable_by_key(|block| block.page);
         let blocks = exact.then(|| {
             blocks.into_iter().map(|block| IidBlock { range: block.start..block.end, digest: block.digest }).collect()
         });
-        Ok(Self { blocks, statistics: read.end, nodes: read.nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
+        Ok(PointDirectory { blocks, statistics: read.end, nodes: read.nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
     }
 }
 

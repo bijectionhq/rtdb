@@ -829,10 +829,11 @@ impl MetadataFile {
         *head = header;
         reader.read_exact(rest).map_err(unread)?;
         if let Some((index, length)) = publication { index.verify_prefix(&prefix, length)?; }
-        let bound = PointDirectory::allocation_bound(&prefix)?;
+        let measured = run_index::PointPrefix::read(&prefix)?;
+        let bound = measured.allocation_bound();
         let opening = memory.reserve(bound)?;
         let charge = match cache_directory(bound) { Some(cached) => cached, None => Arc::clone(&opening) };
-        Ok((length, Arc::new(PointDirectory::decode(&prefix, charge)?), opening))
+        Ok((length, Arc::new(measured.decode(charge)?), opening))
     }
 
     fn from_run_statistics(batch: RecordBatch, point: &PointDirectory) -> Result<Self> {
@@ -1788,6 +1789,38 @@ mod metadata_wave_tests {
     use super::*;
     use crate::event::{StoredEvent, StoredOperation};
     use rtdb_storage_encoding::id::Iid;
+
+    #[test]
+    fn a_measured_point_prefix_checks_the_cache_grant_and_retains_only_the_owned_directory() {
+        let memory = MemoryBudget::new(1 << 24);
+        let cache = MemoryBudget::new(1 << 24);
+        let row = StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::MIN,
+            system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
+        };
+        let batch = crate::batch::build_event_batch(&[row], None, None).unwrap();
+        let mut builder = MetadataBuilder::new(false, true, StatsSeed::from_subkey(&[4; 32]));
+        builder.write_leaf(&batch).unwrap();
+        let file = builder.finish(1).unwrap().0;
+        let data = rtdb_ipc::write_file(&batch.schema(), &[batch], &memory).unwrap();
+        let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let (index, publication) = file.write_run_index(&directory, Vec::new(), &memory).unwrap();
+        let bound = PointDirectory::allocation_bound(&index[..publication.prefix_length as usize]).unwrap();
+        let held = memory.used_bytes();
+        let open = |short: usize| MetadataFile::read_point_directory(
+            &mut Cursor::new(index.as_slice()), Some((&publication, index.len() as u64)), &memory,
+            |bytes| { assert_eq!(bytes, bound); Some(cache.reserve(bytes - short).unwrap()) },
+        );
+        assert_eq!(open(1).err().unwrap().code, crate::errors::RUN_INDEX);
+        assert_eq!((memory.used_bytes(), cache.used_bytes()), (held, 0));
+        let (length, point, opening) = open(0).unwrap();
+        assert_eq!(length, index.len() as u64);
+        drop(index);
+        assert_eq!(point.pages.digest(0).unwrap(), directory.digest(0).unwrap());
+        assert_eq!((memory.used_bytes(), cache.used_bytes()), (held + bound, bound));
+        drop((point, opening));
+        assert_eq!((memory.used_bytes(), cache.used_bytes()), (held, 0));
+    }
 
     #[test]
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {

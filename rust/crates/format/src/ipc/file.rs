@@ -429,7 +429,7 @@ impl PageDecoder {
         Self::from_parsed_footer(footer, data_end, projection)
     }
 
-    fn from_parsed_footer(footer: rtdb_arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
+    pub(crate) fn from_parsed_footer(footer: rtdb_arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         let pages = FilePages::from_parsed_footer(footer, data_end, projection)?;
         let source = pages.source_schema();
         if file_step::has_event_markers(source.index_of("_iid").is_ok(), source.index_of("op").is_ok()) {
