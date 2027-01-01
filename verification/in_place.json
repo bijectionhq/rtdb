@@ -176808,7 +176808,12 @@
         "rtdb_sql::expression::expression_step::pair_arguments": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::range_children": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::call_step::call_route": "rust/crates/sql/src/expression/call_step.rs",
-        "rtdb_sql::infix_step::binary_plan": "rust/crates/sql/src/infix_step.rs"
+        "rtdb_sql::infix_step::binary_plan": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::parse_step::row_rights": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::parse_step::timestamp_detail": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::parse_step::retain_period_name": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::parse_step::needs_slot": "rust/crates/sql/src/parse_step.rs",
+        "rtdb_sql::parse_step::xtql_slot_count": "rust/crates/sql/src/parse_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -179310,6 +179315,41 @@
           "find": "L::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Arithmetic(op)),",
           "replace": "L::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Direct(op)),",
           "defect": "Bypass arithmetic promotion."
+        },
+        "sql_row_rights_mutant": {
+          "function": "rtdb_sql::parse_step::row_rights",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "RowAction::Insert(stored) => (false, true, stored)",
+          "replace": "RowAction::Insert(stored) => (false, true, !stored)",
+          "defect": "Invert the stored row permission for inserts."
+        },
+        "sql_timestamp_detail_mutant": {
+          "function": "rtdb_sql::parse_step::timestamp_detail",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "None => \"null\",",
+          "replace": "None => \"\",",
+          "defect": "Omit the absent timestamp error marker."
+        },
+        "sql_retain_period_name_mutant": {
+          "function": "rtdb_sql::parse_step::retain_period_name",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "if period { Some(name) } else { None }\n}",
+          "replace": "if !period { Some(name) } else { None }\n}",
+          "defect": "Keep ordinary names instead of period names."
+        },
+        "sql_needs_slot_mutant": {
+          "function": "rtdb_sql::parse_step::needs_slot",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "    index.is_none()",
+          "replace": "    index.is_some()",
+          "defect": "Renumber explicit parameters."
+        },
+        "sql_xtql_slot_count_mutant": {
+          "function": "rtdb_sql::parse_step::xtql_slot_count",
+          "file": "rust/crates/sql/src/parse_step.rs",
+          "find": "Some(i) => claim_param_count(current, i)",
+          "replace": "Some(i) => current",
+          "defect": "Ignore the largest XTQL parameter slot."
         }
       },
       "in_part": [

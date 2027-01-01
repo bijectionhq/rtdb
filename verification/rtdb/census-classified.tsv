@@ -30478,13 +30478,22 @@ rust/crates/sql/src/parse.rs	assign_expr_simple_call_and_string	shell	thin SQL p
 rust/crates/sql/src/parse.rs	assign_expr_simple_compound	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	assign_expr_simple_trim_and_collection	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	assign_like_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	assign_optional	shell	Forward a present expression to the simple parameter walker.
 rust/crates/sql/src/parse.rs	assign_optional_slice_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	assign_pattern_simple	shell	Dispatch pattern and case syntax to the simple parameter walker.
+rust/crates/sql/src/parse.rs	assign_simple_slot	shell	Update the cursor only on a needs_slot verdict.
 rust/crates/sql/src/parse.rs	assign_statement_params_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	assign_tx_mode_simple	shell	Passes each option expression in source order to assign_expr_simple.
+rust/crates/sql/src/parse.rs	assign_values	shell	Walk the borrowed values in lexical order.
+rust/crates/sql/src/parse.rs	binary_operands	shell	Borrow paired arguments in source order for the shared walk.
 rust/crates/sql/src/parse.rs	cacheable_read_bytes	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	call_operands	shell	Borrow the argument, ordering and filter expressions in call order.
+rust/crates/sql/src/parse.rs	checked_xtql_params	shell	Apply the arity and slot count verdicts and locate mismatches.
 rust/crates/sql/src/parse.rs	claim_param	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	clock_timestamp_literal	shell	Reads the shape of the expression: enters grouping and unary plus, takes a TIMESTAMP typed string and answers None for any other; parse_sql_timestamp_instant admits or refuses the text.
+rust/crates/sql/src/parse.rs	control_operands	shell	Borrow the transaction modes or expression slice for both parameter passes.
 rust/crates/sql/src/parse.rs	control_statement_span	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	direct_operands	shell	Borrow the parameter slot or direct expression children for both passes.
 rust/crates/sql/src/parse.rs	error	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	extract_snapshot_selector	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	has_returning	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
@@ -30495,11 +30504,13 @@ rust/crates/sql/src/parse.rs	is_period_or_archive_column	shell	Reports whether t
 rust/crates/sql/src/parse.rs	kind	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	last_setting_value	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	located	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	mutation_action	shell	Read insert dependencies and project the mutation action for row_rights.
 rust/crates/sql/src/parse.rs	ordered_index_command_tag	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_error_to_anomaly	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_in	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_statement_syntax	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	parse_syntax_in	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	period_column	shell	Normalize the token spelling for retain_period_name.
 rust/crates/sql/src/parse.rs	ranked_table_named	shell	Takes the only part of an unqualified name; ranked_table_step decides which names rank stored rows.
 rust/crates/sql/src/parse.rs	reject_role_edits	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	require_syntax_budget	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
@@ -30517,13 +30528,17 @@ rust/crates/sql/src/parse.rs	split_statement_tokens	shell	thin SQL parser parame
 rust/crates/sql/src/parse.rs	sql_error	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	statement_kind	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	statement_span	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	statement_span_access	shell	Project authorization and database attachment locations.
 rust/crates/sql/src/parse.rs	statement_span_ddl_or_control	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	statement_span_mutation	shell	Project the row mutation or assertion source location.
 rust/crates/sql/src/parse.rs	statement_span_session	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	table	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	text	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	tokenize_without_trailing_semi	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	validate_clock_timestamp	shell	Decode the UTC literal and attach the contracted diagnostic detail.
 rust/crates/sql/src/parse.rs	visit_call_expr	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_case_expr	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_composed_body	shell	Recurse through set operands and embedded query sources.
 rust/crates/sql/src/parse.rs	visit_control	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_delete	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_erase	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
@@ -30537,18 +30552,23 @@ rust/crates/sql/src/parse.rs	visit_from_pipeline	shell	thin SQL parser parameter
 rust/crates/sql/src/parse.rs	visit_insert	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_insert_source	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_like_expr	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_optional	shell	Forward a present expression to the operand resolver.
 rust/crates/sql/src/parse.rs	visit_optional_slice_expr	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_patch	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_pattern	shell	Project pattern and case children for the operand resolver.
 rust/crates/sql/src/parse.rs	visit_query	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_query_body	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_query_settings	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_query_tail	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_row_changes	shell	Dispatch mutation syntax to the operand resolver.
 rust/crates/sql/src/parse.rs	visit_select	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_select_clauses	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_select_items	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_statement	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_statement_aux	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_subquery_expr	shell	Forward nested query expressions to the query visitor.
 rust/crates/sql/src/parse.rs	visit_table_factor	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_table_source	shell	Forward table function, join and XTQL payloads.
 rust/crates/sql/src/parse.rs	visit_table_with_joins	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_temporal	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_temporals	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step

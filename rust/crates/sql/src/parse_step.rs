@@ -329,3 +329,81 @@ fn only_an_unquoted_ranking_name_ranks_stored_rows() {
         assert_eq!(ranked_table_step(true, name), None, "{name}");
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum RowAction {
+    Erase,
+    Modify,
+    Insert(bool),
+    Read,
+    Metadata,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> action is Erase,
+    out.1 <==> !(action is Erase || action is Read),
+    out.2 == match action {
+        RowAction::Insert(stored) => stored,
+        RowAction::Metadata => false,
+        _ => true,
+    },
+))]
+pub(crate) fn row_rights(action: RowAction) -> (bool, bool, bool) {
+    match action {
+        RowAction::Erase => (true, false, true),
+        RowAction::Modify => (false, true, true),
+        RowAction::Insert(stored) => (false, true, stored),
+        RowAction::Read => (false, false, true),
+        RowAction::Metadata => (false, true, false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    detail matches Some(message) ==> out == message,
+    detail is None ==> out@ == "null"@,
+))]
+pub(crate) fn timestamp_detail(detail: Option<&str>) -> &str {
+    match detail {
+        Some(message) => message,
+        None => "null",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if period { Some(name) } else { None },
+))]
+pub(crate) fn retain_period_name<T>(period: bool, name: T) -> Option<T> {
+    if period { Some(name) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> index is None,))]
+pub(crate) fn needs_slot(index: Option<usize>) -> bool {
+    index.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires maximum matches Some(i) ==> i < usize::MAX,
+    ensures
+        maximum is None ==> out == current,
+        maximum matches Some(i) ==> out == if i < current { current as int } else { i + 1 },
+))]
+pub(crate) fn xtql_slot_count(current: usize, maximum: Option<usize>) -> usize {
+    match maximum {
+        None => current,
+        Some(i) => claim_param_count(current, i),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn insert_rights_and_xtql_slots_depend_on_the_actual_inputs() {
+    assert_eq!(row_rights(RowAction::Insert(false)), (false, true, false));
+    assert_eq!(row_rights(RowAction::Insert(true)), (false, true, true));
+    assert_eq!(row_rights(RowAction::Erase), (true, false, true));
+    assert_eq!(xtql_slot_count(3, None), 3);
+    assert_eq!(xtql_slot_count(3, Some(1)), 3);
+    assert_eq!(xtql_slot_count(3, Some(3)), 4);
+    assert!(!needs_slot(Some(0)));
+    assert_eq!(timestamp_detail(None), "null");
+    assert_eq!(retain_period_name(false, "x"), None);
+}

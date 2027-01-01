@@ -274,23 +274,27 @@ impl<S> StatementTree<S> {
     /// An insert reads stored rows where a part of it names a table, a ranking of one or an XTQL query. Its own checks
     /// of a key are not a read, because every insert has them.
     fn row_use(&self) -> RowUse {
-        let (erases, writes, reads) = match &self.statement {
-            ast::Statement::Erase(_) => (true, false, true),
-            ast::Statement::Update(_) | ast::Statement::Delete(_) | ast::Statement::Patch(_) => (false, true, true),
-            ast::Statement::Insert(_) => (false, true, read_statement(&mut FindsStoredRows, &self.statement).is_err()),
-            ast::Statement::Assert(_) | ast::Statement::Query(_) | ast::Statement::Explain(_) => (false, false, true),
-            ast::Statement::CreateTable(_)
-            | ast::Statement::CreateIndex(_)
-            | ast::Statement::DropIndex(_)
-            | ast::Statement::Grant(_)
-            | ast::Statement::Revoke(_)
-            | ast::Statement::AttachDatabase(_)
-            | ast::Statement::DetachDatabase(_)
-            | ast::Statement::AlterUser(_)
-            | ast::Statement::Control(_)
-            | ast::Statement::Copy(_) => (false, true, false),
+        use parse_step::RowAction::*;
+        let action = match &self.statement {
+            ast::Statement::Erase(_) | ast::Statement::Insert(_)
+            | ast::Statement::Update(_) | ast::Statement::Delete(_) | ast::Statement::Patch(_) => self.mutation_action(),
+            ast::Statement::Assert(_) | ast::Statement::Query(_) | ast::Statement::Explain(_) => Read,
+            ast::Statement::CreateTable(_) | ast::Statement::CreateIndex(_) | ast::Statement::DropIndex(_)
+            | ast::Statement::Grant(_) | ast::Statement::Revoke(_) | ast::Statement::AlterUser(_)
+            | ast::Statement::AttachDatabase(_) | ast::Statement::DetachDatabase(_)
+            | ast::Statement::Control(_) | ast::Statement::Copy(_) => Metadata,
         };
+        let (erases, writes, reads) = parse_step::row_rights(action);
         RowUse { erases, writes, reads }
+    }
+
+    fn mutation_action(&self) -> parse_step::RowAction {
+        use parse_step::RowAction;
+        match &self.statement {
+            ast::Statement::Erase(_) => RowAction::Erase,
+            ast::Statement::Insert(_) => RowAction::Insert(read_statement(&mut FindsStoredRows, &self.statement).is_err()),
+            _ => RowAction::Modify,
+        }
     }
 
     fn with_source<T>(self, source: T) -> StatementTree<T> {
@@ -442,13 +446,18 @@ pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<S
     else {
         return Ok(None);
     };
+    validate_clock_timestamp(value)?;
+    Ok(Some(value.clone()))
+}
+
+fn validate_clock_timestamp(value: &str) -> Result<()> {
     rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
         crate::errors::error(format!(
             "Cannot parse timestamp: {value} - failed with message {}",
-            failure.message.as_deref().unwrap_or("null")
+            parse_step::timestamp_detail(failure.message.as_deref())
         ))
     })?;
-    Ok(Some(value.clone()))
+    Ok(())
 }
 
 fn snapshot_selector_value(value: &ast::Expr) -> Result<SettingValue> {
@@ -542,17 +551,7 @@ pub(super) fn parse_statement_syntax<'input>(
     slice: &[Token],
     memory: &Arc<MemoryBudget>,
 ) -> Result<DeferredStatementSyntax<'input>> {
-    let period_columns = slice
-        .iter()
-        .filter_map(|token| match &token.kind {
-            TokenKind::Word { raw, .. } => {
-                let name = raw.to_ascii_lowercase();
-                is_period_or_archive_column(&name).then_some(name)
-            }
-            TokenKind::QuotedIdent(raw) => is_period_or_archive_column(raw).then(|| raw.clone()),
-            _ => None,
-        })
-        .collect();
+    let period_columns = slice.iter().filter_map(period_column).collect();
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let parsed = parse_tokens_statement(slice.to_vec(), &mut budget)
         .map_err(|err| parse_error_to_anomaly(err, source.input))?;
@@ -571,6 +570,15 @@ fn reject_role_edits(statement: &ast::Statement) -> Result<()> {
 
 pub(super) fn role_edits_unsupported() -> Anomaly {
     crate::errors::unsupported("SQL GRANT and REVOKE are unsupported")
+}
+
+fn period_column(token: &Token) -> Option<String> {
+    let name = match &token.kind {
+        TokenKind::Word { raw, .. } => raw.to_ascii_lowercase(),
+        TokenKind::QuotedIdent(raw) => raw.clone(),
+        _ => return None,
+    };
+    parse_step::retain_period_name(is_period_or_archive_column(&name), name)
 }
 
 fn is_period_or_archive_column(name: &str) -> bool {
@@ -619,6 +627,12 @@ pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
         ast::Statement::Query(s) => s.span,
         ast::Statement::Insert(s) => s.span,
         ast::Statement::Update(s) => s.span,
+        _ => statement_span_mutation(statement),
+    }
+}
+
+fn statement_span_mutation(statement: &ast::Statement) -> Span {
+    match statement {
         ast::Statement::Delete(s) => s.span,
         ast::Statement::Erase(s) => s.span,
         ast::Statement::Patch(s) => s.span,
@@ -632,6 +646,12 @@ fn statement_span_ddl_or_control(statement: &ast::Statement) -> Span {
         ast::Statement::CreateTable(s) => s.span,
         ast::Statement::CreateIndex(s) => s.span,
         ast::Statement::DropIndex(s) => s.span,
+        _ => statement_span_access(statement),
+    }
+}
+
+fn statement_span_access(statement: &ast::Statement) -> Span {
+    match statement {
         ast::Statement::Grant(s) => s.span,
         ast::Statement::Revoke(s) => s.span,
         ast::Statement::AttachDatabase(s) => s.span,
@@ -674,26 +694,34 @@ fn control_statement_span(c: &ast::ControlStatement) -> Span {
 
 /// Assigns source-order anonymous parameters (`?` -> `$1`, `$2`, ...) inside a control statement.
 pub(crate) fn assign_statement_params_simple(statement: &mut ast::Statement, next: &mut usize) {
-    let mut assign_expr = |expr: &mut ast::Expr| assign_expr_simple(expr, next);
-    match statement {
-        ast::Statement::Control(control) => match control {
-            ast::ControlStatement::Begin { modes, .. } | ast::ControlStatement::SetTransaction { modes, .. } => {
-                for mode in modes {
-                    assign_tx_mode_simple(mode, next);
-                }
+    if let ast::Statement::Control(control) = statement {
+        match control_operands(control) {
+            ControlOperands::Modes(modes) => {
+                for mode in modes { assign_tx_mode_simple(mode, next); }
             }
-            ast::ControlStatement::SetClockTime { value: ast::ClockTimeSetting::Expr(e), .. }
-            | ast::ControlStatement::SetTimeZone { value: ast::TimeZoneSetting::Expr(e), .. }
-            | ast::ControlStatement::SetAwaitToken { value: e, .. } => assign_expr(e),
-            ast::ControlStatement::SetGeneric { values, .. } | ast::ControlStatement::Execute { args: values, .. } => {
-                for e in values {
-                    assign_expr(e);
-                }
-            }
-            _ => {}
-        },
-        _ => {}
+            ControlOperands::Values(values) => assign_values(values, next),
+        }
     }
+}
+
+enum ControlOperands<'a> {
+    Modes(&'a mut [ast::TransactionMode]),
+    Values(&'a mut [ast::Expr]),
+}
+
+fn control_operands(control: &mut ast::ControlStatement) -> ControlOperands<'_> {
+    match control {
+        ast::ControlStatement::Begin { modes, .. } | ast::ControlStatement::SetTransaction { modes, .. } => ControlOperands::Modes(modes),
+        ast::ControlStatement::SetClockTime { value: ast::ClockTimeSetting::Expr(e), .. }
+        | ast::ControlStatement::SetTimeZone { value: ast::TimeZoneSetting::Expr(e), .. }
+        | ast::ControlStatement::SetAwaitToken { value: e, .. } => ControlOperands::Values(std::slice::from_mut(e)),
+        ast::ControlStatement::SetGeneric { values, .. } | ast::ControlStatement::Execute { args: values, .. } => ControlOperands::Values(values),
+        _ => ControlOperands::Values(&mut []),
+    }
+}
+
+fn assign_values(values: &mut [ast::Expr], next: &mut usize) {
+    for value in values { assign_expr_simple(value, next); }
 }
 
 fn assign_tx_mode_simple(mode: &mut ast::TransactionMode, next: &mut usize) {
@@ -704,18 +732,28 @@ fn assign_tx_mode_simple(mode: &mut ast::TransactionMode, next: &mut usize) {
     }
 }
 
-fn assign_expr_simple(expr: &mut ast::Expr, next: &mut usize) {
-    match &mut expr.kind {
-        ast::ExprKind::Parameter { index } if index.is_none() => {
-            *index = Some(*next);
-            *next += 1;
-        }
+enum DirectOperands<'a> {
+    Parameter(&'a mut Option<usize>),
+    One(&'a mut ast::Expr),
+    Pair(&'a mut ast::Expr, &'a mut ast::Expr),
+    Compound(&'a mut ast::ExprKind),
+}
+
+fn direct_operands(kind: &mut ast::ExprKind) -> DirectOperands<'_> {
+    match kind {
+        ast::ExprKind::Parameter { index } => DirectOperands::Parameter(index),
         ast::ExprKind::Nested(e)
         | ast::ExprKind::Unary { expr: e, .. }
         | ast::ExprKind::IsTest { expr: e, .. }
         | ast::ExprKind::Cast { expr: e, .. }
         | ast::ExprKind::Extract { expr: e, .. }
-        | ast::ExprKind::FieldAccess { expr: e, .. } => assign_expr_simple(e, next),
+        | ast::ExprKind::FieldAccess { expr: e, .. } => DirectOperands::One(e),
+        other => binary_operands(other),
+    }
+}
+
+fn binary_operands(kind: &mut ast::ExprKind) -> DirectOperands<'_> {
+    match kind {
         ast::ExprKind::Binary { left, right, .. }
         | ast::ExprKind::Quantified { left, right, .. }
         | ast::ExprKind::IsDistinctFrom { left, right, .. }
@@ -723,11 +761,27 @@ fn assign_expr_simple(expr: &mut ast::Expr, next: &mut usize) {
         | ast::ExprKind::AtTimeZone { expr: left, zone: right }
         | ast::ExprKind::Position { needle: left, haystack: right, .. }
         | ast::ExprKind::Subscript { expr: left, index: right }
-        | ast::ExprKind::Period { from: left, to: right } => {
+        | ast::ExprKind::Period { from: left, to: right } => DirectOperands::Pair(left, right),
+        other => DirectOperands::Compound(other),
+    }
+}
+
+fn assign_expr_simple(expr: &mut ast::Expr, next: &mut usize) {
+    match direct_operands(&mut expr.kind) {
+        DirectOperands::Parameter(index) => assign_simple_slot(index, next),
+        DirectOperands::One(e) => assign_expr_simple(e, next),
+        DirectOperands::Pair(left, right) => {
             assign_expr_simple(left, next);
             assign_expr_simple(right, next);
         }
-        _ => assign_expr_simple_compound(&mut expr.kind, next),
+        DirectOperands::Compound(kind) => assign_expr_simple_compound(kind, next),
+    }
+}
+
+fn assign_simple_slot(index: &mut Option<usize>, next: &mut usize) {
+    if parse_step::needs_slot(*index) {
+        *index = Some(*next);
+        *next += 1;
     }
 }
 
@@ -740,8 +794,14 @@ fn assign_expr_simple_compound(kind: &mut ast::ExprKind, next: &mut usize) {
         }
         ast::ExprKind::InList { expr, list, .. } => {
             assign_expr_simple(expr, next);
-            for item in list { assign_expr_simple(item, next); }
+            assign_values(list, next);
         }
+        _ => assign_pattern_simple(kind, next),
+    }
+}
+
+fn assign_pattern_simple(kind: &mut ast::ExprKind, next: &mut usize) {
+    match kind {
         ast::ExprKind::Like { expr, pattern, escape, .. } => assign_like_simple(expr, pattern, escape.as_deref_mut(), next),
         ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => assign_like_simple(expr, pattern, flag.as_deref_mut(), next),
         ast::ExprKind::Case { operand, branches, otherwise } => assign_case_simple(operand.as_deref_mut(), branches, otherwise.as_deref_mut(), next),
@@ -783,27 +843,36 @@ fn assign_expr_simple_call_and_string(kind: &mut ast::ExprKind, next: &mut usize
 fn assign_expr_simple_trim_and_collection(kind: &mut ast::ExprKind, next: &mut usize) {
     match kind {
         ast::ExprKind::Trim { chars, expr, .. } => {
-            if let Some(c) = chars { assign_expr_simple(c, next); }
+            assign_optional(chars.as_deref_mut(), next);
             assign_expr_simple(expr, next);
         }
-        ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => {
-            for item in items { assign_expr_simple(item, next); }
-        }
-        ast::ExprKind::Record(fields) => {
-            for (_, v) in fields { assign_expr_simple(v, next); }
-        }
+        ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => assign_values(items, next),
+        ast::ExprKind::Record(fields) => fields.iter_mut().for_each(|(_, v)| assign_expr_simple(v, next)),
         _ => {}
     }
+}
+
+fn assign_optional(expr: Option<&mut ast::Expr>, next: &mut usize) {
+    if let Some(expr) = expr { assign_expr_simple(expr, next); }
+}
+
+fn call_operands<'a>(
+    args: &'a mut [ast::CallArg], order_by: &'a mut [ast::OrderByExpr], within_group: &'a mut [ast::OrderByExpr],
+    filter: Option<&'a mut ast::Expr>,
+) -> impl Iterator<Item = &'a mut ast::Expr> {
+    let positional = args.iter_mut().filter_map(|arg| match arg {
+        ast::CallArg::Expr(e) => Some(e),
+        ast::CallArg::Wildcard => None,
+    });
+    let ordering = order_by.iter_mut().chain(within_group).map(|o| &mut o.expr);
+    positional.chain(ordering).chain(filter)
 }
 
 fn assign_call_simple(
     args: &mut [ast::CallArg], order_by: &mut [ast::OrderByExpr], within_group: &mut [ast::OrderByExpr],
     filter: Option<&mut ast::Expr>, next: &mut usize,
 ) {
-    for arg in args { if let ast::CallArg::Expr(e) = arg { assign_expr_simple(e, next); } }
-    for o in order_by { assign_expr_simple(&mut o.expr, next); }
-    for o in within_group { assign_expr_simple(&mut o.expr, next); }
-    if let Some(f) = filter { assign_expr_simple(f, next); }
+    for expr in call_operands(args, order_by, within_group, filter) { assign_expr_simple(expr, next); }
 }
 
 fn assign_optional_slice_simple(
@@ -856,13 +925,19 @@ impl OperandResolver<'_> {
     fn resolve_xtql(&mut self, xtql: &ast::EmbeddedXtql) -> Result<()> {
         let query = self.embedded.read(&xtql.text, self.memory).map_err(|err| located(err, xtql.literal_span))?;
         let arity = query.arity();
+        let parameters = self.checked_xtql_params(xtql, arity)?;
+        let bytes = parse_step::xtql_metadata_bytes(std::mem::size_of::<InlineXtql>().saturating_add(query.node_bytes()), xtql.text.len(), std::mem::size_of_val(parameters.as_slice()));
+        let metadata = self.memory.reserve(bytes).map_err(|error| located(error, xtql.literal_span))?;
+        self.inline.push(InlineXtql { span: xtql.span, query, parameters, _metadata: metadata });
+        Ok(())
+    }
+
+    fn checked_xtql_params(&mut self, xtql: &ast::EmbeddedXtql, arity: Option<usize>) -> Result<Vec<usize>> {
         let parameters = self.resolve_xtql_params(xtql, arity)?;
         let parameters = match parse_step::xtql_arity_verdict(arity, parameters.len()) {
             XtqlArityVerdict::NotFunction => Vec::new(),
             XtqlArityVerdict::Matched => {
-                if let Some(&max_idx) = parameters.iter().max() {
-                    self.count = parse_step::claim_param_count(self.count, max_idx);
-                }
+                self.count = parse_step::xtql_slot_count(self.count, parameters.iter().max().copied());
                 parameters
             }
             XtqlArityVerdict::Mismatch => {
@@ -870,10 +945,7 @@ impl OperandResolver<'_> {
                 return Err(located(Anomaly::from_code(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {expected} argument(s), got {}", parameters.len())), xtql.span));
             }
         };
-        let bytes = parse_step::xtql_metadata_bytes(std::mem::size_of::<InlineXtql>().saturating_add(query.node_bytes()), xtql.text.len(), std::mem::size_of_val(parameters.as_slice()));
-        let metadata = self.memory.reserve(bytes).map_err(|error| located(error, xtql.literal_span))?;
-        self.inline.push(InlineXtql { span: xtql.span, query, parameters, _metadata: metadata });
-        Ok(())
+        Ok(parameters)
     }
 
     fn visit_statement(&mut self, statement: &mut ast::Statement) -> Result<()> {
@@ -881,6 +953,12 @@ impl OperandResolver<'_> {
             ast::Statement::Query(query) => self.visit_query(query),
             ast::Statement::Insert(insert) => self.visit_insert(insert),
             ast::Statement::Update(update) => self.visit_update(update),
+            other => self.visit_row_changes(other),
+        }
+    }
+
+    fn visit_row_changes(&mut self, statement: &mut ast::Statement) -> Result<()> {
+        match statement {
             ast::Statement::Delete(delete) => self.visit_delete(delete),
             ast::Statement::Erase(erase) => self.visit_erase(erase),
             ast::Statement::Patch(patch) => self.visit_patch(patch),
@@ -945,19 +1023,13 @@ impl OperandResolver<'_> {
     }
 
     fn visit_control(&mut self, control: &mut ast::ControlStatement) -> Result<()> {
-        match control {
-            ast::ControlStatement::Begin { modes, .. } | ast::ControlStatement::SetTransaction { modes, .. } => {
+        match control_operands(control) {
+            ControlOperands::Modes(modes) => {
                 for mode in modes { self.visit_tx_mode(mode)?; }
+                Ok(())
             }
-            ast::ControlStatement::SetClockTime { value: ast::ClockTimeSetting::Expr(e), .. }
-            | ast::ControlStatement::SetTimeZone { value: ast::TimeZoneSetting::Expr(e), .. }
-            | ast::ControlStatement::SetAwaitToken { value: e, .. } => self.visit_expr(e)?,
-            ast::ControlStatement::SetGeneric { values, .. } | ast::ControlStatement::Execute { args: values, .. } => {
-                self.visit_expr_slice(values)?;
-            }
-            _ => {}
+            ControlOperands::Values(values) => self.visit_expr_slice(values),
         }
-        Ok(())
     }
 
     fn visit_tx_mode(&mut self, mode: &mut ast::TransactionMode) -> Result<()> {
@@ -990,9 +1062,10 @@ impl OperandResolver<'_> {
 
     fn visit_query_tail(&mut self, query: &mut ast::Query) -> Result<()> {
         for order in &mut query.order_by { self.visit_expr(&mut order.expr)?; }
-        if let Some(limit) = &mut query.limit { self.visit_expr(limit)?; }
-        if let Some(offset) = &mut query.offset { self.visit_expr(offset)?; }
-        if let Some(fetch) = &mut query.fetch && let Some(count) = &mut fetch.count { self.visit_expr(count)?; }
+        let count = query.fetch.as_mut().and_then(|fetch| fetch.count.as_mut());
+        for bound in query.limit.iter_mut().chain(&mut query.offset).chain(count) {
+            self.visit_expr(bound)?;
+        }
         Ok(())
     }
 
@@ -1002,12 +1075,19 @@ impl OperandResolver<'_> {
             ast::QueryBody::FromPipeline(pipeline) => self.visit_from_pipeline(pipeline),
             ast::QueryBody::Values(values) => self.visit_values(values),
             ast::QueryBody::Records(records) => self.visit_expr_slice(records),
+            ast::QueryBody::SetOperation { .. } | ast::QueryBody::Parenthesized(_) | ast::QueryBody::Xtql(_) => self.visit_composed_body(body),
+        }
+    }
+
+    fn visit_composed_body(&mut self, body: &mut ast::QueryBody) -> Result<()> {
+        match body {
             ast::QueryBody::SetOperation { left, right, .. } => {
                 self.visit_query_body(left)?;
                 self.visit_query_body(right)
             }
             ast::QueryBody::Parenthesized(q) => self.visit_query(q),
             ast::QueryBody::Xtql(xtql) => self.resolve_xtql(xtql),
+            _ => Ok(()),
         }
     }
 
@@ -1040,10 +1120,16 @@ impl OperandResolver<'_> {
     }
 
     fn visit_select(&mut self, select: &mut ast::Select, from_pipeline: bool) -> Result<()> {
-        let order = parse_step::select_projection_order(from_pipeline);
-        if matches!(order, ProjectionOrder::BeforeFrom) { self.visit_select_items(&mut select.projection)?; }
-        self.visit_select_clauses(select)?;
-        if matches!(order, ProjectionOrder::AfterHaving) { self.visit_select_items(&mut select.projection)?; }
+        match parse_step::select_projection_order(from_pipeline) {
+            ProjectionOrder::BeforeFrom => {
+                self.visit_select_items(&mut select.projection)?;
+                self.visit_select_clauses(select)?;
+            }
+            ProjectionOrder::AfterHaving => {
+                self.visit_select_clauses(select)?;
+                self.visit_select_items(&mut select.projection)?;
+            }
+        }
         for w in &mut select.named_windows { self.visit_window_spec(&mut w.spec)?; }
         Ok(())
     }
@@ -1076,9 +1162,17 @@ impl OperandResolver<'_> {
             ast::TableFactor::Table { temporal, .. } => self.visit_temporals(temporal),
             ast::TableFactor::Derived { subquery, .. } => self.visit_query(subquery),
             ast::TableFactor::Unnest { expr, .. } | ast::TableFactor::ExpressionDerived { expr, .. } => self.visit_expr(expr),
+            ast::TableFactor::TableFunction { .. } | ast::TableFactor::NestedJoin { .. }
+            | ast::TableFactor::Xtql { .. } => self.visit_table_source(factor),
+        }
+    }
+
+    fn visit_table_source(&mut self, factor: &mut ast::TableFactor) -> Result<()> {
+        match factor {
             ast::TableFactor::TableFunction { args, .. } => self.visit_expr_slice(args),
             ast::TableFactor::NestedJoin { inner, .. } => self.visit_table_with_joins(inner),
             ast::TableFactor::Xtql { xtql, .. } => self.resolve_xtql(xtql),
+            _ => Ok(()),
         }
     }
 
@@ -1088,8 +1182,7 @@ impl OperandResolver<'_> {
             ast::TemporalSpec::AsOf(e) => self.visit_expr(e),
             ast::TemporalSpec::FromTo { from, to } => {
                 self.visit_expr(from)?;
-                if let Some(to) = to { self.visit_expr(to)?; }
-                Ok(())
+                self.visit_optional(to.as_mut())
             }
             ast::TemporalSpec::Between { start, end } => {
                 self.visit_expr(start)?;
@@ -1098,36 +1191,29 @@ impl OperandResolver<'_> {
         }
     }
 
+    fn visit_optional(&mut self, expr: Option<&mut ast::Expr>) -> Result<()> {
+        if let Some(expr) = expr { self.visit_expr(expr)?; }
+        Ok(())
+    }
+
     fn visit_expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
         stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.visit_expr_inner(expr))
     }
 
     fn visit_expr_inner(&mut self, expr: &mut ast::Expr) -> Result<()> {
         let span = expr.span;
-        match &mut expr.kind {
-            ast::ExprKind::Parameter { index } => {
+        match direct_operands(&mut expr.kind) {
+            DirectOperands::Parameter(index) => {
                 let claimed = self.claim_param(*index, span)?;
                 *index = Some(claimed + 1);
                 Ok(())
             }
-            ast::ExprKind::Nested(e)
-            | ast::ExprKind::Unary { expr: e, .. }
-            | ast::ExprKind::IsTest { expr: e, .. }
-            | ast::ExprKind::Cast { expr: e, .. }
-            | ast::ExprKind::Extract { expr: e, .. }
-            | ast::ExprKind::FieldAccess { expr: e, .. } => self.visit_expr(e),
-            ast::ExprKind::Binary { left, right, .. }
-            | ast::ExprKind::Quantified { left, right, .. }
-            | ast::ExprKind::IsDistinctFrom { left, right, .. }
-            | ast::ExprKind::PeriodPredicate { left, right, .. }
-            | ast::ExprKind::AtTimeZone { expr: left, zone: right }
-            | ast::ExprKind::Position { needle: left, haystack: right, .. }
-            | ast::ExprKind::Subscript { expr: left, index: right }
-            | ast::ExprKind::Period { from: left, to: right } => {
+            DirectOperands::One(e) => self.visit_expr(e),
+            DirectOperands::Pair(left, right) => {
                 self.visit_expr(left)?;
                 self.visit_expr(right)
             }
-            _ => self.visit_expr_predicates(&mut expr.kind),
+            DirectOperands::Compound(kind) => self.visit_expr_predicates(kind),
         }
     }
 
@@ -1138,6 +1224,12 @@ impl OperandResolver<'_> {
             }
             ast::ExprKind::InList { expr, list, .. } => { self.visit_expr(expr)?; self.visit_expr_slice(list) }
             ast::ExprKind::InSubquery { expr, subquery, .. } => { self.visit_expr(expr)?; self.visit_query(subquery) }
+            _ => self.visit_pattern(kind),
+        }
+    }
+
+    fn visit_pattern(&mut self, kind: &mut ast::ExprKind) -> Result<()> {
+        match kind {
             ast::ExprKind::Like { expr, pattern, escape, .. } => self.visit_like_expr(expr, pattern, escape.as_deref_mut()),
             ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => self.visit_like_expr(expr, pattern, flag.as_deref_mut()),
             ast::ExprKind::Case { operand, branches, otherwise } => self.visit_case_expr(operand.as_deref_mut(), branches, otherwise.as_deref_mut()),
@@ -1173,10 +1265,6 @@ impl OperandResolver<'_> {
                 self.visit_expr(expr)?; self.visit_expr(placing)?;
                 self.visit_optional_slice_expr(from, length.as_deref_mut(), None)
             }
-            ast::ExprKind::Trim { chars, expr, .. } => {
-                if let Some(c) = chars { self.visit_expr(c)?; }
-                self.visit_expr(expr)
-            }
             _ => self.visit_expr_collections_and_subqueries(kind),
         }
     }
@@ -1185,10 +1273,7 @@ impl OperandResolver<'_> {
         &mut self, args: &mut [ast::CallArg], order_by: &mut [ast::OrderByExpr], within_group: &mut [ast::OrderByExpr],
         filter: Option<&mut ast::Expr>, over: Option<&mut ast::WindowRef>,
     ) -> Result<()> {
-        for arg in args { if let ast::CallArg::Expr(e) = arg { self.visit_expr(e)?; } }
-        for o in order_by { self.visit_expr(&mut o.expr)?; }
-        for o in within_group { self.visit_expr(&mut o.expr)?; }
-        if let Some(f) = filter { self.visit_expr(f)?; }
+        for expr in call_operands(args, order_by, within_group, filter) { self.visit_expr(expr)?; }
         if let Some(ast::WindowRef::Inline(spec)) = over { self.visit_window_spec(spec)?; }
         Ok(())
     }
@@ -1204,8 +1289,18 @@ impl OperandResolver<'_> {
 
     fn visit_expr_collections_and_subqueries(&mut self, kind: &mut ast::ExprKind) -> Result<()> {
         match kind {
+            ast::ExprKind::Trim { chars, expr, .. } => {
+                self.visit_optional(chars.as_deref_mut())?;
+                self.visit_expr(expr)
+            }
             ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => self.visit_expr_slice(items),
-            ast::ExprKind::Record(fields) => { for (_, v) in fields { self.visit_expr(v)?; } Ok(()) }
+            ast::ExprKind::Record(fields) => fields.iter_mut().try_for_each(|(_, v)| self.visit_expr(v)),
+            _ => self.visit_subquery_expr(kind),
+        }
+    }
+
+    fn visit_subquery_expr(&mut self, kind: &mut ast::ExprKind) -> Result<()> {
+        match kind {
             ast::ExprKind::Subquery(q)
             | ast::ExprKind::Exists { subquery: q, .. }
             | ast::ExprKind::NestOne(q)
