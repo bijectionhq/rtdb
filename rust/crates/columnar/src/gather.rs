@@ -20,6 +20,14 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     retain_spans(spans, positions.len(), rows.len(), memory)
 }
 
+/// One contiguous output window in the original column order, compacting disproportionate backing.
+pub fn retain_output_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    if !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len) { return Ok(None); }
+    let width = batch.columns.len();
+    let spans = (0..width).map(|position| SpanColumn { batch, position, rows: rows.clone() });
+    retain_spans(spans, width, rows.len(), memory)
+}
+
 /// Two equally long runs of matches in output order.
 /// Each side contributes its original columns, leaving any computed join keys behind.
 pub fn retain_join_spans(

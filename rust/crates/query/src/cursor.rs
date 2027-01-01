@@ -1004,6 +1004,17 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
                 }
             };
             let slice = cursor_step::batch_slice_step(batch.len, offset, limit, rows);
+            if cursor_step::row_batch_passthrough(rows, slice.count, limit) {
+                match rtdb_columnar::gather::retain_output_span(&batch, offset..slice.next_offset, &memory) {
+                    Ok(Some(output)) => {
+                        if slice.has_more { self.pending = Some((batch, slice.next_offset)); }
+                        return Ok(Some(output));
+                    }
+                    Ok(None) => {}
+                    Err(error) if error.is_memory_exhausted() => {}
+                    Err(error) => return Err(error),
+                }
+            }
             if slice.has_more { self.pending = Some((Arc::clone(&batch), slice.next_offset)); }
             let bytes = cursor_step::checked_row_inventory_bytes(sources.len())
                 .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch inventory exceeds addressable memory"))?;
@@ -1553,6 +1564,42 @@ mod tests {
             assert_eq!(cursor.next_batch().await.err().unwrap().code, cancelled().code, "a cursor without its rows never reads as a finished one");
         }
         assert!(!parent.is_cancelled());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn row_batching_lends_adjacent_windows_and_detaches_small_windows_of_large_buffers() -> Result<()> {
+        use arrow_array::Int64Array;
+        use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
+        for backing in [4, 65_536] {
+            let source = MemoryBudget::new(1 << 20);
+            let memory = MemoryBudget::new(1 << 16);
+            let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(10), "UTC",
+                rtdb_domain::scope::ScopeFilter::Database, crate::QueryOptions { batch_rows: 2, ..Default::default() },
+                &tokio_util::sync::CancellationToken::new())?;
+            let array = Int64Array::from_iter_values(0..backing).slice(0, 4);
+            let start = array.values().as_ptr() as usize;
+            let column = Column::Arrow {
+                array: Arc::new(array), field: Arc::new(ArrowField::new("x", DataType::Int64, false)),
+                logical: Some(LogicalType::Scalar(ScalarType::I64)),
+            };
+            let page = ColumnBatch::settled(vec![column], 4, source.reserve(1 << 20)?)?;
+            let input = crate::operators::single_batch(Some(page), Arc::clone(&context));
+            let mut cursor = RowBatchedColumns { input, pending: None, context };
+            let first = cursor.next_batch().await?.unwrap();
+            let second = cursor.next_batch().await?.unwrap();
+            assert!(cursor.next_batch().await?.is_none());
+            drop(cursor);
+            assert_eq!(source.used_bytes() > 0, backing == 4);
+            for (page, offset) in [(&first, 0), (&second, 2)] {
+                let [Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!() };
+                let values = array.as_any().downcast_ref::<Int64Array>().unwrap().values();
+                assert_eq!(values.as_ref(), &[offset as i64, offset as i64 + 1]);
+                assert_eq!(values.as_ptr() as usize == start + offset * size_of::<i64>(), backing == 4);
+            }
+            drop((first, second));
+            assert_eq!((source.used_bytes(), memory.used_bytes()), (0, 0));
+        }
         Ok(())
     }
 

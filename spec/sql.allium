@@ -386,6 +386,8 @@
 -- The result keeps input order among equal tuples across page and spill boundaries.
 -- Gathering output may reuse the row positions directly across matching scalar layouts, keeping each requested occurrence and its null state.
 -- Compact scalar output owns the selected values even when the selection covers an entire slice of a larger buffer.
+-- A result batch drawn from one contiguous scalar range may retain its funded source buffers within the backing allowance.
+-- Splitting a source page preserves the whole page's read checks, the position of every row and the requested batch size.
 -- The gather reserves space for the source views and output before copying and transfers the retained charge to the result once.
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only `IS NOT DISTINCT FROM`, a group, a set operation or a window partition puts two NULLs together, at any depth inside a list or struct.
