@@ -26,9 +26,7 @@ fn of_counted_columns(
     if lowered.is_empty() { return Ok(None); }
     let mut aggregates = aggregates.to_vec();
     for aggregate in &mut aggregates {
-        if let Some(Expr::Column { id, data_type }) = &mut aggregate.argument && lowered.contains(id) {
-            *data_type = nullness_type();
-        }
+        lower_argument(aggregate, &lowered);
     }
     Ok(Some((input, aggregates)))
 }
@@ -62,18 +60,9 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
         RelationNode::Scan(scan) if scan.access.is_plain() => {
             lower_scan_fields(scan.clone(), required)
         }
-        RelationNode::Filter { input, predicate } => {
-            let valued = predicate.referenced_columns();
-            let retained = required.iter().copied().filter(|id| row_need::presence_serves(true, valued.contains(id))).collect();
-            let (input, lowered) = scan_nullness(Arc::clone(input), &retained)?;
-            Ok((Arc::new(input.filter(predicate.clone())?), lowered))
-        }
-        RelationNode::Project { input: child, expressions } | RelationNode::Rename { input: child, expressions, .. } => {
-            let sources = projection_sources(expressions, required);
-            let (child, lowered_sources) = scan_nullness(Arc::clone(child), &sources)?;
-            if lowered_sources.is_empty() { return Ok((input, BTreeSet::new())); }
-            lower_projection(&input, child, expressions.clone(), &lowered_sources)
-        }
+        RelationNode::Filter { input, predicate } => lower_filter(input, predicate, required),
+        RelationNode::Project { input: child, expressions } | RelationNode::Rename { input: child, expressions, .. } =>
+            lower_sources(&input, child, expressions, required),
         _ => Ok((input, BTreeSet::new())),
     }
 }
@@ -112,20 +101,43 @@ fn projection_sources(expressions: &[NamedExpr], required: &BTreeSet<ColumnId>) 
 fn lower_projection(
     input: &Relation, child: Arc<Relation>, mut expressions: Vec<NamedExpr>, lowered_sources: &BTreeSet<ColumnId>,
 ) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
-    let mut lowered = BTreeSet::new();
-    for expression in &mut expressions {
-        if let Expr::Column { id, data_type } = &mut expression.expr
-            && let Some(output) = row_need::lowered_output_step(lowered_sources.contains(id), expression.field.id)
-        {
-            expression.field.data_type = nullness_type();
-            *data_type = expression.field.data_type.clone();
-            lowered.insert(output);
-        }
-    }
+    let lowered = expressions.iter_mut().filter_map(|expr| lower_field(expr, lowered_sources)).collect();
     let schema = Schema::new(expressions.iter().map(|expression| expression.field.clone()).collect())?;
     let node = match input.node() {
         RelationNode::Rename { prefix, .. } => RelationNode::Rename { input: child, prefix: prefix.clone(), expressions },
         _ => RelationNode::Project { input: child, expressions },
     };
     Ok((Arc::new(Relation::new(schema, node)?), lowered))
+}
+
+fn lower_argument(aggregate: &mut AggregateExpr, lowered: &BTreeSet<ColumnId>) {
+    if let Some(Expr::Column { id, data_type }) = &mut aggregate.argument {
+        if lowered.contains(id) { *data_type = nullness_type(); }
+    }
+}
+
+fn lower_filter(
+    input: &Arc<Relation>, predicate: &Expr, required: &BTreeSet<ColumnId>,
+) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
+    let valued = predicate.referenced_columns();
+    let retained = required.iter().copied().filter(|id| row_need::presence_serves(true, valued.contains(id))).collect();
+    let (input, lowered) = scan_nullness(Arc::clone(input), &retained)?;
+    Ok((Arc::new(input.filter(predicate.clone())?), lowered))
+}
+
+fn lower_sources(
+    input: &Arc<Relation>, child: &Arc<Relation>, expressions: &[NamedExpr], required: &BTreeSet<ColumnId>,
+) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
+    let sources = projection_sources(expressions, required);
+    let (child, lowered) = scan_nullness(Arc::clone(child), &sources)?;
+    if lowered.is_empty() { return Ok((Arc::clone(input), lowered)); }
+    lower_projection(input, child, expressions.to_vec(), &lowered)
+}
+
+fn lower_field(expression: &mut NamedExpr, sources: &BTreeSet<ColumnId>) -> Option<ColumnId> {
+    let Expr::Column { id, data_type } = &mut expression.expr else { return None; };
+    let output = row_need::lowered_output_step(sources.contains(id), expression.field.id)?;
+    expression.field.data_type = nullness_type();
+    *data_type = expression.field.data_type.clone();
+    Some(output)
 }

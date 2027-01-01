@@ -24697,16 +24697,21 @@ rust/crates/plan/src/rules.rs	bound_below_projection	shell	thin planner rewrite 
 rust/crates/plan/src/rules.rs	bound_with_no_sort	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	broken	shell	Constructs INVALID_RELATION with the supplied wording.
 rust/crates/plan/src/rules.rs	build_test	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	compose_projection	shell	Build the projection selected by superseded.
 rust/crates/plan/src/rules.rs	condition_below_join	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	condition_by_conjuncts	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	constant_outcome	shell	Project literal truth and nullness into the predicate rule.
 rust/crates/plan/src/rules.rs	encode_join_run	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	encode_selection	shell	Intern tests for a filter admitted to a join run.
 rust/crates/plan/src/rules.rs	from_the_leaves	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	from_the_root	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	further_equalities	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	fuse_bounds	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	fuse_projections	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	has_volatile_input	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	implied_tests	shell	Resolve expression IDs and check class implication.
 rust/crates/plan/src/rules.rs	intern_expr	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	join_consequences	shell	Collect test metadata for implied equalities.
 rust/crates/plan/src/rules.rs	joins_reordered	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	keeps_each_draw	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
@@ -24714,17 +24719,23 @@ rust/crates/plan/src/rules.rs	materialize_join	shell	thin planner rewrite shell 
 rust/crates/plan/src/rules.rs	materialize_other	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize_over_both	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize_over_select	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	materialize_predicate	shell	Build scan and predicate shapes selected by the rule.
 rust/crates/plan/src/rules.rs	materialize_scan	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	materialize_with_true_mark	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	membership_test	shell	Read the mark predicate and construct an admitted ID disjunction.
 rust/crates/plan/src/rules.rs	merge_selections	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	of	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	over_both_node	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	projection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	push_sources	shell	Stack referenced bindings and child relations.
 rust/crates/plan/src/rules.rs	reads_only	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	realize	shell	Pass the optional shape through the contracted materialization step.
 rust/crates/plan/src/rules.rs	reorderable_join	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	replace	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	replace_column	shell	Copy the mapped ID and type together.
 rust/crates/plan/src/rules.rs	restrict_below_projection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	same	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	scan_test	shell	Collect scan column identity and predicate coverage.
 rust/crates/plan/src/rules.rs	select_below_join	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	select_below_projection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	select_below_unnest	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
@@ -24736,9 +24747,12 @@ rust/crates/plan/src/rules.rs	select_membership	shell	thin planner rewrite shell
 rust/crates/plan/src/rules.rs	selection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	selection_order	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	sort_with_no_bound	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	split_count	shell	Supply volatility and conjunct count to the splitting guard.
 rust/crates/plan/src/rules.rs	split_selection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	steady_classes	shell	Build classes only after excluding volatile conditions.
 rust/crates/plan/src/rules.rs	superseded	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	swap_selections	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	test_column	shell	Locate the first schema field read by a total test.
 rust/crates/plan/src/rules.rs	test_info	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	then	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	to	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
@@ -24746,7 +24760,10 @@ rust/crates/plan/src/rules.rs	under_node	shell	thin planner rewrite shell delega
 rust/crates/plan/src/rules.rs	unwrap_column_order_projection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	values_rows_info	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	visit	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules.rs	wanted_column	shell	Read a direct column with the declared output type.
 rust/crates/plan/src/rules/columns.rs	asked_of	shell	Projects schema membership for asked and extends the resulting set with the first field when needs_witness selects it
+rust/crates/plan/src/rules/columns.rs	binary_or_whole	shell	Dispatch join and whole-row operators to column demand.
+rust/crates/plan/src/rules/columns.rs	narrow_projection	shell	Retain selected expressions and rebuild the projection or rename.
 rust/crates/plan/src/rules/columns.rs	narrow_scan	shell	Retains requested value and nullness fields and reuses the scan only when both sets are complete
 rust/crates/plan/src/rules/columns.rs	narrowed	shell	Collects selected projection expressions and rebuilds changed projections with their original kind
 rust/crates/plan/src/rules/columns.rs	operator_of	shell	Maps each relation variant to its column demand or whole-row classification
@@ -24754,7 +24771,9 @@ rust/crates/plan/src/rules/columns.rs	prune	shell	Runs prune_at within the plann
 rust/crates/plan/src/rules/columns.rs	prune_at	shell	Walks the children with their requested columns and selects the rebuilt relation when changed
 rust/crates/plan/src/rules/columns.rs	reads	shell	Collects visit_references and the partition and offset inputs of windows.
 rust/crates/plan/src/rules/columns.rs	reuse_child_required	shell	Counts schema matches using asked and tries reusable_demand on required before read.
+rust/crates/plan/src/rules/columns.rs	scan_covered	shell	Supply value and nullness coverage to reuse_scan.
 rust/crates/plan/src/rules/columns.rs	schema_over	shell	Uses the child schema, join schema or the fields appended by the operator to build its result
+rust/crates/plan/src/rules/columns.rs	schema_with_outputs	shell	Append computed fields to the pruned input schema.
 rust/crates/plan/src/rules/columns.rs	whole_row_operator	shell	Identifies the operators consuming every column and leaves terminal nodes unvisited
 rust/crates/plan/src/rules/columns.rs	without_unused_columns	shell	Checks the rewritten root schema through columns_step before returning the rewrite
 rust/crates/plan/src/rules/decorrelate.rs	aggregate_captures	shell	Visits expressions and fractions for references to the correlation.
@@ -24969,16 +24988,21 @@ rust/crates/plan/src/rules/decorrelate.rs	validate_unnest_source	shell	Combines 
 rust/crates/plan/src/rules/decorrelate.rs	variable_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	widen_expr_to_target	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/equalities.rs	class	shell	Looks up the stored label by column identifier.
+rust/crates/plan/src/rules/equalities.rs	collect_input_tests	shell	Visit only inputs whose equalities are inherited.
 rust/crates/plan/src/rules/equalities.rs	connection	shell	Indexes left fields by their equal_columns labels and emits an equality for the first right field with a matching label.
 rust/crates/plan/src/rules/equalities.rs	constant_equality	shell	Uses column_first to orient the comparison and compares the two admitted scalar types.
+rust/crates/plan/src/rules/equalities.rs	derived_tests	shell	Materialize fresh predicates from implied column pairs.
 rust/crates/plan/src/rules/equalities.rs	equality_constants	shell	Materializes the predicates selected by implied and is_fresh from schema fields and known constants.
+rust/crates/plan/src/rules/equalities.rs	equality_term	shell	Read a binary expression into the join term decision.
 rust/crates/plan/src/rules/equalities.rs	equation	shell	Reads the two column references and passes matching exact positions to equality_step::equation.
+rust/crates/plan/src/rules/equalities.rs	exact_constant_type	shell	Extract the equality domain of a literal or parameter.
 rust/crates/plan/src/rules/equalities.rs	exact_equality_type	shell	Unwraps the optional type and borrows its scalar for exact_scalar.
 rust/crates/plan/src/rules/equalities.rs	imply	shell	Reads column identifiers and labels for same_class and implies.
 rust/crates/plan/src/rules/equalities.rs	input_equalities	shell	Visits scan predicates and filter inputs and follows both sides and the condition only for inherits_equalities.
 rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexes the labels returned by equal_columns::classes when has_classes holds.
 rust/crates/plan/src/rules/equalities.rs	record	shell	Visits conjuncts from join_term and collects the equalities selected by is_new_constant.
 rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
+rust/crates/plan/src/rules/membership.rs	extended_id	shell	Trace a direct extension column to its source name.
 rust/crates/plan/src/rules/membership.rs	failing_candidates_apart	shell	Substitutes the mark_column operand, places each comparison according to candidate and materializes split_candidates with only the arguments still read.
 rust/crates/plan/src/rules/membership.rs	finish_mark	shell	Projects the disjunction of the residual mark and the tests above it with the original output type
 rust/crates/plan/src/rules/membership.rs	id_domain	shell	Unwraps the optional type and borrows its scalar for tests_beneath::scalar_domain
@@ -24990,8 +25014,12 @@ rust/crates/plan/src/rules/membership.rs	place_candidates	shell	Admits the mark 
 rust/crates/plan/src/rules/membership.rs	point_equalities	shell	Builds equality terms from the cells admitted by point_operand
 rust/crates/plan/src/rules/membership.rs	retained_arguments	shell	Keeps the parameter bindings read by the residual comparison or its candidates
 rust/crates/plan/src/rules/presence.rs	count_presence	shell	Wraps the result of of_counted_columns in the original aggregate schema and a Rewrite
+rust/crates/plan/src/rules/presence.rs	lower_argument	shell	Change the type of a lowered count argument.
+rust/crates/plan/src/rules/presence.rs	lower_field	shell	Apply the selected nullness type to both sides of a named expression.
+rust/crates/plan/src/rules/presence.rs	lower_filter	shell	Preserve values read by the filter before lowering its child.
 rust/crates/plan/src/rules/presence.rs	lower_projection	shell	Applies lowered_output_step to direct copies and rebuilds the project or rename with its schema
 rust/crates/plan/src/rules/presence.rs	lower_scan_fields	shell	Marks fields admitted by scan_field in both the schema and the scan nullness set
+rust/crates/plan/src/rules/presence.rs	lower_sources	shell	Propagate requested source IDs into the projection input.
 rust/crates/plan/src/rules/presence.rs	nullness_type	shell	Constructs the nullable Boolean type for a presence column
 rust/crates/plan/src/rules/presence.rs	of_counted_columns	shell	Collects direct count_source requests and references from all readers, retains them with presence_serves and retypes only returned column IDs.
 rust/crates/plan/src/rules/presence.rs	presence_columns	shell	Feeds group and aggregate references through count_source and presence_serves

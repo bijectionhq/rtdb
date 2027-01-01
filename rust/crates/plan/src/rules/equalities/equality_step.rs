@@ -101,3 +101,17 @@ pub(crate) fn is_fresh(known: bool, derived: bool) -> bool {
 pub(crate) fn is_new_constant(constant: bool, listed: bool) -> bool {
     constant && !listed
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if known || derived { None } else { Some(test) },
+))]
+pub(super) fn fresh_test<T>(known: bool, derived: bool, test: T) -> Option<T> {
+    if is_fresh(known, derived) { Some(test) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if constant && !listed { Some(test) } else { None },
+))]
+pub(super) fn constant_test<T>(constant: bool, listed: bool, test: T) -> Option<T> {
+    if is_new_constant(constant, listed) { Some(test) } else { None }
+}

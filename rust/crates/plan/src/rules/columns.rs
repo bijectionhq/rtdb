@@ -82,17 +82,10 @@ fn reuse_child_required<'a>(
     input: &Relation,
 ) -> Option<&'a BTreeSet<ColumnId>> {
     let matched_count = |candidate: &BTreeSet<ColumnId>| {
-        let mut count = 0usize;
-        for field in input.schema().fields() {
+        input.schema().fields().iter().try_fold(0usize, |count, field| {
             let need = asked(operator, required.contains(&field.id), read.contains(&field.id));
-            if need != candidate.contains(&field.id) {
-                return None;
-            }
-            if need {
-                count += 1;
-            }
-        }
-        Some(count)
+            columns_step::matched_field(count, need, candidate.contains(&field.id))
+        })
     };
     if reusable_demand(operator, matched_count(required)) {
         Some(required)
@@ -111,13 +104,7 @@ fn operator_of(node: &RelationNode) -> Option<Operator> {
         // The binding of a `Let` stays as it is, because each of its references reads it.
         RelationNode::Filter { .. } | RelationNode::Extend { .. } | RelationNode::Sort { .. } | RelationNode::SortLimit { .. }
         | RelationNode::Limit { .. } | RelationNode::Let { .. } | RelationNode::Window { .. } | RelationNode::Unnest { .. } => Some(Operator::Passing),
-        RelationNode::Join { .. } => Some(Operator::Join),
-        RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Ordinality { .. }
-        | RelationNode::Mark { .. } | RelationNode::Apply { .. }
-        | RelationNode::Scan(_) | RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } | RelationNode::Reference { .. }
-        | RelationNode::List { .. } | RelationNode::ColumnTable { .. }
-        // An opened VALUES table evaluates every cell, including fields discarded by a parent projection.
-        | RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => whole_row_operator(node),
+        _ => binary_or_whole(node),
     }
 }
 
@@ -148,37 +135,24 @@ fn reads(relation: &Relation) -> BTreeSet<ColumnId> {
 /// A projection without the outputs, and a scan without the columns, that nothing reads.
 fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
     match relation.node() {
-        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let kept = expressions.iter().filter(|named: &&NamedExpr| {
-                stays(required.contains(&named.field.id), named.expr.is_volatile())
-            }).count();
-            if columns_step::reuse_projection(kept, relation.schema().len()) { return Ok(relation); }
-            let expressions: Vec<_> = expressions.iter().filter_map(|named: &NamedExpr| {
-                let keep = stays(required.contains(&named.field.id), named.expr.is_volatile());
-                columns_step::projection_output(named, keep)
-            }).cloned().collect();
-            let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
-            let input = Arc::clone(input);
-            let node = match relation.node() {
-                RelationNode::Rename { prefix, .. } => RelationNode::Rename { input, prefix: prefix.clone(), expressions },
-                _ => RelationNode::Project { input, expressions },
-            };
-            Ok(Arc::new(Relation::new(schema, node)?))
-        }
+        RelationNode::Project { input, expressions } =>
+            narrow_projection(&relation, expressions, required, |expressions| RelationNode::Project { input: Arc::clone(input), expressions }),
+        RelationNode::Rename { input, expressions, prefix } =>
+            narrow_projection(&relation, expressions, required, |expressions| RelationNode::Rename {
+                input: Arc::clone(input), prefix: prefix.clone(), expressions,
+            }),
         RelationNode::Scan(scan) => narrow_scan(&relation, scan, required),
         _ => Ok(relation),
     }
 }
 
 fn narrow_scan(relation: &Arc<Relation>, scan: &crate::Scan, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
-    if scan.columns.iter().all(|field| required.contains(&field.id)) && scan.nullness.is_subset(required) {
+    if scan_covered(scan, required) {
         return Ok(Arc::clone(relation));
     }
     // Its predicates read the rows of the table that it shows.
     let columns = asked_of(Operator::Passing, required, &reads(relation), relation);
-    let values = scan.columns.iter().all(|field| columns.contains(&field.id));
-    let nulls = scan.nullness.is_subset(&columns);
-    if columns_step::reuse_scan(values, nulls) { return Ok(Arc::clone(relation)); }
+    if scan_covered(scan, &columns) { return Ok(Arc::clone(relation)); }
     let mut scan = scan.clone();
     scan.columns.retain(|field| columns.contains(&field.id));
     scan.nullness.retain(|id| columns.contains(id));
@@ -187,11 +161,47 @@ fn narrow_scan(relation: &Arc<Relation>, scan: &crate::Scan, required: &BTreeSet
 
 /// The schema of the operator of `relation` over its new inputs.
 fn schema_over(relation: &Relation, node: &RelationNode) -> Result<Schema> {
-    let beside = |input: &Relation, added: Vec<Field>| Schema::new(input.schema().fields().iter().cloned().chain(added).collect());
     match node {
         RelationNode::Filter { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
         | RelationNode::Limit { input, .. } | RelationNode::Distinct { input } | RelationNode::Let { body: input, .. } => Ok(input.schema().clone()),
         RelationNode::Join { left, right, kind, .. } => kind.result_schema(left.schema(), right.schema()),
+        _ => schema_with_outputs(relation, node),
+    }
+}
+
+fn binary_or_whole(node: &RelationNode) -> Option<Operator> {
+    match node {
+        RelationNode::Join { .. } => Some(Operator::Join),
+        RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Ordinality { .. }
+        | RelationNode::Mark { .. } | RelationNode::Apply { .. } => whole_row_operator(node),
+        _ => None,
+    }
+}
+
+fn narrow_projection(
+    relation: &Arc<Relation>, expressions: &[NamedExpr], required: &BTreeSet<ColumnId>,
+    rebuild: impl FnOnce(Vec<NamedExpr>) -> RelationNode,
+) -> Result<Arc<Relation>> {
+    let kept = expressions.iter().filter(|named: &&NamedExpr| {
+        stays(required.contains(&named.field.id), named.expr.is_volatile())
+    }).count();
+    if columns_step::reuse_projection(kept, relation.schema().len()) { return Ok(Arc::clone(relation)); }
+    let expressions: Vec<_> = expressions.iter().filter_map(|named: &NamedExpr| {
+        let keep = stays(required.contains(&named.field.id), named.expr.is_volatile());
+        columns_step::projection_output(named, keep)
+    }).cloned().collect();
+    let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
+    let node = rebuild(expressions);
+    Ok(Arc::new(Relation::new(schema, node)?))
+}
+
+fn scan_covered(scan: &crate::Scan, columns: &BTreeSet<ColumnId>) -> bool {
+    columns_step::reuse_scan(scan.columns.iter().all(|field| columns.contains(&field.id)), scan.nullness.is_subset(columns))
+}
+
+fn schema_with_outputs(relation: &Relation, node: &RelationNode) -> Result<Schema> {
+    let beside = |input: &Relation, added: Vec<Field>| Schema::new(input.schema().fields().iter().cloned().chain(added).collect());
+    match node {
         RelationNode::Extend { input, expressions } => beside(input, expressions.iter().map(|named| named.field.clone()).collect()),
         RelationNode::Window { input, expressions, .. } => beside(input, expressions.iter().map(|expression| expression.field.clone()).collect()),
         RelationNode::Unnest { input, element, ordinality, .. } => beside(input, columns_step::unnest_fields(element.clone(), ordinality.clone())),

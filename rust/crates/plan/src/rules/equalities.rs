@@ -24,11 +24,7 @@ pub(super) fn constant_equality(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let (column, constant) = equality_step::column_first(left_is_column, left.as_ref(), right.as_ref());
     let Expr::Column { id, data_type } = column else { return None; };
     let ty = exact_equality_type(data_type)?;
-    let constant_type = match constant {
-        Expr::Literal(value) => exact_equality_type(&value.logical_type()),
-        Expr::Parameter { data_type, .. } => exact_equality_type(data_type),
-        _ => return None,
-    };
+    let constant_type = exact_constant_type(constant);
     (constant_type == Some(ty)).then_some((*id, constant))
 }
 
@@ -88,49 +84,28 @@ pub(super) fn equality_constants(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
     let Some(labels) = labels else { return Vec::new() };
     let known: Vec<_> = atoms.iter().filter_map(constant_equality)
         .filter_map(|(id, constant)| Some((schema.position(id)?, constant))).collect();
+    derived_tests(schema, &labels, &known)
+}
+
+fn derived_tests(schema: &Schema, labels: &[usize], known: &[(usize, &Expr)]) -> Vec<Expr> {
     let columns: Vec<_> = known.iter().map(|(column, _)| *column).collect();
     let mut derived = Vec::new();
-    for (column, by) in implied(&labels, &columns) {
+    for (column, by) in implied(labels, &columns) {
         let (Some(field), Some((_, constant))) = (schema.fields().get(column), known.get(by)) else { continue };
         let predicate = Expr::binary(BinaryOp::Eq, field.expression(), (*constant).clone());
-        if equality_step::is_fresh(known.contains(&(column, *constant)), derived.contains(&predicate)) { derived.push(predicate); }
+        derived.extend(equality_step::fresh_test(known.contains(&(column, *constant)), derived.contains(&predicate), predicate));
     }
     derived
 }
 
 /// Exact constraints already enforced by the inputs of an inner join.
 pub(super) fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
-    fn record(predicate: &Expr, known: &mut Vec<Expr>) {
-        let mut pending = vec![predicate];
-        while let Some(expr) = pending.pop() {
-            let Expr::Binary { op, left, right } = expr else { continue };
-            match join_term(*op, left.as_ref(), right.as_ref()) {
-                JoinTerm::Both(a, b) => pending.extend([a, b]),
-                JoinTerm::Equality(_) => {
-                    if equality_step::is_new_constant(constant_equality(expr).is_some(), known.contains(expr)) {
-                        known.push(expr.clone());
-                    }
-                }
-                JoinTerm::Other => {}
-            }
-        }
-    }
-
     let mut pending = vec![relation];
     while let Some(input) = pending.pop() {
-        match input.node() {
-            RelationNode::Scan(scan) => {
-                for predicate in &scan.predicates { record(predicate, known); }
-            }
-            RelationNode::Filter { input, predicate } => {
-                record(predicate, known);
-                pending.push(input);
-            }
-            RelationNode::Join { kind, left, right, condition } if inherits_equalities(*kind) => {
-                if let Some(condition) = condition { record(condition, known); }
-                pending.extend([left.as_ref(), right.as_ref()]);
-            }
-            _ => {}
+        if let RelationNode::Scan(scan) = input.node() {
+            scan.predicates.iter().for_each(|predicate| record(predicate, known));
+        } else {
+            collect_input_tests(input, known, &mut pending);
         }
     }
 }
@@ -168,5 +143,48 @@ mod tests {
         assert!(!classes.imply(&equal(0, 0)));
         assert!(!classes.imply(&equal(0, 3)));
         assert!(!classes.imply(&equal(3, 3)));
+    }
+}
+
+fn exact_constant_type(constant: &Expr) -> Option<ScalarType> {
+    match constant {
+        Expr::Literal(value) => exact_equality_type(&value.logical_type()),
+        Expr::Parameter { data_type, .. } => exact_equality_type(data_type),
+        _ => None,
+    }
+}
+
+fn record(predicate: &Expr, known: &mut Vec<Expr>) {
+    let mut pending = vec![predicate];
+    while let Some(expr) = pending.pop() {
+        match equality_term(expr) {
+            JoinTerm::Both(a, b) => pending.extend([a, b]),
+            JoinTerm::Equality(_) => {
+                let test = equality_step::constant_test(constant_equality(expr).is_some(), known.contains(expr), expr);
+                known.extend(test.cloned());
+            }
+            JoinTerm::Other => {}
+        }
+    }
+}
+
+fn equality_term(expr: &Expr) -> JoinTerm<&Expr> {
+    match expr {
+        Expr::Binary { op, left, right } => join_term(*op, left.as_ref(), right.as_ref()),
+        _ => JoinTerm::Other,
+    }
+}
+
+fn collect_input_tests<'a>(input: &'a Relation, known: &mut Vec<Expr>, pending: &mut Vec<&'a Relation>) {
+    match input.node() {
+        RelationNode::Filter { input, predicate } => {
+            record(predicate, known);
+            pending.push(input);
+        }
+        RelationNode::Join { kind, left, right, condition } if inherits_equalities(*kind) => {
+            condition.iter().for_each(|test| record(test, known));
+            pending.extend([left.as_ref(), right.as_ref()]);
+        }
+        _ => {}
     }
 }

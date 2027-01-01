@@ -88,3 +88,12 @@ pub(crate) fn unnest_fields<T>(element: T, ordinal: Option<T>) -> Vec<T> {
 pub(crate) fn with_child<T>(original: T, rewritten: Option<T>) -> T {
     match rewritten { Some(next) => next, None => original }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if needed != present || (needed && prior == usize::MAX) { None }
+        else if needed { Some((prior + 1) as usize) } else { Some(prior) },
+))]
+pub(super) fn matched_field(prior: usize, needed: bool, present: bool) -> Option<usize> {
+    if needed != present { return None; }
+    if needed { prior.checked_add(1) } else { Some(prior) }
+}

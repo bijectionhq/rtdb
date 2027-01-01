@@ -229,3 +229,69 @@ pub(crate) fn reorderable_join_eligible(
 pub(crate) fn encode_filter_in_join_run(is_volatile: bool, pred_decides: bool) -> bool {
     !is_volatile && pred_decides
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires stage matches Some(test) ==> call_requires(filter, (plan, test)),
+    ensures
+        stage is None ==> out == Ok(plan),
+        stage matches Some(test) ==> call_ensures(filter, (plan, test), out),
+))]
+pub(crate) fn apply_stage<P, T, E, F: FnOnce(P, T) -> Result<P, E>>(plan: P, stage: Option<T>, filter: F) -> Result<P, E> {
+    match stage {
+        Some(test) => filter(plan, test),
+        None => Ok(plan),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires decision matches Some(shape) ==> call_requires(build, (shape,)),
+    ensures
+        decision is None ==> out == Ok(None),
+        decision matches Some(shape) ==> match out {
+            Ok(Some(plan)) => call_ensures(build, (shape,), Result::<P, E>::Ok(plan)),
+            Err(error) => call_ensures(build, (shape,), Result::<P, E>::Err(error)),
+            Ok(None) => false,
+        },
+))]
+pub(crate) fn realize_rule<S, P, E, F: FnOnce(S) -> Result<P, E>>(decision: Option<S>, build: F) -> Result<Option<P>, E> {
+    match decision {
+        None => Ok(None),
+        Some(shape) => match build(shape) {
+            Ok(plan) => Ok(Some(plan)),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same ==> call_requires(includes, ()),
+    ensures
+        !same ==> !out,
+        same ==> call_ensures(includes, (), out),
+))]
+pub(crate) fn holds_scan_predicate<F: FnOnce() -> bool>(same: bool, includes: F) -> bool {
+    if !same { return false; }
+    scan_predicate_holds_test(same, includes())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if replacing { Some((input, expressions, false)) }
+        else if extending { Some((input, expressions, true)) } else { None },
+))]
+pub(crate) fn projection_parts<P, X>(input: P, expressions: X, replacing: bool, extending: bool) -> Option<(P, X, bool)> {
+    match classify_projection(replacing, extending) {
+        ProjectionShape::Replacing => Some((input, expressions, false)),
+        ProjectionShape::Extending => Some((input, expressions, true)),
+        ProjectionShape::None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires eligible ==> call_requires(derive, ()),
+    ensures
+        eligible ==> call_ensures(derive, (), out),
+        !eligible ==> match out { Ok(tests) => tests@.len() == 0, Err(_) => false },
+))]
+pub(crate) fn derive_tests<T, E, F: FnOnce() -> Result<Vec<T>, E>>(eligible: bool, derive: F) -> Result<Vec<T>, E> {
+    if eligible { derive() } else { Ok(Vec::new()) }
+}

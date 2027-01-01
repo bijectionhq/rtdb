@@ -128429,6 +128429,14 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::rules::columns::columns_step::matched_field": "rust/crates/plan/src/rules/columns_step.rs",
+        "rtdb_plan::rules::equalities::equality_step::constant_test": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+        "rtdb_plan::rules::equalities::equality_step::fresh_test": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+        "rtdb_plan::rules_step::apply_stage": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::derive_tests": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::holds_scan_predicate": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::projection_parts": "rust/crates/plan/src/rules_step.rs",
+        "rtdb_plan::rules_step::realize_rule": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::allocation::allocation_step::charge_name": "rust/crates/plan/src/allocation_step.rs",
         "rtdb_plan::can_fail::can_fail_step::stage_transition": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::constants::constants_step::holdable": "rust/crates/plan/src/constants_step.rs",
@@ -129019,6 +129027,62 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_apply_stage_mutant": {
+          "function": "rtdb_plan::rules_step::apply_stage",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "        Some(test) => filter(plan, test),",
+          "replace": "        Some(test) => Ok(plan),",
+          "defect": "Ignore the selected stage when rebuilding an input."
+        },
+        "plan_constant_test_mutant": {
+          "function": "rtdb_plan::rules::equalities::equality_step::constant_test",
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    if is_new_constant(constant, listed) { Some(test) } else { None }",
+          "replace": "    if is_new_constant(constant, listed) { None } else { Some(test) }",
+          "defect": "Discard new input constraints and retain repeated ones."
+        },
+        "plan_derive_tests_mutant": {
+          "function": "rtdb_plan::rules_step::derive_tests",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    if eligible { derive() } else { Ok(Vec::new()) }",
+          "replace": "    Ok(Vec::new())",
+          "defect": "Drop all eligible equality consequences."
+        },
+        "plan_fresh_test_mutant": {
+          "function": "rtdb_plan::rules::equalities::equality_step::fresh_test",
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    if is_fresh(known, derived) { Some(test) } else { None }",
+          "replace": "    if is_fresh(known, derived) { None } else { Some(test) }",
+          "defect": "Keep only duplicate derived predicates."
+        },
+        "plan_holds_scan_predicate_mutant": {
+          "function": "rtdb_plan::rules_step::holds_scan_predicate",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    if !same { return false; }\n    scan_predicate_holds_test",
+          "replace": "    if !same { return true; }\n    scan_predicate_holds_test",
+          "defect": "Treat disjoint scan columns as covering the predicate."
+        },
+        "plan_matched_field_mutant": {
+          "function": "rtdb_plan::rules::columns::columns_step::matched_field",
+          "file": "rust/crates/plan/src/rules/columns_step.rs",
+          "find": "    if needed != present { return None; }",
+          "replace": "    if needed == present { return None; }",
+          "defect": "Treat a missing demanded column as a match."
+        },
+        "plan_projection_parts_mutant": {
+          "function": "rtdb_plan::rules_step::projection_parts",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "        ProjectionShape::Extending => Some((input, expressions, true)),",
+          "replace": "        ProjectionShape::Extending => Some((input, expressions, false)),",
+          "defect": "Treat an extension as replacing its input."
+        },
+        "plan_realize_rule_mutant": {
+          "function": "rtdb_plan::rules_step::realize_rule",
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "            Err(error) => Err(error),\n        },\n    }\n}",
+          "replace": "            Err(error) => Ok(None),\n        },\n    }\n}",
+          "defect": "Treat a materialization error as an absent rewrite."
+        },
         "plan_charge_name_mutant": {
           "function": "rtdb_plan::allocation::allocation_step::charge_name",
           "file": "rust/crates/plan/src/allocation_step.rs",

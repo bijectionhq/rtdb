@@ -30,8 +30,7 @@ pub(crate) fn failing_candidates_apart(query: &Arc<Relation>, ids: &mut Ids) -> 
     } else {
         (Arc::clone(input), None)
     };
-    let Some(projected) = finish_mark(input, output, marked, mark, above)? else { return Ok(None) };
-    Ok(Some(Rewrite::to(query, Arc::new(projected))))
+    Ok(finish_mark(input, output, marked, mark, above)?.map(|projected| Rewrite::to(query, Arc::new(projected))))
 }
 
 fn place_candidates(
@@ -119,15 +118,8 @@ fn mark_needle(comparison: &Expr, candidate: ColumnId) -> Option<(ColumnId, &Log
 }
 
 fn is_id_source(child: &Relation, needle_id: ColumnId) -> bool {
-    child.schema().get(needle_id).is_some_and(|field| id_source(field.id.0, needle_id.0, &field.name))
-        || matches!(
-            child.node(),
-            RelationNode::Extend { input: base, expressions }
-                if expressions.iter().any(|named| {
-                    named.expr.direct_column_id().and_then(|src| base.schema().get(src))
-                        .is_some_and(|field| id_source(named.field.id.0, needle_id.0, &field.name))
-                })
-        )
+    let direct = child.schema().get(needle_id).is_some_and(|field| id_source(field.id.0, needle_id.0, &field.name));
+    direct || extended_id(child, needle_id)
 }
 
 fn point_equalities(rows: &[Vec<Expr>], needle_id: ColumnId, needle_ty: &LogicalType) -> Option<Expr> {
@@ -147,4 +139,12 @@ fn point_equalities(rows: &[Vec<Expr>], needle_id: ColumnId, needle_ty: &Logical
         ));
     }
     Expr::any_of(equalities)
+}
+
+fn extended_id(child: &Relation, needle_id: ColumnId) -> bool {
+    let RelationNode::Extend { input, expressions } = child.node() else { return false; };
+    expressions.iter().any(|named| {
+        named.expr.direct_column_id().and_then(|src| input.schema().get(src))
+            .is_some_and(|field| id_source(named.field.id.0, needle_id.0, &field.name))
+    })
 }
