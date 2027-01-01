@@ -15,3 +15,11 @@ use vstd::prelude::*;
 pub(super) fn registry_needed(catalog: bool, live: bool) -> bool {
     catalog || live
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> stages@.len() == 0,
+    out matches Some(stage) ==> stages@.len() > 0 && *stage == stages@[0],
+))]
+pub(super) fn first_stage<T>(stages: &[T]) -> Option<&T> {
+    stages.first()
+}

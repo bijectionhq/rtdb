@@ -92,15 +92,19 @@ pub enum ReleaseSlot {
     Discard,
 }
 
-pub fn release_refusal(release: StagingRelease) -> Anomaly {
-    let position = release.position;
-    let released_bytes = release.released_bytes.get();
-    let tag = match release.disposition {
+fn disposition_tag(disposition: StagingDisposition) -> DispositionTag {
+    match disposition {
         StagingDisposition::Abandoned => DispositionTag::Abandoned,
         StagingDisposition::Erased => DispositionTag::Erased,
         StagingDisposition::Restored { .. } => DispositionTag::Restored,
         StagingDisposition::Lapsed => DispositionTag::Lapsed,
-    };
+    }
+}
+
+pub fn release_refusal(release: StagingRelease) -> Anomaly {
+    let position = release.position;
+    let released_bytes = release.released_bytes.get();
+    let tag = disposition_tag(release.disposition);
     let kind = match (directory_step::release_disposition_ordinal(tag), release.disposition) {
         (0, _) => ConflictKind::PublicationAbandoned { position, released_bytes },
         (1, _) => ConflictKind::StagedErased { position, released_bytes: Some(released_bytes) },
@@ -134,16 +138,16 @@ impl<'a> Directory<'a> {
         check_part_name(&address)?;
         let mut parts = self.entries(root, id).await?;
         let previous = parts.get(&address);
-        use rtdb_tx_derive::publication::StageLease;
-        let until = match body.stage_lease() {
-            Some(StageLease::Admitted { until, witnessed_upper }) if witnessed_upper < until => until,
-            _ => return Err(invalid("The part's lease was not admitted")),
-        };
-        if let Some(previous) = previous.filter(|part| part.commits(body.bytes())) {
+        let until = admitted_lease(body.stage_lease())?;
+        let replay = previous.and_then(|part| directory_step::replay_part(part.commits(body.bytes()), part));
+        if let Some(previous) = replay {
+            use directory_step::Renewal;
             let staged = StagedPart { part: previous.digest, manifest: manifest(&parts) };
-            if previous.lease_until.is_some_and(|held| until <= held) { return Ok((staged, None)); }
-            if expected != Some(previous.digest) { return Err(moved(PublicationMoveCause::Manifest)); }
-            return self.renew_staged_part(root, id, &address, previous, until, staged, limit).await;
+            return match directory_step::renewal(previous.lease_until.map(|time| time.0), until.0, expected == Some(previous.digest)) {
+                Renewal::Keep => Ok((staged, None)),
+                Renewal::Moved => Err(moved(PublicationMoveCause::Manifest)),
+                Renewal::Extend => self.renew_staged_part(root, id, &address, previous, until, staged, limit).await,
+            };
         }
         let prepared = PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set };
         self.stage_new_part(root, id, address, expected, prepared, until, &mut parts, limit).await
@@ -175,10 +179,8 @@ impl<'a> Directory<'a> {
         }
         let key = entry_key(id, &address);
         let units = body.units();
-        let old_charge = match previous {
-            Some(part) => stored_charge(&address, &key, part).ok_or_else(exhausted)?,
-            None => 0,
-        };
+        let old_charge = directory_step::prior_charge(previous.map(|part| stored_charge(&address, &key, part)))
+            .ok_or_else(exhausted)?;
         let body_bytes = body.bytes().len() as u64;
         let extensions = StagingPartRef::charge_extensions(
             body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), true,
@@ -225,19 +227,15 @@ impl<'a> Directory<'a> {
             let suffix = release_position_suffix(&row.key, &prefix, named)?;
             let position = !u64::from_be_bytes(suffix);
             if !release_stands(by_caller, head.undone_restore(position).is_some()) { return Ok(true); }
-            let release = StagingRelease::decode(&row.value)
-                .map_err(|_| rtdb_tx_contract::ledger::retry_unverifiable(position))?;
-            if row.key != release_key(key.as_bytes(), release) {
-                return Err(rtdb_tx_contract::ledger::retry_unverifiable(position));
-            }
-            if found.is_none_or(|newest| newest.position < release.position) { found = Some(release); }
-            // The rows of a slot without a manifest in its key come newest first.
-            Ok(named != 0)
+            let release = checked_release(&row, key.as_bytes(), position)?;
+            let (replace, more) = directory_step::scan_release(found.map(|held| held.position), release.position, named);
+            if replace { found = Some(release); }
+            Ok(more)
         }).await?;
-        if let Some(release) = found {
+        found.map(|release| {
             rtdb_tx_contract::ledger::require_retained_staging_release(release.decided_at, retention, head.witnessed_lower())?;
-        }
-        Ok(found)
+            Ok(release)
+        }).transpose()
     }
 
     async fn record_releases(
@@ -277,14 +275,19 @@ impl<'a> Directory<'a> {
         let mut retired_keys = Vec::new();
         for row in candidates {
             let (primary, release) = self.retirement_release(ledger, &row).await?;
-            match rtdb_tx_contract::ledger::require_retained_staging_release(release.decided_at, retention, head.witnessed_lower()) {
-                Ok(()) => break,
-                Err(error) if error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired) => {}
-                Err(error) => return Err(error),
-            }
+            let retention = rtdb_tx_contract::ledger::require_retained_staging_release(release.decided_at, retention, head.witnessed_lower());
+            if !directory_step::retire_release(retention.map_err(|error| {
+                (error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired), error)
+            }))? { break; }
             retired_keys.push(primary);
             retired_keys.push(row.key);
         }
+        self.remove_releases(root, ledger, retired_keys).await
+    }
+
+    async fn remove_releases(
+        &self, root: &StagingRoot, ledger: &RootRef, mut retired_keys: Vec<Vec<u8>>,
+    ) -> Result<Option<StagingRootEdit>> {
         if retired_keys.is_empty() { return Ok(None); }
         retired_keys.sort_unstable();
         let edits = retired_keys.into_iter().map(Edit::Delete).collect();
@@ -305,9 +308,10 @@ impl<'a> Directory<'a> {
         let release = StagingRelease::decode(&row.value)?;
         let (_, address) = primary.split_first().ok_or_else(invalid_address)?;
         let (key, _) = split_derived(address).ok_or_else(invalid_address)?;
-        if !index.value.is_empty() || row.key != primary || primary != release_key(key, release)
-            || index.key != release_retirement_key(release.position, primary)
-        {
+        if !directory_step::retirement_matches(
+            index.value.is_empty(), row.key == primary, primary == release_key(key, release),
+            index.key == release_retirement_key(release.position, primary),
+        ) {
             return Err(invalid_address());
         }
         Ok((row.key.clone(), release))
@@ -343,14 +347,15 @@ impl<'a> Directory<'a> {
             let mut affected = BTreeMap::new();
             rtdb_cow_tree::visit(self.pages, directory, staging_range(&key), self.memory, |row| {
                 let (receipt_key, address) = parse_entry(&row.key)?;
-                if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
+                let address = directory_step::closing_address(receipt_key == key, address)
+                    .ok_or_else(|| invalid("A staged part key is outside its publication"))?;
                 let part = StagingPartRef::decode(&row.value)?;
                 accumulate_release(&mut affected, receipt_key, &row.key, &address, &part)?;
                 parts.insert(address.clone(), part.clone());
                 retired.push((row.key, address, part));
                 Ok(true)
             }).await?;
-            let released = affected.remove(&key).unwrap_or(0);
+            let released = affected.remove(&key).ok_or_else(|| invalid("A release removed no staged stock"))?;
             records.push((key, release_fact(manifest(&parts), released, position, decided_at, disposition)?));
         }
         let (released, mut edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
@@ -399,11 +404,7 @@ impl<'a> Directory<'a> {
         for part in entries.values() {
             parts.push(self.read_body(part).await?);
         }
-        // A part was admitted with the rights of its Stage. This answer is given under those of the Publish.
-        if visibility.row_answers() == RowAnswers::Refused && parts.iter().chain(tail).any(Part::reads_rows) {
-            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-                "The publication reads stored rows, and its caller may not read this database"));
-        }
+        check_publish_rights(&visibility, &parts, tail)?;
         let units = entries.values().flat_map(|entry| entry.units().iter().map(|unit| unit.0));
         if snapshot.closes_one(units)? {
             let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
@@ -479,28 +480,34 @@ impl<'a> Directory<'a> {
         Ok(parts)
     }
 
-    /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root. The other
-    /// parts of a publication that carries a closed unit go with it, since no Publish may apply them without the erased one.
-    pub async fn settle_erased_units(
-        &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<KeyId>,
-        position: u64, decided_at: Timestamp,
-    ) -> Result<Option<StagingRootEdit>> {
+    async fn closed_custody(
+        &self, root: &StagingRoot, closed: &BTreeSet<KeyId>,
+    ) -> Result<BTreeMap<Vec<u8>, BTreeSet<KeyId>>> {
         let mut matches: BTreeMap<Vec<u8>, BTreeSet<KeyId>> = BTreeMap::new();
         for &unit in closed {
             for key in self.part_keys_for_unit(root, unit).await? {
                 matches.entry(key).or_default().insert(unit);
             }
         }
+        Ok(matches)
+    }
+
+    /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root. The other
+    /// parts of a publication that carries a closed unit go with it, since no Publish may apply them without the erased one.
+    pub async fn settle_erased_units(
+        &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<KeyId>,
+        position: u64, decided_at: Timestamp,
+    ) -> Result<Option<StagingRootEdit>> {
+        let matches = self.closed_custody(root, closed).await?;
         if matches.is_empty() { return Ok(None); }
 
         let mut closing = BTreeSet::new();
         for (key, indexed) in matches {
             let (receipt_key, _) = parse_entry(&key)?;
             let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
-            if !indexed.is_subset(part.units()) {
-                return Err(invalid("Staging custody names a part outside its units"));
-            }
-            closing.insert(receipt_key.to_vec());
+            let receipt = directory_step::custody_receipt(indexed.is_subset(part.units()), receipt_key)
+                .ok_or_else(|| invalid("Staging custody names a part outside its units"))?;
+            closing.insert(receipt.to_vec());
         }
         let (_, edit) = self.close_publications(root, closing, position, decided_at, StagingDisposition::Erased).await?;
         Ok(Some(StagingRootEdit::new(predecessor.clone(), edit.next)))
@@ -528,9 +535,8 @@ impl<'a> Directory<'a> {
             released_total = directory_step::restore_released_step(released_total, released).ok_or_else(exhausted)?;
             records.push((key, release));
         }
-        if !directory_step::restore_balance_matches(released_total, root.charged_bytes()) {
-            return Err(invalid("A restore release does not account for the full staging balance"));
-        }
+        let records = directory_step::restore_records(released_total, root.charged_bytes(), records)
+            .ok_or_else(|| invalid("A restore release does not account for the full staging balance"))?;
         let ledger = self.record_releases(root, records).await?;
         Ok(Some(StagingRootEdit::new(root.clone(), StagingRoot::EMPTY.with_releases(ledger))))
     }
@@ -578,6 +584,15 @@ fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
     publication::manifest_digest(parts.iter().map(|(key, part)| (key, &part.digest)))
 }
 
+fn check_publish_rights(visibility: &DecisionScope, parts: &[Part], tail: Option<&Part>) -> Result<()> {
+    // A part was admitted with the rights of its Stage. This answer is given under those of the Publish.
+    if !directory_step::publish_allowed(visibility.row_answers() == RowAnswers::Refused, parts.iter().chain(tail).any(Part::reads_rows)) {
+        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+            "The publication reads stored rows, and its caller may not read this database"));
+    }
+    Ok(())
+}
+
 fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Timestamp>> {
     let earliest = parts.values().filter_map(|part| part.lease_until).min();
     if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {
@@ -598,11 +613,26 @@ fn custody_edits(address: &[u8], previous: &BTreeSet<KeyId>, next: &BTreeSet<Key
     removed.chain(inserted).collect::<BTreeMap<_, _>>().into_values().collect()
 }
 
+fn admitted_lease(lease: Option<publication::StageLease>) -> Result<Timestamp> {
+    use publication::StageLease;
+    match lease {
+        Some(StageLease::Admitted { until, witnessed_upper }) => directory_step::admitted_until(witnessed_upper.0, until.0),
+        Some(StageLease::Requested { .. }) | None => None,
+    }.map(Timestamp).ok_or_else(|| invalid("The part's lease was not admitted"))
+}
+
 fn check_part_name(address: &PartKey) -> Result<()> {
     if !directory_step::part_name_len_valid(address.name.len(), rtdb_schema::model::MAX_KEY_BYTES) {
         return Err(invalid("A stage part name is outside its bounds"));
     }
     Ok(())
+}
+
+fn checked_release(row: &Row, key: &[u8], position: u64) -> Result<StagingRelease> {
+    let invalid = || rtdb_tx_contract::ledger::retry_unverifiable(position);
+    let release = StagingRelease::decode(&row.value).map_err(|_| invalid())?;
+    if row.key != release_key(key, release) { return Err(invalid()); }
+    Ok(release)
 }
 
 fn release_slot_params(slot: ReleaseSlot) -> (bool, usize) {

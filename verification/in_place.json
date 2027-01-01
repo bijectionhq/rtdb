@@ -247938,7 +247938,19 @@
         "rtdb_writer_index::publication::directory_step::restore_released_step": "rust/crates/writer-index/src/publication/directory_step.rs",
         "rtdb_writer_index::publication::directory_step::retirement_limit_positive": "rust/crates/writer-index/src/publication/directory_step.rs",
         "rtdb_writer_index::publication::directory_step::retirement_primary_offset_valid": "rust/crates/writer-index/src/publication/directory_step.rs",
-        "rtdb_writer_index::publication::stock::part_charge": "rust/crates/writer-index/src/publication/stock.rs"
+        "rtdb_writer_index::publication::stock::part_charge": "rust/crates/writer-index/src/publication/stock.rs",
+        "rtdb_writer_index::publication::directory_step::admitted_until": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::closing_address": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::custody_receipt": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::index_stages::registry_step::first_stage": "rust/crates/writer-index/src/index_stages/registry_step.rs",
+        "rtdb_writer_index::publication::directory_step::prior_charge": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::publish_allowed": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::renewal": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::replay_part": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::restore_records": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::retire_release": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::retirement_matches": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::scan_release": "rust/crates/writer-index/src/publication/directory_step.rs"
       },
       "controls": {
         "stage_retains_payload_at_cut": {
@@ -248268,6 +248280,90 @@
           "find": "ensures amount(charges.take(n)) <= amount(charges),",
           "replace": "ensures amount(charges.take(n)) < amount(charges),",
           "defect": "Says that the whole list costs less than itself."
+        },
+        "writer_index_admitted_until_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::admitted_until",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "if upper < until { Some(until) } else { None }\n}",
+          "replace": "if upper <= until { Some(until) } else { None }\n}",
+          "defect": "Accept an already lapsed lease"
+        },
+        "writer_index_closing_address_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::closing_address",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "if same_key { Some(address) } else { None }\n}",
+          "replace": "if !same_key { Some(address) } else { None }\n}",
+          "defect": "Close an unrelated receipt"
+        },
+        "writer_index_custody_receipt_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::custody_receipt",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "if covered { Some(receipt) } else { None }\n}",
+          "replace": "if !covered { Some(receipt) } else { None }\n}",
+          "defect": "Accept unrelated units"
+        },
+        "writer_index_first_stage_l2": {
+          "function": "rtdb_writer_index::index_stages::registry_step::first_stage",
+          "file": "rust/crates/writer-index/src/index_stages/registry_step.rs",
+          "find": "    stages.first()",
+          "replace": "    None",
+          "defect": "Skip every staged activation"
+        },
+        "writer_index_prior_charge_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::prior_charge",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "Some(charge) => charge,\n    }",
+          "replace": "Some(charge) => Some(0),\n    }",
+          "defect": "Drop an existing charge"
+        },
+        "writer_index_publish_allowed_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::publish_allowed",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "!(refused && reads)",
+          "replace": "!reads",
+          "defect": "Refuse authorized row reads"
+        },
+        "writer_index_renewal_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::renewal",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "Some(end) if until <= end => Renewal::Keep",
+          "replace": "Some(end) if until < end => Renewal::Keep",
+          "defect": "Extend a lease at the held deadline"
+        },
+        "writer_index_replay_part_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::replay_part",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "if commits { Some(held) } else { None }\n}",
+          "replace": "if !commits { Some(held) } else { None }\n}",
+          "defect": "Reuse a different body"
+        },
+        "writer_index_restore_records_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::restore_records",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "if restore_balance_matches(released, charged)",
+          "replace": "if !restore_balance_matches(released, charged)",
+          "defect": "Accept unbalanced restore records"
+        },
+        "writer_index_retire_release_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::retire_release",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "Ok(()) => Ok(false),\n        Err((true",
+          "replace": "Ok(()) => Ok(true),\n        Err((true",
+          "defect": "Retire a retained release"
+        },
+        "writer_index_retirement_matches_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::retirement_matches",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "empty && same_primary && same_release && same_index\n}",
+          "replace": "empty && same_primary && same_release\n}",
+          "defect": "Ignore the retirement index"
+        },
+        "writer_index_scan_release_l2": {
+          "function": "rtdb_writer_index::publication::directory_step::scan_release",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "Some(old) => old < position",
+          "replace": "Some(old) => old > position",
+          "defect": "Replace a newer release with an older one"
         }
       }
     },

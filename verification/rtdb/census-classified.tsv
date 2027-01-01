@@ -14858,6 +14858,14 @@ rust/crates/value/src/error/facts.rs	with_held_scope	shell	Supplies a present sc
 rust/crates/value/src/error/facts.rs	with_scope	shell	Renders the optional database, writer epoch, pool and cell into diagnostic context.
 rust/crates/value/src/error/facts.rs	with_undone	shell	Attaches the hex database, marker, cap and reading::cut_time to the refusal.
 rust/crates/value/src/model.rs	normalize_leaf	shell	Writes canonical_point, scalar and vector results into the native samples.
+rust/crates/writer-index/src/index_stages.rs	stage_registry	shell	Checks catalog and live table presence with registry_needed.
+rust/crates/writer-index/src/publication/directory.rs	admitted_lease	shell	Projects the witnessed upper bound and deadline into admitted_until.
+rust/crates/writer-index/src/publication/directory.rs	check_publish_rights	shell	Reports the permission refusal selected by publish_allowed.
+rust/crates/writer-index/src/publication/directory.rs	checked_release	shell	Checks that the decoded release reproduces the scanned primary key.
+rust/crates/writer-index/src/publication/directory.rs	closed_custody	shell	Groups closed units by the staged keys in their custody index.
+rust/crates/writer-index/src/publication/directory.rs	disposition_tag	shell	Copies the staging disposition into its payload-free discriminator.
+rust/crates/writer-index/src/publication/directory.rs	invalid	shell	Wraps the message with INVALID_SECTION.
+rust/crates/writer-index/src/publication/directory.rs	remove_releases	shell	Applies sorted deletion keys and returns the revised release root.
 rust/crates/writer/src/flush_cut/mod.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
 rust/crates/writer/src/flush_cut/mod.rs	cancelled	shell	puts one fixed error code and its text together
 rust/crates/writer/src/flush_cut/mod.rs	check_cancelled	shell	refuses where the token is cancelled
@@ -40330,7 +40338,7 @@ rust/crates/wire/src/whole_stream.rs	size_hint	shell	forwards the remaining requ
 rust/crates/wire/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
 rust/crates/wire/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
 rust/crates/writer-index/src/index_stages.rs	arm_index_stages	shell	Decodes evolving definitions and arms the leases selected by stage_live_at at the transaction time.
-rust/crates/writer-index/src/index_stages.rs	standing_index_stages	shell	Looks up the registry when registry_needed requests it and collects each staged definition’s expiry.
+rust/crates/writer-index/src/index_stages.rs	standing_index_stages	shell	Reads the registry at the captured cut and collects first_stage activations.
 rust/crates/writer-index/src/pages.rs	finish	shell	Takes the buffered payloads under the mutex, uploads them in order and publishes the keyring after the last successful write.
 rust/crates/writer-index/src/pages.rs	get_page	shell	Forwards the read to StagingPageReader on the edit’s reader.
 rust/crates/writer-index/src/pages.rs	new	shell	Obtains the reader’s object allocator and stores the edit context with an empty payload buffer.
@@ -40341,7 +40349,7 @@ rust/crates/writer-index/src/publication/directory.rs	abandon	shell	CoW-tree sta
 rust/crates/writer-index/src/publication/directory.rs	accumulate_release	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	at_attach_grant	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	check_part_name	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	close_publications	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	close_publications	shell	Accumulates charges for each closing_address and records the released manifests.
 rust/crates/writer-index/src/publication/directory.rs	custody_edits	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	discard_lapsed	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	edit	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
@@ -40359,15 +40367,15 @@ rust/crates/writer-index/src/publication/directory.rs	manifest_lease	shell	CoW-t
 rust/crates/writer-index/src/publication/directory.rs	moved	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	parse_entry	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	part_keys_for_unit	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	prepare_publish	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	prepare_publish	shell	Reads the parts, checks publication rights and closed units and joins the submission.
 rust/crates/writer-index/src/publication/directory.rs	read_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	record_releases	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	release_fact	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	release_for	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	release_for	shell	Scans standing releases with scan_release and checks retention on the selected row.
 rust/crates/writer-index/src/publication/directory.rs	release_key	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	release_position_suffix	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	release_prefix	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	release_refusal	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	release_refusal	shell	Uses release_disposition_ordinal to render the stored position, byte count and restore cap.
 rust/crates/writer-index/src/publication/directory.rs	release_retirement_key	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	release_scan_end	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	release_slot_params	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
@@ -40376,14 +40384,14 @@ rust/crates/writer-index/src/publication/directory.rs	remove_leaves	shell	CoW-tr
 rust/crates/writer-index/src/publication/directory.rs	renew_staged_part	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	require_manifest	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	reserve_publish_memory	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	retire_releases_before	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	retirement_release	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	retire_releases_before	shell	Collects both keys only while retire_release admits the prefix.
+rust/crates/writer-index/src/publication/directory.rs	retirement_release	shell	Scans the indexed primary and checks both addresses with retirement_matches.
 rust/crates/writer-index/src/publication/directory.rs	scan_retirement_candidates	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	settle_erased_units	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	settle_restore	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	stage	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	settle_erased_units	shell	Closes the distinct publications identified by custody_receipt.
+rust/crates/writer-index/src/publication/directory.rs	settle_restore	shell	Records only the manifests admitted by restore_records against the entire balance.
+rust/crates/writer-index/src/publication/directory.rs	stage	shell	Checks admitted_lease and uses replay_part and renewal before editing the directory.
 rust/crates/writer-index/src/publication/directory.rs	stage_lease_cutoff	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
-rust/crates/writer-index/src/publication/directory.rs	stage_new_part	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
+rust/crates/writer-index/src/publication/directory.rs	stage_new_part	shell	Revises the balance using prior_charge before storing the replacement.
 rust/crates/writer-index/src/publication/directory.rs	stock_refusal	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_charge decides

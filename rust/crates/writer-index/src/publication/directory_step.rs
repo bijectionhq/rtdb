@@ -188,3 +188,99 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if upper < until { Some(until) } else { None },
+))]
+pub(super) fn admitted_until(upper: i64, until: i64) -> Option<i64> {
+    if upper < until { Some(until) } else { None }
+}
+
+pub(super) enum Renewal { Keep, Extend, Moved }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Keep <==> (held matches Some(end) && until <= end),
+    !(out is Keep) ==> (out is Extend <==> expected),
+    !(out is Keep) ==> (out is Moved <==> !expected),
+))]
+pub(super) fn renewal(held: Option<i64>, until: i64, expected: bool) -> Renewal {
+    match held {
+        Some(end) if until <= end => Renewal::Keep,
+        Some(_) | None => if expected { Renewal::Extend } else { Renewal::Moved },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match previous { None => Some(0u64), Some(charge) => charge },
+))]
+pub(super) fn prior_charge(previous: Option<Option<u64>>) -> Option<u64> {
+    match previous {
+        None => Some(0),
+        Some(charge) => charge,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> (previous is None || (previous matches Some(old) && old < position)),
+    out.1 <==> named > 0,
+))]
+pub(super) fn scan_release(previous: Option<u64>, position: u64, named: usize) -> (bool, bool) {
+    let replace = match previous { None => true, Some(old) => old < position };
+    (replace, named != 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match retention {
+        Ok(()) => Ok(false),
+        Err((expired, error)) => if expired { Ok(true) } else { Err(error) },
+    },
+))]
+pub(super) fn retire_release<E>(retention: Result<(), (bool, E)>) -> Result<bool, E> {
+    match retention {
+        Ok(()) => Ok(false),
+        Err((true, _)) => Ok(true),
+        Err((false, error)) => Err(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> empty && same_primary && same_release && same_index,
+))]
+pub(super) fn retirement_matches(empty: bool, same_primary: bool, same_release: bool, same_index: bool) -> bool {
+    empty && same_primary && same_release && same_index
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_key { Some(address) } else { None },
+))]
+pub(super) fn closing_address<T>(same_key: bool, address: T) -> Option<T> {
+    if same_key { Some(address) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !refused || !reads,
+))]
+pub(super) fn publish_allowed(refused: bool, reads: bool) -> bool {
+    !(refused && reads)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if covered { Some(receipt) } else { None },
+))]
+pub(super) fn custody_receipt<T>(covered: bool, receipt: T) -> Option<T> {
+    if covered { Some(receipt) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if released == charged { Some(records) } else { None },
+))]
+pub(super) fn restore_records<T>(released: u64, charged: u64, records: T) -> Option<T> {
+    if restore_balance_matches(released, charged) { Some(records) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if commits { Some(held) } else { None },
+))]
+pub(super) fn replay_part<T>(commits: bool, held: T) -> Option<T> {
+    if commits { Some(held) } else { None }
+}
