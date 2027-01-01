@@ -151,7 +151,7 @@ async fn build_batches_at(
             Ok(Some(Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions()))))
         }
         Op::Scan { scan, source: TableSource::Stored, .. } => open_stored(scan, runtime, execution, pushdowns).await,
-        Op::Filter { predicate, row_number_limit } => open_filter(predicate, row_number_limit, runtime, execution, pushdowns).await,
+        Op::Filter { row_number_limit, .. } => open_filter(row_number_limit, runtime, execution, pushdowns).await,
         Op::Project { .. } | Op::Rename { .. } => open_projection(runtime, execution, pushdowns).await,
         Op::Extend { expressions } => open_extension(expressions, runtime, execution, pushdowns).await,
         Op::Limit { offset, fetch, .. } => open_limit(offset.as_ref(), fetch.as_ref(), runtime, execution).await,
@@ -198,59 +198,49 @@ struct BelowFilters {
 }
 
 impl BelowFilters {
-    fn first(runtime: &EmittedRelation, execution: &Execution) -> Result<Self> {
-        Ok(Self { input: runtime.child(0)?, execution: execution.child(0), charge: execution.context.memory.reserve(0)?, observations: vec![None] })
+    fn first(runtime: &EmittedRelation, execution: &Execution, filters: &StackedFilters) -> Result<Self> {
+        let input = runtime.child(0)?;
+        let charge = execution.context.memory.reserve(0)?;
+        let execution = execution.child(0);
+        let mut observations = Vec::new();
+        if !filters.bounds.is_empty() && execution.analysis.is_some() {
+            observations.reserve_exact(filters.predicates.compiled.len());
+            observations.push(None);
+        }
+        Ok(Self { input, execution, charge, observations })
     }
 
     /// Passes the filter that `input` is, whose state takes `bound` bytes. It is measured as the filter it was fused from.
     fn pass(&mut self, bound: usize) -> Result<()> {
         crate::owned_charge(&mut self.charge)?.extend(bound)?;
-        self.observations.push(self.execution.analysis.clone().map(|node| node as Arc<dyn OperatorObservation>));
+        if !self.observations.is_empty() {
+            self.observations.push(self.execution.analysis.clone().map(|node| node as Arc<dyn OperatorObservation>));
+        }
         self.input = self.input.child(0)?;
         self.execution = self.execution.child(0);
         Ok(())
     }
-
-    /// Passes every filter directly below `predicate`'s. Their predicates, the lowest first.
-    fn pass_all(&mut self, predicate: &Expr) -> Result<Vec<Expr>> {
-        let mut stages = vec![predicate.clone()];
-        while let Op::Filter { predicate, .. } = self.input.physical().operator() {
-            let bound = rtdb_plan::local_relation_allocation_bound(self.input.relation())?;
-            stages.push(predicate.clone());
-            self.pass(bound)?;
-        }
-        stages.reverse();
-        Ok(stages)
-    }
 }
 
 async fn open_filter(
-    predicate: &Expr, limit: Option<&rtdb_plan::WindowRowNumberLimit>, runtime: Arc<EmittedRelation>, execution: Execution,
+    limit: Option<&rtdb_plan::WindowRowNumberLimit>, runtime: Arc<EmittedRelation>, execution: Execution,
     pushdowns: Option<Arc<Pushdowns>>,
 ) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
-    let OperatorTemplate::Filter { single, stacked } = template.as_ref() else { return Err(template_mismatch()); };
+    let OperatorTemplate::Filter(stacked) = template.as_ref() else { return Err(template_mismatch()); };
     let pushdowns = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
     let limit = limit.and_then(|limit| RowNumberLimit::from_plan(limit, crate::sort::sort_options(&execution.context.options)));
-    let mut below = BelowFilters::first(&runtime, &execution)?;
-    let derived;
-    let predicates = match stacked {
-        Some(stacked) => {
-            stacked.bounds.iter().try_for_each(|bound| below.pass(*bound))?;
-            &stacked.predicates
-        }
-        None => {
-            derived = Predicates::new(Arc::clone(&single.schema), below.pass_all(predicate)?.into())?;
-            &derived
-        }
-    };
+    let mut below = BelowFilters::first(&runtime, &execution, stacked)?;
+    stacked.bounds.iter().try_for_each(|bound| below.pass(*bound))?;
     let BelowFilters { input, execution: input_execution, charge, mut observations } = below;
-    observations.reverse();
     let Some(batches) = open_batch_cursor_with_state(input, input_execution, pushdowns, false, false, limit).await? else { return Ok(None); };
-    let filter = Box::new(BatchFilter::admitted(batches, predicates, execution.expressions())
-        .observing(execution.operator_observation())
-        .observing_stages(observations, Arc::clone(execution.context.catalog.monotonic())));
-    Ok(Some(retain_batch_state(filter, charge)))
+    let mut filter = BatchFilter::admitted(batches, &stacked.predicates, execution.expressions())
+        .observing(execution.operator_observation());
+    if !observations.is_empty() {
+        observations.reverse();
+        filter = filter.observing_stages(observations, Arc::clone(execution.context.catalog.monotonic()));
+    }
+    Ok(Some(retain_batch_state(Box::new(filter), charge)))
 }
 
 fn distance_key(expr: &Expr) -> bool {
@@ -903,12 +893,7 @@ fn template_mismatch() -> rtdb_value::error::Anomaly { invalid(crate::errors::OP
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
     Ok(match runtime.physical().operator() {
         Op::Scan { scan, .. } => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates)? },
-        Op::Filter { predicate, .. } => {
-            let input = runtime.child(0)?;
-            let schema = Arc::new(input.schema().clone());
-            let single = Predicates::new(Arc::clone(&schema), vec![predicate.clone()].into())?;
-            OperatorTemplate::Filter { single, stacked: stacked_filters(predicate, input, schema)? }
-        }
+        Op::Filter { predicate, .. } => OperatorTemplate::Filter(stacked_filters(predicate, runtime.child(0)?)?),
         Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
             OperatorTemplate::Project(ProjectionTemplate::bind(runtime.child(0)?.schema(), expressions)?)
         }
@@ -923,20 +908,28 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
     })
 }
 
-/// The filters directly beneath `predicate`'s, applied with it by one operator; none where a bound cannot be decided, which
-/// leaves the execution to decide it and report its error where it arises. A stage that does not bind is an error.
-fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Arc<Schema>) -> Result<Option<StackedFilters>> {
-    let mut stages = vec![predicate.clone()];
+/// Bind the top predicate first to preserve error precedence. Bind the lower stages in evaluation order.
+fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>) -> Result<StackedFilters> {
+    let schema = Arc::new(input.schema().clone());
+    let top = rtdb_eval::Program::bind_builtin(predicate, &schema)?;
+    let mut stages = Vec::new();
     let mut bounds = Vec::new();
     while let Op::Filter { predicate, .. } = input.physical().operator() {
-        let Ok(bound) = rtdb_plan::local_relation_allocation_bound(input.relation()) else { return Ok(None) };
-        bounds.push(bound);
+        bounds.push(rtdb_plan::local_relation_allocation_bound(input.relation())?);
         stages.push(predicate.clone());
-        let Ok(child) = input.child(0) else { return Ok(None) };
-        input = child;
+        input = input.child(0)?;
+    }
+    if stages.is_empty() {
+        let predicates = Predicates { schema, stages: Arc::from([predicate.clone()]), compiled: Arc::from([top]) };
+        return Ok(StackedFilters { predicates, bounds });
     }
     stages.reverse();
-    Ok(Some(StackedFilters { predicates: Predicates::new(schema, stages.into())?, bounds: bounds.into() }))
+    let mut compiled = Vec::with_capacity(stages.len() + 1);
+    for stage in &stages { compiled.push(rtdb_eval::Program::bind_builtin(stage, &schema)?); }
+    stages.push(predicate.clone());
+    compiled.push(top);
+    let predicates = Predicates { schema, stages: stages.into(), compiled: compiled.into() };
+    Ok(StackedFilters { predicates, bounds })
 }
 
 /// `input` with a column more for each key of `order_by` that is no column, and the order over those columns.
@@ -1168,6 +1161,29 @@ mod template_tests {
     }
 
     #[test]
+    fn filter_templates_keep_lower_stages_first_and_charge_only_passed_operators() {
+        use rtdb_eval::{LoweredNode, ProgramNode};
+        let memory = MemoryBudget::new(1 << 24);
+        let root = EmittedRelation::derive(plan(), &[LogicalType::Scalar(ScalarType::I64)], &memory).unwrap();
+        let outer = root.child(0).unwrap();
+        let inner = outer.child(0).unwrap();
+        let OperatorTemplate::Filter(single) = operator_template(&inner).unwrap() else { panic!() };
+        assert!(single.bounds.is_empty());
+        assert_eq!(single.predicates.compiled.len(), 1);
+        let OperatorTemplate::Filter(stacked) = operator_template(&outer).unwrap() else { panic!() };
+        assert_eq!(stacked.bounds, [rtdb_plan::local_relation_allocation_bound(inner.relation()).unwrap()]);
+        assert_eq!(stacked.predicates.stages.first(), single.predicates.stages.first());
+        let ops = stacked.predicates.compiled.iter().map(|program| {
+            let ProgramNode::Lowered(LoweredNode::Unary { op, .. }) = program.root() else { panic!() };
+            *op
+        }).collect::<Vec<_>>();
+        assert_eq!(ops, [UnaryOp::IsNotNull, UnaryOp::Not]);
+        let missing = Expr::column(ColumnId(99), LogicalType::Scalar(ScalarType::Bool));
+        let error = rtdb_eval::Program::bind_builtin(&missing, inner.schema()).unwrap_err();
+        assert_eq!(stacked_filters(&missing, inner).unwrap_err(), error);
+    }
+
+    #[test]
     fn a_compiled_plan_decides_operator_templates_consistently() {
         let relation = plan();
         let query = MemoryBudget::new(1 << 24);
@@ -1178,7 +1194,7 @@ mod template_tests {
         let fresh = nodes(&EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
         assert_eq!(emitted.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
-            OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));
+            OperatorTemplate::Filter(ref stacked) if stacked.bounds.len() == 1)));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Project(ProjectionTemplate::Positions(positions)) if positions.as_ref() == [1, 0])));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Extend { .. })));

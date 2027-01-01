@@ -82,7 +82,7 @@ pub enum OperatorTemplate {
     /// A table scan, with the conjunction of its predicates over its own output where it has any.
     Scan { filter: Option<Predicates> },
     /// A filter over its input, and the filters directly beneath it that one operator applies along with it where nothing observes them apart.
-    Filter { single: Predicates, stacked: Option<StackedFilters> },
+    Filter(StackedFilters),
     Project(ProjectionTemplate),
     /// The input's columns followed by the extending expressions.
     Extend { expressions: Projections },
@@ -145,9 +145,9 @@ impl Predicates {
     }
 }
 
-/// The filters directly beneath a filter, in the order they apply, each with its local allocation bound in the order they nest.
+/// Predicates in evaluation order and the local allocation bounds of the lower filters in nesting order.
 #[derive(Debug, PartialEq)]
-pub struct StackedFilters { pub predicates: Predicates, pub bounds: Arc<[usize]> }
+pub struct StackedFilters { pub predicates: Predicates, pub bounds: Vec<usize> }
 
 /// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program`.
 #[derive(Debug)]
