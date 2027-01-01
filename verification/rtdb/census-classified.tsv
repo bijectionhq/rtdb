@@ -8048,6 +8048,31 @@ rust/crates/columnar/src/batch.rs	stable_container	shell	Walks container childre
 rust/crates/columnar/src/batch.rs	stable_union_leg	shell	Reads scalar stability or compares nested execution layout using nested_result_stable.
 rust/crates/columnar/src/batch.rs	taken_rows_bound	shell	Folds Arrow byte estimates through cell_copy_bound_step.
 rust/crates/columnar/src/batch.rs	wide_copy_bytes	shell	Reads large offsets, fixed widths or the Arrow cell estimate.
+rust/crates/columnar/src/batch.rs	append_group	shell	Consumes mask slices according to survivor_turn and appends the intersected runs.
+rust/crates/columnar/src/batch.rs	append_span	shell	Checks page layout and records its row run and source.
+rust/crates/columnar/src/batch.rs	check_take_row	shell	Forwards row cancellation checks to the optional work context.
+rust/crates/columnar/src/batch.rs	collect_spans	shell	Pauses at check_due boundaries and collects matching pages.
+rust/crates/columnar/src/batch.rs	contiguous_span	shell	Uses child_span to choose child ranges before testing unit stride.
+rust/crates/columnar/src/batch.rs	copy_fragment	shell	Reserves uniform_fragment_bound and copies remapped source picks.
+rust/crates/columnar/src/batch.rs	expanded_iter	shell	Chooses direct expansion rows or a nullable span window for iteration.
+rust/crates/columnar/src/batch.rs	expanded_span	shell	Maps a contiguous expansion through its optional input.
+rust/crates/columnar/src/batch.rs	expansion_bytes	shell	Totals logical metadata and source capacity before expansion.
+rust/crates/columnar/src/batch.rs	funded_owners	shell	Retains column backing or shares the batch reservation.
+rust/crates/columnar/src/batch.rs	interleave_nullable	shell	Combines null-filled picks and the nullable field into an Arrow column.
+rust/crates/columnar/src/batch.rs	join_children	shell	Tries the nullable layout before the dense union layout.
+rust/crates/columnar/src/batch.rs	mark_boundaries	shell	Marks source layout breaks through fragment_boundary_needed.
+rust/crates/columnar/src/batch.rs	missing_source	shell	Records a shared missing input through place_of.
+rust/crates/columnar/src/batch.rs	probe_column	shell	Expands one probe column or constructs the missing source span.
+rust/crates/columnar/src/batch.rs	reserve_spans	shell	Reserves list_span_reservation and splits off the span charge.
+rust/crates/columnar/src/batch.rs	reserve_take	shell	Reserves the checked row position table size.
+rust/crates/columnar/src/batch.rs	resolve_selected_cell	shell	Resolves a selected position and its retained source owner.
+rust/crates/columnar/src/batch.rs	selected_bytes	shell	Combines selection and source table charges with checked arithmetic.
+rust/crates/columnar/src/batch.rs	source_bytes	shell	Adds unowned buffer and logical metadata bytes with overflow checks.
+rust/crates/columnar/src/batch.rs	span_position	shell	Reads page and nullable span positions or projects unnest rows.
+rust/crates/columnar/src/batch.rs	take_source	shell	Uses place_of to charge and register each distinct take source once.
+rust/crates/columnar/src/batch.rs	uniform_sources	shell	Compares the referenced field and logical layouts to the first source.
+rust/crates/columnar/src/batch.rs	unnest_owner	shell	Borrows the reservation shared by unnest expansions.
+rust/crates/columnar/src/batch.rs	validate_selected	shell	Reuses or admits a cell read check for a selected source.
 rust/crates/columnar/src/builders.rs	append	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_dense	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_n	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends

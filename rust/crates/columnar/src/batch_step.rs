@@ -636,3 +636,57 @@ fn decimal_precision_excludes_the_first_power_outside_it() {
     assert!(decimal_magnitude_fits(999, 1000));
     assert!(!decimal_magnitude_fits(1000, 1000));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sources > 1 && !span),
+))]
+pub(crate) fn scan_fragments(sources: usize, span: bool) -> bool {
+    sources > 1 && !span
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if source == 0 { None } else { child },
+))]
+pub(crate) fn child_span<T>(source: usize, child: Option<T>) -> Option<T> {
+    if source == 0 { None } else { child }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selected || payload),
+))]
+pub(crate) fn keep_payload(selected: bool, payload: bool) -> bool {
+    selected || payload
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SliceTurn { Later, Split, Consume }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == SliceTurn::Later) <==> (start >= boundary),
+        (out == SliceTurn::Split) <==> (start < boundary && end > boundary),
+        (out == SliceTurn::Consume) <==> (start < boundary && end <= boundary),
+))]
+pub(crate) fn survivor_turn(start: usize, end: usize, boundary: usize) -> SliceTurn {
+    if start >= boundary { SliceTurn::Later }
+    else if end > boundary { SliceTurn::Split }
+    else { SliceTurn::Consume }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires width > 0,
+    ensures out == if each { row / width } else { row % width },
+))]
+pub(crate) fn repeat_position(each: bool, width: usize, row: usize) -> usize {
+    if each { row / width } else { row % width }
+}
+
+#[test]
+fn survivor_cut_keeps_a_crossing_slice_for_the_next_group() {
+    assert_eq!(survivor_turn(3, 5, 3), SliceTurn::Later);
+    assert_eq!(survivor_turn(2, 5, 3), SliceTurn::Split);
+    assert_eq!(survivor_turn(2, 3, 3), SliceTurn::Consume);
+    assert_eq!(repeat_position(true, 3, 7), 2);
+    assert_eq!(repeat_position(false, 3, 7), 1);
+}

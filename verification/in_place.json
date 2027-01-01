@@ -42723,7 +42723,12 @@
         "rtdb_columnar::documents::batch_step::ingest_candidate": "rust/crates/columnar/src/documents/batch_step.rs",
         "rtdb_columnar::documents::batch_step::ingest_scalar": "rust/crates/columnar/src/documents/batch_step.rs",
         "rtdb_columnar::documents::batch_step::submitted_layout": "rust/crates/columnar/src/documents/batch_step.rs",
-        "rtdb_columnar::documents::batch_step::uuid_metadata": "rust/crates/columnar/src/documents/batch_step.rs"
+        "rtdb_columnar::documents::batch_step::uuid_metadata": "rust/crates/columnar/src/documents/batch_step.rs",
+        "rtdb_columnar::batch_step::child_span": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::keep_payload": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::repeat_position": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::scan_fragments": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::survivor_turn": "rust/crates/columnar/src/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47834,6 +47839,41 @@
           "find": "    fixed && count == 2 && named && empty\n",
           "replace": "    fixed && named && empty\n",
           "defect": "Accept extra UUID metadata."
+        },
+        "columnar_child_span_mutant": {
+          "function": "rtdb_columnar::batch_step::child_span",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    if source == 0 { None } else { child }",
+          "replace": "    if source == 0 { child } else { None }",
+          "defect": "Preserve child spans only for the null source."
+        },
+        "columnar_keep_payload_mutant": {
+          "function": "rtdb_columnar::batch_step::keep_payload",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    selected || payload\n",
+          "replace": "    selected\n",
+          "defect": "Drop retained bytes beneath nulls."
+        },
+        "columnar_repeat_position_mutant": {
+          "function": "rtdb_columnar::batch_step::repeat_position",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    if each { row / width } else { row % width }",
+          "replace": "    if each { row % width } else { row / width }",
+          "defect": "Transpose row and page repetition."
+        },
+        "columnar_scan_fragments_mutant": {
+          "function": "rtdb_columnar::batch_step::scan_fragments",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    sources > 1 && !span\n",
+          "replace": "    sources > 1\n",
+          "defect": "Scan contiguous selections for fragment breaks."
+        },
+        "columnar_survivor_turn_mutant": {
+          "function": "rtdb_columnar::batch_step::survivor_turn",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "else if end > boundary { SliceTurn::Split }",
+          "replace": "else if end >= boundary { SliceTurn::Split }",
+          "defect": "Keep a slice ending exactly at the group boundary."
         }
       },
       "left_out": {

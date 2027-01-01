@@ -136,9 +136,15 @@ impl RowExpansion {
     pub fn get(&self, row: usize) -> (usize, usize) {
         match self {
             Self::ApplyOuter(spans) => (0, spans.outer(row)),
-            Self::RepeatEach(width) => (0, row / width),
-            Self::RepeatPage(width) => (0, row % width),
+            Self::RepeatEach(width) => (0, batch_step::repeat_position(true, *width, row)),
+            Self::RepeatPage(width) => (0, batch_step::repeat_position(false, *width, row)),
             Self::JoinProbe(runs) => (0, runs.input_row(row)),
+            _ => self.span_position(row),
+        }
+    }
+
+    fn span_position(&self, row: usize) -> (usize, usize) {
+        match self {
             Self::PageSpans(spans) => spans.pages.place(row),
             Self::NullableSpans(spans) => spans.position(row),
             _ => self.get_unnest(row),
@@ -159,10 +165,19 @@ impl RowExpansion {
         match self {
             Self::ApplyOuter(spans) => spans.outer_range(rows).map(|rows| (0, rows)),
             Self::RepeatPage(width) => repeated_rows(*width, &rows).map(|rows| (0, rows)),
-            Self::UnnestChildren(runs) if source != 0 => runs.groups.elements(rows.start, rows.end),
-            _ if self.is_unit_step_contiguous(source, &rows) => Some((source, start..start.checked_add(rows.len())?)),
-            _ => None,
+            _ => self.contiguous_span(source, start, rows),
         }
+    }
+
+    fn contiguous_span(&self, source: usize, start: usize, rows: Range<usize>) -> Option<(usize, Range<usize>)> {
+        let children = match self { Self::UnnestChildren(runs) => Some(runs), _ => None };
+        if let Some(runs) = batch_step::child_span(source, children) {
+            return runs.groups.elements(rows.start, rows.end);
+        }
+        if self.is_unit_step_contiguous(source, &rows) {
+            return Some((source, start..start.checked_add(rows.len())?));
+        }
+        None
     }
 
     fn is_unit_step_contiguous(&self, source: usize, rows: &Range<usize>) -> bool {
@@ -180,9 +195,15 @@ impl RowExpansion {
             Self::ApplyOuter(spans) => Some(spans.reservation()),
             Self::PageSpans(spans) => Some(&spans.reservation),
             Self::NullableSpans(spans) => Some(spans.reservation()),
-            Self::UnnestParents(runs) | Self::UnnestGroups(runs) | Self::UnnestChildren(runs) => Some(&runs.reservation),
             Self::JoinProbe(runs) => runs.owner(),
-            Self::RepeatEach(_) | Self::RepeatPage(_) => None,
+            _ => self.unnest_owner(),
+        }
+    }
+
+    fn unnest_owner(&self) -> Option<&Arc<MemoryReservation>> {
+        match self {
+            Self::UnnestParents(runs) | Self::UnnestGroups(runs) | Self::UnnestChildren(runs) => Some(&runs.reservation),
+            _ => None,
         }
     }
 }
@@ -285,18 +306,25 @@ impl UnnestRows {
         context: &dyn BatchWork) -> Result<()> {
         let mut selected = selection.mask().values().set_slices().peekable();
         for index in 0..candidates.groups.count() {
-            let group_end = candidates.groups.end(index);
-            loop {
-                let Some(&(start, end)) = selected.peek() else { return Ok(()); };
-                if start >= group_end { break; }
-                let (piece, count) = candidates.cut(index, start..end)?;
-                self.fill_unmatched_until(piece.parent, context)?;
-                self.push_surviving_run(count, piece, context.memory())?;
-                if end > group_end { break; }
-                let _ = selected.next();
-            }
+            if !self.append_group(candidates, index, &mut selected, context)? { break; }
         }
         Ok(())
+    }
+
+    fn append_group(&mut self, candidates: &Self, index: usize,
+        selected: &mut std::iter::Peekable<impl Iterator<Item = (usize, usize)>>, context: &dyn BatchWork) -> Result<bool> {
+        use batch_step::SliceTurn;
+        let boundary = candidates.groups.end(index);
+        while let Some(&(start, end)) = selected.peek() {
+            let turn = batch_step::survivor_turn(start, end, boundary);
+            if turn == SliceTurn::Later { return Ok(true); }
+            let (piece, count) = candidates.cut(index, start..end)?;
+            self.fill_unmatched_until(piece.parent, context)?;
+            self.push_surviving_run(count, piece, context.memory())?;
+            if turn == SliceTurn::Split { return Ok(true); }
+            selected.next().ok_or_else(row_error)?;
+        }
+        Ok(false)
     }
 
     fn push_surviving_run(&mut self, count: usize, piece: UnnestPiece, memory: &Arc<MemoryBudget>) -> Result<()> {
@@ -332,22 +360,28 @@ impl SelectedRows {
     #[allow(clippy::expect_used, reason = "An expansion covers every row of its selection, and a missing row must not shorten the column.")]
     pub fn iter(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         let probe = self.join_probe_rows(0..self.len());
-        let (picks, span, expanded, apply, window) = match self {
-            Self::Picks(cells) => (cells.as_slice(), 0..0, 0..0, None, None),
-            Self::Span(rows) => (&[][..], rows.clone(), 0..0, None, None),
-            Self::Expanded { expansion: RowExpansion::NullableSpans(spans), rows, input: None } => {
-                (&[][..], 0..0, 0..0, None, Some((spans, rows)))
-            }
-            Self::Expanded { expansion: RowExpansion::JoinProbe(_), .. } => (&[][..], 0..0, 0..0, None, None),
-            Self::Expanded { rows, .. } => (&[][..], 0..0, 0..rows.len(), None, None),
-            Self::Apply(selection) => (&[][..], 0..0, 0..0, Some(selection), None),
+        let (picks, span, apply) = match self {
+            Self::Picks(cells) => (cells.as_slice(), 0..0, None),
+            Self::Span(rows) => (&[][..], rows.clone(), None),
+            Self::Apply(selection) => (&[][..], 0..0, Some(selection)),
+            Self::Expanded { .. } => (&[][..], 0..0, None),
         };
+        let (expanded, window) = self.expanded_iter();
         probe.into_iter().flatten().map(|cell| cell.expect("The expansion covers the selection"))
             .chain(picks.iter().copied())
             .chain(span.map(|row| (0, row)))
             .chain(expanded.map(|row| self.get(row).expect("The expansion covers the selection")))
             .chain(apply.into_iter().flat_map(|selection| selection.iter()))
             .chain(window.into_iter().flat_map(|(spans, rows)| spans.iter(rows.clone())))
+    }
+
+    fn expanded_iter(&self) -> (Range<usize>, Option<(&Arc<dyn NullableSpanRuns>, &Range<usize>)>) {
+        match self {
+            Self::Expanded { expansion: RowExpansion::NullableSpans(spans), rows, input: None } => (0..0, Some((spans, rows))),
+            Self::Expanded { expansion: RowExpansion::JoinProbe(_), .. } => (0..0, None),
+            Self::Expanded { rows, .. } => (0..rows.len(), None),
+            Self::Picks(_) | Self::Span(_) | Self::Apply(_) => (0..0, None),
+        }
     }
 
     fn join_probe_rows(&self, rows: Range<usize>) -> Option<JoinProbeRows<'_>> {
@@ -383,11 +417,14 @@ impl SelectedRows {
             Self::Span(span) => rows_below(span, &rows).map(|rows| (0, rows)),
             Self::Picks(cells) => crate::picks::run_of(cells.get(rows)?),
             Self::Apply(selection) => selection.contiguous(rows),
-            Self::Expanded { expansion, rows: span, input } => {
-                let (source, rows) = expansion.contiguous(rows_below(span, &rows)?)?;
-                match input { Some(input) => input.rows.contiguous(rows), None => Some((source, rows)) }
-            }
+            Self::Expanded { expansion, rows: span, input } =>
+                Self::expanded_span(expansion, rows_below(span, &rows)?, input.as_deref()),
         }
+    }
+
+    fn expanded_span(expansion: &RowExpansion, rows: Range<usize>, input: Option<&ExpansionInput>) -> Option<(usize, Range<usize>)> {
+        let (source, rows) = expansion.contiguous(rows)?;
+        match input { Some(input) => input.rows.contiguous(rows), None => Some((source, rows)) }
     }
 
     pub(crate) fn expansion_owners(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
@@ -442,7 +479,12 @@ impl SelectedColumn {
     }
 
     pub fn fragment_boundaries(&self, boundaries: &mut [bool]) {
-        if self.sources.len() <= 1 || matches!(&self.cells, SelectedRows::Span(_)) { return; }
+        if batch_step::scan_fragments(self.sources.len(), matches!(&self.cells, SelectedRows::Span(_))) {
+            self.mark_boundaries(boundaries);
+        }
+    }
+
+    fn mark_boundaries(&self, boundaries: &mut [bool]) {
         let layout = |source: usize| self.vector(source).map(|(_, field, logical, _)| (field, logical));
         let mut cells = self.cells.iter().map(|(source, _)| source);
         let Some(mut left) = cells.next() else { return; };
@@ -503,7 +545,6 @@ impl SelectedColumn {
     #[allow(clippy::expect_used, reason = "A fragment lies within the rows of this column, and a missing row must not read as null.")]
     pub fn uniform_fragment_vector(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>)
         -> Result<Option<(ArrowVector, Arc<MemoryReservation>)>> {
-        let layout = |source: usize| self.vector(source).map(|(_, field, logical, _)| (field, logical));
         let mut probe = self.cells.join_probe_rows(rows.clone());
         let cells = rows.clone().map(move |row| {
             match &mut probe {
@@ -511,13 +552,22 @@ impl SelectedColumn {
                 None => self.cells.get(row),
             }.expect("A fragment has this row")
         });
-        if let Some((first, _)) = cells.clone().next()
-            && cells.clone().any(|(source, _)| layout(source) != layout(first)) {
-            return Ok(None);
-        }
+        if !self.uniform_sources(cells.clone()) { return Ok(None); }
         let Some((_, field, logical, _)) = cells.clone().next().and_then(|(source, _)| self.vector(source)) else {
             return self.empty_fragment_null_vector(rows.len(), memory).map(Some);
         };
+        self.copy_fragment(field, logical, cells, memory).map(Some)
+    }
+
+    fn uniform_sources(&self, mut cells: impl Iterator<Item = (usize, usize)>) -> bool {
+        let layout = |source: usize| self.vector(source).map(|(_, field, logical, _)| (field, logical));
+        let Some((first, _)) = cells.next() else { return true; };
+        cells.all(|(source, _)| layout(source) == layout(first))
+    }
+
+    fn copy_fragment(&self, field: &Arc<ArrowField>, logical: &Option<LogicalType>,
+        cells: impl ExactSizeIterator<Item = (usize, usize)> + Clone, memory: &Arc<MemoryBudget>,
+    ) -> Result<(ArrowVector, Arc<MemoryReservation>)> {
         let bound = self.uniform_fragment_bound(field, cells.clone())?;
         let mut reservation = memory.reserve(bound)?;
         let (used, picks) = by_first_use(&cells.collect::<Vec<_>>());
@@ -527,7 +577,7 @@ impl SelectedColumn {
         }).collect::<Result<Vec<&dyn Array>>>()?;
         let output = copy_selected_cells(&inputs, &picks)?;
         sole_charge(&mut reservation)?.settle_to(output.get_array_memory_size())?;
-        Ok(Some(((output, Arc::clone(field), logical.clone()), reservation)))
+        Ok(((output, Arc::clone(field), logical.clone()), reservation))
     }
 
     fn empty_fragment_null_vector(&self, len: usize, memory: &Arc<MemoryBudget>) -> Result<(ArrowVector, Arc<MemoryReservation>)> {
@@ -607,7 +657,8 @@ impl Column {
         match self {
             Self::Arrow { array, field, logical } => Some(Some(FundedArrowCell { array, field, logical: logical.as_ref(), owner, row })),
             Self::Selected(column) => Some(column.source(row).ok()?.map(|((array, field, logical, custody), row)| {
-                FundedArrowCell { array, field, logical: logical.as_ref(), owner: custody.as_ref().unwrap_or(owner), row }
+                let owner = match custody { Some(charge) => charge, None => owner };
+                FundedArrowCell { array, field, logical: logical.as_ref(), owner, row }
             })),
         }
     }
@@ -661,21 +712,25 @@ impl Column {
     pub fn retained_bytes(&self) -> Result<usize> {
         match self {
             Self::Arrow { array, .. } => Ok(array.get_array_memory_size()),
-            Self::Selected(column) => {
-                let cells = match &column.cells {
-                    SelectedRows::Picks(cells) => cells.capacity().checked_mul(std::mem::size_of::<(usize, usize)>()).ok_or_else(size_error)?,
-                    SelectedRows::Span(_) | SelectedRows::Expanded { .. } => 0,
-                    SelectedRows::Apply(selection) => selection.retained_bytes()?,
-                };
-                let sources = column.sources.capacity().checked_mul(std::mem::size_of::<Option<StoredVector>>()).ok_or_else(size_error)?;
-                let base = cells.checked_add(sources).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-                column.sources.iter().flatten().try_fold(base, |bytes, (array, _, logical, owner)| {
-                    let owned = if owner.is_none() { array.get_array_memory_size() } else { 0 };
-                    let metadata = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-                    bytes.checked_add(owned).and_then(|bytes| bytes.checked_add(metadata)).ok_or_else(size_error)
-                })
-            }
+            Self::Selected(column) => Self::selected_bytes(column),
         }
+    }
+
+    fn selected_bytes(column: &SelectedColumn) -> Result<usize> {
+        let cells = match &column.cells {
+            SelectedRows::Picks(cells) => cells.capacity().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?,
+            SelectedRows::Span(_) | SelectedRows::Expanded { .. } => 0,
+            SelectedRows::Apply(selection) => selection.retained_bytes()?,
+        };
+        let sources = column.sources.capacity().checked_mul(size_of::<Option<StoredVector>>()).ok_or_else(size_error)?;
+        let base = cells.checked_add(sources).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        column.sources.iter().flatten().try_fold(base, Self::source_bytes)
+    }
+
+    fn source_bytes(bytes: usize, (array, _, logical, owner): &StoredVector) -> Result<usize> {
+        let owned = if owner.is_none() { array.get_array_memory_size() } else { 0 };
+        let metadata = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+        bytes.checked_add(owned).and_then(|bytes| bytes.checked_add(metadata)).ok_or_else(size_error)
     }
 }
 
@@ -843,16 +898,22 @@ impl ColumnBatch {
             Some(schema_res) => memory.reserve_with_backing(metadata, std::iter::once(Arc::clone(schema_res)))?,
             None => memory.reserve(metadata)?,
         };
+        let appended = Self::funded_owners(&batch, &reservation, memory)?;
+        Ok(Self { columns, len: batch.num_rows(), reservation, appended })
+    }
+
+    fn funded_owners(batch: &crate::FundedBatch, reservation: &Arc<MemoryReservation>, memory: &Arc<MemoryBudget>)
+        -> Result<Vec<Arc<MemoryReservation>>> {
         let mut appended = Vec::with_capacity(batch.num_columns());
         for column in batch.columns() {
             let charge = if column.owners().is_empty() {
-                Arc::clone(&reservation)
+                Arc::clone(reservation)
             } else {
                 column.retain_backing(memory, 0)?
             };
             appended.push(charge);
         }
-        Ok(Self { columns, len: batch.num_rows(), reservation, appended })
+        Ok(appended)
     }
 
     /// Builds a batch from rows of values, packing each column into Arrow and charging it to `memory`.
@@ -924,15 +985,20 @@ impl BatchReadCheck<'_> {
                     None => column.cells.get(row),
                 };
                 let Some((source, offset)) = cell else { return Ok(()); };
-                let Some((array, field, logical, _)) = column.vector(source) else { return Ok(()); };
-                let slot = checks.get_mut(source).ok_or_else(row_error)?;
-                if let Some(check) = slot {
-                    check.validate(array.as_ref(), offset)
-                } else {
-                    *slot = Some(admit_cell_read(field, array.as_ref(), logical.as_ref(), offset, memory)?);
-                    Ok(())
-                }
+                Self::validate_selected(column, checks, source, offset, memory)
             }
+        }
+    }
+
+    fn validate_selected<'a>(column: &'a SelectedColumn, checks: &mut [Option<CellReadCheck<'a>>],
+        source: usize, offset: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let Some((array, field, logical, _)) = column.vector(source) else { return Ok(()); };
+        let slot = checks.get_mut(source).ok_or_else(row_error)?;
+        if let Some(check) = slot {
+            check.validate(array.as_ref(), offset)
+        } else {
+            *slot = Some(admit_cell_read(field, array.as_ref(), logical.as_ref(), offset, memory)?);
+            Ok(())
         }
     }
 }
@@ -993,16 +1059,21 @@ fn expand_selected_sources(
     if !unfunded {
         return Ok((Arc::clone(&selected.sources), memory.reserve(512)?));
     }
+    let charge = memory.reserve(expansion_bytes(selected)?)?;
+    let sources = Arc::new(selected.sources.iter().map(|source| source.as_ref().map(|(array, field, logical, custody)| {
+        let owner = match custody { Some(custody) => custody, None => owner };
+        (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)))
+    })).collect());
+    Ok((sources, charge))
+}
+
+fn expansion_bytes(selected: &SelectedColumn) -> Result<usize> {
     let base = selected.sources.len().checked_mul(size_of::<Option<StoredVector>>())
         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
     let bytes = selected.sources.iter().flatten().try_fold(base, |bytes, (_, _, logical, _)| {
         bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)
     })?;
-    let charge = memory.reserve(bytes)?;
-    let sources = Arc::new(selected.sources.iter().map(|source| source.as_ref().map(|(array, field, logical, custody)| {
-        (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(custody.as_ref().map_or(owner, |c| c))))
-    })).collect());
-    Ok((sources, charge))
+    Ok(bytes)
 }
 
 pub fn expanded_column(column: &Column, owner: &Arc<MemoryReservation>, expansion: &RowExpansion, rows: usize, memory: &Arc<MemoryBudget>)
@@ -1076,23 +1147,44 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     pages: &[ColumnBatch], memory: &Arc<MemoryBudget>, pause: impl Fn() -> F,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
-    let span_bytes = PageSpans::bytes(pages.len())?;
-    let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-    let total = batch_step::list_span_reservation(pages.len(), size_of::<Option<StoredVector>>(), logical_bytes, span_bytes)
-        .ok_or_else(size_error)?;
-    let Some(mut charge) = memory.try_reserve(total) else { return Ok(None); };
-    let reservation = sole_charge(&mut charge)?.split_off(span_bytes)?;
+    let Some((charge, reservation)) = reserve_spans(pages.len(), logical, memory)? else { return Ok(None); };
+    let column = collect_spans(pages, field, logical, reservation, pause).await?;
+    Ok(column.map(|column| (column, charge)))
+}
+
+async fn collect_spans<F: std::future::Future<Output = Result<()>>>(
+    pages: &[ColumnBatch], field: &Arc<ArrowField>, logical: &Option<LogicalType>, reservation: Arc<MemoryReservation>,
+    pause: impl Fn() -> F,
+) -> Result<Option<Column>> {
     let mut spans = RowRuns::with_capacity(pages.len());
     let mut sources = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
         if crate::batch_work_step::check_due(index) { pause().await?; }
-        let Some(source) = list_page_matches_layout(page, field, logical) else { return Ok(None); };
-        if !spans.push(page.len, ()) { return Err(size_error()); }
-        sources.push(source);
+        if !append_span(page, field, logical, &mut sources, &mut spans)? { return Ok(None); }
     }
     let rows = 0..spans.rows();
     let expansion = RowExpansion::PageSpans(Arc::new(PageSpans { pages: spans, reservation }));
-    Ok(Some((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells: SelectedRows::Expanded { expansion, rows, input: None } }), charge)))
+    let cells = SelectedRows::Expanded { expansion, rows, input: None };
+    Ok(Some(Column::Selected(SelectedColumn { sources: Arc::new(sources), cells })))
+}
+
+fn reserve_spans(pages: usize, logical: &Option<LogicalType>, memory: &Arc<MemoryBudget>)
+    -> Result<Option<(Arc<MemoryReservation>, Arc<MemoryReservation>)>> {
+    let span_bytes = PageSpans::bytes(pages)?;
+    let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+    let total = batch_step::list_span_reservation(pages, size_of::<Option<StoredVector>>(), logical_bytes, span_bytes)
+        .ok_or_else(size_error)?;
+    let Some(mut charge) = memory.try_reserve(total) else { return Ok(None); };
+    let reservation = sole_charge(&mut charge)?.split_off(span_bytes)?;
+    Ok(Some((charge, reservation)))
+}
+
+fn append_span(page: &ColumnBatch, field: &Arc<ArrowField>, logical: &Option<LogicalType>,
+    sources: &mut Vec<Option<StoredVector>>, spans: &mut RowRuns<()>) -> Result<bool> {
+    let Some(source) = list_page_matches_layout(page, field, logical) else { return Ok(false); };
+    if !spans.push(page.len, ()) { return Err(size_error()); }
+    sources.push(source);
+    Ok(true)
 }
 
 pub fn gather_list_pages(
@@ -1132,17 +1224,7 @@ pub fn gather_join_probe(
     let memory = Arc::clone(lease.budget());
     let probe = probe.map(|(batch, runs)| (batch, RowExpansion::JoinProbe(Arc::new(runs))));
     for position in 0..width {
-        let (column, mut charge) = match &probe {
-            Some((batch, expansion)) => {
-                expanded_column(batch.column_at(position)?, batch.column_reservation(position), expansion, count, &memory)?
-            }
-            None => {
-                let charge = memory.reserve(512)?;
-                let cells = SelectedRows::Span(0..count);
-                let sources = Arc::new(vec![None]);
-                (Column::Selected(SelectedColumn { sources, cells }), charge)
-            },
-        };
+        let (column, mut charge) = probe_column(probe.as_ref(), position, count, &memory)?;
         let bytes = column.retained_bytes()?;
         let charge = sole_charge(&mut charge)?;
         charge.settle_to(bytes)?;
@@ -1151,6 +1233,17 @@ pub fn gather_join_probe(
     }
     Ok(())
 }
+fn probe_column(probe: Option<&(&ColumnBatch, RowExpansion)>, position: usize, count: usize, memory: &Arc<MemoryBudget>)
+    -> Result<(Column, Arc<MemoryReservation>)> {
+    if let Some((batch, expansion)) = probe {
+        return expanded_column(batch.column_at(position)?, batch.column_reservation(position), expansion, count, memory);
+    }
+    let charge = memory.reserve(512)?;
+    let cells = SelectedRows::Span(0..count);
+    let sources = Arc::new(vec![None]);
+    Ok((Column::Selected(SelectedColumn { sources, cells }), charge))
+}
+
 
 #[allow(clippy::indexing_slicing, reason = "The plan bound each position to the schema of the batches it gathers.")]
 pub fn gather_column_cells<'a>(
@@ -1176,17 +1269,26 @@ fn resolve_take_cell<'a>(
             let null = array.data_type() == &DataType::Null;
             let absent = batch_step::is_absent_null_source(null, field.is_nullable(), logical.as_ref() == Some(&LogicalType::Nothing));
             *keep_selection = batch_step::take_row_keeps_selection(*keep_selection, nested_layout(array.data_type()), null, absent);
-            if null_var_binary_has_bytes(field, array.as_ref(), row)? { *keep_selection = true; }
+            *keep_selection = batch_step::keep_payload(*keep_selection, null_var_binary_has_bytes(field, array.as_ref(), row)?);
             Ok((0, row, (!absent).then_some((array, field, logical)), Some(reservation)))
         }
         Column::Selected(column) => {
             *keep_selection = true;
-            let (source, offset) = column.cells.get(row).ok_or_else(row_error)?;
-            let stored = column.vector(source);
-            let vector = stored.map(|(array, field, logical, _)| (array, field, logical));
-            if let Some((_, field, _)) = vector { *name = field.name(); }
-            Ok((source, offset, vector, stored.map(|(_, _, _, owner)| owner.as_ref().map_or(reservation, |o| o))))
+            resolve_selected_cell(column, reservation, row, name)
         }
+    }
+}
+
+fn resolve_selected_cell<'a>(column: &'a SelectedColumn, reservation: &'a Arc<MemoryReservation>, row: usize, name: &mut &'a str)
+    -> Result<(usize, usize, Option<BorrowedVector<'a>>, Option<&'a Arc<MemoryReservation>>)> {
+    let (source, offset) = column.cells.get(row).ok_or_else(row_error)?;
+    match column.vector(source) {
+        Some((array, field, logical, owner)) => {
+            *name = field.name();
+            let custody = match owner { Some(owner) => owner, None => reservation };
+            Ok((source, offset, Some((array, field, logical)), Some(custody)))
+        }
+        None => Ok((source, offset, None, None)),
     }
 }
 
@@ -1245,27 +1347,54 @@ pub fn take_arrow_rows<'a>(
     rows: impl Iterator<Item = Option<(&'a Column, &'a Arc<MemoryReservation>, usize)>>, count: usize,
     retain_sources: bool, memory: &Arc<MemoryBudget>, context: Option<&dyn BatchWork>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let base = count.checked_mul(std::mem::size_of::<(usize, usize)>())
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-    let mut scratch = memory.reserve(base)?;
+    let mut scratch = reserve_take(count, memory)?;
     let lease = sole_charge(&mut scratch)?;
     let (mut sources, mut positions, mut named) = (Vec::new(), BTreeMap::new(), Vec::new());
     let (mut cells, mut keep_selection, mut name, mut missing) = (Vec::with_capacity(count), retain_sources, "", None);
     for (row, cell) in rows.enumerate() {
-        if let Some(context) = context { context.check_cancelled_at(row)?; }
+        check_take_row(context, row)?;
         let Some((column, reservation, row)) = cell else {
-            let (input, new) = place_of(&mut named, None, missing, |a, b| a == b);
-            if new { sources.push(None); missing = Some(input); }
+            let input = missing_source(&mut named, &mut missing, &mut sources);
             cells.push((input, 0));
             continue;
         };
         let (source, offset, vector, custody) = resolve_take_cell(column, reservation, row, &mut name, &mut keep_selection)?;
         let key = (std::ptr::from_ref(column).addr(), source);
-        let (input, new) = place_of(&mut named, Some(key), positions.get(&key).copied(), |a, b| a == b);
-        if new { register_take_source(vector, custody, lease, &mut sources)?; positions.insert(key, input); }
+        let input = take_source(key, &mut named, &mut positions, vector, custody, lease, &mut sources)?;
         cells.push((input, offset));
     }
     materialize_taken_rows(sources, Arc::new(cells), keep_selection, name, scratch)
+}
+
+fn reserve_take(count: usize, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+    let base = count.checked_mul(std::mem::size_of::<(usize, usize)>())
+        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+    memory.reserve(base)
+}
+
+fn take_source(key: (usize, usize), named: &mut Vec<Option<(usize, usize)>>, positions: &mut BTreeMap<(usize, usize), usize>,
+    vector: Option<BorrowedVector<'_>>, custody: Option<&Arc<MemoryReservation>>,
+    lease: &mut MemoryReservation, sources: &mut Vec<Option<StoredVector>>) -> Result<usize> {
+    let (input, new) = place_of(named, Some(key), positions.get(&key).copied(), |a, b| a == b);
+    if new {
+        register_take_source(vector, custody, lease, sources)?;
+        positions.insert(key, input);
+    }
+    Ok(input)
+}
+
+fn check_take_row(context: Option<&dyn BatchWork>, row: usize) -> Result<()> {
+    if let Some(context) = context { context.check_cancelled_at(row)?; }
+    Ok(())
+}
+
+fn missing_source(named: &mut Vec<Option<(usize, usize)>>, missing: &mut Option<usize>, sources: &mut Vec<Option<StoredVector>>) -> usize {
+    let (input, new) = place_of(named, None, *missing, |a, b| a == b);
+    if new {
+        sources.push(None);
+        *missing = Some(input);
+    }
+    input
 }
 
 pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Result<usize> {
@@ -1297,8 +1426,7 @@ pub fn times(name: &str, times: impl Iterator<Item = Timestamp>, upper: bool) ->
 fn interleave_or_fallback(arrays: &[&dyn Array], cells: &[(usize, usize)], data_type: &DataType) -> Result<Option<ArrayRef>> {
     match crate::interleave(arrays, cells) {
         Ok(array) => Ok(Some(array)),
-        Err(error) if flat(data_type) => Err(error),
-        Err(_) => Ok(None),
+        Err(error) => if flat(data_type) { Err(error) } else { Ok(None) },
     }
 }
 
@@ -1329,13 +1457,19 @@ pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize,
     let Some((_, field, logical, _)) = children.iter().flatten().next().cloned() else {
         return Ok(all_null_column(cells.len(), name));
     };
-    if children_are_uniform(&children, &field, &logical) {
-        if let Some(column) = try_interleave_uniform(&children, cells, &field, &logical)? { return Ok(column); }
+    let gathered = if children_are_uniform(&children, &field, &logical) {
+        try_interleave_uniform(&children, cells, &field, &logical)?
     } else {
-        if let Some(column) = joined_nullable(&children, cells, &field, &logical)? { return Ok(column); }
-        if let Some(column) = joined_union(&children, cells, name)? { return Ok(column); }
-    }
+        join_children(&children, cells, name, &field, &logical)?
+    };
+    if let Some(column) = gathered { return Ok(column); }
     Ok(Column::Selected(SelectedColumn::new(children, Arc::clone(cells))))
+}
+
+fn join_children(children: &[Option<StoredVector>], cells: &Arc<Vec<(usize, usize)>>, name: &str,
+    field: &Arc<ArrowField>, logical: &Option<LogicalType>) -> Result<Option<Column>> {
+    if let Some(column) = joined_nullable(children, cells, field, logical)? { return Ok(Some(column)); }
+    joined_union(children, cells, name)
 }
 
 fn nullable_children_compatible(children: &[Option<StoredVector>], field: &ArrowField, nullable: &LogicalType) -> bool {
@@ -1355,6 +1489,10 @@ pub(crate) fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize
     if matches!(field.data_type(), DataType::Union(..)) { return Ok(None); }
     let nullable = logical.clone().maybe();
     if !nullable_children_compatible(children, field, &nullable) { return Ok(None); }
+    interleave_nullable(children, cells, field, nullable)
+}
+
+fn interleave_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)], field: &ArrowField, nullable: LogicalType) -> Result<Option<Column>> {
     let (selected, absent) = build_null_filled_picks(children, cells)?;
     let nulls = arrow_array::new_null_array(field.data_type(), usize::from(absent));
     let arrays: Vec<_> = children.iter().map(|child| child.as_ref().map_or(nulls.as_ref(), |(array, ..)| array.as_ref()))
