@@ -35,6 +35,11 @@ pub(super) struct Tail {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) struct Read {
     pub key: Vec<u8>,
+    pub body: EntryBody,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) struct EntryBody {
     pub tail: Tail,
     pub time: i64,
     pub payload: Vec<u8>,
@@ -491,7 +496,8 @@ pub(super) fn read_run<'a, S: Stored<'a>>(
         last = Some(tail);
         if selected {
             passed = None;
-            kept.push(Read { key, tail, time, payload, rows, length, sums: numbers(sums) });
+            let body = EntryBody { tail, time, payload, rows, length, sums: numbers(sums) };
+            kept.push(Read { key, body });
         } else {
             passed = Some(key);
         }

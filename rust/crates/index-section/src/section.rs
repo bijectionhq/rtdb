@@ -805,15 +805,20 @@ impl Section {
         rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
         charge: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
+        let read = Self::read_stored_run(rest, restarts, count, range, charge)?.into_iter().map(SignedEntry::from);
+        // The first run keeps its allocation.
+        if entries.is_empty() { *entries = read.collect(); } else { entries.extend(read); }
+        Ok(())
+    }
+
+    fn read_stored_run(
+        rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, charge: &mut impl FnMut(u64) -> Result<()>,
+    ) -> Result<Vec<run_read::Read>> {
         let none = (Vec::new(), Vec::new());
         let (lo, hi) = range.unwrap_or(&none);
         let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none() };
         let mut stored = StoredRun { restarts, block: BlockReader::default(), plan: RestartPlan::default(), charge };
-        let read = run_read::read_run(&mut stored, run, restarts.record(0), lo, hi, MAX_PREFIX)?;
-        let read = read.into_iter().map(SignedEntry::from);
-        // The first run keeps its allocation.
-        if entries.is_empty() { *entries = read.collect(); } else { entries.extend(read); }
-        Ok(())
+        run_read::read_run(&mut stored, run, restarts.record(0), lo, hi, MAX_PREFIX)
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
@@ -1181,7 +1186,8 @@ impl<'a, C: FnMut(u64) -> Result<()>> run_read::Stored<'a> for StoredRun<'_, 'a,
 
 impl From<run_read::Read> for SignedEntry {
     fn from(read: run_read::Read) -> Self {
-        let run_read::Read { key, tail, time, payload, rows, length, sums } = read;
+        let run_read::Read { key, body } = read;
+        let run_read::EntryBody { tail, time, payload, rows, length, sums } = body;
         let run_read::Tail { iid, system_from, version, ordinal, at, plus } = tail;
         SignedEntry {
             key, version: VersionId { iid, system_from, version, ordinal }, at, time,
@@ -1856,6 +1862,25 @@ mod tests {
     }
 
     fn read<'a>(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> IndexRead<'a> { IndexRead::new(sections, cut, mask) }
+
+    #[test]
+    fn selected_keys_keep_their_own_signed_body_across_payload_deltas() {
+        let section = Section::new((0..40u8).map(|id| {
+            let sign = if id % 2 == 0 { Sign::Plus } else { Sign::Minus };
+            let mut item = entry(&[b'a', 0, 1, id / 2], id, u64::from(id), sign, -i128::from(id));
+            item.payload = vec![3; 63];
+            item.payload.push(id);
+            item.summary.sums.extend([i128::MIN, i128::MAX]);
+            item.summary.length = i64::from(id);
+            item
+        }).collect());
+        let bytes = section.encode();
+        assert_eq!(Section::decode(&bytes).unwrap(), section);
+        let range = (vec![b'a', 0, 1, 3], vec![b'a', 0, 1, 19]);
+        let selected = Section::decode_ranges(&bytes, &KeyRanges::from(&range), |_| Ok(())).unwrap();
+        assert_eq!(selected.entries(), section.in_range(&range));
+        assert_eq!(selected.entries().len(), 32);
+    }
 
     #[test]
     fn a_contributor_digest_distinguishes_transaction_versions_at_the_same_system_time() {
