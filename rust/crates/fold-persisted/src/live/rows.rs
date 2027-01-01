@@ -801,11 +801,29 @@ impl IndexBatch {
         &self, iids: &TableIids, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
         puts: impl Iterator<Item = (usize, &'a EventHeader)>,
     ) -> Option<bool> {
+        if scratch.is_none() { *scratch = Some(budget.reserve(0).ok()?); }
+        let charge = Arc::get_mut(scratch.as_mut()?)?;
+        if let BatchStorage::Compact(compact) = &self.storage {
+            let index = self.put_types.get_index_of("_id")?;
+            let ty = self.put_field_type(index)?;
+            for (row, header) in puts {
+                // Compact puts have no keyword or UUID annotations. Plain binary keys
+                // belong to ordered byte tables and cannot attest an entity IID.
+                let (id, bytes) = match compact.cell_at(row, index, ty)? {
+                    CompactCellRef::I64(value) => (rtdb_columnar::EntityIdRef::Integer(value), size_of::<i64>()),
+                    CompactCellRef::Utf8(text) => (rtdb_columnar::EntityIdRef::String(text), text.len()),
+                    CompactCellRef::Null | CompactCellRef::Bool(_) | CompactCellRef::F64(_) | CompactCellRef::Timestamp { .. }
+                    | CompactCellRef::Binary(_) | CompactCellRef::FixedSizeBinary(_)
+                    | CompactCellRef::BinaryList(_) | CompactCellRef::BinarySet(_) => return None,
+                };
+                charge.cover(rows_step::iid_reservation(bytes)?).ok()?;
+                if id.iid_in(iids) != header.iid { return Some(false); }
+            }
+            return Some(true);
+        }
         let (operations, put) = self.put_arrays()?;
         let (index, field) = put.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")?;
         let array = put.column(index).as_ref();
-        if scratch.is_none() { *scratch = Some(budget.reserve(0).ok()?); }
-        let charge = Arc::get_mut(scratch.as_mut()?)?;
         let mut typed = None;
         for (row, header) in puts {
             let cell = ArrowCell { field, array, row: operations.value_offset(row) };
@@ -1341,6 +1359,40 @@ mod tests {
                 ("_id".into(), Value::I64(i64::from(at))), ("payload".into(), Value::Utf8("x".repeat(bytes))),
             ])),
         }
+    }
+
+    #[test]
+    fn canonical_iid_evidence_reads_compact_ids_only_and_never_caches_a_refusal() {
+        use rtdb_storage_encoding::id::EntityId;
+
+        let budget = MemoryBudget::new(1 << 20);
+        let keys = rtdb_keys::memory::lineage_keys();
+        let iids = keys.table(&TableRef::new("public", "docs"));
+        let other = keys.table(&TableRef::new("public", "other"));
+        let fields = StructFields::new();
+        for value in [Value::I64(-7), Value::Utf8("café".into()), Value::Binary(vec![1]), Value::FixedSizeBinary(vec![1; 16])] {
+            let id = value.entity_id().ok();
+            let mut row = event(1, 8192);
+            row.iid = iids.of(id.as_ref().unwrap_or(&EntityId::Integer(1)));
+            let StoredOperation::Put(doc) = &mut row.operation else { panic!() };
+            doc.insert("_id".into(), value);
+            let events = [row];
+            let arrow = IndexBatch::copy_events(&events, &fields, &budget).unwrap();
+            let compact = IndexBatch::copy_events_with_hint(&events, &fields, Some(&arrow), &budget).unwrap();
+            assert!(compact.is_compact());
+            let blocker = budget.reserve(budget.limit_bytes() - budget.used_bytes()).unwrap();
+            assert_eq!(compact.has_canonical_iids(&iids), None);
+            drop(blocker);
+            let expected = id.as_ref().map(|_| true);
+            assert_eq!(arrow.has_canonical_iids(&iids), expected);
+            assert_eq!(compact.has_canonical_iids(&iids), expected);
+            assert_eq!(compact.has_canonical_iids(&other), arrow.has_canonical_iids(&other));
+            let blocker = budget.reserve(budget.limit_bytes() - budget.used_bytes()).unwrap();
+            assert_eq!(compact.has_canonical_iids(&iids), expected);
+            drop(blocker);
+            assert!(compact.resident_view().is_none());
+        }
+        assert_eq!(budget.used_bytes(), 0);
     }
 
     #[test]
