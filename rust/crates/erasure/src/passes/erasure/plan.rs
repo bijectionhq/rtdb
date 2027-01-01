@@ -996,11 +996,15 @@ pub(super) fn held_subjects(
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
 pub(super) fn family(issuer: Uuid, lost: &rtdb_unit_store::lineage::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
-    while let Some(predecessor) = lost.iter()
-        .find(|(predecessor, successor)| family.contains(successor) && !family.contains(predecessor))
-        .map(|(predecessor, _)| *predecessor)
-    {
-        family.insert(predecessor);
+    if !lost.iter().any(|link| link.1 == issuer) { return family; }
+    let mut links: Vec<_> = lost.iter().collect();
+    links.sort_unstable_by_key(|link| link.1);
+    let mut pending = vec![issuer];
+    while let Some(successor) = pending.pop() {
+        let first = links.partition_point(|link| link.1 < successor);
+        for link in links.iter().skip(first).take_while(|link| link.1 == successor) {
+            if family.insert(link.0) { pending.push(link.0); }
+        }
     }
     family
 }
@@ -1481,6 +1485,19 @@ mod tests {
     use {rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::object::ObjectName};
 
     use super::*;
+
+    #[test]
+    fn loss_family_follows_all_predecessors_once_and_never_takes_an_outgoing_branch() {
+        let [issuer, a, b, c, other, child] = [9, 3, 5, 1, 2, 4].map(Uuid::from_u128);
+        let links = lineage::LossLinks::from([
+            (a, issuer), (b, issuer), (c, a), (c, b), (a, c), (c, c), (a, other), (issuer, child),
+        ]);
+        assert_eq!(family(issuer, &links), [issuer, a, b, c].into());
+        assert_eq!(family(other, &links), [other, a, c].into());
+        assert_eq!(family(Uuid::nil(), &links), [Uuid::nil()].into());
+        let chain = (1..=1024).map(|id| (Uuid::from_u128(id), Uuid::from_u128(id + 1))).collect();
+        assert_eq!(family(Uuid::from_u128(1025), &chain), (1..=1025).map(Uuid::from_u128).collect());
+    }
 
     #[test]
     fn only_a_withheld_receipt_is_closed_at_the_erase_boundary() {
