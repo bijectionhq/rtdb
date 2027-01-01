@@ -5,7 +5,7 @@
 mod kept_total_step;
 
 use rtdb_value::error::public;
-use rtdb_storage_encoding::index_key::{FieldValue, ordered_component, retained_field};
+use rtdb_storage_encoding::index_key::{FieldValue, retained_field};
 use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +18,7 @@ pub use ending::Ending;
 
 /// The group address shared by a total's ordered entries, read ranges and kept transfers.
 pub fn total_group_key<'a>(place: &[u8], fields: impl Iterator<Item = FieldValue<'a>>) -> Option<Vec<u8>> {
-    let mut group = ordered_component(place);
+    let mut group = crate::projection::group_prefix(place, fields.size_hint().0);
     for field in fields {
         kept_total_step::retained(retained_field(&field, &mut group))?;
     }
@@ -93,15 +93,17 @@ impl KeptContribution {
 
 /// One kept transfer's ordered group and exact coefficients.
 /// The author binds it to its original event and projection before sealing the decision.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "(Vec<u8>, Vec<i128>)", into = "(Vec<u8>, Vec<i128>)")]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "(Vec<u8>, Vec<i128>)")]
 pub struct KeptGroup {
     key: Vec<u8>,
     sums: Vec<i128>,
 }
 
-impl From<KeptGroup> for (Vec<u8>, Vec<i128>) {
-    fn from(group: KeptGroup) -> Self { (group.key, group.sums) }
+impl Serialize for KeptGroup {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        (&self.key, &self.sums).serialize(serializer)
+    }
 }
 
 impl TryFrom<(Vec<u8>, Vec<i128>)> for KeptGroup {
@@ -205,6 +207,7 @@ mod tests {
     use std::collections::BTreeSet;
     use super::*;
     use crate::projection::VersionId;
+    use rtdb_storage_encoding::index_key::ordered_component;
 
     struct Row;
     impl RowImage for Row {
@@ -239,6 +242,29 @@ mod tests {
         for field in &values { assert!(retained_field(field, &mut expected)); }
         assert_eq!(total_group_key(place, values.into_iter()), Some(expected));
         assert_eq!(total_group_key(place, [FieldValue::Int64(1), FieldValue::Decimal(1)].into_iter()), None);
+    }
+
+    #[test]
+    fn fixed_width_groups_fit_the_place_allocation_and_serialize_as_checked_tuples() {
+        fn digest(value: &impl Serialize) -> [u8; 32] {
+            let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"group");
+            writer.value(value);
+            writer.finalize()
+        }
+        let place = b"warehouse";
+        let mut expected = crate::projection::group_prefix(place, 64);
+        let start = expected.as_ptr();
+        for value in 0..64 { assert!(retained_field(&FieldValue::Int64(value), &mut expected)); }
+        assert_eq!(expected.as_ptr(), start);
+        let key = total_group_key(place, (0..64).map(FieldValue::Int64)).unwrap();
+        assert_eq!(key, expected);
+        for sums in [vec![], vec![i128::MIN, 0, i128::MAX]] {
+            let parts = (key.clone(), sums);
+            let group = KeptGroup::try_from(parts.clone()).unwrap();
+            assert_eq!(digest(&group), digest(&parts));
+        }
+        assert!(KeptGroup::try_from((ordered_component(place), Vec::<i128>::new())).is_err());
+        assert!(KeptGroup::try_from((vec![0_u8, 3], vec![1_i128])).is_err());
     }
 
     #[test]

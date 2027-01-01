@@ -193,6 +193,10 @@ fn place_prefix(place: &[u8], tail: usize) -> Vec<u8> {
     prefix
 }
 
+pub(crate) fn group_prefix(place: &[u8], fields: usize) -> Vec<u8> {
+    place_prefix(place, field_room(fields))
+}
+
 /// Eight generation bytes, one path length byte and four bytes per cell.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
