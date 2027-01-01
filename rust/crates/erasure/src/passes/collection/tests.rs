@@ -1804,6 +1804,56 @@ async fn a_retirement_of_a_foreign_database_or_object_is_refused() {
 }
 
 #[test]
+fn independent_names_keep_their_buffers_and_sealed_successors_still_go_first_on_retry() {
+    use super::{Retiring, retirement_seals};
+    use rtdb_keys::names::{LineageId, UnitSeal};
+
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n:04}", CHILD.simple())).unwrap();
+    let sealed = |n| (key(n), UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16], object: n });
+    let seals: Vec<_> = (0..256).step_by(2).map(sealed).collect();
+    for mut keys in [(0..256).map(key).collect::<Vec<_>>(), (0..256).rev().map(key).collect()] {
+        let expected = retirement_seals::settlement_order(keys.clone(), &seals, &[]);
+        let buffer = keys.as_ptr();
+        let first = keys[0].as_str().as_ptr();
+        keys = Retiring::ordered_candidates(keys, &seals, &[]);
+        assert_eq!(keys, expected);
+        assert_eq!(keys.as_ptr(), buffer);
+        assert_eq!(keys[0].as_str().as_ptr(), first);
+    }
+    for keys in [vec![], vec![key(2), key(3)], vec![key(2), key(2), key(3)], vec![key(3), key(2), key(3)]] {
+        for seals in [vec![], vec![sealed(2)], vec![sealed(3), sealed(7), sealed(7)]] {
+            for links in [vec![], vec![(key(2), key(3))], vec![(key(2), key(7)), (key(7), key(2))]] {
+                let expected = retirement_seals::settlement_order(keys.clone(), &seals, &links);
+                assert_eq!(Retiring::ordered_candidates(keys.clone(), &seals, &links), expected);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn missing_seal_probes_skip_exactly_the_unfollowed_names_in_any_order() {
+    use crate::passes::erasure::Replaced;
+
+    let (cell, store) = fixture();
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n:04}", CHILD.simple())).unwrap();
+    let pass = cell.reclamation();
+    let mut walk = Replaced {
+        objects: (0..257).map(key).collect(), unfollowed: (0..257).rev().map(key).collect(), ..Default::default()
+    };
+    walk.unfollowed.push(key(0));
+    let claims = std::collections::BTreeMap::new();
+    assert!(!pass.lost_since(&walk, &[], &claims).await.unwrap());
+    store.admit_object(&key(200)).await.unwrap();
+    walk.unfollowed.retain(|name| name != &key(200));
+    assert!(pass.lost_since(&walk, &[], &claims).await.unwrap());
+    walk.unfollowed.sort();
+    assert!(pass.lost_since(&walk, &[], &claims).await.unwrap());
+    walk.unfollowed.push(key(200));
+    walk.unfollowed.sort();
+    assert!(!pass.lost_since(&walk, &[], &claims).await.unwrap());
+}
+
+#[test]
 fn settlement_moves_the_recorded_prefix_and_keeps_gaps_links_and_addition_protection() {
     use super::{RetiredObject, Retiring};
     use crate::passes::erasure::Replaced;

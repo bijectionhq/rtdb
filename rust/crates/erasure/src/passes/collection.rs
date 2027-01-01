@@ -65,7 +65,7 @@ use rtdb_log::{DurableRoot, MutationError, RtdbLog, State, StorageRefusal};
 use rtdb_writer_retention::standing::{DatabaseStanding, End, Phase, RaisedFloor};
 use uuid::Uuid;
 
-use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, images::holder, upload_claim}};
+use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, WalkNames, images::holder, upload_claim}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, ContinuedLoss, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
     RetiredObject, Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
@@ -1629,7 +1629,7 @@ impl<'r> Retiring<'r> {
             ));
         }
         let recorded = Self::take_recorded(recorded, &mut walked.seen_mut().objects)?;
-        let mut objects = retirement_seals::settlement_order(recorded, &seals, &walked.seen().links);
+        let mut objects = Self::ordered_candidates(recorded, &seals, &walked.seen().links);
         Self::validate_retired_owners(db, &objects)?;
         objects.retain(|key| !added.contains(key));
         let whole = names_all(db, &walked);
@@ -1646,6 +1646,20 @@ impl<'r> Retiring<'r> {
             return Err(Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE, "The walk did not start at the recorded objects"));
         }
         Ok(keys)
+    }
+
+    /// With no edges, the postorder is the input order if each name occurs once and no sealed successor precedes it.
+    /// A retry can still owe a successor through a captured seal alone.
+    fn ordered_candidates(
+        recorded: Vec<ObjectKey>, seals: &[(ObjectKey, UnitSeal)], links: &[(ObjectKey, ObjectKey)],
+    ) -> Vec<ObjectKey> {
+        if links.is_empty() {
+            let names = WalkNames::of(&recorded);
+            if names.all_distinct() && seals.iter().all(|(key, _)| names.contains(key)) {
+                return recorded;
+            }
+        }
+        retirement_seals::settlement_order(recorded, seals, links)
     }
 
     fn validate_retired_owners(db: Uuid, objects: &[ObjectKey]) -> Result<()> {
@@ -3418,9 +3432,10 @@ impl Reclamation<'_> {
         &self, walked: &super::erasure::Replaced, seals: &[(ObjectKey, UnitSeal)], claims: &BTreeMap<ObjectKey, Vec<Claim>>,
     ) -> Result<bool> {
         let sealed = SealIndex::of(seals);
+        let unfollowed = WalkNames::of(&walked.unfollowed);
         for key in &walked.objects {
             if !ring_step::lost_since_requires_probe(
-                rtdb_unit_contract::unit_name::is_unit(key), sealed.contains_key(key), claims.contains_key(key), walked.unfollowed.contains(key),
+                rtdb_unit_contract::unit_name::is_unit(key), sealed.contains_key(key), claims.contains_key(key), unfollowed.contains(key),
             ) { continue; }
             if !super::erasure::removal_began(self.storage.store().as_ref(), key).await? { return Ok(true); }
         }

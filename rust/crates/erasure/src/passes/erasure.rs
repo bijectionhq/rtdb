@@ -299,6 +299,13 @@ impl<'a> WalkNames<'a> {
             Self::ByName(names) => names.binary_search(&key).is_ok(),
         }
     }
+
+    pub(super) fn all_distinct(&self) -> bool {
+        match self {
+            Self::Ordered(keys) => keys.is_sorted_by(|a, b| a < b),
+            Self::ByName(names) => names.is_sorted_by(|a, b| a < b),
+        }
+    }
 }
 
 /// A walk without links needs no membership index.
