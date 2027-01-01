@@ -7763,6 +7763,13 @@
           "replace": "{ Self { after, inside: after != 0 && receipt.is_some() } }",
           "defect": "Forgets the receipt of a cursor inside the commit at zero."
         },
+        "feed_scan_skips_cursor_writes": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::first",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "if self.inside || self.after == u64::MAX { self.after } else { self.after + 1 }",
+          "replace": "if self.after == u64::MAX { self.after } else { self.after + 1 }",
+          "defect": "Report a quiet scan while a write remains at the resumed commit."
+        },
         "a_finished_commit_is_read_again": {
           "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::first",
           "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
@@ -41550,6 +41557,13 @@
           "find": "cap > after && cap < through",
           "replace": "cap > after",
           "defect": "Ends a page at a cap that lies above its last version."
+        },
+        "feed_split_loses_resumed_version": {
+          "function": "rtdb_changes::changes::delivery::within",
+          "file": "rust/crates/changes/src/changes/delivery.rs",
+          "find": "let started = if resumes { after <= at } else { after < at };",
+          "replace": "let started = after < at;",
+          "defect": "Skip the remaining writes of the cursor commit on a resumed page."
         },
         "a_scan_leaves_out_its_last_version": {
           "function": "rtdb_changes::changes::delivery::within",

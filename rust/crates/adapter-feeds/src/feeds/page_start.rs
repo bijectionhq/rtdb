@@ -6,9 +6,17 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_changes::changes::delivery::is_within;
+use rtdb_changes::changes::delivery::{is_within, point_untouched_since};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The inclusive index scan encounters no write of the point.
+pub(crate) open spec fn scan_misses(writes: Set<u64>, first: u64, through: u64) -> bool {
+    forall|at: u64| #[trigger] writes.contains(at) ==> at < first || through < at
+}
+}
 
 /// The cursor of a page: the end of the commit at `after`, or an event `inside` it.
 #[derive(Clone, Copy)]
@@ -28,6 +36,9 @@ impl PageStart {
         out == if self.after == u64::MAX || self.inside { self.after as int } else { self.after + 1 },
         self.inside || self.after < u64::MAX ==> forall|at: u64, through: u64|
             #[trigger] is_within(at, self.after, through, self.inside) == (out <= at && at <= through),
+        forall|writes: Set<u64>, through: u64| #[trigger] scan_misses(writes, out, through) ==>
+            point_untouched_since(writes, self.after, through)
+            && (self.inside && self.after <= through ==> !writes.contains(self.after)),
     ))]
     pub(super) fn first(self) -> u64 {
         if self.inside || self.after == u64::MAX { self.after } else { self.after + 1 }

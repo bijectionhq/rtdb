@@ -22,6 +22,11 @@ pub open spec fn is_within(at: u64, after: u64, through: u64, resumes: bool) -> 
     (at > after || (resumes && at == after)) && at <= through
 }
 
+/// No write of this point falls in the completed interval, irrespective of later overwrites.
+pub open spec fn point_untouched_since(writes: Set<u64>, after: u64, through: u64) -> bool {
+    forall|at: u64| #[trigger] writes.contains(at) ==> at <= after || through < at
+}
+
 /// The page end leaves the restore for a later page: neither the cursor nor a version of the page is one it undid.
 // lean-link: feed_delivery = RTDB.Read.FeedPage.clear
 pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) -> bool {
@@ -121,7 +126,13 @@ pub fn owed(at: u64, after: u64, past: Option<bool>) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_within(at, after, through, resumes)))]
+/// A split at a complete commit leaves every owed write on exactly one side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == is_within(at, after, through, resumes),
+    forall|end: u64| after <= through <= end ==>
+        (#[trigger] is_within(at, after, end, resumes) == (out || is_within(at, through, end, false))),
+    out ==> at <= through,
+))]
 pub fn within(at: u64, after: u64, through: u64, resumes: bool) -> bool {
     let started = if resumes { after <= at } else { after < at };
     started && at <= through
