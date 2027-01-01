@@ -4,10 +4,10 @@ use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_columnar::{ColumnReader, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
+use rtdb_columnar::{ColumnReader, EntityIdRef, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
 use rtdb_tx_contract::{values::{SqlArguments, SqlBinding, BoundArgumentRow}, returned_rows::ReturnedRows};
 use rtdb_storage_encoding::id::Iid;
-use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, value::Value}};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, logical::LogicalType, ordered::StructFields, value::Value}};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_plan::{Ddl, RecordFields};
@@ -498,11 +498,17 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
     let (labels, count) = row_labels(rows, locality);
     let bytes = rows.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
     let _merged = transaction_sql_step::merge_charge(count, rows.len(), bytes).map(|charge| memory.reserve(charge)).transpose()?;
-    let entities = grouped(&labels, count).into_iter().filter_map(|group| merged_document(rows, group)).collect::<Vec<_>>();
-    let (labels, sets) = field_set_labels(&entities);
+    let merged = (count < rows.len()).then(|| {
+        grouped(&labels, count).into_iter().filter_map(|group| merged_document(rows, group)).collect::<Vec<_>>()
+    });
+    let (labels, sets) = match &merged {
+        Some(entities) => field_set_labels(entities.iter().map(|entity| entity.as_ref())),
+        None => field_set_labels(rows.iter()),
+    };
     check_field_sets(sets)?;
-    if transaction_sql_step::one_round(sets, entities.len(), rows.len()) { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
+    if transaction_sql_step::one_round(sets, count, rows.len()) { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
     let _copies = memory.reserve(bytes)?;
+    let entities = merged.unwrap_or_else(|| rows.iter().map(Cow::Borrowed).collect());
     grouped(&labels, sets).into_iter().map(|round| {
         let round = round.into_iter().filter_map(|at| entities.get(at)).map(|document| (**document).clone()).collect();
         ArrowDocuments::from_rows(&Documents::new(round, memory)?, memory)
@@ -517,19 +523,31 @@ fn check_field_sets(sets: usize) -> Result<()> {
     Ok(())
 }
 
-fn group_key(row: &StructFields<Value>, column: &str) -> Option<EntityId> {
-    transaction_sql_step::grouping_id(row.get(column)?.entity_id())
+/// The public ids of `Value::entity_id`, borrowing text while the patch holds the input rows.
+fn group_key<'a>(row: &'a StructFields<Value>, column: &str) -> Option<EntityIdRef<'a>> {
+    transaction_sql_step::grouping_id(match row.get(column)? {
+        Value::Utf8(text) => Ok(EntityIdRef::String(text)),
+        Value::Keyword(keyword) => Ok(EntityIdRef::Keyword(keyword.as_str())),
+        Value::Uuid(uuid) => Ok(EntityIdRef::Uuid(*uuid)),
+        Value::I8(n) => Ok(EntityIdRef::Integer(i64::from(*n))),
+        Value::I16(n) => Ok(EntityIdRef::Integer(i64::from(*n))),
+        Value::I32(n) => Ok(EntityIdRef::Integer(i64::from(*n))),
+        Value::I64(n) => Ok(EntityIdRef::Integer(*n)),
+        _ => Err(()),
+    })
 }
 
 /// For each document the number of its row, counted in the order the rows first come, and how many rows there are.
 fn row_labels(rows: &[StructFields<Value>], locality: Option<&str>) -> (Vec<usize>, usize) {
+    if rows.len() <= 1 { return ((0..rows.len()).collect(), rows.len()); }
     let mut keys = BTreeMap::new();
     let mut count = 0;
     let labels = rows.iter().map(|row| {
         // A document without a valid `_id` stays alone, and its round refuses it.
-        let id = group_key(row, "_id");
-        let placed = locality.and_then(|column| group_key(row, column));
-        let label = id.map_or(count, |id| *keys.entry((id, placed)).or_insert(count));
+        let label = group_key(row, "_id").map_or(count, |id| {
+            let placed = locality.and_then(|column| group_key(row, column));
+            *keys.entry((id, placed)).or_insert(count)
+        });
         count = transaction_sql_step::groups_after(label, count);
         label
     }).collect();
@@ -547,11 +565,26 @@ fn merged_document(rows: &[StructFields<Value>], group: Vec<usize>) -> Option<Co
 }
 
 /// For each of `entities` the number of its set of fields, and how many different sets there are.
-fn field_set_labels(entities: &[Cow<'_, StructFields<Value>>]) -> (Vec<usize>, usize) {
-    let mut sets = BTreeMap::<BTreeSet<&str>, usize>::new();
-    let labels = entities.iter().map(|document| {
+fn field_set_labels<'a>(entities: impl Iterator<Item = &'a StructFields<Value>>) -> (Vec<usize>, usize) {
+    let mut sets = BTreeMap::<Vec<&'a str>, usize>::new();
+    let mut names = Vec::new();
+    let mut last: Option<(&'a StructFields<Value>, usize)> = None;
+    let labels = entities.map(|document| {
+        if let Some((previous, label)) = last
+            && previous.keys().eq(document.keys()) { return label; }
+        names.clear();
+        names.extend(document.keys().map(String::as_str));
+        names.sort_unstable();
         let next = sets.len();
-        *sets.entry(document.keys().map(String::as_str).collect()).or_insert(next)
+        let label = match sets.get(&names) {
+            Some(&found) => found,
+            None => {
+                sets.insert(std::mem::take(&mut names), next);
+                next
+            }
+        };
+        last = Some((document, label));
+        label
     }).collect();
     (labels, sets.len())
 }
@@ -759,4 +792,50 @@ async fn run_values(
         reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(values)));
     }
     query.execute_columns(context, values.to_vec()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_storage_encoding::id::Keyword;
+
+    #[test]
+    fn patch_keys_borrow_text_and_agree_with_public_entity_ids() {
+        for value in [
+            Value::Utf8("name".into()), Value::Keyword(Keyword::from_name("name")), Value::Uuid([9; 16]),
+            Value::I8(-1), Value::I16(-1), Value::I32(-1), Value::I64(i64::MIN),
+            Value::U64(7), Value::Binary(vec![1]), Value::DateDay(0), Value::Null, Value::Undefined,
+        ] {
+            let expected = value.entity_id().ok();
+            let row = StructFields::from([("_id".to_owned(), value)]);
+            let key = group_key(&row, "_id");
+            assert_eq!(key.map(EntityIdRef::into_owned), expected);
+            if let Some(EntityIdRef::String(text)) = key {
+                let Value::Utf8(original) = &row["_id"] else { panic!() };
+                assert_eq!(text.as_ptr(), original.as_ptr());
+            }
+        }
+    }
+
+    #[test]
+    fn patch_labels_keep_invalid_ids_separate_and_include_locality() {
+        let row = |id, place: &str| StructFields::from([
+            ("_id".to_owned(), id), ("site".to_owned(), Value::Utf8(place.to_owned())),
+        ]);
+        let rows = [
+            row(Value::I16(1), "a"), row(Value::I64(1), "b"), row(Value::I8(1), "a"),
+            row(Value::Null, "a"), row(Value::Null, "a"),
+        ];
+        assert_eq!(row_labels(&rows, Some("site")), (vec![0, 1, 0, 2, 3], 4));
+        assert_eq!(row_labels(&rows, None), (vec![0, 0, 0, 1, 2], 3));
+        assert_eq!(row_labels(&rows[..1], None), (vec![0], 1));
+        assert_eq!(row_labels(&[], None), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn patch_field_sets_ignore_key_order_and_keep_first_appearance() {
+        let row = |names: &[&str]| names.iter().map(|name| ((*name).to_owned(), Value::Null)).collect::<StructFields<_>>();
+        let rows = [row(&["b", "a"]), row(&["b", "a"]), row(&["a"]), row(&["a", "b"]), row(&["c"]), row(&["a"])];
+        assert_eq!(field_set_labels(rows.iter()), (vec![0, 0, 1, 0, 2, 1], 3));
+    }
 }
