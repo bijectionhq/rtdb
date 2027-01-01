@@ -168,13 +168,26 @@ fn numeric_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) 
     }).transpose()
 }
 
-fn kind_of_numeric_value(value: &Value) -> Option<Kind> {
+fn integer_width_value(value: &Value) -> Option<Width> {
+    use Value as S;
     Some(match value {
-        Value::I8(_) => Kind::Signed(Width::W8), Value::I16(_) => Kind::Signed(Width::W16),
-        Value::I32(_) => Kind::Signed(Width::W32), Value::I64(_) => Kind::Signed(Width::W64),
-        Value::U8(_) => Kind::Unsigned(Width::W8), Value::U16(_) => Kind::Unsigned(Width::W16),
-        Value::U32(_) => Kind::Unsigned(Width::W32), Value::U64(_) => Kind::Unsigned(Width::W64),
+        S::I8(_) | S::U8(_) => Width::W8,
+        S::I16(_) | S::U16(_) => Width::W16,
+        S::I32(_) | S::U32(_) => Width::W32,
+        S::I64(_) | S::U64(_) => Width::W64,
         _ => return None,
+    })
+}
+
+fn kind_of_numeric_value(value: &Value) -> Option<Kind> {
+    use Value as S;
+    Some(match value {
+        S::F16(_) => Kind::HalfFloat,
+        S::F32(_) | S::F64(_) => Kind::Float,
+        S::Decimal(_) => Kind::Decimal,
+        other => return integer_width_value(other).map(|width| {
+            crate::cast_table::integer_kind(width, matches!(other, S::I8(_) | S::I16(_) | S::I32(_) | S::I64(_)))
+        }),
     })
 }
 
@@ -193,23 +206,27 @@ fn kind_of_temporal_or_id_value(value: &Value) -> Option<Kind> {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => Kind::Date,
         Value::Timestamp { .. } => Kind::Timestamp,
         Value::Time { .. } => Kind::Time,
-        Value::Duration { .. } => Kind::Duration,
-        Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. }
-        | Value::IntervalMonthDayMicro { .. } => Kind::Interval,
-        other => return kind_of_id_value(other),
+        other => return span_of_value(other).or_else(|| kind_of_id_value(other)),
     })
+}
+
+fn span_of_value(value: &Value) -> Option<Kind> {
+    crate::cast_table::span_kind(
+        matches!(value, Value::Duration { .. }),
+        matches!(value, Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+            | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. }),
+    )
 }
 
 /// The kind of a value, as [`kind_of`] gives it for the type of the value. A list or a record has none.
 fn kind_of_value(value: &Value) -> Option<Kind> {
-    if let Some(kind) = kind_of_numeric_value(value) { return Some(kind); }
-    Some(match value {
-        Value::Bool(_) => Kind::Bool, Value::F16(_) => Kind::HalfFloat,
-        Value::F32(_) | Value::F64(_) => Kind::Float, Value::Decimal(_) => Kind::Decimal,
-        Value::Utf8(_) => Kind::Text, Value::Binary(_) => Kind::Binary,
-        Value::FixedSizeBinary(_) => Kind::FixedBinary,
-        other => return kind_of_temporal_or_id_value(other),
-    })
+    match value {
+        Value::Bool(_) => Some(Kind::Bool),
+        Value::Utf8(_) => Some(Kind::Text),
+        Value::Binary(_) => Some(Kind::Binary),
+        Value::FixedSizeBinary(_) => Some(Kind::FixedBinary),
+        other => kind_of_numeric_value(other).or_else(|| kind_of_temporal_or_id_value(other)),
+    }
 }
 
 /// Refuses a value for which `table` has no cast to `to`.

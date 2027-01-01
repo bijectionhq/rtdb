@@ -117115,7 +117115,9 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::kernel_step::strict_pair_null": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::strict_triple_null": "rust/crates/lang/src/kernel_step.rs",
-        "rtdb_lang::cast_step::pair_access": "rust/crates/lang/src/cast_step.rs"
+        "rtdb_lang::cast_step::pair_access": "rust/crates/lang/src/cast_step.rs",
+        "rtdb_lang::cast_table::integer_kind": "rust/crates/lang/src/cast_table.rs",
+        "rtdb_lang::cast_table::span_kind": "rust/crates/lang/src/cast_table.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -120877,6 +120879,20 @@
           "find": "    } else if same || compatible {",
           "replace": "    } else if compatible {",
           "defect": "Refuse identity casts outside the convertible shape pairs."
+        },
+        "lang_integer_kind_mutant": {
+          "function": "rtdb_lang::cast_table::integer_kind",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "if signed { Kind::Signed(width) } else { Kind::Unsigned(width) }",
+          "replace": "if signed { Kind::Unsigned(width) } else { Kind::Signed(width) }",
+          "defect": "Reverse the integer range for each signedness."
+        },
+        "lang_span_kind_mutant": {
+          "function": "rtdb_lang::cast_table::span_kind",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "else if interval { Some(Kind::Interval) }",
+          "replace": "else if interval { Some(Kind::Duration) }",
+          "defect": "Treat an interval as a fixed duration."
         }
       }
     },

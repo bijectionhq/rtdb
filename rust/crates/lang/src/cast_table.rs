@@ -41,6 +41,40 @@ pub enum Kind {
     Object,
 }
 
+/// Preserve both the integer range and the signedness supplied by the storage projection.
+#[cfg_attr(verus_keep_ghost, verus_spec(kind => ensures
+    signed ==> kind == Kind::Signed(width),
+    !signed ==> kind == Kind::Unsigned(width),
+))]
+pub(crate) fn integer_kind(width: Width, signed: bool) -> Kind {
+    if signed { Kind::Signed(width) } else { Kind::Unsigned(width) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(kind =>
+    requires !(duration && interval),
+    ensures
+        duration ==> kind == Some(Kind::Duration),
+        interval ==> kind == Some(Kind::Interval),
+        kind is None <==> (!duration && !interval),
+))]
+pub(crate) fn span_kind(duration: bool, interval: bool) -> Option<Kind> {
+    if duration { Some(Kind::Duration) }
+    else if interval { Some(Kind::Interval) }
+    else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn cast_classes_preserve_integer_ranges_and_distinguish_spans() {
+    for width in [Width::W8, Width::W16, Width::W32, Width::W64] {
+        assert_eq!(integer_kind(width, true), Kind::Signed(width));
+        assert_eq!(integer_kind(width, false), Kind::Unsigned(width));
+    }
+    assert_eq!(span_kind(true, false), Some(Kind::Duration));
+    assert_eq!(span_kind(false, true), Some(Kind::Interval));
+    assert_eq!(span_kind(false, false), None);
+}
+
 /// What a cast does to the values of its source type.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

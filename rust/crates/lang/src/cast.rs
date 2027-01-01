@@ -106,19 +106,32 @@ impl CastPlan {
 
 }
 
+fn integer_width(scalar: &ScalarType) -> Option<Width> {
+    use ScalarType as S;
+    Some(match scalar {
+        S::I8 | S::U8 => Width::W8,
+        S::I16 | S::U16 => Width::W16,
+        S::I32 | S::U32 => Width::W32,
+        S::I64 | S::U64 => Width::W64,
+        _ => return None,
+    })
+}
+
 fn kind_of_numeric(scalar: &ScalarType) -> Option<Kind> {
     use ScalarType as S;
     Some(match scalar {
-        S::I8 => Kind::Signed(Width::W8), S::I16 => Kind::Signed(Width::W16),
-        S::I32 => Kind::Signed(Width::W32), S::I64 => Kind::Signed(Width::W64),
-        S::U8 => Kind::Unsigned(Width::W8), S::U16 => Kind::Unsigned(Width::W16),
-        S::U32 => Kind::Unsigned(Width::W32), S::U64 => Kind::Unsigned(Width::W64),
-        _ => return None,
+        S::F16 => Kind::HalfFloat,
+        S::F32 | S::F64 => Kind::Float,
+        S::Decimal { .. } => Kind::Decimal,
+        other => return integer_width(other).map(|width| {
+            crate::cast_table::integer_kind(width, matches!(other, S::I8 | S::I16 | S::I32 | S::I64))
+        }),
     })
 }
 
 fn kind_of_id_or_object(scalar: &ScalarType) -> Kind {
     match scalar {
+        ScalarType::Utf8 => Kind::Text,
         ScalarType::Keyword => Kind::Keyword,
         ScalarType::Uuid => Kind::Uuid,
         ScalarType::Uri => Kind::Uri,
@@ -128,24 +141,29 @@ fn kind_of_id_or_object(scalar: &ScalarType) -> Kind {
 
 fn kind_of_non_numeric(scalar: &ScalarType) -> Kind {
     use ScalarType as S;
+    if let Some(span) = span_of_scalar(scalar) { return span; }
     match scalar {
         S::DateDay | S::DateMilli => Kind::Date,
         S::Timestamp { .. } => Kind::Timestamp,
         S::Time { .. } => Kind::Time,
-        S::Duration(_) => Kind::Duration,
-        S::Interval(_) | S::IntervalMonthDayMicro => Kind::Interval,
         other => kind_of_id_or_object(other),
     }
 }
 
+fn span_of_scalar(scalar: &ScalarType) -> Option<Kind> {
+    crate::cast_table::span_kind(
+        matches!(scalar, ScalarType::Duration(_)),
+        matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro),
+    )
+}
+
 /// The kind of a scalar type in the table of casts.
 fn kind_of(scalar: &ScalarType) -> Kind {
-    if let Some(kind) = kind_of_numeric(scalar) { return kind; }
-    use ScalarType as S;
+    if let Some(number) = kind_of_numeric(scalar) { return number; }
     match scalar {
-        S::Bool => Kind::Bool, S::F16 => Kind::HalfFloat, S::F32 | S::F64 => Kind::Float,
-        S::Decimal { .. } => Kind::Decimal, S::Utf8 => Kind::Text,
-        S::Binary => Kind::Binary, S::FixedSizeBinary(_) => Kind::FixedBinary,
+        ScalarType::Bool => Kind::Bool,
+        ScalarType::Binary => Kind::Binary,
+        ScalarType::FixedSizeBinary(_) => Kind::FixedBinary,
         other => kind_of_non_numeric(other),
     }
 }
@@ -154,10 +172,10 @@ fn kind_of_temporal_target(target: &CastTarget) -> Option<Kind> {
     Some(match target {
         CastTarget::Timestamp { .. } => Kind::Timestamp,
         CastTarget::Time { .. } => Kind::Time,
-        CastTarget::Duration { .. } => Kind::Duration,
-        CastTarget::IntervalDefault | CastTarget::Interval(_) | CastTarget::DeferredInterval(_) => Kind::Interval,
-        CastTarget::RegClass | CastTarget::RegProc | CastTarget::Oid => Kind::Object,
-        _ => return None,
+        _ => return crate::cast_table::span_kind(
+            matches!(target, CastTarget::Duration { .. }),
+            matches!(target, CastTarget::IntervalDefault | CastTarget::Interval(_) | CastTarget::DeferredInterval(_)),
+        ),
     })
 }
 
@@ -166,11 +184,18 @@ fn kind_of_temporal_target(target: &CastTarget) -> Option<Kind> {
 fn kind_of_target(target: &CastTarget) -> Option<Kind> {
     Some(match target {
         CastTarget::Logical(LogicalType::Scalar(scalar)) => kind_of(scalar),
+        CastTarget::RegClass | CastTarget::RegProc | CastTarget::Oid => Kind::Object,
+        CastTarget::DecimalDefault | CastTarget::Decimal { .. } => Kind::Decimal,
+        other => return kind_of_sql_target(other).or_else(|| kind_of_temporal_target(other)),
+    })
+}
+
+fn kind_of_sql_target(target: &CastTarget) -> Option<Kind> {
+    Some(match target {
         CastTarget::SqlInteger(integer) => kind_of(&integer.scalar_type()),
         CastTarget::SqlReal => Kind::Float,
         CastTarget::SqlText => Kind::Text,
-        CastTarget::DecimalDefault | CastTarget::Decimal { .. } => Kind::Decimal,
-        other => return kind_of_temporal_target(other),
+        _ => return None,
     })
 }
 

@@ -21591,11 +21591,13 @@ rust/crates/lang/src/cast.rs	check_list_exists	shell	thin type-casting shell del
 rust/crates/lang/src/cast.rs	check_present_legs	shell	Stop on a successful present leg and otherwise return the last check result.
 rust/crates/lang/src/cast.rs	check_scalar_cast_exists	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	deferred	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	integer_width	shell	Read the storage width shared by signed and unsigned integers.
 rust/crates/lang/src/cast.rs	is_total_for	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	kind_of	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	kind_of_id_or_object	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	kind_of_non_numeric	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	kind_of_numeric	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	kind_of_sql_target	shell	Project the SQL integer, real and text targets.
 rust/crates/lang/src/cast.rs	kind_of_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	kind_of_temporal_target	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	leg_cast_volatility	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -21607,6 +21609,7 @@ rust/crates/lang/src/cast.rs	reads_names	shell	thin type-casting shell delegatin
 rust/crates/lang/src/cast.rs	required_type	shell	Borrow the declared type beneath Maybe wrappers.
 rust/crates/lang/src/cast.rs	session_dependent_pair	shell	Project catalog and time-zone transitions into leg_volatility_is_stable.
 rust/crates/lang/src/cast.rs	source_volatility	shell	Fold Volatility::combine over checked present legs.
+rust/crates/lang/src/cast.rs	span_of_scalar	shell	Pass disjoint storage span variants to span_kind.
 rust/crates/lang/src/cast.rs	target_volatility	shell	Project session and catalog dependencies into cast_plan_forces_stable.
 rust/crates/lang/src/catalog.rs	aggregate	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
 rust/crates/lang/src/catalog.rs	all_names	shell	thin function catalog wrapper delegating name capacity, parameter arity, ResultRule derivation, single/per-leg dispatch, overload bounds, mismatch kind, planned leg fit, and union sizing to catalog_step
@@ -35664,6 +35667,7 @@ rust/crates/lang/src/cast/execution.rs	duration_to_default_interval	shell	thin t
 rust/crates/lang/src/cast/execution.rs	fmt	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	in_common_type	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	instant_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	integer_width_value	shell	Read the integer width from the runtime storage variant.
 rust/crates/lang/src/cast/execution.rs	invalid_temporal_string	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_id_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	kind_of_numeric_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -35677,6 +35681,7 @@ rust/crates/lang/src/cast/execution.rs	plain_text	shell	thin type-casting shell 
 rust/crates/lang/src/cast/execution.rs	plain_unsigned_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	short_signed_common_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	shortest_decimal	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast/execution.rs	span_of_value	shell	Pass disjoint runtime span variants to span_kind.
 rust/crates/lang/src/cast/execution.rs	sql_infinity_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	sql_text_column	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast/execution.rs	temporal_or_catalog_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
