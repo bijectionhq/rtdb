@@ -93,8 +93,8 @@
         "rust/crates/host-config/src/config/authentication.rs"
       ],
       "require": {
-        "omitted login rules match no user-list or OIDC account": "AuthConfig::UserList\\s+\\{\\s+users,\\s+rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,\\s+grants\\s+\\}[\\s\\S]*?rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,[\\s\\S]*?fn\\s+rules\\(values:\\s+Option<Vec<Yaml>>\\)\\s+\\->\\s+Result<Vec<MethodRule>>\\s+\\{\\s+values\\.unwrap_or_default\\(\\)\\.into_iter\\(\\)",
-        "passwordless root requires explicit opt-in and excludes a password": "let\\s+insecure_local\\s+=\\s+fields\\.boolean\\(\"insecureLocal\"\\)\\?\\.unwrap_or\\(false\\);[\\s\\S]*?match\\s+\\(insecure_local,\\s+password\\)\\s+\\{\\s+\\(true,\\s+None\\)\\s+=>\\s+AuthConfig::InsecureLocalRoot,[\\s\\S]*?\\(true,\\s+Some\\(_\\)\\)\\s+=>\\s+return\\s+Err\\(invalid\\(\"SingleRootUser\\s+insecureLocal\\s+and\\s+password\\s+are\\s+mutually\\s+exclusive\"\\)\\),"
+        "omitted login rules match no user-list or OIDC account": "let rules = rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?;\\s*names_only_accounts\\(&users, &rules, &grants\\)\\?;\\s*Ok\\(AuthConfig::UserList \\{ users, rules, grants \\}\\)[\\s\\S]*?rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,[\\s\\S]*?fn\\s+rules\\(values:\\s+Option<Vec<Yaml>>\\)\\s+\\->\\s+Result<Vec<MethodRule>>\\s+\\{\\s+values\\.unwrap_or_default\\(\\)\\.into_iter\\(\\)",
+        "passwordless root requires explicit opt-in and excludes a password": "let\\s+insecure_local\\s+=\\s+step::enabled\\(fields\\.boolean\\(\"insecureLocal\"\\)\\?\\);[\\s\\S]*?match\\s+\\(insecure_local,\\s+password\\)\\s+\\{\\s+\\(true,\\s+None\\)\\s+=>\\s+AuthConfig::InsecureLocalRoot,[\\s\\S]*?\\(true,\\s+Some\\(_\\)\\)\\s+=>\\s+return\\s+Err\\(invalid\\(\"SingleRootUser\\s+insecureLocal\\s+and\\s+password\\s+are\\s+mutually\\s+exclusive\"\\)\\),"
       }
     },
     {

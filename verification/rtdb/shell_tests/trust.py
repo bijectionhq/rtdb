@@ -220,7 +220,7 @@ class TrustShellTests(ShellCase):
              "setting_step::authentication_step(configured, AuthConfig::Disabled)",
              ("setting_step::authentication_step(configured, AuthConfig::InsecureLocalRoot)",)),
             ("passwordless root requires explicit opt-in and excludes a password",
-             'fields.boolean("insecureLocal")?.unwrap_or(false)',
+             'step::enabled(fields.boolean("insecureLocal")?)',
              ('fields.boolean("insecureLocal")?.unwrap_or(true)',)),
             ("passwordless root matches only a known loopback transport peer",
              "login_step::development_place(loopback)",
@@ -1196,7 +1196,7 @@ class TrustShellTests(ShellCase):
             ('a count takes a stored block sum only for a whole block whose selected entries the reader admits',
              'let selected = |entry: &SignedEntry| weight(selection, self.cut, entry) > 0;', 'let selected = |entry: &SignedEntry| weight(selection, self.cut, entry) > 1;'),
             ('compaction drops a pair only at or below the horizon',
-             'entries.peek().is_some_and(same_version), horizon) {', 'entries.peek().is_some_and(same_version), i64::MAX) {'),
+             'selection::pair(mark(&first), mark(&second), more, horizon)', 'selection::pair(mark(&first), mark(&second), more, i64::MAX)'),
         ):
             self.check_rejected_replacements("section-coverage", law, original, (mutant,))
 
