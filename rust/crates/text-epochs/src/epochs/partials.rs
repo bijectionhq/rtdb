@@ -158,25 +158,25 @@ fn narrow_counts<K: Ord + Clone>(counts: &imbl::OrdMap<K, i128>) -> Result<BTree
 
 /// The sums of one label over the owners read so far, in a type that no number of owners overflows.
 #[derive(Default)]
-struct Totals {
+struct Totals<'a> {
     documents: Coefficient,
     length: Coefficient,
-    frequencies: BTreeMap<Vec<u8>, Coefficient>,
+    frequencies: BTreeMap<&'a [u8], Coefficient>,
     expiries: BTreeMap<i64, Coefficient>,
 }
 
-impl Totals {
-    fn absorb(&mut self, share: &LabelPartial) {
+impl<'a> Totals<'a> {
+    fn absorb(&mut self, share: &'a LabelPartial) {
         self.documents = coefficient::add(self.documents, coefficient::widen(i128::from(share.documents)));
         self.length = coefficient::add(self.length, coefficient::widen(i128::from(share.length)));
-        Self::absorb_counts(&mut self.frequencies, &share.terms);
-        Self::absorb_counts(&mut self.expiries, &share.expiries);
+        Self::absorb_counts(&mut self.frequencies, share.terms.iter().map(|(term, &count)| (term.as_slice(), count)));
+        Self::absorb_counts(&mut self.expiries, share.expiries.iter().map(|(&at, &count)| (at, count)));
     }
 
-    fn absorb_counts<K: Ord + Clone>(totals: &mut BTreeMap<K, Coefficient>, counts: &BTreeMap<K, i64>) {
-        for (key, &count) in counts {
-            let total = totals.entry(key.clone()).or_default();
-            *total = coefficient::add(*total, coefficient::widen(i128::from(count)));
+    fn absorb_counts<K: Ord>(totals: &mut BTreeMap<K, Coefficient>, counts: impl Iterator<Item = (K, i64)>) {
+        for (key, count) in counts {
+            let change = coefficient::widen(i128::from(count));
+            totals.entry(key).and_modify(|total| *total = coefficient::add(*total, change)).or_insert(change);
         }
     }
 
@@ -194,14 +194,14 @@ impl Totals {
 /// The exact sum of every owner's partial at one pinned cut, by label (SHARD-v2 R57 §3.1, R35).
 /// The complete sum must fit the nonnegative signed-128-bit corpus domain. A zero label is absent.
 pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
-    let mut labels = BTreeMap::<TextLabel, Totals>::new();
+    let mut labels = BTreeMap::<TextLabel, Totals<'a>>::new();
     for owner in owners {
         for (label, share) in &owner.labels { labels.entry(*label).or_default().absorb(share); }
     }
     finish_labels(labels)
 }
 
-fn finish_labels(labels: BTreeMap<TextLabel, Totals>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
+fn finish_labels(labels: BTreeMap<TextLabel, Totals<'_>>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
     let mut result = BTreeMap::new();
     for (label, sum) in labels {
         let delta = sum.finish()?;
@@ -214,9 +214,9 @@ fn finish_count(count: Coefficient) -> Result<i128> {
     partials_step::whole_count(total::observed_sum(count, Overflow::Refuse)).ok_or_else(invalid)
 }
 
-fn finish_counts<K: Ord>(counts: BTreeMap<K, Coefficient>) -> Result<BTreeMap<K, i128>> {
+fn finish_counts<K: Ord, Owned: Ord + From<K>>(counts: BTreeMap<K, Coefficient>) -> Result<BTreeMap<Owned, i128>> {
     counts.into_iter().filter(|(_, count)| *count != Coefficient::default())
-        .map(|(key, count)| Ok((key, finish_count(count)?))).collect()
+        .map(|(key, count)| finish_count(count).map(|value| (Owned::from(key), value))).collect()
 }
 
 impl PlaceEpochs {
@@ -251,6 +251,33 @@ impl PlaceEpochs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_totals_borrow_terms_until_the_signed_sum_is_known() -> Result<()> {
+        let share = |first, second| LabelPartial {
+            terms: BTreeMap::from([(vec![1; 32], first), (vec![2; 32], second)]),
+            expiries: BTreeMap::from([(i64::MIN, first), (i64::MAX, second)]),
+            ..LabelPartial::default()
+        };
+        let giver = share(i64::MAX, i64::MAX);
+        let receiver = share(-i64::MAX, i64::MAX);
+        let mut totals = Totals::default();
+        totals.absorb(&giver);
+        totals.absorb(&receiver);
+        for (key, original) in totals.frequencies.keys().zip(giver.terms.keys()) {
+            assert_eq!(key.as_ptr(), original.as_ptr());
+        }
+        let sum = totals.finish()?;
+        drop((giver, receiver));
+        let count = 2 * i128::from(i64::MAX);
+        assert_eq!(sum.corpus.frequencies, BTreeMap::from([(vec![2; 32], count)]));
+        assert_eq!(sum.expiries, BTreeMap::from([(i64::MAX, count)]));
+        let negative = share(0, -1);
+        let mut totals = Totals::default();
+        totals.absorb(&negative);
+        assert!(totals.finish().is_err());
+        Ok(())
+    }
 
     #[test]
     fn owner_partials_sum_length_and_expiries_past_i64() -> Result<()> {
