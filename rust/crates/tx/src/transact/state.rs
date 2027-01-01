@@ -23,6 +23,7 @@ use state_w41_step::{keeps_grant, stands_on};
 
 use super::checked::{Appendable, Checked, unrecordable};
 use super::cut_step::{CutSource, claim_source, recorded_time};
+use super::entry::SharedSections;
 use super::held::{Held, Records};
 use super::judged::Judged;
 use super::one_step::{GroupChange, RecordChange};
@@ -54,7 +55,7 @@ pub struct PreparedAppend {
     /// The metadata once the record publishes.
     meta: Arc<DbHead>,
     /// The owner sections of the record's metadata, as its staged write built them.
-    sections: super::MetadataSections,
+    sections: SharedSections,
     looked_up: super::receipts::LookedUp,
     /// The strict check of the record, over the head it follows.
     _appendable: Appendable,
@@ -369,8 +370,6 @@ mod rebind_eligibility {
         let write = prepared.write();
         let TransactionRecord::Tx(tx) = prepared.record();
         let receipt = &tx.receipt;
-        let mut other_sections = prepared.sections.clone();
-        other_sections.row_addresses = None;
         let head_ok = state_step::adapter_head_rebind_eligible(
             head.meta.placed(), is_plain_adapter_submission(adapter), request.anchor == Place::Home,
             request.window == Window::default(), adapter_request_plain(request),
@@ -381,7 +380,7 @@ mod rebind_eligibility {
             receipt.reservation_guard.is_none(),
         );
         let tx_ok = state_step::adapter_tx_write_rebind_eligible(
-            adapter_tx_plain(tx), other_sections == MetadataSections::default(), adapter_write_plain(write, head),
+            adapter_tx_plain(tx), prepared.sections.only_addresses(), adapter_write_plain(write, head),
         );
         rebind_step::adapter_envelope(head_ok, receipt_ok, tx_ok)
     }
@@ -811,7 +810,7 @@ mod rebinding {
             let table = tx.order_independent_row(request)?;
             let definition = head.meta.table(table);
             let eligible = state_step::plain_table_rebind_eligible(
-                self.sections == MetadataSections::default(), write.can_rebind_order(table),
+                self.sections.is_empty(), write.can_rebind_order(table),
                 write.registers_tables(head.snapshot().table_catalog()), head.meta.placed(),
                 head.snapshot().placement(table).is_home(), plain_table_def_rebindable(definition),
             );
@@ -1142,14 +1141,14 @@ mod rebinding {
     fn rebuild_adapter_row_addresses(
         keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
         tables: &[AdapterTableMeta], write: &StagedWrite, cut: Cut,
-        sections: &mut super::super::MetadataSections, tx: &mut ResolvedTransact,
+        sections: &mut SharedSections, tx: &mut ResolvedTransact,
     ) -> Result<Option<rtdb_fold_persisted::sections::RowAddresses>> {
         let Some(keyed_rows) = keyed_row_addresses else { return Ok(None) };
         let row_slots = adapter_row_slots(tables, write);
         let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
             cut.basis.database_id(), cut.basis.version(), row_slots,
         )?.with_keyed_rows(keyed_rows)?;
-        sections.row_addresses = Some(addresses.clone());
+        sections.edits().ok_or_else(invalid_record)?.row_addresses = Some(addresses.clone());
         tx.appended = Some(sections.clone());
         Ok(Some(addresses))
     }
@@ -1382,7 +1381,7 @@ mod rebinding {
 
         #[allow(clippy::too_many_arguments)]
         fn rebind_adapter_judged(
-            judged: Judged<TransactionRecord, Arc<StagedWrite>>, sections: &mut super::super::MetadataSections,
+            judged: Judged<TransactionRecord, Arc<StagedWrite>>, sections: &mut SharedSections,
             tables: &[AdapterTableMeta], sliced_sections: &BTreeSet<rtdb_index::section::SectionKey>,
             keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
             index_effect_indices: &[usize], changes_effect_offsets: &[(usize, usize)],
@@ -1497,7 +1496,7 @@ struct ReboundCensusOp {
 /// here to a [`PreparedAppend`], and it reads the cut, the census moment and the effects from the moved record itself.
 pub struct ReboundAppend {
     judged: Judged<TransactionRecord, Arc<StagedWrite>>,
-    sections: super::MetadataSections,
+    sections: SharedSections,
     looked_up: super::receipts::LookedUp,
     footprint: rtdb_fold_persisted::persisted::ReadFootprint,
     rebound_addresses: Option<rtdb_fold_persisted::sections::RowAddresses>,
@@ -1535,7 +1534,7 @@ impl ReboundAppend {
 pub struct MovedAppend {
     judged: Judged<TransactionRecord, Arc<StagedWrite>>,
     meta: Arc<DbHead>,
-    sections: super::MetadataSections,
+    sections: SharedSections,
     looked_up: super::receipts::LookedUp,
     footprint: rtdb_fold_persisted::persisted::ReadFootprint,
 }
@@ -1560,15 +1559,13 @@ impl PreparedAppend {
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
     pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record().entry(&self.sections) }
     pub fn into_record(self) -> TransactionRecord { self.judged.into_parts().0 }
-    pub(crate) fn into_parts(self) -> (Judged<TransactionRecord, Arc<StagedWrite>>, MetadataSections) { (self.judged, self.sections) }
+    pub(crate) fn into_parts(self) -> (Judged<TransactionRecord, Arc<StagedWrite>>, SharedSections) { (self.judged, self.sections) }
     pub(crate) fn can_defer_entry(&self) -> bool {
         let TransactionRecord::Tx(tx) = self.record();
-        let mut other = self.sections.clone();
-        other.row_addresses = None;
         state_step::can_defer_entry_parts(
             tx.metadata.is_empty(),
             tx.receipt.erasure.is_none(),
-            other == MetadataSections::default(),
+            self.sections.only_addresses(),
             tx.check_owner_sections().is_ok(),
         )
     }
@@ -2398,7 +2395,7 @@ mod decisions {
                 Ok::<_, Anomaly>((tx, write, (meta, sections)))
             })?;
             let (_, write) = judged.into_parts();
-            if tx.appended.as_ref().is_some_and(|appended| state_w47_step::sections_disagree(appended.routed, *appended == sections)) {
+            if tx.appended.as_deref().is_some_and(|appended| state_w47_step::sections_disagree(appended.routed, *appended == sections)) {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
             }
             self.install(GroupChange::first(self.change(checked, &write, meta)?), None)?;
@@ -2747,6 +2744,7 @@ fn stage_author<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     let judged = Judged::stage(tx, |mut tx| {
         let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, reads)?;
         tx.ended_labels = ended_labels;
+        let sections = sections.shared();
         attach_appended_sections(&mut tx, &sections);
         Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
     });
@@ -2771,7 +2769,7 @@ fn check_decision_time(tx: &ResolvedTransact, granted: Timestamp) -> Result<()> 
     Ok(())
 }
 
-fn attach_appended_sections(tx: &mut ResolvedTransact, sections: &super::MetadataSections) {
+fn attach_appended_sections(tx: &mut ResolvedTransact, sections: &SharedSections) {
     if state_step::record_has_appended_sections(
         sections.text_writes.is_some(), sections.text_erase.is_some(), sections.row_addresses.is_some(),
     ) {
@@ -2794,7 +2792,7 @@ pub(super) enum Route {
 pub(super) fn stage_record(
     base: &HeadState, tx: &ResolvedTransact, route: Route, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let appended = tx.appended.as_ref();
+    let appended = tx.appended.as_deref();
     let (stored, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
         Route::Author { publication_intent, author } => {
             author.stages(&tx.effects)?;

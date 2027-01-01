@@ -51,7 +51,7 @@ struct Pairs {
 /// `record` as a build with another analyzer wrote it. `names` gives its identity of each text index.
 fn of_another_build(mut record: ResolvedTransact, names: &BTreeMap<[u8; 32], [u8; 32]>) -> Result<ResolvedTransact> {
     let named = |key: SectionKey| SectionKey { identity: *names.get(&key.identity).expect("a text index of the table"), ..key };
-    let Some(sections) = &mut record.appended else { return Ok(record) };
+    let Some(sections) = record.appended.as_mut().and_then(|held| held.edits()) else { return Ok(record) };
     if let Some(updates) = sections.text_writes.take() {
         let projections = updates.projections().iter().map(|(key, places)| (named(key.clone()), places.clone())).collect();
         sections.text_writes = Some(TextWriteUpdates::new(updates.cut(), projections, updates.sql_projections().clone())?);

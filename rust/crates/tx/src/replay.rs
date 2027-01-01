@@ -401,7 +401,7 @@ impl TransactState {
 /// [`encode_decided`] takes from it both what the header states and what the body records. A `TxBatch`
 /// encoding and its binding digest may be left to that call, which runs off the writer actor.
 pub struct RecordedDecision {
-    held: decided::Decided<Arc<ResolvedTransact>, crate::transact::MetadataSections, rtdb_history::Entry>,
+    held: decided::Decided<Arc<ResolvedTransact>, crate::transact::entry::SharedSections, rtdb_history::Entry>,
     binding: Binding,
 }
 
@@ -425,7 +425,7 @@ impl RecordedDecision {
         let Self { held, binding } = self;
         let deferred = held.is_deferred();
         let held = held.materialized(
-            |tx: &Arc<ResolvedTransact>, sections: &crate::transact::MetadataSections|
+            |tx: &Arc<ResolvedTransact>, sections: &crate::transact::entry::SharedSections|
                 crate::transact::entry::encode_tx_entry(tx, sections),
         )?;
         if deferred && let Some(body) = held.current() {

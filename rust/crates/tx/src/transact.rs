@@ -285,10 +285,9 @@ pub struct ResolvedTransact {
     request: Option<RecordedRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
-    /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
-    /// §3.4): set only by [`EntryBatch::read`]; absent from a record decided here or carried whole by a
-    /// cross-shard share.
-    appended: Option<MetadataSections>,
+    /// Replay must rebuild the sections read by [`EntryBatch::read`], even for an entry with no edits.
+    /// A locally decided record shares them with its append when it carries text evidence or row addresses.
+    appended: Option<entry::SharedSections>,
     /// The request and submit frame above, once decoded.
     opened: opened::Opened,
 }

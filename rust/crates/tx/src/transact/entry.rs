@@ -12,6 +12,7 @@
 //! sections ([`EntryBatch::read`]); a replay stages the record again and refuses an entry whose sections
 //! differ from the ones its staging builds.
 
+use std::sync::{Arc, LazyLock};
 use prost::Message;
 use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_series::instant::Edit;
@@ -328,7 +329,43 @@ pub struct MetadataSections {
     pub(super) routed: bool,
 }
 
+/// Staging and replay share the same owner sections.
+/// A batch with no edits needs no allocation or reference count.
+#[derive(Clone, Debug)]
+pub(crate) struct SharedSections(Option<Arc<MetadataSections>>);
+
+impl std::ops::Deref for SharedSections {
+    type Target = MetadataSections;
+
+    fn deref(&self) -> &Self::Target {
+        static EMPTY: LazyLock<MetadataSections> = LazyLock::new(MetadataSections::default);
+        match &self.0 {
+            Some(sections) => sections,
+            None => &EMPTY,
+        }
+    }
+}
+
+impl SharedSections {
+    pub(super) fn is_empty(&self) -> bool { self.0.is_none() }
+
+    pub(super) fn edits(&mut self) -> Option<&mut MetadataSections> { self.0.as_mut().map(Arc::make_mut) }
+}
+
 impl MetadataSections {
+    pub(super) fn shared(self) -> SharedSections {
+        let empty = self.row_addresses.is_none() && self.only_addresses();
+        SharedSections((!empty).then(|| Arc::new(self)))
+    }
+
+    /// True for a plain batch, including one that carries its local row slots.
+    pub(super) fn only_addresses(&self) -> bool {
+        matches!(self, Self {
+            definitions: None, hold: None, staging: None, set_globals: None, instant_series: None,
+            owner_counter_edit: None, text_erase: None, text_writes: None, row_addresses: _, routed: false,
+        })
+    }
+
     pub(super) fn routed(
         text_erase: Option<TextEraseCorrections>, text_writes: Option<TextWriteUpdates>, row_addresses: Option<RowAddresses>,
     ) -> Self {
@@ -636,7 +673,7 @@ impl EntryBatch {
         }
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_submit::submit::decision::Binding::from_bytes(&binding.0));
         tx.check_owner_sections()?;
-        tx.appended = Some(sections);
+        tx.appended = Some(sections.shared());
         Ok(tx)
     }
 
@@ -699,4 +736,39 @@ fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> 
     let rows = batch.record.authority.as_ref().and_then(|authority| authority.trust_revocations.clone()).ok_or_else(invalid_record)?;
     let edit = super::outcome::trust_of(rows)?;
     entry_step::canonical_trust(&trust_only_entry(&edit)? == entry, edit).map_err(|()| invalid_record())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_sections_need_no_owner_and_routed_records_never_qualify_as_plain() {
+        let mut empty = MetadataSections::default().shared();
+        assert!(empty.is_empty());
+        assert!(empty.only_addresses());
+        assert!(empty.edits().is_none());
+        assert!(std::ptr::eq(&*empty, &*MetadataSections::default().shared()));
+        let routed = MetadataSections::routed(None, None, None).shared();
+        assert!(!routed.is_empty());
+        assert!(!routed.only_addresses());
+    }
+
+    #[test]
+    fn a_rebound_commit_keeps_the_original_signed_addresses_intact() {
+        let addresses = |version| {
+            let slot = rtdb_fold_persisted::sections::RowSlot {
+                table: TableRef::new("app", "records"), writer_receipt: [7; 32],
+            };
+            RowAddresses::from_local_slots([1; 16], Version(version), vec![slot]).unwrap()
+        };
+        let original = MetadataSections { row_addresses: Some(addresses(1)), ..Default::default() }.shared();
+        let mut rebound = original.clone();
+        assert!(original.only_addresses());
+        assert!(!original.is_empty());
+        assert!(std::ptr::eq(&*original, &*rebound));
+        rebound.edits().unwrap().row_addresses = Some(addresses(2));
+        assert_eq!(original.row_addresses.as_ref().unwrap().version(), Version(1));
+        assert_eq!(rebound.row_addresses.as_ref().unwrap().version(), Version(2));
+    }
 }
