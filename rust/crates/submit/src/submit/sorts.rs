@@ -122,6 +122,14 @@ pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     }
 }
 
+/// Erase scopes name units to close, never units carried by a row write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if sort is Erase { None } else { supplied },
+))]
+pub(crate) fn written_units<T>(sort: Sort, supplied: Option<&T>) -> Option<&T> {
+    if answers(sort, Ask::Erase) { None } else { supplied }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

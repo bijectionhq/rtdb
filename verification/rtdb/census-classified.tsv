@@ -35633,9 +35633,13 @@ rust/crates/submit/src/submit.rs	sweep	shell	thin forwarding shell delegating to
 rust/crates/submit/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
 rust/crates/submit/src/submit.rs	tables	shell	collects the tables that each operation names
 rust/crates/submit/src/submit.rs	taken	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	typed_table	shell	Forwards the schema and table fields to TableName::new, which owns name validation.
 rust/crates/submit/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/submit/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
 rust/crates/submit/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
+rust/crates/submit/src/submit.rs	visit_put_units	shell	Streams each borrowed unit in operation order using sorts::written_units to exclude erase scopes.
+rust/crates/submit/src/submit.rs	visit_rows	shell	Streams borrowed row addresses and upkeep entries to the callback. Storage encoding and bound helpers own key construction and optional generation ends.
+rust/crates/submit/src/write.rs	bind	shell	Moves the plan fields unchanged into Submit, projecting LogId bytes and returning the expected incarnation alongside it.
 rust/crates/submit/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
 rust/crates/submit/src/submit/columnar.rs	bytes_at	shell	columnar_step::next_row gives the range
 rust/crates/submit/src/submit/columnar.rs	charged_columns	shell	charge::named decides

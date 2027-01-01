@@ -207762,6 +207762,7 @@
         "rtdb_submit::submit::sorts::answers": "rust/crates/submit/src/submit/sorts.rs",
         "rtdb_submit::submit::sorts::sorts_agree": "rust/crates/submit/src/submit/sorts.rs",
         "rtdb_submit::submit::sorts::writer_sort": "rust/crates/submit/src/submit/sorts.rs",
+        "rtdb_submit::submit::sorts::written_units": "rust/crates/submit/src/submit/sorts.rs",
         "rtdb_submit::submit::submit_step::admits_canonical_page": "rust/crates/submit/src/submit/submit_step.rs",
         "rtdb_submit::submit::submit_step::admits_stage_expiry": "rust/crates/submit/src/submit/submit_step.rs",
         "rtdb_submit::submit::submit_step::decision_record_total": "rust/crates/submit/src/submit/submit_step.rs",
@@ -207904,6 +207905,13 @@
           "find": "Some(Upkeep::Seed) => Sort::Seed,",
           "replace": "Some(Upkeep::Seed) => Sort::Reclaim,",
           "defect": "A seeding page is treated as reclamation."
+        },
+        "sorts_written_units": {
+          "function": "rtdb_submit::submit::sorts::written_units",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
+          "find": "if answers(sort, Ask::Erase) { None } else { supplied }",
+          "replace": "if answers(sort, Ask::Global) { None } else { supplied }",
+          "defect": "An erase scope is counted as units carried by a row write."
         },
         "stage_judges_no_version_for_a_refused_time": {
           "function": "rtdb_submit::submit::edit_time::or_always",

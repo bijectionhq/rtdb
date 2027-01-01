@@ -623,20 +623,7 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
 
 /// Units carried by new row bytes or by a removal.
 pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Vec<u8>> {
-    let mut units = BTreeSet::new();
-    for op in ops {
-        match op {
-            Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
-            Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
-            Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
-            Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-            | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
-            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-            | Mutation::RequireUnique(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-            | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
-        }
-    }
-    units
+    ops.into_iter().filter_map(|op| sorts::written_units(op.sort(), supplied_units(op))).flatten().cloned().collect()
 }
 
 /// The units that `op` names for the rows it writes or removes, or that it closes.
@@ -749,23 +736,8 @@ impl Submit {
     /// Visits every unit carried by new row bytes or a removal, borrowing each unit slice without building a set.
     pub fn visit_put_units(&self, mut f: impl FnMut(&[u8])) {
         for op in self.all_ops() {
-            match op {
-                Mutation::Put { row, .. } => {
-                    for unit in &row.units { f(unit); }
-                }
-                Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => {
-                    for unit in carried { f(unit); }
-                }
-                Mutation::InstantSeries(edit) => {
-                    if let Some(units) = edit.units() {
-                        for unit in units { f(unit); }
-                    }
-                }
-                Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-                | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
-                | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-                | Mutation::RequireUnique(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-                | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
+            if let Some(units) = sorts::written_units(op.sort(), supplied_units(op)) {
+                for unit in units { f(unit); }
             }
         }
     }
@@ -1489,6 +1461,24 @@ mod tests {
             assert_eq!(named_row(op), Some((table.clone(), key.encoded())));
         }
         assert_eq!(row_addresses(&ops), BTreeSet::from([(table, key.encoded())]));
+    }
+
+    #[test]
+    fn written_units_exclude_erase_scopes_and_visits_preserve_duplicates() {
+        let delete = Mutation::Delete {
+            table: TableName::new("app", "notes").unwrap(),
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] },
+            units: BTreeSet::from([vec![7]]),
+        };
+        let erase = Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([vec![8]]) });
+        let submit = Submit {
+            database_id: [1; 32], retry_key: RetryIdentity::perpetual_digest([2; 32]).unwrap(),
+            guards: Vec::new(), ops: vec![delete.clone(), erase, delete], within: None, blinding: None,
+        };
+        let mut visited = Vec::new();
+        submit.visit_put_units(|unit| visited.push(unit.to_vec()));
+        assert_eq!(visited, vec![vec![7], vec![7]]);
+        assert_eq!(submit.put_units(), BTreeSet::from([vec![7]]));
     }
 
     #[test]
