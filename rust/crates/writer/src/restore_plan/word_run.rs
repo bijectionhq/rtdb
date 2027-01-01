@@ -125,6 +125,13 @@ impl<E> Law<Ask, Told<E>, End<E>> for WordRun<E> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for WordRun<E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (self, answer) matches (WordRun::Store, Told::Failed(cause))
+                ==> out == Next::Ask(Ask::Look, WordRun::Look { why: cause }),
+            (self, answer) matches (WordRun::Look { why: cause }, Told::Receipt(false))
+                ==> out == Next::<Ask, WordRun<E>, End<E>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self, answer) {
             (WordRun::Base, Told::Done) => Next::Ask(Ask::Store, WordRun::Store),

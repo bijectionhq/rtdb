@@ -143,6 +143,15 @@ impl<W, P, E> Law<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>> for CommitRun<W>
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, P, E> Plan<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>> for CommitRun<W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (self.stage, answer) matches (Stage::Arming(_), Told::Failed(cause))
+                ==> out == Next::<Ask<W>, CommitRun<W>, Result<P, Refusal<E>>>::Done(Err(Refusal::Unsent(cause))),
+            (self.stage, answer) matches (Stage::Staging, Told::Failed(cause))
+                ==> out == Next::<Ask<W>, CommitRun<W>, Result<P, Refusal<E>>>::Done(Err(Refusal::Unsent(cause))),
+            (self.stage, answer) matches (Stage::Appending, Told::Failed(cause))
+                ==> out == Next::<Ask<W>, CommitRun<W>, Result<P, Refusal<E>>>::Done(Err(Refusal::Append(cause))),
+    ))]
     fn step(self, answer: Told<W, P, E>) -> Step<W, P, E> {
         let CommitRun { erases, stage } = self;
         match (stage, answer) {

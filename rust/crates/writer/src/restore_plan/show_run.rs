@@ -197,6 +197,10 @@ impl<E> Law<Ask, Told<E>, End<E>> for ShowRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ShowRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask, ShowRun, End<E>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         let scoped = self.scoped;
         match (self.stage, answer) {

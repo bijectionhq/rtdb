@@ -130,6 +130,10 @@ impl<E> Law<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask, FinishRun, Result<bool, Refusal<E>>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self.stage, answer) {
             (Stage::Settling, Told::Settled(true)) => Next::Ask(Ask::Finish, FinishRun { stage: Stage::Finishing }),

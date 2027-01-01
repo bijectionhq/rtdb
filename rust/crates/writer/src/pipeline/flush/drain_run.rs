@@ -229,6 +229,10 @@ impl<R, E> Law<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, E> Plan<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask, DrainRun<R>, End<R, E>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<R, E>) -> Step<R, E> {
         let DrainRun { why, spare, stage } = self;
         match (stage, answer) {

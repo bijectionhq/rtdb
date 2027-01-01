@@ -156,6 +156,13 @@ impl<E> Law<Ask, Told<E>, End<E>> for AbandonRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for AbandonRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (self, answer) matches (AbandonRun::Settling { .. }, Told::Failed(cause))
+                ==> out == Next::<Ask, AbandonRun, End<E>>::Done(Err(Refusal::Unsettled(cause))),
+            (self, answer) matches (AbandonRun::Releasing, Told::Released(Outcome::Unknown(cause)))
+                ==> out == Next::<Ask, AbandonRun, End<E>>::Done(Err(Refusal::Open(cause))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self, answer) {
             (AbandonRun::Looking, Told::Prior(None)) => Next::Ask(Ask::Unused, AbandonRun::Checking),

@@ -162,6 +162,17 @@ impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publis
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, R, D, E> Plan<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for PublishRun<T, R> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (self, answer) matches (PublishRun::Looking { .. }, Told::Found(Outcome::Unknown(cause)))
+                ==> out == Next::<Ask<T, D>, PublishRun<T, R>, Result<R, Refusal<E>>>::Done(Err(Refusal::Open(cause))),
+            (self, answer) matches (PublishRun::Preparing, Told::Prepared(Outcome::Unknown(cause)))
+                ==> out == Next::<Ask<T, D>, PublishRun<T, R>, Result<R, Refusal<E>>>::Done(Err(Refusal::Open(cause))),
+            (self, answer) matches (PublishRun::Deciding, Told::Decided(Outcome::Unknown(cause)))
+                ==> out == Next::<Ask<T, D>, PublishRun<T, R>, Result<R, Refusal<E>>>::Done(Err(Refusal::Open(cause))),
+            (self, answer) matches (PublishRun::Settling { .. }, Told::Settled(Outcome::Unknown(cause)))
+                ==> out == Next::<Ask<T, D>, PublishRun<T, R>, Result<R, Refusal<E>>>::Done(Err(Refusal::Unsettled(cause))),
+    ))]
     fn step(self, answer: Told<R, D, E>) -> Step<T, R, D, E> {
         match (self, answer) {
             (PublishRun::Looking { terms }, Told::Found(outcome)) => match outcome {

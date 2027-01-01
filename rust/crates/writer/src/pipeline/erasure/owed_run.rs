@@ -177,6 +177,19 @@ impl<F, E> Law<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F, E> Plan<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (self.stage, answer) matches (Stage::Entering, Told::Failed(cause))
+                ==> out == Next::<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>::Done(Err(Refusal::Unpublished(cause))),
+            (self.stage, answer) matches (Stage::Arming, Told::Failed(cause))
+                ==> out == Next::<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>::Done(Err(Refusal::Unpublished(cause))),
+            (self.stage, answer) matches (Stage::Settling, Told::Failed(cause))
+                ==> out == Next::<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>::Done(Err(Refusal::Publishing(cause))),
+            (self.stage, answer) matches (Stage::Marking(_), Told::Failed(cause))
+                ==> out == Next::<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>::Done(Err(Refusal::Publishing(cause))),
+            (self.stage, answer) matches (Stage::Closing { .. }, Told::Failed(cause))
+                ==> out == Next::<Ask<F>, OwedRun<F>, Result<u64, Refusal<E>>>::Done(Err(Refusal::Publishing(cause))),
+    ))]
     fn step(self, answer: Told<F, E>) -> Step<F, E> {
         let OwedRun { at, stage } = self;
         match (stage, answer) {

@@ -157,6 +157,10 @@ impl<W, T, S, E> Law<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>>
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, T, S, E> Plan<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>> for PlaceRun<W> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask<W, T>, PlaceRun<W>, Result<Placed<W, S>, Refusal<E>>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<T, S, E>) -> Step<W, T, S, E> {
         match (self.stage, answer) {
             (Stage::Flooring { work }, Told::Floored(true)) => Next::Ask(Ask::Lease, PlaceRun { stage: Stage::Leasing { work } }),

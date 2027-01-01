@@ -131,6 +131,10 @@ impl<E> Law<Ask, Told<E>, End<E>> for BirthsRun {}
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for BirthsRun {
     #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the difference in range.")]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask, BirthsRun, End<E>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<E>) -> Step<E> {
         let BirthsRun { child, issuer, at, more } = self;
         let birth = match answer {

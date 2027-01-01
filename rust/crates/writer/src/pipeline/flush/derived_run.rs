@@ -216,6 +216,10 @@ impl<A, E> Law<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<A, E> Plan<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask, DerivedRun<A>, End<A, E>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<A, E>) -> Step<A, E> {
         match (self.stage, answer) {
             (Stage::Placing, Told::Placed(at)) => Next::Ask(Ask::Resolve { at }, DerivedRun { stage: Stage::Resolving { at } }),

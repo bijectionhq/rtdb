@@ -200,6 +200,10 @@ impl<S, E> Law<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun<
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S, E> Plan<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun<S> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures answer matches Told::Failed(cause)
+            ==> out == Next::<Ask<S>, RootRun<S>, Result<Option<u64>, Refusal<E>>>::Done(Err(Refusal::Failed(cause))),
+    ))]
     fn step(self, answer: Told<S, E>) -> Step<S, E> {
         let RootRun { spare, stage } = self;
         match (stage, answer) {
