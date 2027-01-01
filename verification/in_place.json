@@ -9063,8 +9063,6 @@
         "rtdb_adapter_services::data::service::service_step::single_scan": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::routed_archive": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::admin::admin_step::handler": "rust/crates/adapter-services/src/admin/admin_step.rs",
-        "rtdb_adapter_services::protocol::change_feed_step::change_notice": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
-        "rtdb_adapter_services::protocol::change_feed_step::frame_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::index_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::primary_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::page_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -14673,14 +14671,14 @@
           "defect": "Route a status query to a floor mutation."
         },
         "adapter_change_notice": {
-          "function": "rtdb_adapter_services::protocol::change_feed_step::change_notice",
+          "function": "rtdb_adapter_services::protocol::change_feed::change_feed_step::change_notice",
           "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
           "find": "    if restored { Event::Restored } else if floors { Event::FloorsAdvanced } else if retained { Event::RetainedFloorAdvanced } else { Event::WitnessInvalidated }\n}",
           "replace": "    if restored { Event::Control } else if floors { Event::FloorsAdvanced } else if retained { Event::RetainedFloorAdvanced } else { Event::WitnessInvalidated }\n}",
           "defect": "Bypass release for a restore notice."
         },
         "adapter_frame_release": {
-          "function": "rtdb_adapter_services::protocol::change_feed_step::frame_release",
+          "function": "rtdb_adapter_services::protocol::change_feed::change_feed_step::frame_release",
           "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
           "find": "requires_release(match event { Some(event) => event, None => Event::Missing })",
           "replace": "requires_release(match event { Some(event) => event, None => Event::Page })",

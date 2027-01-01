@@ -120,7 +120,7 @@ impl FeedWait {
     /// A boundary wakes the page without consuming its window.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is None <==> old(self).crosses(found),
-        out is None ==> final(self) == old(self),
+        out is None ==> *final(self) == *old(self),
         out matches Some(w) ==> (w.after == old(self).looked_through() && w.through == found.applied),
         out is Some ==> final(self).looked_through() == if old(self).looked_through() < found.applied {
             found.applied

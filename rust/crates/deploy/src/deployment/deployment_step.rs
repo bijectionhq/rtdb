@@ -239,13 +239,13 @@ pub(super) fn partner_source(named: bool, dedicated: bool, regional: bool) -> Re
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match result {
-        Ok(real) => Ok(Some(real)),
+        Ok(part) => Ok(Some(part)),
         Err((missing, error)) => if missing { Ok(None) } else { Err(error) },
     },
 ))]
 pub(super) fn resolved_part<T, E>(result: Result<T, (bool, E)>) -> Result<Option<T>, E> {
     match result {
-        Ok(real) => Ok(Some(real)),
+        Ok(part) => Ok(Some(part)),
         Err((true, _)) => Ok(None),
         Err((false, error)) => Err(error),
     }

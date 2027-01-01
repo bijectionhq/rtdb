@@ -100,7 +100,7 @@ pub(super) fn leaves(granted: bool, kind: ReplyKind) -> Leaves {
 /// A checked delivery carries its own view all the way to the grant request.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Handoff<V> {
+pub(crate) enum Handoff<V> {
     Grant(V),
     Refusal,
     Fault,
