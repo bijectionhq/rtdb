@@ -1731,6 +1731,7 @@ rust/crates/adapter-feeds/src/retained_batches.rs	visit_table_writes	shell	Visit
 rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at_cut	shell	Looks up the visibility column of the definition at the captured version.
 rust/crates/adapter-feeds/src/stored_event.rs	valid_slice	shell	Copies interval endpoints into the stored valid time.
 rust/crates/adapter-server/src/codec.rs	decode	shell	Passes the frame and decode budget to the supplied decoder and wraps the decoded request in Some.
+rust/crates/adapter-server/src/codec.rs	decoder	shell	Copies the request decode function and clones the decode memory handle, so every decoder of the codec shares its charge.
 rust/crates/adapter-server/src/codec.rs	encoder	shell	Delegates reply encoding to ProstCodec.
 rust/crates/adapter-server/src/codec.rs	new	shell	Pairs the Prost reply codec with the supplied request decoder and its standalone decode budget.
 rust/crates/adapter-server/src/dispatch.rs	call	shell	invokes the one-shot tonic handler with the request for all three service shapes
