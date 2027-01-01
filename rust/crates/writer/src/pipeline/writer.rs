@@ -57,7 +57,7 @@ mod writer_w31_step;
 mod writer_w32_step;
 
 use rtdb_value::error::public;
-use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
+use beacon_step::{HorizonStep, asks_owner_time, has_rested, horizon_step, raises_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
 use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
 use cut_slot::cut_phase;
@@ -367,6 +367,27 @@ pub(super) struct Prefetched {
     admission: Admission,
 }
 
+/// What a refresh keeps of the reads before it, and the admission that they are charged to.
+struct StandingReads {
+    admission: Admission,
+    prior: Option<ReadSet>,
+    retained: Option<(SnapshotMark, ReadSet, Option<PreResolved>)>,
+    repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
+}
+
+impl StandingReads {
+    fn of(
+        retained: Option<Prefetched>, partial: Option<decisions::Repair>, mark: SnapshotMark,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Self> {
+        Ok(match (retained, partial) {
+            (Some(p), _) => Self { admission: p.admission, prior: Some(p.durable), retained: Some((p.mark, p.reads, p.resolved)), repair: None },
+            (None, Some(p)) if p.mark == mark => Self { admission: p.admission, prior: None, retained: None, repair: Some((p.reads, p.missing)) },
+            (None, _) => Self { admission: Admission::read(memory)?, prior: None, retained: None, repair: None },
+        })
+    }
+}
+
 impl Work {
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, epoch: Option<WriterEpoch>,
@@ -390,11 +411,7 @@ impl Work {
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
         let authority = self.origin.transaction().authority();
-        let (mut admission, prior, retained, repair) = match (retained, partial) {
-            (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads, p.resolved)), None),
-            (None, Some(p)) if p.mark == snapshot.mark => (p.admission, None, None, Some((p.reads, p.missing))),
-            (None, _) => (Admission::read(memory)?, None, None, None),
-        };
+        let StandingReads { mut admission, prior, retained, repair } = StandingReads::of(retained, partial, snapshot.mark, memory)?;
         let durable = self.refresh_receipt(snapshot, authority, prior, buffers, &mut admission).await?;
         let (mark, reads, resolved) = if let Some(retained) = retained {
             tracing::debug!(target: "rtdb::writer::commit", retained_preparations = 1u64);
@@ -538,14 +555,23 @@ pub struct WriterStatus {
     pub occupancy: super::seat::SeatOccupancy,
 }
 
+fn has_compaction_backlog(database: &WriterCore) -> bool {
+    let limit = database.write_state.unpublished.limits().l0_files_per_table;
+    database.seat.phase.prefix().is_some_and(|state| {
+        let catalog = state.transactions.head().catalog();
+        catalog.tables().any(|table| writer_w32_step::is_crowded(catalog.l0_count(table), limit))
+    })
+}
+
+/// Whether the head may be shown. One whose masks lack an erase it folded would show the erased rows.
+fn shows_no_erased_row(database: &WriterCore) -> bool {
+    let clear = database.require_locally_clear().is_ok();
+    desk_step::snapshot_safe(clear, if clear { database.unmasked_erase() } else { None })
+}
+
 impl WriterStatus {
     fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
-        let l0_limit = database.write_state.unpublished.limits().l0_files_per_table;
-        let compaction_backlog = database.seat.phase.prefix().is_some_and(|state| {
-            let catalog = state.transactions.head().catalog();
-            catalog.tables().any(|table| writer_w32_step::is_crowded(catalog.l0_count(table), l0_limit))
-        });
         Self {
             opened_checkpoint: seat.opened_checkpoint(),
             role: database.role(),
@@ -556,7 +582,7 @@ impl WriterStatus {
             space: database.space_watch.clone(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
-            compaction_backlog,
+            compaction_backlog: has_compaction_backlog(database),
             row_expiry_due: database.row_expiry_due(),
             expiry_invitation: database.row_expiry.invitation().clone(),
             occupancy: seat.occupancy(),
@@ -609,6 +635,13 @@ struct PublishedSnapshot {
 }
 
 impl Observations {
+    /// What the actor publishes through, and what its handle reads. No snapshot stands before the first publication.
+    fn channel(database: &WriterCore) -> (Self, watch::Receiver<WriterStatus>, watch::Receiver<Option<Arc<PublishedSnapshot>>>) {
+        let (statuses, status) = watch::channel(WriterStatus::of(database));
+        let (snapshots, snapshot) = watch::channel(None);
+        (Self { status: statuses, snapshot: snapshots }, status, snapshot)
+    }
+
     /// Publishes the Home writer's status and, while it can serve, its speculative head.
     fn publish(&self, database: &WriterCore) {
         if database.seat.phase.writer().is_none() {
@@ -632,9 +665,7 @@ impl Observations {
     fn publish_snapshot(&self, database: &WriterCore) {
         let snapshot = (|| {
             let writer = database.seat.phase.serving()?;
-            // A head whose masks lack an erase it folded would show the erased rows.
-            let clear = database.require_locally_clear().is_ok();
-            if !desk_step::snapshot_safe(clear, if clear { database.unmasked_erase() } else { None }) { return None; }
+            if !shows_no_erased_row(database) { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
                 committed: confirmed::CommittedPrefix::capture(database),
@@ -833,31 +864,29 @@ impl WriterHandle {
     ) -> Result<(Receipt, Option<rtdb_log::CommittedPacket>)> {
         let mut reordering = Reordering::new(reorder_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         loop {
-            let mut applied = self.watch_applied();
-            let (decided, progress) = oneshot::channel();
-            let attempt = AdapterSubmitOptions {
-                commit_requirement: options.commit_requirement,
-                serving_scope: options.serving_scope.clone(),
-                require_dedicated_turn: options.require_dedicated_turn,
-                basis_generation: options.basis_generation,
-                versions: options.versions.clone(),
-                decided: Some(Box::new(move |place| drop(decided.send(place)))),
-                ..Default::default()
-            };
-            let claims = self.verify_claims(&request).await;
-            let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
-                epoch, grant, options: attempt, reply,
-            });
-            let (result, progress) = bijection_effects::join2(submitted, progress).await;
-            if let Attempt::Answered(result) = Box::pin(self.finish_attempt(
-                result, &mut reordering, &mut applied, &looked_up,
-            )).await? {
-                if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
-                    decided(progress);
-                }
-                return result;
-            }
+            let attempt = Box::pin(self.attempt_adapter(epoch, &request, grant, &mut options, &mut reordering, &looked_up)).await?;
+            if let Attempt::Answered(result) = attempt { return result; }
         }
+    }
+
+    /// Orders the submission once, with claims verified anew. Only an attempt that answers passes on where it was decided.
+    async fn attempt_adapter(
+        &self, epoch: u64, request: &GuardedWrite, grant: Option<rtdb_submit::submit::SubmitGrant>,
+        options: &mut AdapterSubmitOptions, reordering: &mut Reordering, looked_up: &OwnAnswers,
+    ) -> Result<Attempt<Option<rtdb_log::CommittedPacket>>> {
+        let mut applied = self.watch_applied();
+        let (decided, progress) = oneshot::channel();
+        let offered = attempt_options(options, decided);
+        let claims = self.verify_claims(request).await;
+        let submitted = self.order(request.clone(), claims, |reply| Origin::Typed { epoch, grant, options: offered, reply });
+        let (result, progress) = bijection_effects::join2(submitted, progress).await;
+        let attempt = Box::pin(self.finish_attempt(result, reordering, &mut applied, looked_up)).await?;
+        if let Attempt::Answered(_) = &attempt
+            && let (Ok(progress), Some(decided)) = (progress, options.decided.take())
+        {
+            decided(progress);
+        }
+        Ok(attempt)
     }
 
     async fn finish_attempt<T>(
@@ -897,13 +926,12 @@ impl WriterHandle {
     }
 
     async fn wait_for_reorder(&self, applied: &mut crate::AppliedWatch, wake: Tick, end: Tick, expired: Anomaly) -> Result<()> {
-        tokio::select! {
+        let heard = tokio::select! {
             biased;
-            result = applied.local_changed() => if result.is_err() { return Err(expired) },
-            () = self.monotonic.sleep_until(wake.min(end)) => {}
-        }
-        if self.monotonic.now() >= end { return Err(expired); }
-        Ok(())
+            result = applied.local_changed() => result.is_ok(),
+            () = self.monotonic.sleep_until(wake.min(end)) => true,
+        };
+        park_step::woken(heard, self.monotonic.now() < end, expired)
     }
 
     /// Reads the pages of the closed units that `refusal`'s submission lacked, outside every turn, so that it is ordered again. Each
@@ -912,15 +940,12 @@ impl WriterHandle {
     /// where the units are too many for one write.
     async fn look_up(&self, reordering: &mut Reordering, own: &OwnAnswers, refusal: Anomaly) -> Result<()> {
         let end = reordering.deadline(self.monotonic.now(), self.wall.now().as_micros());
-        tokio::select! {
+        let read = tokio::select! {
             biased;
-            () = self.monotonic.sleep_until(end) => Err(refusal),
-            read = own.look_up() => match read {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(refusal),
-                Err(ending) => Err(ending.in_place_of(&refusal)),
-            },
-        }
+            () = self.monotonic.sleep_until(end) => Ok(false),
+            read = own.look_up() => read.map_err(|ending| ending.in_place_of(&refusal)),
+        };
+        park_step::after_look_up(read, refusal)
     }
 
     pub fn new(database: WriterCore) -> Self {
@@ -941,31 +966,16 @@ impl WriterHandle {
         let restorable_floor = database.watch_restorable_floor();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
-        let (observations, status) = watch::channel(WriterStatus::of(&database));
-        let (snapshots, snapshot) = watch::channel(None);
+        let (observations, status, snapshot) = Observations::channel(&database);
         let memory = Arc::clone(&database.options.memory);
         let prefetch_memory = Arc::clone(&database.write_state.prefetch_memory);
         let leave = database.write_state.leave.clone();
-        let observations = Observations { status: observations, snapshot: snapshots };
         observations.publish(&database);
-        let writer = Writer {
-            database,
-            status: observations,
-            input: receive,
-            controls,
-        };
-        let task = WriterActor::spawn(writer);
+        let task = WriterActor::spawn(Writer { database, status: observations, input: receive, controls });
         Self {
-            input,
-            control,
-            leave,
-            _task: task,
+            input, control, leave, _task: task,
             prepare_slots: Arc::new(tokio::sync::Semaphore::new(PREPARE_WIDTH)),
-            database_id,
-            lineage_keys,
-            monotonic,
-            wall,
-            tokens,
+            database_id, lineage_keys, monotonic, wall, tokens,
             answer_holds: Default::default(),
             answer_floor,
             write_features,
@@ -1031,9 +1041,7 @@ impl WriterHandle {
         let mut work = Box::new(Work {
             request, claims, origin: origin(reply), prefetched: None, timing: None, preparation: Preparation::Initial,
         });
-        if work.batchable() {
-            work = Box::pin(self.prepare_work(work)).await.map_err(uncompared)?;
-        }
+        work = Box::pin(self.prepare_batchable(work)).await.map_err(uncompared)?;
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
         // `Writer::run` can drop `input` while `prepare_work` awaits. Sending through a reserved
@@ -1044,19 +1052,24 @@ impl WriterHandle {
             return Err(self.unsent(asked::Asked::Write));
         }
         send_boxed_work(slot, work);
-        // Ownership crossed the FIFO. Losing the sender can race publication; racing against
-        // `self.input.closed()` also breaks a concurrent close right before `send_boxed_work`.
-        let reply = tokio::select! {
-            biased;
-            res = result => res.map_err(|_| lost(asked::Loss::Unanswered(asked::Asked::Write)))?,
-            () = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),
-        };
+        let reply = self.hear_reply(result).await?;
         tracing::debug!(target: "rtdb::writer::commit",
             admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
             channel_us = preparing.saturating_duration_since(started).as_micros() as u64,
             offer_to_reply_us = self.monotonic.now().saturating_duration_since(offered).as_micros() as u64);
         self.refused_with_reason(reply)
+    }
+
+    /// The writer's answer to a write that it was sent, or the loss of that answer.
+    async fn hear_reply<T>(&self, result: oneshot::Receiver<Result<T>>) -> Result<Result<T>> {
+        // Ownership crossed the FIFO. Losing the sender can race publication; racing against
+        // `self.input.closed()` also breaks a concurrent close right before `send_boxed_work`.
+        tokio::select! {
+            biased;
+            res = result => res.map_err(|_| lost(asked::Loss::Unanswered(asked::Asked::Write))),
+            () = self.input.closed() => Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),
+        }
     }
 
     /// The answer to a write. A writer that cannot recover or free its log says so, once an operator was told
@@ -1123,6 +1136,12 @@ impl WriterHandle {
         let latest = self.live_snapshot(snapshot.decision.mark.generation)?;
         latest.admission.require_scope(place, current, scope_step::snapshot_epoch(epoch, current))?;
         Ok(latest)
+    }
+
+    /// Prepares a write that can join a burst. Any other reads in its own turn.
+    async fn prepare_batchable(&self, work: Box<Work>) -> Result<Box<Work>> {
+        if !work.batchable() { return Ok(work); }
+        Box::pin(self.prepare_work(work)).await
     }
 
     /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
@@ -1377,25 +1396,25 @@ impl WriterHandle {
     /// Publishes an owned root and serves plans of inherited-file rewrites against it until none remain.
     pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
         self.retained_root(None).await?;
-        let database = Uuid::from_bytes(self.database_id);
         let cancellation = CancellationToken::new();
         let mut failure = None;
         for _ in 0..16 {
-            let Some(root) = self.job_root().await? else { return Err(no_writer()); };
-            let plan = jobs.compaction_plan(database, root).await?;
-            if failure.is_none() {
-                failure = plan.unreadable.into_iter().next().map(|(_, error)| error);
-            }
-            if plan.requests.is_empty() {
-                break;
-            }
-            let applied = self.rewrite_inherited_batch(jobs, plan.requests, &cancellation, &mut failure).await;
-            self.retained_root(None).await?;
-            if !applied {
-                break;
-            }
+            if !self.rewrite_inherited_round(jobs, &cancellation, &mut failure).await? { break; }
         }
         failure.map_or(Ok(()), Err)
+    }
+
+    /// Plans the rewrites at the newest root and runs them. Whether one applied, so that another round can find more.
+    async fn rewrite_inherited_round(
+        &self, jobs: &rtdb_maintenance::jobs::DomainJobs, cancellation: &CancellationToken, failure: &mut Option<Anomaly>,
+    ) -> Result<bool> {
+        let Some(root) = self.job_root().await? else { return Err(no_writer()); };
+        let plan = jobs.compaction_plan(Uuid::from_bytes(self.database_id), root).await?;
+        *failure = desk_step::first_failure(failure.take(), plan.unreadable.into_iter().next().map(|(_, error)| error));
+        if plan.requests.is_empty() { return Ok(false); }
+        let applied = self.rewrite_inherited_batch(jobs, plan.requests, cancellation, failure).await;
+        self.retained_root(None).await?;
+        Ok(applied)
     }
 
     async fn rewrite_inherited_batch(
@@ -1723,60 +1742,64 @@ impl WriterCore {
 impl Submission {
     /// What an unsettled prefix makes of the submission.
     fn maintenance_class(&self) -> plan_step::MaintenanceClass {
-        use ports::{AfterCutControl as After, WriterControl as Control};
-        use plan_step::MaintenanceClass;
-
         match self {
-            Self::Flush(_) | Self::Park(_) => MaintenanceClass::SettledRequired,
-            Self::Control(control) => match control.as_ref() {
-                Control::JobRoot(_) => MaintenanceClass::JobRoot,
-                Control::PublicationBasis(_) => MaintenanceClass::SettledRequired,
-                _ => MaintenanceClass::Immediate,
-            },
-            Self::AfterCut(control) => match control.as_ref() {
-                After::ParkCold { .. } | After::ForkScan(_) | After::JobCheckpoint(_)
-                | After::InstallJobRoot(..) | After::MaterializeFork(..) => MaintenanceClass::SettledRequired,
-                _ => MaintenanceClass::Immediate,
-            },
-            _ => MaintenanceClass::Immediate,
+            Self::Flush(_) | Self::Park(_) => plan_step::MaintenanceClass::SettledRequired,
+            Self::Control(control) => control_class(control),
+            Self::AfterCut(control) => after_cut_class(control),
+            _ => plan_step::MaintenanceClass::Immediate,
         }
     }
 
     /// Draining an earlier cut can lose the prefix. Withdrawal and recovery must still run.
     fn admit_maintenance(self, database: &WriterCore) -> Option<Self> {
-        use ports::WriterControl as Control;
         use plan_step::{MaintenanceClass, MaintenanceDecision};
-
         let class = self.maintenance_class();
-        let settled = match class {
-            MaintenanceClass::Immediate => Ok(()),
-            _ => database.settled_prefix().map(|_| ()),
-        };
+        let settled = if let MaintenanceClass::Immediate = class { Ok(()) } else { database.settled_prefix().map(drop) };
         match plan_step::admit_maintenance_step(class, settled.is_ok()) {
-            MaintenanceDecision::Dispatch => Some(self),
-            MaintenanceDecision::ReplyNone => {
-                if let Self::Control(control) = self && let Control::JobRoot(reply) = *control {
-                    drop(reply.send(Ok(None)));
-                }
-                None
-            }
-            MaintenanceDecision::RefuseUnsettled => {
-                if let Err(error) = settled { self.refuse_unsettled(error); }
-                None
-            }
+            MaintenanceDecision::Dispatch => return Some(self),
+            MaintenanceDecision::ReplyNone => self.answer_no_root(),
+            MaintenanceDecision::RefuseUnsettled => if let Err(error) = settled { self.refuse_unsettled(error); },
+        }
+        None
+    }
+
+    fn answer_no_root(self) {
+        if let Self::Control(control) = self && let ports::WriterControl::JobRoot(reply) = *control {
+            drop(reply.send(Ok(None)));
         }
     }
 
     fn refuse_unsettled(self, error: Anomaly) {
-        use ports::WriterControl as Control;
         match self {
             Self::Flush(reply) => drop(reply.send(Err(error))),
             Self::Park(reply) => drop(reply.send(Err(error))),
-            Self::Control(control) => if let Control::PublicationBasis(reply) = *control { drop(reply.send(Err(error))); },
+            Self::Control(control) => refuse_unsettled_basis(*control, error),
             Self::AfterCut(control) => refuse_unsettled_after_cut(*control, error),
             _ => {}
         }
     }
+}
+
+/// What an unsettled prefix makes of a control.
+fn control_class(control: &ports::WriterControl) -> plan_step::MaintenanceClass {
+    match control {
+        ports::WriterControl::JobRoot(_) => plan_step::MaintenanceClass::JobRoot,
+        ports::WriterControl::PublicationBasis(_) => plan_step::MaintenanceClass::SettledRequired,
+        _ => plan_step::MaintenanceClass::Immediate,
+    }
+}
+
+fn after_cut_class(control: &ports::AfterCutControl) -> plan_step::MaintenanceClass {
+    use ports::AfterCutControl as After;
+    match control {
+        After::ParkCold { .. } | After::ForkScan(_) | After::JobCheckpoint(_)
+        | After::InstallJobRoot(..) | After::MaterializeFork(..) => plan_step::MaintenanceClass::SettledRequired,
+        _ => plan_step::MaintenanceClass::Immediate,
+    }
+}
+
+fn refuse_unsettled_basis(control: ports::WriterControl, error: Anomaly) {
+    if let ports::WriterControl::PublicationBasis(reply) = control { drop(reply.send(Err(error))); }
 }
 
 fn refuse_unsettled_after_cut(control: ports::AfterCutControl, error: Anomaly) {
@@ -1785,6 +1808,13 @@ fn refuse_unsettled_after_cut(control: ports::AfterCutControl, error: Anomaly) {
         After::ParkCold(reply) => drop(reply.send(Err(error))),
         After::ForkScan(reply) => drop(reply.send(Err(error))),
         After::JobCheckpoint(reply) => drop(reply.send(Err(error))),
+        install => refuse_unsettled_install(install, error),
+    }
+}
+
+fn refuse_unsettled_install(control: ports::AfterCutControl, error: Anomaly) {
+    use ports::AfterCutControl as After;
+    match control {
         After::InstallJobRoot(_, reply) => drop(reply.send(Err(error))),
         After::MaterializeFork(_, reply) => drop(reply.send(Err(error))),
         _ => {}
@@ -1963,12 +1993,18 @@ impl WriterDesk {
             self.ingest_poll(epoch, observation).await;
             return;
         }
-        let Some(submission) = self.prepare_dispatch(submission).await else { return };
-        let Some(submission) = self.dispatch_burst(submission).await else { return };
-        let Some(submission) = self.dispatch_serial(submission).await else { return };
-        let Some(submission) = self.dispatch_barrier(submission).await else { return };
-        let Some(submission) = self.dispatch_catalog(submission).await else { return };
-        self.dispatch_control(submission).await;
+        if let Some(rest) = self.dispatch_stages(submission).await { self.dispatch_rest(rest).await; }
+    }
+
+    /// Offers the submission to each stage in order. A stage that took it ends the turn, and what none took is handed back.
+    async fn dispatch_stages(&mut self, submission: Submission) -> Option<Submission> {
+        let submission = self.prepare_dispatch(submission).await?;
+        let submission = self.dispatch_burst(submission).await?;
+        let submission = self.dispatch_serial(submission).await?;
+        let submission = self.dispatch_barrier(submission).await?;
+        let submission = self.dispatch_catalog(submission).await?;
+        let submission = self.dispatch_control(submission).await?;
+        self.dispatch_leaving(submission).await
     }
 
     async fn ingest_poll(&mut self, epoch: AppendAuthority, observation: Observation) {
@@ -1994,61 +2030,60 @@ impl WriterDesk {
     }
 
     async fn dispatch_burst(&mut self, submission: Submission) -> Option<Submission> {
-        let Self { database, status, input, controls, barrier, pending, revocations, cuts, .. } = self;
         match submission {
-            Submission::Write(work) if work.batchable() => {
-                Box::pin(burst(database, status, input, barrier, controls, pending,
-                    revocations, work, submission::Turn::Foreground(cuts.task()))).await;
-                let leaves = asks_to_leave(pending.as_ref());
-                if plan_step::post_burst_mask_allowed(leaves, cuts.admits_masks()) && Box::pin(database.erasure_work().record_inherited_erases()).await {
-                    status.publish(database);
-                }
-                if let Some(slot) = cuts.idle() {
-                    start_cut(database, slot).await;
-                    status.publish(database);
-                }
-                status.publish(database);
-            }
+            Submission::Write(work) if work.batchable() => self.run_burst(work).await,
             other => return Some(other),
         }
         None
     }
 
+    async fn run_burst(&mut self, work: Work) {
+        let Self { database, status, input, controls, barrier, pending, revocations, cuts, .. } = self;
+        Box::pin(burst(database, status, input, barrier, controls, pending,
+            revocations, work, submission::Turn::Foreground(cuts.task()))).await;
+        let leaves = asks_to_leave(pending.as_ref());
+        if plan_step::post_burst_mask_allowed(leaves, cuts.admits_masks()) && Box::pin(database.erasure_work().record_inherited_erases()).await {
+            status.publish(database);
+        }
+        self.start_idle_cut().await;
+        self.status.publish(&self.database);
+    }
+
     async fn dispatch_serial(&mut self, submission: Submission) -> Option<Submission> {
-        let Self { database, status, cuts, .. } = self;
-        let monotonic = database.monotonic();
         match submission {
-            Submission::Write(mut work) => {
-                work.observe_queue(monotonic.now());
-                let Work { request, mut origin, .. } = work;
-                let mut resolved = Box::pin(database.apply_serial_transaction(
-                    &request, origin.transaction(), origin.premises(),
-                )).await;
-                // Only a flush makes room for the rows of an erase. It runs in this turn, so no later write takes that room.
-                if desk_step::flush_for_erase(
-                    request.uses_erasure(),
-                    resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)),
-                ) {
-                    cuts.drain(database, status).await;
-                    if Box::pin(async { database.flush_writer().flush().await }).await.is_ok() {
-                        resolved = Box::pin(database.apply_serial_transaction(
-                            &request, origin.transaction(), origin.premises(),
-                        )).await;
-                    }
-                }
-                status.publish(database);
-                let result = resolved.map(|resolved| {
-                    if let Some(position) = resolved.new_position {
-                        status.notify_decided(&mut origin, position);
-                    }
-                    resolved.receipt
-                });
-                Box::pin(origin.reply(database, result)).await;
-                self.finish_serial().await;
-            }
+            Submission::Write(work) => self.run_serial(work).await,
             other => return Some(other),
         }
         None
+    }
+
+    async fn run_serial(&mut self, mut work: Work) {
+        work.observe_queue(self.database.monotonic().now());
+        let Work { request, mut origin, .. } = work;
+        let resolved = Box::pin(self.resolve_serial(&request, origin.transaction(), origin.premises())).await;
+        let Self { database, status, .. } = self;
+        status.publish(database);
+        let result = resolved.map(|resolved| {
+            if let Some(position) = resolved.new_position {
+                status.notify_decided(&mut origin, position);
+            }
+            resolved.receipt
+        });
+        Box::pin(origin.reply(database, result)).await;
+        self.finish_serial().await;
+    }
+
+    /// Only a flush makes room for the rows of an erase. It runs in this turn, so no later write takes that room.
+    async fn resolve_serial(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
+    ) -> Result<decisions::SerialReceipt> {
+        let Self { database, status, cuts, .. } = self;
+        let resolved = Box::pin(database.apply_serial_transaction(request, order, premises)).await;
+        let full = resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes));
+        if !desk_step::flush_for_erase(request.uses_erasure(), full) { return resolved; }
+        cuts.drain(database, status).await;
+        if Box::pin(async { database.flush_writer().flush().await }).await.is_err() { return resolved; }
+        Box::pin(database.apply_serial_transaction(request, order, premises)).await
     }
 
     async fn finish_serial(&mut self) {
@@ -2056,38 +2091,44 @@ impl WriterDesk {
         // An erase too large for one record left its versions to later ones. No caller waits for them.
         if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(database); }
         if cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await { status.publish(database); }
-        if let Some(slot) = cuts.idle() {
-            start_cut(database, slot).await;
-            status.publish(database);
-        }
+        self.start_idle_cut().await;
     }
 
     async fn dispatch_barrier(&mut self, submission: Submission) -> Option<Submission> {
-        let Self { database, status, .. } = self;
         match submission {
-            Submission::Flush(reply) => {
-                let result = Box::pin(async { database.flush_writer().flush().await }).await;
-                ports::finish(database, status, reply, result);
-            }
-            Submission::IdleOwnerTime { after, through, reply } => {
-                if !reply.is_closed() {
-                    let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
-                    ports::finish(database, status, reply, result);
-                }
-            }
-            Submission::ReceiptWitness { horizon, reply } => {
-                if !reply.is_closed() {
-                    let result = Box::pin(database.writes().advance_receipt_witness(horizon)).await;
-                    ports::finish(database, status, reply, result);
-                }
-            }
-            Submission::Park(reply) => {
-                let result = Box::pin(async { database.flush_writer().park().await }).await;
-                ports::finish(database, status, reply, result);
-            }
+            Submission::Flush(reply) => self.run_flush(reply).await,
+            Submission::Park(reply) => self.run_park(reply).await,
+            Submission::IdleOwnerTime { after, through, reply } => self.run_owner_time(after, through, reply).await,
+            Submission::ReceiptWitness { horizon, reply } => self.run_receipt_witness(horizon, reply).await,
             other => return Some(other),
         }
         None
+    }
+
+    async fn run_flush(&mut self, reply: Reply<Option<Lsn>>) {
+        let Self { database, status, .. } = self;
+        let result = Box::pin(async { database.flush_writer().flush().await }).await;
+        ports::finish(database, status, reply, result);
+    }
+
+    async fn run_park(&mut self, reply: Reply<Parked>) {
+        let Self { database, status, .. } = self;
+        let result = Box::pin(async { database.flush_writer().park().await }).await;
+        ports::finish(database, status, reply, result);
+    }
+
+    async fn run_owner_time(&mut self, after: Version, through: Version, reply: Reply<Option<IdleMark>>) {
+        if reply.is_closed() { return; }
+        let Self { database, status, .. } = self;
+        let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
+        ports::finish(database, status, reply, result);
+    }
+
+    async fn run_receipt_witness(&mut self, horizon: Timestamp, reply: Reply<ReceiptWitness>) {
+        if reply.is_closed() { return; }
+        let Self { database, status, .. } = self;
+        let result = Box::pin(database.writes().advance_receipt_witness(horizon)).await;
+        ports::finish(database, status, reply, result);
     }
 
     async fn dispatch_catalog(&mut self, submission: Submission) -> Option<Submission> {
@@ -2107,7 +2148,17 @@ impl WriterDesk {
         None
     }
 
-    async fn dispatch_control(&mut self, submission: Submission) {
+    async fn dispatch_control(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, status, .. } = self;
+        match submission {
+            Submission::Control(control) => Box::pin(control.execute(database, status)).await,
+            Submission::AfterCut(control) => Box::pin(control.execute(database, status)).await,
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn dispatch_leaving(&mut self, submission: Submission) -> Option<Submission> {
         let Self { database, status, ended, .. } = self;
         match submission {
             Submission::Shutdown(_leaving, reply) => {
@@ -2120,33 +2171,44 @@ impl WriterDesk {
                 status.publish(database);
                 *ended = Some((reply, result));
             }
-            Submission::Control(control) => Box::pin(control.execute(database, status)).await,
-            Submission::AfterCut(control) => Box::pin(control.execute(database, status)).await,
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// Runs the observations of a test. Every other submission was taken by a stage before.
+    async fn dispatch_rest(&mut self, submission: Submission) {
+        match submission {
             #[cfg(any(test, feature = "test-support"))]
-            Submission::Inspect(inspect) => inspect(&*database),
+            Submission::Inspect(inspect) => inspect(&self.database),
             #[cfg(feature = "test-support")]
             Submission::AwaitPair(entered) => self.await_pair(entered).await,
             #[allow(clippy::unreachable, reason = "Earlier dispatch stages consume these submissions.")]
             Submission::RevocationPoll(..) | Submission::Write(_) | Submission::Flush(_) | Submission::Park(_)
             | Submission::IdleOwnerTime { .. } | Submission::ReceiptWitness { .. }
-            | Submission::Router { .. } | Submission::RetireRouters { .. } | Submission::Publication(..) => unreachable!(),
+            | Submission::Router { .. } | Submission::RetireRouters { .. } | Submission::Publication(..)
+            | Submission::Control(_) | Submission::AfterCut(_) | Submission::Shutdown(..) | Submission::End(..) => unreachable!(),
         }
     }
 
     #[cfg(feature = "test-support")]
     async fn await_pair(&mut self, entered: Reply<oneshot::Receiver<PairArrival>>) {
-        let Self { database, input, barrier, .. } = self;
-        let monotonic = database.monotonic();
         let (first, arrival) = oneshot::channel();
         if entered.send(Ok(arrival)).is_ok() {
-            let end = monotonic.now().saturating_add(std::time::Duration::from_secs(2));
-            // Keep the first item in the ordinary dispatch slot. A
-            // different FIFO head or timeout closes the observation.
-            tokio::select! {
-                item = input.recv() => *barrier = item,
-                () = monotonic.sleep_until(end) => {}
-            }
+            let end = self.database.monotonic().now().saturating_add(std::time::Duration::from_secs(2));
+            self.hear_first(end).await;
             self.observe_first_write(first, end).await;
+        }
+    }
+
+    /// Keeps the first item in the ordinary dispatch slot. A different FIFO head or timeout closes the observation.
+    #[cfg(feature = "test-support")]
+    async fn hear_first(&mut self, end: Tick) {
+        let Self { database, input, barrier, .. } = self;
+        let monotonic = database.monotonic();
+        tokio::select! {
+            item = input.recv() => *barrier = item,
+            () = monotonic.sleep_until(end) => {}
         }
     }
 
@@ -2167,10 +2229,15 @@ impl WriterDesk {
     #[cfg(feature = "test-support")]
     async fn wait_for_second_write(&mut self, end: Tick) {
         let monotonic = self.database.monotonic();
-        while self.input.is_empty() && !self.input.is_closed() && monotonic.now() < end {
+        while self.lacks_second_write(monotonic.now(), end) {
             let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
             monotonic.sleep_until(next.min(end)).await;
         }
+    }
+
+    #[cfg(feature = "test-support")]
+    fn lacks_second_write(&self, now: Tick, end: Tick) -> bool {
+        self.input.is_empty() && !self.input.is_closed() && now < end
     }
 
     async fn dispatch_publication(&mut self, record: Box<PreparedPublication>, reply: Reply<CatalogDecision>) {
@@ -2351,12 +2418,8 @@ impl Sources<Turns, WriterNews> for WriterDesk {
                 WriterNews::Submission(Submission::RevocationPoll(epoch, observation))
             }.boxed()),
             (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Duty(Duty::Page(PageUpkeep::SeedTurn)))),
-            (WriterSource::Input, async move {
-                input.recv().await.map_or(WriterNews::Closed, WriterNews::Submission)
-            }.boxed()),
-            (WriterSource::Controls, async move {
-                controls.recv().await.map_or(WriterNews::Closed, WriterNews::Control)
-            }.boxed()),
+            (WriterSource::Input, heard_from(input, WriterNews::Submission)),
+            (WriterSource::Controls, heard_from(controls, WriterNews::Control)),
         ];
         if let Some(cut) = &mut cuts.upload {
             sources.push((WriterSource::Cut, async move { WriterNews::Upkeep(Upkeep::Cut(cut.ready().await)) }.boxed()));
@@ -2364,6 +2427,11 @@ impl Sources<Turns, WriterNews> for WriterDesk {
         sources.extend(planned_sources(&clock, dues).map(|(source, future)| (source, future as BoxFuture<'_, WriterNews>)));
         sources
     }
+}
+
+/// The next message of a queue, or that nobody can send to it any more.
+fn heard_from<T: Send>(queue: &mut mpsc::Receiver<T>, news: fn(T) -> WriterNews) -> BoxFuture<'_, WriterNews> {
+    async move { queue.recv().await.map_or(WriterNews::Closed, news) }.boxed()
 }
 
 fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
@@ -2625,6 +2693,11 @@ fn router_order(kernel: &Request) -> Result<(TxKey, Option<TableRef>)> {
         Request::RouterCalibration(request) => Ok((request.retry()?, Some(request.id.scope.table.clone()))),
         _ => Err(order_error("A router submission carries another request")),
     }
+}
+
+/// Whether a router submission erases models. One that retires them only hides what an erase has purged.
+fn erases_models(request: &Request) -> bool {
+    matches!(request, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }))
 }
 
 fn admit_router(view: &WriteView<'_>, kernel: &Request, erases: bool) -> Result<Admission> {
@@ -2943,6 +3016,35 @@ fn deadline_or_now(erase: rtdb_storage_encoding::coord::Version, deadline: Resul
     })
 }
 
+/// The sections of a birth record: the schemas that it inherits, and the census that it names.
+fn birth_sections(
+    inherited: Option<rtdb_history::admission::SchemaAdmitted>, census: Option<&super::StoredBirthCensus>,
+) -> Result<RecordSections> {
+    let mut sections = Vec::new();
+    if let Some(admission) = inherited {
+        sections.push(rtdb_storage_encoding::schema::Framed::encode(&admission)?);
+    }
+    if let Some(birth) = census {
+        sections.push(birth.section.clone());
+    }
+    RecordSections::plain(rtdb_history::Entry::new(sections)?)
+}
+
+/// The enrollment that `pin` renews, where the held pin covers all that it acknowledges and no record is owed. A renewal of a
+/// pin that is not held is refused.
+fn acknowledged_enrollment(
+    meta: &rtdb_fold_persisted::history::DbHead, pin: &rtdb_fold_persisted::sections::HistoryPin,
+) -> Result<Option<Version>> {
+    let Some(enrollment) = pin.original_at else { return Ok(None) };
+    let held = meta.pin(&pin.name)
+        .filter(|held| desk_step::same_pin(
+            held.at, held.cursor_started.map(|time| time.0), held.expires.0,
+            enrollment.0, pin.cursor_started, pin.expires,
+        ))
+        .ok_or_else(|| Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+    Ok(pin.after.filter(|requested| held.covers_acknowledgement(*requested)).map(|_| enrollment))
+}
+
 /// Where the history that a cursor pin holds was enrolled first, which is `version` for a new one.
 fn enrolled_at(pin: &rtdb_fold_persisted::sections::HistoryPin, version: Version) -> Version {
     Version(desk_step::pin_enrollment(pin.original_at.map(|at| at.0), version.0))
@@ -3040,6 +3142,19 @@ impl<P> Waiting<P> {
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
         self.line.drain().into_iter().map(|(_, held)| held).collect()
+    }
+}
+
+/// The options of one attempt. It hears where it was decided through `decided`, not through the caller's hook.
+fn attempt_options(options: &AdapterSubmitOptions, decided: oneshot::Sender<Decided>) -> AdapterSubmitOptions {
+    AdapterSubmitOptions {
+        commit_requirement: options.commit_requirement,
+        serving_scope: options.serving_scope.clone(),
+        require_dedicated_turn: options.require_dedicated_turn,
+        basis_generation: options.basis_generation,
+        versions: options.versions.clone(),
+        decided: Some(Box::new(move |place| drop(decided.send(place)))),
+        ..Default::default()
     }
 }
 
@@ -3206,28 +3321,35 @@ impl WriteView<'_> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.applied_prefix()?;
         let state = self.database.durable_transactions().map_err(Anomaly::with_prior_use_unknown)?;
-        // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
-        let validates_only = request.validates_only();
-        let lookup_error = |error: Anomaly| if validates_only { error } else { error.with_prior_use_unknown() };
-        if let (Some(prepared), Some(writer)) = (prepared, self.database.seat.phase.writer())
-            && plan_step::retry_ledger_matches(
-                writer.pipeline.generation() == prepared.mark.generation,
-                std::ptr::eq(state, writer.pipeline.durable()),
-                prepared.durable.cut() == state.cut(),
-            )
-            && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?
-        {
+        if let Some(verdict) = self.prepared_verdict(state, request, namespace, prepared)? {
             return Ok(verdict.map(|verdict| Recorded::at(applied, verdict)));
         }
+        let validates_only = request.validates_only();
         let state = state.clone();
         let request = request.clone();
         let buffers = Arc::clone(&self.database.buffers);
-        let mut admission = Admission::read(&self.database.options.memory).map_err(lookup_error)?;
+        let mut admission = Admission::read(&self.database.options.memory).map_err(|error| unread_retry(validates_only, error))?;
         Box::pin(decisions::read_task(async move {
             read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
                 |reads| state.retry_receipt(reads, &request, namespace)).await
                 .map(|(receipt, _)| receipt.map(|verdict| Recorded::at(applied, verdict)))
-        })).await.map_err(lookup_error)
+        })).await.map_err(|error| unread_retry(validates_only, error))
+    }
+
+    /// The verdict that the caller's own reads give, where they were read at exactly this ledger.
+    fn prepared_verdict(
+        &self, state: &TransactState, request: &GuardedWrite, namespace: Option<[u8; 32]>, prepared: Option<&Prefetched>,
+    ) -> Result<Option<Option<rtdb_tx::transact::RetryVerdict>>> {
+        let (Some(prepared), Some(writer)) = (prepared, self.database.seat.phase.writer()) else { return Ok(None) };
+        if !plan_step::retry_ledger_matches(
+            writer.pipeline.generation() == prepared.mark.generation,
+            std::ptr::eq(state, writer.pipeline.durable()),
+            prepared.durable.cut() == state.cut(),
+        ) { return Ok(None); }
+        let looked_up = state.retry_receipt(&prepared.durable, request, namespace)
+            .map_err(|error| unread_retry(request.validates_only(), error))?;
+        let Lookup::Found(verdict) = looked_up else { return Ok(None) };
+        Ok(Some(verdict))
     }
 
     async fn admit_retry(&self, request: &GuardedWrite) -> Result<()> {
@@ -3254,6 +3376,11 @@ impl WriteView<'_> {
     }
 }
 
+/// A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
+fn unread_retry(validates_only: bool, error: Anomaly) -> Anomaly {
+    if validates_only { error } else { error.with_prior_use_unknown() }
+}
+
 /// The generation of each of `models` that has a lifecycle row in `stored`. `model_of` answers the model row of a generation.
 fn generations_of(
     stored: &ReadSet, table: &TableRef, models: &BTreeSet<rtdb_storage_encoding::id::Iid>,
@@ -3273,40 +3400,53 @@ impl Writes<'_> {
     async fn retire_erased_routers(
         &mut self, erased_at: Version, models: BTreeSet<rtdb_storage_encoding::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        self.database.refresh().await?;
-        let authority = self.database.settled_prefix()?.authority;
+        let authority = self.refreshed_authority().await?;
         self.database.flush_writer().log_punctures(authority).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
+        let erased = self.erased_generations(&models).await?;
+        let mut retired = BTreeSet::new();
+        for (model, generation) in erased {
+            retired.insert(self.retire_router(authority, erased_at, model, &generation).await?);
+        }
+        Ok(retired)
+    }
+
+    /// The generation of each model that an erase names. Each of them has a lifecycle row, or the erase is refused.
+    async fn erased_generations(
+        &self, models: &BTreeSet<rtdb_storage_encoding::id::Iid>,
+    ) -> Result<BTreeMap<rtdb_storage_encoding::id::Iid, RouterGeneration>> {
         let head = self.database.applied_head()?;
         let model_table = router_models_table();
         let table = router_generations_table();
         let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0, Throttle::Never)?;
         let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
         let stored = prefetch(&head, &self.database.buffers, &keys, head.cut(), &mut admission).await?;
-        let relevant = generations_of(&stored, &table, &models, |id| Ok(head.snapshot().iids(&model_table).of(&router_row_id(id)?)))?;
-        drop((stored, admission));
+        let relevant = generations_of(&stored, &table, models, |id| Ok(head.snapshot().iids(&model_table).of(&router_row_id(id)?)))?;
         if !desk_step::models_found(relevant.len(), models.len()) {
             return Err(Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
         }
-        let mut retired = BTreeSet::new();
-        for (model, generation) in relevant {
-            let retired_at = match generation.state() {
-                RouterGenerationState::Retired { retired_at } if desk_step::retirement_stands(retired_at.0, erased_at.0) => {
-                    self.require_router_purge(erased_at, model).await?;
-                    retired_at
-                }
-                _ => {
-                    let request = RouterCommit {
-                        basis: self.database.applied_head()?.cut().basis,
-                        change: RouterChange::Retire { id: generation.id().clone(), erased_at },
-                    };
-                    let mark = self.database.erasure_reader.require_reading()?.mark().clone();
-                    Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request), None).await?.basis.position())
-                }
-            };
-            retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
-        }
-        Ok(retired)
+        Ok(relevant)
+    }
+
+    /// Retires the generation of an erased model, unless a retirement after the erase stands already.
+    async fn retire_router(
+        &mut self, authority: AppendAuthority, erased_at: Version, model: rtdb_storage_encoding::id::Iid, generation: &RouterGeneration,
+    ) -> Result<RouterRetirement> {
+        let retired_at = match generation.state() {
+            RouterGenerationState::Retired { retired_at } if desk_step::retirement_stands(retired_at.0, erased_at.0) => {
+                self.require_router_purge(erased_at, model).await?;
+                retired_at
+            }
+            _ => {
+                let request = RouterCommit {
+                    basis: self.database.applied_head()?.cut().basis,
+                    change: RouterChange::Retire { id: generation.id().clone(), erased_at },
+                };
+                let mark = self.database.erasure_reader.require_reading()?.mark().clone();
+                Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request), None).await?.basis.position())
+            }
+        };
+        Ok(RouterRetirement { database: self.database.database_id(), model, retired_at })
     }
 
     /// Commits one router change in its order. One that erases models also writes its ledger entry and raises its mark. It never
@@ -3314,12 +3454,8 @@ impl Writes<'_> {
     pub(super) async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request, looked_up: Option<&Arc<OwnAnswers>>,
     ) -> Result<Receipt> {
-        if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
-            let table = router_models_table();
-            let model = self.database.applied_head()?.snapshot().iids(&table).of(&router_row_id(id)?);
-            self.require_router_purge(*erased_at, model).await?;
-        }
-        let erases = matches!(&request, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
+        self.require_retired_purge(&request).await?;
+        let erases = erases_models(&request);
         // Every erase finishes the one before it, and its own entry and mark come before the answer.
         if erases { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         let read = self.database.missed_prefix();
@@ -3338,6 +3474,13 @@ impl Writes<'_> {
     /// Finishes the erase that this writer just applied. The erase stands whether that succeeds or not.
     async fn finish_applied_erase(&mut self) -> AfterApply<()> { Ok(self.database.erasure_work().finish_owed_erasure().await?) }
 
+    /// A retirement is logged only once the erase that it names has purged the stored model.
+    async fn require_retired_purge(&self, request: &Request) -> Result<()> {
+        let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = request else { return Ok(()) };
+        let model = self.database.applied_head()?.snapshot().iids(&router_models_table()).of(&router_row_id(id)?);
+        self.require_router_purge(*erased_at, model).await
+    }
+
     async fn require_router_purge(&self, erased_at: Version, model: rtdb_storage_encoding::id::Iid) -> Result<()> {
         use rtdb_erase_ledger::erase_ledger;
         let database = self.database.options.database;
@@ -3355,16 +3498,12 @@ impl Writes<'_> {
     async fn apply_router_once(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, kernel: Request, looked_up: Option<&Arc<OwnAnswers>>,
     ) -> Result<Receipt> {
-        self.database.refresh().await?;
-        self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        self.database.erasure_work().hold_family_closure().await?;
-        let view = self.database.write_view();
-        let erases = matches!(&kernel, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
-        if !erases { view.require_available_for_admission()?; }
+        let erases = erases_models(&kernel);
+        self.open_router_order(writer_epoch, erases).await?;
         let (key, scope_table) = router_order(&kernel)?;
         let family_mask_read = self.database.family_hold_mask_read()?;
         self.database.require_admitted(kernel.kind())?;
-        let admission = admit_router(&view, &kernel, erases)?;
+        let admission = admit_router(&self.database.write_view(), &kernel, erases)?;
         let authority = self.database.settled_prefix()?.authority;
         let witnessed = self.database.log().time_window().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper())?;
@@ -3390,6 +3529,15 @@ impl Writes<'_> {
         self.require_router_not_overtaken(erases, planned).await?;
         let receipts = self.commit_one(authority, write).await?;
         submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
+    }
+
+    /// Brings the writer up to its log before a router is decided. Only an erase of models runs where writes are refused.
+    async fn open_router_order(&mut self, writer_epoch: u64, erases: bool) -> Result<()> {
+        self.database.refresh().await?;
+        self.database.write_view().require_adapter_epoch(writer_epoch)?;
+        self.database.erasure_work().hold_family_closure().await?;
+        if !erases { self.database.write_view().require_available_for_admission()?; }
+        Ok(())
     }
 
     /// Refuses a router whose plan an erase has overtaken since. A later erase makes no model worth keeping.
@@ -3528,19 +3676,25 @@ impl Writes<'_> {
         match answer {
             Ok(receipt) => Ok(self.tell(receipt).await?),
             Err(error) => {
-                if let rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) = error.kind
-                    && plan_step::retry_waits_for_notice(
-                        position, self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0),
-                    )
-                {
-                    if self.database.authority().is_ok() {
-                        self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
-                    }
-                    self.database.erasure().require_told(position).await?;
-                }
+                if let Some(position) = self.awaited_notice(&error)? { self.hear_notice(position).await?; }
                 Err(error)
             }
         }
+    }
+
+    /// Where the erase was ordered whose notice an unverifiable retry waits for, if it waits for one.
+    fn awaited_notice(&self, error: &Anomaly) -> Result<Option<u64>> {
+        let rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) = error.kind else { return Ok(None) };
+        let owed = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0);
+        Ok(plan_step::retry_waits_for_notice(position, owed).then_some(position))
+    }
+
+    async fn hear_notice(&mut self, position: u64) -> Result<()> {
+        if self.database.authority().is_ok() {
+            self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        self.database.erasure().require_told(position).await?;
+        Ok(())
     }
 
     /// The receipt as a status may report it. One that names an erase waits until the erase reached its descendants: a
@@ -3664,18 +3818,10 @@ impl Writes<'_> {
     }
 
     async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<IdleMark>> {
-        self.database.refresh().await?;
-        let epoch = self.database.settled_prefix()?.authority;
-        if !self.asks_owner_time(after, through)? { return Ok(None); }
-        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-        const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
-        if self.database.options.monotonic.now() - writer.idle_since < IDLE_INTERVAL {
-            return Ok(None);
-        }
+        let epoch = self.refreshed_authority().await?;
+        if !self.samples_idle_time(after, through)? { return Ok(None); }
         self.sample_under(epoch).await?;
-        if !self.asks_owner_time(after, through)? { return Ok(None); }
-        let floor = self.head_floor()?;
-        if !self.pending_bound().is_some_and(|bound| moves_witness(floor.0, bound)) { return Ok(None); }
+        let Some(floor) = self.idle_witness_floor(after, through)? else { return Ok(None) };
         let at = self.append_idle_beacon(epoch).await?;
 
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
@@ -3684,23 +3830,47 @@ impl Writes<'_> {
         Ok(beacon_step::idle_mark(committed_lo.map(|lo| lo.0), floor.0).map(|lo| IdleMark { at, time: Timestamp(lo) }))
     }
 
-    async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
+    /// The authority of the settled prefix, once the writer has read its log to the end.
+    async fn refreshed_authority(&mut self) -> Result<AppendAuthority> {
         self.database.refresh().await?;
-        let epoch = self.database.settled_prefix()?.authority;
-        if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
-            return Ok(outcome);
-        }
+        Ok(self.database.settled_prefix()?.authority)
+    }
+
+    /// Whether the log is asked for the time on behalf of a reader that waits for `through`.
+    fn samples_idle_time(&self, after: Version, through: Version) -> Result<bool> {
+        const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+        if !self.asks_owner_time(after, through)? { return Ok(false); }
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
+        let idle = self.database.options.monotonic.now() - writer.idle_since;
+        Ok(has_rested(idle.as_nanos(), IDLE_INTERVAL.as_nanos()))
+    }
+
+    /// The time that the head witnesses already, where the reader still waits and a Beacon would witness a later one.
+    fn idle_witness_floor(&self, after: Version, through: Version) -> Result<Option<Timestamp>> {
+        if !self.asks_owner_time(after, through)? { return Ok(None); }
+        let floor = self.head_floor()?;
+        Ok(raises_witness(self.pending_bound(), floor.0).then_some(floor))
+    }
+
+    async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
+        let epoch = self.refreshed_authority().await?;
+        if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? { return Ok(outcome); }
         let window = self.sample_under(epoch).await?;
-        if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
-            return Ok(outcome);
+        if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? { return Ok(outcome); }
+        match self.judge_horizon(horizon, window.upper())? {
+            HorizonStep::Append => self.append_receipt_witness(epoch, horizon).await,
+            HorizonStep::RetrySoon => Ok(ReceiptWitness::RetrySoon),
+            HorizonStep::NotDue => Ok(ReceiptWitness::NotDue),
         }
+    }
+
+    fn judge_horizon(&self, horizon: Timestamp, upper: Timestamp) -> Result<HorizonStep> {
         let floor = self.head_floor()?;
         // Without a pending bound the log records one that is as high as the reading, so no Beacon would raise it.
-        match horizon_step(horizon.0, floor.0, self.pending_bound().unwrap_or(floor.0), window.upper().0) {
-            HorizonStep::Append => {}
-            HorizonStep::RetrySoon => return Ok(ReceiptWitness::RetrySoon),
-            HorizonStep::NotDue => return Ok(ReceiptWitness::NotDue),
-        }
+        Ok(horizon_step(horizon.0, floor.0, self.pending_bound().unwrap_or(floor.0), upper.0))
+    }
+
+    async fn append_receipt_witness(&mut self, epoch: AppendAuthority, horizon: Timestamp) -> Result<ReceiptWitness> {
         let at = self.append_idle_beacon(epoch).await?;
         self.publish_head(epoch).await?;
         let (committed_ok, published_ok) = (self.committed_reaches(horizon)?, self.published_reaches(horizon)?);
@@ -3711,21 +3881,10 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<rtdb_log::CommittedPacket> {
-        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked) {
-            self.database.require_prefix()?.transactions.head().meta.inherited_birth_admission()?
-        } else {
-            None
-        };
+        let inherited = self.inherited_admission(&genesis)?;
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let census = self.database.persist_birth_census(writer_epoch, at).await?;
-        let mut sections = Vec::new();
-        if let Some(admission) = inherited {
-            sections.push(rtdb_storage_encoding::schema::Framed::encode(&admission)?);
-        }
-        if let Some(birth) = &census {
-            sections.push(birth.section.clone());
-        }
-        let sections = RecordSections::plain(rtdb_history::Entry::new(sections)?)?;
+        let sections = birth_sections(inherited, census.as_ref())?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.carry(sections);
         write.genesis = Some(genesis);
@@ -3734,6 +3893,14 @@ impl Writes<'_> {
             self.database.claim_birth_census(at, birth).await?;
         }
         self.database.kept_packets.holding(at).ok_or_else(|| order_error("The committed birth record was not kept"))
+    }
+
+    /// The schemas that a fork's birth admits for its parent. No other birth inherits any.
+    fn inherited_admission(
+        &self, genesis: &rtdb_tx::log_entry::GenesisAppend,
+    ) -> Result<Option<rtdb_history::admission::SchemaAdmitted>> {
+        if !matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked) { return Ok(None); }
+        self.database.require_prefix()?.transactions.head().meta.inherited_birth_admission()
     }
 
     pub(super) async fn append_sections(
@@ -3765,17 +3932,7 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
         let meta = self.database.head_under_next_witness()?;
-        if let Some(enrollment) = pin.original_at {
-            let held = meta.pin(&pin.name)
-                .filter(|held| desk_step::same_pin(
-                    held.at, held.cursor_started.map(|time| time.0), held.expires.0,
-                    enrollment.0, pin.cursor_started, pin.expires,
-                ))
-                .ok_or_else(|| Anomaly::from_code(rtdb_fold_contract::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
-            if pin.after.is_some_and(|requested| held.covers_acknowledgement(requested)) {
-                return Ok(enrollment);
-            }
-        }
+        if let Some(enrollment) = acknowledged_enrollment(&meta, &pin)? { return Ok(enrollment); }
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let version = self.database.require_prefix()?.stream.version(at)?;
         let section = rtdb_storage_encoding::schema::Framed::encode(&pin)?;
@@ -3931,6 +4088,22 @@ impl Writes<'_> {
     }
 }
 
+fn unplaced_receipt(detail: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail)
+}
+
+/// Refuses a chain of losses that does not lead, each to the next, to the database of `head`.
+fn require_continued_loss(head: &HeadState, chain: &[rtdb_reclaim_ledger::collection::ContinuedLoss]) -> Result<()> {
+    let linked = chain.iter().zip(chain.iter().skip(1)).all(|(lost, next)| lost.successor() == next.database());
+    let last = chain.last().map(|loss| (loss.database().as_u128(), loss.successor().as_u128()));
+    let database = u128::from_be_bytes(head.cut().basis.database_id());
+    let predecessor = head.meta.succeeds_loss().map(u128::from_be_bytes);
+    if !plan_step::continues_loss_step(linked, last, database, predecessor) {
+        return Err(unplaced_receipt("This database does not continue the lost history"));
+    }
+    Ok(())
+}
+
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
@@ -3947,23 +4120,14 @@ impl WriteView<'_> {
         &self, current: &ReceiptsNow, chain: &[rtdb_reclaim_ledger::collection::ContinuedLoss], key: &rtdb_domain::retry_identity::RetryIdentity,
         namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<Receipt>> {
-        let unplaced = |detail| Anomaly::from_code(
-            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
-        );
         let head = self.database.applied_head()?;
-        let linked = chain.windows(2).all(|pair| pair[0].successor() == pair[1].database());
-        let last = chain.last().map(|loss| (loss.database().as_u128(), loss.successor().as_u128()));
-        let database = u128::from_be_bytes(head.cut().basis.database_id());
-        let predecessor = head.meta.succeeds_loss().map(u128::from_be_bytes);
-        if !plan_step::continues_loss_step(linked, last, database, predecessor) {
-            return Err(unplaced("This database does not continue the lost history"));
-        }
+        require_continued_loss(&head, chain)?;
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let successors: Vec<_> = chain.iter().map(|loss| loss.successor().into_bytes()).collect();
         if !rtdb_fold_core::ancestry::Ancestor::inherits_origin(
             head.meta.ancestors(), &successors, receipt.basis.database_id(), receipt.basis.position(),
         ) {
-            return Err(unplaced("The receipt under this key is not on the lost history"));
+            return Err(unplaced_receipt("The receipt under this key is not on the lost history"));
         }
         Ok(Some(receipt))
     }
@@ -4055,25 +4219,37 @@ impl Append {
     }
 }
 
+/// The candidate that a decision appends, or the answer that it gives without an append.
+fn ordered_candidate(decision: SpeculationDecision) -> Result<std::result::Result<UnpublishedDecision, Unsent>> {
+    match decision {
+        SpeculationDecision::Append(candidate) => Ok(Ok(candidate)),
+        SpeculationDecision::Answer(receipt) => Ok(Err(Unsent::Judged(receipt))),
+        SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
+        SpeculationDecision::NeedReads(_) => Err(order_error("A decision asked for reads after its read rounds ended")),
+        SpeculationDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
+    }
+}
+
+fn first_armed_expiry(candidate: &UnpublishedDecision) -> Option<i64> {
+    candidate.write().automatic_expiries().iter().fold(None, |held, (entry, armed)| {
+        desk_step::earliest_step(held, armed.then_some(entry.at_micros))
+    })
+}
+
 /// Installs an admitted transaction candidate and takes its grant in the same writer turn.
 fn stage_ordered(
     writer: &mut Speculation, decision: SpeculationDecision, grant: super::sequencer::Grant,
     writer_epoch: AppendAuthority, stream: FrameCoordinates,
     family_mask_read: rtdb_fold_core::erasure::LedgerMark,
 ) -> Result<Planned> {
-    let candidate = match decision {
-        SpeculationDecision::Answer(receipt) => return Ok(Planned::Answer(Unsent::Judged(receipt))),
-        SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),
-        SpeculationDecision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
-        SpeculationDecision::Publication(_) => return Err(order_error("A transaction request produced a publication decision")),
-        SpeculationDecision::Append(candidate) => candidate,
+    let candidate = match ordered_candidate(decision)? {
+        Ok(candidate) => candidate,
+        Err(unsent) => return Ok(Planned::Answer(unsent)),
     };
     let version = Version(candidate.cut().basis.position());
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
-    let armed_expiry_micros = candidate.write().automatic_expiries().iter().fold(None, |held, (entry, armed)| {
-        desk_step::earliest_step(held, armed.then_some(entry.at_micros))
-    });
+    let armed_expiry_micros = first_armed_expiry(&candidate);
     let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
@@ -4143,17 +4319,24 @@ impl Anchor {
 /// and their release and materialization, history pins and their release, the history window).
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
     use rtdb_storage_encoding::schema::Schema;
-    let ordering = match record {
-        Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
-        _ => None,
-    };
     let beside_batch = sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_some();
     let controls = sections.sections().iter()
-        .filter(|section| SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control))
-        .filter(|section| desk_step::anchors_alone(
-            section.family() == rtdb_fold_persisted::history::StagingRootEdit::NAME, beside_batch))
+        .filter(|section| anchors_itself(section, beside_batch))
         .map(|section| Anchor::Control { section: section.clone(), version });
-    ordering.into_iter().chain(controls).collect()
+    turn_anchor(record).into_iter().chain(controls).collect()
+}
+
+fn turn_anchor(record: &Record) -> Option<Anchor> {
+    match record {
+        Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
+        _ => None,
+    }
+}
+
+fn anchors_itself(section: &rtdb_history::Section, beside_batch: bool) -> bool {
+    use rtdb_storage_encoding::schema::Schema;
+    SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control)
+        && desk_step::anchors_alone(section.family() == rtdb_fold_persisted::history::StagingRootEdit::NAME, beside_batch)
 }
 
 #[cfg(test)]

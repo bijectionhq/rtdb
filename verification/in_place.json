@@ -239368,7 +239368,12 @@
         "rtdb_writer::pipeline::writer::publication_turn::absorbed": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_write": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutSubmissionKind::of_control": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
-        "rtdb_writer::pipeline::log_pressure::relief_step::relief_work": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
+        "rtdb_writer::pipeline::log_pressure::relief_step::relief_work": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::first_failure": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::park_step::woken": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+        "rtdb_writer::pipeline::writer::park_step::after_look_up": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+        "rtdb_writer::pipeline::writer::beacon_step::raises_witness": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+        "rtdb_writer::pipeline::writer::beacon_step::has_rested": "rust/crates/writer/src/pipeline/writer/beacon_step.rs"
       },
       "controls": {
         "show_unregistered_head": {
@@ -247748,6 +247753,69 @@
           "find": "    match step {\n        Relief::Publish => ReliefWork::Publish,\n        Relief::Cut => ReliefWork::Cut,",
           "replace": "    match step {\n        Relief::Publish => ReliefWork::Publish,\n        Relief::Cut => ReliefWork::Publish,",
           "defect": "Publish a cut that was never taken."
+        },
+        "a_later_failure_hides_the_first": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::first_failure",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "        Some(first) => Some(first),",
+          "replace": "        Some(first) => match next { Some(later) => Some(later), None => Some(first) },",
+          "defect": "Report the last failure of a rewrite in place of the first."
+        },
+        "a_first_failure_is_dropped": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::first_failure",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "        Some(first) => Some(first),\n        None => next,",
+          "replace": "        Some(first) => Some(first),\n        None => None,",
+          "defect": "End a run of rewrites without the failure that it met."
+        },
+        "a_late_wait_orders_again": {
+          "function": "rtdb_writer::pipeline::writer::park_step::woken",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if heard && in_time {",
+          "replace": "if heard {",
+          "defect": "Order a submission again after its deadline."
+        },
+        "a_closed_fold_orders_again": {
+          "function": "rtdb_writer::pipeline::writer::park_step::woken",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if heard && in_time {",
+          "replace": "if in_time {",
+          "defect": "Order a submission again although the fold can no longer advance."
+        },
+        "a_look_up_without_a_page_goes_on": {
+          "function": "rtdb_writer::pipeline::writer::park_step::after_look_up",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "        Ok(false) => Err(refusal),",
+          "replace": "        Ok(false) => Ok(()),",
+          "defect": "Order a submission again after a round that read no page."
+        },
+        "a_look_up_hides_its_ending": {
+          "function": "rtdb_writer::pipeline::writer::park_step::after_look_up",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "        Err(ending) => Err(ending),",
+          "replace": "        Err(_) => Err(refusal),",
+          "defect": "Tell the first refusal where the read itself ended the submission."
+        },
+        "a_beacon_without_a_bound": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::raises_witness",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    let Some(lower) = pending else { return false };",
+          "replace": "    let Some(lower) = pending else { return true };",
+          "defect": "Append a Beacon that witnesses no later time."
+        },
+        "a_beacon_ignores_the_floor": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::raises_witness",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    let Some(lower) = pending else { return false };\n    moves_witness(floor, lower)",
+          "replace": "    let Some(_) = pending else { return false };\n    true",
+          "defect": "Append a Beacon although the head witnesses its bound already."
+        },
+        "an_idle_beacon_waits_past_its_interval": {
+          "function": "rtdb_writer::pipeline::writer::beacon_step::has_rested",
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    idle >= interval\n",
+          "replace": "    idle > interval\n",
+          "defect": "Refuse a Beacon at the end of its interval."
         }
       },
       "left_out": {

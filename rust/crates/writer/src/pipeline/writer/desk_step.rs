@@ -89,6 +89,18 @@ pub(super) fn earliest_step(held: Option<i64>, next: Option<i64>) -> Option<i64>
     }
 }
 
+/// The failure that a run of passes ends with: the first one, whatever failed after it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    held is Some ==> out == held,
+    held is None ==> out == next,
+))]
+pub(super) fn first_failure<E>(held: Option<E>, next: Option<E>) -> Option<E> {
+    match held {
+        Some(first) => Some(first),
+        None => next,
+    }
+}
+
 /// Generation numbers can repeat across incarnations, and a matching snapshot can lapse.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> same_incarnation && published == requested && live,
@@ -147,6 +159,14 @@ pub(super) fn same_pin(
 #[cfg(test)]
 mod admission_tests {
     use super::*;
+
+    #[test]
+    fn a_later_failure_does_not_hide_the_first() {
+        assert_eq!(first_failure(Some(1), Some(2)), Some(1));
+        assert_eq!(first_failure(Some(1), None), Some(1));
+        assert_eq!(first_failure(None, Some(2)), Some(2));
+        assert_eq!(first_failure::<u8>(None, None), None);
+    }
 
     #[test]
     fn a_live_generation_is_local_to_its_incarnation() {

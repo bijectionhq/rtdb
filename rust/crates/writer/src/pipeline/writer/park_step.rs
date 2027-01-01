@@ -60,6 +60,31 @@ pub(super) fn next_round(taken: u32, most: u32) -> Option<u32> {
     if taken < most { Some(taken + 1) } else { None }
 }
 
+/// Whether a submission is ordered again after its wait. `heard` says that the fold can still advance, and `in_time` that the
+/// deadline has not passed. Otherwise it ends with `refusal`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> heard && in_time,
+    out matches Err(ending) ==> ending == refusal,
+))]
+pub(super) fn woken<E>(heard: bool, in_time: bool, refusal: E) -> Result<(), E> {
+    if heard && in_time { Ok(()) } else { Err(refusal) }
+}
+
+/// How a submission goes on after its missing pages were read. A round that read none ends it with `refusal`, and a read that
+/// ends the submission says so itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> read == Ok::<bool, E>(true),
+    read == Ok::<bool, E>(false) ==> out == Err::<(), E>(refusal),
+    read matches Err(ending) ==> out == Err::<(), E>(ending),
+))]
+pub(super) fn after_look_up<E>(read: Result<bool, E>, refusal: E) -> Result<(), E> {
+    match read {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(refusal),
+        Err(ending) => Err(ending),
+    }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RefusalAction { Wait, Lookup, Answer }
@@ -74,6 +99,17 @@ pub(super) fn refusal_action(waits: bool, lacks_answers: bool) -> RefusalAction 
     if waits { RefusalAction::Wait }
     else if lacks_answers { RefusalAction::Lookup }
     else { RefusalAction::Answer }
+}
+
+#[cfg(test)]
+#[test]
+fn a_wait_ends_with_the_refusal_unless_it_was_heard_in_time() {
+    assert_eq!(woken(true, true, 7), Ok(()));
+    assert_eq!(woken(false, true, 7), Err(7));
+    assert_eq!(woken(true, false, 7), Err(7));
+    assert_eq!(after_look_up(Ok(true), 7), Ok(()));
+    assert_eq!(after_look_up(Ok(false), 7), Err(7));
+    assert_eq!(after_look_up(Err(9), 7), Err(9));
 }
 
 #[cfg(test)]

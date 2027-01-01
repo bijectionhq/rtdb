@@ -54,6 +54,21 @@ pub(super) fn moves_witness(floor: i64, lower: i64) -> bool {
     floor < lower && lower < i64::MAX - 1
 }
 
+/// Whether the bound that the next record folds moves the head's. Without one, a Beacon would witness nothing new.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (pending matches Some(lower) && floor < lower && recordable(lower)),
+))]
+pub(super) fn raises_witness(pending: Option<i64>, floor: i64) -> bool {
+    let Some(lower) = pending else { return false };
+    moves_witness(floor, lower)
+}
+
+/// Whether a writer that appended nothing for `idle` may append a Beacon, at most one in each `interval`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> idle < interval))]
+pub(super) fn has_rested(idle: u128, interval: u128) -> bool {
+    idle >= interval
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(horizon, floor, lower, upper)))]
 pub(super) fn horizon_step(horizon: i64, floor: i64, lower: i64, upper: i64) -> HorizonStep {
     if lower >= i64::MAX - 1 { return HorizonStep::NotDue; }
