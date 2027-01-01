@@ -152,11 +152,14 @@ impl PageTest {
             _ => return Ok(Self::Always),
         };
         let Value::Utf8(text) = value else { return Ok(Self::Always) };
-        let Some((prefix, _)) = text.split_once(['%', '_']) else {
-            return Self::equal(Compared::of(column, zone), value, seed);
+        use page_metadata_step::LikeProbe;
+        let run = text.split_once(['%', '_']).map(|(prefix, _)| prefix.as_bytes());
+        let prefix = match page_metadata_step::like_probe(run) {
+            LikeProbe::Exact => return Self::equal(Compared::of(column, zone), value, seed),
+            LikeProbe::Unbounded => return Ok(Self::Always),
+            LikeProbe::Prefix(bytes) => bytes,
         };
-        if prefix.is_empty() { return Ok(Self::Always); }
-        let (start, end) = prefix_range(byte_bound_prefix(prefix.as_bytes()).to_vec());
+        let (start, end) = prefix_range(byte_bound_prefix(prefix).to_vec());
         Ok(Self::Column(ColumnTest::BytePrefix { column: column.name.clone(), start, end }))
     }
 

@@ -1484,8 +1484,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             at += 1;
             let Some(header) = self.visible_head(rows, ordinal, raw, cap, true)? else { continue; };
             let ControlFlow::Break(fragment) = point.resolve(header)? else { continue; };
-            if headers.get(at).is_some_and(|next| next.iid == raw.iid) {
-                let id = u128::from_be_bytes(raw.iid.0);
+            let next = headers.get(at).map(|header| u128::from_be_bytes(header.iid.0));
+            if let Some(id) = partition_step::skip_versions(u128::from_be_bytes(raw.iid.0), next) {
                 at = rows.after_iid_index(at, id)?.unwrap_or(headers.len());
             }
             let Some(fragment) = fragment else { continue; };

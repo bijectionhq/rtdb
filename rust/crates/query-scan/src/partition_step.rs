@@ -389,6 +389,17 @@ pub fn cold_second_pass_needed(
 
 pub(crate) enum TaskSource { Buffered, Deferred, Planned }
 
+/// Seek past older versions only when the cursor still names the settled IID.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if next == Some(settled) { Some(settled) } else { None },
+))]
+pub(crate) fn skip_versions(settled: u128, next: Option<u128>) -> Option<u128> {
+    match next {
+        Some(id) => if id == settled { Some(id) } else { None },
+        None => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !loaded && planned,
 ))]
@@ -483,6 +494,13 @@ pub(crate) fn completed_workers<T>(outcome: Option<(T, bool)>) -> Option<T> {
 #[cfg(test)]
 mod partition_decisions {
     use super::*;
+
+    #[test]
+    fn a_settled_point_skips_only_its_own_remaining_versions() {
+        assert_eq!(skip_versions(7, Some(7)), Some(7));
+        assert_eq!(skip_versions(7, Some(8)), None);
+        assert_eq!(skip_versions(7, None), None);
+    }
 
     #[test]
     fn buffered_work_precedes_deferred_and_planned_work() {

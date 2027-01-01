@@ -151019,6 +151019,8 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::partition_step::skip_versions": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::like_probe": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::partition_step::text_operations": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::temporal_endpoint": "rust/crates/query-scan/src/partition_step.rs",
         "rtdb_query_scan::partition_step::task_source": "rust/crates/query-scan/src/partition_step.rs",
@@ -151193,6 +151195,20 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "point_skips_next_iid": {
+          "function": "rtdb_query_scan::partition_step::skip_versions",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "if id == settled { Some(id) }",
+          "replace": "if id != settled { Some(id) }",
+          "defect": "Skip the first version of the next distinct IID."
+        },
+        "like_leading_wildcard_probes_equality": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::like_probe",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "if bytes.is_empty() { LikeProbe::Unbounded }",
+          "replace": "if bytes.is_empty() { LikeProbe::Exact }",
+          "defect": "Probe equality for a pattern starting with a wildcard."
+        },
         "query_scan_text_operations": {
           "function": "rtdb_query_scan::partition_step::text_operations",
           "file": "rust/crates/query-scan/src/partition_step.rs",

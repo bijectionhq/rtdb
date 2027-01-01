@@ -27774,6 +27774,7 @@ rust/crates/query-scan/src/page_metadata.rs	holds_beside	shell	projects the root
 rust/crates/query-scan/src/page_metadata.rs	is_byte_backed	shell	names the kinds that are stored as bytes
 rust/crates/query-scan/src/page_metadata.rs	is_constant	shell	names the two kinds of constant expressions
 rust/crates/query-scan/src/page_metadata.rs	is_ordering	shell	names the five comparisons that a summary tests
+rust/crates/query-scan/src/page_metadata.rs	like	shell	Evaluates the UTF-8 pattern and constructs the equality or byte-range test selected by like_probe
 rust/crates/query-scan/src/page_metadata.rs	matches	shell	asks `may_match` of the statistics of a page
 rust/crates/query-scan/src/page_metadata.rs	matches_zone_map	shell	asks `may_match` of the zone map of a page
 rust/crates/query-scan/src/page_metadata.rs	may_hold_bytes	shell	hands the bounds and the filter of a column to their rules
@@ -27809,6 +27810,7 @@ rust/crates/query-scan/src/partition.rs	admit	shell	thin partition scan wrapper 
 rust/crates/query-scan/src/partition.rs	admit_head_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	advance_head	shell	consumes the ordered head and supplies its page successor to row_heads
 rust/crates/query-scan/src/partition.rs	after_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	after_iid_index	shell	Supplies page length and fallible big-endian IID reads to row_heads::later_row
 rust/crates/query-scan/src/partition.rs	all_rows_are_puts	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	append_live_summaries	shell	reserves space and numbers live pages after the catalog summaries
 rust/crates/query-scan/src/partition.rs	apply_selection	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27845,6 +27847,7 @@ rust/crates/query-scan/src/partition.rs	filter_group	shell	evaluates and gathers
 rust/crates/query-scan/src/partition.rs	gather_group	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	gather_nullness_column	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	header	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	headers	shell	Borrows live or file headers and projects an absent page to the empty slice
 rust/crates/query-scan/src/partition.rs	history_resolver	shell	opens a resolver with the admitted basis and scan memory
 rust/crates/query-scan/src/partition.rs	iid_scope	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	independent_tasks	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27882,6 +27885,7 @@ rust/crates/query-scan/src/partition.rs	page	shell	thin partition scan wrapper d
 rust/crates/query-scan/src/partition.rs	page_descriptor_bytes	shell	reads the page reservation size when present
 rust/crates/query-scan/src/partition.rs	parallel_reservation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	path_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
+rust/crates/query-scan/src/partition.rs	resolve_point_page	shell	Drives cancellation, visibility, point resolution and row emission, using skip_versions and later_row to leave a settled IID before winner filtering
 rust/crates/query-scan/src/point_settling.rs	admits	shell	passes temporal summary fields and the system upper endpoint to page_counts
 rust/crates/query-scan/src/point_settling.rs	page_turn	shell	collects open IIDs for turn and records every open IID for later pages
 rust/crates/query-scan/src/point_settling.rs	point_resolver	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -28025,6 +28029,7 @@ rust/crates/query-scan/src/source.rs	keep_selected	shell	retains selected pages 
 rust/crates/query-scan/src/source.rs	take	shell	removes a funded page and transfers its reservation to the index batch
 rust/crates/query-scan/src/source.rs	visit_buffered_pages	shell	queues ordered page reads and drains outstanding work on memory exhaustion
 rust/crates/query-scan/src/source.rs	visit_window	shell	delivers ordered read outcomes through visit_result and drains on memory exhaustion
+rust/crates/query-scan/src/visibility.rs	admits_located_winner	shell	Runs the recheck hook and short-circuits ShownRows::admits and StatementScope::admits_winner before reading stored expiry for expiry_live_at
 rust/crates/query-scan/src/visibility.rs	admits_winner	shell	reads winning rows and applies label access and stored expiry checks
 rust/crates/query-scan/src/visibility.rs	check_dropped_types	shell	looks up retyped projected columns when visibility_step requires a generation check
 rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	passes the last window instant to judged_at with the snapshot expiry clock only for default and all-time scans

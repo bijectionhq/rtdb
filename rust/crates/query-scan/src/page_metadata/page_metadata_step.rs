@@ -8,6 +8,25 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum LikeProbe<'a> { Exact, Prefix(&'a [u8]), Unbounded }
+
+/// A missing wildcard and a wildcard at byte zero require different probes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Exact) <==> (run is None),
+        run matches Some(bytes) ==> out == if bytes.len() == 0 {
+            LikeProbe::Unbounded
+        } else {
+            LikeProbe::Prefix(bytes)
+        },
+))]
+pub(super) fn like_probe(run: Option<&[u8]>) -> LikeProbe<'_> {
+    match run {
+        None => LikeProbe::Exact,
+        Some(bytes) => if bytes.is_empty() { LikeProbe::Unbounded } else { LikeProbe::Prefix(bytes) },
+    }
+}
+
 /// On which side of a comparison the tested column stands.
 #[derive(Clone, Copy)]
 pub(super) enum Side {
@@ -183,6 +202,14 @@ pub(super) fn unique<T>(first: Option<T>, ambiguous: bool) -> Option<T> {
 ))]
 pub(super) fn numeric_beside(ordering: bool, other: bool) -> bool {
     ordering && other
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_pattern_without_wildcards_probes_equality() {
+    assert!(matches!(like_probe(None), LikeProbe::Exact));
+    assert!(matches!(like_probe(Some(b"")), LikeProbe::Unbounded));
+    assert!(matches!(like_probe(Some(b"abc")), LikeProbe::Prefix(bytes) if bytes == b"abc"));
 }
 
 #[cfg(test)]
