@@ -963,15 +963,15 @@ impl FundedBatch {
     /// Zero-copy slice across every column, keeping each column's allocation owners.
     pub fn slice(&self, offset: usize, length: usize) -> Result<Self> {
         check_slice(offset, length, self.num_rows())?;
-        let columns = self
-            .columns
-            .iter()
-            .map(|col| col.slice(offset, length))
-            .collect::<Result<Vec<_>>>()?;
+        // The record batch holds the arrays of the columns, so each is sliced once.
+        let record_batch = self.record_batch.slice(offset, length);
+        let columns = self.columns.iter().zip(record_batch.columns())
+            .map(|(column, array)| FundedColumn { array: Arc::clone(array), owners: Arc::clone(&column.owners) })
+            .collect();
         Ok(Self {
             schema: Arc::clone(&self.schema),
             columns,
-            record_batch: self.record_batch.slice(offset, length),
+            record_batch,
             schema_reservation: self.schema_reservation.clone(),
         })
     }
@@ -1260,6 +1260,12 @@ mod shared_allocation_tests {
         let budget = MemoryBudget::new(body.capacity() + descriptors);
         let funded = FundedBatch::admit_raw(batch.clone(), &budget).unwrap();
         assert_eq!(funded.retained_bytes(), body.capacity() + descriptors);
+
+        let slice = funded.slice(1, 2).unwrap();
+        assert_eq!(slice.as_record_batch(), &batch.slice(1, 2));
+        assert!(slice.columns().iter().zip(slice.as_record_batch().columns()).all(|(column, array)| Arc::ptr_eq(column.array(), array)));
+        assert_eq!(slice.retained_bytes(), funded.retained_bytes(), "a slice keeps the owners of its columns");
+        assert!(funded.slice(3, 2).is_err());
         assert!(FundedBatch::admit_raw(batch, &MemoryBudget::new(body.capacity() + descriptors - 1)).is_err());
     }
 

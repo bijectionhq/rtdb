@@ -523,6 +523,33 @@ fn table_write_declarations_join_the_written_types_as_declare_column_types_does(
     }
 }
 
+#[test]
+fn writes_of_the_slices_of_one_batch_share_the_types_that_each_would_derive() {
+    use rtdb_storage_encoding::logical::ScalarType;
+    let memory = MemoryBudget::new(1 << 20);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let batch_of = |columns: &[&str]| {
+        let events: Vec<_> = (0..3u8).map(|row| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([row; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(columns.iter().map(|name| ((*name).to_owned(), Value::Utf8("x".into()))).collect()),
+            recency: None,
+        }).collect();
+        IndexBatch::from_events(&events, &StructFields::new(), &memory).unwrap()
+    };
+    let declared = StructFields::from([("b".to_owned(), text.clone().maybe())]);
+    let types = StructFields::from([("a".to_owned(), text.maybe())]);
+    let write_of = |rows: &Arc<IndexBatch>| TableWrite::new(types.clone(), Some(Arc::clone(rows))).with_declarations(declared.clone());
+    let batch = batch_of(&["a"]);
+    let first = write_of(&batch.slice(0..1, &memory).unwrap());
+    let rest = batch.slice(1..3, &memory).unwrap();
+    let shared = first.with_rows_of_same_types(&rest).unwrap();
+    assert!(std::ptr::eq(shared.column_types(), first.column_types()) && std::ptr::eq(shared.declared_columns(), first.declared_columns()));
+    assert!(identical_types(shared.column_types(), write_of(&rest).column_types()));
+    assert_eq!(shared.row_count(), 2);
+    assert!(first.with_rows_of_same_types(&batch_of(&["a", "b"])).is_none(), "rows of other types have a write of their own");
+    assert!(TableWrite::new(types.clone(), None).with_rows_of_same_types(&rest).is_none());
+}
+
 mod row_column_type_tests {
     use super::*;
 use arrow_array::Array;

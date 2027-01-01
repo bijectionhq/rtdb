@@ -465,13 +465,27 @@ impl Unnamed {
         Ok(Self { floor, kept })
     }
 
-    fn covers(&self, index: &LiveTable, name: &TableRef, event: &PageEvent) -> Result<bool> {
-        let Some((kind, indexed)) = Index::named(name) else { return Ok(false) };
-        let reached = self.kept.get(&indexed.table_ref());
+    /// The entries that go of the index table `name`. None where such an erase did not reach the table that it indexes.
+    fn of_index(&self, name: &TableRef) -> Option<UnnamedEntries<'_>> {
+        if self.kept.is_empty() { return None; }
+        let (kind, indexed) = Index::named(name)?;
+        Some(UnnamedEntries { floor: self.floor, kind, reached: self.kept.get(&indexed.table_ref())? })
+    }
+}
+
+/// What [`Unnamed`] takes from one index table.
+struct UnnamedEntries<'a> {
+    floor: u64,
+    kind: Index,
+    reached: &'a (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>),
+}
+
+impl UnnamedEntries<'_> {
+    fn covers(&self, index: &LiveTable, event: &PageEvent) -> Result<bool> {
         let at = event.header().version().transaction_version().0;
-        let Some((keys, places)) = fold_step::index_candidate(reached, at, self.floor) else { return Ok(false) };
+        let Some((keys, places)) = fold_step::index_candidate(Some(self.reached), at, self.floor) else { return Ok(false) };
         let survives = put_id(event, index)?.map(|entry| {
-            let (survivors, target) = fold_step::index_target(keys, places, kind.row_of(&entry), entry);
+            let (survivors, target) = fold_step::index_target(keys, places, self.kind.row_of(&entry), entry);
             survivors.contains(&target)
         });
         Ok(fold_step::omit_index_entry(survives))
@@ -492,9 +506,11 @@ impl Table {
     ) -> Result<(Self, bool)> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
         let mut events = Vec::new();
+        let unnamed = unnamed.of_index(name);
         for batch in table.batches() {
             for event in batch.view().page_events()? {
-                if !unnamed.covers(table, name, &event)? { events.push(event); }
+                let covered = match &unnamed { Some(entries) => entries.covers(table, &event)?, None => false };
+                if !covered { events.push(event); }
             }
         }
         let omitted = events.len() != table.row_count() as usize;
@@ -609,10 +625,17 @@ fn table_writes(tables: BTreeMap<TableRef, Table>, version: Version, memory: &Ar
         } else {
             rows.insert(version.0, vec![]);
         }
+        let declarations = Arc::new(table.declarations);
+        // The rows of one stream batch share their types, and so do the writes of its transactions.
+        let mut last: Option<TableWrite> = None;
         for (position, runs) in rows {
             let batch = rows_of_version(&runs, &table.types, memory)?;
-            let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone())
-                .with_placement(table.placement.clone());
+            let shared = batch.as_ref().and_then(|rows| last.as_ref()?.with_rows_of_same_types(rows));
+            let write = shared.unwrap_or_else(|| {
+                TableWrite::new(table.types.clone(), batch).with_declarations(Arc::clone(&declarations))
+                    .with_placement(table.placement.clone())
+            });
+            last = Some(write.clone());
             writes.entry(position).or_default().insert(name.clone(), write);
         }
     }

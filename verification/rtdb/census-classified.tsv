@@ -10286,6 +10286,7 @@ rust/crates/embedded/src/checkpoint.rs	layout	shell	Collects the field names and
 rust/crates/embedded/src/checkpoint.rs	measure	shell	Measures the captured successor with the checkpoint bincode options and retains its stream layouts.
 rust/crates/embedded/src/checkpoint.rs	measured	shell	Records an exact image length with its replaceable register contribution, retaining the whole charge when that contribution is unavailable.
 rust/crates/embedded/src/checkpoint.rs	of	shell	Collects surviving put keys and their encoded places from frozen batches of each reached table.
+rust/crates/embedded/src/checkpoint.rs	of_index	shell	names the index and gives the surviving keys and places of its table when an erase reached it
 rust/crates/embedded/src/checkpoint.rs	plain_slot_bytes	shell	Names the fixed Arrow slot of each scalar kind, and none for a kind that declares its own width.
 rust/crates/embedded/src/checkpoint.rs	put_id	shell	Decodes a binary identifier only for the column selected by put_column.
 rust/crates/embedded/src/checkpoint.rs	put_struct_fields	shell	Finds the struct fields of the put leg in the op union of an Arrow schema, and none under any other layout.
@@ -14946,6 +14947,7 @@ rust/crates/fold-persisted/src/live/state/staged.rs	staged_segments	shell	makes 
 rust/crates/fold-persisted/src/live/state/staged.rs	valid_places	shell	finds the two columns of the valid time
 rust/crates/fold-persisted/src/live/state/staged.rs	with_declarations	shell	declares the columns that are given
 rust/crates/fold-persisted/src/live/state/staged.rs	with_labels	shell	keeps the labels sorted and once each
+rust/crates/fold-persisted/src/live/state/staged.rs	with_rows_of_same_types	shell	shares the types when the rows have the same type object
 rust/crates/fold-persisted/src/live/state/table.rs	align_chunk	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	align_chunk_field	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	align_operation_child	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step

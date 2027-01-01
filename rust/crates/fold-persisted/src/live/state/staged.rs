@@ -47,7 +47,7 @@ fn ordinal_in(header: &EventHeader, own: TxId) -> Option<u64> {
 #[derive(Clone, Debug)]
 pub struct TableWrite {
     pub(super) column_types: Arc<StructFields<LogicalType>>,
-    pub(super) declared_columns: StructFields<LogicalType>,
+    pub(super) declared_columns: Arc<StructFields<LogicalType>>,
     pub(super) batch: Option<Arc<IndexBatch>>,
     /// The placement class this write declares for its table (SHARD-v1 §7); `Home` declares none.
     pub(super) placement: rtdb_storage_encoding::id::PlacementClass,
@@ -59,7 +59,7 @@ impl TableWrite {
             Some(batch) => Arc::new(declare_column_types(batch.put_types(), &column_types)),
             None => Arc::new(column_types),
         };
-        Self { column_types, declared_columns: StructFields::new(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
+        Self { column_types, declared_columns: Arc::default(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
     }
     /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
     pub fn with_placement(mut self, placement: rtdb_storage_encoding::id::PlacementClass) -> Self {
@@ -67,7 +67,14 @@ impl TableWrite {
         self
     }
     pub fn placement(&self) -> &rtdb_storage_encoding::id::PlacementClass { &self.placement }
-    pub fn with_declarations(mut self, declared_columns: StructFields<LogicalType>) -> Self {
+    /// This write with the rows `rows`, sharing its types. None where the type object of the rows is another one than that of
+    /// its own rows: the types of the write then have to be derived from theirs.
+    pub fn with_rows_of_same_types(&self, rows: &Arc<IndexBatch>) -> Option<Self> {
+        let own = self.batch.as_ref()?;
+        Arc::ptr_eq(own.put_types_arc(), rows.put_types_arc()).then(|| Self { batch: Some(Arc::clone(rows)), ..self.clone() })
+    }
+    pub fn with_declarations(mut self, declared_columns: impl Into<Arc<StructFields<LogicalType>>>) -> Self {
+        let declared_columns = declared_columns.into();
         if !declared_columns.is_empty() {
             self.column_types = Arc::new(declare_column_types(&self.column_types, &declared_columns));
         }
