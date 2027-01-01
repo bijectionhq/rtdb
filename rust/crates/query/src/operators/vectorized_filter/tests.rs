@@ -99,13 +99,99 @@ fn text_members_borrow_the_program_and_each_executions_parameters() {
     for (param, row) in [("two", 2), ("three", 3)] {
         exec.expressions.parameters = Arc::new(BoundParameters::infer(vec![Value::Utf8(param.into())], memory).unwrap());
         let bound = exec.expressions.parameters.get(0).unwrap().unwrap();
-        assert!(std::ptr::eq(unwrap_literal_or_param(&values[0], &exec.expressions).unwrap(), value));
-        assert!(std::ptr::eq(unwrap_literal_or_param(&values[1], &exec.expressions).unwrap(), bound));
+        assert!(std::ptr::eq(known_scalar(&values[0], &exec.expressions).unwrap(), value));
+        assert!(std::ptr::eq(known_scalar(&values[1], &exec.expressions).unwrap(), bound));
         let before = memory.used_bytes();
         let truth = try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap();
         assert_eq!(truth, (0..5).map(|i| (i == 0 || i == row).then_some(true)).collect::<Vec<_>>());
         assert_eq!(memory.used_bytes(), before);
     }
+}
+
+fn arrow_parameter(array: ArrayRef, ty: LogicalType, row: usize, memory: &Arc<MemoryBudget>) -> Arc<BoundParameters> {
+    let rows = array.len();
+    let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("p", &ty).unwrap()]));
+    let column = rtdb_columnar::FundedColumn::admit_raw(array, &MemoryBudget::new(1 << 24)).unwrap();
+    let batch = rtdb_columnar::FundedBatch::from_columns(schema, vec![column], rows).unwrap();
+    Arc::new(BoundParameters::from_arrow(batch, row, vec![ty], memory).unwrap())
+}
+
+#[test]
+fn sliced_arrow_arguments_match_checked_reading_without_populating_scalar_slots() {
+    use arrow_array::{Float64Array, TimestampMicrosecondArray};
+    let mut exec = TestExecution::new(TestOptions::default(), 1 << 21);
+    let memory = &exec.context.memory;
+    let instant = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let arrays: [(ScalarType, ArrayRef); 6] = [
+        (ScalarType::I64, Arc::new(Int64Array::from(vec![Some(-2), None, Some(13)]))),
+        (ScalarType::F64, Arc::new(Float64Array::from(vec![Some(0.0), None, Some(-0.0)]))),
+        (ScalarType::Bool, Arc::new(BooleanArray::from(vec![Some(false), None, Some(true)]))),
+        (ScalarType::Utf8, Arc::new(StringArray::from(vec![Some("a"), None, Some("b")]))),
+        (ScalarType::Binary, Arc::new(BinaryArray::from(vec![Some(&b"x"[..]), None, Some(&b"yy"[..])]))),
+        (instant, Arc::new(TimestampMicrosecondArray::from(vec![Some(0), None, Some(2)]).with_timezone("UTC"))),
+    ];
+    for (ty, array) in arrays {
+        let (batch, schema) = page(array.clone(), ty.clone(), memory);
+        let data_type = LogicalType::Scalar(ty).maybe();
+        let parameter = Expr::Parameter { index: 0, data_type: data_type.clone() };
+        let column = schema.fields()[0].expression();
+        for expr in [
+            Expr::binary(BinaryOp::Eq, parameter.clone(), column.clone()),
+            Expr::In { expr: Box::new(column), values: vec![parameter.clone()], negated: true },
+            Expr::unary(UnaryOp::IsNull, parameter),
+        ] {
+            let program = Program::bind_builtin(&expr, &schema).unwrap();
+            for row in 0..2 {
+                exec.expressions.parameters = arrow_parameter(array.slice(1, 2), data_type.clone(), row, memory);
+                let before = memory.used_bytes();
+                let truth = try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap();
+                assert!(exec.expressions.parameters.known_value(0).is_none());
+                assert_eq!(memory.used_bytes(), before);
+                assert_eq!(truth, exec.expressions.eval_program_truth_fallback(&program, &batch).unwrap());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_pattern_larger_than_the_query_budget_stays_in_its_argument_buffer() {
+    let mut exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let (batch, schema) = page(Arc::new(StringArray::from(vec![None, Some("a"), Some("abc")])), ScalarType::Utf8, memory);
+    let data_type = LogicalType::Scalar(ScalarType::Utf8);
+    let pattern = Arc::new(StringArray::from(vec!["a%".to_owned(), "x".repeat(1 << 21)]));
+    let parameter = Expr::Parameter { index: 0, data_type: data_type.clone() };
+    let expr = Expr::Like {
+        expr: Box::new(schema.fields()[0].expression()), pattern: Box::new(parameter),
+        escape: None, case_insensitive: false, negated: false,
+    };
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    for row in [1, 0] {
+        exec.expressions.parameters = arrow_parameter(pattern.clone(), data_type.clone(), row, memory);
+        let before = memory.used_bytes();
+        let truth = try_eval_truth(&program, &batch, &exec.expressions).unwrap().unwrap();
+        assert_eq!(truth, [None, Some(row == 0), Some(row == 0)]);
+        assert_eq!(memory.used_bytes(), before);
+        assert!(exec.expressions.parameters.known_value(0).is_none());
+        if row == 1 { assert!(exec.expressions.parameters.get(0).unwrap_err().is_memory_exhausted()); }
+    }
+}
+
+#[test]
+fn a_checked_arrow_operand_is_read_only_for_rows_that_reach_it() {
+    let mut exec = TestExecution::new(TestOptions::default(), 1 << 21);
+    let memory = &exec.context.memory;
+    let (batch, schema) = page(Arc::new(Int64Array::from(vec![2, 3])), ScalarType::I64, memory);
+    let data_type = LogicalType::Scalar(ScalarType::Uri).maybe();
+    exec.expressions.parameters = arrow_parameter(Arc::new(StringArray::from(vec!["bad uri"])), data_type.clone(), 0, memory);
+    let test = Expr::unary(UnaryOp::IsNull, Expr::Parameter { index: 0, data_type });
+    let checked = Program::bind_builtin(&test, &schema).unwrap();
+    assert!(try_eval_truth(&checked, &batch, &exec.expressions).unwrap().is_none());
+    let skipped = Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(false)), test);
+    let program = Program::bind_builtin(&skipped, &schema).unwrap();
+    assert_eq!(exec.expressions.eval_program_truth(&program, &batch).unwrap(), [Some(false), Some(false)]);
+    let expected = exec.expressions.parameters.get(0).unwrap_err().code;
+    assert_eq!(exec.expressions.eval_program_truth(&checked, &batch).unwrap_err().code, expected);
 }
 
 #[test]

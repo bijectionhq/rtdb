@@ -522,7 +522,8 @@ enum FlatScalar<'a> {
 
 impl<'a> FlatScalar<'a> {
     fn bind(node: &'a ProgramNode, execution: &'a ExpressionExecution) -> Option<Self> {
-        Some(match unwrap_literal_or_param(node, execution)? {
+        let Some(value) = known_scalar(node, execution) else { return Self::arrow_parameter(node, execution) };
+        Some(match value {
             Value::Null | Value::Undefined => Self::Null,
             Value::I64(v) => Self::Integer(*v),
             Value::F64(v) => Self::Float(*v),
@@ -531,6 +532,43 @@ impl<'a> FlatScalar<'a> {
             Value::Binary(v) => Self::Bytes(v),
             Value::Timestamp { value, unit, timezone: Some(_) } => Self::Instant(*value, *unit),
             _ => return None,
+        })
+    }
+
+    /// Only plain cells whose physical value already has execution semantics can be borrowed.
+    /// A failed read declines the kernel.
+    /// ProgramRun reports it if a row reaches this operand.
+    fn arrow_parameter(node: &ProgramNode, execution: &'a ExpressionExecution) -> Option<Self> {
+        use rtdb_columnar::{ArrowCell, Raw};
+        use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::scalar_unit};
+
+        let ProgramNode::Lowered(LoweredNode::Parameter { index, .. }) = node else { return None };
+        let slot = index.as_usize();
+        if slot >= execution.parameters.width() { return None; }
+        let ArrowCell { array, field, row } = execution.parameters.arrow_cell(slot)?;
+        let readable = row < array.len() && array.nulls().is_none_or(|nulls| nulls.len() == array.len());
+        if !step::flat_layout(readable, array.data_type() == field.data_type(), field.metadata().len()) {
+            return None;
+        }
+        match field.data_type() {
+            DataType::Null => return field.is_nullable().then_some(Self::Null),
+            DataType::Int64 | DataType::Float64 | DataType::Boolean | DataType::Utf8 | DataType::Binary
+            | DataType::Timestamp(_, Some(_)) => {}
+            _ => return None,
+        }
+        let Ok(Some(cells)) = rtdb_columnar::Cells::open(array) else { return None };
+        Some(match cells.get(row) {
+            Ok(None) => Self::Null,
+            Ok(Some(Raw::I64(value))) => Self::Integer(value),
+            Ok(Some(Raw::F64(value))) => Self::Float(value),
+            Ok(Some(Raw::Bool(value))) => Self::Bool(value),
+            Ok(Some(Raw::Text(value))) => Self::Text(value),
+            Ok(Some(Raw::Bytes(value))) => Self::Bytes(value),
+            Ok(Some(Raw::Count64(value))) => {
+                let ColumnKind::Timestamp { unit, zoned: true } = cells.kind() else { return None };
+                Self::Instant(value, scalar_unit(unit))
+            }
+            Ok(Some(_)) | Err(_) => return None,
         })
     }
 
@@ -653,7 +691,7 @@ fn exact_nulls(data_type: &DataType) -> bool {
     )
 }
 
-fn unwrap_literal_or_param<'a>(node: &'a ProgramNode, execution: &'a ExpressionExecution) -> Option<&'a Value> {
+fn known_scalar<'a>(node: &'a ProgramNode, execution: &'a ExpressionExecution) -> Option<&'a Value> {
     match node {
         ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => Some(value),
         ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => {
@@ -664,7 +702,7 @@ fn unwrap_literal_or_param<'a>(node: &'a ProgramNode, execution: &'a ExpressionE
             }
         }
         ProgramNode::Lowered(LoweredNode::Parameter { index, .. }) => {
-            execution.parameters.get(index.as_usize()).ok().flatten()
+            execution.parameters.known_value(index.as_usize())
         }
         _ => None,
     }
@@ -695,11 +733,15 @@ fn try_eval_truth_bits(
     let memory = execution.context.memory();
     match node {
         ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => Ok(literal_truth(value, batch.len, memory)),
-        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
-            if matches!(inner.as_ref(), ProgramNode::Lowered(LoweredNode::Literal { .. })) =>
-        {
-            try_eval_truth_bits(inner, batch, execution)
-        }
+        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => match inner.as_ref() {
+            ProgramNode::Lowered(LoweredNode::Literal { .. }) => try_eval_truth_bits(inner, batch, execution),
+            ProgramNode::Lowered(LoweredNode::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull, input, .. })
+                if matches!(input.as_ref(), ProgramNode::Lowered(LoweredNode::Parameter { data_type, .. }) if data_type.nullable()) =>
+            {
+                try_eval_truth_bits(inner, batch, execution)
+            }
+            _ => Ok(None),
+        },
         ProgramNode::Lowered(LoweredNode::Column { index, data_type }) => Ok(column_truth(batch, *index, data_type, memory)),
         ProgramNode::Lowered(LoweredNode::Unary { op: UnaryOp::Not, input, .. }) => {
             Ok(try_eval_truth_bits(input, batch, execution)?.map(|truth| truth.map(TruthRows::negated)))
@@ -757,8 +799,10 @@ fn tested_truth(
         if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input {
             return Ok(column_presence(op, batch, *index, data_type, memory));
         }
-        if let Some(value) = unwrap_literal_or_param(input, execution) {
-            let present = (!is_sql_null(value)).then_some(true);
+        let absent = known_scalar(input, execution).map(is_sql_null)
+            .or_else(|| FlatScalar::arrow_parameter(input, execution).map(FlatScalar::is_null));
+        if let Some(absent) = absent {
+            let present = (!absent).then_some(true);
             return Ok(FundedTruth::constant(batch.len, present, memory).map(|truth| truth.map(|rows| rows.tested(test))));
         }
     }
