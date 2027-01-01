@@ -3453,7 +3453,16 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
     let pipeline = crate::WriterHandle::new(writer);
 
     pipeline.confirm_read().await.unwrap();
-    pipeline.confirmed_head().await.unwrap();
+    let held = pipeline.confirmed_head().await.unwrap();
+    let at = held.cut().basis;
+    let (meta, deadline, _, _, _, ancestors) =
+        pipeline.erase_inflight(at, held.meta.last_restore_marker()).await.unwrap();
+    assert_eq!(meta.head().basis, at);
+    assert_eq!(deadline, None);
+    assert!(ancestors.is_empty());
+    let wrong = Some(rtdb_storage_encoding::coord::Version(at.position() + 1));
+    let refusal = pipeline.erase_inflight(at, wrong).await.err().unwrap();
+    assert_eq!(refusal.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert_eq!(applied.load(std::sync::atomic::Ordering::Relaxed), 0);
 
     let receipt = pipeline.transact(put(1, 1, "first write")).await.unwrap();

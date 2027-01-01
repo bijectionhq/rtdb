@@ -378,6 +378,8 @@ impl WriterControl {
         None
     }
 
+    // Delivery only consults the folded erase history and ancestors. Use the same
+    // durable prefix and ledger admission as applied_head without projecting rows.
     async fn erase_ends(erasure: &super::super::erasure::ErasureView<'_>, position: u64, admitted: Timestamp) -> Result<Timestamp> {
         erasure.recorded_deadline(position, admitted).await
     }
@@ -393,7 +395,8 @@ impl WriterControl {
         Vec<(uuid::Uuid, Option<Option<u64>>)>,
     )> {
         db.refresh_for_delivery().await?;
-        let head = db.applied_head()?;
+        let head = db.durable_transactions()?.head();
+        db.erasure_reader.require_reading()?;
         let own = head.erases_since(held, restore)?;
         let erasure = db.erasure();
         let mut ends = Vec::with_capacity(own.len());
