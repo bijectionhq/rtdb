@@ -9587,6 +9587,7 @@ rust/crates/columnar/src/gather.rs	lent_metadata	shell	adds up the descriptors o
 rust/crates/columnar/src/gather.rs	lent_views	shell	gather_step::is_whole_column decides between the array and a slice of it
 rust/crates/columnar/src/gather.rs	pins_excess	shell	gather_w34_step sums the visible bytes and compact_backing compares them with the backing
 rust/crates/columnar/src/gather.rs	project_columns	shell	charges each column to the lease; detached copies the selections of a detaching order
+rust/crates/columnar/src/gather.rs	retain_join_spans	shell	Check both batch views with batch_step::join_span_fits, sum their widths with arguments_step::plus and pass the ordered column prefixes to retain_spans.
 rust/crates/columnar/src/gather.rs	retain_scalar_span	shell	lends the views that lent_metadata admits, or copies their rows once pins_excess says so
 rust/crates/columnar/src/gather.rs	assemble_span	shell	Assemble funded views under the metadata reservation.
 rust/crates/columnar/src/gather.rs	detached_fragments	shell	Materialize fragment arrays beside their charges and row picks.

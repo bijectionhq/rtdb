@@ -25,14 +25,14 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
 pub fn retain_join_spans(
     sides: [(&ColumnBatch, Range<usize>, usize); 2], memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
-    let [(_, first, left), (_, second, right)] = &sides;
+    let [(_, first, left), (_, _, right)] = &sides;
     let count = first.len();
-    if count != second.len() || sides.iter().any(|(batch, rows, width)| {
-        *width > batch.columns.len() || !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len)
+    if !sides.iter().all(|(batch, rows, width)| {
+        batch_step::join_span_fits(rows.start, rows.end, batch.len, count, *width, batch.columns.len())
     }) {
         return Ok(None);
     }
-    let width = left.checked_add(*right).ok_or_else(size_error)?;
+    let width = arguments_step::plus(*left, *right).ok_or_else(size_error)?;
     let spans = sides.into_iter().flat_map(|(batch, rows, width)| {
         (0..width).map(move |position| SpanColumn { batch, position, rows: rows.clone() })
     });

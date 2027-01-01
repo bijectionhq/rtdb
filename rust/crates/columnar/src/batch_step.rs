@@ -255,6 +255,16 @@ pub fn selected_rows_contiguous_precheck(start: usize, end: usize, len: usize) -
     start < end && end <= len
 }
 
+/// One side must supply the entire match run and its original column prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (start < end && end <= len && end - start == count && width <= columns),
+))]
+pub(crate) fn join_span_fits(
+    start: usize, end: usize, len: usize, count: usize, width: usize, columns: usize,
+) -> bool {
+    selected_rows_contiguous_precheck(start, end, len) && end - start == count && width <= columns
+}
+
 /// Whether a fragment boundary must be marked between two adjacent cells.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -557,6 +567,17 @@ pub fn joined_nullable_child_compatible(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_span_requires_a_full_match_run_and_an_available_prefix() {
+        assert!(join_span_fits(2, 5, 5, 3, 2, 2));
+        assert!(join_span_fits(0, 3, 5, 3, 0, 1));
+        assert!(!join_span_fits(2, 5, 5, 2, 2, 2));
+        assert!(!join_span_fits(2, 5, 5, 3, 3, 2));
+        assert!(!join_span_fits(2, 5, 4, 3, 2, 2));
+        assert!(!join_span_fits(2, 2, 5, 0, 2, 2));
+        assert!(!join_span_fits(5, 2, 5, 0, 2, 2));
+    }
 
     #[test]
     fn gather_reserves_picks_and_positions_together_and_saturates_only_the_header() {

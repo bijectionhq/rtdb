@@ -43897,6 +43897,7 @@
         "rtdb_columnar::batch_step::relayout_should_compact": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_source_eligible": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::result_scratch_bytes": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::join_span_fits": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::selected_rows_contiguous_precheck": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::take_arrow_output_mode": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::take_row_keeps_selection": "rust/crates/columnar/src/batch_step.rs",
@@ -45604,6 +45605,12 @@
           "file": "rust/crates/columnar/src/batch_step.rs",
           "find": "    Some(base + 8 * field_bytes)",
           "replace": "    Some(base)"
+        },
+        "col_join_span_ignores_match_count": {
+          "function": "rtdb_columnar::batch_step::join_span_fits",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "selected_rows_contiguous_precheck(start, end, len) && end - start == count && width <= columns",
+          "replace": "selected_rows_contiguous_precheck(start, end, len) && width <= columns"
         },
         "col_selected_rows_contiguous_allows_empty": {
           "function": "rtdb_columnar::batch_step::selected_rows_contiguous_precheck",
