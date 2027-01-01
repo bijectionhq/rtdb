@@ -19,7 +19,7 @@
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
-        "Data decodes a Submit and admits each of its rights before it asks for the writer": "async fn batch\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes, admitted\\.memory\\(\\)\\)\\?;\\s*let rights = first_decoded\\.required_rights\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?for right in rights\\.iter\\(\\) \\{\\s*self\\.admit\\(&admitted, &name, right\\)\\?;\\s*\\}\\s*let \\(call, held\\) = match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{"
+        "Data decodes a Submit and admits each of its rights before it asks for the writer": "async fn batch\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes, admitted\\.memory\\(\\)\\)\\?;\\s*let opens = self\\.batch_rights\\(&admitted, &name, &first_decoded\\)\\?;\\s*let \\(call, held\\) = match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{[\\s\\S]*?fn batch_rights\\(&self, admitted: &Admitted, name: &str, first_decoded: &DecodedSubmit\\) -> Result<WriterVerb, Status> \\{\\s*let rights = first_decoded\\.required_rights\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?for right in rights\\.iter\\(\\) \\{\\s*self\\.admit\\(admitted, name, right\\)\\?;\\s*\\}\\s*Ok\\(opens\\)\\s*\\}"
       }
     },
     {

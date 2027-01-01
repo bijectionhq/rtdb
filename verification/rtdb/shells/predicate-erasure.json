@@ -216,7 +216,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "a reader decides what it leaves in the ledgers before it reads them": "if\\s+let\\s+Some\\(opening\\)\\s+=\\s+&database\\.seat\\.opening_root\\s+\\{\\s+database\\.leave_settled_rows\\(opening\\.root\\.root\\(\\)\\)\\.await\\?;\\s+\\}\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\s+\\}[\\s\\S]*?super::erasure::leave_settled_rows\\(&erasure_reader,\\s+store\\.as_ref\\(\\),\\s+&chain,\\s+cold\\)\\.await;\\s+match\\s+erasure_reader\\.refresh\\("
+        "a reader decides what it leaves in the ledgers before it reads them": "if\\s+let\\s+Some\\(opening\\)\\s+=\\s+&database\\.seat\\.opening_root\\s+\\{\\s+database\\.leave_settled_rows\\(opening\\.root\\.root\\(\\)\\)\\.await\\?;\\s+\\}\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\s+\\}[\\s\\S]*?super::erasure::leave_settled_rows\\(&erasure_reader,\\s+store\\.as_ref\\(\\),\\s+&chain,\\s+cold\\)\\.await;\\s+preloaded\\(erasure_reader\\.refresh\\("
       }
     },
     {

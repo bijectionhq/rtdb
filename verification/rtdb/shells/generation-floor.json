@@ -69,7 +69,7 @@
       ],
       "require": {
         "transaction ingress uses the codec that settles no key of an unread request": "rtdb_paths::TRANSACT\\s+=>\\s+unary_route!\\(service,\\s+request,\\s+transact,\\s+v1::TransactRequest,\\s+v1::Receipt,\\s+keyed_codec\\(\\)\\),",
-        "a relay gives the failure of its input only after the last admitted reply": "let _ = failure\\.send\\(error\\);\\s*break;[\\s\\S]*?\\(forwarded, failed\\)[\\s\\S]*?let \\(rest, mut failed\\) = forwarded_commands\\(commands\\);[\\s\\S]*?while let Some\\(reply\\) = next_until\\([^\\n]*\\)\\.await\\? \\{\\s*yield reply;\\s*\\}\\s*if let Ok\\(error\\) = failed\\.try_recv\\(\\) \\{\\s*Err\\(status_from_external\\(error, effect\\)\\)\\?;"
+        "a relay gives the failure of its input only after the last admitted reply": "drop\\(failure\\.send\\(error\\)\\);\\s*break;[\\s\\S]*?\\(forwarded, failed\\)[\\s\\S]*?let \\(rest, failed\\) = forwarded_commands\\(commands\\);[\\s\\S]*?Self::peer_frames\\(admitted, monotonic, deadline, replies, failed\\);[\\s\\S]*?fn peer_frames\\([\\s\\S]*?while let Some\\(reply\\) = next_until\\([^\\n]*\\)\\.await\\? \\{\\s*yield reply;\\s*\\}\\s*Self::forwarding_result\\(&mut failed\\)\\?;[\\s\\S]*?fn forwarding_result\\(failed: &mut tokio::sync::oneshot::Receiver<Status>\\) -> Result<\\(\\), Status> \\{\\s*if let Ok\\(error\\) = failed\\.try_recv\\(\\) \\{\\s*return Err\\(status_from_external\\(error, RefusalEffect::NotApplied\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     }
   ]

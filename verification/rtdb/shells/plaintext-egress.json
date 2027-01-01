@@ -277,7 +277,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "decoded definitions are used again only while every lease under them runs": "pool\\.budget\\(\\)\\.fill_generation\\(\\) == entry\\.fill_generation\\s*\\&\\& entry\\.leases\\.iter\\(\\)\\.all\\(\\|\\(key, lease\\)\\| lease\\.admits\\(pool, key\\)\\)"
+        "decoded definitions are used again only while every lease under them runs": "let current = pool\\.budget\\(\\)\\.fill_generation\\(\\) == entry\\.fill_generation;\\s*let admits = current && entry\\.leases\\.iter\\(\\)\\.all\\(\\|\\(key, lease\\)\\| lease\\.admits\\(pool, key\\)\\);\\s*adapter_read_step::cached_defs_entry_valid\\(tries_empty, entry\\.leases\\.is_empty\\(\\), current, admits\\)"
       }
     }
   ]

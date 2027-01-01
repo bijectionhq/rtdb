@@ -138,7 +138,7 @@
     {
       "paths": ["rust/crates/adapter-services/src/cell/service/peer.rs"],
       "require": {
-        "a peer directory call that names an unknown feature is refused before its path is read": "fn dispatch\\(&self, request: http::Request<Body>\\) -> rtdb_adapter_server::dispatch::HttpReply \\{\\s+if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\) \\{\\s+return Box::pin\\(async move \\{ Ok\\(status\\.into_http\\(\\)\\) \\}\\);\\s+\\}\\s+let service = self\\.clone\\(\\);\\s+match request\\.uri\\(\\)\\.path\\(\\) \\{"
+        "a peer directory call that names an unknown feature is refused before its path is read": "fn dispatch\\(&self, request: http::Request<Body>\\) -> rtdb_adapter_server::dispatch::HttpReply \\{\\s+if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\) \\{\\s+return Box::pin\\(async move \\{ Ok\\(status\\.into_http\\(\\)\\) \\}\\);\\s+\\}\\s+self\\.dispatch_pool\\(request\\)\\s+\\}\\s+fn dispatch_pool\\(&self, request: http::Request<Body>\\) -> rtdb_adapter_server::dispatch::HttpReply \\{\\s+let service = self\\.clone\\(\\);\\s+match request\\.uri\\(\\)\\.path\\(\\) \\{"
       }
     }
   ]

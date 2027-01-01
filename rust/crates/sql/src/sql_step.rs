@@ -1532,12 +1532,10 @@ fn a_custom_type_requires_exactly_one_identifier() {
     out is Unsupported <==> name@ != "row_number"@ && name@ != "lead"@ && name@ != "lag"@,
 ))]
 pub(crate) fn window_kind(name: &str) -> WindowKind {
-    match name {
-        "row_number" => WindowKind::RowNumber,
-        "lead" => WindowKind::Offset(Direction::Lead),
-        "lag" => WindowKind::Offset(Direction::Lag),
-        _ => WindowKind::Unsupported,
-    }
+    if name == "row_number" { WindowKind::RowNumber }
+    else if name == "lead" { WindowKind::Offset(Direction::Lead) }
+    else if name == "lag" { WindowKind::Offset(Direction::Lag) }
+    else { WindowKind::Unsupported }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

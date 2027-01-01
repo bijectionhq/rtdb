@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-services/src/data/service.rs"],
       "require": {
-        "an empty or unscoped opening cannot cross pools and owner reads use the authorized route": "(?s)fn require_owner_scope\\(cross_pool: bool, scoped: bool\\).*?if !enters_scoped\\(cross_pool, scoped\\) \\{\\s*return Err\\(forbidden_status.*?async fn changes\\(.*?else \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;\\s*return Ok\\(Response::new\\(futures::stream::empty\\(\\)\\.boxed\\(\\)\\)\\);\\s*\\};.*?Command::Scan\\(scan\\) => \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;.*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;.*?require_every_row\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?let authorized_pool = origin\\.authorized_pool\\.as_ref\\(\\)\\.map_or_else\\(\\|\\| routes\\.ingress\\.pool\\(\\), \\|pool\\| pool\\.as_str\\(\\)\\);.*?OwnerFeedPort::open\\(Arc::clone\\(&routes\\.heads\\), owner, authorized_pool,"
+        "an empty or unscoped opening cannot cross pools and owner reads use the authorized route": "(?s)fn require_owner_scope\\(cross_pool: bool, scoped: bool\\).*?if !enters_scoped\\(cross_pool, scoped\\) \\{\\s*return Err\\(forbidden_status.*?async fn changes\\(.*?else \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;\\s*return Ok\\(Response::new\\(futures::stream::empty\\(\\)\\.boxed\\(\\)\\)\\);\\s*\\};.*?Command::Scan\\(scan\\) => \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;.*?Self::check_owner_command\\(origin\\.authorized_pool\\.is_some\\(\\), &first\\)\\?;.*?fn check_owner_command\\(cross_pool: bool, first: &v1::ChangesRequest\\) -> Result<\\(\\), Status> \\{\\s*use v1::changes_request::Command;\\s*require_owner_scope\\(cross_pool, matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\s*\\}.*?require_every_row\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?let authorized_pool = service_step::owner_pool\\(origin\\.authorized_pool\\.as_ref\\(\\)\\.map\\(\\|pool\\| pool\\.as_str\\(\\)\\), routes\\.ingress\\.pool\\(\\)\\);.*?OwnerFeedPort::open\\(Arc::clone\\(&routes\\.heads\\), owner, authorized_pool,"
       }
     },
     {
@@ -35,7 +35,7 @@
         "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
-        "RX1 the cross-pool Changes handler requires owner scope before it opens a live feed or a sealed range": "rtdb_paths::CHANGES => Some\\(Route::OwnerChanges\\),[\\s\\S]*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?Until::Sealed\\(range\\)\\) = &open\\.until \\{\\s*return Ok\\(Response::new\\(self\\.sealed_feed\\(admitted, open\\.clone\\(\\), range\\.clone\\(\\), deadline\\)\\?\\)\\);"
+        "RX1 the cross-pool Changes handler requires owner scope before it opens a live feed or a sealed range": "rtdb_paths::CHANGES => Some\\(Route::OwnerChanges\\),[\\s\\S]*?Self::check_owner_command\\(origin\\.authorized_pool\\.is_some\\(\\), &first\\)\\?;\\s*self\\.open_changes\\(admitted, metadata, first, commands, deadline\\)\\.await[\\s\\S]*?fn check_owner_command\\(cross_pool: bool, first: &v1::ChangesRequest\\) -> Result<\\(\\), Status> \\{\\s*use v1::changes_request::Command;\\s*require_owner_scope\\(cross_pool, matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\s*\\}[\\s\\S]*?Until::Sealed\\(range\\)\\) = &open\\.until \\{\\s*return Ok\\(Response::new\\(self\\.sealed_feed\\(admitted, open\\.clone\\(\\), range\\.clone\\(\\), deadline\\)\\?\\)\\);"
       }
     },
     {
@@ -43,7 +43,7 @@
         "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_feed_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table,"
+        "RX1 live owner projection reads its definition from the owner catalog": "let catalog = range_step::owner_catalog\\(live\\.is_some\\(\\), &head, archive\\.home\\(\\)\\);[\\s\\S]*?read_feed_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table,"
       }
     },
     {

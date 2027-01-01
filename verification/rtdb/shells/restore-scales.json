@@ -26,7 +26,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "timed fork and awake restore check the registered publication frontier": "let frontier = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*let reaching = state\\.newest_root\\(\\)\\.map\\(\\|record\\| &record\\.root_publish\\)\\s*\\.filter\\(\\|publish\\| step::retained_frontier\\(publish\\.covers_version\\(frontier\\), state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\);[\\s\\S]*?self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?[\\s\\S]*?self\\.local_retained_root_covering\\(frontier\\)\\.await\\?\\.0[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, Some\\(frontier\\)\\)\\.await\\?"
+        "timed fork and awake restore check the registered publication frontier": "let frontier = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*let registered = match admitted \\{\\s*Some\\(admitted\\) => admitted,\\s*None => self\\.root_reaching\\(frontier\\)\\.await\\?,\\s*\\};[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, Some\\(frontier\\)\\)\\.await\\?[\\s\\S]*?async fn root_reaching\\(&mut self, frontier: Version\\) -> Result<RegisteredRetainedRoot> \\{\\s*let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*let newest = state\\.newest_root\\(\\)\\.map\\(\\|record\\| &record\\.root_publish\\)\\s*\\.filter\\(\\|publish\\| step::retained_frontier\\(publish\\.covers_version\\(frontier\\), state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\)\\s*\\.map\\(\\|publish\\| \\(publish\\.through, publish\\.root\\)\\);\\s*match newest \\{\\s*Some\\(\\(through, root\\)\\) => self\\.registered_root\\(through, root\\)\\.await,\\s*None => Ok\\(self\\.local_retained_root_covering\\(frontier\\)\\.await\\?\\.0\\),\\s*\\}\\s*\\}"
       }
     },
     {
@@ -153,7 +153,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the writer's exact child basis crosses the root opener as a version": "owner:\\s*EdgeOwner,\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*RootCut,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?\\) -> Result<ForkSelection> \\{\\s*let \\(request, asserted_time\\) = basis_request\\(from\\);\\s*let database = registered\\.database\\(\\);\\s*let \\(head, publication, opened\\) = rtdb_fold_persisted::catalog::roots::open_fork_basis\\(\\s*registered, request, ceiling, &self\\.database\\.catalogs,\\s*\\)\\.await\\?;[\\s\\S]*?let exact = step::needs_exact_cut\\(matches!\\(from, ForkFrom::Head\\), version\\.0, publication\\.frontier\\.0\\)\\.then_some\\(\\(version, time\\)\\);[\\s\\S]*?ForkFrom::Exact \\{ position, time \\} => \\(BasisRequest::Exact\\(Version\\(position\\)\\), Some\\(time\\)\\),"
+        "the writer's exact child basis crosses the root opener as a version": "owner:\\s*EdgeOwner,\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*RootCut,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?\\) -> Result<ForkSelection> \\{\\s*let \\(request, asserted_time\\) = basis_request\\(from\\);\\s*let database = registered\\.database\\(\\);\\s*let \\(head, publication, opened\\) = rtdb_fold_persisted::catalog::roots::open_fork_basis\\(\\s*registered, request, ceiling, &self\\.database\\.catalogs,\\s*\\)\\.await\\?;[\\s\\S]*?exact: exact_cut\\(from, version, publication\\.frontier, time\\),[\\s\\S]*?ForkFrom::Exact \\{ position, time \\} => \\(BasisRequest::Exact\\(Version\\(position\\)\\), Some\\(time\\)\\),[\\s\\S]*?fn exact_cut\\(from: ForkFrom, version: Version, frontier: Version, time: Timestamp\\) -> Option<\\(Version, Timestamp\\)> \\{\\s*step::needs_exact_cut\\(matches!\\(from, ForkFrom::Head\\), version\\.0, frontier\\.0\\)\\.then_some\\(\\(version, time\\)\\)\\s*\\}"
       }
     },
     {
@@ -242,7 +242,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?ColdRoot::Fork\\(_\\) => \\{\\s+let origin = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Some\\(GenesisAppend::Forked\\)"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?ColdRoot::Fork\\(_\\) => Some\\(self\\.prepare_fork_birth\\(\\)\\?\\),.*?fn prepare_fork_birth\\(&mut self\\) -> Result<GenesisAppend> \\{\\s+let origin = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Ok\\(GenesisAppend::Forked\\)"
       }
     }
   ]

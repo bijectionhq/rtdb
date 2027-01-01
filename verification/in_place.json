@@ -8590,6 +8590,8 @@
         "rtdb_adapter_services::idle_owner::mark_codec::mark_codec_step::rejected": "rust/crates/adapter-services/src/idle_owner/mark_codec_step.rs",
         "rtdb_adapter_services::ingress::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
         "rtdb_adapter_services::protocol::change_feed::change_feed_step::append_lapse": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_services::protocol::change_feed::change_feed_step::change_notice": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_services::protocol::change_feed::change_feed_step::frame_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
         "rtdb_adapter_services::protocol::change_feed::change_feed_step::control_reply": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
         "rtdb_adapter_services::protocol::change_feed::change_feed_step::interest_budget": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
         "rtdb_adapter_services::protocol::change_feed::change_feed_step::lapse": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
@@ -178835,8 +178837,8 @@
         "sql_window_kind_mutant": {
           "function": "rtdb_sql::sql_step::window_kind",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "\"lead\" => WindowKind::Offset(Direction::Lead),",
-          "replace": "\"lead\" => WindowKind::Offset(Direction::Lag),",
+          "find": "else if name == \"lead\" { WindowKind::Offset(Direction::Lead) }",
+          "replace": "else if name == \"lead\" { WindowKind::Offset(Direction::Lag) }",
           "defect": "Reverse the offset direction for LEAD."
         },
         "sql_same_sort_flags_mutant": {

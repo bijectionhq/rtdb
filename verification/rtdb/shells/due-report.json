@@ -92,7 +92,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "the park cover uses the serving epoch before the seat parks": "async fn park_opened\\(&mut self, writer_epoch: AppendAuthority, opened: Lsn\\) -> Result<ColdParked> \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if let Some\\(reporter\\) = self\\.database\\.options\\.due_reporter\\.clone\\(\\) \\{\\s*let position = ReportPosition::before_park\\(writer_epoch\\.epoch\\.0\\);\\s*reporter\\.report\\(self\\.database\\.options\\.database, position, &due\\)\\.await\\?;\\s*\\}\\s*let seat = std::sync::Arc::clone\\(self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\);\\s*let generation = seat\\.generation\\(\\);\\s*let parked = seat\\.park\\(end\\.through, stored\\.image\\.digest\\(\\)\\)\\.await;"
+        "the park cover uses the serving epoch before the seat parks": "async fn park_opened\\(&mut self, writer_epoch: AppendAuthority, opened: Lsn\\) -> Result<ColdParked> \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.report_due\\(writer_epoch, &due\\)\\.await\\?;\\s*let seat = std::sync::Arc::clone\\(self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\);\\s*let generation = seat\\.generation\\(\\);\\s*let parked = seat\\.park\\(end\\.through, stored\\.image\\.digest\\(\\)\\)\\.await;[\\s\\S]*?async fn report_due\\(&self, writer_epoch: AppendAuthority, due: &DueSet\\) -> Result<\\(\\)> \\{\\s*let Some\\(reporter\\) = self\\.database\\.options\\.due_reporter\\.clone\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*reporter\\.report\\(self\\.database\\.options\\.database, ReportPosition::before_park\\(writer_epoch\\.epoch\\.0\\), due\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

@@ -47,7 +47,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "a rootless issuer needs its own settled disposal past the lease": "(?s)fn unresolved_issuer\\(.*?if let Some\\(disposed\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposed\\.lease_deadline\\.judge\\(time\\.observe\\(\\)\\.await\\?\\) == rtdb_reclaim_ledger::deadline::Verdict::Past\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*if collection::disposal\\(store, issuer\\)\\.await\\? == Disposal::Disposing.*?Err\\(Anomaly::from_code\\(crate::errors::ERASE_ISSUER_UNROOTED,"
+        "a rootless issuer needs its own settled disposal past the lease": "(?s)async fn disposal_expired\\(&self, issuer: Uuid, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>\\) -> Result<bool> \\{\\s*let store = self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*let Some\\(disposed\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*Ok\\(disposed\\.lease_deadline\\.judge\\(time\\.observe\\(\\)\\.await\\?\\) == rtdb_reclaim_ledger::deadline::Verdict::Past\\)\\s*\\}.*?fn unresolved_issuer\\(.*?if self\\.disposal_expired\\(issuer, time\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if collection::disposal\\(store, issuer\\)\\.await\\? == Disposal::Disposing.*?Err\\(Anomaly::from_code\\(crate::errors::ERASE_ISSUER_UNROOTED,"
       }
     },
     {

@@ -34,7 +34,7 @@
       "require": {
         "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(self\\.database\\.chain_of\\(descent\\), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\s*\\}",
         "an applied head gets its masks from a reading or is refused": "pub fn mask_applied_head\\([^)]*\\) -> Result<HeadState> \\{\\s*let read = reader\\.require_reading\\(\\)\\?;\\s*Ok\\(head\\.with_lineage_erasures\\(Arc::clone\\(read\\.erasures\\(\\)\\)\\)",
-        "a due report counts ledgers that were not read as an unfinished erase": "\\.reading\\(\\)\\.is_none_or\\(\\|read\\| read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\),\\s*\\.\\.rtdb_fold_contract::obligations::DeriveInput::default\\(\\)"
+        "a due report counts ledgers that were not read as an unfinished erase": "has_unfinished_erase: self\\.owes_unfinished_erase\\(disposition\\),\\s*\\.\\.rtdb_fold_contract::obligations::DeriveInput::default\\(\\)[\\s\\S]*?fn owes_unfinished_erase\\(&self, disposition: rtdb_fold_contract::obligations::Disposition\\) -> bool \\{\\s*disposition == rtdb_fold_contract::obligations::Disposition::Serving\\s*&& self\\.database\\.erasure_reader\\.reading\\(\\)\\.is_none_or\\(\\|read\\| read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\)\\s*\\}"
       }
     },
     {
