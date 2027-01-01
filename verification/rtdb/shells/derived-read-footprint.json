@@ -142,7 +142,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "the writer opens the same sealed evidence as the live reader": "let charge_opening = \\|\\| \\{\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*\\};[\\s\\S]*?let opened = rtdb_token_issuer::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*charge_opening\\(\\);\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
+        "the writer opens the same sealed evidence as the live reader": "Guard::Witnessed \\{ sealed \\} => open_witness\\(&mut adapter\\.witnesses, work, database, keys, sealed\\)\\.await,[\\s\\S]*?let opened = rtdb_token_issuer::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*charge_opening\\(work\\);\\s*witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);[\\s\\S]*?fn charge_opening\\(work: Option<&rtdb_query::submit::SubmitWork>\\) \\{\\s*if let Some\\(work\\) = work \\{ work\\.witness_checked\\(\\); \\}\\s*\\}"
       }
     },
     {
@@ -301,7 +301,7 @@
       ],
       "require": {
         "found places become a selection only when there is one, because a selection that names none takes every place": "pub fn at\\(&self, places: BTreeSet<Vec<u8>>\\) -> Option<Self> \\{\\s*\\(!places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Self \\{\\s*table: self\\.table\\.clone\\(\\), partition_in: places, partition_prefixes: BTreeSet::new\\(\\), valid: self\\.valid, filter: self\\.row_filter\\(\\)\\.cloned\\(\\),",
-        "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.output_prefix\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
+        "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals \\{\\s*previous_upper = Some\\(interval\\.next_upper\\(previous_upper\\)\\?\\);\\s*\\}\\s*\\(!intervals\\.is_empty\\(\\)\\)\\.then_some\\(Self\\(intervals\\)\\).*?let \\(lower, upper\\) = self\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*decision::interval_step\\(previous\\.map\\(\\|end\\| end > lower\\)\\)\\.then_some\\(upper\\).*?let increasing = lo < hi;\\s*decision::ordered_range\\(lo, hi, increasing\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.output_prefix\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
       }
     },
     {

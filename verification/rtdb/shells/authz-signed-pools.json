@@ -15,7 +15,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database admission checks the requested pool and the signed pool ceiling together": "if !decision::authorize\\(\\s*role\\.pool\\(\\)\\.as_str\\(\\) == pool, role\\.pool_ceiling\\(\\)\\.admits\\(role\\.pool\\(\\)\\),",
+        "database admission checks the requested pool and the signed pool ceiling together": "let granted = decision::authorize\\(\\s*role\\.pool\\(\\)\\.as_str\\(\\) == pool, role\\.pool_ceiling\\(\\)\\.admits\\(role\\.pool\\(\\)\\),[\\s\\S]*?if !decision::database_grant\\(needed\\.contains\\(Right::Export\\), admits_export, granted\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
         "feed and route pages use their own pool coordinates and the journal requires a cell-wide ceiling": "(?s)DirectoryRead::Feed \\{ pool, ranges \\} => DirectoryFacts::Feed \\{\\s*same_pool: pool == role\\.pool\\(\\)\\.as_str\\(\\),.*?DirectoryRead::Route \\{ pool, id, birth_key \\} => DirectoryFacts::Route \\{\\s*pool_allowed: role\\.pool_ceiling\\(\\)\\.admits\\(pool\\),.*?DirectoryRead::Journal => DirectoryFacts::Journal \\{\\s*cell_wide: matches!\\(role\\.pool_ceiling\\(\\), PoolCeiling::CellWide\\),"
       }
     },

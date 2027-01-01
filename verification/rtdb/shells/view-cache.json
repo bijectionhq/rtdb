@@ -295,7 +295,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "planned head control confirms the same settled writer head it returns": "Self::PlannedHead \\{ end, reply \\} => \\{\\s*let database = db;\\s*let result = async \\{\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let mut seat = database\\.seat_lifecycle\\(\\);\\s*let read = seat\\.confirm_end\\(end\\)\\.await\\?;\\s*seat\\.confirmed_head\\(read\\)\\s*\\}\\.await;\\s*finish\\(database, status, reply, result\\);\\s*\\}",
+        "planned head control confirms the same settled writer head it returns": "async fn planned_head\\(db: &mut WriterCore, end: Lsn\\) -> Result<\\(HeadState, rtdb_fold_core::erasure::LedgerMark\\)> \\{\\s*if !matches!\\(db\\.role\\(\\), Role::Writer\\(_\\)\\) \\{ return Err\\(no_writer\\(\\)\\); \\}\\s*let mut seat = db\\.seat_lifecycle\\(\\);\\s*let read = seat\\.confirm_end\\(end\\)\\.await\\?;\\s*seat\\.confirmed_head\\(read\\)\\s*\\}[\\s\\S]*?Self::PlannedHead \\{ end, reply \\} => \\{ let r = Self::planned_head\\(db, end\\)\\.await; finish\\(db, status, reply, r\\); \\}",
         "a leased planned head control confirms the same settled writer head it returns": "let mut seat = db\\.seat_lifecycle\\(\\);\\s*let Some\\(read\\) = seat\\.confirm_leased\\(\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*seat\\.confirmed_head\\(read\\)\\.map\\(Some\\)"
       }
     },

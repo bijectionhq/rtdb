@@ -13,7 +13,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "OP2 clipped erase markers require a signed routing cell": "\\|\\|\\ cells\\.is_some_and\\(\\|cells\\|\\ !cells\\.contains\\(row\\.cell\\)\\)"
+        "OP2 clipped erase markers require a signed routing cell": "step::row_marker_source\\(\\s*row\\.table == request\\.table, row\\.owner == rtdb_storage_encoding::coord::HOME_OWNER,\\s*cells\\.is_none_or\\(\\|cells\\| cells\\.contains\\(row\\.cell\\)\\),"
       }
     },
     {

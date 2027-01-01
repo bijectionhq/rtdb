@@ -254,11 +254,9 @@ pub(crate) enum SearchOption { History, Analyzer, Invalid }
     out is Invalid <==> ((key@ != "history"@ || history) && (key@ != "analyzer"@ || analyzer)),
 ))]
 pub(crate) fn search_option(key: &str, history: bool, analyzer: bool) -> SearchOption {
-    match key {
-        "history" if !history => SearchOption::History,
-        "analyzer" if !analyzer => SearchOption::Analyzer,
-        _ => SearchOption::Invalid,
-    }
+    if key == "history" && !history { SearchOption::History }
+    else if key == "analyzer" && !analyzer { SearchOption::Analyzer }
+    else { SearchOption::Invalid }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -273,12 +271,10 @@ pub(crate) enum VectorOption { Dimensions, Method, Recall, Invalid }
         && (key@ != "recall"@ || recall)),
 ))]
 pub(crate) fn vector_option(key: &str, dimensions: bool, method: bool, recall: bool) -> VectorOption {
-    match key {
-        "dimensions" if !dimensions => VectorOption::Dimensions,
-        "method" if !method => VectorOption::Method,
-        "recall" if !recall => VectorOption::Recall,
-        _ => VectorOption::Invalid,
-    }
+    if key == "dimensions" && !dimensions { VectorOption::Dimensions }
+    else if key == "method" && !method { VectorOption::Method }
+    else if key == "recall" && !recall { VectorOption::Recall }
+    else { VectorOption::Invalid }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

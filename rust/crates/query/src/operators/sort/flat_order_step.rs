@@ -145,11 +145,11 @@ pub(super) fn needs_pass(varying: u64, shift: u64, has_null: bool) -> bool {
     requires shift < 64,
     ensures
         out <= 256,
-        word is None ==> out == (if nulls_first { 0 } else { 256 }),
+        word is None ==> out == (if nulls_first { 0usize } else { 256usize }),
         word matches Some(value) ==> out as int == (
             if descending { 255 - (((value >> shift) & 255u64) as int) }
             else { ((value >> shift) & 255u64) as int }
-        ) + (if nulls_first { 1 } else { 0 }),
+        ) + (if nulls_first { 1int } else { 0int }),
 ))]
 pub(super) fn radix_bucket(word: Option<u64>, shift: u64, descending: bool, nulls_first: bool) -> usize {
     match word {

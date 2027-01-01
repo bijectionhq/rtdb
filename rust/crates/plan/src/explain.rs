@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::prelude::{View, verus_spec};
 use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_storage_encoding::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};

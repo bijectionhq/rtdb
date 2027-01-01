@@ -123870,7 +123870,7 @@
         "rtdb_maintenance::merge::layout::layout_step::turn": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::input_io::input_step::retained_size": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
-        "rtdb_maintenance::merge::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs",
+        "rtdb_maintenance::merge::planner::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::reported_state": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
         "rtdb_maintenance::jobs::domain::domain_step::lost_work": "rust/crates/maintenance/src/jobs/domain/domain_step.rs"
       },
@@ -126645,7 +126645,7 @@
           "defect": "An empty object, or one longer than the budget, is read whole."
         },
         "c04_x1_planner_route": {
-          "function": "rtdb_maintenance::merge::planner_step::route",
+          "function": "rtdb_maintenance::merge::planner::planner_step::route",
           "file": "rust/crates/maintenance/src/merge/planner_step.rs",
           "find": "    } else if branches {\n        Route::Branch",
           "replace": "    } else if !branches {\n        Route::Branch",
@@ -134460,9 +134460,12 @@
       "in_part": [
         "rust/crates/plan/src/can_fail.rs",
         "rust/crates/plan/src/constants.rs",
+        "rust/crates/plan/src/control.rs",
+        "rust/crates/plan/src/explain.rs",
         "rust/crates/plan/src/expr.rs",
         "rust/crates/plan/src/optimize.rs",
         "rust/crates/plan/src/physical.rs",
+        "rust/crates/plan/src/relation.rs",
         "rust/crates/plan/src/rewrite.rs",
         "rust/crates/plan/src/rules/columns.rs"
       ]
@@ -168364,6 +168367,9 @@
       "features": [
         "execution"
       ],
+      "in_part": [
+        "rust/crates/series/src/series_buckets.rs"
+      ],
       "required": {
         "rtdb_series::bucket_step::observed_kind": "rust/crates/series/src/bucket_step.rs",
         "rtdb_series::series_buckets::accumulation": "rust/crates/series/src/series_buckets.rs",
@@ -180785,15 +180791,15 @@
         "sql_search_option_mutant": {
           "function": "rtdb_sql::bind_step::search_option",
           "file": "rust/crates/sql/src/bind_step.rs",
-          "find": "\"history\" if !history => SearchOption::History",
-          "replace": "\"history\" if history => SearchOption::History",
+          "find": "if key == \"history\" && !history { SearchOption::History }",
+          "replace": "if key == \"history\" && history { SearchOption::History }",
           "defect": "Accept a repeated history option."
         },
         "sql_vector_option_mutant": {
           "function": "rtdb_sql::bind_step::vector_option",
           "file": "rust/crates/sql/src/bind_step.rs",
-          "find": "\"method\" if !method => VectorOption::Method",
-          "replace": "\"method\" if method => VectorOption::Method",
+          "find": "else if key == \"method\" && !method { VectorOption::Method }",
+          "replace": "else if key == \"method\" && method { VectorOption::Method }",
           "defect": "Accept a repeated method."
         },
         "sql_index_issue_mutant": {

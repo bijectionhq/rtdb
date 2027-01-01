@@ -77,6 +77,7 @@ pub enum SeriesMeasure {
 }
 
 #[cfg_attr(not(feature = "execution"), allow(dead_code))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out =>
     ensures
         out is Count <==> (*measure) is Count,

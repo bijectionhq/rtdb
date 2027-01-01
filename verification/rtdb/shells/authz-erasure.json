@@ -53,7 +53,7 @@
         "rust/crates/sql/src/parse.rs"
       ],
       "require": {
-        "raw and prepared erasure share the syntax predicate": "(?s)self\\.statements\\.iter\\(\\)\\.map\\(\\|statement\\| statement\\.syntax\\.tree\\.row_use\\(\\)\\)\\.fold\\(RowUse::default\\(\\), RowUse::and\\).*?Self \\{ erases: self\\.erases \\|\\| other\\.erases,.*?fn row_use\\(\\&self\\) \\-> RowUse \\{\\s*let \\(erases, writes, reads\\) = match \\&self\\.statement \\{\\s*ast::Statement::Erase\\(_\\) => \\(true, false, true\\),.*?pub fn row_use\\(\\&self\\) \\-> RowUse \\{\\s*self\\.tree\\.row_use\\(\\)\\s*\\}"
+        "raw and prepared erasure share the syntax predicate": "(?s)self\\.statements\\.iter\\(\\)\\.map\\(\\|statement\\| statement\\.syntax\\.tree\\.row_use\\(\\)\\)\\.fold\\(RowUse::default\\(\\), RowUse::and\\).*?Self \\{ erases: self\\.erases \\|\\| other\\.erases,.*?fn row_use\\(\\&self\\) \\-> RowUse \\{\\s*use parse_step::RowAction::\\*;\\s*let action = match \\&self\\.statement \\{\\s*ast::Statement::Erase\\(_\\) \\| ast::Statement::Insert\\(_\\)\\s*\\| ast::Statement::Update\\(_\\) \\| ast::Statement::Delete\\(_\\) \\| ast::Statement::Patch\\(_\\) => self\\.mutation_action\\(\\),.*?let \\(erases, writes, reads\\) = parse_step::row_rights\\(action\\);\\s*RowUse \\{ erases, writes, reads \\}\\s*\\}\\s*fn mutation_action\\(\\&self\\) \\-> parse_step::RowAction \\{\\s*use parse_step::RowAction;\\s*match \\&self\\.statement \\{\\s*ast::Statement::Erase\\(_\\) => RowAction::Erase,.*?pub fn row_use\\(\\&self\\) \\-> RowUse \\{\\s*self\\.tree\\.row_use\\(\\)\\s*\\}"
       }
     },
     {

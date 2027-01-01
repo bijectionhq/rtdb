@@ -818,7 +818,8 @@ fn attach_table_job_context(
 ) {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
     for job in jobs {
-        job.absorbs_erase = input_witness(job.names().any(|name| tainted.contains(&name)), witness);
+        let absorbs = job.names().any(|name| tainted.contains(&name));
+        job.absorbs_erase = input_witness(absorbs, witness);
         job.mask = mask.cloned();
         job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
     }

@@ -1888,7 +1888,7 @@ fn compact_occupancy(
     let at = at
         .or_else(|| derive_step::occupancy_position(cells::compact_written_position(batch, row), header_transaction(&header)))
         .ok_or_else(malformed_put)?;
-    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units.into_iter().flatten().collect()))
+    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units.into_iter().flatten()))
 }
 
 fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) -> Result<SignedEntry> {

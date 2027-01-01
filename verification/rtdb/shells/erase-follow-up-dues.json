@@ -69,7 +69,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the record of every erase goes to the log through the plan that arms its due first": "let erases = write\\.records_erasure\\(\\);\\s*let Ok\\(\\(end, writes\\)\\) = drive\\(lent\\(commit_run::begin\\(write, erases\\), self\\), [\\s\\S]*?Ask::Arm => writes\\.database\\.erasure\\(\\)\\.arm_unfinished_erase\\(\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Armed\\),",
+        "the record of every erase goes to the log through the plan that arms its due first": "let erases = write\\.records_erasure\\(\\);\\s*let Ok\\(\\(end, writes\\)\\) = drive\\(lent\\(commit_run::begin\\(write, erases\\), self\\), \\|\\(ask, writes\\)\\| async move \\{\\s*let told = writes\\.answer_commit\\(writer_epoch, ask\\)\\.await\\.unwrap_or_else\\(Told::Failed\\);[\\s\\S]*?async fn answer_commit\\([^{]*\\{\\s*match ask \\{\\s*Ask::Arm => self\\.database\\.erasure\\(\\)\\.arm_unfinished_erase\\(\\)\\.await\\.map\\(\\|\\(\\)\\| Told::Armed\\),",
         "a record that owes a deadline counts as an erase": "fn records_erasure\\(&self\\) -> bool \\{\\s*self\\.transaction\\(\\)\\.is_some_and\\(\\|tx\\| tx\\.receipt\\(\\)\\.erasure\\.is_some\\(\\)\\)"
       }
     },

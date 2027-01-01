@@ -23,7 +23,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
       "require": {
-        "checking a maintenance permit or rejecting a public command precedes lookup": "TransactionOrder::Maintenance\\(permit\\) => \\{\\s*permit\\.check\\(self, request\\)\\?;\\s*self\\.settled_prefix\\(\\)\\?;\\s*\\}[\\s\\S]+?maintenance_authority::require_public_submit\\(submit\\)\\?;[\\s\\S]+?let view = self\\.write_view\\(\\);\\s*let verdict = match view\\.retry_receipt",
+        "checking a maintenance permit or rejecting a public command precedes lookup": "fn require_order_permits\\(&self, request: &GuardedWrite, order: TransactionOrder<'_>\\) -> Result<\\(\\)> \\{\\s*if let TransactionOrder::Maintenance\\(permit\\) = order \\{\\s*permit\\.check\\(self, request\\)\\?;\\s*self\\.settled_prefix\\(\\)\\?;\\s*\\} else if let Some\\(\\(_, submit\\)\\) = request\\.adapter_submit\\(\\) \\{\\s*maintenance_authority::require_public_submit\\(submit\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}[\\s\\S]+?async fn recorded_verdict\\([\\s\\S]+?let recorded = self\\.write_view\\(\\)\\.retry_receipt\\(request, order\\.authority\\(\\), prepared\\)\\.await\\?;[\\s\\S]+?async fn retry_or_order\\([\\s\\S]+?self\\.require_order_permits\\(request, order\\)\\?;\\s*match self\\.recorded_verdict\\(request, order, prepared\\)\\.await\\?",
         "the fresh order rechecks the maintenance permit": "TransactionOrder::Maintenance\\(permit\\) => return permit\\.check\\(self, request\\),"
       }
     },

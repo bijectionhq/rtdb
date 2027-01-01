@@ -70,7 +70,7 @@
         "a covering row path orders no answer itself: only the ordered merge and its slice order do (SHARD-v2 typed reads, R34)": "BinaryHeap|\\.sort_by|\\.sort\\(|\\.sort_unstable_by|\\.cmp\\(|\\.peekable\\("
       },
       "require": {
-        "a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "(?s)fn merge_front.*?OrderedMerge::new\\(self\\.plan\\.reverse, runs\\).*?fn index_front.*?ordered\\.next_candidate\\(\\)\\?.*?order_slices\\(&mut decoded_rows, \\|\\(_, row\\)\\| row\\.valid\\.from\\).*?fn next_batch.*?ordered\\.next_candidate\\(\\)\\?.*?fn resolve_histories.*?order_slices\\(&mut resolved, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\)"
+        "a covering row path takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "(?s)fn merge_front.*?OrderedMerge::new\\(self\\.plan\\.reverse, runs\\).*?fn index_front.*?ordered\\.next_candidate\\(\\)\\?.*?self\\.decode_index_slices\\(&candidate, decoded_rows\\)\\?;.*?fn decode_index_slices.*?order_slices\\(decoded_rows, \\|\\(_, row\\)\\| row\\.valid\\.from\\).*?fn next_batch.*?ordered\\.next_candidate\\(\\)\\?.*?fn resolve_histories.*?order_slices\\(&mut resolved, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\)"
       }
     },
     {

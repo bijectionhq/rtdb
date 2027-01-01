@@ -189,8 +189,8 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a page over several places keeps the least receipts": "(?s)let full = wanted\\.is_some_and\\(\\|wanted\\| receipts\\.len\\(\\) == wanted\\);\\s*match keep\\(full, receipts\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(last, _\\)\\| position > \\*last\\)\\) \\{\\s*Keep::Add => [^\\n]*\\n\\s*Keep::Replace => \\{ receipts\\.pop_last\\(\\); \\}[^=]*Keep::Stop => break,\\s*\\}\\s*receipts\\.insert\\(position, row\\.iid\\);",
-        "a full page ends before the last receipt it holds": "(?s)let frontier = if wanted\\.is_some_and\\(\\|wanted\\| receipts\\.len\\(\\) == wanted\\) \\{\\s*receipts\\.pop_last\\(\\);\\s*receipts\\.last_key_value\\(\\)",
+        "a page over several places keeps the least receipts": "(?s)fn keep_least_receipts[^{]*\\{\\s*for \\(at, row\\) in counted \\{\\s*let position = EventPosition \\{ at, key: row\\.writer_receipt \\};\\s*if !reserve_nomination\\(wanted, receipts, position, scratch\\)\\? \\{ break; \\}\\s*receipts\\.insert\\(position, row\\.iid\\);.*?fn reserve_nomination[^{]*\\{\\s*let later = receipts\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(last, _\\)\\| position > \\*last\\);\\s*match keep\\(step::nomination_full\\(wanted, receipts\\.len\\(\\)\\), later\\) \\{\\s*Keep::Add => [^\\n]*\\n\\s*Keep::Replace => \\{ receipts\\.pop_last\\(\\); \\}[^=]*Keep::Stop => return Ok\\(false\\),\\s*\\}",
+        "a full page ends before the last receipt it holds": "(?s)let frontier = nomination_frontier\\(wanted, &mut receipts\\);.*?fn nomination_frontier\\(wanted: Option<usize>, receipts: &mut BTreeMap<EventPosition, Iid>\\) -> Option<EventPosition> \\{\\s*if !step::nomination_full\\(wanted, receipts\\.len\\(\\)\\) \\{ return None; \\}\\s*receipts\\.pop_last\\(\\);\\s*receipts\\.last_key_value\\(\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)",
         "a page ends no later than any of its scans": "let frontier = nomination\\.frontier\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);"
       }
     }

@@ -535,6 +535,10 @@ pub(crate) fn needs_origin(recorded: bool, non_successor: bool, empty: bool) -> 
         out == Some(false) <==> seen == Some(true) || (!needed && seen == Some(false)),
 ))]
 pub(crate) fn visit_register(needed: bool, seen: Option<bool>) -> Option<bool> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(seen is None || seen == Some(true) || seen == Some(false));
+    }
     match seen {
         None => Some(true),
         Some(present) => if needed && !present { None } else { Some(false) },

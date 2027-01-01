@@ -2253,7 +2253,7 @@ impl Reclamation<'_> {
         let pending_keys = usize::from(self.retire_parked_log(seen.database).await?);
         if !seen.ended() && !self.recovery_ready(seen).await? {
             // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
-            Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
+            return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None });
         }
         // A log can be lost before the cell records it.
         let lost = matches!(seen.state, State::Lost { .. });

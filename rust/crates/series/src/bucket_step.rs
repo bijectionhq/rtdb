@@ -162,6 +162,7 @@ pub(super) fn answer_charge(bucket: usize, values: usize, value: usize, texts: u
 pub(super) fn answer_release(held: u64, bound: usize, written: usize) -> u64 { held + (bound - written) as u64 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Selection { Min, Max, First, Last }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

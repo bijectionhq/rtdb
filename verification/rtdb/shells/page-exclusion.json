@@ -190,7 +190,7 @@
         "rust/crates/read/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
-        "no selection starts where an index marks an open end": "if\\ !def\\.instant_series\\(\\)\\ \\&\\&\\ self\\.valid\\.section_window\\(\\)\\.width\\(\\)\\ ==\\ 0\\ \\{\\s*return Err\\("
+        "no selection starts where an index marks an open end": "if\\s+!decision::usable_window\\(def\\.instant_series\\(\\),\\s+self\\.valid\\.section_window\\(\\)\\.width\\(\\)\\s+==\\s+0\\)\\s+\\{\\s*return\\s+Err\\("
       }
     },
     {

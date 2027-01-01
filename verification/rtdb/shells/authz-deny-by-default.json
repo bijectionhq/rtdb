@@ -460,7 +460,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database role admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key \\};\\s*let rights = role\\.rights_at_birth\\(ceilings\\);[\\s\\S]*?if !decision::authorize\\(\\s*role\\.pool\\(\\)\\.as_str\\(\\) == pool, role\\.pool_ceiling\\(\\)\\.admits\\(role\\.pool\\(\\)\\),\\s*decision::exact_birth\\(&id, birth_key\\.len\\(\\)\\),\\s*role\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
+        "database role admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key \\};\\s*let rights = role\\.rights_at_birth\\(ceilings\\);[\\s\\S]*?let granted = decision::authorize\\(\\s*role\\.pool\\(\\)\\.as_str\\(\\) == pool, role\\.pool_ceiling\\(\\)\\.admits\\(role\\.pool\\(\\)\\),\\s*decision::exact_birth\\(&id, birth_key\\.len\\(\\)\\),\\s*role\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),\\s*\\);\\s*if !decision::database_grant\\(needed\\.contains\\(Right::Export\\), admits_export, granted\\) \\{"
       }
     },
     {
