@@ -344,6 +344,15 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
         }
         values.sort_unstable();
         assert_eq!(values, expected);
+        let mut count_scan = scan.clone();
+        count_scan.columns.clear();
+        let mut cursor = ScanCursor::open(count_scan, execution.clone(), None).await.unwrap();
+        let mut count = 0;
+        while let Some(page) = cursor.next_batch().await.unwrap() {
+            assert!(page.columns.is_empty());
+            count += page.len;
+        }
+        assert_eq!(count, expected.len());
     }
 }
 

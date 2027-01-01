@@ -314,15 +314,15 @@ pub(super) struct PutSpan {
     pub oldest: (usize, i64),
     pub newest: (usize, i64),
     pub through: u64,
-    pub distinct: bool,
+    pub iid_count: usize,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.oldest == (0usize, time), out.newest == (0usize, time),
-    out.through == 0, out.distinct,
+    out.through == 0, out.iid_count == 1,
 ))]
 pub(super) fn initial_put_span(time: i64) -> PutSpan {
-    PutSpan { oldest: (0, time), newest: (0, time), through: 0, distinct: true }
+    PutSpan { oldest: (0, time), newest: (0, time), through: 0, iid_count: 1 }
 }
 
 /// The first row compares against itself and cannot introduce a duplicate.
@@ -332,22 +332,24 @@ pub(super) fn initial_put_span(time: i64) -> PutSpan {
         &&& next.oldest == (if row.1 < span.oldest.1 { row } else { span.oldest })
         &&& next.newest == (if row.1 > span.newest.1 { row } else { span.newest })
         &&& next.through == (if position > span.through { position } else { span.through })
-        &&& next.distinct == (span.distinct && (row.0 == 0 || order == Ordering::Greater))
+        &&& next.iid_count as int == if order == Ordering::Greater && span.iid_count < usize::MAX {
+            span.iid_count as int + 1
+        } else { span.iid_count as int }
     },
 ))]
 pub(super) fn extend_put_span(
     span: PutSpan, row: (usize, i64), position: u64, put: bool, same_interval: bool, order: Ordering,
 ) -> Option<PutSpan> {
     if !put || !same_interval { return None; }
-    let distinct = match order {
+    let iid_count = match order {
         Ordering::Less => return None,
-        Ordering::Equal => row.0 == 0 && span.distinct,
-        Ordering::Greater => span.distinct,
+        Ordering::Equal => span.iid_count,
+        Ordering::Greater => span.iid_count.saturating_add(1),
     };
     Some(PutSpan {
         oldest: if row.1 < span.oldest.1 { row } else { span.oldest },
         newest: if row.1 > span.newest.1 { row } else { span.newest },
         through: if position > span.through { position } else { span.through },
-        distinct,
+        iid_count,
     })
 }

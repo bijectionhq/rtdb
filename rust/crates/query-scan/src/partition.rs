@@ -333,12 +333,16 @@ fn loaded_rows(loaded: &BTreeMap<usize, LoadedPage>, index: usize) -> Result<&Ac
 /// among those of the task.
 fn standing(header: EventHeader, place: (usize, usize, usize)) -> Head { Head { rank: header.rank(place), header } }
 
-pub struct ResolvedScanTask {
-    pub selected: Vec<usize>,
-    pub groups: Vec<Vec<ResolvedRow<(u32, u32)>>>,
-    pub batches: Vec<Arc<IndexBatch>>,
+enum ResolvedScanTask {
+    Projected(ColumnBatch),
+    Groups(ResolvedGroups),
+}
+
+struct ResolvedGroups {
+    groups: Vec<Vec<ResolvedRow<(u32, u32)>>>,
+    batches: Vec<Arc<IndexBatch>>,
     _reservation: Arc<MemoryReservation>,
-    _group_reservations: Vec<Arc<MemoryReservation>>,
+    group_reservations: Vec<Arc<MemoryReservation>>,
 }
 
 struct FilteredScan<'a, W: ScanEvaluator> {
@@ -427,7 +431,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
     prefetched: VecDeque<Result<ResolvedScanTask>>,
     retry: VecDeque<ScanTask>,
     loaded: BTreeMap<usize, LoadedPage>,
-    pending: Option<(ResolvedScanTask, usize)>,
+    pending: Option<(ResolvedGroups, usize)>,
     filter: Option<Arc<W::Filter>>,
     observation: Arc<dyn ScanObservation>,
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
@@ -1038,10 +1042,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             self.read.evaluator.check_cancelled()?;
             let (mut task, mut at) = match self.pending.take() {
                 Some(pending) => pending,
-                None => {
-                    let Some(task) = self.next_resolved_task().await? else { return Ok(None); };
-                    (task, 0)
-                }
+                None => match self.next_resolved_task().await? {
+                    None => return Ok(None),
+                    Some(ResolvedScanTask::Groups(task)) => (task, 0),
+                    Some(ResolvedScanTask::Projected(output)) => {
+                        self.read.evaluator.check_cancelled()?;
+                        return Ok(Some(output));
+                    }
+                },
             };
             // Resolve competing versions together, then gather only the next requested group.
             while let Some(group) = task.groups.get_mut(at) {
@@ -1194,7 +1202,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.dispatch_planned_task(task).await
     }
 
-    pub async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
+    async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
         if self.visibility.is_hidden() { return Ok(None); }
         if !self.initialized { self.initialize().await?; }
         self.dispatch_next().await
@@ -1430,18 +1438,34 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         heads: &mut Vec<Head>,
         resolver: &mut HistoryResolver,
         as_of: &mut Option<AsOfResolver>,
-        groups: &mut [Vec<ResolvedRow<(u32, u32)>>],
-        group_reservations: &mut Vec<Arc<MemoryReservation>>,
-    ) -> Result<Vec<Arc<IndexBatch>>> {
+        mut task: ResolvedGroups,
+    ) -> Result<ResolvedScanTask> {
         let scope = self.iid_scope();
         let mut join_iids = self.make_join_iid_probe(scope, range_lower);
+        let ResolvedGroups { groups, group_reservations, batches, .. } = &mut task;
         if scope.is_none() && join_iids.is_none()
             && let ([rows], [cap], [head], [group], Some(point)) =
-                (active, caps, heads.as_slice(), &mut *groups, as_of.as_mut())
+                (active, caps, heads.as_slice(), groups.as_mut_slice(), as_of.as_mut())
         {
-            return self.resolve_point_page(rows, cap, head.rank.4, range_upper, point, group, group_reservations);
+            let start = head.rank.4;
+            if cap.cap.is_none()
+                && let ActiveRows::Live { rows: live, .. } = rows
+                && let Some(puts) = live.puts()
+                && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
+            {
+                let full = start == 0 && live.headers().last().is_some_and(|last| last.iid <= range_upper);
+                if full && self.filter.is_none() && self.read.scan.columns.is_empty() {
+                    // This group's initial reservation can fund the zero-column batch directly.
+                    let charge = group_reservations.pop().ok_or_else(row_past_page)?;
+                    return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), puts.iid_count, charge)));
+                }
+                *batches = self.resolve_put_span(rows, live, start, range_upper, puts, fragment, group, group_reservations)?;
+            } else {
+                *batches = self.resolve_point_page(rows, cap, start, range_upper, point, group, group_reservations)?;
+            }
+            return Ok(ResolvedScanTask::Groups(task));
         }
-        let (mut batches, mut handles) = (Vec::new(), vec![Vec::new(); active.len()]);
+        let mut handles = vec![Vec::new(); active.len()];
         let join_filter_headers = self.join_filter_for(join_iids.is_some());
         let (mut visited, mut rejected_iids) = (0usize, 0u64);
         row_heads::arrange(heads);
@@ -1456,12 +1480,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let Some(header) = self.visible_head(rows, ordinal, head.header, cap, admitted)? else { continue; };
             let (handle, group) = handles.get_mut(place).zip(groups.get_mut(place)).ok_or_else(row_past_page)?;
             self.dispatch_masked_head(
-                header, rows, ordinal, handle, &mut batches,
+                header, rows, ordinal, handle, batches,
                 resolver, as_of, heads, id, after, group, group_reservations,
             )?;
         }
         record_join_filter_headers(join_filter_headers, visited, rejected_iids);
-        Ok(batches)
+        Ok(ResolvedScanTask::Groups(task))
     }
 
     /// One page is already in resolution order. Walk its headers directly, leaving an IID at the
@@ -1471,13 +1495,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &self, rows: &ActiveRows, cap: &PageHide, mut at: usize, upper: Iid, point: &mut AsOfResolver,
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
-        if cap.cap.is_none()
-            && let ActiveRows::Live { rows: live, .. } = rows
-            && let Some(puts) = live.puts()
-            && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
-        {
-            return self.resolve_put_span(rows, live, at, upper, puts, fragment, group, reservations);
-        }
         let (mut batches, mut handles) = (Vec::new(), Vec::new());
         let headers = rows.headers();
         let mut visited = 0;
@@ -1533,8 +1550,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let end = if headers.last().is_some_and(|last| !within(last)) {
             rows.seek(start, |header| within(&header))?
         } else { headers.len() };
-        if puts.distinct {
-            let (count, bytes) = partition_step::put_reservation(start, end, std::mem::size_of::<ResolvedRow<(u32, u32)>>())
+        let distinct = puts.iid_count == headers.len();
+        let full = start == 0 && end == headers.len();
+        if distinct || full {
+            let rows = if full { puts.iid_count } else { end };
+            let (count, bytes) = partition_step::put_reservation(start, rows, std::mem::size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             reservations.push(self.read.evaluator.memory().reserve(bytes)?);
             group.reserve_exact(count);
@@ -1554,7 +1574,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 rtdb_value::time::Interval::new(from, fragment.system_time.upper())?
             };
             self.push_resolved_row(source, fragment.valid_time, system_time, group, reservations)?;
-            if puts.distinct { at += 1; } else {
+            if distinct { at += 1; } else {
                 let id = u128::from_be_bytes(headers.get(at).ok_or_else(row_past_page)?.iid.0);
                 at = rows.after_iid_index(at, id)?.unwrap_or(end);
             }
@@ -1686,7 +1706,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let pruning = self.pruning();
         let selected = self.select_task_pages(task, pruning).await?;
         let PageRange { lower: range_lower, upper: range_upper } = task.range.confined(self.read.confined);
-        let (mut groups, mut group_reservations, mut heads) = self.load_task_pages(&selected, range_lower, range_upper, pruning).await?;
+        let (groups, group_reservations, mut heads) = self.load_task_pages(&selected, range_lower, range_upper, pruning).await?;
         let admitted = self.read.policy.basis;
         let bounds = self.read.bounds;
         let mut resolver = self.history_resolver()?;
@@ -1696,12 +1716,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             PageSource::File { cap, .. } => PageHide { cap },
             PageSource::Live { .. } => PageHide::default(),
         }).collect();
-        let batches = self.resolve_heads_loop(
-            &active, &caps, range_lower, range_upper, &mut heads, &mut resolver, &mut as_of, &mut groups, &mut group_reservations,
+        let resolved = self.resolve_heads_loop(
+            &active, &caps, range_lower, range_upper, &mut heads, &mut resolver, &mut as_of,
+            ResolvedGroups { groups, batches: Vec::new(), _reservation: reservation, group_reservations },
         )?;
         // A page is kept for the tasks still to come that read it: those above this one.
         self.loaded.retain(|index, _| self.pages.page(*index).upper > task.range.upper);
-        Ok(ResolvedScanTask { selected, groups, batches, _reservation: reservation, _group_reservations: group_reservations })
+        Ok(resolved)
     }
 
     fn gather_nullness_column(
@@ -2284,14 +2305,13 @@ mod pruning_tests {
         scan.initialized = true;
         let events = [1, 2, 3].map(|i| put_event(make_iid(0, i), 1, (0, 10), b"a", i64::from(i), &[]));
         let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), memory).unwrap();
-        scan.prefetched.push_back(Ok(ResolvedScanTask {
-            selected: (0..groups.len()).collect(),
+        scan.prefetched.push_back(Ok(ResolvedScanTask::Groups(ResolvedGroups {
             groups: groups.iter().map(|rows| rows.iter().map(|&row| ResolvedRow {
                 source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL,
             }).collect()).collect(),
             batches: vec![batch], _reservation: memory.reserve(4096).unwrap(),
-            _group_reservations: vec![memory.reserve(256).unwrap()],
-        }));
+            group_reservations: vec![memory.reserve(256).unwrap()],
+        })));
         scan
     }
 

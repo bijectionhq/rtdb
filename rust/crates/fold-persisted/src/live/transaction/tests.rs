@@ -746,7 +746,7 @@ use arrow_array::Array;
         let located = live.located_rows(leaf).unwrap();
         assert!(Arc::ptr_eq(&located, &live.located_rows(leaf).unwrap()));
         let puts = located.puts().unwrap();
-        assert!(puts.distinct);
+        assert_eq!(puts.iid_count, 3);
         assert_eq!((puts.oldest.system_from, puts.newest.system_from), (Timestamp(0), Timestamp(2)));
         assert_eq!(located.headers.iter().map(|header| header.system_from).collect::<OrderedSet<_>>(), (0..3).map(Timestamp).collect());
         let appended = live.append(&put(3, &memory), Timestamp(3)).unwrap();
