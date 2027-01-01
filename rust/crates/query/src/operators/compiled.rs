@@ -303,8 +303,6 @@ pub enum OperatorTemplate {
     /// A filter over its input, and the filters directly beneath it that one operator applies along with it where nothing observes them apart.
     Filter(StackedFilters),
     Project(ProjectionTemplate),
-    /// The input's columns followed by the extending expressions.
-    Extend { expressions: Projections },
     Other,
 }
 
@@ -324,6 +322,12 @@ impl ProjectionTemplate {
         if let Some(positions) = positions { return Ok(Self::Positions(positions)); }
         let expressions = expressions.iter().map(|named| named.expr.clone()).collect();
         Projections::new(Arc::new(schema.clone()), expressions).map(Self::Expressions)
+    }
+
+    pub(crate) fn bind_extension(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
+        let projections = schema.fields().iter().map(rtdb_plan::Field::expression)
+            .chain(expressions.iter().map(|named| named.expr.clone())).collect();
+        Projections::new(Arc::new(schema.clone()), projections).map(Self::Expressions)
     }
 }
 

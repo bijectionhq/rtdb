@@ -13,7 +13,7 @@ use rtdb_storage_encoding::logical::LogicalType;
 use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 
 use crate::operators::apply::{ApplyReuse, BatchApply, BatchApplyPlan, BatchFilteredUnnest, BatchFilteredUnnestPlan, BoundDependent};
-use crate::operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, Predicates, ProjectionTemplate, Projections, StackedFilters};
+use crate::operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, Predicates, ProjectionTemplate, StackedFilters};
 use crate::operators::batch_join::{BatchJoin, ProbeInput, Residual};
 use crate::operators::expressions::{BatchExpressions, BatchFilter, retain_batch_state};
 use crate::operators::join_key::JoinLayout;
@@ -152,8 +152,7 @@ async fn build_batches_at(
         }
         Op::Scan { scan, source: TableSource::Stored, .. } => open_stored(scan, runtime, execution, pushdowns).await,
         Op::Filter { row_number_limit, .. } => open_filter(row_number_limit, runtime, execution, pushdowns).await,
-        Op::Project { .. } | Op::Rename { .. } => open_projection(runtime, execution, pushdowns).await,
-        Op::Extend { expressions } => open_extension(expressions, runtime, execution, pushdowns).await,
+        Op::Project { .. } | Op::Rename { .. } | Op::Extend { .. } => open_projection(runtime, execution, pushdowns).await,
         Op::Limit { offset, fetch, .. } => open_limit(offset.as_ref(), fetch.as_ref(), runtime, execution).await,
         _ => build_complex_batches(runtime, execution, pushdowns, count_join_rows, row_number_limit).await,
     }
@@ -268,21 +267,13 @@ async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pu
     let batches: BoxBatchCursor = match projection {
         ProjectionTemplate::Positions(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
             .preserving_remaining(!positions.is_empty())),
-        ProjectionTemplate::Expressions(projections) => Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
-            .preserving_remaining(projects_distance(runtime.relation()))),
+        ProjectionTemplate::Expressions(projections) => {
+            let copies = matches!(runtime.physical().operator(), Op::Extend { expressions } if expressions.iter().all(NamedExpr::is_positional));
+            Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
+                .preserving_remaining(copies || projects_distance(runtime.relation())))
+        }
     };
     Ok(Some(batches))
-}
-
-async fn open_extension(
-    expressions: &[NamedExpr], runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
-) -> Opened {
-    let template = runtime.operators().template(|| operator_template(&runtime))?;
-    let OperatorTemplate::Extend { expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
-    let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
-    let extended = BatchExpressions::admitted(batches, projections, execution.expressions())
-        .preserving_remaining(expressions.iter().all(NamedExpr::is_positional) || projects_distance(runtime.relation()));
-    Ok(Some(Box::new(extended)))
 }
 
 async fn open_limit(offset: Option<&Expr>, fetch: Option<&Expr>, runtime: Arc<EmittedRelation>, mut execution: Execution) -> Opened {
@@ -895,11 +886,7 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
             OperatorTemplate::Project(ProjectionTemplate::bind(runtime.child(0)?.schema(), expressions)?)
         }
         Op::Extend { expressions, .. } => {
-            let child = runtime.child(0)?;
-            let schema = child.schema();
-            let projections = schema.fields().iter().map(Field::expression)
-                .chain(expressions.iter().map(|named| named.expr.clone())).collect();
-            OperatorTemplate::Extend { expressions: Projections::new(Arc::new(schema.clone()), projections)? }
+            OperatorTemplate::Project(ProjectionTemplate::bind_extension(runtime.child(0)?.schema(), expressions)?)
         }
         _ => OperatorTemplate::Other,
     })
@@ -1194,7 +1181,8 @@ mod template_tests {
             OperatorTemplate::Filter(ref stacked) if stacked.bounds.len() == 1)));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Project(ProjectionTemplate::Positions(positions)) if positions.as_ref() == [1, 0])));
-        assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Extend { .. })));
+        assert!(fresh.iter().any(|node| matches!(node.physical().operator(), Op::Extend { .. })
+            && matches!(operator_template(node).unwrap(), OperatorTemplate::Project(ProjectionTemplate::Expressions(_)))));
         for (node, fresh) in emitted.iter().zip(&fresh) {
             let template = node.operators().template(|| operator_template(node)).unwrap();
             assert_eq!(*template, operator_template(fresh).unwrap());
