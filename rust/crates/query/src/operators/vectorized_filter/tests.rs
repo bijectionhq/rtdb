@@ -5,6 +5,65 @@ use rtdb_columnar::Column;
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
 
+#[test]
+fn selected_filter_operands_keep_independent_array_and_bitmap_offsets() {
+    use rtdb_columnar::{SelectedColumn, SelectedRows};
+    let exec = TestExecution::new(TestOptions::default(), 1 << 22);
+    let memory = &exec.context.memory;
+    let baseline = memory.used_bytes();
+    let mut binder = rtdb_plan::Binder::default();
+    let mut fields = Vec::new();
+    let mut columns = Vec::new();
+    let len = 131;
+    let mut add = |name: &str, ty, array: ArrayRef, start: usize| {
+        let logical = LogicalType::Scalar(ty).maybe();
+        let field = binder.field(name, None, logical.clone()).unwrap();
+        let expr = field.expression();
+        fields.push(field);
+        let arrow = Arc::new(rtdb_columnar::to_field(name, &logical).unwrap());
+        let cells = if start % 2 == 0 {
+            SelectedRows::Picks(Arc::new((start..start + len).map(|row| (0, row)).collect()))
+        } else {
+            SelectedRows::Span(start..start + len)
+        };
+        let sources = Arc::new(vec![Some((array.slice(5, 151), arrow, Some(logical), None))]);
+        columns.push(Column::Selected(SelectedColumn { sources, cells }));
+        expr
+    };
+    let ints = Arc::new(Int64Array::from_iter((0_i64..160).map(|i| (i % 7 != 2).then_some(i))));
+    let left = add("l", ScalarType::I64, ints.clone(), 3);
+    let right = add("r", ScalarType::I64, ints.clone(), 8);
+    let flags = Arc::new(BooleanArray::from_iter((0..160).map(|i| (i % 5 != 0).then_some(i % 3 == 0))));
+    let first = add("b", ScalarType::Bool, flags.clone(), 1);
+    let second = add("c", ScalarType::Bool, flags, 12);
+    let strings = Arc::new(StringArray::from_iter((0..160).map(|i| (i % 6 != 0).then_some(if i % 4 == 0 { "sun" } else { "moon" }))));
+    let text = add("s", ScalarType::Utf8, strings, 7);
+    let bytes = Arc::new(BinaryArray::from_iter((0..160).map(|i| (i % 4 != 0).then_some(if i % 3 == 0 { &b"x"[..] } else { &b"y"[..] }))));
+    let binary = add("v", ScalarType::Binary, bytes, 10);
+    let schema = Schema::new(fields).unwrap();
+    let page = ColumnBatch::settled(columns, len, memory.reserve(1 << 16).unwrap()).unwrap();
+    let Cells::Ticks(values) = bind_flat_col(&page, 0, &schema.fields()[0].data_type).unwrap().cells else { panic!() };
+    assert_eq!(values.as_ptr(), ints.values()[8..].as_ptr());
+    assert_eq!(values.len(), len);
+    for expr in [
+        Expr::binary(BinaryOp::Lt, left.clone(), right),
+        Expr::unary(UnaryOp::IsNull, left),
+        first.clone(),
+        Expr::binary(BinaryOp::Eq, first, second),
+        Expr::Like { expr: Box::new(text), pattern: Box::new(Expr::Literal(Value::Utf8("s%".into()))),
+            escape: None, case_insensitive: false, negated: false },
+        Expr::In { expr: Box::new(binary), values: vec![Expr::Literal(Value::Binary(vec![b'x'])), Expr::Literal(Value::Null)], negated: false },
+    ] {
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let expected = exec.expressions.eval_program_truth_fallback(&program, &page).unwrap();
+        assert_eq!(try_eval_truth(&program, &page, &exec.expressions).unwrap().unwrap(), expected);
+        let mask = try_eval_predicate_selection(&program, &page, &exec.expressions).unwrap().unwrap();
+        for (row, value) in expected.iter().enumerate() { assert_eq!(mask.contains(row), *value == Some(true)); }
+    }
+    drop(page);
+    assert_eq!(memory.used_bytes(), baseline);
+}
+
 fn page(array: ArrayRef, ty: ScalarType, memory: &Arc<MemoryBudget>) -> (ColumnBatch, Schema) {
     let len = array.len();
     let logical = LogicalType::Scalar(ty).maybe();

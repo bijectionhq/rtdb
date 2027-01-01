@@ -23,8 +23,17 @@ impl<T> ArrowWindow<T> {
 
 impl<'a> ArrowWindow<&'a dyn Array> {
     pub(super) fn column(column: &'a Column) -> Option<(Self, &'a Field, Option<&'a LogicalType>)> {
-        let Column::Arrow { array, field, logical } = column else { return None };
-        Some((Self { source: array.as_ref(), first: 0, len: array.len() }, field, logical.as_ref()))
+        let (source, field, logical, first, len) = match column {
+            Column::Arrow { array, field, logical } => (array, field, logical, 0, array.len()),
+            Column::Selected(selected) => {
+                let len = selected.cells.len();
+                let ((array, field, logical, _), rows) = selected.contiguous_source(0..len)?;
+                if rows.len() != len { return None; }
+                (array, field, logical, rows.start, len)
+            }
+        };
+        if source.nulls().is_some_and(|nulls| nulls.len() != source.len()) { return None; }
+        Some((Self { source: source.as_ref(), first, len }, field, logical.as_ref()))
     }
 
     pub(super) fn downcast<A: Array + 'static>(self) -> Option<ArrowWindow<&'a A>> {
@@ -58,7 +67,11 @@ impl<'a> ArrowWindow<&'a BooleanArray> {
 impl<'a> ArrowWindow<&'a NullBuffer> {
     pub(super) fn inner(self) -> ArrowWindow<&'a BooleanBuffer> { self.over(self.source.inner()) }
 
-    pub(super) fn null_count(self) -> usize { self.source.null_count() }
+    pub(super) fn null_count(self) -> usize {
+        if self.len == self.source.len() || self.source.null_count() == 0 { return self.source.null_count(); }
+        let bits = self.source.inner();
+        self.len - bits.inner().count_set_bits_offset(bits.offset() + self.first, self.len)
+    }
 }
 
 impl<'a> ArrowWindow<&'a BooleanBuffer> {
