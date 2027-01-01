@@ -235,11 +235,17 @@ mod tests {
             (PgType::Int4, Value::I16(i16::MIN)),
             (PgType::Int8, Value::I32(i32::MAX)),
             (PgType::Int8, Value::I64(i64::MIN)),
+            (PgType::Int2, Value::U8(u8::MAX)),
+            (PgType::Int4, Value::U16(u16::MAX)),
+            (PgType::Int8, Value::U32(u32::MAX)),
+            (PgType::Int8, Value::U64(i64::MAX as u64)),
             (PgType::Bool, Value::Bool(false)),
             (PgType::Text, Value::Utf8("é".into())),
             (PgType::Bytes, Value::Binary(vec![0, 0xff])),
             (PgType::Bytes, Value::FixedSizeBinary(vec![9, 0, 1])),
             (PgType::Uuid, Value::Uuid([42; 16])),
+            (PgType::Float4, Value::F16(0x8000)),
+            (PgType::Float8, Value::F16(1)),
             (PgType::Float4, Value::F32(f32::from_bits(0x7fc0_1345))),
             (PgType::Float4, Value::F64(-0.0)),
             (PgType::Float8, Value::F32(1.0 / 3.0)),
@@ -275,7 +281,7 @@ mod tests {
 
     #[test]
     fn primitive_delivery_lends_even_empty_values_and_never_offers_null_or_out_of_range_bytes() {
-        use arrow_array::{Int64Array, StringArray};
+        use arrow_array::{Int64Array, StringArray, UInt64Array};
         use arrow_schema::{DataType, Field};
 
         let mut scratch = String::new();
@@ -297,6 +303,13 @@ mod tests {
             let column = PrimitiveColumn::bind(PgType::Int2, format, &field, &numbers).unwrap();
             let error = column.emit(0, &mut scratch, |_| panic!()).unwrap_err();
             assert_eq!(crate::error::state(&error), "22003");
+
+            let numbers = UInt64Array::from(vec![u64::MAX]);
+            let field = Field::new("unsigned", DataType::UInt64, false);
+            let column = PrimitiveColumn::bind(PgType::Int8, format, &field, &numbers).unwrap();
+            let error = column.emit(0, &mut scratch, |_| panic!()).unwrap_err();
+            let expected = crate::codec::integer_in_range(PgType::Int8, i128::from(u64::MAX)).unwrap_err();
+            assert_eq!(error, expected);
         }
     }
 

@@ -1,8 +1,11 @@
 use arrow_array::{
-    BinaryArray, BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array,
-    Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
+    BinaryArray, BooleanArray, FixedSizeBinaryArray, Float16Array, Float32Array, Float64Array,
+    Int8Array, Int16Array, Int32Array, Int64Array, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
     cast::AsArray,
-    types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
+    types::{
+        Float16Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
+        UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+    },
 };
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, UnionMode};
@@ -198,8 +201,9 @@ fn write_active_child(
 fn stored_as(field: &arrow_schema::Field, data_type: &DataType) -> Stored {
     match data_type {
         DataType::Null => Stored::Null,
-        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => Stored::Integer,
-        DataType::Float32 | DataType::Float64 => Stored::Float,
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 => Stored::Integer,
+        DataType::Float16 | DataType::Float32 | DataType::Float64 => Stored::Float,
         DataType::Boolean => Stored::Boolean,
         DataType::Utf8 => Stored::Text,
         DataType::Binary => Stored::Bytes,
@@ -243,6 +247,11 @@ enum Values<'a> {
     Int16(&'a Int16Array),
     Int32(&'a Int32Array),
     Int64(&'a Int64Array),
+    UInt8(&'a UInt8Array),
+    UInt16(&'a UInt16Array),
+    UInt32(&'a UInt32Array),
+    UInt64(&'a UInt64Array),
+    Float16(&'a Float16Array),
     Float32(&'a Float32Array),
     Float64(&'a Float64Array),
     Boolean(&'a BooleanArray),
@@ -269,9 +278,14 @@ impl<'a> PrimitiveColumn<'a> {
                 DataType::Int16 => Values::Int16(array.as_primitive_opt::<Int16Type>()?),
                 DataType::Int32 => Values::Int32(array.as_primitive_opt::<Int32Type>()?),
                 DataType::Int64 => Values::Int64(array.as_primitive_opt::<Int64Type>()?),
+                DataType::UInt8 => Values::UInt8(array.as_primitive_opt::<UInt8Type>()?),
+                DataType::UInt16 => Values::UInt16(array.as_primitive_opt::<UInt16Type>()?),
+                DataType::UInt32 => Values::UInt32(array.as_primitive_opt::<UInt32Type>()?),
+                DataType::UInt64 => Values::UInt64(array.as_primitive_opt::<UInt64Type>()?),
                 _ => return None,
             },
             Stored::Float => match array.data_type() {
+                DataType::Float16 => Values::Float16(array.as_primitive_opt::<Float16Type>()?),
                 DataType::Float32 => Values::Float32(array.as_primitive_opt::<Float32Type>()?),
                 DataType::Float64 => Values::Float64(array.as_primitive_opt::<Float64Type>()?),
                 _ => return None,
@@ -302,6 +316,12 @@ impl<'a> PrimitiveColumn<'a> {
             Values::Int16(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
             Values::Int32(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
             Values::Int64(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::UInt8(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::UInt16(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::UInt32(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::UInt64(a) => super::integer_payload(self.ty, self.format, i128::from(a.value(row)), send),
+            Values::Float16(a) if self.ty == PgType::Float4 => float4(a.value(row).to_f32(), binary, scratch, send),
+            Values::Float16(a) => float8(a.value(row).to_f64(), binary, scratch, send),
             Values::Float32(a) if self.ty == PgType::Float4 => float4(a.value(row), binary, scratch, send),
             Values::Float32(a) => float8(f64::from(a.value(row)), binary, scratch, send),
             Values::Float64(a) if self.ty == PgType::Float4 => float4(a.value(row) as f32, binary, scratch, send),
@@ -426,8 +446,8 @@ fn write_keyword(cell: ArrowCell<'_>, output: &mut impl Write) -> Result<Option<
     Ok(Some(ArrowWrite::Written))
 }
 
-/// Writes an integer of a storage that [`write_primitive_cell`] does not read: an unsigned one, or one inside a union or a
-/// run-end encoding. `None` for a cell of another storage.
+/// The standalone Arrow writer also accepts unsigned integers and integers inside unions and run-end encodings.
+/// A bound primitive result column has already dealt with flat unsigned storage.
 fn write_other_integer(
     ty: PgType,
     format: Format,
