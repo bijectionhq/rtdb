@@ -183,3 +183,27 @@ pub(super) fn nvme_target<T>(role: NvmeRole<T>) -> Option<T> {
 pub(super) fn takes_cache(configured: bool, named: bool) -> bool {
     !configured && named
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if combined { None } else { Some(control) },
+))]
+pub(super) fn single_control<T>(control: T, combined: bool) -> Option<T> {
+    if combined { None } else { Some(control) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match parsed { Some(Ok(ip)) => Some(ip), _ => None },
+))]
+pub(super) fn literal_host<T, E>(parsed: Option<Result<T, E>>) -> Option<T> {
+    match parsed {
+        Some(Ok(ip)) => Some(ip),
+        Some(Err(_)) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (seconds > 0 || nanos > 0),
+))]
+pub(super) fn erasure_bound(seconds: u64, nanos: u32) -> bool {
+    seconds != 0 || nanos != 0
+}

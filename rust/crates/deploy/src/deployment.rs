@@ -142,11 +142,11 @@ impl TryFrom<String> for PoolSignerKey {
     type Error = String;
 
     fn try_from(text: String) -> std::result::Result<Self, String> {
-        STANDARD.decode(&text).ok()
-            .and_then(|spki| PublicKey::from_spki(&spki).ok())
-            .filter(|key| key.algorithm() == SignatureAlgorithm::Ed25519)
-            .map(Self)
-            .ok_or_else(|| format!("{text:?} is not the Base64 SubjectPublicKeyInfo of an Ed25519 pool signer"))
+        let malformed = || format!("{text:?} is not the Base64 SubjectPublicKeyInfo of an Ed25519 pool signer");
+        let spki = STANDARD.decode(&text).map_err(|_| malformed())?;
+        let key = PublicKey::from_spki(&spki).map_err(|_| malformed())?;
+        let ed25519 = key.algorithm() == SignatureAlgorithm::Ed25519;
+        step::signer(key, ed25519).map(Self).ok_or_else(malformed)
     }
 }
 
@@ -238,15 +238,14 @@ impl RecoveryPartner {
         if cloud.recovery_shipping.is_none() {
             return Err(invalid("recoveryPartner needs recoveryShipping, whose designated node bears the replacements"));
         }
-        if !step::source_named(
+        let named = step::source_named(
             self.source_cell.len(), self.source_domain.len(), self.source_history_bucket.len(), self.source_replica_key_bucket.len(),
-        ) || !self.reader_role_arn.contains(":role/rtdb-loss/")
-        {
-            return Err(invalid("recoveryPartner names the source Cell, its media and dedicated reader role"));
-        }
-        if self.source_replica_kms_key_arn.region() != region {
-            return Err(invalid("recoveryPartner reads the source's media in this Cell's own region"));
-        }
+        );
+        step::partner_source(named, self.reader_role_arn.contains(":role/rtdb-loss/"), self.source_replica_kms_key_arn.region() == region)
+            .map_err(|issue| match issue {
+                step::SourceIssue::Unnamed => invalid("recoveryPartner names the source Cell, its media and dedicated reader role"),
+                step::SourceIssue::Foreign => invalid("recoveryPartner reads the source's media in this Cell's own region"),
+            })?;
         if !step::another_cell(self.source_domain == cloud.domain, self.source_witness.table == cloud.recovery_witness.table) {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
@@ -463,15 +462,22 @@ fn resolved(path: &Path) -> Result<PathBuf> {
             std::path::Component::CurDir => {}
             part => {
                 place.push(part);
-                match std::fs::canonicalize(&place) {
-                    Ok(real) => place = real,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(Anomaly::from_code(crate::errors::IO, format!("{}: {error}", place.display()))),
-                }
+                canonical_part(&mut place)?;
             }
         }
     }
     Ok(place)
+}
+
+fn canonical_part(place: &mut PathBuf) -> Result<()> {
+    let result = std::fs::canonicalize(place.as_path())
+        .map_err(|error| (error.kind() == std::io::ErrorKind::NotFound, error));
+    if let Some(real) = step::resolved_part(result)
+        .map_err(|error| Anomaly::from_code(crate::errors::IO, format!("{}: {error}", place.display())))?
+    {
+        *place = real;
+    }
+    Ok(())
 }
 
 impl KmsKeyArn {
@@ -518,6 +524,24 @@ impl Cloud {
     }
 }
 
+fn place(scheme: &str, parts: &[&str], prefix: Option<&str>) -> String {
+    let mut name = format!("{scheme}://{}", parts.join("/"));
+    if let Some(prefix) = prefix {
+        name.push('/');
+        name.push_str(prefix);
+    }
+    name
+}
+
+fn object_place(objects: &CloudObjects) -> String {
+    match objects {
+        CloudObjects::S3(s3) => place("s3", &[&s3.bucket], objects.prefix()),
+        CloudObjects::Azure { storage_account, container, .. } =>
+            place("azure", &[storage_account, container], objects.prefix()),
+        CloudObjects::Gcs { bucket, .. } => place("gs", &[bucket], objects.prefix()),
+    }
+}
+
 impl Deployment {
     /// The checks the field types cannot carry: a local deployment's directories are absolute, a cloud key home is not
     /// its objects' bucket, and keepers have a positive `q` and enough distinct zones for the deployment.
@@ -543,22 +567,9 @@ impl Deployment {
     /// A local cell keeps its registers beside its objects, so its names are relative to the directory of both, and the
     /// cell can be moved as a whole.
     pub fn binding(&self) -> Result<StorageBinding> {
-        let place = |scheme: &str, parts: &[&str], prefix: Option<&str>| {
-            let mut name = format!("{scheme}://{}", parts.join("/"));
-            if let Some(prefix) = prefix {
-                name.push('/');
-                name.push_str(prefix);
-            }
-            name
-        };
         let media = match self {
             Self::Cloud(cloud) => MediaNames {
-                objects: match &cloud.objects {
-                    CloudObjects::S3(s3) => place("s3", &[&s3.bucket], cloud.objects.prefix()),
-                    CloudObjects::Azure { storage_account, container, .. } =>
-                        place("azure", &[storage_account, container], cloud.objects.prefix()),
-                    CloudObjects::Gcs { bucket, .. } => place("gs", &[bucket], cloud.objects.prefix()),
-                },
+                objects: object_place(&cloud.objects),
                 primary_keys: place("s3", &[&cloud.keys.primary_bucket], None),
                 replica_keys: place("s3", &[&cloud.keys.replica_bucket], None),
                 log_registers: place("s3", &[&cloud.log.registers.bucket], None),
@@ -613,11 +624,7 @@ impl Deployment {
     fn validate_log_policy(&self) -> Result<()> {
         let keepers = self.keepers();
         keepers.resolved_operator_key()?;
-        if keepers.quiet_ms == 0 {
-            return Err(invalid("keepers.quietMs must be positive"));
-        }
-        rtdb_cell::decide::QuietWindow::admit(std::time::Duration::from_millis(keepers.quiet_ms))
-            .map_err(|refusal| invalid(format!("keepers.quietMs: {}", refusal.message.unwrap_or_default())))?;
+        validate_quiet(keepers.quiet_ms)?;
         keepers.resolved_clock_bounds()?;
         let zones = keepers.zones.iter().map(|name| {
             rtdb_domain::names::AvailabilityZoneId::parse(name)
@@ -629,6 +636,15 @@ impl Deployment {
         }
         Ok(())
     }
+}
+
+fn validate_quiet(millis: u64) -> Result<()> {
+    if !step::quiet_window(millis) {
+        return Err(invalid("keepers.quietMs must be positive"));
+    }
+    rtdb_cell::decide::QuietWindow::admit(std::time::Duration::from_millis(millis))
+        .map_err(|refusal| invalid(format!("keepers.quietMs: {}", refusal.message.unwrap_or_default())))?;
+    Ok(())
 }
 
 impl RecoveryWitnessTable {

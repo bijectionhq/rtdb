@@ -220,3 +220,47 @@ pub(super) fn key_path_step<T, E>(relative: Result<T, E>, absolute: T) -> T {
         Err(_) => absolute,
     }
 }
+
+pub(super) enum SourceIssue { Unnamed, Foreign }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if !named || !dedicated { Err(SourceIssue::Unnamed) }
+        else if !regional { Err(SourceIssue::Foreign) } else { Ok(()) },
+))]
+pub(super) fn partner_source(named: bool, dedicated: bool, regional: bool) -> Result<(), SourceIssue> {
+    if !named || !dedicated {
+        Err(SourceIssue::Unnamed)
+    } else if !regional {
+        Err(SourceIssue::Foreign)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match result {
+        Ok(real) => Ok(Some(real)),
+        Err((missing, error)) => if missing { Ok(None) } else { Err(error) },
+    },
+))]
+pub(super) fn resolved_part<T, E>(result: Result<T, (bool, E)>) -> Result<Option<T>, E> {
+    match result {
+        Ok(real) => Ok(Some(real)),
+        Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if ed25519 { Some(key) } else { None },
+))]
+pub(super) fn signer<T>(key: T, ed25519: bool) -> Option<T> {
+    if ed25519 { Some(key) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> millis > 0,
+))]
+pub(super) fn quiet_window(millis: u64) -> bool {
+    millis != 0
+}

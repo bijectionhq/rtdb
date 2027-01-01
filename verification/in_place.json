@@ -51968,6 +51968,13 @@
     },
     "rust/crates/deploy": {
       "required": {
+        "rtdb_deploy::config::config_step::single_control": "rust/crates/deploy/src/config/config_step.rs",
+        "rtdb_deploy::deployment::deployment_step::signer": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::resolved_part": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::quiet_window": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::partner_source": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::config::config_step::literal_host": "rust/crates/deploy/src/config/config_step.rs",
+        "rtdb_deploy::config::config_step::erasure_bound": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::write_outcome": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
         "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::decoded_field": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",
         "rtdb_deploy::aws_dr::key_bucket::key_bucket_step::is_symmetric": "rust/crates/deploy/src/aws_dr/key_bucket_step.rs",
@@ -52065,6 +52072,48 @@
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
+        "deploy_l2_single_control": {
+          "function": "rtdb_deploy::config::config_step::single_control",
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "find": "    if combined { None } else { Some(control) }",
+          "replace": "    if !combined { None } else { Some(control) }"
+        },
+        "deploy_l2_signer": {
+          "function": "rtdb_deploy::deployment::deployment_step::signer",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    if ed25519 { Some(key) }",
+          "replace": "    if !ed25519 { Some(key) }"
+        },
+        "deploy_l2_resolved_part": {
+          "function": "rtdb_deploy::deployment::deployment_step::resolved_part",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "Err((true, _)) => Ok(None),\n        Err((false, error)) => Err(error),",
+          "replace": "Err((true, error)) => Err(error),\n        Err((false, _)) => Ok(None),"
+        },
+        "deploy_l2_quiet_window": {
+          "function": "rtdb_deploy::deployment::deployment_step::quiet_window",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    millis != 0\n}",
+          "replace": "    millis == 0\n}"
+        },
+        "deploy_l2_partner_source": {
+          "function": "rtdb_deploy::deployment::deployment_step::partner_source",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    if !named || !dedicated {\n",
+          "replace": "    if !named && !dedicated {\n"
+        },
+        "deploy_l2_literal_host": {
+          "function": "rtdb_deploy::config::config_step::literal_host",
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "find": "        Some(Ok(ip)) => Some(ip),",
+          "replace": "        Some(Ok(ip)) => None,"
+        },
+        "deploy_l2_erasure_bound": {
+          "function": "rtdb_deploy::config::config_step::erasure_bound",
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "find": "seconds != 0 || nanos != 0",
+          "replace": "seconds != 0 && nanos != 0"
+        },
         "deploy_l2_write_outcome": {
           "function": "rtdb_deploy::aws_dr::witness_registers::witness_registers_step::write_outcome",
           "file": "rust/crates/deploy/src/aws_dr/witness_registers_step.rs",

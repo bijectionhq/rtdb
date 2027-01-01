@@ -3546,6 +3546,13 @@ rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Si
 rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
 rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.
 rust/crates/auth/src/token.rs	verify	shell	Checks issuer_separate, verifies the signature through Signed and constructs the role only under live and admits.
+rust/crates/deploy/src/deployment.rs	validate_quiet	shell	applies quiet_window and the cell quiet window admission check
+rust/crates/deploy/src/deployment.rs	place	shell	renders a storage scheme and path with the optional prefix
+rust/crates/deploy/src/deployment.rs	object_place	shell	formats each object provider address for the binding
+rust/crates/deploy/src/deployment.rs	canonical_part	shell	canonicalizes one path component and renders the resolved_part result
+rust/crates/deploy/src/config.rs	resolve_process_secrets	shell	visits the control secrets before the node engine in a combined process
+rust/crates/deploy/src/config.rs	nvme_role	shell	projects each role to the destination checked by nvme_target
+rust/crates/deploy/src/config.rs	control_spec	shell	uses single_control to refuse a combined process before building its control spec
 rust/crates/deploy/src/providers/recovery.rs	reader_unavailable	shell	renders the recovery reader anomaly
 rust/crates/deploy/src/providers/recovery.rs	missing	shell	formats the missing history locator into a typed anomaly
 rust/crates/deploy/src/deployment.rs	invalid	shell	renders an invalid deployment anomaly

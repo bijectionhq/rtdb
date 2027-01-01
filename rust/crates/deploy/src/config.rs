@@ -68,22 +68,18 @@ impl ResolvedConfig {
         }
         config.deployment.validate()?;
         config.process.validate_network(config.is_local())?;
-        match &mut config.process {
-            Process::Node(node) => visit_engine_secrets(&mut node.engine, environment)?,
-            Process::Worker(worker) => visit_engine_secrets(&mut worker.engine, environment)?,
-            Process::Follower(follower) => visit_engine_secrets(&mut follower.engine, environment)?,
-            Process::Control(control) => control.resolve_secrets(environment)?,
-            Process::Local(local) => {
-                local.control.resolve_secrets(environment)?;
-                visit_engine_secrets(&mut local.node.engine, environment)?;
-            }
-            Process::Ingress(_) => {}
-        }
+        resolve_process_secrets(&mut config.process, environment)?;
         Ok(config)
     }
 
     /// Whether the document runs on one machine's disk.
     pub fn is_local(&self) -> bool { matches!(self.deployment, Deployment::Local(_)) }
+
+    fn control_spec(&self, control: &ControlProcess<Runtime>, parse_roles: RoleParser) -> Result<ProcessSpec> {
+        config_step::single_control(control, matches!(self.process, Process::Local(_)))
+            .ok_or_else(|| invalid("process.local has both a control spec and a node spec"))?
+            .spec(&self.deployment, parse_roles)
+    }
 
     /// The spec for a single host role. A combined local process supplies two specs through `LocalProcess::specs`.
     pub fn spec(&self, wall: SystemTime, parse_roles: RoleParser) -> Result<ProcessSpec> {
@@ -92,25 +88,41 @@ impl ResolvedConfig {
             Process::Worker(worker) => worker.spec(&self.deployment, wall, parse_roles),
             Process::Follower(follower) => follower.spec(&self.deployment, wall, parse_roles),
             Process::Ingress(ingress) => Ok(ingress.spec()),
-            Process::Control(control) => control.spec(&self.deployment, parse_roles),
-            Process::Local(_) => Err(invalid("process.local has both a control spec and a node spec")),
+            Process::Control(control) | Process::Local(LocalProcess { control, .. }) => self.control_spec(control, parse_roles),
         }
     }
 }
 
+fn resolve_process_secrets(process: &mut Process<Runtime>, environment: &Environment) -> Result<()> {
+    match process {
+        Process::Node(NodeProcess { engine, .. }) | Process::Worker(WorkerProcess { engine, .. })
+        | Process::Follower(FollowerProcess { engine, .. }) => visit_engine_secrets(engine, environment)?,
+        Process::Control(control) => control.resolve_secrets(environment)?,
+        Process::Local(local) => {
+            local.control.resolve_secrets(environment)?;
+            visit_engine_secrets(&mut local.node.engine, environment)?;
+        }
+        Process::Ingress(_) => {}
+    }
+    Ok(())
+}
+
 /// The local cache belongs to the data process, including the node of a combined deployment.
 pub fn configure_nvme(spec: &mut ProcessSpec, directory: std::path::PathBuf, bytes: std::num::NonZeroU64) -> Result<()> {
-    let role = match &mut spec.role {
+    let configuration = config_step::nvme_target(nvme_role(&mut spec.role))
+        .ok_or_else(|| invalid("This process does not read sealed units"))?;
+    configuration.nvme_cache = Some(std::sync::Arc::new(rtdb_host_config::config::NvmeCacheSettings { directory, bytes }));
+    Ok(())
+}
+
+fn nvme_role(role: &mut Role) -> NvmeRole<&mut NodeConfiguration> {
+    match role {
         Role::Node(node) => NvmeRole::Node(&mut node.configuration),
         Role::Worker(worker) => NvmeRole::Worker(&mut worker.configuration),
         Role::Follower(follower) => NvmeRole::Follower(&mut follower.configuration),
         Role::Ingress(_) => NvmeRole::Ingress,
         Role::Control(_) => NvmeRole::Control,
-    };
-    let configuration = config_step::nvme_target(role)
-        .ok_or_else(|| invalid("This process does not read sealed units"))?;
-    configuration.nvme_cache = Some(std::sync::Arc::new(rtdb_host_config::config::NvmeCacheSettings { directory, bytes }));
-    Ok(())
+    }
 }
 
 trait NetworkConfig {
@@ -121,23 +133,18 @@ trait NetworkConfig {
 impl NetworkConfig for Process<Runtime> {
     fn probe(&self) -> Result<Option<SocketAddr>> {
         Ok(match self {
-            Self::Node(node) => node.probe,
-            Self::Worker(worker) => worker.probe,
-            Self::Follower(follower) => follower.probe,
-            Self::Ingress(ingress) => ingress.probe,
-            Self::Control(control) => control.probe,
+            Self::Node(NodeProcess { probe, .. }) | Self::Worker(WorkerProcess { probe, .. })
+            | Self::Follower(FollowerProcess { probe, .. }) | Self::Ingress(IngressProcess { probe, .. })
+            | Self::Control(ControlProcess { probe, .. }) => *probe,
             Self::Local(process) => process.probe_address()?,
         })
     }
 
     fn validate_network(&self, local: bool) -> Result<()> {
-        if let Some(address) = self.probe()? {
-            validate_listener(address, None, local)?;
-        }
+        self.probe()?.map(|address| validate_listener(address, None, local)).transpose()?;
         match self {
-            Self::Node(node) => validate_listener(node.peer, node.advertise_host.as_deref(), local),
-            Self::Worker(worker) => validate_listener(worker.peer, worker.advertise_host.as_deref(), local),
-            Self::Follower(follower) => validate_listener(follower.peer, follower.advertise_host.as_deref(), local),
+            Self::Node(NodeProcess { peer, advertise_host, .. }) | Self::Worker(WorkerProcess { peer, advertise_host, .. })
+            | Self::Follower(FollowerProcess { peer, advertise_host, .. }) => validate_listener(*peer, advertise_host.as_deref(), local),
             Self::Control(control) => control.validate_listeners(local),
             Self::Ingress(ingress) => validate_listener(ingress.listen, None, local),
             Self::Local(process) => process.validate_listeners(local),
@@ -150,7 +157,7 @@ fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bo
     if !config_step::may_listen(local, listen.ip().is_loopback()) {
         return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
     }
-    if let Some(host) = advertise_host && let Ok(ip) = host.parse() {
+    if let Some(ip) = config_step::literal_host(advertise_host.map(str::parse)) {
         rtdb_domain::member_endpoint::require_member_address(SocketAddr::new(ip, listen.port()))?;
     }
     if !config_step::may_advertise(local, advertise_host.is_some()) {
@@ -406,8 +413,8 @@ impl ControlSpec for ControlProcess<Runtime> {
     /// The control process's spec.
     fn spec(&self, deployment: &Deployment, parse_roles: RoleParser) -> Result<ProcessSpec> {
         let legal_erasure_bound = rtdb_host_config::config::parse_duration(&self.legal_erasure_bound)
-            .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", error.message.unwrap_or_default())))?;
-        if legal_erasure_bound.is_zero() {
+            .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", chosen(error.message, String::new()))))?;
+        if !config_step::erasure_bound(legal_erasure_bound.as_secs(), legal_erasure_bound.subsec_nanos()) {
             return Err(invalid("The control legalErasureBound must be positive"));
         }
         let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
