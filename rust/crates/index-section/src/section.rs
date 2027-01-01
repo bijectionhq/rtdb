@@ -730,9 +730,7 @@ impl Section {
     pub fn encode(&self) -> Vec<u8> { Self::encode_entries(self.entries().iter()) }
 
     fn encode_entries<'a>(entries: impl ExactSizeIterator<Item = &'a SignedEntry>) -> Vec<u8> {
-        // Two tags, the key and sum widths, the version and four fixed-width numbers.
-        const FIXED: usize = 2 + 2 * size_of::<u32>() + VersionId::ENCODED + 4 * size_of::<u64>();
-        let mut out = Vec::with_capacity(ENTRIES_START + FIXED * entries.len() + size_of::<u64>());
+        let mut out = Vec::with_capacity(ENTRIES_START + FIXED_ENTRY_BYTES * entries.len() + size_of::<u64>());
         out.extend_from_slice(SECTION_FORMAT);
         out.extend_from_slice(&(entries.len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
@@ -817,7 +815,10 @@ impl Section {
     ) -> Result<Vec<run_read::Read<B>>> {
         let none = (Vec::new(), Vec::new());
         let (lo, hi) = range.unwrap_or(&none);
-        let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none() };
+        // A count from disk is a sizing hint only for a complete run whose fixed fields can fit.
+        let room = (rest.len() / FIXED_ENTRY_BYTES).min(isize::MAX as usize / size_of::<run_read::Read<B>>());
+        let capacity = if range.is_none() && count <= room as u64 { count as usize } else { 0 };
+        let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none(), capacity };
         let mut stored = StoredRun { restarts, block: BlockReader::default(), plan: RestartPlan::default(), charge };
         run_read::read_run(&mut stored, run, restarts.record(0), lo, hi, MAX_PREFIX)
     }
@@ -1009,7 +1010,10 @@ impl SummaryBlock {
 /// The tag every stored section starts with.
 const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x05";
 
-// The sign byte leaves seven bits. Keep expansion below the 85 fixed bytes per entry
+// Two tags, the key and sum widths, the version and four fixed-width numbers.
+const FIXED_ENTRY_BYTES: usize = 2 + 2 * size_of::<u32>() + VersionId::ENCODED + 4 * size_of::<u64>();
+
+// The sign byte leaves seven bits. Keep expansion below the fixed bytes per entry
 // even for arbitrarily long, identical keys. No prefix crosses a sealed section.
 const MAX_PREFIX: usize = 80;
 
@@ -1889,6 +1893,28 @@ mod tests {
         let selected = Section::decode_ranges(&bytes, &KeyRanges::from(&range), |_| Ok(())).unwrap();
         assert_eq!(selected.entries(), section.in_range(&range));
         assert_eq!(selected.entries().len(), 32);
+    }
+
+    #[test]
+    fn whole_runs_and_measure_vectors_reserve_only_their_stored_widths() {
+        let section = Section::new((0..129u8).map(|id| {
+            let mut item = entry(&[id], id, 1, Sign::Plus, 0);
+            item.summary.sums = (0..id % 11).map(|n| i128::MIN + i128::from(n)).collect();
+            item
+        }).collect());
+        let mut bytes = section.encode();
+        let decoded = Section::decode(&bytes).unwrap();
+        assert_eq!(decoded, section);
+        assert_eq!(decoded.data.entries.capacity(), 129);
+        for item in decoded.entries() {
+            assert_eq!(item.summary.sums.capacity(), item.summary.sums.len());
+        }
+        let range = (vec![70], vec![71]);
+        let selected = Section::decode_ranges(&bytes, &KeyRanges::from(&range), |_| Ok(())).unwrap();
+        assert_eq!(selected.entries(), section.in_range(&range));
+        assert!(selected.data.entries.capacity() < section.entries().len());
+        bytes[SECTION_FORMAT.len()..ENTRIES_START].copy_from_slice(&u64::MAX.to_be_bytes());
+        assert_eq!(Section::decode(&bytes).unwrap_err().code, crate::errors::CORRUPT_SECTION);
     }
 
     #[test]

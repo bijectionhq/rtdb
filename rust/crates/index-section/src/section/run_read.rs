@@ -111,6 +111,8 @@ pub(super) struct Run<'a> {
     pub count: u64,
     /// The run is the whole section, so its restarts are checked too.
     pub whole: bool,
+    /// Space to reserve for selected entries, bounded by the stored bytes.
+    pub capacity: usize,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -347,8 +349,8 @@ fn summary<'a>(rest: &mut Reader<'a>) -> Option<(i64, i64, &'a [u8])> {
 ))]
 fn numbers(bytes: &[u8]) -> Vec<i128> {
     let mut rest = Reader::new(bytes);
-    let mut sums: Vec<i128> = Vec::new();
     let count = bytes.len() / 16;
+    let mut sums: Vec<i128> = Vec::with_capacity(count);
     let mut next = 0;
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= bytes@.take(0) + bytes@); }
@@ -399,7 +401,7 @@ pub(super) fn read_run<'a, S: Stored<'a>, B: ReadBody>(
     stored: &mut S, run: Run<'a>, first: Option<(u64, usize)>, lo: &[u8], hi: &[u8], shared_most: usize,
 ) -> Result<Vec<Read<B>>, S::Refusal> {
     let mut rest = Reader::new(run.bytes);
-    let mut kept: Vec<Read<B>> = Vec::new();
+    let mut kept: Vec<Read<B>> = Vec::with_capacity(run.capacity);
     let nothing: Vec<u8> = Vec::new();
     // The key of the last entry that was read, where it was not kept.
     let mut passed: Option<Vec<u8>> = None;
