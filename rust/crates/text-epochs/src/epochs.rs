@@ -383,7 +383,12 @@ impl ExpiryTimeline {
     }
 
     fn rewind(&self, cap: Version) -> Self {
-        Self { live: None, minima: self.minima.range(..=cap).map(|(at, expiry)| (*at, *expiry)).collect() }
+        let minima = if self.minima.get_max().is_none_or(|(last, _)| *last <= cap) {
+            self.minima.clone()
+        } else {
+            self.minima.range(..=cap).map(|(at, expiry)| (*at, *expiry)).collect()
+        };
+        Self { live: None, minima }
     }
 }
 
@@ -866,12 +871,23 @@ impl PlaceEpochs {
 
     fn rewind_partitions(&self, cap: Version, sources: Option<&Sources>) -> OrdMap<TextLabel, Arc<CorpusEpochs>> {
         // An erase above the cap took what a label counted below it. Only a later row brought the label back.
-        let counted = sources.map(Sources::labels);
-        self.images.partitions.iter().filter(|(label, _)| {
-            counted.as_ref().is_none_or(|counted| counted.contains(*label))
-        }).filter_map(|(label, epochs)| {
-            epochs.at_restore_cap(cap).map(|epochs| (*label, Arc::new(epochs)))
-        }).collect()
+        let held = sources.map(|sources| {
+            let mut labels = self.images.partitions.keys().map(|&label| (label, false)).collect();
+            sources.mark_held_labels(&mut labels);
+            labels
+        });
+        let mut partitions = self.images.partitions.clone();
+        for (label, epochs) in &self.images.partitions {
+            if held.as_ref().is_some_and(|labels| labels.get(label) != Some(&true)) {
+                partitions.remove(label);
+            } else if epochs.through() > cap {
+                match epochs.rewind(cap) {
+                    Some(epoch) => { partitions.insert(*label, Arc::new(epoch)); }
+                    None => { partitions.remove(label); }
+                }
+            }
+        }
+        partitions
     }
 
     pub fn with_restored_successor(&self, mut successor: Self) -> Self {
@@ -1260,13 +1276,17 @@ impl CorpusEpochs {
 
     /// Retain the published intervals that survive the cap. The owner
     /// reconstructs live drift from the surviving rows before its successor.
-    fn at_restore_cap(&self, cap: Version) -> Option<Self> {
-        if self.through <= cap { return Some(self.clone()); }
+    fn rewind(&self, cap: Version) -> Option<Self> {
         let documents = self.documents.rewind(cap)?;
         let length = self.length.rewind(cap)?;
-        let terms: OrdMap<_, _> = self.terms.iter().filter_map(|(term, axis)| {
-            axis.rewind(cap).map(|axis| (term.clone(), axis))
-        }).collect();
+        let mut terms = self.terms.clone();
+        for (term, axis) in &self.terms {
+            if axis.values.last().is_some_and(|last| last <= cap) { continue; }
+            match axis.rewind(cap) {
+                Some(clipped) => { terms.insert(term.clone(), clipped); }
+                None => { terms.remove(term); }
+            }
+        }
         Some(Self { through: cap, live: None, documents, length, terms })
     }
 
@@ -1580,7 +1600,7 @@ mod tests {
         let changed = baseline.apply(cut(11, 350), drift, Version(0))?;
         let successor = changed.apply(cut(12, 550), CorpusDelta::default(), Version(0))?;
         assert!(successor.apply(cut(13, 549), CorpusDelta::default(), Version(0)).is_err());
-        let rewound = successor.at_restore_cap(Version(11)).unwrap();
+        let rewound = successor.rewind(Version(11)).unwrap();
         assert!(rewound.live.is_none());
         let rebuilt = CorpusEpochs::from_corpus(cut(13, 800), initial)?;
         let restored = rewound.with_restored_successor(rebuilt);
@@ -1970,6 +1990,56 @@ mod tests {
     }
 
     #[test]
+    fn rewind_shares_uncut_partitions_and_minima_and_forgets_future_labels() -> Result<()> {
+        use rtdb_index::projection::VersionId;
+
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 1 };
+        let stable = Some([3; 32]);
+        let future = Some([4; 32]);
+        let image = PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 1, ..CorpusDelta::default() },
+            expiries: BTreeMap::from([(300, 1)]),
+        };
+        let seeded = PlaceEpochs::from_sources(cut(1, 100), Some("team"), BTreeMap::from([
+            (row(1), (stable, image.clone())),
+        ]))?;
+        let idle = seeded.apply_sources(cut(2, 120), SourceDeltas::new(), Version(0))?;
+        let capped = idle.at_restore_cap(Version(1)).unwrap();
+        assert!(capped.images.partitions.ptr_eq(&seeded.images.partitions));
+        let later = seeded.apply_sources(cut(3, 150), BTreeMap::from([(row(2), (future, image))]), Version(0))?;
+        let capped = later.at_restore_cap(Version(2)).unwrap();
+        assert!(Arc::ptr_eq(&capped.images.partitions[&stable], &seeded.images.partitions[&stable]));
+        assert!(capped.expiry[&stable].minima.ptr_eq(&seeded.expiry[&stable].minima));
+        assert!(capped.expiry[&stable].live.is_none());
+        assert!(!capped.images.partitions.contains_key(&future));
+        assert!(!capped.expiry.contains_key(&future));
+        assert_eq!(capped.source_iids().collect::<Vec<_>>(), [row(1).iid]);
+        capped.validate(Version(2))
+    }
+
+    #[test]
+    fn rewind_reuses_unchanged_frequency_histories_but_clips_a_later_promotion() -> Result<()> {
+        let first = CorpusEpochs::from_corpus(Version(10), CorpusDelta {
+            documents: 10_000, length: 20_000, frequencies: BTreeMap::from([(vec![1; 32], 5000)]),
+        })?;
+        let idle = first.apply(Version(20), CorpusDelta::default(), Version(0))?;
+        let clipped = idle.rewind(Version(15)).unwrap();
+        assert!(clipped.terms.ptr_eq(&first.terms));
+        assert!(clipped.live.is_none());
+        let changes = CorpusDelta {
+            frequencies: BTreeMap::from([(vec![1; 32], -5000), (vec![2; 32], 5000)]),
+            ..CorpusDelta::default()
+        };
+        let promoted = first.apply(Version(20), changes, Version(0))?;
+        let clipped = promoted.rewind(Version(15)).unwrap();
+        assert_eq!(clipped.terms.len(), 1);
+        assert_eq!(clipped.terms[[1u8; 32].as_slice()].latest(), Some(5000));
+        assert_eq!(promoted.terms[[1u8; 32].as_slice()].latest(), None);
+        assert_eq!(promoted.terms[[2u8; 32].as_slice()].latest(), Some(5000));
+        clipped.validate(Version(15))
+    }
+
+    #[test]
     fn text_statistics_restore_keeps_surviving_images_through_the_first_new_write() {
         let term = [1; 32];
         let first = CorpusEpochs::from_corpus(Version(10), CorpusDelta {
@@ -1978,7 +2048,7 @@ mod tests {
         let drift = || CorpusDelta { documents: 10, length: 100, frequencies: BTreeMap::new() };
         let within = first.apply(Version(11), drift(), Version(8)).unwrap();
         let later = within.apply(Version(12), drift(), Version(8)).unwrap();
-        let rewound = later.at_restore_cap(Version(11)).unwrap();
+        let rewound = later.rewind(Version(11)).unwrap();
         assert_eq!(rewound.first_after(Version(11)), None);
         assert_eq!(rewound.statistics(Version(13), &[term]), within.statistics(Version(11), &[term]));
 

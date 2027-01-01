@@ -68,7 +68,7 @@ impl Sources {
         self.0.values().all(|source| source.current().is_none_or(|image| *image == PartitionDelta::default()))
     }
 
-    /// Marks corrected labels still held by any row version, including a retracted one.
+    /// Marks requested labels still held by any row version, including a retracted one.
     pub(super) fn mark_held_labels(&self, labels: &mut BTreeMap<TextLabel, bool>) {
         let mut missing = labels.len();
         for source in self.0.values() {
@@ -81,8 +81,6 @@ impl Sources {
             }
         }
     }
-
-    pub(super) fn labels(&self) -> BTreeSet<TextLabel> { self.0.values().map(|source| source.label).collect() }
 
     pub(super) fn contains(&self, version: VersionId) -> bool {
         self.0.contains_key(&version)
