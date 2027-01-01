@@ -880,9 +880,8 @@ impl<'a> SingleRollUps<'a> {
     fn alone(&mut self, input: CompactionInput) -> Result<Option<CompactionJob>> {
         let output = TrieKey::compacted(1, None, Vec::new(), [&input.trie.key])?;
         if self.attempted.is_empty() {
-            for root in root_files(self.tries, self.fold) {
-                let (_, key) = root?;
-                self.slots.push((key.through(), Met { epoch: key.epoch(), ordinal: key.ordinal(), stays: true }));
+            for root in root_files(self.tries, self.fold, |_| true) {
+                self.slots.push(root?);
             }
             self.slots.sort_unstable_by_key(|(through, _)| *through);
         }
@@ -953,21 +952,29 @@ fn plan_apart_jobs(
     Ok(jobs)
 }
 
-/// Validate every root descriptor in catalog order, including tainted files and files left out of the roll-up.
-fn root_files<'a>(tries: &'a TableTries, fold: Option<&'a DbHead>) -> impl Iterator<Item = Result<(ObjectName, TrieKey)>> + 'a {
-    tries.files().iter().filter(|file| job_plan_step::at_roll_up_root(file.meta.level, file.meta.part.is_empty()))
-        .map(move |file| CompactionInput::from_file(file, tries.table(), fold).map(|input| (input.name(), input.trie.key)))
-        .filter(|root| !matches!(root, Ok((_, key)) if key.level() != 1 || !key.part().is_empty()))
+fn root_placement(key: &TrieKey, stays: bool) -> Option<(Version, Met)> {
+    let met = Met { epoch: key.epoch(), ordinal: key.ordinal(), stays };
+    (key.level() == 1 && key.part().is_empty()).then_some((key.through(), met))
 }
 
-/// The live files at the root of level 1 that share the slot of `output`, each with whether the merge of `inputs` leaves it live.
-fn met_files(tries: &TableTries, inputs: &[CompactionInput], output: &TrieKey, fold: Option<&DbHead>) -> Result<Vec<Met>> {
-    let mut met = Vec::new();
-    for root in root_files(tries, fold) {
-        let (name, key) = root?;
-        if !same_slot(&key, output) { continue; }
-        let stays = !inputs.iter().any(|input| input.name() == name);
-        met.push(Met { epoch: key.epoch(), ordinal: key.ordinal(), stays });
+/// Validate the remaining root descriptors in catalog order, even those left out of the roll-up.
+fn root_files<'a>(
+    tries: &'a TableTries, fold: Option<&'a DbHead>, remaining: impl Fn(&CatalogFile) -> bool + 'a,
+) -> impl Iterator<Item = Result<(Version, Met)>> + 'a {
+    tries.files().iter().filter(move |file| remaining(file) && job_plan_step::at_roll_up_root(file.meta.level, file.meta.part.is_empty()))
+        .filter_map(move |file| CompactionInput::from_file(file, tries.table(), fold).map(|input| root_placement(&input.trie.key, true)).transpose())
+}
+
+/// Every live file in the output slot, including any tainted roots that the readable pass had to skip.
+fn met_files(
+    tries: &TableTries, fold: Option<&DbHead>, masked: bool, roots: Vec<(Version, Met)>, output: &TrieKey,
+) -> Result<Vec<Met>> {
+    let mut met: Vec<_> = roots.into_iter().filter_map(|(through, file)| (through == output.through()).then_some(file)).collect();
+    if !masked {
+        for root in root_files(tries, fold, |file| file.tainted) {
+            let (through, file) = root?;
+            if through == output.through() { met.push(file); }
+        }
     }
     Ok(met)
 }
@@ -1346,21 +1353,42 @@ fn plan_historical_consolidation(
     }))
 }
 
+struct RollUpInputs {
+    inputs: Vec<CompactionInput>,
+    roots: Vec<(Version, Met)>,
+}
+
+/// Validate every readable descriptor, retaining the inputs and just the placement of each root.
+fn roll_up_inputs(
+    tries: &TableTries, masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
+) -> Result<RollUpInputs> {
+    let mut inputs = Vec::new();
+    let mut roots = Vec::new();
+    for file in tries.files().iter().filter(|file| masked || !file.tainted) {
+        let input = CompactionInput::from_file(file, tries.table(), fold)?;
+        let meta = &input.meta;
+        let held = withheld.contains(&input.name());
+        let takes = job_plan_step::rolls_up(meta.class == FileClass::L0, held)
+            || job_plan_step::joins_roll_up(meta.class == FileClass::Current, meta.level, meta.part.is_empty(), held);
+        if job_plan_step::at_roll_up_root(meta.level, meta.part.is_empty()) {
+            roots.extend(root_placement(&input.trie.key, !takes));
+        }
+        if takes { inputs.push(input); }
+    }
+    inputs.sort_by_cached_key(|input| (input.meta.class == FileClass::L0, input.name()));
+    Ok(RollUpInputs { inputs, roots })
+}
+
 /// The roll-up of every level-0 file that is not withheld with the files at the root of level 1.
 fn plan_l0_rollup(
-    tries: &TableTries, files: &[CompactionInput], base: Version, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
+    tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
 ) -> Result<Option<CompactionJob>> {
-    let l0: Vec<CompactionInput> = files.iter()
-        .filter(|file| job_plan_step::rolls_up(file.meta.class == FileClass::L0, withheld.contains(&file.name())))
-        .cloned().collect();
-    if l0.is_empty() { return Ok(None); }
-    let inputs: Vec<_> = files.iter()
-        .filter(|file| job_plan_step::joins_roll_up(
-            file.meta.class == FileClass::Current, file.meta.level, file.meta.part.is_empty(), withheld.contains(&file.name()),
-        ))
-        .cloned().chain(l0).collect();
+    let starts = tries.files().iter().filter(|file| masked || !file.tainted)
+        .any(|file| job_plan_step::rolls_up(file.meta.class == FileClass::L0, withheld.contains(&file.meta.object.name)));
+    if !starts { return Ok(None); }
+    let RollUpInputs { inputs, roots } = roll_up_inputs(tries, masked, fold, withheld)?;
     let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
-    let met = met_files(tries, &inputs, &output, fold)?;
+    let met = met_files(tries, fold, masked, roots, &output)?;
     roll_up(tries, base, inputs, output, &met).map(Some)
 }
 
@@ -1387,8 +1415,8 @@ fn has_historical_window(files: &[CompactionInput]) -> bool {
 pub fn plan_compaction_jobs(
     tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
+    if let Some(job) = plan_l0_rollup(tries, base, masked, fold, withheld)? { return Ok(vec![job]); }
     let files = readable_inputs(tries, masked, fold)?;
-    if let Some(job) = plan_l0_rollup(tries, &files, base, fold, withheld)? { return Ok(vec![job]); }
     let mut jobs = plan_current_splits(tries, &files, base, masked, fold, withheld)?;
     if job_plan_step::historical_consolidation_eligible(jobs.is_empty(), files.len(), tries.files().len(), has_historical_window(&files))
         && let Some(job) = plan_historical_consolidation(tries.table(), files, base, withheld, turn, target)?

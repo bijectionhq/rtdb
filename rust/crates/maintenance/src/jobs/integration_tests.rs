@@ -113,6 +113,45 @@ async fn level_zero_files_roll_up_with_the_root_level_one_file() {
     assert_eq!(jobs[0].recency_mode(), RecencyMode::Partition);
 }
 
+#[derive(Debug)]
+struct BadMetadataDigest(ObjectName);
+
+#[async_trait::async_trait]
+impl rtdb_catalog::Successors for BadMetadataDigest {
+    async fn follow(&self, file: &Arc<publication::File>) -> rtdb_value::error::Result<rtdb_catalog::FollowedFile> {
+        let mut followed = rtdb_catalog::FollowedFile::unpatched(file);
+        if ObjectRef::try_from(file.as_ref())?.name == self.0 {
+            Arc::make_mut(&mut followed.file).metadata.as_mut().unwrap().sha256 = None;
+        }
+        Ok(followed)
+    }
+}
+
+#[tokio::test]
+async fn a_roll_up_orders_only_its_inputs_but_accounts_for_every_root_and_checks_unrelated_files() {
+    let table = TableRef::new("public", "foo");
+    let root = |seq, ordinal| publication::File {
+        trie_key: Some(TrieKey::new(1, None, vec![], Version(4)).unwrap().at_ordinal(ordinal).to_string()),
+        ..file(seq, 1, &[])
+    };
+    let before = catalog(vec![
+        file(4, 0, &[]), root(7, 9), file(3, 0, &[]), root(1, 2), slot_file(5, 1, Some(2), 4),
+        slot_file(6, 1, None, 2), file(8, 2, &[2]),
+    ]);
+    let holds = [name(1), name(8)].into();
+    let tries = before.tries(&table).await.unwrap();
+    let plan = |tries: &rtdb_fold_persisted::catalog::TableTries| {
+        crate::plan_compaction_jobs(tries, before.at(), false, None, &holds, 0, TARGET)
+    };
+    let jobs = plan(&tries).unwrap();
+    assert_eq!(taken(&jobs), [vec![6, 7, 3, 4]]);
+    assert_eq!((jobs[0].output().epoch(), jobs[0].output().ordinal()), (before.at().0 + 1, 3));
+    for bad in [1, 5, 7, 8] {
+        let followed = before.with_successors(Arc::new(BadMetadataDigest(name(bad))));
+        assert!(plan(&followed.tries(&table).await.unwrap()).is_err());
+    }
+}
+
 #[tokio::test]
 async fn four_current_files_of_one_partition_split_into_the_next_level() {
     let mut files: Vec<_> = (1..=4).map(|seq| file(seq, 2, &[3])).collect();
@@ -332,6 +371,10 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let jobs = available_jobs(&current).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
+    let bad_root = current.with_successors(Arc::new(BadMetadataDigest(name(2))));
+    assert!(available_jobs(&bad_root).await.is_err());
+    let bad_partition = current.with_successors(Arc::new(BadMetadataDigest(name(3))));
+    assert_eq!(available_jobs(&bad_partition).await.unwrap(), jobs);
     let record = rtdb_catalog::index_backfill(
         current.table_catalog().entry(&table).unwrap().oid, current.at(), name(1), [1; 32], 0,
         publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![object(9)] }),
