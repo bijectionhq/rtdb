@@ -279,20 +279,21 @@ impl<'a> PendingSuccessors<'a> {
     }
 }
 
-enum SuccessorSeeds<'a> {
+/// A membership view that leaves the order of the walk intact.
+pub(super) enum WalkNames<'a> {
     Ordered(&'a [ObjectKey]),
     ByName(Vec<&'a ObjectKey>),
 }
 
-impl<'a> SuccessorSeeds<'a> {
-    fn of(keys: &'a [ObjectKey]) -> Self {
+impl<'a> WalkNames<'a> {
+    pub(super) fn of(keys: &'a [ObjectKey]) -> Self {
         if keys.is_sorted() { return Self::Ordered(keys); }
         let mut names: Vec<_> = keys.iter().collect();
         names.sort_unstable();
         Self::ByName(names)
     }
 
-    fn contains(&self, key: &ObjectKey) -> bool {
+    pub(super) fn contains(&self, key: &ObjectKey) -> bool {
         match self {
             Self::Ordered(keys) => keys.binary_search(key).is_ok(),
             Self::ByName(names) => names.binary_search(&key).is_ok(),
@@ -304,7 +305,7 @@ impl<'a> SuccessorSeeds<'a> {
 /// A single file names at most its data and metadata, both cheaper to check directly.
 struct SuccessorNames<'a> {
     seeds: &'a [ObjectKey],
-    index: Option<SuccessorSeeds<'a>>,
+    index: Option<WalkNames<'a>>,
     discovered: BTreeSet<ObjectKey>,
 }
 
@@ -313,7 +314,7 @@ impl SuccessorNames<'_> {
         let seed = if self.seeds.len() <= 2 {
             self.seeds.contains(&key)
         } else {
-            self.index.get_or_insert_with(|| SuccessorSeeds::of(self.seeds)).contains(&key)
+            self.index.get_or_insert_with(|| WalkNames::of(self.seeds)).contains(&key)
         };
         !seed && self.discovered.insert(key)
     }
@@ -478,7 +479,7 @@ fn successor_walk_borrows_seed_occurrences_and_keeps_repeated_and_cyclic_edges()
     assert!(matches!(walk.pending.pop(), Some(Cow::Borrowed(key)) if std::ptr::eq(key, &seeds[2])));
     assert!(walk.seen.index.is_none());
     assert!(!walk.link(&b, &a));
-    assert!(matches!(walk.seen.index, Some(SuccessorSeeds::ByName(_))));
+    assert!(matches!(walk.seen.index, Some(WalkNames::ByName(_))));
     assert!(walk.link(&b, &c));
     walk.pending.push(c.clone());
     assert!(!walk.link(&b, &c));
@@ -499,7 +500,7 @@ fn successor_walk_borrows_seed_occurrences_and_keeps_repeated_and_cyclic_edges()
     let mut ordered = SuccessorInventory::new(&sorted);
     assert!(!ordered.link(&b, &a));
     assert!(ordered.link(&a, &c));
-    assert!(matches!(ordered.seen.index, Some(SuccessorSeeds::Ordered(keys)) if std::ptr::eq(keys, sorted.as_slice())));
+    assert!(matches!(ordered.seen.index, Some(WalkNames::Ordered(keys)) if std::ptr::eq(keys, sorted.as_slice())));
     let mut file = SuccessorInventory::new(&seeds[..2]);
     assert!(!file.link(&a, &b));
     assert!(file.link(&b, &c));
