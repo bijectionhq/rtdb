@@ -220,6 +220,14 @@ impl PageSummary {
         within_ids(range, u128::from_be_bytes(iid.0))
             && not_ruled_out(self.iid_filter.as_ref().map(|filter| filter.may_contain(&iid)))
     }
+
+    /// With one page there are no other matches that could depend on it.
+    /// Missing bounds or bypassing temporal pruning still admits every IID-compatible page.
+    pub fn selected_alone(&self, options: PruningOptions, content_matches: bool) -> bool {
+        if !not_ruled_out(options.iid.map(|iid| self.may_hold(iid))) { return false; }
+        let Some((times, recency)) = self.temporal.zip(self.recency) else { return true; };
+        options.bypass_temporal_pruning || (content_matches && times.may_show(recency, options.bounds))
+    }
 }
 
 /// The pages that may hold a version of `iid`, in input order.
@@ -325,6 +333,32 @@ fn select_pages_impl<'a>(
 mod tests {
     use super::*;
     use rtdb_value::time::Interval;
+
+    #[test]
+    fn a_single_page_has_the_same_selection_as_the_dependency_walk() {
+        let times = TemporalSummary { min_valid_from: Timestamp(10), max_valid_to: Timestamp(20),
+            min_system_from: Timestamp(5), max_system_from: Timestamp(6) };
+        for temporal in [None, Some(times)] {
+            for recency in [None, Some(Timestamp(8)), Some(Timestamp(30))] {
+                let page = PageSummary { page_index: 0, temporal, recency, iid_range: Some((Iid::MIN, Iid::MIN)), iid_filter: None };
+                for iid in [None, Some(Iid::MIN), Some(Iid::MAX)] {
+                    for valid in [0, 10, 20] {
+                        for bypass_temporal_pruning in [false, true] {
+                            let options = PruningOptions {
+                                bounds: TemporalBounds { valid_time: Interval::at(Timestamp(valid)).unwrap(),
+                                    system_time: Interval::at(Timestamp(10)).unwrap() },
+                                projects_temporal_columns: true, clamp_valid_time: false, bypass_temporal_pruning, iid,
+                            };
+                            for matched in [false, true] {
+                                let selected = select_pages(std::slice::from_ref(&page), options, |_| matched);
+                                assert_eq!(page.selected_alone(options, matched), !selected.is_empty());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn selection_checks_content_in_input_order_and_compares_only_initial_matches() {

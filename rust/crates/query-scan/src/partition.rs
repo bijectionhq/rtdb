@@ -1360,8 +1360,16 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
     }
 
-    async fn select_task_pages(&mut self, task: &ScanTask, pruning: PruningOptions) -> Result<Vec<usize>> {
+    async fn select_task_pages<'a>(&mut self, task: &'a ScanTask, pruning: PruningOptions) -> Result<Cow<'a, [usize]>> {
         let pages = &self.pages;
+        if let [index] = task.pages.as_slice() {
+            let page = pages.page(*index);
+            let keep = page.summary.selected_alone(pruning, page.content_matches);
+            self.observation.record_scan(ScanCounts {
+                pages_pruned: u64::from(!keep), pages_used: u64::from(keep), ..ScanCounts::default()
+            });
+            return Ok(Cow::Borrowed(if keep { task.pages.as_slice() } else { &[] }));
+        }
         let summaries = task.pages.iter().map(|&index| &pages.page(index).summary);
         let mut selected: Vec<_> = select_pages_from_iter(summaries, pruning, |summary| pages.page(summary.page_index as usize).content_matches)
             .into_iter().map(|summary| summary.page_index as usize).collect();
@@ -1374,7 +1382,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ..ScanCounts::default()
         });
         selected.sort_by_key(|index| (matches!(self.pages.page(*index).source, PageSource::Live { .. }), self.pages.page(*index).priority, *index));
-        Ok(selected)
+        Ok(Cow::Owned(selected))
     }
 
     async fn next_batch_wire(batch: &mut Option<RangeReadBatch>) -> Result<Option<CacheLease>> {
