@@ -153,12 +153,15 @@ impl Definitions {
 
     /// The catalog entries of the ordered and active side indexes at this basis.
     pub(crate) fn index_declarations(&self, basis: Basis) -> Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
-        let mut declarations = Vec::new();
-        for (table, definition) in self.tables(basis) {
-            declarations.extend(definition.indexes.values().filter_map(|index| self.ordered_declaration(table, index, basis)));
-            declarations.extend(definition.side_indexes.values().cloned());
-        }
-        declarations
+        self.tables(basis).flat_map(|(table, definition)| self.declarations_of(table, definition, basis)).collect()
+    }
+
+    fn declarations_of<'a>(
+        &'a self, table: &'a TableRef, definition: &'a BranchTable, basis: Basis,
+    ) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + 'a {
+        definition.indexes.values()
+            .filter_map(move |index| self.ordered_declaration(table, index, basis))
+            .chain(definition.side_indexes.values().cloned())
     }
 
     pub(crate) fn index_declaration(&self, table: &TableRef, name: &str, basis: Basis) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
