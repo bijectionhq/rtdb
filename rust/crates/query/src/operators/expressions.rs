@@ -421,28 +421,27 @@ impl BatchCursor for BatchExpressions {
     }
 }
 
-/// `batch` with a column for each of `programs`. The first `passthrough` columns are those of `batch`.
+/// The first `passthrough` input columns followed by one column per bound program.
 pub(crate) fn project_batch(programs: &[Program], passthrough: usize, execution: &ExpressionExecution, batch: &ColumnBatch) -> Result<ColumnBatch> {
     let memory = execution.context.memory();
-    let width = programs.len();
+    let width = passthrough.checked_add(programs.len()).ok_or_else(size_error)?;
     let reservation = memory.reserve(projection_page_bytes(width)?)?;
     let mut owners = Vec::with_capacity(width);
     let mut columns = Vec::with_capacity(width);
-    for (index, program) in programs.iter().enumerate() {
-        let (column, owner) = if index < passthrough {
-            super::column_at(batch, index)?.duplicate_for_projection(batch.column_reservation(index), memory)?
-        } else {
-            let projected = match project_bound_column(program.root(), batch, memory)? {
-                Some(projected) => projected,
-                None => execution.eval_program_column(program, batch)?,
-            };
-            if !copies_input(program.root())
-                && let Column::Arrow { field, array, .. } = &projected.0
-            {
-                rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
-            }
-            projected
+    for index in 0..passthrough {
+        let input = super::column_at(batch, index)?;
+        let (column, owner) = input.duplicate_for_projection(batch.column_reservation(index), memory)?;
+        columns.push(column);
+        owners.push(owner);
+    }
+    for program in programs {
+        let (column, owner) = match project_bound_column(program.root(), batch, memory)? {
+            Some(projected) => projected,
+            None => execution.eval_program_column(program, batch)?,
         };
+        if !copies_input(program.root()) && let Column::Arrow { field, array, .. } = &column {
+            rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
+        }
         columns.push(column);
         owners.push(owner);
     }
@@ -661,25 +660,17 @@ pub fn project_group_keys(
     groups: &[NamedExpr],
     execution: &ExpressionExecution,
 ) -> Result<(rtdb_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
-    let mut fields = schema.fields().to_vec();
-    let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
     let mut binder = rtdb_plan::Binder::after(&schema)?;
-    let mut project = |expression: &mut Expr| -> Result<()> {
-        if matches!(expression, Expr::Column { .. }) {
-            return Ok(());
-        }
-        let ty = expression.data_type();
-        let field = binder.field("_aggregate_input", None, ty)?;
-        expressions.push(std::mem::replace(expression, field.expression()));
-        fields.push(field);
-        Ok(())
-    };
+    let computed = groups.iter().filter(|group| !group.is_positional()).count();
     let mut groups = groups.to_vec();
-    for group in &mut groups {
-        project(&mut group.expr)?;
-    }
-    if fields.len() == schema.len() {
-        return Ok((input, schema, groups));
+    if computed == 0 { return Ok((input, schema, groups)); }
+    let mut fields = Vec::with_capacity(schema.len().checked_add(computed).ok_or_else(size_error)?);
+    fields.extend_from_slice(schema.fields());
+    let mut expressions = Vec::with_capacity(computed);
+    for group in groups.iter_mut().filter(|group| !group.is_positional()) {
+        let field = binder.field("_aggregate_input", None, group.expr.data_type())?;
+        expressions.push(std::mem::replace(&mut group.expr, field.expression()));
+        fields.push(field);
     }
     let output = Schema::new(fields)?;
     let passthrough = schema.len();
