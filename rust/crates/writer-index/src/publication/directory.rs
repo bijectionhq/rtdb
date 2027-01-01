@@ -235,8 +235,8 @@ impl<'a> Directory<'a> {
         let (by_caller, named) = release_slot_params(slot);
         let end = release_scan_end(&prefix, named)?;
         let mut found: Option<StagingRelease> = None;
-        rtdb_cow_tree::visit(self.pages, ledger, prefix.clone()..end, self.memory, |row| {
-            let suffix = release_position_suffix(&row.key, &prefix, named)?;
+        rtdb_cow_tree::visit(self.pages, ledger, prefix..end, self.memory, |row| {
+            let suffix = release_position_suffix(&row.key, key.as_bytes(), by_caller, named)?;
             let position = !u64::from_be_bytes(suffix);
             if !release_stands(by_caller, head.undone_restore(position).is_some()) { return Ok(true); }
             let release = checked_release(&row, key.as_bytes(), position)?;
@@ -313,10 +313,9 @@ impl<'a> Directory<'a> {
             return Err(invalid_address());
         }
         let primary = index.key.get(9..).ok_or_else(invalid_address)?;
-        let mut end = primary.to_vec();
-        end.push(0);
-        let rows = rtdb_cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
-        let [row] = rows.as_slice() else { return Err(invalid_address()); };
+        let mut rows = rtdb_cow_tree::scan(self.pages, ledger, exact_key_range(primary), self.memory).await?.into_iter();
+        let row = rows.next().ok_or_else(invalid_address)?;
+        if rows.next().is_some() { return Err(invalid_address()); }
         let release = StagingRelease::decode(&row.value)?;
         let (_, address) = primary.split_first().ok_or_else(invalid_address)?;
         let (key, _) = split_derived(address).ok_or_else(invalid_address)?;
@@ -326,7 +325,7 @@ impl<'a> Directory<'a> {
         ) {
             return Err(invalid_address());
         }
-        Ok((row.key.clone(), release))
+        Ok((row.key, release))
     }
 
     /// The edit that takes out every publication with a part whose lease is over, closes its key, and gives back the bytes.
@@ -588,9 +587,7 @@ impl<'a> Directory<'a> {
 
     async fn leaf(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingPartRef>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let mut end = key.to_vec();
-        end.push(0);
-        let rows = rtdb_cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, directory, exact_key_range(key), self.memory).await?;
         rows.first().map(|row| StagingPartRef::decode(&row.value)).transpose()
     }
 
@@ -684,13 +681,22 @@ fn release_slot_params(slot: ReleaseSlot) -> (bool, usize) {
 
 fn release_scan_end(prefix: &[u8], named: usize) -> Result<Vec<u8>> {
     let target_len = directory_step::release_scan_end_len(prefix.len(), named).ok_or_else(exhausted)?;
-    let mut end = prefix.to_vec();
+    let mut end = Vec::with_capacity(target_len);
+    end.extend_from_slice(prefix);
     end.resize(target_len, u8::MAX);
     Ok(end)
 }
 
-fn release_position_suffix(row_key: &[u8], prefix: &[u8], named: usize) -> Result<[u8; 8]> {
-    row_key.strip_prefix(prefix)
+fn exact_key_range(key: &[u8]) -> std::ops::Range<Vec<u8>> {
+    let mut end = Vec::with_capacity(key.len().saturating_add(1));
+    end.extend_from_slice(key);
+    end.push(0);
+    key.to_vec()..end
+}
+
+fn release_position_suffix(row_key: &[u8], receipt: &[u8], by_caller: bool, named: usize) -> Result<[u8; 8]> {
+    row_key.strip_prefix(&[directory_step::release_slot_prefix_tag(by_caller)])
+        .and_then(|bytes| bytes.strip_prefix(receipt))
         .and_then(|bytes| bytes.get(named..))
         .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
         .ok_or_else(|| invalid("A staging release has an invalid ledger address"))
@@ -720,8 +726,9 @@ fn accumulate_release(
 }
 
 fn release_prefix(key: &[u8], slot: ReleaseSlot) -> Vec<u8> {
-    let mut address = Vec::with_capacity(73);
-    address.push(directory_step::release_slot_prefix_tag(matches!(slot, ReleaseSlot::Abandon)));
+    let (by_caller, named) = release_slot_params(slot);
+    let mut address = Vec::with_capacity(key.len().saturating_add(1 + named + size_of::<u64>()));
+    address.push(directory_step::release_slot_prefix_tag(by_caller));
     address.extend_from_slice(key);
     address
 }
@@ -854,6 +861,32 @@ mod tests {
             raw[len] = 0;
             raw[len - 32..len].fill(0);
             assert!(parse_entry(&raw).is_err());
+        }
+    }
+
+    #[test]
+    fn release_ranges_keep_the_slot_receipt_and_complete_position() {
+        for identity in [RetryIdentity::perpetual_digest([0xff; 32]).unwrap(), RetryIdentity::bounded(Timestamp::MAX, [0xff; 32]).unwrap()] {
+            let receipt = identity.as_bytes();
+            for (slot, disposition) in [(ReleaseSlot::Abandon, StagingDisposition::Abandoned), (ReleaseSlot::Discard, StagingDisposition::Erased)] {
+                let (by_caller, named) = release_slot_params(slot);
+                let prefix = release_prefix(receipt, slot);
+                let end = release_scan_end(&prefix, named).unwrap();
+                for position in [0, 1, u64::MAX] {
+                    let release = release_fact([0xff; 32], 1, position, Timestamp(20), disposition).unwrap();
+                    let mut key = release_key(receipt, release);
+                    assert!(key.starts_with(&prefix) && key < end);
+                    assert!(prefix.capacity() >= key.len());
+                    let exact = exact_key_range(&key);
+                    assert!(exact.contains(&key));
+                    assert_eq!(release_position_suffix(&key, receipt, by_caller, named).unwrap(), (!position).to_be_bytes());
+                    assert!(release_position_suffix(&key, receipt, !by_caller, named).is_err());
+                    assert!(release_position_suffix(&key, &receipt[1..], by_caller, named).is_err());
+                    key.push(0);
+                    assert!(!exact.contains(&key));
+                    assert!(release_position_suffix(&key, receipt, by_caller, named).is_err());
+                }
+            }
         }
     }
 
