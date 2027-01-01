@@ -68436,7 +68436,9 @@
         "rtdb_fold_contract::obligations::derive_step::owed": "rust/crates/fold-contract/src/obligations/derive_step.rs",
         "rtdb_fold_contract::obligations::derive_step::sooner": "rust/crates/fold-contract/src/obligations/derive_step.rs",
         "rtdb_fold_contract::obligations::disposal_step::attested": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
-        "rtdb_fold_contract::obligations::disposal_step::disposal_time": "rust/crates/fold-contract/src/obligations/disposal_step.rs"
+        "rtdb_fold_contract::obligations::disposal_step::disposal_time": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+        "rtdb_fold_contract::obligations::derive_step::owes": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+        "rtdb_fold_contract::obligations::derive_step::kept": "rust/crates/fold-contract/src/obligations/derive_step.rs"
       },
       "controls": {
         "A closed log at a different position authorizes disposal.": {
@@ -68472,6 +68474,34 @@
           "find": "(Claim::Unborn, LogEnd::Missing) => true,",
           "replace": "(Claim::Unborn, LogEnd::Missing) => false,",
           "defect": "Refuse a missing log as evidence of an unborn database."
+        },
+        "a_serving_database_owes_a_row_wake": {
+          "function": "rtdb_fold_contract::obligations::derive_step::owes",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "Disposition::Serving => Owes { upkeep: true, row_expiry: false,",
+          "replace": "Disposition::Serving => Owes { upkeep: true, row_expiry: true,",
+          "defect": "Arms the wake for an expiring row of a database that serves."
+        },
+        "a_moved_database_owes_its_disposal": {
+          "function": "rtdb_fold_contract::obligations::derive_step::owes",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "Disposition::Ended(EndDisposition::Moved) => Owes { upkeep: false, row_expiry: false, disposal: false }",
+          "replace": "Disposition::Ended(EndDisposition::Moved) => Owes { upkeep: false, row_expiry: false, disposal: true }",
+          "defect": "Disposes of a database that only moved to another pool."
+        },
+        "a_dropped_database_keeps_its_upkeep": {
+          "function": "rtdb_fold_contract::obligations::derive_step::owes",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "Disposition::Ended(EndDisposition::Dropped) => Owes { upkeep: false,",
+          "replace": "Disposition::Ended(EndDisposition::Dropped) => Owes { upkeep: true,",
+          "defect": "Keeps the maintenance duties of a dropped database."
+        },
+        "a_duty_outlives_its_group": {
+          "function": "rtdb_fold_contract::obligations::derive_step::kept",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "find": "    if owes { due } else { None }\n",
+          "replace": "    due\n",
+          "defect": "Reports a recorded duty that the disposition took from the pool."
         }
       }
     },

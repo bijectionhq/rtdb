@@ -11,22 +11,7 @@ use rtdb_history::attachment::due::{AfterErase, DuePurpose, DueSet, HoldFenceClo
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-/// Terminal disposition for [`derive`] (T11a).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndDisposition {
-    /// Permanently dropped: yields only disposal.
-    Dropped,
-    /// Moved to another pool: yields the empty set in the pool left; destination derives all.
-    Moved,
-}
-
-/// Database disposition input to pure [`derive`] (T11a).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Disposition {
-    Serving,
-    Parked,
-    Ended(EndDisposition),
-}
+pub use derive_step::{Disposition, EndDisposition};
 
 /// Pure committed-state snapshot consumed by [`derive`] with or without a seated writer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,27 +44,17 @@ impl DeriveInput {
 /// One pure derivation of what a database owes over any committed state, with or without a writer
 /// (Pass C §3.3, T11a, X7-r, Amendment 7).
 pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
-    let mut items = Vec::new();
-    match disposition {
-        Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),
-        Disposition::Ended(EndDisposition::Dropped) => {
-            if let Some(at_micros) = input.dispose_at_micros {
-                items.push(DuePurpose::Dispose { at_micros });
-            }
-            return DueSet::from_iter(items);
-        }
-        Disposition::Serving | Disposition::Parked => {}
-    }
-
-    items.extend(derive_step::owed(input.has_open_erase, DuePurpose::Erase { due_at_micros: input.erase_due_micros }));
-    items.extend(derive_step::owed(input.needs_collect, DuePurpose::Collect { due_at_micros: input.collect_due_micros }));
-    items.extend(input.earliest_pin_expiry_micros.map(|at_micros| DuePurpose::PinExpiry { at_micros }));
-    if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
-        items.push(DuePurpose::RowExpiry { at_micros });
-    }
-    items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
-    items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::FinishErase));
-    DueSet::from_iter(items)
+    let owes = derive_step::owes(disposition);
+    let duties = [
+        derive_step::kept(owes.upkeep, derive_step::owed(input.has_open_erase, DuePurpose::Erase { due_at_micros: input.erase_due_micros })),
+        derive_step::kept(owes.upkeep, derive_step::owed(input.needs_collect, DuePurpose::Collect { due_at_micros: input.collect_due_micros })),
+        derive_step::kept(owes.upkeep, input.earliest_pin_expiry_micros.map(|at_micros| DuePurpose::PinExpiry { at_micros })),
+        derive_step::kept(owes.row_expiry, input.row_expiry_micros.map(|at_micros| DuePurpose::RowExpiry { at_micros })),
+        derive_step::kept(owes.upkeep, input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros })),
+        derive_step::kept(owes.upkeep, derive_step::owed(input.has_unfinished_erase, DuePurpose::FinishErase)),
+        derive_step::kept(owes.disposal, input.dispose_at_micros.map(|at_micros| DuePurpose::Dispose { at_micros })),
+    ];
+    DueSet::from_iter(duties.into_iter().flatten())
 }
 
 /// Reports database maintenance obligations at an ordered head.
@@ -271,6 +246,29 @@ mod tests {
         assert!(dropped.contains_key(&DueKey::Dispose));
 
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());
+    }
+
+    #[test]
+    fn only_a_dropped_database_owes_its_disposal_and_it_owes_nothing_else() {
+        let input = DeriveInput {
+            has_open_erase: true,
+            needs_collect: true,
+            earliest_pin_expiry_micros: Some(1),
+            row_expiry_micros: Some(2),
+            earliest_receipt_reclamation_micros: Some(3),
+            has_unfinished_erase: true,
+            dispose_at_micros: Some(4),
+            ..DeriveInput::default()
+        };
+        assert_eq!(
+            derive(&input, Disposition::Ended(EndDisposition::Dropped)),
+            DueSet::from_iter([DuePurpose::Dispose { at_micros: 4 }]),
+        );
+        for (disposition, duties) in [(Disposition::Serving, 5), (Disposition::Parked, 6)] {
+            let owed = derive(&input, disposition).by_key();
+            assert_eq!(owed.len(), duties);
+            assert!(!owed.contains_key(&DueKey::Dispose));
+        }
     }
 
     #[test]

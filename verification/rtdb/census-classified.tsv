@@ -15282,7 +15282,7 @@ rust/crates/fold-contract/src/obligations.rs	arm_hold_takeover	shell	forwards an
 rust/crates/fold-contract/src/obligations.rs	arm_index_activation	shell	Returns the typed STAGED_INDEX_UNCOVERED refusal when the reporter has no activation sink.
 rust/crates/fold-contract/src/obligations.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-contract/src/obligations.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-contract/src/obligations.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags
+rust/crates/fold-contract/src/obligations.rs	derive	shell	pairs each recorded time with its duty; derive_step::owes, kept and owed decide which duties stand
 rust/crates/fold-contract/src/obligations.rs	owe_erase	shell	records an open erase and its earliest deadline using sooner
 rust/crates/fold-contract/src/obligations.rs	record_adopted	shell	passes the call on with its own arguments
 rust/crates/fold-contract/src/obligations.rs	refuses_for_good	shell	forwards an invitation to the due reporter or returns the port's default response
