@@ -1,15 +1,18 @@
 //! Prepared SQL over a captured partition, including opening and draining the Arrow cursor.
 //! Run with `cargo bench --locked -p rtdb-sql --bench query_speed`.
 //! Optional arguments after `--` are the row count, comma-separated cases and sample count.
+//! Choose 10,000, 100,000 or 1,000,000 rows. The default insert batch holds up to 100,000 rows.
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
 //! Use `--persisted` for Arrow files in an in-memory object store. Updates remain live above them.
+//! `--cold` opens a fresh buffer pool on those files before each sample, outside the timer.
+//! `--io` reports total transfers, bytes, page decodes and decoded hits across the timed samples.
 //! The in-memory key lease clock stays at the snapshot cut throughout the benchmark.
 //! CPU measures the calling thread only. Wall time includes work the query awaits on other threads.
 use std::{collections::BTreeMap, hint::black_box, sync::Arc, time::Instant};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::trie::TrieConfig;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
@@ -19,7 +22,10 @@ use rtdb_storage_encoding::{
     position::{TransactionKey, TxId},
     value::Value,
 };
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::{
+    cache::{BufferPool, ReadIo},
+    unit_store::UnitStore,
+};
 use rtdb_value::{error::Result, time::Interval, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -30,12 +36,18 @@ fn region(id: i64) -> Value {
     Value::Utf8(format!("region-{}", id % 10))
 }
 
-async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Result<Arc<QueryContext>> {
+struct Fixture {
+    snapshot: Snapshot,
+    store: Option<Arc<UnitStore>>,
+    memory: Arc<MemoryBudget>,
+}
+
+async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Result<Fixture> {
     let memory = MemoryBudget::new(2 << 30);
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys())?;
     let table = TableRef::new("public", "accounts");
     let replaced = if updates { rows / 10 } else { 0 };
-    let chunk = if chunked { 1000 } else { rows };
+    let chunk = if chunked { 1000 } else { rows.min(100_000) };
     let store = persisted.then(rtdb_query::test_storage::fixed_lease_writer);
     let inserts = (0..rows).step_by(chunk as usize).map(|start| start..start + chunk);
     let corrections = (replaced > 0).then_some(0..replaced);
@@ -63,30 +75,67 @@ async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Re
             )?;
         }
         state.apply(&write.stage()?)?;
-        if version == rows / chunk && let Some(store) = &store {
+        if version == rows / chunk
+            && let Some(store) = &store
+        {
             rtdb_query::test_storage::persist(&state, store, rtdb_query::test_storage::Pages::Leaves, false).await;
         }
     }
-    let clock = rtdb_effects::system::monotonic();
-    let pool = match store {
-        Some(store) => BufferPool::new(store, 256 << 20, clock),
-        None => BufferPool::in_memory(16 << 20, clock),
-    };
-    let database = DatabaseSnapshot::from_read(
-        rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot()),
-        Arc::new(pool),
-        rtdb_query::open_source,
-    );
-    let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
-    QueryContext::new(
-        catalog,
+    Ok(Fixture {
+        snapshot: state.value().snapshot(),
+        store,
         memory,
-        Timestamp(2000),
-        "UTC",
-        ScopeFilter::Database,
-        QueryOptions::default(),
-        &CancellationToken::new(),
-    )
+    })
+}
+
+struct Reader {
+    context: Arc<QueryContext>,
+    io: Option<Arc<ReadIo>>,
+}
+
+impl Fixture {
+    fn open(&self, measure_io: bool) -> Result<Reader> {
+        let clock = rtdb_effects::system::monotonic();
+        let pool = match &self.store {
+            Some(store) => BufferPool::new(Arc::clone(store), 256 << 20, clock),
+            None => BufferPool::in_memory(16 << 20, clock),
+        };
+        let (pool, io) = if measure_io {
+            let (pool, io) = pool.observe_io();
+            (pool, Some(io))
+        } else {
+            (Arc::new(pool), None)
+        };
+        let database = DatabaseSnapshot::from_read(
+            rtdb_fold_persisted::read::over_bare_snapshot(self.snapshot.clone()),
+            pool,
+            rtdb_query::open_source,
+        );
+        let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
+        let context = QueryContext::new(
+            catalog,
+            Arc::clone(&self.memory),
+            Timestamp(2000),
+            "UTC",
+            ScopeFilter::Database,
+            QueryOptions::default(),
+            &CancellationToken::new(),
+        )?;
+        Ok(Reader { context, io })
+    }
+}
+
+impl Reader {
+    fn counts(&self) -> [u64; 4] {
+        self.io.as_ref().map_or([0; 4], |io| {
+            [
+                io.transfers(),
+                io.transferred_bytes(),
+                io.page_decodes(),
+                io.decoded_hits(),
+            ]
+        })
+    }
 }
 
 async fn run(
@@ -117,14 +166,17 @@ async fn run(
     Ok(rows)
 }
 
-// Check values on the first warmup, outside the measured samples. Balances permute the IDs.
-fn validate(name: &str, rows: &[Vec<Value>], scale: i64) {
+// Check values during warmup, outside the measured samples. Balances permute the IDs.
+fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64) {
     use Value::I64;
     let mut seen = std::collections::BTreeSet::new();
     for (index, row) in rows.iter().enumerate() {
         let i = index as i64;
         match (name, row.as_slice()) {
-            ("point", [I64(0), label, I64(0)]) => assert_eq!(*label, region(0)),
+            ("point", [I64(id), label, I64(amount)]) => {
+                assert_eq!((*id, *amount), (lookup, balance(lookup, scale)));
+                assert_eq!(*label, region(lookup));
+            }
             ("count" | "join", [I64(n)]) => assert_eq!(*n, scale),
             ("sum" | "join_sum", [I64(n)]) => assert_eq!(*n, scale * (scale - 1) / 2),
             ("join_ids", [I64(n)]) => assert_eq!(
@@ -174,18 +226,26 @@ async fn main() -> Result<()> {
     }
     let updates = args.iter().any(|arg| arg == "--updates");
     let chunked = args.iter().any(|arg| arg == "--chunked");
-    let persisted = args.iter().any(|arg| arg == "--persisted");
-    args.retain(|arg| !matches!(arg.as_str(), "--bench" | "--updates" | "--chunked" | "--persisted"));
+    let cold = args.iter().any(|arg| arg == "--cold");
+    let measure_io = args.iter().any(|arg| arg == "--io");
+    let persisted = cold || args.iter().any(|arg| arg == "--persisted");
+    args.retain(|arg| {
+        !matches!(
+            arg.as_str(),
+            "--bench" | "--updates" | "--chunked" | "--persisted" | "--cold" | "--io"
+        )
+    });
     let scale = args.first().map_or(100_000, |arg| arg.parse::<i64>().unwrap());
-    assert!(matches!(scale, 10_000 | 100_000));
-    let context = fixture(scale, updates, chunked, persisted).await?;
+    assert!(matches!(scale, 10_000 | 100_000 | 1_000_000));
+    let input = fixture(scale, updates, chunked, persisted).await?;
+    let shared = input.open(measure_io)?;
+    let context = &shared.context;
     let effects = rtdb_effects::system::effects();
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
     let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
     let points = format!("SELECT _id, balance FROM accounts WHERE _id IN ({ids})");
-    let join_ids = format!(
-        "SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id WHERE a._id IN ({ids})"
-    );
+    let join_ids =
+        format!("SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id WHERE a._id IN ({ids})");
     let cases = [
         ("point", "SELECT _id, region, balance FROM accounts WHERE _id = $1", 1),
         ("miss", "SELECT _id, balance FROM accounts WHERE _id = $1", 0),
@@ -265,24 +325,33 @@ async fn main() -> Result<()> {
         assert!(samples > 0);
         let mut times = Vec::with_capacity(samples);
         let mut cpu_times = Vec::with_capacity(samples);
+        let mut totals = [0u64; 4];
         measured += 1;
         for i in 0..samples + 4 {
+            let fresh = cold.then(|| input.open(measure_io)).transpose()?;
+            let reader = fresh.as_ref().unwrap_or(&shared);
+            let lookup = i as i64 * 7919 % scale;
             let args = match name {
-                "point" => vec![Value::I64(i as i64 * 7919 % scale)],
+                "point" => vec![Value::I64(lookup)],
                 "miss" => vec![Value::I64(scale + i as i64)],
                 _ => vec![],
             };
             let mut captured = Vec::new();
+            let capture = i == 0 || (i < 4 && name == "point");
+            let before = reader.counts();
             let cpu_start = cpu_now()?;
             let start = Instant::now();
-            let rows = run(&context, &query, args, (i == 0).then_some(&mut captured)).await?;
+            let rows = run(&reader.context, &query, args, capture.then_some(&mut captured)).await?;
             let elapsed = start.elapsed();
             let cpu_end = cpu_now()?;
             assert_eq!(rows, expected, "{sql}");
-            if i == 0 {
-                validate(name, &captured, scale);
+            if capture {
+                validate(name, &captured, scale, lookup);
             }
             if i >= 4 {
+                for ((total, start), end) in totals.iter_mut().zip(before).zip(reader.counts()) {
+                    *total += end - start;
+                }
                 times.push(elapsed);
                 if let (Some(begin), Some(end)) = (cpu_start, cpu_end) {
                     cpu_times.push(end.saturating_sub(begin));
@@ -294,8 +363,15 @@ async fn main() -> Result<()> {
         let cpu = cpu_times
             .get(samples / 2)
             .map_or_else(|| "n/a".to_string(), |t| format!("{:10.1} us", t.as_secs_f64() * 1e6));
+        let mode = if cold { " cold=true" } else { "" };
+        let io = if measure_io {
+            let [transfers, bytes, decodes, hits] = totals;
+            format!(" transfers={transfers} bytes={bytes} decodes={decodes} hits={hits}")
+        } else {
+            String::new()
+        };
         println!(
-            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}",
+            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}{mode}{io}",
             times[samples / 2].as_secs_f64() * 1e6,
             times[(samples * 95).div_ceil(100) - 1].as_secs_f64() * 1e6
         );
