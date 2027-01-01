@@ -1226,18 +1226,24 @@ struct FormedPages {
     pages: Vec<(usize, u32, Bytes)>,
 }
 
+/// Count the pages before encoding, but materialize only the next page's rows.
+/// A conflicting page set needs the encoded bytes again, never the source rows.
+fn ledger_chunks<T>(mut rows: impl ExactSizeIterator<Item = T>) -> impl ExactSizeIterator<Item = Vec<T>> {
+    (0..rows.len().div_ceil(LEDGER_PAGE_SUBJECTS)).map(move |_| rows.by_ref().take(LEDGER_PAGE_SUBJECTS).collect::<Vec<_>>())
+}
+
 fn form_pages(rows: Rows<'_>) -> Result<FormedPages> {
-    let mut formed = FormedPages { tables: Vec::new(), pages: Vec::new() };
-    for (index, (table, (subjects, exact, places))) in rows_by_table(rows).into_iter().enumerate() {
-        let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
-        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
-        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
-        let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS)
-            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
-            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
-            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
-            .collect();
-        let count = u32::try_from(pages.len()).map_err(corrupt)?;
+    let grouped = rows_by_table(rows);
+    let mut formed = FormedPages { tables: Vec::with_capacity(grouped.len()), pages: Vec::new() };
+    for (index, (table, (subjects, exact, places))) in grouped.into_iter().enumerate() {
+        let subjects = ledger_chunks(subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)));
+        let exact = ledger_chunks(exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)));
+        let places = ledger_chunks(places.into_iter().map(|place| place.0));
+        let count = u32::try_from(subjects.len() + exact.len() + places.len()).map_err(corrupt)?;
+        let pages = subjects.map(|subjects| Page { subjects, versions: Vec::new(), places: Vec::new() })
+            .chain(exact.map(|versions| Page { subjects: Vec::new(), versions, places: Vec::new() }))
+            .chain(places.map(|places| Page { subjects: Vec::new(), versions: Vec::new(), places }));
+        formed.pages.reserve(count as usize);
         for (number, page) in (0..count).zip(pages) {
             let mut bytes = PAGE.to_vec();
             ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
@@ -2542,6 +2548,52 @@ mod tests {
             register.advance_masking_mark("test", Db(issuer), 8, None, 1).await.unwrap();
             assert_eq!(owed().await, Unsettled::Due(Timestamp(200)));
         })
+    }
+
+    #[test]
+    fn counting_ledger_pages_never_advances_the_row_iterator() {
+        let seen = std::cell::Cell::new(0usize);
+        let rows = (0..LEDGER_PAGE_SUBJECTS + 1).inspect(|_| seen.set(seen.get() + 1));
+        let mut chunks = ledger_chunks(rows);
+        assert_eq!((chunks.len(), seen.get()), (2, 0));
+        assert_eq!(chunks.next().unwrap().len(), LEDGER_PAGE_SUBJECTS);
+        assert_eq!((chunks.len(), seen.get()), (1, LEDGER_PAGE_SUBJECTS));
+        assert_eq!(chunks.next(), Some(vec![LEDGER_PAGE_SUBJECTS]));
+        assert_eq!(chunks.next(), None);
+        assert_eq!(ledger_chunks(0..LEDGER_PAGE_SUBJECTS).len(), 1);
+        assert_eq!(ledger_chunks(std::iter::empty::<Iid>()).len(), 0);
+    }
+
+    #[test]
+    fn ledger_pages_preserve_the_tagged_bytes_and_numbering_of_each_family() {
+        let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        let iid = |n: usize| (n as u128).to_be_bytes();
+        let mark = EraseMark { time: Timestamp(-7), version: 3, ordinal: 9 };
+        let range = 0..=LEDGER_PAGE_SUBJECTS;
+        let mut erased: Vec<_> = range.clone().rev().map(|n| (docs.clone(), Iid(iid(n)), n as u64)).collect();
+        erased.push((notes.clone(), Iid(iid(0)), 1));
+        let versions: Vec<_> = range.clone().rev().map(|n| (docs.clone(), Iid(iid(n)), mark)).collect();
+        let places = range.map(|n| (docs.clone(), Iid(iid(n)))).collect();
+        let formed = form_pages(Rows { erased: &erased, versions: &versions, places: &places }).unwrap();
+        assert_eq!(formed.tables, [(docs, 6), (notes, 1)]);
+        let mut expected = Vec::new();
+        let mut add = |table: usize, page: u32, value: Page| {
+            let mut bytes = PAGE.to_vec();
+            ciborium::into_writer(&value, &mut bytes).unwrap();
+            expected.push((table, page, Bytes::from(bytes)));
+        };
+        for (page, rows) in [(0, 0..LEDGER_PAGE_SUBJECTS), (1, LEDGER_PAGE_SUBJECTS..LEDGER_PAGE_SUBJECTS + 1)] {
+            let subjects = rows.clone().map(|n| (iid(n), n as u64)).collect();
+            let versions = rows.clone().map(|n| (iid(n), -7, 3, 9)).collect();
+            add(0, page, Page { subjects, versions: vec![], places: vec![] });
+            add(0, page + 2, Page { subjects: vec![], versions, places: vec![] });
+            add(0, page + 4, Page { subjects: vec![], versions: vec![], places: rows.map(iid).collect() });
+        }
+        add(1, 0, Page { subjects: vec![(iid(0), 1)], versions: vec![], places: vec![] });
+        expected.sort_unstable_by_key(|(table, number, _)| (*table, *number));
+        assert_eq!(formed.pages, expected);
+        let none = form_pages(Rows::NONE).unwrap();
+        assert!(none.tables.is_empty() && none.pages.is_empty());
     }
 
     #[test]
