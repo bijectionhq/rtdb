@@ -273,19 +273,23 @@ async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<Option<AbortOu
     }
 }
 
+const PART_BYTES: usize = 8 << 20;
+
+/// The stage has already been claimed.
+/// A single part needs only the conditional publication request, with the same absence guard as multipart completion.
 async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, bytes: Bytes) -> Result<(CreateOutcome, Bytes)> {
     let digest = sha256(&bytes);
-    let result = if bytes.is_empty() {
+    let result = if bytes.len() <= PART_BYTES {
         store.put_if_none_match(key.as_str(), bytes).await
     } else {
-        const PART: usize = 8 << 20;
-        let parts = (0..bytes.len()).step_by(PART)
-            .map(|start| bytes.slice(start..provider_w47_step::part_end(start, bytes.len(), PART))).collect();
+        let parts = (0..bytes.len()).step_by(PART_BYTES)
+            .map(|start| bytes.slice(start..provider_w47_step::part_end(start, bytes.len(), PART_BYTES))).collect();
         store.multipart_upload(key.as_str(), MultipartUpload { parts, condition: Some(Condition::Absent) }).await
     };
     match result {
         Ok(tag) => {
-            let mut receipt = bytes::BytesMut::from(&b"C"[..]);
+            let mut receipt = bytes::BytesMut::with_capacity(1 + digest.len() + tag.0.len());
+            receipt.extend_from_slice(b"C");
             receipt.extend_from_slice(&digest);
             receipt.extend_from_slice(tag.0.as_bytes());
             Ok((CreateOutcome::Created(tag), receipt.freeze()))
@@ -578,6 +582,38 @@ mod tests {
         assert_eq!(part_end(4, 8, 4), 8);
         assert_eq!(part_end(8, 9, 4), 9);
         assert_eq!(part_end(usize::MAX - 1, usize::MAX, 4), usize::MAX);
+    }
+
+    #[tokio::test]
+    async fn one_part_publishes_the_original_buffer_and_all_sizes_require_an_absent_key() {
+        let key = ObjectKey::new("one").unwrap();
+        for size in [0, 1, PART_BYTES, PART_BYTES + 1] {
+            let store = bijection_object_store::Memory::new();
+            let bytes = Bytes::from(vec![9; size]);
+            let (outcome, record) = publish_ready(&store, &key, bytes.clone()).await.unwrap();
+            let CreateOutcome::Created(tag) = outcome else { panic!() };
+            let (body, current) = store.get(key.as_str()).await.unwrap().unwrap();
+            assert_eq!(body, bytes);
+            if size > 0 && size <= PART_BYTES {
+                assert_eq!(body.as_ptr(), bytes.as_ptr());
+            }
+            let receipt = published_receipt(&key, &record).unwrap().unwrap();
+            assert_eq!(receipted(&receipt, &key, &body, current).unwrap().tag, tag);
+            let (occupied, ended) = publish_ready(&store, &key, Bytes::from_static(b"rival")).await.unwrap();
+            assert_eq!(occupied, CreateOutcome::Occupied);
+            assert_eq!(ended, Bytes::from_static(b"A"));
+            assert_eq!(store.get(key.as_str()).await.unwrap(), Some((bytes, tag)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_single_part_reply_stays_unknown_without_a_second_send() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let store = Faulty::new(Memory::new(), [Fault::LoseReply]);
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"published");
+        assert!(publish_ready(&store, &key, bytes.clone()).await.unwrap_err().is_unknown_write());
+        assert_eq!(store.get(key.as_str()).await.unwrap().unwrap().0, bytes);
     }
 
     #[test]
