@@ -507,7 +507,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "an active query carries the captured head and its admission into its admitted read": "async fn admit_query\\(&self, at: ReadSelector, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let clock = self\\.placed\\.handle\\(\\)\\.monotonic\\(\\);\\s*let start = clock\\.now\\(\\);\\s*let read = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(HeldRead::from\\(read\\)\\)"
+        "an active query carries the captured head and its admission into its admitted read": "async fn admit_query\\(&self, at: ReadSelector, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*cancellation\\.run_until_cancelled\\(std::pin::pin!\\(async \\{\\s*let clock = self\\.placed\\.handle\\(\\)\\.monotonic\\(\\);\\s*let start = clock\\.now\\(\\);\\s*let read = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(HeldRead::from\\(read\\)\\)"
       }
     },
     {
@@ -515,7 +515,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write reads the admitted head and cut with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let clock = self\\.placed\\.handle\\(\\)\\.monotonic\\(\\);\\s*let start = clock\\.now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = clock\\.now\\(\\);\\s*let head = CapturedHead::from\\(&admitted\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
+        "a session write reads the admitted head and cut with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*cancellation\\.run_until_cancelled\\(std::pin::pin!\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let clock = self\\.placed\\.handle\\(\\)\\.monotonic\\(\\);\\s*let start = clock\\.now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = clock\\.now\\(\\);\\s*let head = CapturedHead::from\\(&admitted\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
       }
     },
     {

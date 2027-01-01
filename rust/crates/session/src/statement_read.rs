@@ -209,12 +209,12 @@ impl Session {
     pub async fn admit_statement_read_for(
         &mut self, database: &str, cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let basis = self.state.read_basis().await?;
             let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
             let read = self.state.query_admission(Some(database), &basis, None, cancellation).await?;
             Ok(StatementAdmission { read, claims })
-        }).await.ok_or_else(|| Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
+        })).await.ok_or_else(|| Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
     }
 
     pub async fn admit_statement_read(&mut self, cancellation: &CancellationToken) -> Result<StatementAdmission> {
@@ -241,7 +241,9 @@ impl Session {
             self.state.status() == crate::session::TransactionStatus::Idle,
         );
         let result = async {
-            let returned = cancellation.run_until_cancelled(self.state.stage_bound_returning(statement, arguments)).await
+            let returned = cancellation.run_until_cancelled(std::pin::pin!(
+                self.state.stage_bound_returning(statement, arguments)
+            )).await
                 .ok_or_else(|| Anomaly::from_code(rtdb_query::operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
             let read = self.open_statement_read(cancellation, true).await?;
             if autocommit { self.commit_returning().await?; }
@@ -1017,6 +1019,23 @@ mod tests {
     };
     use arrow_buffer::{Buffer, OffsetBuffer};
     use rtdb_columnar::arguments::ArgumentLimits;
+
+    #[test]
+    fn statement_admission_and_returning_keep_one_read_future_in_place() {
+        // Obtain the concrete type without needing a live database or polling the future.
+        fn check<A, F: Future>(name: &str, _build: impl FnOnce(A) -> F) {
+            let bytes = std::mem::size_of::<F>();
+            assert!(bytes <= 16 * 1024, "{name} holds {bytes} bytes across cancellation");
+        }
+
+        type Connection = &'static mut Session;
+        type Token = &'static CancellationToken;
+        check("admit", |(session, token): (Connection, Token)| session.admit_statement_read(token));
+        check("open", |(session, token): (Connection, Token)| session.open_statement_read(token, true));
+        check("returning", |(session, sql, token): (Connection, &'static crate::PreparedSql, Token)| {
+            session.execute_bound_returning(sql, None, token)
+        });
+    }
 
     #[test]
     fn only_a_statement_with_its_own_guard_can_check_delivery() {

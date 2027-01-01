@@ -36,15 +36,17 @@ impl Attachment {
 
 impl Attachment {
     /// Admits a statement cut and retains its captured head through execution.
+    /// Pin the read in place here and at the session boundary so each cancellation
+    /// layer only moves a pointer into its wait state.
     async fn admit_query(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let clock = self.placed.handle().monotonic();
             let start = clock.now();
             let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
             tracing::debug!(target: "rtdb::session::commit",
                 query_cut_us = cut_step::micros(clock.now().saturating_duration_since(start).as_micros()));
             Ok(HeldRead::from(read))
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
 
@@ -52,7 +54,7 @@ impl Attachment {
     /// The read a session write resolves against (SHARD-v1 §3, §4): a linearizable read with every table resident under
     /// the residency budget of a read that names none, across shards every part at one version.
     async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let at = ReadSelector::linearizable();
             let clock = self.placed.handle().monotonic();
             let start = clock.now();
@@ -65,13 +67,13 @@ impl Attachment {
                 write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
                 residency_us = cut_step::micros(clock.now().saturating_duration_since(cut).as_micros()));
             Ok(DatabaseRead::from(read))
-        }).await.ok_or_else(interrupted)?
+        })).await.ok_or_else(interrupted)?
     }
 
     /// Optimistic write read over the local seated writer's committed head without a pre-write
     /// quorum round, falling back to [`Self::write_read`] whenever no live local head is available.
     async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead<DatabaseRead>> {
-        let local = cancellation.run_until_cancelled(async {
+        let local = cancellation.run_until_cancelled(std::pin::pin!(async {
             let clock = self.placed.handle().monotonic();
             let start = clock.now();
             let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
@@ -84,7 +86,7 @@ impl Attachment {
                 write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
                 residency_us = cut_step::micros(clock.now().saturating_duration_since(cut).as_micros()));
             Ok::<_, Anomaly>(Some(DatabaseRead::from(read)))
-        }).await.ok_or_else(interrupted)?;
+        })).await.ok_or_else(interrupted)?;
         match cut_step::from_local(local)? {
             Some(read) => Ok(read),
             None => self.write_read(cancellation).await.map(WriteRead::Linearizable),

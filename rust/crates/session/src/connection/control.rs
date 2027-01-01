@@ -150,20 +150,20 @@ impl Session {
     pub(crate) async fn prepare_admission_in(
         &mut self, database: Option<&str>, timezone: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
             self.state.query_admission(database, &basis, None, cancellation).await
-        }).await.ok_or_else(cancelled)?
+        })).await.ok_or_else(cancelled)?
     }
 
     pub(crate) async fn query_admission_at(
         &mut self, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             self.state.check_usable().await?;
             self.state.query_admission(None, basis, selector, cancellation).await
-        }).await.ok_or_else(cancelled)?
+        })).await.ok_or_else(cancelled)?
     }
 
     /// Opens a checked read like [`Self::query_context_with`] and also returns the basis it pinned, so that a caller can replay that basis later.
@@ -180,7 +180,7 @@ impl Session {
         valid_range: Option<rtdb_value::time::Interval>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let basis = self.state.read_basis().await?;
             let admission = self.state
                 .query_admission(None, &basis, None, cancellation)
@@ -189,17 +189,17 @@ impl Session {
                 .with_default_valid_time_range(valid_range)?;
             let context = admission.open(Default::default())?;
             Ok((basis, context))
-        }).await.ok_or_else(cancelled)?
+        })).await.ok_or_else(cancelled)?
     }
 
     /// `cancellation` must descend from `state().cancellation()`.
     /// Unchecked reads are for EXECUTE arguments and Flight SQL's catalogue commands, which answer names and types and no row.
     /// They have the caller's read right and reader scope like every read, and do not bind the commit of a transaction.
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
-        cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(std::pin::pin!(async {
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
             self.state.query_admission(None, &basis, None, cancellation).await?.open(Default::default())
-        }).await.ok_or_else(cancelled)?
+        })).await.ok_or_else(cancelled)?
     }
 
     /// `cancellation` must descend from `state().cancellation()`; the frontend owns returned PREPARE, EXECUTE, and COPY protocol state.
