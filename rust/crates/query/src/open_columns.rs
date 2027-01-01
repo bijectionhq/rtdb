@@ -750,11 +750,10 @@ async fn open_join(
     let probe_filters = child_filters(&runtime, probe_side, pushdowns.as_ref(), &execution)?;
     let Some(build) = build_child(&runtime, build_side, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
     let Some(probe) = probe_input(runtime.child(probe_side)?, execution.child(probe_side), probe_filters)? else { return Ok(None); };
-    let original = swapped.then(|| plan.layout(&runtime, 0, 1, &execution)).transpose()?;
     let observation = execution.operator_observation();
     let join = BatchJoin::new(build, probe, layout, order, execution.expressions(), execution.context)
-        .observing(observation).swapped(original.map(JoinLayout::into_reservation)).with_kind(plan.kind)
-        .with_theta(theta).with_residual(residual);
+        .observing(observation).with_kind(plan.kind).with_theta(theta).with_residual(residual);
+    let join = if swapped { join.build_right() } else { join };
     Ok(Some(Box::new(if count_rows { join.counting_rows() } else { join })))
 }
 

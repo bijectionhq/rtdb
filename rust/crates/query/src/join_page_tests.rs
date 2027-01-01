@@ -48,6 +48,33 @@ async fn collect(mut cursor: BoxBatchCursor) -> Vec<Vec<Vec<Value>>> {
     let mut pages = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { pages.push(rows(page)); }pages
 }
 fn inverse(column: Expr) -> Expr { Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),column) }
+
+#[tokio::test]
+async fn either_build_side_funds_one_computed_key_layout_and_emits_logical_order() {
+    let execution = execution(32, 100);
+    let memory = &execution.context.memory;
+    let left = numbers(0, &[3, 7]);
+    let right = numbers(1, &[4, 8]);
+    let key = Expr::binary(BinaryOp::Add, left.schema().fields()[0].expression(), Expr::Literal(Value::I64(1)));
+    let condition = Expr::binary(BinaryOp::Eq, key, right.schema().fields()[0].expression());
+    let relation = join(left, right, JoinKind::Inner, Some(condition.clone()));
+    let runtime = EmittedRelation::derive(relation, &[], memory).unwrap();
+    let baseline = memory.used_bytes();
+    let mut held = Vec::new();
+    for build_left in [true, false] {
+        let evidence = rtdb_plan::JoinPlanEvidence {
+            build_left, build_rows: Some(2), probe_rows: Some(2), reason: rtdb_plan::JoinBuildReason::ExistingOrder,
+        };
+        let plan = JoinPlan { kind: JoinKind::Inner, condition: Some(&condition), evidence: Some(evidence) };
+        let cursor = open_join(plan, Arc::clone(&runtime), execution.clone(), None, false).await.unwrap().unwrap();
+        held.push(memory.used_bytes() - baseline);
+        assert_eq!(collect(cursor).await, [vec![vec![Value::I64(3), Value::I64(4)], vec![Value::I64(7), Value::I64(8)]]]);
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+    assert!(held[0] > 0);
+    assert_eq!(held[0], held[1]);
+}
+
 #[tokio::test]
 async fn memory_hash_join_finishes_each_probe_page_before_client_batching() {
     for batch_rows in [1,1024] {

@@ -141,7 +141,6 @@ impl JoinLayout {
         self._reservation = reservation;
         Ok(())
     }
-    pub fn into_reservation(self) -> Arc<MemoryReservation> { self._reservation }
 }
 
 impl JoinInput {

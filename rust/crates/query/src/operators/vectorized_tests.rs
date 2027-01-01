@@ -1323,7 +1323,7 @@ async fn run_primitive_join_case(
     )
     .with_kind(kind);
     if swapped {
-        join = join.swapped(Some(mem.reserve(256).unwrap()));
+        join = join.build_right();
     }
     if count_only {
         join = join.counting_rows();
@@ -1559,8 +1559,7 @@ async fn run_primitive_join_with_config(
     .with_kind(kind)
     .with_morsel_config(config);
     if swapped {
-        let charge = mem.reserve(64).unwrap();
-        join = join.swapped(Some(charge));
+        join = join.build_right();
     }
     if count_only {
         join = join.counting_rows();

@@ -470,7 +470,7 @@ struct Spec {
     order: Vec<bool>, build_keys: Vec<usize>, probe_keys: Vec<usize>, widths: [usize; 2], kind: JoinKind, count_only: bool,
     /// The build rows with a key that failed, and the condition beside the keys, which can excuse such a row from a pair.
     failed: Vec<FailedRows>, beside_keys: Option<Residual>,
-    shape: [BatchShape; 2], swapped: bool, _original_layout_charge: Option<Arc<MemoryReservation>>, theta: ThetaTests, residual: Option<Residual>, execution: ExpressionExecution,
+    shape: [BatchShape; 2], swapped: bool, theta: ThetaTests, residual: Option<Residual>, execution: ExpressionExecution,
     work: Arc<dyn JoinWork>,
     hash: KeyHash,
     spill_stats: Option<JoinSpillStats>,
@@ -497,7 +497,7 @@ impl BatchJoin {
         let build = build.batches;
         let hash = KeyHash::join(work.timezone());
         Self { state: State::Build { build, probe, layout }, spec: Spec { order, build_keys, probe_keys, widths, kind: JoinKind::Inner, count_only: false,
-            failed: Vec::new(), beside_keys: None, shape, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash,
+            failed: Vec::new(), beside_keys: None, shape, swapped: false, theta: ThetaTests::default(), residual: None, execution, work, hash,
             spill_stats, morsel_config: MorselConfig::default(), observation: super::trace::discarding_operator_observation() } }
     }
 
@@ -515,11 +515,8 @@ impl BatchJoin {
 }
 
 impl BatchJoin {
-    pub fn swapped(mut self, original_layout_charge: Option<Arc<MemoryReservation>>) -> Self {
-        self.spec.swapped = original_layout_charge.is_some();
-        self.spec._original_layout_charge = original_layout_charge;
-        self
-    }
+    /// The build input is the logical right side. Emit the probe columns first.
+    pub fn build_right(mut self) -> Self { self.spec.swapped = true; self }
 
     pub fn with_kind(mut self, kind: JoinKind) -> Self { self.spec.kind = kind; self }
 
