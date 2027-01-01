@@ -266,16 +266,25 @@ use super::*;
         assert_eq!(stats.pages_skipped, 0);
         assert_eq!(stats.pages_decoded, 4);
 
-        // 5b. KeyedTrie also prunes out-of-window pages via O(1) zone maps before decode.
-        let mut keyed = KeyedTrie::open(&storage, &memory, &slug, &trie_v3).await.unwrap();
-        let window_p2 = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(520, 580).unwrap());
-        assert_eq!(keyed.evaluate_zone_map(0, &window_p2), ZoneMapDecision::SkipValidTime);
-        let mut keyed_stats = ZoneMapPruningStats::default();
-        let pruned_count = keyed.prune_by_zone_map(&window_p2, Some(&mut keyed_stats));
-        assert_eq!(pruned_count, 3);
-        assert_eq!(keyed.pages.len(), 1);
-        assert_eq!(keyed.pages[0].page, 2);
-        assert_eq!(keyed_stats.pages_skipped_valid_time, 3);
+        {
+            let keyed = KeyedTrie::open(&storage, &memory, &slug, &trie_v3).await.unwrap();
+            let window = ValidTimeRange::half_open(520, 580).unwrap();
+            let compiled = keyed.compile_zone_map_query(&ZoneMapQuery::unrestricted().with_valid_range(window)).unwrap();
+            let mut routed = route_pages(&storage, &memory, || Ok(()), &slug, &trie_v3, |_, _| true).await.unwrap();
+            let all = ZoneMapFilter::unrestricted();
+            let first = std::ptr::from_ref(&routed.pages[&0]);
+            assert_eq!(routed.prune_by_zone_map(&all, None), 0);
+            assert_eq!(std::ptr::from_ref(&routed.pages[&0]), first);
+            let mut stats = ZoneMapPruningStats::default();
+            assert_eq!(routed.prune_by_zone_map(&all.with_valid_range(window), Some(&mut stats)), 3);
+            assert_eq!(stats.pages_considered, 4);
+            assert_eq!(stats.pages_skipped_valid_time, 3);
+            assert_eq!(routed.pages.keys().copied().collect::<Vec<_>>(), [2]);
+            for page in &*keyed.pages {
+                let decision = keyed.evaluate_compiled_zone_map_query(page.page, &compiled);
+                assert_eq!(decision.may_match(), routed.pages.contains_key(&page.page));
+            }
+        }
 
         // 6. Randomized zero-false-negative sweep over 60 queries against full scan.
         let all_labels: [&[u8]; 4] = [b"tenant-a", b"tenant-b", b"tenant-c", b"tenant-d"];

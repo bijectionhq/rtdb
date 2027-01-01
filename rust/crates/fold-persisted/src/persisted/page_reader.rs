@@ -1740,19 +1740,16 @@ mod routing {
             filter: &ZoneMapFilter<'_>,
             mut stats: Option<&mut ZoneMapPruningStats>,
         ) -> usize {
-            let mut skipped = 0usize;
-            for (page, bounds) in std::mem::take(&mut self.pages) {
-                let decision = self.file.evaluate_zone_map(page, filter);
+            let before = self.pages.len();
+            let file = &self.file;
+            self.pages.retain(|&page, _| {
+                let decision = file.evaluate_zone_map(page, filter);
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decision(decision);
                 }
-                if decision.may_match() {
-                    self.pages.insert(page, bounds);
-                } else {
-                    skipped += 1;
-                }
-            }
-            skipped
+                decision.may_match()
+            });
+            before - self.pages.len()
         }
     }
 }
@@ -2631,11 +2628,6 @@ mod keyed_reads {
             self.file.admit_page(page, memory, prepared, true).await.map(AdmittedPage::into_events)
         }
 
-        #[allow(dead_code)]
-        pub(crate) fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
-            self.file.evaluate_zone_map(page, filter)
-        }
-
         pub(crate) fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
             self.file.compile_zone_map_query(query)
         }
@@ -2646,27 +2638,6 @@ mod keyed_reads {
             compiled: &CompiledZoneMapQuery,
         ) -> ZoneMapDecision {
             self.file.evaluate_compiled_zone_map_query(page, compiled)
-        }
-
-        pub(crate) fn prune_by_zone_map(
-            &mut self,
-            filter: &ZoneMapFilter<'_>,
-            mut stats: Option<&mut ZoneMapPruningStats>,
-        ) -> usize {
-            let before = self.pages.len();
-            let mut kept = Vec::with_capacity(before);
-            for page in self.pages.iter() {
-                let decision = self.file.evaluate_zone_map(page.page, filter);
-                if let Some(s) = stats.as_deref_mut() {
-                    s.record_decision(decision);
-                }
-                if decision.may_match() {
-                    kept.push(page.clone());
-                }
-            }
-            let skipped = before - kept.len();
-            self.pages = kept.into();
-            skipped
         }
     }
 }
