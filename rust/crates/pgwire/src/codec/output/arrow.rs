@@ -736,23 +736,20 @@ fn json_cell(
     if cell.is_null()? {
         return write_bytes(output, b"null");
     }
-    if let Some(text) = cell.utf8() {
+    let ty = cell.field.data_type();
+    if ty.is_string() && let Some(text) = cell.utf8() {
         return write_json(output, &text);
     }
-    json_value(cell, json, output, depth)
-}
-
-/// Writes a cell that is neither null nor text.
-fn json_value(
-    cell: ArrowCell<'_>,
-    json: &mut JsonWriter<'_>,
-    output: &mut impl Write,
-    depth: usize,
-) -> Result<()> {
-    if let Some((parameters, buffer)) = cell.decimal_coefficient()? {
+    // Decimal annotations on other storage still have to be refused.
+    if (ty.is_decimal() || matches!(ty, DataType::Dictionary(..)) || !cell.field.metadata().is_empty())
+        && let Some((parameters, buffer)) = cell.decimal_coefficient()?
+    {
         return json_decimal(parameters, buffer, json.ld, output);
     }
-    if let Some(children) = cell.structure() {
+    if !ty.is_nested() {
+        return json_leaf(cell, json, output);
+    }
+    if matches!(ty, DataType::Struct(_)) && let Some(children) = cell.structure() {
         return json_object(children, json, output, depth);
     }
     match cell.sequence_kind() {
@@ -924,7 +921,7 @@ fn json_map_key(
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
     let key = key.physical()?;
-    if let Some(text) = key.utf8() {
+    if key.field.data_type().is_string() && let Some(text) = key.utf8() {
         return write_json(output, &text);
     }
     if key.is_null()? {
@@ -1010,6 +1007,35 @@ mod tests {
         encode_arrow, encode_value, write_arrow_cell,
     };
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+
+    #[test]
+    fn json_scalar_dispatch_preserves_signedness_and_refuses_stray_decimal_metadata() {
+        use rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY;
+        let memory = MemoryBudget::new(0);
+        let environment = SessionEnvironment::default();
+        let mut scratch = CellScratch::new(&memory);
+        let array = arrow_array::UInt64Array::from(vec![Some(u64::MAX), None]);
+        let plain = arrow_schema::Field::new("x", arrow_schema::DataType::UInt64, true);
+        let annotated = plain.clone().with_metadata([(INTERNAL_DECIMAL_SCALE_KEY, "128")]);
+        for ty in [PgType::Json, PgType::JsonLd] {
+            let mut out = Vec::new();
+            let cell = ArrowCell { field: &plain, array: &array, row: 0 };
+            let written = write_arrow_cell(ty, Format::Text, cell, &environment, &mut scratch, &mut out).unwrap();
+            assert!(matches!(written, ArrowWrite::Written));
+            assert_eq!(out, b"18446744073709551615");
+            out.clear();
+            super::json_map_key(cell, &mut out, None).unwrap();
+            assert_eq!(out, br#""18446744073709551615""#);
+            out.clear();
+            let invalid = ArrowCell { field: &annotated, ..cell };
+            let error = write_arrow_cell(ty, Format::Text, invalid, &environment, &mut scratch, &mut out).err().unwrap();
+            assert_eq!(error.code, rtdb_value::errors::DECIMAL_METADATA);
+            let null = ArrowCell { row: 1, ..invalid };
+            let written = write_arrow_cell(ty, Format::Text, null, &environment, &mut scratch, &mut out).unwrap();
+            assert!(matches!(written, ArrowWrite::Null));
+            assert!(out.is_empty());
+        }
+    }
 
     #[test]
     fn temporal_rows_stream_into_exact_slices_and_plain_json_omits_only_the_name() {
