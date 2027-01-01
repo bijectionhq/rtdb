@@ -1,4 +1,6 @@
-use aws_lc_rs::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
+use std::sync::{Arc, OnceLock};
+
+use aws_lc_rs::signature::{self, ParsedPublicKey, UnparsedPublicKey, VerificationAlgorithm};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -24,9 +26,45 @@ impl SignatureAlgorithm {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublicKey {
-    spki: Box<[u8]>,
+    spki: SharedSpki,
     algorithm: SignatureAlgorithm,
 }
+
+/// Clones of the same validated key share its canonical bytes and public, read-only provider state.
+#[derive(Clone)]
+struct SharedSpki(Arc<KeyVerifiers>);
+
+struct KeyVerifiers {
+    bytes: Box<[u8]>,
+    digest: OnceLock<KeyDigest>,
+    der: OnceLock<ParsedPublicKey>,
+    p256_fixed: OnceLock<ParsedPublicKey>,
+}
+
+impl From<&[u8]> for SharedSpki {
+    fn from(bytes: &[u8]) -> Self {
+        Self(Arc::new(KeyVerifiers {
+            bytes: bytes.into(), digest: OnceLock::new(),
+            der: OnceLock::new(), p256_fixed: OnceLock::new(),
+        }))
+    }
+}
+
+impl std::fmt::Debug for SharedSpki {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.0.bytes, out)
+    }
+}
+
+impl PartialEq for SharedSpki {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0.bytes == other.0.bytes
+    }
+}
+
+impl Eq for SharedSpki {}
+
+enum SignatureEncoding { Der, Cose }
 
 impl PublicKey {
     pub fn from_spki(spki: &[u8]) -> Result<Self> {
@@ -56,31 +94,42 @@ impl PublicKey {
     }
 
     pub fn spki(&self) -> &[u8] {
-        &self.spki
+        &self.spki.0.bytes
     }
 
     pub fn raw(&self) -> &[u8] {
-        der_step::raw_key(self.algorithm, &self.spki)
+        der_step::raw_key(self.algorithm, self.spki())
     }
 
     pub fn digest(&self) -> KeyDigest {
-        Sha256::digest(self.spki()).into()
+        *self.spki.0.digest.get_or_init(|| Sha256::digest(self.spki()).into())
     }
 
     pub(crate) fn verify_cose_signature(&self, message: &[u8], signature: &[u8; 64]) -> bool {
-        let algorithm: &dyn VerificationAlgorithm = match self.algorithm {
-            SignatureAlgorithm::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_FIXED,
-            SignatureAlgorithm::Ed25519 => &signature::ED25519,
-        };
-        self.verify(algorithm, message, signature)
+        self.verify(SignatureEncoding::Cose, message, signature)
     }
 
     pub fn verify_der_signature(&self, message: &[u8], signature: &[u8]) -> bool {
-        self.verify(self.algorithm.der_signature(), message, signature)
+        self.verify(SignatureEncoding::Der, message, signature)
     }
 
-    fn verify(&self, algorithm: &'static dyn VerificationAlgorithm, message: &[u8], signature: &[u8]) -> bool {
-        let verify = || UnparsedPublicKey::new(algorithm, self.spki()).verify(message, signature).is_ok();
+    fn verifier(&self, encoding: SignatureEncoding) -> Option<&ParsedPublicKey> {
+        let keys = &self.spki.0;
+        let (slot, algorithm): (_, &'static dyn VerificationAlgorithm) = match (self.algorithm, encoding) {
+            (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Cose) =>
+                (&keys.p256_fixed, &signature::ECDSA_P256_SHA256_FIXED),
+            (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Der) | (SignatureAlgorithm::Ed25519, _) =>
+                (&keys.der, self.algorithm.der_signature()),
+        };
+        if let Some(key) = slot.get() { return Some(key); }
+        // A provider failure must not poison future attempts. A concurrent first use may have filled the slot.
+        let parsed = ParsedPublicKey::new(algorithm, self.spki()).ok()?;
+        let _ = slot.set(parsed);
+        slot.get()
+    }
+
+    fn verify(&self, encoding: SignatureEncoding, message: &[u8], signature: &[u8]) -> bool {
+        let verify = || self.verifier(encoding).is_some_and(|key| key.verify_sig(message, signature).is_ok());
         #[cfg(any(test, feature = "test-support"))]
         if self.algorithm == SignatureAlgorithm::Ed25519 {
             return crate::simulation::verify_ed25519(self.spki(), message, signature, verify);
@@ -141,6 +190,49 @@ fn refused(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
+    #[test]
+    fn clones_share_parsed_keys_and_digest_but_verify_each_message() {
+        fn shared<T: Send + Sync>() {}
+        shared::<PublicKey>();
+        let signer = crate::SigningKey::from_ed25519_seed(&[12; 32]);
+        let key = signer.public_key();
+        let copy = key.clone();
+        let separate = PublicKey::from_spki(key.spki()).unwrap();
+        let signature = signer.sign_cose(b"statement").unwrap();
+        assert_eq!(key.spki().as_ptr(), copy.spki().as_ptr());
+        assert_eq!(copy.digest(), KeyDigest::from(Sha256::digest(key.spki())));
+        assert_eq!(key.spki.0.digest.get(), Some(&copy.digest()));
+        assert!(copy.verify_cose_signature(b"statement", &signature));
+        assert!(key.verify_der_signature(b"statement", &signature));
+        assert!(!copy.verify_der_signature(b"different", &signature));
+        assert!(std::ptr::eq(
+            key.verifier(SignatureEncoding::Der).unwrap(),
+            copy.verifier(SignatureEncoding::Cose).unwrap(),
+        ));
+        assert!(key.spki.0.p256_fixed.get().is_none());
+        assert!(separate.spki.0.der.get().is_none());
+        assert_eq!(copy, separate);
+        assert_eq!(format!("{copy:?}"), format!("{separate:?}"));
+    }
+
+    #[test]
+    fn p256_retains_distinct_verifiers_for_fixed_and_der_signatures() {
+        let pair = signature::EcdsaKeyPair::generate(&signature::ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
+        let signer = crate::SigningKey::from_pkcs8(pair.to_pkcs8v1().unwrap().as_ref()).unwrap();
+        let key = signer.public_key();
+        let copy = key.clone();
+        let der = signer.sign(b"grant").unwrap();
+        let fixed = signer.sign_cose(b"grant").unwrap();
+        assert!(copy.verify_der_signature(b"grant", &der));
+        assert!(key.spki.0.p256_fixed.get().is_none());
+        assert!(key.verify_cose_signature(b"grant", &fixed));
+        assert!(!copy.verify_der_signature(b"other", &der));
+        assert!(!key.verify_cose_signature(b"other", &fixed));
+        let parsed = key.verifier(SignatureEncoding::Cose).unwrap();
+        assert!(std::ptr::eq(parsed, copy.verifier(SignatureEncoding::Cose).unwrap()));
+        assert!(!std::ptr::eq(parsed, copy.verifier(SignatureEncoding::Der).unwrap()));
+    }
 
     #[test]
     fn key_forms_require_their_own_prefix_width_and_point_marker() {
