@@ -11,12 +11,30 @@
     "silent"
   ],
   "required_functions": {
+    "proof::lib_w42_step::fallback_arms": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::lib_w42_step::needs_other_variant": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::lib_w42_step::needs_unknown_tag": "rust/crates/codec-derive/src/lib_w42_step.rs",
     "proof::laws::one_variant_leaves_unused_tags": "verification/verus/w42_a01_steps/laws.rs",
     "proof::laws::all_tags_still_need_variant_fallbacks": "verification/verus/w42_a01_steps/laws.rs"
   },
   "controls": {
+    "codec-derive-fallback_arms": {
+      "defect": "Exchange the comparison and reader fallback policies.",
+      "mutate": [
+        {
+          "file": "rust/crates/codec-derive/src/lib_w42_step.rs",
+          "find": "(needs_other_variant(count), needs_unknown_tag(count))",
+          "replace": "(needs_unknown_tag(count), needs_other_variant(count))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/codec-derive/src/lib_w42_step.rs",
+          "function": "fallback_arms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "single_tag_exhausts_bytes": {
       "defect": "Treat a single variant as exhausting the byte space.",
       "mutate": [{"file": "verification/verus/w42_a01_steps/laws.rs", "find": "count == 1, tags::unused_byte(count)", "replace": "count == 1, !tags::unused_byte(count)"}],

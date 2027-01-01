@@ -8446,6 +8446,7 @@ rust/crates/client/src/window.rs	feed_recovery	shell	starts a recovery with the 
 rust/crates/client/src/window.rs	gap	shell	passes an unavailable registration to broken
 rust/crates/client/src/window.rs	new	shell	awaits the interests from zero up to the count
 rust/crates/client/src/window.rs	register	shell	window_step::registration and window_w39_step::takes decide
+rust/crates/codec-derive/src/lib.rs	at	shell	Builds the method identifiers for a declaration position.
 rust/crates/codec-derive/src/lib.rs	bind	shell	names each field by its place
 rust/crates/codec-derive/src/lib.rs	canonical_codec	shell	is_concrete decides; maps each kind of item
 rust/crates/codec-derive/src/lib.rs	commit	shell	template of a derived writer, in the text of quote!; Verus area canonical_codec proves its expansions
@@ -8457,16 +8458,21 @@ rust/crates/codec-derive/src/lib.rs	of	shell	unfolds and borrows decide; picks o
 rust/crates/codec-derive/src/lib.rs	packed	shell	parting decides where the tree parts
 rust/crates/codec-derive/src/lib.rs	packed_type	shell	parting decides where the tree parts
 rust/crates/codec-derive/src/lib.rs	proofs	shell	Emits the pack projections and equivalence proof of one tagged variant.
-rust/crates/codec-derive/src/lib.rs	push_variant	shell	Appends the match arms and method templates of one tag using the selected wildcard policy.
+rust/crates/codec-derive/src/lib.rs	push_variant	shell	Appends the variant templates and selected comparison fallbacks in declaration order.
 rust/crates/codec-derive/src/lib.rs	read	shell	declared_tag decides that no field has a tag
-rust/crates/codec-derive/src/lib.rs	reader	shell	Emits the owned pack decoder and its proof for the supplied tag.
+rust/crates/codec-derive/src/lib.rs	reader	shell	Emits the pack reader with its success and rejection proofs.
+rust/crates/codec-derive/src/lib.rs	reader_contract	shell	Quotes the successful image and rejected-tag guarantees for one pack.
 rust/crates/codec-derive/src/lib.rs	record_codec	shell	record_form decides; words its refusal
+rust/crates/codec-derive/src/lib.rs	rejected_pack	shell	Quotes the proof that a rejected pack cannot encode this variant.
+rust/crates/codec-derive/src/lib.rs	rejected_tag	shell	Quotes the proof that an unsuccessful dispatch excludes every value.
 rust/crates/codec-derive/src/lib.rs	restore	shell	template of a derived reader, in the text of quote!; Verus area canonical_codec proves its expansions
-rust/crates/codec-derive/src/lib.rs	tagged	shell	Emits the codec implementations in declaration order with the two fallback decisions from lib_w42_step.
+rust/crates/codec-derive/src/lib.rs	tagged	shell	Emits the ordered codec implementations with both fallback choices from fallback_arms.
+rust/crates/codec-derive/src/lib.rs	tagged_decoder	shell	Emits tag dispatch with the fallback selected by fallback_arms.
+rust/crates/codec-derive/src/lib.rs	tagged_image	shell	Quotes the Image proofs over the collected tag and comparison arms.
 rust/crates/codec-derive/src/lib.rs	untagged	shell	fills one template
 rust/crates/codec-derive/src/lib.rs	variant_arms	shell	reads the shape of each variant behind its tag
-rust/crates/codec-derive/src/lib.rs	variant_tags	shell	declares_alike, tag_of and is_free decide; words their refusals
-rust/crates/codec-derive/src/lib.rs	variant_tags	shell	variant_tag of the verified derive_step decides; words its refusals
+rust/crates/codec-derive/src/lib.rs	variant_fallbacks	shell	Quotes wildcard bodies only for the comparison fallback selected by fallback_arms.
+rust/crates/codec-derive/src/lib.rs	variant_tags	shell	Parses tags in order and formats refusals from variant_tag and take_tag.
 rust/crates/codec-derive/src/lib.rs	writer	shell	Emits the tag_commit template for one variant and its supplied fallback.
 rust/crates/columnar/src/apply.rs	admit	shell	extends the reservation that only the caller holds
 rust/crates/columnar/src/apply.rs	admit_vector	shell	vector_charge gives the charge

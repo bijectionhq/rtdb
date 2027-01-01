@@ -40,3 +40,30 @@ pub(crate) fn variant_tag(tags: &[u8], first: Option<bool>, declared: Option<u8>
         Some(tag) => if is_free(tags, tag) { VariantTag::Takes(tag) } else { VariantTag::Shared },
     }
 }
+
+pub(crate) enum TagRefusal { Mixed, Full, Shared }
+
+/// Only accepted tags advance the declaration mode and the ordered byte table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        choice matches VariantTag::Takes(tag) ==> out is Ok && final(tags)@ == old(tags)@.push(tag)
+            && *final(mode) == Some(declared),
+        out == Err(TagRefusal::Mixed) <==> choice is Mixed,
+        out == Err(TagRefusal::Full) <==> choice is Full,
+        out == Err(TagRefusal::Shared) <==> choice is Shared,
+        out is Err ==> final(tags)@ == old(tags)@ && *final(mode) == *old(mode),
+))]
+pub(crate) fn take_tag(
+    choice: VariantTag, declared: bool, tags: &mut Vec<u8>, mode: &mut Option<bool>,
+) -> Result<(), TagRefusal> {
+    match choice {
+        VariantTag::Takes(tag) => {
+            tags.push(tag);
+            *mode = Some(declared);
+            Ok(())
+        }
+        VariantTag::Mixed => Err(TagRefusal::Mixed),
+        VariantTag::Full => Err(TagRefusal::Full),
+        VariantTag::Shared => Err(TagRefusal::Shared),
+    }
+}

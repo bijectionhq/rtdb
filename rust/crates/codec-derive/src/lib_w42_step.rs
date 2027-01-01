@@ -30,3 +30,11 @@ pub(super) fn needs_other_variant(count: usize) -> bool {
 pub(super) fn needs_unknown_tag(count: usize) -> bool {
     count < 256
 }
+
+/// Comparison wildcards and reader fallbacks have different exhaustiveness bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == another_variant(count), out.1 == unused_byte(count),
+))]
+pub(super) fn fallback_arms(count: usize) -> (bool, bool) {
+    (needs_other_variant(count), needs_unknown_tag(count))
+}
