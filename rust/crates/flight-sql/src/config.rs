@@ -142,8 +142,8 @@ impl FlightTransport {
         flight_step::effective_parallel_slices(self.analytical.parallel_slices(), self.analytical.endpoints().len())
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
-        let all_timeouts_positive = [
+    fn timeouts_positive(&self) -> bool {
+        [
             self.transaction_idle_timeout,
             self.prepared_statement_idle_timeout,
             self.session_idle_timeout,
@@ -152,9 +152,12 @@ impl FlightTransport {
             self.sweep_interval,
         ]
         .iter()
-        .all(|timeout| !timeout.is_zero());
+        .all(|timeout| !timeout.is_zero())
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
         if !flight_step::transport_config_valid(
-            all_timeouts_positive,
+            self.timeouts_positive(),
             self.maximum_message_bytes,
             self.maximum_concurrent_calls,
             self.maximum_leases,

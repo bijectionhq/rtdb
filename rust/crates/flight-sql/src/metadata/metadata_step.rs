@@ -27,6 +27,12 @@ pub(super) fn admits(matched: Option<bool>) -> bool {
     }
 }
 
+/// Whether the objects of a database are listed: the command asks for their kind, and its filter leaves the database in.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (wanted && passes(matched))))]
+pub(super) fn lists_database(wanted: bool, matched: Option<bool>) -> bool {
+    wanted && admits(matched)
+}
+
 /// Whether the schema of a table was not listed yet. The tables come in the order of their schemas, so only the last schema
 /// can be the same one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_as_last != Some(true)))]

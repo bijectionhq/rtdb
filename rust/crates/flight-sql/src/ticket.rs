@@ -162,23 +162,7 @@ impl TicketBasis {
         let (snapshot, resume_token) = match &self.cut {
             Cut::Snapshot(token) => (TimeBasis::default(), Some(token.clone())),
             Cut::Exact(_) => (TimeBasis::default(), None),
-            Cut::Visible(visible) => (
-                TimeBasis {
-                    databases: databases
-                        .into_iter()
-                        .chain(visible.keys().cloned())
-                        .map(|name| {
-                            let time = visible
-                                .get(&name)
-                                .copied()
-                                .flatten()
-                                .unwrap_or_else(|| Instant::from(Timestamp::MIN));
-                            (name, vec![Some(time)])
-                        })
-                        .collect(),
-                },
-                None,
-            ),
+            Cut::Visible(visible) => (visible_basis(databases, visible), None),
         };
         QueryBasis {
             snapshot,
@@ -190,6 +174,21 @@ impl TicketBasis {
             timezone: self.timezone.clone(),
             search_path,
         }
+    }
+}
+
+/// The time of every database that the ticket or the node names. One that was not visible at the cut is read at the first time.
+fn visible_basis(databases: BTreeSet<String>, visible: &BTreeMap<String, Option<Instant>>) -> TimeBasis {
+    let time = |name: &str| visible.get(name).copied().flatten().unwrap_or_else(|| Instant::from(Timestamp::MIN));
+    TimeBasis {
+        databases: databases
+            .into_iter()
+            .chain(visible.keys().cloned())
+            .map(|name| {
+                let time = time(&name);
+                (name, vec![Some(time)])
+            })
+            .collect(),
     }
 }
 
@@ -328,12 +327,7 @@ impl Ticket {
     }
 
     pub fn empty(keyring: &SessionStateKeyring, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-        let sealed = Sealed::seal(&EmptyPayload, keyring, &Binding::empty_binding(), None).map_err(status)?;
-        let mut out = Vec::with_capacity(1 + sealed.as_bytes().len());
-        out.push(TAG_EMPTY);
-        out.extend_from_slice(sealed.as_bytes());
-        let charge = memory.reserve(wire::add(out.capacity(), 64)?).map_err(status)?;
-        Ok(wire::retain(out, charge))
+        framed_ticket(TAG_EMPTY, &Self::seal_payload(&EmptyPayload, keyring, &Binding::empty_binding())?, memory)
     }
 
     /// Bounds ticket fields excluding independently charged parameter IPC.
@@ -351,39 +345,35 @@ impl Ticket {
     }
 
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-        let (tag, body) = match self {
-            Self::Empty => return Self::empty(binding.keyring, memory),
-            Self::Run(run) => {
-                if run.basis.partition.is_some() {
-                    return Err(invalid_ticket());
-                }
-                validate_run_basis(&run.basis)?;
-                (TAG_RUN, Self::seal_payload(run, binding, &Binding::run_binding())?)
-            }
-            Self::PartitionRun(run) => {
-                if !flight_step::partition_run_admitted(run.basis.partition.is_some(), run.basis.exact_cut().is_some()) {
-                    return Err(invalid_ticket());
-                }
-                let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
-                slice.validate()?;
-                validate_run_basis(&run.basis)?;
-                (TAG_PARTITION_RUN, Self::seal_payload(run, binding, &binding.partition_binding())?)
-            }
-            Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, binding, &binding.session_binding("flight-ticket-inspect"))?),
-            Self::Transaction(query) => {
-                validate_transaction_query(query)?;
-                (TAG_TRANSACTION, Self::seal_payload(query, binding, &binding.session_binding("flight-ticket-transaction"))?)
-            }
-        };
-        let mut out = Vec::with_capacity(1 + body.len());
-        out.push(tag);
-        out.extend_from_slice(&body);
-        let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
-        Ok(wire::retain(out, charge))
+        self.check()?;
+        let (tag, body) = self.sealed_body(binding)?;
+        framed_ticket(tag, &body, memory)
     }
 
-    fn seal_payload<T: Serialize + DeserializeOwned>(payload: &T, binding: &Binding<'_>, scope: &PortableBinding) -> Result<Vec<u8>, Status> {
-        Ok(Sealed::seal(payload, binding.keyring, scope, None).map_err(status)?.into_bytes())
+    /// Refuses a ticket that no decoder would take.
+    fn check(&self) -> Result<(), Status> {
+        match self {
+            Self::Run(run) => check_run(run),
+            Self::PartitionRun(run) => check_partition_run(run),
+            Self::Transaction(query) => validate_transaction_query(query),
+            Self::Inspect(_) | Self::Empty => Ok(()),
+        }
+    }
+
+    /// The tag of the ticket, and its fields sealed under the binding of its kind.
+    fn sealed_body(&self, binding: &Binding<'_>) -> Result<(u8, Vec<u8>), Status> {
+        let keyring = binding.keyring;
+        Ok(match self {
+            Self::Empty => (TAG_EMPTY, Self::seal_payload(&EmptyPayload, keyring, &Binding::empty_binding())?),
+            Self::Run(run) => (TAG_RUN, Self::seal_payload(run, keyring, &Binding::run_binding())?),
+            Self::PartitionRun(run) => (TAG_PARTITION_RUN, Self::seal_payload(run, keyring, &binding.partition_binding())?),
+            Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, keyring, &binding.session_binding("flight-ticket-inspect"))?),
+            Self::Transaction(query) => (TAG_TRANSACTION, Self::seal_payload(query, keyring, &binding.session_binding("flight-ticket-transaction"))?),
+        })
+    }
+
+    fn seal_payload<T: Serialize + DeserializeOwned>(payload: &T, keyring: &SessionStateKeyring, scope: &PortableBinding) -> Result<Vec<u8>, Status> {
+        Ok(Sealed::seal(payload, keyring, scope, None).map_err(status)?.into_bytes())
     }
 
     /// Decodes a sealed ticket. `Run` tickets are unbound across sessions in the pool;
@@ -400,6 +390,28 @@ impl Ticket {
     }
 }
 
+/// The bytes of a ticket, charged with what retains them.
+fn framed_ticket(tag: u8, body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+    let mut out = Vec::with_capacity(1 + body.len());
+    out.push(tag);
+    out.extend_from_slice(body);
+    let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
+    Ok(wire::retain(out, charge))
+}
+
+fn check_run(run: &QueryRun) -> Result<(), Status> {
+    if run.basis.partition.is_some() { return Err(invalid_ticket()); }
+    validate_run_basis(&run.basis)
+}
+
+fn check_partition_run(run: &QueryRun) -> Result<(), Status> {
+    if !flight_step::partition_run_admitted(run.basis.partition.is_some(), run.basis.exact_cut().is_some()) {
+        return Err(invalid_ticket());
+    }
+    run.basis.partition.ok_or_else(invalid_ticket)?.validate()?;
+    validate_run_basis(&run.basis)
+}
+
 fn decode_empty_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Status> {
     let sealed = Sealed::<EmptyPayload>::from_bytes(body.to_vec());
     let _ = sealed.open(binding.keyring, &Binding::empty_binding()).map_err(|_| invalid_ticket())?;
@@ -409,9 +421,8 @@ fn decode_empty_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Sta
 fn decode_run_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Ticket, Status> {
     let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
     let run = sealed.open(binding.keyring, &Binding::run_binding()).map_err(|_| invalid_ticket())?;
-    if run.basis.partition.is_some() { return Err(invalid_ticket()); }
     rtdb_storage_encoding::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
-    validate_run_basis(&run.basis)?;
+    check_run(&run)?;
     Ok(Ticket::Run(run))
 }
 
@@ -419,12 +430,7 @@ fn decode_partition_run_ticket(body: &[u8], binding: &Binding<'_>) -> Result<Tic
     let sealed = Sealed::<QueryRun>::from_bytes(body.to_vec());
     let run = sealed.open(binding.keyring, &binding.partition_binding()).map_err(|_| invalid_ticket())?;
     rtdb_storage_encoding::zone::ZoneId::parse(&run.basis.timezone).map_err(|_| invalid_ticket())?;
-    if !flight_step::partition_run_admitted(run.basis.partition.is_some(), run.basis.exact_cut().is_some()) {
-        return Err(invalid_ticket());
-    }
-    let slice = run.basis.partition.ok_or_else(invalid_ticket)?;
-    slice.validate()?;
-    validate_run_basis(&run.basis)?;
+    check_partition_run(&run)?;
     Ok(Ticket::PartitionRun(run))
 }
 
@@ -548,11 +554,9 @@ fn build_valid_range(
             "x-rtdb-valid-at cannot be combined with x-rtdb-valid-from or x-rtdb-valid-to",
         )));
     }
-    if !ticket_step::states_range(valid_from.is_some(), valid_to.is_some()) {
+    let Some((from, to)) = ticket_step::stated_range(valid_from, valid_to, Timestamp::MIN, Timestamp::MAX) else {
         return Ok(None);
-    }
-    let from = valid_from.unwrap_or(Timestamp::MIN);
-    let to = valid_to.unwrap_or(Timestamp::MAX);
+    };
     Interval::new(from, to).map(Some).map_err(|_| {
         status(Anomaly::from_code(
             crate::errors::INVALID_VALID_TIME_RANGE_HEADER,

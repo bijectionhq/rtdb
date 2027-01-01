@@ -55,33 +55,36 @@ fn owned(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation, S
 struct Upload { input: Streaming<FlightData>, first: Option<UploadFrame>, decoder: wire::Decoder, service: Service }
 impl Upload {
     async fn next(&mut self) -> Result<Option<FundedBatch>, Status> {
-        loop {
-            let UploadFrame { data, _transport } = match self.first.take() {
-                Some(frame) => frame,
-                None => {
-                    if rtdb_buggify::buggify!("flight_sql::upload_backpressure") {
-                        rtdb_effects::yield_now().await;
-                    }
-                    let Some(data) = self.input.message().await? else { return Ok(None); };
-                    UploadFrame::admit(data, self.service.memory())?
-                }
-            };
+        while let Some(UploadFrame { data, _transport }) = self.next_frame().await? {
             if let Some(batch) = self.decoder.decode(data)? { return Ok(Some(batch)); }
         }
+        Ok(None)
+    }
+    /// The frame that came with the command, and then each one that the stream brings.
+    async fn next_frame(&mut self) -> Result<Option<UploadFrame>, Status> {
+        if let Some(frame) = self.first.take() { return Ok(Some(frame)); }
+        if rtdb_buggify::buggify!("flight_sql::upload_backpressure") {
+            rtdb_effects::yield_now().await;
+        }
+        let Some(data) = self.input.message().await? else { return Ok(None); };
+        UploadFrame::admit(data, self.service.memory()).map(Some)
     }
     async fn all_arguments(&mut self) -> Result<Option<UploadedSqlArguments>, Status> {
         let mut arguments: Option<UploadedSqlArguments> = None;
         while let Some(batch) = self.next().await? {
             if binds_nothing(batch.as_record_batch().num_columns()) { return Ok(None); }
             let next = UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?;
-            match &mut arguments { Some(arguments) => arguments.append(next).map_err(status)?, None => arguments = Some(next) }
+            arguments = Some(joined_arguments(arguments, next)?);
         }
-        if arguments.is_none() {
-            if let Some(batch) = self.decoder.empty_batch() {
-                arguments = Some(UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?);
-            }
+        match arguments {
+            Some(arguments) => Ok(Some(arguments)),
+            None => self.described_arguments(),
         }
-        Ok(arguments)
+    }
+    /// The arguments of an upload that has a schema and no batch.
+    fn described_arguments(&self) -> Result<Option<UploadedSqlArguments>, Status> {
+        self.decoder.empty_batch()
+            .map(|batch| UploadedSqlArguments::from_arrow(batch, self.service.memory())).transpose().map_err(status)
     }
     /// The arguments that a prepared query keeps until `GetFlightInfo` runs it.
     /// They are one batch, and one row unless the statement `writes`: what is not kept would be lost in silence.
@@ -90,18 +93,43 @@ impl Upload {
         while let Some(batch) = self.next().await? {
             if binds_nothing(batch.num_columns()) { return Ok(None); }
             let held = kept.as_ref().map_or(0, FundedBatch::num_rows);
-            if loses_arguments(writes, held, batch.num_rows()) {
-                return Err(status(Anomaly::from_code(
-                    ARGUMENT_ROWS,
-                    "A prepared statement that GetFlightInfo runs takes its arguments in one Arrow batch; DoPut with CommandPreparedStatementUpdate takes several",
-                )));
-            }
-            if let Some(rows) = rows_to_admit(writes, held, batch.num_rows()) { require_one_row(rows).map_err(status)?; }
+            check_kept_rows(writes, held, batch.num_rows())?;
             if replaces_kept(held) { kept = Some(batch); }
         }
         Ok(kept.or_else(|| self.decoder.empty_batch()))
     }
 }
+
+/// Refuses a batch of `more` rows that `held` rows leave no place for.
+fn check_kept_rows(writes: bool, held: usize, more: usize) -> Result<(), Status> {
+    if loses_arguments(writes, held, more) {
+        return Err(status(Anomaly::from_code(
+            ARGUMENT_ROWS,
+            "A prepared statement that GetFlightInfo runs takes its arguments in one Arrow batch; DoPut with CommandPreparedStatementUpdate takes several",
+        )));
+    }
+    if let Some(rows) = rows_to_admit(writes, held, more) { require_one_row(rows).map_err(status)?; }
+    Ok(())
+}
+
+fn joined_arguments(held: Option<UploadedSqlArguments>, next: UploadedSqlArguments) -> Result<UploadedSqlArguments, Status> {
+    let Some(mut held) = held else { return Ok(next); };
+    held.append(next).map_err(status)?;
+    Ok(held)
+}
+
+/// Writes one batch of a bulk load, and tells whether it has committed by itself.
+async fn put_batch(native: &mut Session, operation: PutDocuments) -> Result<bool, Status> {
+    let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? else { return Ok(false); };
+    if let Some(error) = result.error() { return Err(status(error.clone())); }
+    Ok(true)
+}
+
+/// The schema that a bulk load names, or the one that the session writes to.
+fn target_schema(named: Option<String>, native: &Session) -> String {
+    named.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned())
+}
+
 impl Service {
     pub(crate) async fn upload(&self, call: Call, hints: FlightReadHints, input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
         // The rows of the batches that a bulk load outside a transaction has committed.
@@ -123,6 +151,12 @@ impl Service {
         // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
         if !matches!(command, Command::CommandPreparedStatementQuery(_)) { hints.reject_for_dml()?; }
         let upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
+        self.run_command(call, upload, charge, command_bytes, command, committed).await
+    }
+
+    async fn run_command(
+        &self, call: &Call, upload: Upload, charge: Arc<MemoryReservation>, command_bytes: usize, command: Command, committed: &mut Option<u64>,
+    ) -> Result<Acknowledgement, Status> {
         match command {
             Command::CommandStatementUpdate(command) => self.upload_statement(call, upload, charge, command_bytes, command).await,
             Command::CommandPreparedStatementQuery(command) => self.upload_query_arguments(call, upload, charge, command).await,
@@ -191,7 +225,7 @@ impl Service {
         grant.settle_to(retained).map_err(status)?;
         let mut native = connection.borrow().await?;
         let time = native.state_mut().begin_statement();
-        let schema = schema.unwrap_or_else(|| rtdb_session::written_schema(native.state().settings().search_path()).to_owned());
+        let schema = target_schema(schema, &native);
         grant.settle_to(allocation(names_charge(schema.capacity(), table.capacity()))?).map_err(status)?;
         let rows = time.run_retold_with(
             crate::execute::retold_status,
@@ -214,10 +248,7 @@ impl Service {
             if rtdb_buggify::buggify!("flight_sql::delay_ingest_batch") {
                 rtdb_effects::yield_now().await;
             }
-            if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
-                if let Some(error) = result.error() { return Err(status(error.clone())); }
-                *committed = Some(rows);
-            }
+            if put_batch(native, operation).await? { *committed = Some(rows); }
         }
         Ok(rows)
     }

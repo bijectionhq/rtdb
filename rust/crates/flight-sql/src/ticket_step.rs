@@ -118,3 +118,25 @@ pub(crate) fn is_decimal(digits: usize, all_decimal: bool) -> bool {
 pub(crate) fn states_range(from: bool, to: bool) -> bool {
     from || to
 }
+
+/// The range of valid time that the headers state. An end that no header gives reaches as far as time does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    from is None && to is None ==> out is None,
+    from is Some || to is Some ==> out is Some,
+    out matches Some(range) ==> range.0 == (match from { Some(start) => start, None => earliest }),
+    out matches Some(range) ==> range.1 == (match to { Some(end) => end, None => latest }),
+))]
+pub(crate) fn stated_range<T>(from: Option<T>, to: Option<T>, earliest: T, latest: T) -> Option<(T, T)> {
+    if !states_range(from.is_some(), to.is_some()) {
+        return None;
+    }
+    let start = match from {
+        Some(start) => start,
+        None => earliest,
+    };
+    let end = match to {
+        Some(end) => end,
+        None => latest,
+    };
+    Some((start, end))
+}

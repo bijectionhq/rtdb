@@ -98,6 +98,13 @@ pub(crate) fn decode_ingest_mode(if_exists: i32, if_not_exist: i32) -> Option<In
     }
 }
 
+/// Whether a bulk ingest may ask for this `if_exists`: `0` = Unspecified and `2` = Append. An unsupported mode that has one
+/// is refused for its `if_not_exist`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (if_exists == 0 || if_exists == 2)))]
+pub(crate) fn exists_option_supported(if_exists: i32) -> bool {
+    if_exists == 0 || if_exists == 2
+}
+
 /// Computes the effective parallel partition slice count `max(configured_slices, clamped_endpoints, 1)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out >= 1u32,

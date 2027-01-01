@@ -171,3 +171,24 @@ pub(crate) fn retelling<T>(typed: Option<T>, cancelled: bool) -> Retelling<T> {
         None => Retelling::Kept,
     }
 }
+
+/// Whether a stateless reader takes the cut of a ticket. It holds no snapshot to resume, and a slice needs an exact cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!snapshot && (!partition || exact)),
+))]
+pub(crate) fn stateless_basis(snapshot: bool, partition: bool, exact: bool) -> bool {
+    !snapshot && stateless_cut(partition, exact)
+}
+
+/// The budget that an answer is charged to. An isolated read never takes from the shared one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        isolated matches Some(own) ==> out == own,
+        isolated is None ==> out == shared,
+))]
+pub(crate) fn answer_memory<T>(isolated: Option<T>, shared: T) -> T {
+    match isolated {
+        Some(own) => own,
+        None => shared,
+    }
+}

@@ -67473,7 +67473,13 @@
         "rtdb_flight_sql::service_step::stateless_port": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::database_check": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::next_reply": "rust/crates/flight-sql/src/service_step.rs",
-        "rtdb_flight_sql::service::service_w50_step::claimed": "rust/crates/flight-sql/src/service_w50_step.rs"
+        "rtdb_flight_sql::service::service_w50_step::claimed": "rust/crates/flight-sql/src/service_w50_step.rs",
+        "rtdb_flight_sql::flight_step::exists_option_supported": "rust/crates/flight-sql/src/flight_step.rs",
+        "rtdb_flight_sql::metadata::metadata_step::lists_database": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+        "rtdb_flight_sql::ticket::ticket_step::stated_range": "rust/crates/flight-sql/src/ticket_step.rs",
+        "rtdb_flight_sql::execute::execute_step::stateless_basis": "rust/crates/flight-sql/src/execute_step.rs",
+        "rtdb_flight_sql::execute::execute_step::answer_memory": "rust/crates/flight-sql/src/execute_step.rs",
+        "rtdb_flight_sql::execute::execute_w46_step::run_admitted": "rust/crates/flight-sql/src/execute_w46_step.rs"
       },
       "controls": {
         "flight_sql_value_starts_at_its_sign": {
@@ -68327,6 +68333,48 @@
           "find": "if session_shaped { (Bearer::Session, Some(id)) }",
           "replace": "if session_shaped { (Bearer::Login, Some(id)) }",
           "defect": "Treat the name of a session as a login token."
+        },
+        "flight_l2_exists_option_supported": {
+          "function": "rtdb_flight_sql::flight_step::exists_option_supported",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "    if_exists == 0 || if_exists == 2\n}",
+          "replace": "    if_exists == 0 || if_exists == 1\n}",
+          "defect": "Blame the wrong option for an unsupported bulk ingest."
+        },
+        "flight_l2_lists_database": {
+          "function": "rtdb_flight_sql::metadata::metadata_step::lists_database",
+          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
+          "find": "    wanted && admits(matched)\n",
+          "replace": "    admits(matched)\n",
+          "defect": "List tables for a command that asks for another kind."
+        },
+        "flight_l2_stated_range": {
+          "function": "rtdb_flight_sql::ticket::ticket_step::stated_range",
+          "file": "rust/crates/flight-sql/src/ticket_step.rs",
+          "find": "        Some(end) => end,\n        None => latest,",
+          "replace": "        Some(end) => end,\n        None => earliest,",
+          "defect": "End an open range of valid time at the first time."
+        },
+        "flight_l2_stateless_basis": {
+          "function": "rtdb_flight_sql::execute::execute_step::stateless_basis",
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    !snapshot && stateless_cut(partition, exact)",
+          "replace": "    stateless_cut(partition, exact)",
+          "defect": "Take a snapshot token at a reader that cannot resume it."
+        },
+        "flight_l2_answer_memory": {
+          "function": "rtdb_flight_sql::execute::execute_step::answer_memory",
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "        Some(own) => own,\n        None => shared,",
+          "replace": "        Some(_) => shared,\n        None => shared,",
+          "defect": "Charge an isolated read to the shared budget."
+        },
+        "flight_l2_run_admitted": {
+          "function": "rtdb_flight_sql::execute::execute_w46_step::run_admitted",
+          "file": "rust/crates/flight-sql/src/execute_w46_step.rs",
+          "find": "        Some((show, reads)) => cursor_inspection(params, show, reads),",
+          "replace": "        Some(_) => true,",
+          "defect": "Open a cursor for a control statement that is no inspection."
         }
       }
     },

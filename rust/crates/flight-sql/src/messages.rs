@@ -69,8 +69,19 @@ macro_rules! charged {
 }
 
 impl ChargedFlight {
-    /// The methods that answer or read a stream.
-    fn call_streaming(
+    fn call_unary(
+        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
+    ) -> <Self as Serve<http::Request<Body>>>::Future {
+        match method {
+            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
+            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
+            Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
+            method => self.call_answering(method, request, memory),
+        }
+    }
+
+    /// The methods that answer one message with a stream.
+    fn call_answering(
         &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
     ) -> <Self as Serve<http::Request<Body>>>::Future {
         match method {
@@ -78,6 +89,15 @@ impl ChargedFlight {
             Some("DoGet") => charged!(self, request, server_streaming, do_get, memory),
             Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
             Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
+            method => self.call_uploading(method, request, memory),
+        }
+    }
+
+    /// The methods that take a stream.
+    fn call_uploading(
+        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
+    ) -> <Self as Serve<http::Request<Body>>>::Future {
+        match method {
             Some("DoPut") => {
                 // The upload reads its messages after the login and charges what it keeps of each.
                 let memory = memory.passing();
@@ -104,12 +124,7 @@ impl Serve<http::Request<Body>> for ChargedFlight {
         request.extensions_mut().insert(pending);
         let memory = self.unadmitted.decoding();
         let method = request.uri().path().rsplit_once('/').map(|(_, method)| method.to_owned());
-        match method.as_deref() {
-            Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
-            Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
-            Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
-            method => self.call_streaming(method, request, memory),
-        }
+        self.call_unary(method.as_deref(), request, memory)
     }
 }
 
@@ -149,15 +164,20 @@ impl FlightMessage for flight::FlightData {
     fn allocated(mut frame: &[u8]) -> usize {
         let mut bytes = 0_usize;
         while let Ok((tag, wire)) = decode_key(&mut frame) {
-            if messages_step::is_descriptor(tag, wire == WireType::LengthDelimited) {
-                let Some(descriptor) = take_field(&mut frame) else { break };
-                bytes = messages_step::with_bytes(bytes, flight::FlightDescriptor::allocated(descriptor));
-            } else if skip_field(wire, tag, &mut frame, DecodeContext::default()).is_err() {
-                break;
-            }
+            let Some(more) = field_allocated(tag, wire, &mut frame) else { break };
+            bytes = messages_step::with_bytes(bytes, more);
         }
         bytes
     }
+}
+
+/// Takes a field of a data message, whose key is read, off the frame, and gives what its descriptor allocates. None where the
+/// field cannot be read.
+fn field_allocated(tag: u32, wire: WireType, frame: &mut &[u8]) -> Option<usize> {
+    if messages_step::is_descriptor(tag, wire == WireType::LengthDelimited) {
+        return take_field(frame).map(flight::FlightDescriptor::allocated);
+    }
+    skip_field(wire, tag, frame, DecodeContext::default()).ok().map(|()| 0)
 }
 
 /// Takes the bytes of a length-delimited field, whose key is read, off the frame. None where the frame does not hold it whole.

@@ -3,6 +3,8 @@
 //! Only `AppendOnExists` and `CreateOnMissing` (including default unspecified) are representable;
 //! every other option combination is refused with `Kind::Unsupported` at decode.
 
+use std::borrow::Cow;
+
 use arrow_flight::sql::{TableDefinitionOptions, TableExistsOption, TableNotExistOption};
 use rtdb_value::error::{Anomaly, Code, Kind, UnsupportedKind};
 use tonic::Status;
@@ -40,24 +42,22 @@ impl IngestMode {
 }
 
 fn unsupported_ingest_error(options: TableDefinitionOptions) -> Status {
-    let exists_ok = options.if_exists == TableExistsOption::Unspecified as i32
-        || options.if_exists == TableExistsOption::Append as i32;
-    if !exists_ok {
-        let got = TableExistsOption::try_from(options.if_exists)
-            .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
-            .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_exists.to_string()));
-        return status(Anomaly::from_code(
-            UNSUPPORTED_INGEST_MODE,
-            format!("Bulk ingest only supports append-on-exists (got {got})"),
-        ));
+    let message = if flight_step::exists_option_supported(options.if_exists) {
+        let got = option_text(TableNotExistOption::try_from(options.if_not_exist), TableNotExistOption::as_str_name, options.if_not_exist);
+        format!("Bulk ingest only supports create-on-missing (got {got})")
+    } else {
+        let got = option_text(TableExistsOption::try_from(options.if_exists), TableExistsOption::as_str_name, options.if_exists);
+        format!("Bulk ingest only supports append-on-exists (got {got})")
+    };
+    status(Anomaly::from_code(UNSUPPORTED_INGEST_MODE, message))
+}
+
+/// The name of an option of the protocol, or the number that the client sent where the protocol has no such option.
+fn option_text<O, E>(option: Result<O, E>, name: impl FnOnce(&O) -> &'static str, number: i32) -> Cow<'static, str> {
+    match option {
+        Ok(option) => Cow::Borrowed(name(&option)),
+        Err(_) => Cow::Owned(number.to_string()),
     }
-    let got = TableNotExistOption::try_from(options.if_not_exist)
-        .map(|option| std::borrow::Cow::Borrowed(option.as_str_name()))
-        .unwrap_or_else(|_| std::borrow::Cow::Owned(options.if_not_exist.to_string()));
-    status(Anomaly::from_code(
-        UNSUPPORTED_INGEST_MODE,
-        format!("Bulk ingest only supports create-on-missing (got {got})"),
-    ))
 }
 
 #[cfg(test)]
