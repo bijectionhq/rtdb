@@ -3288,6 +3288,51 @@ async fn snapshot_derivation_funds_one_output_at_a_time_and_keeps_all_its_predec
     Ok(())
 }
 
+#[test]
+fn index_identity_borrows_the_active_binary_leg_and_keeps_unresolved_postings() -> Result<()> {
+    use rtdb_format::event::PutColumn;
+    use rtdb_storage_encoding::row_key::row_key;
+    use rtdb_typed_index::seek::{Index, changes_key};
+
+    let place = b"a\0b";
+    let present = changes_key(place, 7, b"here");
+    let absent = changes_key(place, 7, b"gone");
+    let field = arrow_schema::Field::new("_id", DataType::Binary, true);
+    let plain = arrow_array::BinaryArray::from(vec![Some(present.as_slice()), None]);
+    let identity = |row| IndexSurvivors::index_identity(Some(PutColumn::Stored(&field, &plain, row)));
+    assert!(std::ptr::eq(identity(0).unwrap(), plain.value(0)));
+    assert_eq!(identity(1), None);
+    assert_eq!(identity(2), None);
+    assert_eq!(IndexSurvivors::index_identity(Some(PutColumn::Absent)), None);
+    let values = [
+        Value::Binary(present.clone()), Value::Utf8("not a posting".into()), Value::Null,
+        Value::FixedSizeBinary(absent.clone()), Value::Binary(vec![1]), Value::Binary(absent.clone()),
+    ];
+    let rows = values.map(|id| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([4; 16]), system_from: Timestamp(10),
+        valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(StructFields::from([("_id".into(), id)])),
+    });
+    let batch = EventBatch::new(stored_page(&rows, Some(RunEndWidth::I32))?)?;
+    let events = batch.page_events()?;
+    let mut survivors = IndexSurvivors { kind: Index::Changes, kept: BTreeSet::new() };
+    for _ in 0..2 { survivors.keep_key_of(&row_key(place, b"here")); }
+    assert_eq!(survivors.kept.len(), 1);
+    for (row, event) in events.iter().enumerate() {
+        let borrowed = batch.borrow_event(row)?;
+        let from_put = IndexSurvivors::index_identity(EncodedEvent::put_column(&borrowed, "_id"));
+        let from_page = IndexSurvivors::index_identity(event.put_column("_id"));
+        assert_eq!(from_page, from_put);
+        if let Some(key) = from_page {
+            assert!(std::ptr::eq(key, batch.put_binary_cell(row, "_id")?.unwrap()));
+        }
+        assert_eq!(survivors.keeps(event), row != 5);
+    }
+    assert_eq!(IndexSurvivors::index_identity(events[0].put_column("_id")), Some(present.as_slice()));
+    assert_eq!(IndexSurvivors::index_identity(events[3].put_column("_id")), None);
+    assert_eq!(IndexSurvivors::index_identity(events[5].put_column("_id")), Some(absent.as_slice()));
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_index_rewrite_keeps_only_its_surviving_identities_across_hot_and_cold_files() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, ColdArchiveRoot, ColdManifest, ColdRunEntry, TableCatalog, TrieCatalog, put_cold_manifest};

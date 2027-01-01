@@ -293,20 +293,25 @@ struct IndexSurvivors {
 }
 
 impl IndexSurvivors {
+    /// Both the source put and the index posting carry their identity in an admitted Arrow column.
+    /// Plain binary needs only the checked cell. For encoded fields the logical reader selects the leg.
+    fn index_identity<'a>(column: Option<rtdb_format::event::PutColumn<'a>>) -> Option<&'a [u8]> {
+        let rtdb_format::event::PutColumn::Stored(field, array, row) = column? else { return None };
+        if field.data_type() == &DataType::Binary && field.metadata().is_empty() {
+            return rtdb_columnar::ArrowCell { field, array, row }.binary();
+        }
+        let reader = rtdb_columnar::ColumnReader::new(field).ok()?;
+        let Ok(Some(rtdb_columnar::EntityIdRef::Binary(key))) = reader.read_owned_entity_id(array, row) else { return None };
+        Some(key)
+    }
+
     fn keeps(&self, event: &PageEvent) -> bool {
-        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
         use rtdb_typed_index::seek::Index;
 
-        let membership = if event.op == EventOp::Put {
-            let binary = LogicalType::Scalar(ScalarType::Binary);
-            match event.put_cell("_id", &binary).map(|v| v.into_owned()) {
-                Ok(Value::Binary(entry)) => match self.kind {
-                    Index::Places => Some(self.kept.contains(&entry)),
-                    Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).map(|key| self.kept.contains(&key)),
-                },
-                _ => None,
-            }
-        } else { None };
+        let membership = Self::index_identity(event.put_column("_id")).and_then(|entry| match self.kind {
+            Index::Places => Some(self.kept.contains(entry)),
+            Index::Changes | Index::Units | Index::Expires => self.kind.row_of(entry).map(|key| self.kept.contains(&key)),
+        });
         merge_step::keep_index_entry(membership)
     }
 
@@ -365,7 +370,7 @@ impl IndexSurvivors {
                 rtdb_catalog::erasure_units_of(table, &event, memory)
             })?;
             if op != Some(EventOp::Put) { continue; }
-            self.keep_key_of(&event);
+            if let Some(key) = Self::index_identity(EncodedEvent::put_column(&event, "_id")) { self.keep_key_of(key); }
         }
         Ok(())
     }
@@ -379,21 +384,15 @@ impl IndexSurvivors {
     }
 
     /// A places entry is the leading ordered component of the row key, including its terminator.
-    fn keep_key_of(&mut self, event: &impl EncodedEvent) {
-        use rtdb_storage_encoding::{index_key::{consumed, skip_ordered_component}, logical::{LogicalType, ScalarType}, value::Value};
+    fn keep_key_of(&mut self, key: &[u8]) {
+        use rtdb_storage_encoding::index_key::{consumed, skip_ordered_component};
         use rtdb_typed_index::seek::Index;
 
-        let binary = LogicalType::Scalar(ScalarType::Binary);
-        let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) else { return };
-        match self.kind {
-            Index::Places => {
-                if let Some(place) = skip_ordered_component(&key).and_then(|rest| consumed(&key, rest))
-                    && !self.kept.contains(place) {
-                    self.kept.insert(place.to_vec());
-                }
-            }
-            Index::Changes | Index::Units | Index::Expires => { self.kept.insert(key); }
-        }
+        let target = match self.kind {
+            Index::Places => skip_ordered_component(key).and_then(|rest| consumed(key, rest)),
+            Index::Changes | Index::Units | Index::Expires => Some(key),
+        };
+        if let Some(target) = target && !self.kept.contains(target) { self.kept.insert(target.to_vec()); }
     }
 }
 
