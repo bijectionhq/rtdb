@@ -65,6 +65,8 @@ pub open spec fn reads_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize,
 impl SelectionWalk<'_> {
     pub closed spec fn selection(self) -> Seq<Iid> { self.probes@ }
 
+    pub closed spec fn cursor(self) -> int { self.at as int }
+
     /// The walk has passed over no selected id that a row from `id` on could have.
     pub closed spec fn reaches(self, id: Seq<u8>) -> bool {
         &&& selected(self.probes@)
@@ -514,8 +516,8 @@ impl<'a> SelectionWalk<'a> {
     /// this IID without examining the rows between it and the missed IID.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> self.at < self.probes@.len(),
-        out matches Some(iid) ==> iid == self.probes@[self.at as int],
+        out is Some <==> self.cursor() < self.selection().len(),
+        out matches Some(iid) ==> iid == self.selection()[self.cursor()],
     ))]
     pub fn next_candidate(&self) -> Option<Iid> {
         if self.at < self.probes.len() { Some(self.probes[self.at]) } else { None }
