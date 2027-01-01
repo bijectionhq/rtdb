@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/pending_retirements.rs"
       ],
       "require": {
-        "the gauge replaces only the reviewed issuer and evicts the youngest wait at capacity": "let now = self\\.wall\\.now\\(\\)\\.as_micros\\(\\);\\s*let mut held = self\\.held\\(\\);\\s*held\\.retain\\(\\|_, entry\\| stands\\(\\*entry, now\\)\\);\\s*let before = held\\.remove\\(&issuer\\);\\s*let Some\\(\\(found, report\\)\\) = observe\\(before, position, due\\.0, now\\) else \\{ return false \\};\\s*held\\.insert\\(issuer, found\\);\\s*if held\\.len\\(\\) > TRACKED\\s*&& let Some\\(\\(excluded, _\\)\\) = held\\.iter\\(\\)\\.map\\(\\|\\(id, entry\\)\\| \\(\\*id, \\*entry\\)\\)\\.reduce\\(youngest\\)\\s*\\{\\s*held\\.remove\\(&excluded\\);\\s*\\}\\s*report\\s*\\}",
+        "the gauge replaces only the reviewed issuer and evicts the youngest wait at capacity": "let now = self\\.wall\\.now\\(\\)\\.as_micros\\(\\);\\s*let mut held = self\\.held\\(\\);\\s*held\\.retain\\(\\|_, entry\\| stands\\(\\*entry, now\\)\\);\\s*let before = held\\.remove\\(&issuer\\);\\s*let Some\\(\\(found, report\\)\\) = observe\\(before, position, due\\.0, now\\) else \\{ return false \\};\\s*held\\.insert\\(issuer, found\\);\\s*Self::trim\\(&mut held\\);\\s*report\\s*\\}\\s*fn trim\\(held: &mut BTreeMap<Uuid, Wait>\\) \\{\\s*if late::over_capacity\\(held\\.len\\(\\), TRACKED\\)\\s*&& let Some\\(\\(excluded, _\\)\\) = held\\.iter\\(\\)\\.map\\(\\|\\(id, entry\\)\\| \\(\\*id, \\*entry\\)\\)\\.reduce\\(youngest\\)\\s*\\{\\s*held\\.remove\\(&excluded\\);\\s*\\}\\s*\\}",
         "settling one issuer leaves other waits intact": "fn settled\\(&self, issuer: Uuid\\) \\{ self\\.held\\(\\)\\.remove\\(&issuer\\); \\}"
       }
     },

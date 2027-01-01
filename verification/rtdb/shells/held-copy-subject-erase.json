@@ -6,7 +6,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an ordinary write checks every unit it lands, including the units of a held row": "if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
+        "an ordinary write checks every unit it lands, including the units of a held row": "if let Some\\(cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{ self\\.check_put_units\\(cell\\)\\?; \\}[\\s\\S]*?fn check_put_units\\(&self, cell: &Value\\) -> Result<\\(\\)> \\{\\s*if let Value::List\\(list\\) = cell \\{[\\s\\S]*?return rtdb_query::erase::check_units\\(self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\);\\s*\\}\\s*\\}\\s*let units = erased_units::row_units\\(Some\\(cell\\)\\);\\s*rtdb_query::erase::check_units\\(self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)"
       },
       "forbid": {
         "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\.|filter\\(\\|unit\\| !self\\.closing\\.contains"
@@ -17,11 +17,11 @@
         "rust/crates/tx-derive/src/record_effect.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*!=\\s*receipts\\s*=>\\s*crate::erased_units::row_units\\(cells\\.get\\(rtdb_schema::model::UNITS\\)\\)\\.into_iter\\(\\)"
+        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 \u00a75.1 K9)": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*!=\\s*receipts\\s*=>\\s*crate::erased_units::row_units\\(cells\\.get\\(rtdb_schema::model::UNITS\\)\\)\\.into_iter\\(\\)"
       }
     },
     {
-      "note": "Legal-hold final rule over SHARD-v2 §5.1 K3, K13, R57 §6, R75 (Bijection legal-hold contract, er-held): a held copy registers its hold's unit and its image's exact generation units at the place of its source row, where its owner decides it and where a split, merge or seat transfer carries it, never at Home or at a subject's place; a held copy or posting with no hold unit is pre-cutover state and is refused with a typed code, with no backfill.",
+      "note": "Legal-hold final rule over SHARD-v2 \u00a75.1 K3, K13, R57 \u00a76, R75 (Bijection legal-hold contract, er-held): a held copy registers its hold's unit and its image's exact generation units at the place of its source row, where its owner decides it and where a split, merge or seat transfer carries it, never at Home or at a subject's place; a held copy or posting with no hold unit is pre-cutover state and is refused with a typed code, with no backfill.",
       "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],

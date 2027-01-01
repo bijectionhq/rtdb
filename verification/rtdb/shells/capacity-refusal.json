@@ -32,8 +32,8 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an ordered range bound uses the shared fit or full refusal": "if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(Anomaly::capacity_exceeded\\(\\)\\);",
-        "every affected constraint is cleared before a fit or full result": "for \\(table, _\\) in &constrained \\{\\s*require_constraint_clearance\\(visibility\\)\\?;\\s*\\}\\s*self\\.check_grouped_clearance\\(visibility\\)\\?;\\s*for \\(_, definition\\) in constrained \\{\\s*for range in definition\\.constraints\\.values\\(\\) \\{\\s*if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(Anomaly::capacity_exceeded\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*self\\.check_grouped_counts\\(\\)"
+        "an ordered range bound uses the shared fit or full refusal": "for range in definition\\.constraints\\.values\\(\\) \\{\\s*if !self\\.count_at_most\\(range, at\\)\\? \\{ return Err\\(Anomaly::capacity_exceeded\\(\\)\\); \\}",
+        "every affected constraint is cleared before a fit or full result": "(?s)fn check_ranges_at\\(&self, definition: &BranchTable, at: Timestamp\\) -> Result<\\(\\)> \\{\\s*for range in definition\\.constraints\\.values\\(\\) \\{\\s*if !self\\.count_at_most\\(range, at\\)\\? \\{ return Err\\(Anomaly::capacity_exceeded\\(\\)\\); \\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}.*?if !constrained\\.is_empty\\(\\) \\{ require_constraint_clearance\\(visibility\\)\\?; \\}\\s*self\\.check_grouped_clearance\\(visibility\\)\\?;\\s*for \\(_, definition\\) in constrained \\{\\s*self\\.check_ranges_at\\(definition, cut\\.system_time\\)\\?;\\s*\\}\\s*self\\.check_grouped_counts\\(\\)"
       }
     },
     {

@@ -96,7 +96,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} => \\{\\s*if !super::adapter_resolve::verify_expiry_transfers\\(self\\.view, &table, projection, &events, cut\\.system_time\\)\\?.*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
+        "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} =>\\s*self\\.execute_expiry_fold\\(table, place, projection, events, cut\\),.*?fn execute_expiry_fold\\(.*?if !super::adapter_resolve::verify_expiry_transfers\\(self\\.view, &table, projection, &events, cut\\.system_time\\)\\?.*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
       }
     },
     {

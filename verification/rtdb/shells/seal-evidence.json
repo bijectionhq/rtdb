@@ -361,7 +361,7 @@
         "rust/crates/adapter-services/src/verbs/directory.rs"
       ],
       "require": {
-        "a parked head is shown only at the end of its log, and a seal shown with it ends its batch there": "fn parked_head\\(head: &ConsistentHead<'_>, parked: &proto::ParkedHead\\) -> Result<\\(\\), Status> \\{\\s*use proto::parked_head::Evidence;\\s*if !directory_step::parked_fits\\(parked\\.opaque_root_digest\\.len\\(\\), parked\\.through, head\\.at\\) \\{ return Err\\(invalid_head\\(\\)\\); \\}\\s*match &parked\\.evidence \\{\\s*Some\\(Evidence::Exact\\(sealed\\)\\) => match seal_evidence::batch_end\\(&head\\.database, sealed\\) \\{\\s*Ok\\(end\\) if end\\.0 == parked\\.through => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) \\| Err\\(_\\) => Err\\(invalid_head\\(\\)\\),\\s*\\},\\s*Some\\(Evidence::FenceBacked\\(_\\)\\) => Err\\(invalid_head\\(\\)\\),\\s*None => Ok\\(\\(\\)\\),\\s*\\}\\s*\\}"
+        "a parked head is shown only at the end of its log, and a seal shown with it ends its batch there": "fn parked_head\\(head: &ConsistentHead<'_>, parked: &proto::ParkedHead\\) -> Result<\\(\\), Status> \\{\\s*use proto::parked_head::Evidence;\\s*require_evidence\\(directory_step::parked_fits\\(parked\\.opaque_root_digest\\.len\\(\\), parked\\.through, head\\.at\\), invalid_head\\)\\?;\\s*use directory_step::ParkedProof;\\s*let end = match &parked\\.evidence \\{\\s*Some\\(Evidence::Exact\\(sealed\\)\\) => \\{\\s*let end = seal_evidence::batch_end\\(&head\\.database, sealed\\)\\.map_err\\(\\|_\\| invalid_head\\(\\)\\)\\?;\\s*ParkedProof::Batch\\(end\\.0\\)\\s*\\},?\\s*Some\\(Evidence::FenceBacked\\(_\\)\\) => ParkedProof::Fence,\\s*None => ParkedProof::Missing,\\s*\\};\\s*require_evidence\\(directory_step::parked_end\\(end, parked\\.through\\), invalid_head\\)\\s*\\}"
       }
     },
     {
@@ -656,7 +656,7 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "an exact request requires an inline genesis with an exact seal": "let\\s+wants_exact\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+true,\\s+proto::SealKind::Covering\\s+=>\\s+false,\\s+\\};\\s+let\\s+form\\s+=\\s+match\\s+sealed\\s+\\{\\s+None\\s+=>\\s+step::SealForm::Absent,\\s+Some\\(seal\\)\\s+=>\\s+match\\s+seal\\.kind\\(\\)\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+step::SealForm::Exact\\(seal\\.batch_fields\\(\\)\\.map_or\\(0, \\|\\[_, genesis, _\\]\\| genesis\\.len\\(\\)\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+step::SealForm::Covering,\\s+\\},\\s+\\};\\s+match\\s+step::seal_kind_admitted\\(wants_exact,\\s+form\\)"
+        "an exact request requires an inline genesis with an exact seal": "let\\s+wants_exact\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+true,\\s+proto::SealKind::Covering\\s+=>\\s+false,\\s+\\};\\s+let\\s+form\\s+=\\s+match\\s+sealed\\s+\\{\\s+None\\s+=>\\s+step::SealForm::Absent,\\s+Some\\(seal\\)\\s+=>\\s+match\\s+seal\\.kind\\(\\)\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+step::exact_form\\(seal\\.batch_fields\\(\\)\\.map\\(\\|\\[_, genesis, _\\]\\|\\s+genesis\\.len\\(\\)\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+step::SealForm::Covering,\\s+\\},\\s+\\};\\s+require_evidence\\(step::seal_kind_admitted\\(wants_exact,\\s+form\\),"
       }
     },
     {

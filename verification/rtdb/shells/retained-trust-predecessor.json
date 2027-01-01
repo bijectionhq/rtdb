@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/pipeline/flush/drop_scope.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
+      ],
       "require": {
         "only retained, unknown or unavailable logs defer parked retirement": "pub\\(super\\) fn defer_parked\\(retained: bool, unknown: bool, unavailable: bool\\) -> bool \\{\\s*retained \\|\\| unknown \\|\\| unavailable\\s*\\}"
       }
@@ -90,7 +92,7 @@
         "rust/crates/erasure/src/passes/collection/rooted.rs"
       ],
       "require": {
-        "a root object takes custody only as the covered image that its register selects": "(?s)let opened = durable_roots::RootObject::stored\\(db, key, &bytes\\)\\.and_then\\(\\|image\\| Ok\\(\\(image\\.decode\\(\\)\\?, image\\)\\)\\);\\s+let \\(decoded, image\\) = match opened \\{\\s+Ok\\(opened\\) => opened,\\s*(?://[^\\n]*\\n\\s*)*Err\\(error\\) => \\{\\s+tracing::warn!\\([^;]*;\\s+return Ok\\(RootCustody::Held\\);\\s+\\}.*?if register\\.epoch != family\\.root_set\\.registered_epoch \\{ return Ok\\(RootCustody::Held\\); \\}\\s+let Some\\(entry\\) = registered_image\\(&register, &root, &image\\) else \\{ return Ok\\(RootCustody::Held\\); \\};\\s+if entry\\.object\\(\\)\\.is_none\\(\\) \\{\\s+let inventory = RootInventory::at\\(store, db, &register, Some\\(identity\\)\\)\\.await\\?;\\s+if inventory\\.selected\\(\\)\\.map\\(\\|\\(_, held\\)\\| held\\) != Some\\(&root\\) \\{ return Ok\\(RootCustody::Held\\); \\}\\s+\\}\\s+RootCustody::Covered\\(Rooted\\(key\\.clone\\(\\)\\)\\)"
+        "a root object takes custody only as the covered image that its register selects": "(?s)let opened = durable_roots::RootObject::stored\\(db, key, bytes\\)\\.and_then\\(\\|image\\| Ok\\(\\(image\\.decode\\(\\)\\?, image\\)\\)\\);\\s+let \\(decoded, image\\) = match opened \\{\\s+Ok\\(opened\\) => opened,\\s*(?://[^\\n]*\\n\\s*)*Err\\(error\\) => \\{\\s+tracing::warn!\\([^;]*;\\s+return Ok\\(RootCustody::Held\\);\\s+\\}.*?let binding = registered_image\\(&register, root, image\\)\\.map\\(\\|entry\\| entry\\.object\\(\\)\\.is_some\\(\\)\\);\\s+match collection_w50_step::publication_check\\(register\\.epoch, family\\.root_set\\.registered_epoch, binding\\) \\{\\s+PublicationCheck::Hold => Ok\\(RootCustody::Held\\),\\s+PublicationCheck::Covered => Ok\\(RootCustody::Covered\\(Rooted\\(key\\.clone\\(\\)\\)\\)\\),\\s+PublicationCheck::Inventory => self\\.inventory_custody\\(db, key, root, &register\\)\\.await,\\s+\\}.*?let inventory = RootInventory::at\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), db, register, Some\\(history_floor::root_identity\\(root\\)\\)\\)\\.await\\?;\\s+if inventory\\.selected\\(\\)\\.map\\(\\|\\(_, held\\)\\| held\\) != Some\\(root\\) \\{ return Ok\\(RootCustody::Held\\); \\}\\s+Ok\\(RootCustody::Covered\\(Rooted\\(key\\.clone\\(\\)\\)\\)\\)"
       }
     },
     {

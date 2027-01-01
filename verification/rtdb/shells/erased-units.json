@@ -112,7 +112,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\);[\\s\\S]*?is_closed\\(in_family, marked\\)"
+        "A published marker or a same-arm closure refuses the unit": "if candidate_step::already_closed\\(matches!\\(in_family, Ok\\(true\\)\\), self\\.closing\\.contains\\(&digest\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self\\.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version\\.cells\\.is_some\\(\\)\\);[\\s\\S]*?is_closed\\(in_family, marked\\)"
       }
     },
     {
@@ -120,9 +120,9 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "if let Some\\(ref id\\) = kept_id \\{\\s*self\\.key_placed\\(&table,\\s*id,\\s*Some\\(&cells\\)\\)\\?;\\s*\\}(?:\\s*//[^\\n]*)*\\s*if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_storage_encoding::key_id::KeyId::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
-        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
+        "every row a decision puts is checked against the units closed at its head before it is written": "if let Some\\(id\\) = &kept_id \\{ self\\.key_placed\\(&table, id, Some\\(&cells\\)\\)\\?; \\}\\s*if let Some\\(cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{ self\\.check_put_units\\(cell\\)\\?; \\}[\\s\\S]*?fn check_put_units\\(&self, cell: &Value\\) -> Result<\\(\\)> \\{\\s*if let Value::List\\(list\\) = cell \\{[\\s\\S]*?return rtdb_query::erase::check_units\\(self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\);\\s*\\}\\s*\\}\\s*let units = erased_units::row_units\\(Some\\(cell\\)\\);\\s*rtdb_query::erase::check_units\\(self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)",
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_storage_encoding::key_id::KeyId::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+candidate_step::already_closed\\(matches!\\(in_family,\\s*Ok\\(true\\)\\),\\s*self\\.closing\\.contains\\(&digest\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
+        "an erase by unit closes each of its units in its own decision": "(?s)LoweredOp::CloseUnits\\(units\\) => self\\.close_units\\(units\\)\\.map_err\\(NotApplied::from\\),.*?fn close_units\\(&mut self, units: BTreeSet<Vec<u8>>\\) -> Result<\\(\\)> \\{\\s*for unit in units \\{ self\\.close_unit\\(&unit\\)\\?; \\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
