@@ -686,17 +686,29 @@ impl Erased<'_> {
         self.hidden_in_file(stored, followed)
     }
 
+    /// Compare the wire fields exactly, including their presence.
+    /// Only a hidden build has to open as a sealed object.
+    fn visible_name_key(name: &publication::ObjectName) -> (Option<&[u8]>, Option<u64>) {
+        let publication::ObjectName { database_id, sequence } = name;
+        (database_id.as_deref(), *sequence)
+    }
+
     fn visible_names(followed: &publication::File) -> Vec<&publication::ObjectName> {
-        followed.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
-            .filter_map(|object| object.name.as_ref()).collect()
+        let mut names: Vec<_> = followed.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
+            .filter_map(|object| object.name.as_ref()).collect();
+        names.sort_unstable_by_key(|&name| Self::visible_name_key(name));
+        names
     }
 
     fn hidden_in_file(&self, stored: &publication::File, followed: &publication::File) -> Result<Vec<(ObjectKey, rtdb_keys::names::UnitSeal)>> {
+        if stored.artefacts.is_empty() { return Ok(Vec::new()); }
         let visible = Self::visible_names(followed);
         let mut hidden = Vec::new();
         for artefact in &stored.artefacts {
             let planned_before = artefact.planned_before(*self.issuer.as_bytes(), self.position);
-            let is_visible = artefact.object.as_ref().and_then(|object| object.name.as_ref()).is_some_and(|name| visible.contains(&name));
+            let is_visible = artefact.object.as_ref().and_then(|object| object.name.as_ref()).is_some_and(|name| {
+                visible.binary_search_by_key(&Self::visible_name_key(name), |&other| Self::visible_name_key(other)).is_ok()
+            });
             if !plan_step::hidden_artefact_included(planned_before, is_visible) {
                 continue;
             }
@@ -1993,5 +2005,29 @@ mod tests {
         };
         assert!(erased.held_artefacts(&table, &elsewhere).await.unwrap().is_empty(),
             "on a file that cannot hold the subject, per-owner derived artefacts are untouched");
+    }
+
+    #[test]
+    fn hidden_builds_keep_stored_order_and_require_seals_only_for_missing_pre_erase_names() {
+        let subjects = ErasedSubjects { t_e: Timestamp(10), version: 6, tables: BTreeMap::new(), versions: BTreeMap::new() };
+        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[], rows_owed: false, leaves_postings: false };
+        let sealed = |seq| {
+            let mut build = derived(seq, history(), Some(5));
+            build.object.as_mut().unwrap().sealed = Some(publication::SealedUnder {
+                lineage: Some(vec![2; 16]), keyring: Some(vec![3; 16]), object: Some(0), pages: Some(1), overlay: None,
+            });
+            build
+        };
+        let mut partial = derived(3, history(), None);
+        partial.object.as_mut().unwrap().name.as_mut().unwrap().sequence = None;
+        let mut other = derived(7, history(), None);
+        other.object.as_mut().unwrap().name.as_mut().unwrap().database_id = Some(vec![0; 32]);
+        let visible = derived(9, history(), Some(4));
+        let followed = file(0, 9, vec![visible.clone(), partial.clone(), other, visible.clone(), derived(1, history(), None)]);
+        let mut stored = file(0, 9, vec![sealed(7), visible, sealed(2), partial, sealed(7), derived(4, history(), Some(6))]);
+        let hidden = erased.hidden_in_file(&stored, &followed).unwrap();
+        assert_eq!(hidden.into_iter().map(|(key, _)| key).collect::<Vec<_>>(), vec![key(7), key(2), key(7)]);
+        stored.artefacts.push(derived(0, history(), None));
+        assert!(erased.hidden_in_file(&stored, &followed).is_err());
     }
 }
