@@ -32,7 +32,7 @@ use crate::walk::{each, unless_failed};
 pub enum RecencyMode { Partition, Preserve }
 
 /// A job, by its identity at its root.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum JobKind {
     /// The compaction of `table` whose output trie is `output`.
     Compaction { table: TableRef, output: String },

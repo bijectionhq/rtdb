@@ -74,23 +74,15 @@ struct Unexplained {
     until: Tick,
 }
 
-/// A job, no compaction, to which no worker gave a usable reply.
-struct Unanswered {
-    refused: RefusedJob,
-    wait: Wait,
-}
-
 /// The jobs of a kind and table that wait, because one of them had no memory or ended late.
 struct Paused {
-    database: Uuid,
-    job: JobKind,
+    kind: std::mem::Discriminant<JobKind>,
     retry_at: Tick,
 }
 
 impl Paused {
-    fn holds(&self, database: Uuid, job: &JobKind) -> bool {
-        refusals_step::same_kind(self.database == database, self.job.table() == job.table(),
-            std::mem::discriminant(&self.job) == std::mem::discriminant(job))
+    fn holds(&self, owner: Uuid, table: &TableRef, database: Uuid, job: &JobKind) -> bool {
+        refusals_step::same_kind(owner == database, table == job.table(), self.kind == std::mem::discriminant(job))
     }
 }
 
@@ -119,11 +111,60 @@ struct Standings {
     sound: BTreeSet<ObjectName>,
 }
 
+/// One deadline per identity, shared by the lookup and expiry orders.
+/// Replacing a deadline removes its old position immediately, even for an earlier retry.
+struct RetryIndex<K, V> {
+    held: BTreeMap<Uuid, BTreeMap<Arc<K>, (Tick, V)>>,
+    order: BTreeSet<(Tick, Uuid, Arc<K>)>,
+}
+
+impl<K, V> Default for RetryIndex<K, V> {
+    fn default() -> Self { Self { held: BTreeMap::new(), order: BTreeSet::new() } }
+}
+
+impl<K: Ord + Clone, V> RetryIndex<K, V> {
+    fn replace(&mut self, database: Uuid, key: &K, change: impl FnOnce(Option<V>) -> (Tick, V)) {
+        let held = self.held.entry(database).or_default();
+        let (key, previous) = match held.remove_entry(key) {
+            Some((name, (before, value))) => {
+                self.order.remove(&(before, database, Arc::clone(&name)));
+                (name, Some(value))
+            }
+            None => (Arc::new(key.clone()), None),
+        };
+        let (until, value) = change(previous);
+        held.insert(Arc::clone(&key), (until, value));
+        self.order.insert((until, database, key));
+    }
+
+    fn expire(&mut self, keep: impl Fn(Tick) -> bool, later: impl Fn(&mut V) -> Option<Tick>) {
+        while let Some((at, _, _)) = self.order.first() {
+            if keep(*at) { break; }
+            let Some((_, database, key)) = self.order.pop_first() else { break };
+            self.reschedule(database, key, &later);
+        }
+    }
+
+    fn reschedule(&mut self, database: Uuid, key: Arc<K>, later: impl FnOnce(&mut V) -> Option<Tick>) {
+        let Some(held) = self.held.get_mut(&database) else { return };
+        let Some((until, value)) = held.get_mut(&key) else { return };
+        if let Some(next) = later(value) {
+            *until = next;
+            self.order.insert((next, database, key));
+        } else {
+            held.remove(&key);
+            if held.is_empty() { self.held.remove(&database); }
+        }
+    }
+}
+
 /// A pass can expire jobs and pauses of any database.
+/// An unanswered job waits under its entire identity.
+/// A table shares at most one pause per job kind and wakes at their earliest deadline.
 #[derive(Default)]
 struct Delays {
-    jobs: Vec<Unanswered>,
-    paused: Vec<Paused>,
+    jobs: RetryIndex<JobKind, Wait>,
+    paused: RetryIndex<TableRef, Vec<Paused>>,
 }
 
 type Directory = BTreeMap<Uuid, Arc<Mutex<Standings>>>;
@@ -239,11 +280,8 @@ impl Refusals {
 
     /// Remembers that `job` of `database` got no usable reply, and gives what to report.
     pub(super) fn note_job(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
-        let refused = RefusedJob { database, job: job.clone(), why: JobRefusal::Unusable };
-        let mut standings = self.delays();
-        standings.jobs.retain(|standing| refusals_step::keep_job(standing.wait.holds(now), standing.refused == refused));
-        standings.jobs.push(Unanswered { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
-        Refused::Job(refused)
+        self.delays().note_job(database, job, now);
+        Refused::Job(RefusedJob { database, job: job.clone(), why: JobRefusal::Unusable })
     }
 
     /// Remembers that `job` of `database` was refused for memory, and gives what to report.
@@ -285,9 +323,17 @@ impl Refusals {
 
     /// Holds back the jobs of the kind and table of `job` for `wait`.
     fn pause(&self, database: Uuid, job: &JobKind, now: Tick, wait: Duration) {
-        let mut standings = self.delays();
-        standings.paused.retain(|standing| refusals_step::keep_pause(now < standing.retry_at, standing.holds(database, job)));
-        standings.paused.push(Paused { database, job: job.clone(), retry_at: now.saturating_add(wait) });
+        let mut delays = self.delays();
+        delays.expire_pauses(now);
+        delays.paused.replace(database, job.table(), |previous| {
+            let mut group = previous.unwrap_or_default();
+            let kind = std::mem::discriminant(job);
+            group.retain(|standing| refusals_step::keep_pause(now < standing.retry_at, standing.kind == kind));
+            let retry_at = now.saturating_add(wait);
+            let next = group.iter().fold(retry_at, |earliest, standing| earliest.min(standing.retry_at));
+            group.push(Paused { kind, retry_at });
+            (next, group)
+        });
     }
 
     /// Remembers that the run `name` stays warm, and gives what to report. The rewrite read all its rows, so a trial of the
@@ -303,11 +349,12 @@ impl Refusals {
 
     /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
     pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
-        let mut standings = self.delays();
-        if standings.is_paused(database, job, now) { return (true, None); }
-        let Some(standing) = standings.unanswered(database, job, now) else { return (false, None) };
-        let asked = standing.wait.asked(now, now.saturating_add(REPEAT));
-        (asked.waits, asked.report.then(|| Refused::Job(standing.refused.clone())))
+        let mut delays = self.delays();
+        if delays.is_paused(database, job, now) { return (true, None); }
+        let Some(wait) = delays.unanswered(database, job, now) else { return (false, None) };
+        let asked = wait.asked(now, now.saturating_add(REPEAT));
+        drop(delays);
+        (asked.waits, asked.report.then(|| Refused::Job(RefusedJob { database, job: job.clone(), why: JobRefusal::Unusable })))
     }
 
     /// The store keys of the refused files of `database` that `owes` selects.
@@ -357,7 +404,9 @@ impl Refusals {
                     if !tables.contains(table) { tables.insert(table.clone()); }
                 }
             }
-            tables.extend(self.delays().paused.iter().filter(|paused| paused.database == database).map(|paused| paused.job.table().clone()));
+            if let Some(paused) = self.delays().paused.held.get(&database) {
+                tables.extend(paused.keys().map(|table| table.as_ref().clone()));
+            }
             tables
         })
     }
@@ -370,7 +419,7 @@ impl Refusals {
         let mut review = Review::default();
         let mut gone = Vec::new();
         self.inspect(database, |entry| {
-            self.delays().paused.retain(|paused| now < paused.retry_at);
+            self.delays().expire_pauses(now);
             let Some(standings) = entry else { return };
             standings.retain_live(database, live, now, &mut gone);
             standings.review_warm(now, again, &mut review);
@@ -392,16 +441,40 @@ fn catalog_holds(live: &LiveFiles, table: &TableRef, name: &ObjectName) -> bool 
 }
 
 impl Delays {
+    fn expire_pauses(&mut self, now: Tick) {
+        self.paused.expire(|at| now < at, |group| {
+            group.retain(|standing| now < standing.retry_at);
+            group.iter().map(|standing| standing.retry_at).min()
+        });
+    }
+
     /// Whether the jobs of the kind and table of `job` still wait at `now`.
     fn is_paused(&mut self, database: Uuid, job: &JobKind, now: Tick) -> bool {
-        self.paused.retain(|standing| now < standing.retry_at);
-        self.paused.iter().any(|standing| standing.holds(database, job))
+        self.expire_pauses(now);
+        let Some((owner, held)) = self.paused.held.get_key_value(&database) else { return false };
+        let Some((table, (_, group))) = held.get_key_value(job.table()) else { return false };
+        group.iter().any(|standing| standing.holds(*owner, table, database, job))
+    }
+
+    fn expire_jobs(&mut self, now: Tick) {
+        // Replacements are removed by exact name in RetryIndex::replace.
+        self.jobs.expire(|at| refusals_step::keep_job(now < at, false), |_| None);
+    }
+
+    fn note_job(&mut self, database: Uuid, job: &JobKind, now: Tick) {
+        self.expire_jobs(now);
+        let at = now.saturating_add(RETRY);
+        self.jobs.replace(database, job, |_| (at, Wait::new(at, now.saturating_add(REPEAT))));
     }
 
     /// The refusal of `job` that stands at `now`, where no worker answered it.
-    fn unanswered(&mut self, database: Uuid, job: &JobKind, now: Tick) -> Option<&mut Unanswered> {
-        self.jobs.retain(|standing| standing.wait.holds(now));
-        self.jobs.iter_mut().find(|standing| refusals_step::same_job(standing.refused.database == database, standing.refused.job == *job))
+    fn unanswered(&mut self, database: Uuid, job: &JobKind, now: Tick) -> Option<&mut Wait> {
+        use std::ops::Bound::{Included, Unbounded};
+
+        self.expire_jobs(now);
+        let (owner, held) = self.jobs.held.range_mut(database..=database).next()?;
+        let (name, (_, wait)) = held.range_mut::<JobKind, _>((Included(job), Unbounded)).next()?;
+        refusals_step::same_job(*owner == database, name.as_ref() == job).then_some(wait)
     }
 }
 
@@ -681,6 +754,66 @@ mod tests {
         refusals.note(DATABASE, 2, whole([1]), now);
         refusals.note(DATABASE, 2, whole([5]), now);
         assert_eq!(refusals.review(DATABASE, &live([1, 5]), now).held, held([1, 5], []));
+    }
+
+    #[test]
+    fn a_repeated_job_reuses_its_name_and_only_its_last_deadline_survives() {
+        let refusals = Refusals::default();
+        let start = rtdb_effects::system::monotonic().now();
+        let other = Uuid::from_u128(2);
+        let job = |i| JobKind::ColdErasure { table: table(), manifest: format!("manifest-{i:04}") };
+        for i in 1..=256 { refusals.note_job(DATABASE, &job(i), start); }
+        refusals.note_job(other, &job(19), start);
+        assert_eq!(refusals.waits(DATABASE, &job(0), start), (false, None));
+        let name = {
+            let delays = refusals.delays();
+            Arc::clone(delays.jobs.held[&DATABASE].get_key_value(&job(19)).unwrap().0)
+        };
+        let again = start.saturating_add(REPEAT);
+        let expected = refusals.note_job(DATABASE, &job(19), again);
+        {
+            let delays = refusals.delays();
+            assert_eq!(delays.jobs.order.len(), 257);
+            assert!(Arc::ptr_eq(&name, &delays.jobs.order.last().unwrap().2));
+            assert!(Arc::ptr_eq(&name, delays.jobs.held[&DATABASE].get_key_value(&job(19)).unwrap().0));
+        }
+        assert_eq!(refusals.waits(DATABASE, &job(19), again), (true, None));
+        let earlier = start.saturating_add(RETRY);
+        assert_eq!(refusals.waits(other, &job(19), earlier), (false, None));
+        assert_eq!(refusals.delays().jobs.order.len(), 1);
+        assert_eq!(refusals.waits(DATABASE, &job(19), earlier), (true, Some(expected)));
+        assert_eq!(refusals.waits(DATABASE, &job(19), again.saturating_add(RETRY)), (false, None));
+        assert!(refusals.delays().jobs.held.is_empty());
+        assert!(refusals.delays().jobs.order.is_empty());
+    }
+
+    #[test]
+    fn pauses_expire_by_table_reschedule_remaining_kinds_and_leave_job_reports_due() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        let offload = JobKind::ColdOffload { table: table() };
+        let erase = |manifest: &str| JobKind::ColdErasure { table: table(), manifest: manifest.to_owned() };
+        let report = refusals.note_job(DATABASE, &erase("a"), now);
+        refusals.note_late(DATABASE, &erase("a"), now);
+        refusals.note_late(DATABASE, &offload, now);
+        let after = now.saturating_add(REPEAT);
+        assert_eq!(refusals.waits(DATABASE, &erase("a"), after), (true, None));
+        refusals.note_starved(DATABASE, &erase("b"), after);
+        {
+            let delays = refusals.delays();
+            assert_eq!(delays.paused.order.len(), 1);
+            assert_eq!(delays.paused.order.first().unwrap().0, after.saturating_add(STARVED));
+            assert_eq!(delays.paused.held[&DATABASE][&table()].1.len(), 2);
+        }
+        let sooner = after.saturating_add(STARVED);
+        assert_eq!(refusals.waits(DATABASE, &erase("b"), sooner), (false, None));
+        assert_eq!(refusals.waits(DATABASE, &erase("a"), sooner), (true, Some(report)));
+        assert_eq!(refusals.waits(DATABASE, &offload, sooner), (true, None));
+        assert_eq!(refusals.delays().paused.order.first().unwrap().0, now.saturating_add(LATE));
+        assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]));
+        assert_eq!(refusals.waits(DATABASE, &offload, now.saturating_add(LATE)), (false, None));
+        assert!(refusals.tables(DATABASE).is_empty());
+        assert!(refusals.delays().paused.held.is_empty());
     }
 
     /// Unrun.
