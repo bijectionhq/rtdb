@@ -176,9 +176,16 @@ impl Decoder {
 
 pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
     if !arrow_step::writes_parameters(batch.num_columns()) { return Ok(None); }
-    let expanded = allocation(arrow_step::array_space(batch.get_array_memory_size()))?;
+    let arrays = batch.get_array_memory_size();
+    let expanded = allocation(arrow_step::array_space(arrays))?;
     let schema = batch.schema_ref();
-    let bound = allocation(arrow_step::stream_space(expanded, schema_bound(schema)?))?;
+    let schema_bytes = schema_bound(schema)?;
+    let bound = allocation(arrow_step::stream_space(expanded, schema_bytes))?;
+    if arrow_step::plan_spans(arrays, batch.num_columns()) && flat_columns(batch) {
+        if let Some(stream) = record::parameter_stream(batch, schema_bytes, memory)? {
+            return Ok(Some(stream));
+        }
+    }
     let charge = memory.reserve(bound).map_err(status)?;
     let output = rtdb_ipc::write_arrow_stream(schema, std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
     encoded_bytes(output, charge).map(Some)

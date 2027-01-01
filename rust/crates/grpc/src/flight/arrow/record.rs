@@ -3,18 +3,41 @@
 
 use std::{io::{self, Write}, sync::Arc};
 
+use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{FundedAllocation, FundedBatch};
+use rtdb_columnar::{FundedAllocation, FundedBatch, ipc::framing::END_OF_STREAM};
 use rtdb_ipc::{RecordSpans, funded::sole_grant};
 use tonic::Status;
 
-use super::{add, arrow_step::{self, BodyProbe}, flight_data, retain, status};
+use super::{add, arrow_step::{self, BodyProbe}, encoded_bytes, flight_data, retain, status};
 
 /// Use the same V5 alignment as the Flight encoder's default write options.
 const ALIGNMENT: usize = 64;
+
+/// A ticket carries one IPC stream.
+/// Grow its schema frame once and write the values directly after the record metadata.
+pub(super) fn parameter_stream(
+    batch: &RecordBatch, schema_bytes: usize, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Bytes>, Status> {
+    let Some(spans) = RecordSpans::exact(batch, ALIGNMENT, memory).map_err(status)? else { return Ok(None) };
+    let (header, length) = spans.framed_metadata().map_err(status)?;
+    let mut charge = memory.reserve(schema_bytes).map_err(status)?;
+    let options = rtdb_arrow_ipc::writer::IpcWriteOptions::default();
+    let mut stream = rtdb_ipc::write_schema_message_with_options(batch.schema_ref(), &options).map_err(status)?;
+    let additional = add(header.len(), add(length, END_OF_STREAM.len())?)?;
+    let total = add(stream.len(), additional)?;
+    let descriptors = add(size_of::<FlightData>(), 256)?;
+    let peak = add(stream.capacity(), add(total, descriptors)?)?;
+    sole_grant(&mut charge).map_err(status)?.cover(peak).map_err(status)?;
+    stream.try_reserve_exact(additional).map_err(|_| status(rtdb_columnar::size_error()))?;
+    stream.extend_from_slice(&header);
+    spans.write_body(&mut stream).map_err(|error| status(rtdb_ipc::invalid(error)))?;
+    stream.extend_from_slice(&END_OF_STREAM);
+    encoded_bytes(stream, charge).map(Some)
+}
 
 /// The caller checks the advertised flat layout and its required fields before planning.
 pub(super) fn flat_record(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<FlightData>, Status> {
@@ -89,11 +112,11 @@ impl Write for BodyProbe<'_> {
 mod tests {
     use std::borrow::Cow;
 
-    use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+    use arrow_array::{ArrayRef, Int64Array, StringArray};
     use arrow_buffer::NullBuffer;
 
     use super::*;
-    use super::super::{AnswerEncoder, Encoder, OwnedSchema, schema_bound};
+    use super::super::{AnswerEncoder, Encoder, OwnedSchema, parameter_batch, parameter_ipc, schema_bound};
 
     fn numbers(rows: usize, memory: &Arc<MemoryBudget>) -> FundedBatch {
         let column = Arc::new(Int64Array::from(vec![37; rows])) as ArrayRef;
@@ -104,6 +127,30 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let mut encoder = Encoder::new(page.schema(), &memory).unwrap();
         encoder.batch(page.as_record_batch(), &memory).unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn a_large_ticket_writes_one_stream_with_room_for_only_one_body() {
+        let text = "a".repeat(256 << 10);
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(StringArray::from(vec![text.as_str()])) as ArrayRef)]).unwrap();
+        let other = MemoryBudget::new(1 << 24);
+        let expected = rtdb_ipc::write_arrow_stream(
+            batch.schema_ref(), std::slice::from_ref(&batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), &other,
+        ).unwrap();
+        let memory = MemoryBudget::new(448 << 10);
+        let stream = parameter_ipc(&batch, &memory).unwrap().unwrap();
+        assert_eq!(stream.as_ref(), expected);
+        assert!((stream.len()..stream.len() + 1024).contains(&memory.used_bytes()));
+        assert!(memory.peak_bytes() < 2 * stream.len());
+        let decoded = parameter_batch(&stream, &other).unwrap();
+        assert_eq!(decoded.as_record_batch(), &batch);
+        drop((stream, decoded));
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(other.used_bytes(), 0);
+
+        let short = MemoryBudget::new(text.len() - 1);
+        assert_eq!(parameter_ipc(&batch, &short).unwrap_err().code(), tonic::Code::ResourceExhausted);
+        assert_eq!(short.used_bytes(), 0);
     }
 
     #[test]
@@ -178,6 +225,13 @@ mod tests {
         let frame = flat_record(&page, &memory).unwrap().unwrap();
         assert_eq!(frame, ordinary(&page));
         assert_eq!(&frame.data_body[rows / 8..rows / 8 + 8], &[0; 8]);
+        let record = page.as_record_batch();
+        let ticket = parameter_ipc(record, &memory).unwrap().unwrap();
+        let expected = rtdb_ipc::write_arrow_stream(
+            record.schema_ref(), std::slice::from_ref(record), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), &input,
+        ).unwrap();
+        assert_eq!(ticket.as_ref(), expected);
+        drop(ticket);
         drop(page);
         assert_eq!(input.used_bytes(), 0);
         let payload = frame.data_header.len() + frame.data_body.len();
