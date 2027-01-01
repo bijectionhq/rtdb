@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::codec::{EncodedValue, Format};
+use crate::codec::Format;
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::byte_reader::{self, Misread};
 use rtdb_storage_encoding::stated::Stated;
@@ -131,7 +131,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     pub async fn send(&mut self, tag: u8, body: &[u8]) -> Step<()> {
         self.send_header(tag, body.len()).await?;
-        self.output.write_all(body).await.map_err(delivery)?;
+        self.finish_frame(body).await
+    }
+    /// Takes the rest of a frame, including its header when it was encoded in place.
+    pub async fn finish_frame(&mut self, bytes: &[u8]) -> Step<()> {
+        self.output.write_all(bytes).await.map_err(delivery)?;
         if rtdb_buggify::buggify!("pgwire.wire.flush_after_frame", 120_000) {
             self.flush().await?;
         }
@@ -146,8 +150,8 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     async fn send_header(&mut self, tag: u8, body_len: usize) -> Step<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
-        self.output.write_u8(tag).await.map_err(delivery)?;
-        self.output.write_i32(length).await.map_err(delivery)
+        let [a, b, c, d] = length.to_be_bytes();
+        self.output.write_all(&[tag, a, b, c, d]).await.map_err(delivery)
     }
     pub async fn empty(&mut self, tag: u8) -> Step<()> { self.send(tag, &[]).await }
     pub async fn string(&mut self, tag: u8, text: &str) -> Step<()> { self.record(tag, text.len() + 1, |bytes| cstring(bytes, text)).await }
@@ -172,15 +176,6 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub async fn columns(&mut self, columns: &[Column], fallback: PgType) -> Step<()> {
         let bound = columns.iter().try_fold(2usize, |n, column| n.checked_add(column.name.len() + 19).ok_or_else(|| protocol("Column description too large")))?;
         self.record(b'T', bound, |bytes| { count(bytes, columns.len())?; for column in columns { let ty = if column.ty == PgType::Default { fallback } else { column.ty }; let descriptor = ty.descriptor(); cstring(bytes, &column.name)?; bytes.extend_from_slice(&0i32.to_be_bytes()); bytes.extend_from_slice(&0i16.to_be_bytes()); bytes.extend_from_slice(&descriptor.oid.to_be_bytes()); bytes.extend_from_slice(&descriptor.length.to_be_bytes()); bytes.extend_from_slice(&(-1i32).to_be_bytes()); bytes.extend_from_slice(&column.format.code().to_be_bytes()); } Ok(()) }).await
-    }
-    /// Writes a data row whose column count and cells, each a length then its bytes, `body` already holds.
-    pub async fn row_body(&mut self, body: &[u8]) -> Step<()> { self.send(b'D', body).await }
-    pub async fn row(&mut self, values: &[Option<EncodedValue>]) -> Step<()> {
-        let length = values.iter().try_fold(6usize, |n, value| n.checked_add(4 + value.as_ref().map_or(0, |value| value.as_slice().len())).ok_or_else(|| protocol("Row message too large")))?;
-        self.output.write_u8(b'D').await.map_err(delivery)?; self.output.write_i32(i32::try_from(length).map_err(|_| protocol("Row message too large"))?).await.map_err(delivery)?;
-        self.output.write_u16(u16::try_from(values.len()).map_err(|_| protocol("Too many columns"))?).await.map_err(delivery)?;
-        for value in values { match value { None => self.output.write_i32(-1).await.map_err(delivery)?, Some(value) => { self.output.write_i32(i32::try_from(value.as_slice().len()).map_err(|_| protocol("Value too large"))?).await.map_err(delivery)?; self.output.write_all(value.as_slice()).await.map_err(delivery)?; } } }
-        Ok(())
     }
     pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.diagnostic_code().len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;

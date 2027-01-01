@@ -1417,26 +1417,27 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
     batch: &FundedBatch, columns: &[Column], layout: &ResultLayout, environment: &SessionEnvironment,
     memory: &Arc<MemoryBudget>, rows: std::ops::Range<usize>, writer: &mut Writer<W>,
 ) -> Step<()> {
-    let _scratch = memory.reserve(4096)?;
     let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
     let batch = batch.as_record_batch();
     if columns.len() != batch.num_columns() || columns.len() != layout.types.len() {
         return Err(protocol("Result batch differs from the prepared column descriptors").into());
     }
     let schema = batch.schema_ref();
+    let scratch = columns.len().checked_mul(std::mem::size_of::<CellEncoder<'_>>())
+        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| protocol("Result encoders are too large"))?;
+    let _scratch = memory.reserve(scratch)?;
     let encoders: Vec<_> = columns.iter().zip(&layout.types)
         .map(|(column, ty)| CellEncoder::new(column.ty, column.format, ty, environment))
         .collect();
+    let mut body = DataRow::new(memory)?;
     for row in rows {
-        let mut body = DataRow::new(memory)?;
-        body.reserve(2)?;
-        body.bytes.extend_from_slice(&count.to_be_bytes());
+        body.begin(count)?;
         for (index, encoder) in encoders.iter().enumerate() {
             let array = batch.column(index).as_ref();
             let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
             write_cell(encoder, cell, memory, &mut body)?;
         }
-        writer.row_body(&body.bytes).await?;
+        writer.finish_frame(body.frame()?).await?;
     }
     Ok(())
 }
@@ -1521,6 +1522,47 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
 mod tests {
     use rtdb_columnar::ArrowCell;
     use super::*;
+
+    #[tokio::test]
+    async fn result_rows_offer_each_complete_frame_once_and_no_prefix_of_a_refused_row() {
+        use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+        use std::{io, pin::Pin, task::{Context, Poll}};
+
+        #[derive(Default)]
+        struct Writes(Vec<Vec<u8>>);
+        impl AsyncWrite for Writes {
+            fn poll_write(mut self: Pin<&mut Self>, _: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+                self.0.push(bytes.to_vec());
+                Poll::Ready(Ok(bytes.len()))
+            }
+            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let numbers: ArrayRef = Arc::new(Int64Array::from(vec![Some(42), None, Some(i64::MAX)]));
+        let text: ArrayRef = Arc::new(StringArray::from(vec!["z", "", "withheld"]));
+        let batch = RecordBatch::try_from_iter([("n", numbers), ("s", text)]).unwrap();
+        let layout = ResultLayout::new(batch.schema_ref(), &memory).unwrap();
+        let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
+        let columns = [
+            Column { name: "n".into(), ty: PgType::Int4, format: Format::Binary },
+            Column { name: "s".into(), ty: PgType::Text, format: Format::Text },
+        ];
+        let mut writer = Writer::new(Writes::default(), Arc::clone(&memory));
+        let held = memory.used_bytes();
+        let result = write_result_rows(&batch, &columns, &layout, &SessionEnvironment::default(), &memory, 0..3, &mut writer).await;
+        let Err(Failure::Refused(error)) = result else { panic!("the third integer exceeds int4") };
+        assert_eq!(crate::error::state(&error), "22003");
+        assert_eq!(memory.used_bytes(), held);
+        writer.send(b'Z', b"I").await.unwrap();
+        assert_eq!(writer.into_inner().0, [
+            b"D\0\0\0\x13\0\x02\0\0\0\x04\0\0\0\x2a\0\0\0\x01z".to_vec(),
+            b"D\0\0\0\x0e\0\x02\xff\xff\xff\xff\0\0\0\0".to_vec(),
+            b"Z\0\0\0\x05".to_vec(),
+            b"I".to_vec(),
+        ]);
+    }
 
     #[test]
     fn a_cancelled_portal_reports_its_cancellation_unless_delivery_failed() {
@@ -1645,7 +1687,7 @@ mod tests {
                 let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
                 write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual).unwrap();
-                assert_eq!(actual.bytes, (-1i32).to_be_bytes());
+                assert_eq!(actual.bytes.as_ref(), &(-1i32).to_be_bytes());
                 actual.bytes.clear();
                 let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut actual);
                 match crate::codec::encode_value(ty, format, &value, &environment) {
@@ -1669,7 +1711,7 @@ mod tests {
         for row in 0..array.len() {
             write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row }, &memory, &mut output).unwrap();
         }
-        assert_eq!(&output.bytes, b"\0\0\0\x017\0\0\0\x02-5");
+        assert_eq!(output.bytes.as_ref(), b"\0\0\0\x017\0\0\0\x02-5");
     }
 
     #[test]
