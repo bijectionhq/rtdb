@@ -215772,7 +215772,11 @@
         "rtdb_telemetry::metrics::accept::accept_step::reader": "rust/crates/telemetry/src/metrics/accept_step.rs",
         "rtdb_telemetry::metrics::trace::trace_step::after_attribute": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
         "rtdb_telemetry::metrics::registry_step::sample_order": "rust/crates/telemetry/src/metrics/registry_step.rs",
-        "rtdb_telemetry::metrics::meter::meter_step::timer_reader": "rust/crates/telemetry/src/metrics/meter_step.rs"
+        "rtdb_telemetry::metrics::meter::meter_step::timer_reader": "rust/crates/telemetry/src/metrics/meter_step.rs",
+        "rtdb_telemetry::metric_export::export_step::opening": "rust/crates/telemetry/src/metric_export/export_step.rs",
+        "rtdb_telemetry::metric_export::points::points_step::standard_unit": "rust/crates/telemetry/src/metric_export/points_step.rs",
+        "rtdb_telemetry::metric_export::points::points_step::timer_maximum": "rust/crates/telemetry/src/metric_export/points_step.rs",
+        "rtdb_telemetry::metric_export::otlp::kind_step::pair_series": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs"
       },
       "controls": {
         "w11_cfg_otlp_interval_allows_subms": {
@@ -217128,6 +217132,30 @@
           "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "if step { interval } else { cumulative }",
           "replace": "if step { cumulative } else { interval }"
+        },
+        "telemetry_l2_opening": {
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
+          "find": "None => Opening::Overflow",
+          "function": "rtdb_telemetry::metric_export::export_step::opening",
+          "replace": "None => Opening::Disabled"
+        },
+        "telemetry_l2_standard_unit": {
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
+          "find": "Unit::Seconds => seconds,",
+          "function": "rtdb_telemetry::metric_export::points::points_step::standard_unit",
+          "replace": "Unit::Seconds => millis,"
+        },
+        "telemetry_l2_timer_maximum": {
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
+          "find": "match maximum { Some(ns) => ns, None => 0 }",
+          "function": "rtdb_telemetry::metric_export::points::points_step::timer_maximum",
+          "replace": "match maximum { Some(ns) => ns, None => 1 }"
+        },
+        "telemetry_l2_pair_series": {
+          "function": "rtdb_telemetry::metric_export::otlp::kind_step::pair_series",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
+          "find": "Some(Series::Gauge((points, value)))",
+          "replace": "Some(Series::Sum((points, value)))"
         }
       },
       "left_out": {

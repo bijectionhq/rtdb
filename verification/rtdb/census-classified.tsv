@@ -33284,7 +33284,7 @@ rust/crates/telemetry/src/logging/template.rs	uses_counter	shell	looks for a cou
 rust/crates/telemetry/src/logging/template.rs	value	shell	gives one field of the event as JSON
 rust/crates/telemetry/src/logging/template.rs	whole_literal	shell	regex_char decides what each character does
 rust/crates/telemetry/src/metric_export/cloudwatch.rs	batch_size	shell	stops at the first point outside the checked request bounds
-rust/crates/telemetry/src/metric_export/cloudwatch.rs	datum	shell	maps the point units and dimensions into the AWS SDK builder
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	datum	shell	Supplies the AWS unit vocabulary to standard_unit and builds the datum.
 rust/crates/telemetry/src/metric_export/cloudwatch.rs	open	shell	reserves the namespace charge and builds the scoped AWS client
 rust/crates/telemetry/src/metric_export/cloudwatch.rs	publish	shell	reserves and sends each admitted batch and returns the first failure
 rust/crates/telemetry/src/metric_export/cloudwatch.rs	request_size	shell	folds string charges over point names and tags
@@ -33297,7 +33297,7 @@ rust/crates/telemetry/src/metric_export/mod.rs	ended	shell	clears the busy mark 
 rust/crates/telemetry/src/metric_export/mod.rs	finish_step	shell	owes_step decides which destinations are started again
 rust/crates/telemetry/src/metric_export/mod.rs	hear	shell	passes the event on, logs a deadline and settles a publication
 rust/crates/telemetry/src/metric_export/mod.rs	join	shell	awaits every publication that runs
-rust/crates/telemetry/src/metric_export/mod.rs	open	shell	reserved_bytes, stream_bytes and first_delay_ms decide the sizes and the delay; opens each configured destination
+rust/crates/telemetry/src/metric_export/mod.rs	open	shell	Opens destinations after opening admits their reservation and schedules step publishers by first_delay_ms.
 rust/crates/telemetry/src/metric_export/mod.rs	open_cloudwatch	shell	opens the client that the build has, or refuses
 rust/crates/telemetry/src/metric_export/mod.rs	publish_due	shell	takes_turn answers for each destination whether to start it
 rust/crates/telemetry/src/metric_export/mod.rs	report	shell	logs a failed publication
@@ -33311,7 +33311,7 @@ rust/crates/telemetry/src/metric_export/mod.rs	stream_bytes	shell	lengthened and
 rust/crates/telemetry/src/metric_export/mod.rs	takes_turn	shell	samples_now decides; moves the next turn past now
 rust/crates/telemetry/src/metric_export/mod.rs	told_at	shell	waits for the given instant, or for ever without one
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	add	shell	adds what gained tells to the two counters
-rust/crates/telemetry/src/metric_export/otlp/mod.rs	append_point	shell	pairs each OTLP kind with its catalog kind and refuses any other pair
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	append_point	shell	Adapts the wire vectors and catalog values paired by kind_step::pair_series.
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	decode	shell	reads the partial success and translates point_count
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	empty_metric	shell	names the OTLP message of each kind and follows monotonic
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	encode	shell	reserves encoded_bound, then groups the rows by name and refuses two units of one name
@@ -33333,7 +33333,7 @@ rust/crates/telemetry/src/metric_export/points.rs	java_whitespace	shell	hands ja
 rust/crates/telemetry/src/metric_export/points.rs	milliseconds	shell	divides nanoseconds by a million, in floating point
 rust/crates/telemetry/src/metric_export/points.rs	new	shell	adds the points of each metric under one credit
 rust/crates/telemetry/src/metric_export/points.rs	percentiles	shell	adds one point for each percentile
-rust/crates/telemetry/src/metric_export/points.rs	points	shell	names the points of each kind of meter
+rust/crates/telemetry/src/metric_export/points.rs	points	shell	Emits summary points before percentiles with timer_maximum supplying the missing maximum.
 rust/crates/telemetry/src/metric_export/points.rs	size_error	shell	answers the one anomaly of a size that overflows
 rust/crates/telemetry/src/metric_export/points.rs	summary	shell	adds the sum and the count, and the average and the maximum where shows_extremes says so
 rust/crates/telemetry/src/metric_export/points.rs	truncate_utf16	shell	takes characters while units_after leaves room
@@ -33473,6 +33473,12 @@ rust/crates/telemetry/src/metrics/mod.rs	drain_into	shell	Drains the shards unde
 rust/crates/telemetry/src/metrics/trace.rs	store_attribute	shell	Stores a funded value by name and applies after_attribute to the drop count.
 rust/crates/telemetry/src/settings.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
 rust/crates/telemetry/src/tracing.rs	invalid	shell	Attaches the module's fixed anomaly code to the supplied wording.
+rust/crates/telemetry/src/metric_export/mod.rs	open_stream	shell	Reserves stream_bytes before binding and starting the cumulative publisher.
+rust/crates/telemetry/src/metric_export/mod.rs	register_incidents	shell	Registers the log counter followed by the supplied process counters.
+rust/crates/telemetry/src/metric_export/mod.rs	reserve_publishers	shell	Reserves only the charge selected by export_step::opening.
+rust/crates/telemetry/src/metric_export/mod.rs	schedule	shell	Samples entropy and schedules the first publication by first_delay_ms.
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	point_values	shell	Adapts the wire vectors and catalog values paired by kind_step::pair_series.
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	point_vectors	shell	Adapts the wire vectors and catalog values paired by kind_step::pair_series.
 rust/crates/testkit/src/lib.rs	anchors	shell	wraps the base64 text of the client root in PEM lines and parses it as the anchors of the memory cell
 rust/crates/testkit/src/lib.rs	crash_keeper	shell	crashes and restarts the selected keeper without its unsynced tail
 rust/crates/testkit/src/lib.rs	create	shell	orders the database from the admin client and returns the client of that database

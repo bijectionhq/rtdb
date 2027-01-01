@@ -72,3 +72,38 @@ fn a_kind_overrules_the_unit_that_a_row_states() {
     assert!(!accumulates(Kind::Gauge) && accumulates(Kind::Counter));
     assert!(monotonic(Kind::Counter) && !monotonic(Kind::Gauge));
 }
+
+/// A wire destination or a row payload, classified before either is consumed.
+pub(super) enum Series<N, H, S> { Gauge(N), Sum(N), Histogram(H), Summary(S) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (target, row) {
+        (Series::Gauge(dst), Series::Gauge(x)) => Some(Series::Gauge((dst, x))),
+        (Series::Sum(dst), Series::Sum(x)) => Some(Series::Sum((dst, x))),
+        (Series::Histogram(dst), Series::Histogram(x)) => Some(Series::Histogram((dst, x))),
+        (Series::Summary(dst), Series::Summary(x)) => Some(Series::Summary((dst, x))),
+        _ => None,
+    },
+))]
+pub(super) fn pair_series<N, H, S, V, T, D>(
+    target: Series<N, H, S>, row: Series<V, T, D>,
+) -> Option<Series<(N, V), (H, T), (S, D)>> {
+    match (target, row) {
+        (Series::Gauge(points), Series::Gauge(value)) => Some(Series::Gauge((points, value))),
+        (Series::Sum(points), Series::Sum(value)) => Some(Series::Sum((points, value))),
+        (Series::Histogram(points), Series::Histogram(value)) => Some(Series::Histogram((points, value))),
+        (Series::Summary(points), Series::Summary(value)) => Some(Series::Summary((points, value))),
+        (Series::Gauge(_), Series::Sum(_) | Series::Histogram(_) | Series::Summary(_))
+        | (Series::Sum(_), Series::Gauge(_) | Series::Histogram(_) | Series::Summary(_))
+        | (Series::Histogram(_), Series::Gauge(_) | Series::Sum(_) | Series::Summary(_))
+        | (Series::Summary(_), Series::Gauge(_) | Series::Sum(_) | Series::Histogram(_)) => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn number_series_do_not_mix_even_with_identical_payload_types() {
+    type Number = Series<u8, (), ()>;
+    assert!(pair_series(Number::Gauge(1), Number::Sum(2)).is_none());
+    assert!(matches!(pair_series(Number::Sum(1), Number::Sum(2)), Some(Series::Sum((1, 2)))));
+}

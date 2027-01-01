@@ -9,8 +9,9 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Unit { None, Count, Milliseconds, Bytes, Seconds }
+pub(super) use points_step::Unit;
+#[cfg(feature = "cloudwatch")]
+pub(super) use points_step::standard_unit;
 impl Unit {
     fn from_catalog(unit: Option<rtdb_observe::CatalogMetricUnit>) -> Self { match unit { None => Self::None, Some(rtdb_observe::CatalogMetricUnit::Bytes) => Self::Bytes, Some(rtdb_observe::CatalogMetricUnit::Seconds) => Self::Seconds } }
 }
@@ -38,7 +39,7 @@ impl Metric<'_> {
             CatalogMetric::Gauge { value, unit, .. } => self.add(".value", *value, Unit::from_catalog(*unit), None),
             CatalogMetric::Counter { count, .. } => self.add(".count", *count, Unit::Count, None),
             CatalogMetric::Timer { count, total_ns, max_ns, percentiles_ns, .. } => {
-                let maximum = max_ns.unwrap_or(0) as f64;
+                let maximum = points_step::timer_maximum(*max_ns) as f64;
                 self.summary(*count, milliseconds(*total_ns), milliseconds(maximum), Unit::Milliseconds)?;
                 self.percentiles(["0.75", "0.85", "0.95", "0.98", "0.99", "0.999"], percentiles_ns.map(milliseconds), Unit::Milliseconds)
             }

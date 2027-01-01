@@ -149,3 +149,34 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit { None, Count, Milliseconds, Bytes, Seconds }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    maximum matches Some(ns) ==> out == ns,
+    maximum is None ==> out == 0,
+))]
+pub(super) fn timer_maximum(maximum: Option<i64>) -> i64 {
+    match maximum { Some(ns) => ns, None => 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match unit {
+        Unit::None => out == none,
+        Unit::Count => out == count,
+        Unit::Milliseconds => out == millis,
+        Unit::Bytes => out == bytes,
+        Unit::Seconds => out == seconds,
+    },
+))]
+pub(crate) fn standard_unit<T>(unit: Unit, none: T, count: T, millis: T, bytes: T, seconds: T) -> T {
+    match unit {
+        Unit::None => none,
+        Unit::Count => count,
+        Unit::Milliseconds => millis,
+        Unit::Bytes => bytes,
+        Unit::Seconds => seconds,
+    }
+}

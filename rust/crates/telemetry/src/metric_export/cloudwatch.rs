@@ -8,7 +8,7 @@ use aws_sdk_cloudwatch::{Client, primitives::DateTime, types::{Dimension, Metric
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
-use super::{MetricPublisher, points::{Point, Points, Unit}};
+use super::{MetricPublisher, points::{Point, Points}};
 
 pub(super) struct CloudWatch { clock: Arc<dyn bijection_effects::Monotonic>, client: Client, namespace: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl CloudWatch {
@@ -52,13 +52,9 @@ impl CloudWatch {
 }
 
 fn datum(point: &Point, timestamp: i64) -> MetricDatum {
-    let unit = match point.unit {
-        Unit::None => StandardUnit::None,
-        Unit::Count => StandardUnit::Count,
-        Unit::Milliseconds => StandardUnit::Milliseconds,
-        Unit::Bytes => StandardUnit::Bytes,
-        Unit::Seconds => StandardUnit::Seconds,
-    };
+    let unit = super::points::standard_unit(point.unit,
+        StandardUnit::None, StandardUnit::Count, StandardUnit::Milliseconds, StandardUnit::Bytes, StandardUnit::Seconds,
+    );
     let dimensions = point.tags.iter().map(|(key, value)| Dimension::builder().name(key).value(value).build());
     MetricDatum::builder().metric_name(&point.name).value(point.value)
         .timestamp(DateTime::from_millis(timestamp)).storage_resolution(60)
@@ -100,6 +96,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::points::Unit;
     #[test]
     fn request_partitioning_limits_encoded_dimension_bytes_before_the_thousand_point_cap() {
         let points = (0..100).map(|_| Point { name: "fixture".into(), tags: (0..30).map(|index| (format!("dimension{index}"), "\u{1}".repeat(1024))).collect(), value: 1.0, unit: Unit::None }).collect::<Vec<_>>();

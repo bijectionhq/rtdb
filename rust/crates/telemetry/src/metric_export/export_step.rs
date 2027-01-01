@@ -112,3 +112,18 @@ pub(super) fn owes_step(busy: bool, rolled: Option<i64>, published: i64) -> bool
         None => false,
     }
 }
+
+pub(super) enum Opening { Disabled, Reserve(usize), Overflow }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Disabled <==> modules == 0,
+    out is Overflow <==> reserved(modules as int) > usize::MAX,
+    out matches Opening::Reserve(bytes) ==> modules > 0 && bytes == reserved(modules as int),
+))]
+pub(super) fn opening(modules: usize) -> Opening {
+    if !exports(modules) { return Opening::Disabled; }
+    match reserved_bytes(modules) {
+        Some(bytes) => Opening::Reserve(bytes),
+        None => Opening::Overflow,
+    }
+}

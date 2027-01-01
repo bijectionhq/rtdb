@@ -81,6 +81,24 @@ pub struct MetricsExporter {
     _incidents: Vec<MetricRegistration>,
     _reservation: Arc<MemoryReservation>,
 }
+fn reserve_publishers(memory: &Arc<MemoryBudget>, modules: usize) -> Result<Option<Arc<MemoryReservation>>> {
+    match export_step::opening(modules) {
+        export_step::Opening::Disabled => Ok(None),
+        export_step::Opening::Reserve(bytes) => memory.reserve(bytes).map(Some),
+        export_step::Opening::Overflow => Err(invalid("Metric publisher allocation size overflow")),
+    }
+}
+
+fn register_incidents(metrics: &Registry, found: ObservedCounters) -> Result<Vec<MetricRegistration>> {
+    let lines = ObservedCounters {
+        series: vec![ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() }],
+        totals: Arc::new(|| vec![crate::logging::incident_lines()]),
+    };
+    [lines, found].into_iter()
+        .map(|ObservedCounters { series, totals }| metrics.register_observed_counters(series, totals, MetricScope::Process))
+        .collect()
+}
+
 impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
     /// `found` are the incidents that the process counts outside its log, which every process that exports reports too.
@@ -96,34 +114,19 @@ impl MetricsExporter {
         let memory = metrics.memory();
         let monotonic = Arc::clone(effects.monotonic());
         let wall = Arc::clone(effects.wall());
-        if !export_step::exports(modules.len()) { return Ok(None); }
-        let reservation = memory.reserve(export_step::reserved_bytes(modules.len())
-            .ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
-        let lines = ObservedCounters {
-            series: vec![ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() }],
-            totals: Arc::new(|| vec![crate::logging::incident_lines()]),
-        };
-        let incidents = [lines, found].into_iter()
-            .map(|ObservedCounters { series, totals }| metrics.register_observed_counters(series, totals, MetricScope::Process))
-            .collect::<Result<_>>()?;
+        let Some(reservation) = reserve_publishers(memory, modules.len())? else { return Ok(None); };
+        let incidents = register_incidents(&metrics, found)?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
         let mut cumulative = Vec::new();
         for (index, module) in modules.iter().enumerate() {
-            let value = match module {
-                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, #[cfg(feature = "cloudwatch")] cloudwatch, &monotonic)?,
-                ModuleSettings::Otlp(settings) => {
-                    let endpoint = settings.endpoint();
-                    let lease = memory.reserve(stream_bytes(endpoint.url.len(), &metrics, &process)?)?;
-                    let export = rtdb_outbound::binding::bind(endpoint, network, memory)?;
-                    cumulative.push(otlp::Publisher::new(export, settings.interval(), &process, &metrics, index,
-                        crate::metrics::trace::nanos(wall.now()), lease)?);
-                    continue;
+            match module {
+                ModuleSettings::CloudWatch { namespace } => {
+                    let value = open_cloudwatch(namespace, memory, #[cfg(feature = "cloudwatch")] cloudwatch, &monotonic)?;
+                    publishers.push(schedule(value, effects, &monotonic)?);
                 }
-            };
-            let random = effects.entropy().draw_u64().map_err(|_| rtdb_value::errors::entropy_failed())?;
-            let delay = Duration::from_millis(export_step::first_delay_ms(random));
-            publishers.push(Publisher { value, next: monotonic.now().saturating_add(delay), busy: false, last_published_step: 0 });
+                ModuleSettings::Otlp(settings) => cumulative.push(open_stream(settings, &metrics, &process, index, network, &wall)?),
+            }
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
         Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _incidents: incidents, _reservation: reservation })))
@@ -329,7 +332,24 @@ fn stream_bytes(url: usize, metrics: &Registry, process: &Process) -> Result<usi
     export_step::stream_bytes(names.into_iter().fold(Some(url), export_step::lengthened)).ok_or_else(crate::metrics::overflow)
 }
 
-/// A CloudWatch module publishes only through the AWS use its process's providers bound for it.
+fn schedule(value: Arc<dyn MetricPublisher>, effects: &Effects, clock: &Arc<dyn Monotonic>) -> Result<Publisher> {
+    let random = effects.entropy().draw_u64().map_err(|_| rtdb_value::errors::entropy_failed())?;
+    let delay = Duration::from_millis(export_step::first_delay_ms(random));
+    Ok(Publisher { value, next: clock.now().saturating_add(delay), busy: false, last_published_step: 0 })
+}
+
+fn open_stream(
+    settings: &crate::settings::OtlpSettings, metrics: &Registry, process: &Process, index: usize,
+    network: &Arc<dyn Network>, wall: &Arc<dyn WallClock>,
+) -> Result<otlp::Publisher> {
+    let endpoint = settings.endpoint();
+    let memory = metrics.memory();
+    let lease = memory.reserve(stream_bytes(endpoint.url.len(), metrics, process)?)?;
+    let export = rtdb_outbound::binding::bind(endpoint, network, memory)?;
+    otlp::Publisher::new(export, settings.interval(), process, metrics, index, crate::metrics::trace::nanos(wall.now()), lease)
+}
+
+/// A CloudWatch module publishes only through the AWS use its process bound for it.
 fn open_cloudwatch(
     namespace: &str,
     memory: &Arc<MemoryBudget>,

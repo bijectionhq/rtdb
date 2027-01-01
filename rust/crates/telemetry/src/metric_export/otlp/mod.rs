@@ -35,7 +35,7 @@ use crate::metrics::{
     trace::{OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, nanos, string_attribute},
 };
 use crate::otlp::Payload;
-use kind_step::Kind;
+use kind_step::{Kind, Series};
 use ledger_step::Ledger;
 use wire::*;
 
@@ -324,36 +324,41 @@ fn summary_point(
     })
 }
 
-/// Adds the row to the points of its metric, which an earlier row of the same name may have made of another kind.
+fn point_vectors(data: &mut OtlpMetricData) -> Series<&mut Vec<OtlpNumberPoint>, &mut Vec<OtlpHistogramPoint>, &mut Vec<OtlpSummaryPoint>> {
+    match data {
+        OtlpMetricData::Gauge(gauge) => Series::Gauge(&mut gauge.points),
+        OtlpMetricData::Sum(sum) => Series::Sum(&mut sum.points),
+        OtlpMetricData::Histogram(histogram) => Series::Histogram(&mut histogram.points),
+        OtlpMetricData::Summary(summary) => Series::Summary(&mut summary.points),
+    }
+}
+
+fn point_values(row: &CatalogMetric) -> Series<f64, (i64, f64, &[u64]), (i64, f64, [f64; 3])> {
+    match row {
+        CatalogMetric::Gauge { value, .. } => Series::Gauge(*value),
+        CatalogMetric::Counter { count, .. } => Series::Sum(*count),
+        CatalogMetric::Timer { count, total_ns, cumulative_buckets, .. } => Series::Histogram((*count, *total_ns, cumulative_buckets)),
+        CatalogMetric::DistributionSummary { count, total, percentiles, .. } => Series::Summary((*count, *total, *percentiles)),
+    }
+}
+
+/// A previous row with the same name may have established another kind.
 fn append_point(metric: &mut OtlpMetric, row: &CatalogMetric, start: u64, time: u64) -> Result<()> {
-    let attributes = row
-        .tags()
-        .iter()
-        .map(|(k, v)| string_attribute(k, v))
-        .collect();
-    let number_start = publication_step::number_start(kind_step::accumulates(kind_of(row)), start);
-    match (metric.data.as_mut(), row) {
-        (Some(OtlpMetricData::Gauge(gauge)), CatalogMetric::Gauge { value, .. }) => {
-            gauge.points.push(OtlpNumberPoint { attributes, start: number_start, time, value: *value });
+    let pair = metric.data.as_mut().map(point_vectors)
+        .and_then(|target| kind_step::pair_series(target, point_values(row)))
+        .ok_or_else(|| invalid("Conflicting OTLP metric kinds"))?;
+    let attributes = row.tags().iter().map(|(k, v)| string_attribute(k, v)).collect();
+    match pair {
+        Series::Gauge((points, value)) | Series::Sum((points, value)) => {
+            let start = publication_step::number_start(kind_step::accumulates(kind_of(row)), start);
+            points.push(OtlpNumberPoint { attributes, start, time, value });
         }
-        (Some(OtlpMetricData::Sum(sum)), CatalogMetric::Counter { count, .. }) => {
-            sum.points.push(OtlpNumberPoint { attributes, start: number_start, time, value: *count });
+        Series::Histogram((points, (count, total, buckets))) => {
+            points.push(timer_point(attributes, start, time, count, total, buckets)?);
         }
-        (
-            Some(OtlpMetricData::Histogram(histogram)),
-            CatalogMetric::Timer { count, total_ns, cumulative_buckets, .. },
-        ) => {
-            let point = timer_point(attributes, start, time, *count, *total_ns, cumulative_buckets)?;
-            histogram.points.push(point);
+        Series::Summary((points, (count, total, percentiles))) => {
+            points.push(summary_point(attributes, start, time, count, total, percentiles)?);
         }
-        (
-            Some(OtlpMetricData::Summary(summary)),
-            CatalogMetric::DistributionSummary { count, total, percentiles, .. },
-        ) => {
-            let point = summary_point(attributes, start, time, *count, *total, *percentiles)?;
-            summary.points.push(point);
-        }
-        _ => return Err(invalid("Conflicting OTLP metric kinds")),
     }
     Ok(())
 }
