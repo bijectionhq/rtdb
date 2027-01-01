@@ -35,6 +35,14 @@ impl<'a> PutLeg<'a> {
         Ok(Self { batch, put, custody: None })
     }
 
+    fn child(&self, name: &str) -> Option<(&'a arrow_array::ArrayRef, &'a Arc<ArrowField>, Option<&'a LogicalType>)> {
+        let fields = self.put.fields();
+        let index = self.batch.put_types().get_index_of(name)
+            .filter(|&i| fields.get(i).is_some_and(|field| field.name() == name))
+            .or_else(|| fields.iter().position(|field| field.name() == name))?;
+        Some((self.put.column(index), fields.get(index)?, self.batch.put_field_type(index)))
+    }
+
     fn retain(&mut self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
         if let Some(owner) = &self.custody { return Ok(Arc::clone(owner)); }
         let funded = self.batch.funded();
@@ -352,11 +360,8 @@ pub(crate) fn gather_live_puts(
 }
 
 fn stored_child(source: &PutLeg<'_>, name: &str) -> Option<ArrowVector> {
-    let fields = source.put.fields();
-    let index = source.batch.put_types().get_index_of(name)
-        .filter(|&i| fields.get(i).is_some_and(|field| field.name() == name))
-        .or_else(|| fields.iter().position(|field| field.name() == name))?;
-    Some((Arc::clone(source.put.column(index)), Arc::clone(fields.get(index)?), source.batch.put_field_type(index).cloned()))
+    let (array, field, logical) = source.child(name)?;
+    Some((Arc::clone(array), Arc::clone(field), logical.cloned()))
 }
 
 fn slice_bytes(headers: usize, logical: Option<&LogicalType>) -> Result<usize> {
