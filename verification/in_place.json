@@ -88258,6 +88258,12 @@
         "rtdb_format::page_bounds::may_close": "rust/crates/format/src/page_bounds.rs",
         "rtdb_format::page_bounds::number_bounds": "rust/crates/format/src/page_bounds.rs",
         "rtdb_format::page_bounds::with_number": "rust/crates/format/src/page_bounds.rs",
+        "rtdb_format::page_directory_step::at_boundary": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::covers_file": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::extends_run": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::file_offset": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::same_frame": "rust/crates/format/src/page_directory_step.rs",
+        "rtdb_format::page_directory_step::starts_run": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory_step.rs",
         "rtdb_format::page_directory_step::frame_chunk": "rust/crates/format/src/page_directory_step.rs",
@@ -94509,6 +94515,48 @@
           "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    match length.checked_mul(16) {\n        Some(bytes) => bytes.checked_add(65_536),\n        None => None,\n    }\n}",
           "replace": "    length.checked_mul(16)\n}"
+        },
+        "format_directory_at_boundary": {
+          "function": "rtdb_format::page_directory_step::at_boundary",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    idle && position == written\n}",
+          "replace": "    position == written\n}",
+          "defect": "Allow a partially written page to close"
+        },
+        "format_directory_covers_file": {
+          "function": "rtdb_format::page_directory_step::covers_file",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    remaining == 0 && size == written\n}",
+          "replace": "    size == written\n}",
+          "defect": "Allow unlisted frames in a completed file"
+        },
+        "format_directory_extends_run": {
+          "function": "rtdb_format::page_directory_step::extends_run",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    next == through\n}",
+          "replace": "    next >= through\n}",
+          "defect": "Read across a gap between frames"
+        },
+        "format_directory_file_offset": {
+          "function": "rtdb_format::page_directory_step::file_offset",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    base.checked_add(bytes as u64)\n}",
+          "replace": "    Some(base)\n}",
+          "defect": "Ignore the accepted byte count"
+        },
+        "format_directory_same_frame": {
+          "function": "rtdb_format::page_directory_step::same_frame",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    first == start && last == end\n}",
+          "replace": "    first == start\n}",
+          "defect": "Ignore the end of the observed frame"
+        },
+        "format_directory_starts_run": {
+          "function": "rtdb_format::page_directory_step::starts_run",
+          "file": "rust/crates/format/src/page_directory_step.rs",
+          "find": "    start >= through\n}",
+          "replace": "    start > through\n}",
+          "defect": "Skip the initial seek at offset zero"
         },
         "w13_c05_page_directory_frame_chunk": {
           "function": "rtdb_format::page_directory_step::frame_chunk",

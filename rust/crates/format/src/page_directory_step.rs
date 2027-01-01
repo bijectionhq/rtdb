@@ -94,3 +94,47 @@ pub(crate) fn salted_section(total: usize, payload: usize) -> Option<usize> {
 pub(crate) fn section_flags(total: usize, has_maps: bool) -> Option<usize> {
     if has_maps { total.checked_add(1) } else { Some(total) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (through <= start),
+))]
+pub(crate) fn starts_run(start: u64, through: u64) -> bool {
+    start >= through
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (through == next),
+))]
+pub(crate) fn extends_run(through: u64, next: u64) -> bool {
+    next == through
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if base as int + bytes as int <= u64::MAX as int {
+        Some((base as int + bytes as int) as u64)
+    } else { None },
+))]
+pub(crate) fn file_offset(base: u64, bytes: usize) -> Option<u64> {
+    base.checked_add(bytes as u64)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (idle && written == position),
+))]
+pub(crate) fn at_boundary(idle: bool, position: u64, written: u64) -> bool {
+    idle && position == written
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start == first && end == last),
+))]
+pub(crate) fn same_frame(first: u64, last: u64, start: u64, end: u64) -> bool {
+    first == start && last == end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (written == size && remaining == 0),
+))]
+pub(crate) fn covers_file(remaining: usize, size: u64, written: u64) -> bool {
+    remaining == 0 && size == written
+}

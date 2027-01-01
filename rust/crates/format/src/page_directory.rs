@@ -405,12 +405,12 @@ fn read_frames(
     let mut ready = 0..0;
     for page in 0..pages {
         let frame = range(page)?;
-        if frame.start >= through {
+        if page_directory_step::starts_run(frame.start, through) {
             reader.seek(SeekFrom::Start(frame.start)).map_err(invalid)?;
             through = frame.end;
             for following in page + 1..pages {
                 let next = range(following)?;
-                if next.start != through { break; }
+                if !page_directory_step::extends_run(through, next.start) { break; }
                 through = next.end;
             }
         }

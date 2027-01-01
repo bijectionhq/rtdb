@@ -11,6 +11,7 @@ use rtdb_ipc::{allocation_add, allocation_mul, arrow_tail::footer_in, canonical,
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
+use crate::page_directory_step;
 use super::{DIGEST_LEN, PageDirectory, allocation_bound, invalid};
 
 /// A fresh, append-only Arrow file and the directory of the very same writes.
@@ -38,7 +39,7 @@ impl<W: Write> Write for Recording<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let count = self.sink.write(bytes)?;
         let accepted = bytes.get(..count).ok_or_else(|| io::Error::other("Arrow sink exceeded its input"))?;
-        self.written = self.written.checked_add(count as u64).ok_or_else(|| io::Error::other("Arrow file length overflow"))?;
+        self.written = page_directory_step::file_offset(self.written, count).ok_or_else(|| io::Error::other("Arrow file length overflow"))?;
         match &mut self.capture {
             Capture::Idle => {}
             Capture::Page(hash) => hash.update(accepted),
@@ -65,7 +66,8 @@ impl<W: Write> PageFileWriter<W> {
     fn boundary(&mut self) -> Result<u64> {
         let position = self.file.position();
         let output = self.file.sink();
-        if !matches!(&output.capture, Capture::Idle) || position != output.written {
+        let idle = matches!(&output.capture, Capture::Idle);
+        if !page_directory_step::at_boundary(idle, position, output.written) {
             return Err(invalid("Arrow file has an incomplete page"));
         }
         Ok(position)
@@ -96,17 +98,19 @@ impl<W: Write> PageFileWriter<W> {
         if footer.get(..place.start) != Some(canonical::EOS_MARKER.as_slice()) {
             return Err(invalid("Arrow file has an invalid end-of-stream marker"));
         }
-        let start = end.checked_add(place.start as u64).ok_or_else(|| invalid("Arrow file length overflow"))?;
+        let start = page_directory_step::file_offset(end, place.start).ok_or_else(|| invalid("Arrow file length overflow"))?;
         let footer = Bytes::from(footer).slice(place);
         drop(closing);
         sole_grant(&mut self.charge)?.settle_to(allocation_bound(footer.len())?)?;
         let mut frames = self.frames.into_iter();
         let directory = PageDirectory::from_footer(start, footer, self.charge, |range| {
             let (observed, digest) = frames.next().ok_or_else(|| invalid("Arrow footer names an unwritten page"))?;
-            if observed != range { return Err(invalid("Arrow page differs from its footer range")); }
+            if !page_directory_step::same_frame(observed.start, observed.end, range.start, range.end) {
+                return Err(invalid("Arrow page differs from its footer range"));
+            }
             Ok(digest)
         })?;
-        if !frames.as_slice().is_empty() || directory.file_size() != output.written {
+        if !page_directory_step::covers_file(frames.len(), directory.file_size(), output.written) {
             return Err(invalid("Arrow footer does not cover the written file"));
         }
         Ok((output.sink, directory))
@@ -188,12 +192,13 @@ mod tests {
     fn the_footer_must_match_every_observed_range_in_order() {
         let memory = MemoryBudget::new(1 << 24);
         let batch = page(3);
-        for change in 0..3 {
+        for change in 0..4 {
             let mut writer = PageFileWriter::new(Vec::new(), &batch.schema(), &memory).unwrap();
             writer.write(&batch).unwrap();
             match change {
                 0 => writer.frames.clear(),
                 1 => writer.frames[0].0.start += 1,
+                2 => writer.frames[0].0.end -= 1,
                 _ => writer.frames.push(writer.frames[0].clone()),
             }
             assert!(writer.finish().is_err());

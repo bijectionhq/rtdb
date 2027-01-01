@@ -19994,12 +19994,18 @@ rust/crates/format/src/page_directory.rs	invalid	shell	translates the caller's f
 rust/crates/format/src/page_directory.rs	open	shell	reserves the directory charge and delegates to decode_bytes
 rust/crates/format/src/page_directory.rs	patched	shell	copies the directory and replaces the requested digests
 rust/crates/format/src/page_directory.rs	read_frame	shell	feeds bounded frame chunks to the digest callback
+rust/crates/format/src/page_directory.rs	read_frames	shell	Seeks and hashes runs selected by starts_run and extends_run, bounding each read and digest slice with frame_chunk.
 rust/crates/format/src/page_directory.rs	serialization_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	verify	shell	checks page membership and compares the frame digest
 rust/crates/format/src/page_directory.rs	with_zone_maps	shell	attaches maps after the coverage check
 rust/crates/format/src/page_directory.rs	zone_map	shell	borrows optional zone metadata from the index
 rust/crates/format/src/page_directory.rs	damaged	shell	puts one fixed damage code and its text together; its caller has already refused
 rust/crates/format/src/page_directory.rs	misread	shell	gives the refusal of a directory its text and the damage code
+rust/crates/format/src/page_directory/writer.rs	boundary	shell	Maps at_boundary over the live capture and sink positions to a directory result.
+rust/crates/format/src/page_directory/writer.rs	finish	shell	Closes the IPC sink, checks the EOS bytes, locates the footer with file_offset and reconciles observed frames using same_frame and covers_file.
+rust/crates/format/src/page_directory/writer.rs	flush	shell	Forwards flush to the wrapped sink.
+rust/crates/format/src/page_directory/writer.rs	new	shell	Reserves schema memory, sizes per-page credit with IPC checked allocation operations and opens the canonical writer.
+rust/crates/format/src/page_directory/writer.rs	write	shell	Recording forwards accepted bytes to the active capture and advances file_offset. PageFileWriter funds and writes a batch and saves its observed range and digest.
 rust/crates/format/src/page_limit.rs	add	shell	maps failure of footprint::combined to the layout anomaly
 rust/crates/format/src/page_limit.rs	between	shell	fetches both offsets and maps an inverted span from footprint::offsets to the layout anomaly
 rust/crates/format/src/page_limit.rs	cast	shell	downcasts the Arrow array or returns the layout anomaly
