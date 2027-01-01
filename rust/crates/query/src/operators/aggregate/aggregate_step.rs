@@ -28,6 +28,25 @@ pub(crate) fn factory_count_matches(factories: usize, expressions: usize) -> boo
     factories == expressions
 }
 
+/// A uniform prefix needs a bitmap only when its destination changes after the first row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (row > 0 && prior != keep),
+    out matches Some(destination) ==> destination == keep,
+))]
+pub(super) fn uniform_destination(prior: bool, row: usize, keep: bool) -> Option<bool> {
+    if row == 0 || prior == keep { Some(keep) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_change_after_the_first_row_needs_a_bitmap() {
+    for keep in [false, true] {
+        assert_eq!(uniform_destination(true, 0, keep), Some(keep));
+        assert_eq!(uniform_destination(keep, 1, keep), Some(keep));
+        assert_eq!(uniform_destination(!keep, 1, keep), None);
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (parallel && columns != 0),
 ))]

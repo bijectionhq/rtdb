@@ -157,7 +157,7 @@ impl<F: FnMut(&[ResidualCandidate]) -> Result<()>> ResidualCandidates<F> {
     }
 
     fn flush(&mut self) -> Result<()> {
-        if self.pairs.rows.is_empty() { return Ok(()); }
+        if !super::vectorized_join::nonempty(self.pairs.rows.len()) { return Ok(()); }
         (self.evaluate)(&self.pairs.rows)?;
         self.pairs.rows.clear();
         Ok(())
@@ -1740,6 +1740,7 @@ mod inner_match_tests {
                 }
                 Ok(())
             });
+            candidates.flush().unwrap();
             for row in 0..2 * limit + 1 {
                 candidates.push(ResidualCandidate { build: (0, row), probe: 0 }, &memory).unwrap();
             }

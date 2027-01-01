@@ -7,7 +7,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
-pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows, word_matches};
+pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows, nonempty, word_matches};
 #[cfg(test)]
 mod tests;
 

@@ -138942,6 +138942,7 @@
         "rtdb_query::operators::aggregate::aggregate_step::dense_groups": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::distinct_needed": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::factory_count_matches": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+        "rtdb_query::operators::aggregate::aggregate_step::uniform_destination": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::global_parallel": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::group_parallel": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
         "rtdb_query::operators::aggregate::aggregate_step::list_bytes": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
@@ -149495,6 +149496,12 @@
           "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
           "find": "    distinct && argument && !extremum\n",
           "replace": "    distinct && argument\n"
+        },
+        "query_aggregate_first_row_allocates_bitmap": {
+          "function": "rtdb_query::operators::aggregate::aggregate_step::uniform_destination",
+          "file": "rust/crates/query/src/operators/aggregate/aggregate_step.rs",
+          "find": "    if row == 0 || prior == keep { Some(keep) } else { None }",
+          "replace": "    if prior == keep { Some(keep) } else { None }"
         },
         "w13_c07_aggregate_factory_count_matches": {
           "function": "rtdb_query::operators::aggregate::aggregate_step::factory_count_matches",

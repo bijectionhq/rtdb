@@ -26661,6 +26661,7 @@ rust/crates/query/src/operators/aggregate.rs	percentiles	shell	Coordinates aggre
 rust/crates/query/src/operators/aggregate.rs	positions	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	push_position	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	ranked_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query/src/operators/aggregate.rs	record	shell	Applies uniform_destination to the page state and reserves and appends Arrow bitmap storage for mixed rows.
 rust/crates/query/src/operators/aggregate.rs	record_winner	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	reduce_global	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query/src/operators/aggregate.rs	reduce_grouped	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -26757,6 +26758,7 @@ rust/crates/query/src/operators/batch_join.rs	equal_keys	shell	thin batch hash/d
 rust/crates/query/src/operators/batch_join.rs	eval_failed_pair	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	eval_residual_truths	shell	Reserves descriptor_bytes, gathers candidate columns from their bound sides, absorbs their leases and evaluates the Arrow predicate.
 rust/crates/query/src/operators/batch_join.rs	finish_in_memory_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query/src/operators/batch_join.rs	flush	shell	Uses vectorized_join_step::nonempty to skip empty passes and clears the charged buffer only after the evaluator succeeds.
 rust/crates/query/src/operators/batch_join.rs	gather	shell	Funds positions with array_bytes and attempts to retain the selected span before gathering explicit picks.
 rust/crates/query/src/operators/batch_join.rs	gather_matches	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	gather_matches_with	shell	Reserves descriptor_bytes for the combined width from sum_of, gathers in gather_side_order and transfers column charges to the output.
@@ -26802,6 +26804,7 @@ rust/crates/query/src/operators/batch_join.rs	probe_partition	shell	Reserves pro
 rust/crates/query/src/operators/batch_join.rs	probe_ranges	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	probe_residual_columns	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	process_probe_batch	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query/src/operators/batch_join.rs	program	shell	Borrows the evaluator from the admitted Arrow predicate or the locally owned program.
 rust/crates/query/src/operators/batch_join.rs	push	shell	Adds one match with sum_of for a count or stores its build coordinate in the funded positions.
 rust/crates/query/src/operators/batch_join.rs	queue_probe_outputs	shell	Returns the first output directly, reserves pending_bytes for the remaining batches and appends them in order.
 rust/crates/query/src/operators/batch_join.rs	reads_probe_alone	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step

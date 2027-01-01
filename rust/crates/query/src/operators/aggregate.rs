@@ -74,15 +74,21 @@ enum AdmittedRows {
 
 impl AdmittedRows {
     fn record(&mut self, row: usize, keep: bool, len: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
-        match self {
-            Self::Whole if keep => {}
-            Self::Whole if row == 0 => *self = Self::Deferred,
-            Self::Deferred if !keep => {}
-            Self::Mixed { bits, .. } => bits.append(keep),
-            Self::Whole | Self::Deferred => {
+        let prior = match self {
+            Self::Whole => true,
+            Self::Deferred => false,
+            Self::Mixed { bits, .. } => {
+                bits.append(keep);
+                return Ok(());
+            }
+        };
+        match aggregate_step::uniform_destination(prior, row, keep) {
+            Some(true) => *self = Self::Whole,
+            Some(false) => *self = Self::Deferred,
+            None => {
                 let charge = memory.reserve(PredicateSelection::bitmap_bound(len))?;
                 let mut bits = BooleanBufferBuilder::new(len);
-                bits.append_n(row, !keep);
+                bits.append_n(row, prior);
                 bits.append(keep);
                 *self = Self::Mixed { bits, charge };
             }
