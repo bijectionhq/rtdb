@@ -22273,10 +22273,15 @@ rust/crates/keys/src/keyrings.rs	merge_punctures	shell	Preserves
 rust/crates/keys/src/keyrings.rs	named_ordinals	shell	Groups
 rust/crates/keys/src/keyrings.rs	publication_parts	shell	Collects
 rust/crates/keys/src/keyrings/custody.rs	path	shell	Formats the lineage, origin and group into the custody storage path.
+rust/crates/keys/src/keyrings/ggm.rs	split_node	shell	Retains the sibling and descends in the order selected by split_bits.
 rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	Encodes all sixteen identifier bytes as the keyring name.
 rust/crates/keys/src/keyrings/keyring.rs	path	shell	Formats the lineage and keyring name beneath the keyrings prefix.
+rust/crates/keys/src/keyrings/keyring/format.rs	malformed_run	shell	Renders each rejection of stored::read as a typed corrupt keyring.
+rust/crates/keys/src/keyrings/keyring/format.rs	read_names	shell	Decodes each object ordinal, checks the leaf bound and reads its name.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_subtree	shell	Reads a fixed header and passes it to subtree_fields, preserving a short read.
 rust/crates/keys/src/keyrings/keyring/format.rs	read_successor	shell	Decodes the source and patch page images in order, propagating either codec failure.
+rust/crates/keys/src/keyrings/keyring/format.rs	read_successors	shell	Projects checked source and scoped patch images into the successor map after validating the leaf.
+rust/crates/keys/src/keyrings/keyring/rotation.rs	install_prefix	shell	Installs the accepted prefix from replacement and reports invalid_patch on incomplete replacement.
 rust/crates/keys/src/keyrings/leases.rs	after_refusal	shell	Uses unanswered and fallback to serve only a live lease after an unanswered renewal.
 rust/crates/keys/src/keyrings/leases.rs	keep_opened	shell	Stores only a successfully opened key using the deadline bounded by its opener.
 rust/crates/keys/src/keyrings/leases.rs	open_envelope	shell	Opens the retained envelope and applies ends_by to the two deadlines.
@@ -22290,7 +22295,9 @@ rust/crates/keys/src/pool_keys.rs	missing	shell	Renders the missing pool key wit
 rust/crates/keys/src/pool_lineage.rs	remote	shell	Executes one KEK operation selected by port.
 rust/crates/keys/src/unit.rs	binding	shell	Binds the object and locator under the unit frame domain.
 rust/crates/keys/src/unit.rs	chunk_count	shell	Forwards the decoded frame chunk count.
+rust/crates/keys/src/unit.rs	chunk_material	shell	Derives page or column material from the supplied page key and salt.
 rust/crates/keys/src/unit.rs	page_count	shell	Forwards the decoded frame page count.
+rust/crates/keys/src/unit.rs	seal_error	shell	Preserves the key error and translates envelope and writer failures.
 rust/crates/keys-fs/src/lib.rs	absence	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
 rust/crates/keys-fs/src/lib.rs	create	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
@@ -22441,7 +22448,7 @@ rust/crates/keys/src/keyrings/ggm.rs	from	shell	Transfers the invalid or corrupt
 rust/crates/keys/src/keyrings/ggm.rs	from_nodes	shell	binds the supplied nodes to an empty prefix cache
 rust/crates/keys/src/keyrings/ggm.rs	leaf	shell	derives from a cached prefix or a covering node and reports missing coverage
 rust/crates/keys/src/keyrings/ggm.rs	new	shell	initializes prefix slots or the root cover
-rust/crates/keys/src/keyrings/ggm.rs	puncture	shell	applies cut parts with sibling_bit and replaces the sorted nodes and cache
+rust/crates/keys/src/keyrings/ggm.rs	puncture	shell	Rebuilds the cover from cut, passing split paths to split_node and replacing the cache.
 rust/crates/keys/src/keyrings/ggm.rs	seed_at_depth12	shell	fills the prefix cache lazily along the bucket path
 rust/crates/keys/src/keyrings/ggm.rs	split	shell	partitions names using the proved child boundary and visits both subtrees
 rust/crates/keys/src/keyrings/ggm.rs	without	shell	collects and sorts named and free spans for the tiling check
@@ -22494,7 +22501,7 @@ rust/crates/keys/src/keyrings/keyring.rs	update	shell	Drives the compare-and-swa
 rust/crates/keys/src/keyrings/keyring.rs	update_in_step	shell	applies one change and settles a recovery region that is behind
 rust/crates/keys/src/keyrings/keyring/format.rs	aad	shell	Concatenates the format word and path for authenticated data
 rust/crates/keys/src/keyrings/keyring/format.rs	corrupt	shell	Constructs the typed keyring corruption error
-rust/crates/keys/src/keyrings/keyring/format.rs	decode	shell	projects only the checked stored runs through reads_layout, stored::read, leaf bounds and exclude_punctures under page-successors
+rust/crates/keys/src/keyrings/keyring/format.rs	decode	shell	Checks reads_layout and stored::read before projecting each run and excluding punctures from the cover.
 rust/crates/keys/src/keyrings/keyring/format.rs	encode	shell	writes the four ordered runs through put_run with leaf_layout and the checked field projections under page-successors
 rust/crates/keys/src/keyrings/keyring/format.rs	exclude_punctures	shell	Maps the cover exclusion verdict to the keyring corruption error
 rust/crates/keys/src/keyrings/keyring/format.rs	open	shell	passes the opened bytes to decode; open_sealed decides whether they are authentic; open callees: decode (this file), aad (this file)
@@ -22508,7 +22515,7 @@ rust/crates/keys/src/keyrings/keyring/rotation.rs	add_successor	shell	Validates 
 rust/crates/keys/src/keyrings/keyring/rotation.rs	invalid_patch	shell	Builds the invalid patch name error
 rust/crates/keys/src/keyrings/keyring/rotation.rs	is_punctured	shell	Projects Cover::leaf errors into rotation_step::punctured, identifying only Error::Punctured.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	puncture	shell	passes the subtree to Cover::puncture and records it in the puncture set
-rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Removes only the requested leaf, projects the first rejected patch into replacement, installs its accepted prefix and reports invalid_patch on partial completion.
+rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Checks the named leaf and passes the first rejected patch to replacement before installing the accepted prefix.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	successor_for	shell	Walks the supplied lineage in order and returns the first successor accepted by edit_step::same_scope.
 rust/crates/keys/src/keyrings/keyring/rotation.rs	successors	shell	iterates the set stored under one leaf
 rust/crates/keys/src/keyrings/leases.rs	answer	shell	performs the requested clock read, key I/O or cache write
@@ -39928,7 +39935,7 @@ rust/crates/unit-store/src/retirement.rs	unsent	shell	maps each refusal of a sen
 rust/crates/unit-store/src/retirement.rs	unsettled_admissions	shell	reads candidate batches and retains only outstanding names
 rust/crates/unit-store/src/retirement.rs	unsettled_names	shell	collects candidates selected from the listing
 rust/crates/keys/src/unit.rs	check_layout	shell	pages_fit decides
-rust/crates/keys/src/unit.rs	chunk_key	shell	asks for a current keyring first, then derives the key of the page or of one column
+rust/crates/keys/src/unit.rs	chunk_key	shell	Resolves the current lease and page key before requesting chunk_material.
 rust/crates/keys/src/unit.rs	corrupt	shell	puts one error together
 rust/crates/keys/src/unit.rs	corrupt_frame	shell	puts one error together from the text of the frame's
 rust/crates/keys/src/unit.rs	covering	shell	passes the range to the frame header, which decides
@@ -39948,7 +39955,7 @@ rust/crates/keys/src/unit.rs	open_error	shell	puts the error of each kind of fra
 rust/crates/keys/src/unit.rs	open_parsed	shell	passes the parsed header and a fresh keyring to open_with_header
 rust/crates/keys/src/unit.rs	open_range	shell	Frames::open_range decides whether the bytes are authentic; the keyring must still be current afterwards
 rust/crates/keys/src/unit.rs	open_with_header	shell	body_start and Frames::open_body decide; the keyring must still be current afterwards
-rust/crates/keys/src/unit.rs	page_key	shell	asks the keyring for the key of one leaf, and keeps the one of the first page
+rust/crates/keys/src/unit.rs	page_key	shell	Derives the requested leaf, caching and reusing only page zero according to page_source.
 rust/crates/keys/src/unit.rs	page_range	shell	passes the call to the frame header; open callees: page_range (unit-store/src/unit_store.rs)
 rust/crates/keys/src/unit.rs	pages_covering	shell	range_within decides on each range, and the frame header on their pages
 rust/crates/keys/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-contract/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
@@ -39958,7 +39965,7 @@ rust/crates/keys/src/unit.rs	plaintext_length	shell	frame_stored_length decides 
 rust/crates/keys/src/unit.rs	read	shell	hashes the bytes that one read returned; open callees: moved (this file)
 rust/crates/keys/src/unit.rs	seal	shell	layout_tiles decides whether the layout covers the plaintext; seal_to seals it
 rust/crates/keys/src/unit.rs	seal_stream	shell	seal_to seals, and digest_is decides whether the source stayed what its digest says
-rust/crates/keys/src/unit.rs	seal_to	shell	seals under a current keyring; check_layout and Frames::seal_stream decide
+rust/crates/keys/src/unit.rs	seal_to	shell	Checks the lease and layout before sealing the locator and frame and propagates seal_error.
 rust/crates/keys/src/unit.rs	split_locator	shell	frame_page_count and pages_fit decide what the bytes hold
 rust/crates/keys/src/unit.rs	stored_length	shell	reads the length through frame_stored_length; open callees: split_locator (this file), frame_stored_length (seal/src/frames.rs), with_locator_length (this file)
 rust/crates/keys/src/unit.rs	transfer	shell	chunk_after and chunk_joins decide which chunks one request reads

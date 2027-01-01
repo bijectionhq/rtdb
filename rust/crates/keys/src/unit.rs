@@ -254,17 +254,16 @@ fn leaf_error(object: &ObjectKey, error: LeafError) -> Error {
 
 impl UnitKeys<'_> {
     fn page_key(&self, ring: &Keyring, page: u32) -> Result<crate::keyrings::PageKey> {
-        if page == 0 {
-            if let Some(cached) = self.page0.get() {
-                return Ok(cached.clone());
+        let derive = || ring.page_key(Leaf { object: u32::from(self.seal.object), page })
+            .map_err(|error| leaf_error(self.object, error));
+        match step::page_source(page, self.page0.get()) {
+            step::PageSource::Cached(key) => Ok(key.clone()),
+            step::PageSource::Fill => {
+                let key = derive()?;
+                Ok(self.page0.get_or_init(|| key).clone())
             }
-            let key = ring.page_key(Leaf { object: u32::from(self.seal.object), page: 0 })
-                .map_err(|error| leaf_error(self.object, error))?;
-            let _ = self.page0.set(key.clone());
-            return Ok(key);
+            step::PageSource::Derive => derive(),
         }
-        ring.page_key(Leaf { object: u32::from(self.seal.object), page })
-            .map_err(|error| leaf_error(self.object, error))
     }
 
     fn derived_salt(&self, ring: &Keyring, layout: &PageLayout, digest: &[u8; 32]) -> Result<[u8; 16]> {
@@ -290,19 +289,23 @@ impl FrameKeyProvider<UnitFrameKey> for UnitKeys<'_> {
             }
         };
         let page_key = self.page_key(ring, page)?;
-        let key = match of {
-            ChunkOf::Page => KeyMaterial::copy_from(page_key.seal_key(salt).as_bytes()),
-            ChunkOf::Column(column) => {
-                let derived = hkdf_sha256::<32>(
-                    salt,
-                    page_key.chunk_key(&column.to_string()).as_bytes(),
-                    &[b"rtdb/unit/chunk-seal/v1"],
-                ).map_err(|_| Error::Unsent("HKDF refused a chunk key".into()))?;
-                KeyMaterial::from_zeroizing(derived)
-            }
-        };
-        Ok(Some(key))
+        chunk_material(&page_key, of, salt).map(Some)
     }
+}
+
+fn chunk_material(page_key: &crate::keyrings::PageKey, of: ChunkOf, salt: &[u8; 16]) -> Result<KeyMaterial<UnitFrameKey>> {
+    let key = match of {
+        ChunkOf::Page => KeyMaterial::copy_from(page_key.seal_key(salt).as_bytes()),
+        ChunkOf::Column(column) => {
+            let derived = hkdf_sha256::<32>(
+                salt,
+                page_key.chunk_key(&column.to_string()).as_bytes(),
+                &[b"rtdb/unit/chunk-seal/v1"],
+            ).map_err(|_| Error::Unsent("HKDF refused a chunk key".into()))?;
+            KeyMaterial::from_zeroizing(derived)
+        }
+    };
+    Ok(key)
 }
 
 fn check_layout(object: &ObjectKey, layout: &PageLayout) -> Result<()> {
@@ -319,6 +322,14 @@ struct Keyed {
     digest: [u8; 32],
 }
 
+fn seal_error(error: FrameError<Error>) -> Error {
+    match error {
+        FrameError::Envelope(error) => Error::Unsent(error.to_string()),
+        FrameError::Io(error) => Error::io("unit", error),
+        FrameError::Key(error) => error,
+    }
+}
+
 fn seal_to(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl SealSource,
     sink: &mut impl Write,
@@ -332,11 +343,7 @@ fn seal_to(
     let locator = encode_locator(seal);
     sink.write_all(&locator).map_err(io)?;
     let frame = Frames::seal_stream(&keys, &binding(object, &locator), layout, salt, source, sink)
-        .map_err(|error| match error {
-            FrameError::Envelope(error) => Error::Unsent(error.to_string()),
-            FrameError::Io(error) => io(error),
-            FrameError::Key(error) => error,
-        })?;
+        .map_err(seal_error)?;
     match frame {
         Ok(length) => Ok(Ok(Keyed { sealed_length: with_locator_length(object, length)?, digest })),
         Err(stopped) => Ok(Err(stopped)),

@@ -135,6 +135,37 @@ fn read_punctures(entries: &[Entry<'_>]) -> Result<BTreeSet<Subtree>> {
     Ok(punctures)
 }
 
+fn read_successors(entries: &[Entry<'_>]) -> Result<BTreeMap<Leaf, BTreeSet<Successor>>> {
+    let mut successors: BTreeMap<Leaf, BTreeSet<Successor>> = BTreeMap::new();
+    for entry in entries {
+        let (leaf, PatchPage { page, scope, segment }) = read_successor(entry)
+            .map_err(|_| corrupt("a keyring body is truncated"))?;
+        leaf.index()?;
+        let patch = text(entry, "a patch name")?;
+        successors.entry(leaf).or_default().insert(Successor { patch, page, scope, segment });
+    }
+    Ok(successors)
+}
+
+fn read_names(entries: &[Entry<'_>]) -> Result<BTreeMap<u32, String>> {
+    let cut = |_: Misread| corrupt("a keyring body is truncated");
+    let mut names = BTreeMap::new();
+    for entry in entries {
+        let object = Reader::new(entry.head).u32_be().map_err(cut)?;
+        Leaf { object, page: 0 }.index()?;
+        names.insert(object, text(entry, "an object name")?);
+    }
+    Ok(names)
+}
+
+fn malformed_run(unsound: Unsound) -> Error {
+    corrupt(match unsound {
+        Unsound::Truncated => "a keyring body is truncated",
+        Unsound::Trailing => "trailing bytes after a keyring",
+        Unsound::Order => "a keyring's entries are out of order or stand there twice",
+    })
+}
+
 /// The one keyring that is stored as `bytes`. Entries in another order than [`encode`] writes, or twice, are refused.
 fn decode(bytes: &[u8]) -> Result<Keyring> {
     let cut = |_: Misread| corrupt("a keyring body is truncated");
@@ -145,28 +176,11 @@ fn decode(bytes: &[u8]) -> Result<Keyring> {
         ));
     }
     let closed_through = input.u64_be().map_err(cut)?;
-    let stored = stored::read(input.left()).map_err(|unsound| corrupt(match unsound {
-        Unsound::Truncated => "a keyring body is truncated",
-        Unsound::Trailing => "trailing bytes after a keyring",
-        Unsound::Order => "a keyring's entries are out of order or stand there twice",
-    }))?;
-
+    let stored = stored::read(input.left()).map_err(malformed_run)?;
     let nodes = read_nodes(&stored.nodes)?;
     let punctures = read_punctures(&stored.punctures)?;
-    let mut successors: BTreeMap<Leaf, BTreeSet<Successor>> = BTreeMap::new();
-    for entry in &stored.successors {
-        let (leaf, PatchPage { page, scope, segment }) = read_successor(entry)
-            .map_err(|_| corrupt("a keyring body is truncated"))?;
-        leaf.index()?;
-        let patch = text(entry, "a patch name")?;
-        successors.entry(leaf).or_default().insert(Successor { patch, page, scope, segment });
-    }
-    let mut names = BTreeMap::new();
-    for entry in &stored.names {
-        let object = Reader::new(entry.head).u32_be().map_err(cut)?;
-        Leaf { object, page: 0 }.index()?;
-        names.insert(object, text(entry, "an object name")?);
-    }
+    let successors = read_successors(&stored.successors)?;
+    let names = read_names(&stored.names)?;
     let cover = Cover::from_nodes(nodes);
     exclude_punctures(&cover, &punctures)?;
     Ok(Keyring {

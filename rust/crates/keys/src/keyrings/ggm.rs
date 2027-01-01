@@ -254,17 +254,22 @@ impl Cover {
             match part {
                 Part::Whole(node) => nodes.extend(self.nodes.get(node).cloned()),
                 Part::Split { node, steps } => {
-                    let Some(node) = self.nodes.get(node) else { continue };
-                    let mut seed = node.seed.clone();
-                    for Step { left, bit } in steps {
-                        nodes.push(Node { at: left, seed: child(&seed, ggm_step::sibling_bit(bit)) });
-                        seed = child(&seed, bit);
-                    }
+                    self.split_node(node, steps, &mut nodes);
                 }
             }
         }
         nodes.sort_by_key(|node| node.at);
         self.nodes = nodes;
+    }
+
+    fn split_node(&self, node: usize, steps: Vec<Step>, nodes: &mut Vec<Node>) {
+        let Some(node) = self.nodes.get(node) else { return };
+        let mut seed = node.seed.clone();
+        for Step { left, bit } in steps {
+            let (sibling, descend) = ggm_step::split_bits(bit);
+            nodes.push(Node { at: left, seed: child(&seed, sibling) });
+            seed = child(&seed, descend);
+        }
     }
 }
 

@@ -84,3 +84,12 @@ pub(crate) fn sibling_bit(bit: u64) -> u64 {
 pub(crate) fn cover_capacity(nodes: usize, depth: u8) -> usize {
     nodes + depth as usize
 }
+
+/// Derive the retained sibling before descending into the half to remove.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bit <= 1,
+    ensures out.0 + bit == 1, out.1 == bit,
+))]
+pub(crate) fn split_bits(bit: u64) -> (u64, u64) {
+    (sibling_bit(bit), bit)
+}

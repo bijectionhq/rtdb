@@ -97,3 +97,21 @@ pub(crate) fn seal_capacity(plaintext: usize, locator: usize, spare: usize) -> u
         plaintext
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(crate) enum PageSource<T> { Cached(T), Fill, Derive }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Derive <==> page != 0,
+        out is Fill <==> page == 0 && cached is None,
+        out is Cached <==> page == 0 && cached is Some,
+        out matches PageSource::Cached(key) ==> cached == Some(key),
+))]
+pub(crate) fn page_source<T>(page: u32, cached: Option<T>) -> PageSource<T> {
+    match (page, cached) {
+        (0, Some(key)) => PageSource::Cached(key),
+        (0, None) => PageSource::Fill,
+        (_, _) => PageSource::Derive,
+    }
+}

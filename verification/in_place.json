@@ -117200,7 +117200,9 @@
         "rtdb_keys::keyrings::keyrings_step::page_union": "rust/crates/keys/src/keyrings/keyrings_step.rs",
         "rtdb_keys::keyrings::ordinal_step::publication": "rust/crates/keys/src/keyrings/ordinal_step.rs",
         "rtdb_keys::keyrings::ring_step::reservation": "rust/crates/keys/src/keyrings/ring_step.rs",
-        "rtdb_keys::keyrings::keyrings_step::same_coverage": "rust/crates/keys/src/keyrings/keyrings_step.rs"
+        "rtdb_keys::keyrings::keyrings_step::same_coverage": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+        "rtdb_keys::unit::unit_step::page_source": "rust/crates/keys/src/unit/unit_step.rs",
+        "rtdb_keys::keyrings::ggm::ggm_step::split_bits": "rust/crates/keys/src/keyrings/ggm_step.rs"
       },
       "controls": {
         "keys_ggm_split_leaves_no_half": {
@@ -118806,6 +118808,20 @@
           "find": "Some(same) => same,",
           "replace": "Some(same) => true,",
           "defect": "Accept inconsistent coverage."
+        },
+        "keys_page_source": {
+          "function": "rtdb_keys::unit::unit_step::page_source",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
+          "find": "(0, Some(key)) => PageSource::Cached(key)",
+          "replace": "(0, Some(key)) => PageSource::Derive",
+          "defect": "Ignore a cached first page."
+        },
+        "keys_split_bits": {
+          "function": "rtdb_keys::keyrings::ggm::ggm_step::split_bits",
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "(sibling_bit(bit), bit)",
+          "replace": "(bit, sibling_bit(bit))",
+          "defect": "Retain the half to be removed."
         }
       }
     },

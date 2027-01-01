@@ -53,6 +53,12 @@ pub(super) fn replace_successors(keyring: &mut Keyring, leaf: Leaf, next: &BTree
     leaf.index()?;
     let bad = next.iter().enumerate().find_map(|(i, successor)| rotation_step::rejected_patch(i, successor.patch.len()));
     let (keep, complete) = rotation_step::replacement(next.len(), bad);
+    install_prefix(keyring, leaf, next, keep, complete)
+}
+
+fn install_prefix(
+    keyring: &mut Keyring, leaf: Leaf, next: &BTreeSet<Successor>, keep: Option<usize>, complete: bool,
+) -> Result<()> {
     if let Some(count) = keep {
         let set = if complete { next.clone() } else { next.iter().take(count).cloned().collect() };
         keyring.successors.insert(leaf, set);
