@@ -795,8 +795,10 @@ impl PlaceEpochs {
         for &subtraction in &correction.published {
             if !epochs_step::in_correction_pass(subtraction.count, false) { return Err(invalid()); }
             epochs.correct_sample(decision, subtraction)?;
-            if let StatisticsAxis::Frequency(term) = subtraction.axis {
-                correction.live.corpus.frequencies.entry(term.to_vec()).or_default();
+            if let StatisticsAxis::Frequency(term) = subtraction.axis
+                && !correction.live.corpus.frequencies.contains_key(term.as_slice())
+            {
+                correction.live.corpus.frequencies.insert(term.to_vec(), 0);
             }
         }
         Ok(())
@@ -1139,6 +1141,8 @@ impl CorpusEpochs {
             StatisticsAxis::Documents => self.documents.values.subtract(range, step.count),
             StatisticsAxis::Length => self.length.values.subtract(range, step.count),
             StatisticsAxis::Frequency(term) => {
+                // A mutable miss in the persistent tree copies the search path.
+                if !self.terms.contains_key(term.as_slice()) { return Ok(()); }
                 if let Some(axis) = self.terms.get_mut(term.as_slice()) {
                     axis.values.subtract(range, step.count)?;
                 }
@@ -1214,6 +1218,8 @@ impl CorpusEpochs {
     fn advance_term(
         axes: &mut OrdMap<Vec<u8>, AxisHistory<Option<i128>>>, term: Vec<u8>, cut: SampleCut, live: i128, floor: Version,
     ) {
+        // Rare terms with no prior publication cannot update or retire an axis.
+        if live < FREQUENT_TERM_THRESHOLD && !axes.contains_key(&term) { return; }
         if let Some(axis) = axes.get_mut(&term) {
             advance_frequency(axis, cut, live);
             axis.prune(floor);
@@ -1758,6 +1764,35 @@ mod tests {
             assert_eq!(published.first_change(selected, Version(12), Version(15)), Some(Version(15)));
         }
         assert_eq!(published.first_change(&hidden, Version(10), Version(15)), None);
+    }
+
+    #[test]
+    fn rare_changes_and_corrections_share_the_publication_tree_until_an_axis_is_needed() -> Result<()> {
+        let rare = [0; 32];
+        let frequent = [1; 32];
+        let seed = CorpusDelta {
+            documents: 10_000, length: 10_000,
+            frequencies: BTreeMap::from([(frequent.to_vec(), 5000), (rare.to_vec(), 10)]),
+        };
+        let original = CorpusEpochs::from_corpus(Version(1), seed)?;
+        let change = |by| CorpusDelta { frequencies: BTreeMap::from([(rare.to_vec(), by)]), ..CorpusDelta::default() };
+        let mut next = original.apply(Version(2), change(1), Version(0))?;
+        assert!(next.terms.ptr_eq(&original.terms));
+        let mut correction = ErasePartition {
+            live: delta(change(-1)),
+            published: [rare, [2; 32], rare].map(|term| SampleSubtraction {
+                axis: StatisticsAxis::Frequency(term), from: Version(1), through: Version(2), count: 1,
+            }).to_vec(),
+        };
+        PlaceEpochs::correct_partition(&mut next, Version(3), &mut correction)?;
+        assert!(next.terms.ptr_eq(&original.terms));
+        assert_eq!(correction.live.corpus.frequencies, BTreeMap::from([(rare.to_vec(), -1), (vec![2; 32], 0)]));
+        let frequent_now = next.apply(Version(3), change(FREQUENT_TERM_THRESHOLD - 11), Version(0))?;
+        assert_eq!(frequent_now.terms[rare.as_slice()].latest(), Some(FREQUENT_TERM_THRESHOLD));
+        let retired = frequent_now.apply(Version(4), change(-1), Version(0))?;
+        assert_eq!(retired.terms[rare.as_slice()].latest(), None);
+        assert!(retired.terms.contains_key(frequent.as_slice()));
+        Ok(())
     }
 
     #[test]
