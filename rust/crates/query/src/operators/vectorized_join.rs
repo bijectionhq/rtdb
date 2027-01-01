@@ -113,24 +113,26 @@ enum BuildPositions {
 
 impl BuildPositions {
     fn layout(batches: &[ColumnBatch]) -> Option<Self> {
-        let mut pages = batches.iter().enumerate().filter(|(_, page)| page.len != 0);
+        let mut pages = batches.iter().enumerate().filter(|(_, page)| vectorized_join_step::nonempty(page.len));
         let (first, page) = pages.next()?;
         let Some((last, tail)) = pages.next_back() else { return Some(Self::Page(first)); };
         let width = page.len;
-        if first == 0 && width.is_power_of_two() && tail.len <= width
-            && batches.get(1..last)?.iter().all(|page| page.len == width)
-        {
-            return Some(Self::Blocks { shift: width.trailing_zeros(), mask: width - 1 });
+        if vectorized_join_step::block_candidate(first, width.is_power_of_two(), tail.len, width) {
+            let uniform = batches.get(1..last)?.iter().all(|page| page.len == width);
+            if let Some(mask) = vectorized_join_step::block_mask(width, uniform) {
+                return Some(Self::Blocks { shift: width.trailing_zeros(), mask });
+            }
         }
         u32::try_from(last).ok()?;
         Some(Self::Explicit(Vec::new()))
     }
 
     fn row_bytes(&self) -> usize {
-        match self {
-            Self::Page(_) | Self::Blocks { .. } => 0,
-            Self::Explicit(_) => size_of::<(u32, u32)>(),
-        }
+        let explicit = match self {
+            Self::Page(_) | Self::Blocks { .. } => false,
+            Self::Explicit(_) => true,
+        };
+        vectorized_join_step::position_width(explicit, size_of::<(u32, u32)>())
     }
 
     #[inline]

@@ -183,3 +183,27 @@ mod tests {
         assert!(!hash_matches(u32::MAX, 0x7fff_ffff));
     }
 }
+
+/// Check the endpoints before scanning the interior pages.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (first == 0 && power_of_two && tail <= width),
+))]
+pub(super) fn block_candidate(first: usize, power_of_two: bool, tail: usize, width: usize) -> bool {
+    first == 0 && power_of_two && tail <= width
+}
+
+/// Only a full interior permits addressing rows by a mask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (uniform && width > 0),
+    out matches Some(mask) ==> mask + 1 == width,
+))]
+pub(super) fn block_mask(width: usize, uniform: bool) -> Option<usize> {
+    if uniform { width.checked_sub(1) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if explicit { pair_bytes } else { 0 },
+))]
+pub(super) fn position_width(explicit: bool, pair_bytes: usize) -> usize {
+    if explicit { pair_bytes } else { 0 }
+}

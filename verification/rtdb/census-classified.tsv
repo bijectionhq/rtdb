@@ -27638,6 +27638,7 @@ rust/crates/query/src/operators/vectorized_filter.rs	eval_program_selection	shel
 rust/crates/query/src/operators/vectorized_filter.rs	eval_program_selection_with_config	shell	Returns the result or error selected by vector_eval_outcome and runs the row evaluator only for unsupported predicates.
 rust/crates/query/src/operators/vectorized_filter.rs	eval_program_truth	shell	Passes the execution context morsel configuration to eval_program_truth_with_config.
 rust/crates/query/src/operators/vectorized_filter.rs	eval_program_truth_with_config	shell	Returns the result or error selected by vector_eval_outcome and runs the row evaluator only for unsupported predicates.
+rust/crates/query/src/operators/vectorized_filter.rs	eval_text_like	shell	Binds Arrow text and executes the matcher selected by text_test or the compiled pattern. TruthRows handles nulls and negation.
 rust/crates/query/src/operators/vectorized_filter.rs	exact_nulls	shell	names the Arrow types whose null buffer is exact
 rust/crates/query/src/operators/vectorized_filter.rs	filter_morsel	shell	morsel_ends and selection_drops decide
 rust/crates/query/src/operators/vectorized_filter.rs	flat_cells	shell	downcasts the array for each kind of cell
@@ -27660,6 +27661,7 @@ rust/crates/query/src/operators/vectorized_filter.rs	map	shell	applies a step to
 rust/crates/query/src/operators/vectorized_filter.rs	matched_members	shell	the scan kernel of each kind of cell decides
 rust/crates/query/src/operators/vectorized_filter.rs	matched_pairs	shell	the scan kernel of each kind of cell decides
 rust/crates/query/src/operators/vectorized_filter.rs	matched_scalar	shell	the scan kernel of each kind of cell decides
+rust/crates/query/src/operators/vectorized_filter.rs	matched_text	shell	Reads valid Arrow cells lazily and polls cancellation through rows_where. text_passes selects passing lanes.
 rust/crates/query/src/operators/vectorized_filter.rs	morsel_truth	shell	slices one morsel and evaluates it
 rust/crates/query/src/operators/vectorized_filter.rs	named_sides	shell	member_sides decides
 rust/crates/query/src/operators/vectorized_filter.rs	presence	shell	both decides; dispatches by the null buffers that are there
@@ -27676,6 +27678,7 @@ rust/crates/query/src/operators/vectorized_filter.rs	try_eval_truth_bits	shell	d
 rust/crates/query/src/operators/vectorized_filter.rs	try_eval_truth_serial	shell	evaluates the page and copies its truth
 rust/crates/query/src/operators/vectorized_filter.rs	try_eval_truth_with_config	shell	admits_morsels decides; runs the morsels and joins their rows
 rust/crates/query/src/operators/vectorized_filter.rs	try_filter_batch_parallel	shell	parallel_stages decides; runs filter_morsel over the morsels
+rust/crates/query/src/operators/vectorized_filter.rs	try_stage_selection	shell	Runs funded kernels and records counts. morsel_ends controls early termination and selection_failure routes lease errors.
 rust/crates/query/src/operators/vectorized_filter.rs	unwrap_literal_or_param	shell	projects the value of a literal or a bound parameter
 rust/crates/query/src/operators/vectorized_filter.rs	values_of	shell	downcasts an Arrow array to its cells
 rust/crates/query/src/operators/vectorized_filter.rs	equality_bits	shell	Passes the bits of the float to float_bits::numeric, which joins the zeros and the NaNs.
@@ -27690,11 +27693,13 @@ rust/crates/query/src/operators/vectorized_join.rs	find_word	shell	projects the 
 rust/crates/query/src/operators/vectorized_join.rs	first_of	shell	probes by key representation and inserts on vacancy
 rust/crates/query/src/operators/vectorized_join.rs	held_bytes	shell	borrows the indexed Arrow value in the bound column representation
 rust/crates/query/src/operators/vectorized_join.rs	insert_first	shell	stores the first occurrence in the selected slot table and reports inconsistent storage
+rust/crates/query/src/operators/vectorized_join.rs	layout	shell	Enumerates nonempty batches and checks page widths. block_candidate and block_mask decide implicit block addressing.
 rust/crates/query/src/operators/vectorized_join.rs	page	shell	borrows the build page at the supplied position
 rust/crates/query/src/operators/vectorized_join.rs	populate	shell	walks build pages in order, checks cancellation and appends each numbered row
 rust/crates/query/src/operators/vectorized_join.rs	position	shell	widens a stored page and row pair
 rust/crates/query/src/operators/vectorized_join.rs	reservation_bytes	shell	supplies concrete layout widths to checked array and index sizing
 rust/crates/query/src/operators/vectorized_join.rs	reserve_index	shell	acquires both memory reservations for the build
+rust/crates/query/src/operators/vectorized_join.rs	row_bytes	shell	Projects the storage variant and native pair size into position_width.
 rust/crates/query/src/operators/vectorized_join.rs	rows	shell	follows row links and projects stored positions
 rust/crates/query/src/operators/vectorized_join.rs	try_build	shell	holds the reservations while populating the chosen slot storage
 rust/crates/query/src/operators/window.rs	admit	shell	covers the storage under the one reservation

@@ -134,3 +134,46 @@ pub(super) fn morsel_ends(kept: usize) -> bool {
 pub(super) fn member_sides(on_true: bool, on_false: bool, value: bool) -> (bool, bool) {
     (on_true || value, on_false || !value)
 }
+
+/// Only exhaustion while funding the final bitmap permits a retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if exhausted { Ok::<Option<T>, E>(None) } else { Err::<Option<T>, E>(error) },
+))]
+pub(super) fn selection_failure<T, E>(exhausted: bool, error: E) -> Result<Option<T>, E> {
+    if exhausted { Ok(None) } else { Err(error) }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum TextTest { Exact, Prefix, Suffix, Contains }
+
+/// Only unescaped, case-sensitive runs with wildcards confined to the edges use byte tests.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (folded || escaped || interior),
+    out matches Some(test) ==> (
+        (test is Exact <==> (!leading && !trailing))
+        && (test is Prefix <==> (!leading && trailing))
+        && (test is Suffix <==> (leading && !trailing))
+        && (test is Contains <==> (leading && trailing))
+    ),
+))]
+pub(super) fn text_test(
+    folded: bool, escaped: bool, interior: bool, leading: bool, trailing: bool,
+) -> Option<TextTest> {
+    if folded || escaped || interior { return None; }
+    Some(match (leading, trailing) {
+        (false, false) => TextTest::Exact,
+        (false, true) => TextTest::Prefix,
+        (true, false) => TextTest::Suffix,
+        (true, true) => TextTest::Contains,
+    })
+}
+
+/// Null cells have no matcher result and never set a passing bit.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> result == Some(true)))]
+pub(super) fn text_passes(result: Option<bool>) -> bool {
+    match result {
+        Some(hit) => hit,
+        None => false,
+    }
+}

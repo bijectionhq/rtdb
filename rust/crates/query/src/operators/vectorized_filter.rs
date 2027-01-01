@@ -225,10 +225,7 @@ pub(super) fn try_stage_selection(
     let lease = super::sole(&mut reservation)?;
     let bound = PredicateSelection::bitmap_bound(len);
     if let Err(error) = lease.cover(bound) {
-        if error.is_memory_exhausted() {
-            return Ok(None);
-        }
-        return Err(error);
+        return step::selection_failure(error.is_memory_exhausted(), error);
     }
     let bits = BooleanBuffer::new(Buffer::from_vec(words), 0, len);
     let selection = PredicateSelection::settled(bits, reservation)?;
@@ -852,14 +849,17 @@ fn eval_text_like(
         LikePattern::Compiled(program) => matched_text(cells, execution, |text| program.is_match(text))?,
         LikePattern::Dynamic(node) => {
             let Some(Value::Utf8(pattern)) = unwrap_literal_or_param(node, execution) else { return Ok(None) };
-            if case_insensitive || escape.is_some_and(|marker| pattern.contains(marker)) { return Ok(None); }
             let run = pattern.trim_matches('%');
-            if run.contains(['%', '_']) { return Ok(None); }
-            match (pattern.starts_with('%'), pattern.ends_with('%')) {
-                (false, false) => matched_text(cells, execution, |text| text == run)?,
-                (false, true) => matched_text(cells, execution, |text| text.starts_with(run))?,
-                (true, false) => matched_text(cells, execution, |text| text.ends_with(run))?,
-                (true, true) => matched_text(cells, execution, |text| text.contains(run))?,
+            let test = step::text_test(
+                case_insensitive, escape.is_some_and(|marker| pattern.contains(marker)),
+                run.contains(['%', '_']), pattern.starts_with('%'), pattern.ends_with('%'),
+            );
+            match test {
+                None => return Ok(None),
+                Some(step::TextTest::Exact) => matched_text(cells, execution, |text| text == run)?,
+                Some(step::TextTest::Prefix) => matched_text(cells, execution, |text| text.starts_with(run))?,
+                Some(step::TextTest::Suffix) => matched_text(cells, execution, |text| text.ends_with(run))?,
+                Some(step::TextTest::Contains) => matched_text(cells, execution, |text| text.contains(run))?,
             }
         }
     };
@@ -870,7 +870,11 @@ fn eval_text_like(
 fn matched_text(
     cells: &StringArray, execution: &ExpressionExecution, matches: impl Fn(&str) -> bool,
 ) -> Result<Vec<u64>> {
-    rows_where(cells.len(), |row| cells.is_valid(row) && matches(cells.value(row)), || execution.context.check_cancelled())
+    rows_where(
+        cells.len(),
+        |row| step::text_passes(cells.is_valid(row).then(|| matches(cells.value(row)))),
+        || execution.context.check_cancelled(),
+    )
 }
 
 fn joined_truth(

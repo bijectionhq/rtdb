@@ -139,3 +139,11 @@ fn dense_holes_duplicates_and_sparse_extremes_match_the_input_ordinals() {
         }
     }
 }
+
+#[test]
+fn block_addressing_accepts_full_tails_and_single_row_pages() {
+    assert!(vectorized_join_step::block_candidate(0, true, 1, 1));
+    assert_eq!(vectorized_join_step::block_mask(1, true), Some(0));
+    assert_eq!(vectorized_join_step::block_mask(0, true), None);
+    assert_eq!(vectorized_join_step::block_mask(4, false), None);
+}

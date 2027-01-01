@@ -143,3 +143,9 @@ fn arrow_like_matches_the_evaluator_for_rebound_runs_escapes_case_and_nulls() {
         }
     }
 }
+
+#[test]
+fn selection_funding_retries_only_exhaustion() {
+    assert_eq!(step::selection_failure::<(), _>(true, 7), Ok(None));
+    assert_eq!(step::selection_failure::<(), _>(false, 7), Err(7));
+}

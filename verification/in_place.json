@@ -136942,6 +136942,12 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::operators::vectorized_filter::vectorized_filter_step::selection_failure": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+        "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_passes": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+        "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_test": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::block_candidate": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::block_mask": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query::operators::vectorized_join::vectorized_join_step::position_width": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
         "rtdb_query::operators::sort::flat_order::flat_order_step::bucket_work": "rust/crates/query/src/operators/sort/flat_order_step.rs",
         "rtdb_query::operators::sort::flat_order::flat_order_step::byte_bucket": "rust/crates/query/src/operators/sort/flat_order_step.rs",
         "rtdb_query::operators::sort::flat_order::flat_order_step::common_bytes": "rust/crates/query/src/operators/sort/flat_order_step.rs",
@@ -138734,6 +138740,42 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_vectorized_filter_selection_failure": {
+          "function": "rtdb_query::operators::vectorized_filter::vectorized_filter_step::selection_failure",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+          "find": "if exhausted { Ok(None) } else { Err(error) }",
+          "replace": "if !exhausted { Ok(None) } else { Err(error) }"
+        },
+        "query_vectorized_filter_text_passes": {
+          "function": "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_passes",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+          "find": "Some(hit) => hit",
+          "replace": "Some(hit) => !hit"
+        },
+        "query_vectorized_filter_text_test": {
+          "function": "rtdb_query::operators::vectorized_filter::vectorized_filter_step::text_test",
+          "file": "rust/crates/query/src/operators/vectorized_filter/vectorized_filter_step.rs",
+          "find": "(false, true) => TextTest::Prefix",
+          "replace": "(false, true) => TextTest::Suffix"
+        },
+        "query_vectorized_join_block_candidate": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::block_candidate",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "    first == 0 && power_of_two && tail <= width\n}",
+          "replace": "    first == 0 && power_of_two && tail < width\n}"
+        },
+        "query_vectorized_join_block_mask": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::block_mask",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "if uniform { width.checked_sub(1) }",
+          "replace": "if uniform { width.checked_sub(2) }"
+        },
+        "query_vectorized_join_position_width": {
+          "function": "rtdb_query::operators::vectorized_join::vectorized_join_step::position_width",
+          "file": "rust/crates/query/src/operators/vectorized_join/vectorized_join_step.rs",
+          "find": "    if explicit { pair_bytes } else { 0 }\n}",
+          "replace": "    if explicit { 0 } else { pair_bytes }\n}"
+        },
         "query_byte_order_bucket_work": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::bucket_work",
           "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
