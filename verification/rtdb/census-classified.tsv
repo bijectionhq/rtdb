@@ -20635,6 +20635,7 @@ rust/crates/gc/src/root_names.rs	recall	shell	Looks up the catalog and its assig
 rust/crates/geometry/src/errors.rs	geometry_error	shell	Translates Datum's error kind into a typed spatial code and transfers the original message.
 rust/crates/geometry/src/spatial_read.rs	decode_location	shell	Delegates tagged location admission to Datum and translates its error.
 rust/crates/geometry/src/spatial_read.rs	encode_geometry	shell	Frames canonical WKB with the stored geometry tag.
+rust/crates/geometry/src/spatial_read.rs	invalid	shell	Forwards the supplied wording to Anomaly::from_code with the fixed invalid spatial code.
 rust/crates/geometry/src/spatial_read.rs	parse_predicate	shell	Delegates predicate admission to Datum and translates its error.
 rust/crates/geometry/src/spatial_read.rs	prepare_geometry	shell	Passes reservations to the caller and returns its original refusal with the recovered geometry.
 rust/crates/grpc/src/flight/arrow.rs	add	shell	maps checked Flight addition to the allocation status
@@ -28934,6 +28935,7 @@ rust/crates/read-tiers/src/disk_cache/lifetime.rs	io	shell	Constructs the typed 
 rust/crates/read-tiers/src/disk_cache/lifetime.rs	read_lifetime	shell	Projects filesystem and UUID results for read_failure, decoded and record_id.
 rust/crates/read-tiers/src/peer_server.rs	idle_channel	shell	Tries live channels while try_idle permits reuse and clears stale routes.
 rust/crates/read-tiers/src/read_tiers.rs	copy_peer	shell	Writes each next_chunk to staging and returns the terminal offset and digest.
+rust/crates/read-token/src/lib.rs	binding	shell	Builds the record binding from the payload purpose, database bytes and generation in that order.
 rust/crates/read-token/src/lib.rs	generation	shell	projects the generation from validated token parts
 rust/crates/read-token/src/lib.rs	open	shell	checks the named generation and opens the bound record
 rust/crates/read-token/src/lib.rs	parts	shell	validates the locator, record framing and payload size
@@ -29440,8 +29442,17 @@ rust/crates/recovery-proof/src/cose.rs	encode_generation	shell	Writes the genera
 rust/crates/recovery-proof/src/cose.rs	held_word	shell	Projects HeldRows for rows_word.
 rust/crates/recovery-proof/src/lib.rs	fault	shell	Constructs a typed recovery evidence anomaly.
 rust/crates/register-schema/src/register.rs	as_str	shell	lends the text of a scope name that scope_component! declares
+rust/crates/register-schema/src/register.rs	base	shell	Passes scope, owner and family through check_component and bounds the formatted namespace with check_key_bounds.
+rust/crates/register-schema/src/register.rs	check_component	shell	Maps key_step component admission to the register key anomaly on refusal.
+rust/crates/register-schema/src/register.rs	check_key_bounds	shell	Maps key_step length admission to the register key anomaly on refusal.
 rust/crates/register-schema/src/register.rs	fmt	shell	writes the text of a scope name that scope_component! declares, or the simple hex of a database id
+rust/crates/register-schema/src/register.rs	invalid_key	shell	Formats the rejected key and attaches the fixed register key error code.
+rust/crates/register-schema/src/register.rs	key	shell	Wraps the assembled path as a RegisterKey after check_key_bounds.
 rust/crates/register-schema/src/register.rs	new	shell	wraps the given text as a scope name that scope_component! declares
+rust/crates/register-schema/src/register.rs	parse	shell	Forwards length, family membership and address syntax to key_step before wrapping the original key.
+rust/crates/register-schema/src/register.rs	path	shell	Appends the checked suffix segments to the family base in input order.
+rust/crates/register-schema/src/register.rs	prefix	shell	Appends the prefix separator and applies check_key_bounds to the resulting path.
+rust/crates/register-schema/src/register.rs	segment	shell	Formats one slash-prefixed segment after check_component succeeds.
 rust/crates/resolve/src/lower.rs	catalog_effects	shell	merges tables and index edits in the order of lower_step::created_before
 rust/crates/resolve/src/lower.rs	declared_schema	shell	strips the null leg of the declared type of _id
 rust/crates/resolve/src/lower.rs	index_edit	shell	translates one index edit to its declaration and refuses an ordered index without a column
