@@ -14782,6 +14782,13 @@ rust/crates/flight-sql/src/upload.rs	upload_prepared_update	shell	runs the prepa
 rust/crates/flight-sql/src/upload.rs	upload_query_arguments	shell	binds the arguments that query_arguments keeps
 rust/crates/flight-sql/src/upload.rs	upload_statement	shell	settles the grant by query_charge and shared_charge, then runs the update
 rust/crates/flight-sql/src/upload.rs	validate_ingest	shell	is_foreign_catalog decides; then the fixed refusals of a target
+rust/crates/value/src/error.rs	cut_undone	shell	Supplies the cut refusal message and restore evidence to undone_by.
+rust/crates/value/src/error.rs	erased	shell	Formats the erased unit as hex and retains the original bytes in the conflict.
+rust/crates/value/src/error.rs	undone_by	shell	Attaches the restore facts to a CutUndone anomaly under the supplied code name.
+rust/crates/value/src/error/facts.rs	with_held_scope	shell	Supplies a present scope to with_scope.
+rust/crates/value/src/error/facts.rs	with_scope	shell	Renders the optional database, writer epoch, pool and cell into diagnostic context.
+rust/crates/value/src/error/facts.rs	with_undone	shell	Attaches the hex database, marker, cap and reading::cut_time to the refusal.
+rust/crates/value/src/model.rs	normalize_leaf	shell	Writes canonical_point, scalar and vector results into the native samples.
 rust/crates/writer/src/flush_cut/mod.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
 rust/crates/writer/src/flush_cut/mod.rs	cancelled	shell	puts one fixed error code and its text together
 rust/crates/writer/src/flush_cut/mod.rs	check_cancelled	shell	refuses where the token is cancelled
@@ -40091,7 +40098,7 @@ rust/crates/value/src/model.rs	heap_bytes	shell	Reads the heap count from payloa
 rust/crates/value/src/model.rs	held_bytes	shell	Passes the slot size and heap_bytes to charge::plus.
 rust/crates/value/src/model.rs	normalize_f32s	shell	Passes each vector component through canonical_component and stores the returned bits.
 rust/crates/value/src/model.rs	normalize_f64	shell	Passes the native bits to float_bits::canonical and stores the returned bits.
-rust/crates/value/src/model.rs	normalize_floats	shell	Visits the floating samples in scalars, points, vectors, lists and struct values, leaving all other variants alone.
+rust/crates/value/src/model.rs	normalize_floats	shell	Traverses list and struct children and passes leaves to normalize_leaf.
 rust/crates/value/src/model.rs	of_bits	shell	Wraps the native from_bits conversion at the requested width.
 rust/crates/value/src/model.rs	order_key	shell	Widens the native sample to f64 and passes it to float_order::f64_key.
 rust/crates/value/src/model.rs	partial_cmp	shell	Wraps the total comparison in Some.

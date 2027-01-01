@@ -234853,7 +234853,8 @@
         "rtdb_value::valid_time::gap_at": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::kept_parts": "rust/crates/value/src/valid_time.rs",
         "rtdb_value::valid_time::one_more_part": "rust/crates/value/src/valid_time.rs",
-        "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
+        "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs",
+        "rtdb_value::model::canonical_point": "rust/crates/value/src/model.rs"
       },
       "controls": {
         "a_canonical_nan_is_infinite": {
@@ -237073,6 +237074,13 @@
           "find": "        Ok((value, rest))\n",
           "replace": "        Ok((value, middle))\n",
           "defect": "Leave the bytes of the second field to be read again."
+        },
+        "value_canonical_point_l2": {
+          "function": "rtdb_value::model::canonical_point",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "canonical(lon), crate::float_bits::canonical(lat)",
+          "replace": "canonical(lon), crate::float_bits::canonical(lon)",
+          "defect": "Replace latitude with longitude"
         }
       }
     },

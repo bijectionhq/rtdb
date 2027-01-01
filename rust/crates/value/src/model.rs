@@ -229,14 +229,24 @@ impl Value {
 
     fn normalize_floats(&mut self) {
         match self {
-            Self::Float64(value) => normalize_f64(value),
-            Self::Point { lon, lat } => { normalize_f64(lon); normalize_f64(lat); }
-            Self::Vector(values) => normalize_f32s(values),
             Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
             Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
-            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_) | Self::Timestamp(_)
-            | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => {}
+            leaf => normalize_leaf(leaf),
         }
+    }
+}
+
+fn normalize_leaf(value: &mut Value) {
+    match value {
+        Value::Vector(values) => normalize_f32s(values),
+        Value::Float64(value) => normalize_f64(value),
+        Value::Point { lon, lat } => {
+            let (x, y) = canonical_point(lon.bits(), lat.bits());
+            *lon = F64::of_bits(x);
+            *lat = F64::of_bits(y);
+        }
+        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Utf8(_) | Value::Binary(_) | Value::Timestamp(_)
+        | Value::Id(_) | Value::Decimal { .. } | Value::Geometry(_) | Value::List(_) | Value::Struct(_) => {}
     }
 }
 
@@ -362,6 +372,14 @@ impl ColumnType {
         let (precision, scale) = decimal_digits(precision, scale)?;
         Some(Self::Decimal { precision, scale })
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == crate::float_bits::canonical_of(lon),
+    out.1 == crate::float_bits::canonical_of(lat),
+))]
+fn canonical_point(lon: u64, lat: u64) -> (u64, u64) {
+    (crate::float_bits::canonical(lon), crate::float_bits::canonical(lat))
 }
 
 fn normalize_f64(value: &mut F64) {
