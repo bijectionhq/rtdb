@@ -119,6 +119,13 @@ impl Partition {
         self.read.meta().definitions().index_declarations(self.index_basis())
     }
 
+    /// Ordered and active side indexes of one scanned table at the admitted cut.
+    pub fn table_index_declarations<'a>(
+        &'a self, table: &'a TableRef,
+    ) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + 'a {
+        self.read.meta().definitions().table_index_declarations(table, self.index_basis())
+    }
+
     /// The ordered or active side-index declaration in force at the admitted cut.
     pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.read.meta().definitions().index_declaration(table, name, self.index_basis())

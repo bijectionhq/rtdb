@@ -54,6 +54,7 @@ impl CompiledQuery {
 /// The plan already owns the scan and its column definitions.
 pub(crate) struct PlanReads {
     scans: Box<[Arc<Relation>]>,
+    index_claims: bool,
     requirement: ReadRequirement,
 }
 
@@ -99,21 +100,25 @@ impl ReadRequirement {
 impl PlanReads {
     fn of(physical: &PhysicalNode) -> Self {
         let mut scans = Vec::<Arc<Relation>>::new();
+        let mut index_claims = false;
         let mut requirement = ReadRequirement::ScanKeys;
         let mut pending = vec![physical];
         while let Some(node) = pending.pop() {
             requirement.include(node.logical());
-            if let Some(table) = scan_table(node.logical())
-                && !scans.iter().any(|scan| scan_table(scan) == Some(table))
-            {
-                scans.push(Arc::clone(node.logical()));
+            if let RelationNode::Scan(scan) = node.logical().node() {
+                index_claims |= !scan.access.is_plain();
+                if !scans.iter().any(|held| scan_table(held) == Some(&scan.table)) {
+                    scans.push(Arc::clone(node.logical()));
+                }
             }
             pending.extend(node.children().iter().rev().map(Arc::as_ref));
         }
-        Self { scans: scans.into_boxed_slice(), requirement }
+        Self { scans: scans.into_boxed_slice(), index_claims, requirement }
     }
 
     pub(crate) fn has_tables(&self) -> bool { !self.scans.is_empty() }
+
+    pub(crate) fn has_index_claims(&self) -> bool { self.index_claims }
 
     pub(crate) fn has_search_score(&self) -> bool { self.requirement == ReadRequirement::SearchScore }
 
@@ -125,8 +130,12 @@ impl PlanReads {
         }
     }
 
+    pub(crate) fn scan_bindings(&self) -> impl Iterator<Item = &TableBinding> {
+        self.scans.iter().filter_map(|scan| scan_table(scan))
+    }
+
     pub(crate) fn tables(&self) -> TableRefs<'_> {
-        let mut tables = self.scans.iter().filter_map(|scan| scan_table(scan));
+        let mut tables = self.scan_bindings();
         let Some(first) = tables.next() else { return TableRefs::Empty; };
         let Some(second) = tables.next() else { return TableRefs::One([first]); };
         if self.scans.len() == 2 { return TableRefs::Pair([first, second]); }

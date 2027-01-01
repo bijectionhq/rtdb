@@ -474,14 +474,17 @@ impl PreparedQuery {
     }
 
     fn claimed_relation(&self, context: &QueryContext) -> Result<Arc<Relation>> {
-        if context.side_indexes().is_empty() { return Ok(Arc::clone(self.relation())); }
-        let declarations = collect_index_declarations(&context.catalog);
+        let reads = self.compiled.reads(&self.physical);
+        let declarations = if context.side_indexes().is_empty() || context.visibility().restricts_table() {
+            std::collections::BTreeMap::new()
+        } else {
+            collect_index_declarations(&context.catalog, reads.scan_bindings())
+        };
+        // A claim on any occurrence, including a repeated scan, must be reselected at this cut.
+        if declarations.is_empty() && !reads.has_index_claims() { return Ok(Arc::clone(self.relation())); }
         let providers = context.side_indexes().claim_providers();
         rtdb_plan::side_index::attach_claims_where(Arc::clone(self.relation()), &providers, &declarations, &|scan| {
-            let name = &scan.table.name;
-            let Ok(database) = context.catalog.database(&name.database) else { return false; };
             scan.nullness.is_empty()
-                && !context.visibility().restricts_table()
                 && crate::point_read::access_path::AccessPathSelection::planned(scan, &context.catalog) != rtdb_plan::ScanPath::Points
         })
     }
@@ -1293,21 +1296,22 @@ enum ReportRows {
 }
 impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cancel(); self.finish_trace(); } }
 
-fn collect_index_declarations(
-    catalog: &crate::CatalogSnapshot,
+fn collect_index_declarations<'a>(
+    catalog: &crate::CatalogSnapshot, bindings: impl Iterator<Item = &'a rtdb_plan::TableBinding>,
 ) -> std::collections::BTreeMap<rtdb_plan::QualifiedTable, Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration>> {
     let mut scoped = std::collections::BTreeMap::new();
-    for (db, database) in catalog.database_snapshots() {
+    for binding in bindings {
+        let name = &binding.name;
+        if scoped.contains_key(name) { continue; }
+        let Ok(database) = catalog.database(&name.database) else { continue; };
         let Some((first, rest)) = database.partitions().split_first() else { continue };
         // One payload serves every partition. Equal local generations can encode different definitions.
-        for declaration in first.index_declarations() {
-            if rest.iter().all(|partition| {
-                partition.declaration(&declaration.table, &declaration.name).as_ref() == Some(&declaration)
-            }) {
-                let table = rtdb_plan::QualifiedTable { database: db.clone(), table: declaration.table.clone() };
-                scoped.entry(table).or_insert_with(Vec::new).push(declaration);
-            }
-        }
+        let declarations = first.table_index_declarations(&name.table).filter(|declaration| {
+            declaration.table == name.table && rest.iter().all(|partition| {
+                partition.declaration(&name.table, &declaration.name).as_ref() == Some(declaration)
+            })
+        }).collect::<Vec<_>>();
+        if !declarations.is_empty() { scoped.insert(name.clone(), declarations); }
     }
     scoped
 }
@@ -1502,6 +1506,7 @@ mod tests {
             let reads = compiled.reads(&physical);
             assert!(std::ptr::eq(reads, compiled.reads(&physical)));
             assert_eq!(reads.has_tables(), !names.is_empty());
+            assert!(!reads.has_index_claims());
             let tables = reads.tables();
             let ordered = tables.as_slice().iter().map(|table| table.name.table.table.as_str()).collect::<Vec<_>>();
             assert_eq!(ordered, names);
@@ -1509,6 +1514,77 @@ mod tests {
             assert_eq!(tables.as_slice().len(), expected.len());
             assert!(tables.as_slice().iter().zip(expected).all(|(&actual, found)| std::ptr::eq(actual, found)));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_claim_on_the_second_scan_of_a_table_is_removed_without_its_provider() -> Result<()> {
+        use rtdb_plan::{AccessClaim, ClaimShape, ColumnId, Field, JoinKind, QualifiedTable, Scan, TableBinding, TemporalFilter};
+        let scan = |column, claim| -> Result<_> {
+            let mut access = rtdb_plan::ScanAccess::default();
+            access.set_claim(claim);
+            let name = QualifiedTable { database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("public", "docs") };
+            let field = Field { id: ColumnId(column), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(ScalarType::I64) };
+            Ok(Arc::new(Relation::scan(Scan {
+                table: TableBinding::new(name, None, Default::default()), columns: vec![field], access, predicates: vec![],
+                valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+                clamp_valid_time: false, nullness: Default::default(), includes_expired: false,
+            })?))
+        };
+        let claim = AccessClaim {
+            kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, declaration_name: "body".into(), declaration_generation: 1,
+            shape: ClaimShape::Narrow, cost: 1, payload: vec![],
+        };
+        let query = PreparedQuery::new(Arc::new(Relation::join(scan(1, None)?, scan(2, Some(claim))?, JoinKind::Cross, None)?))?;
+        let reads = query.compiled.reads(&query.physical);
+        assert_eq!(reads.scan_bindings().count(), 1);
+        assert!(reads.has_index_claims());
+        let context = QueryContext::new(empty_catalog()?, MemoryBudget::new(1 << 24), rtdb_value::timestamp::Timestamp(10), "UTC",
+            rtdb_domain::scope::ScopeFilter::Database, crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
+        let selected = query.claimed_relation(&context)?;
+        assert!(!Arc::ptr_eq(&selected, query.relation()));
+        assert!(!CompiledQuery::new().reads(&PhysicalNode::lower(selected)).has_index_claims());
+        assert!(reads.has_index_claims());
+        Ok(())
+    }
+
+    #[test]
+    fn scans_select_full_declarations_only_from_their_database_and_all_its_partitions() -> Result<()> {
+        use rtdb_fold_persisted::{PartitionState, meta::BranchTable, read::{over_bare_snapshot, read}};
+        use rtdb_plan::{QualifiedTable, TableBinding};
+        use rtdb_schema_vocab::index_declaration::{IndexDeclaration, SEARCH_KIND};
+        use rtdb_storage_encoding::{coord::{Cut, TimedCut}, id::TableRef};
+        use rtdb_value::timestamp::Timestamp;
+
+        let table = TableRef::new("public", "docs");
+        let binding = |db: &str| TableBinding::new(QualifiedTable { database: db.into(), table: table.clone() }, None, Default::default());
+        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let head = over_bare_snapshot(state.value().snapshot()).into_head();
+        let cut = TimedCut { basis: Cut::new([0; 16], 1), system_time: Timestamp(10) };
+        let partition = |spec: &[u8]| -> Result<_> {
+            let search = IndexDeclaration {
+                table: table.clone(), name: "body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
+                partition_columns: vec![], generation: 1, spec: spec.to_vec(),
+            };
+            let definition = BranchTable { side_indexes: [(search.name.clone(), search)].into(), ..Default::default() };
+            let meta = head.meta.advance(cut)?.define(table.clone(), definition, Timestamp::MIN)?;
+            read(&head.clone().with_meta(Arc::new(meta)), None, cut)
+        };
+        let pool = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let database = |reads| crate::DatabaseSnapshot::new(reads, Arc::clone(&pool), crate::open_source);
+        let catalog = crate::CatalogSnapshot::new("a", [
+            ("a".into(), database(vec![partition(b"simple")?, partition(b"simple")?])),
+            ("b".into(), database(vec![partition(b"simple")?, partition(b"english")?])),
+            ("c".into(), database(vec![partition(b"english")?])),
+        ].into())?;
+        let (a, b, c) = (binding("a"), binding("b"), binding("c"));
+        let scoped = collect_index_declarations(&catalog, [&a, &b, &a].into_iter());
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[&a.name].len(), 1);
+        assert_eq!(scoped[&a.name][0].spec.as_slice(), b"simple");
+        let other = collect_index_declarations(&catalog, [&c].into_iter());
+        assert_eq!(other[&c.name][0].spec.as_slice(), b"english");
         Ok(())
     }
 

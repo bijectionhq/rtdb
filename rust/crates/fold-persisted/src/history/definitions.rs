@@ -156,6 +156,13 @@ impl Definitions {
         self.tables(basis).flat_map(|(table, definition)| self.declarations_of(table, definition, basis)).collect()
     }
 
+    pub(crate) fn table_index_declarations<'a>(
+        &'a self, table: &'a TableRef, basis: Basis,
+    ) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + 'a {
+        self.definition(table, basis).filter(|definition| !definition.dropped).into_iter()
+            .flat_map(move |definition| self.declarations_of(table, definition, basis))
+    }
+
     fn declarations_of<'a>(
         &'a self, table: &'a TableRef, definition: &'a BranchTable, basis: Basis,
     ) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + 'a {
@@ -237,6 +244,44 @@ fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_declarations_match_the_selected_table_and_its_generation_in_the_catalog() -> Result<()> {
+        let docs = TableRef::new("public", "docs");
+        let other = TableRef::new("other", "docs");
+        let index = IndexDefinition { name: "by_owner".into(), column: "owner".into(), additional_columns: vec!["date".into()] };
+        let table = |name: &TableRef, generation| {
+            let search = rtdb_schema_vocab::index_declaration::IndexDeclaration {
+                table: name.clone(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, name: "body".into(),
+                columns: vec!["body".into()], partition_columns: vec![], generation, spec: b"simple".to_vec(),
+            };
+            BranchTable {
+                indexes: [(index.name.clone(), index.clone())].into(), side_indexes: [(search.name.clone(), search)].into(),
+                ..BranchTable::default()
+            }
+        };
+        let cut = |at: u64| Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+        let mut definitions = Definitions::default();
+        definitions.define(other.clone(), table(&other, 1), cut(1), Timestamp::MIN, 8)?;
+        definitions.define(docs.clone(), table(&docs, 2), cut(2), Timestamp::MIN, 8)?;
+        definitions.define(docs.clone(), BranchTable { dropped: true, generation: 3, ..Default::default() }, cut(3), Timestamp::MIN, 8)?;
+        definitions.define(docs.clone(), BranchTable { generation: 3, ..table(&docs, 4) }, cut(4), Timestamp::MIN, 8)?;
+        for at in 1..=4 {
+            let basis = cut(at).basis;
+            let scoped = definitions.table_index_declarations(&docs, basis).collect::<Vec<_>>();
+            let catalog = definitions.index_declarations(basis).into_iter().filter(|entry| entry.table == docs).collect::<Vec<_>>();
+            assert_eq!(scoped, catalog);
+            if at == 2 || at == 4 {
+                assert_eq!(scoped.len(), 2);
+                assert_eq!(scoped[0], index.declaration(&docs, at));
+                assert_eq!((scoped[1].name.as_str(), scoped[1].generation), ("body", at));
+            } else {
+                assert!(scoped.is_empty());
+            }
+        }
+        assert_eq!(definitions.table_index_declarations(&docs, Basis::new([2; 16], 4)).count(), 0);
+        Ok(())
+    }
 
     #[test]
     fn an_index_declared_again_after_a_drop_in_the_same_record_starts_a_new_run() {
