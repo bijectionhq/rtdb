@@ -149,6 +149,39 @@ pub(super) fn show_positions(requested: bool, evidence: bool) -> bool {
     requested && evidence
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (!compact && start + count <= len),
+        out matches Some(end) ==> end == start + count,
+))]
+pub(crate) fn iid_end(compact: bool, start: usize, count: usize, len: usize) -> Option<usize> {
+    if compact { return None; }
+    let end = start.checked_add(count)?;
+    if end <= len { Some(end) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (source.0 == handle && source.1 as int == position),
+))]
+pub(crate) fn iid_at(source: (u32, u32), handle: u32, position: usize) -> bool {
+    source.0 == handle && source.1 as usize == position
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (fixed_16 && nulls == 0),
+))]
+pub(crate) fn reuse_iids(fixed_16: bool, nulls: usize) -> bool {
+    fixed_16 && nulls == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is None) <==> end > len,
+        out matches Some(whole) ==> (whole <==> start == 0 && end == len),
+))]
+pub(crate) fn whole_iids(start: usize, end: usize, len: usize) -> Option<bool> {
+    if end > len { return None; }
+    Some(start == 0 && end == len)
+}
+
 #[cfg(test)]
 #[test]
 fn first_backing_changes_funding_for_subsequent_columns() {
@@ -158,4 +191,20 @@ fn first_backing_changes_funding_for_subsequent_columns() {
     assert!(matches!(funding(None::<u8>, true), Funding::Reserve));
     assert!(!show_positions(true, false));
     assert!(show_positions(true, true));
+}
+
+#[cfg(test)]
+#[test]
+fn iid_reuse_requires_contiguous_event_positions_in_one_batch() {
+    assert_eq!(iid_end(false, 2, 3, 5), Some(5));
+    assert_eq!(iid_end(true, 2, 3, 5), None);
+    assert_eq!(iid_end(false, usize::MAX, 1, usize::MAX), None);
+    assert!(iid_at((1, 2), 1, 2));
+    assert!(!iid_at((0, 2), 1, 2));
+    assert!(!iid_at((1, 3), 1, 2));
+    assert!(!reuse_iids(true, 1));
+    assert!(!reuse_iids(false, 0));
+    assert_eq!(whole_iids(0, 5, 5), Some(true));
+    assert_eq!(whole_iids(2, 5, 5), Some(false));
+    assert_eq!(whole_iids(0, 5, 4), None);
 }

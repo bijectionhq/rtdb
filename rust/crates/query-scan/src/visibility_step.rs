@@ -68,3 +68,20 @@ pub(crate) fn decode_expiry(null: bool) -> bool {
 pub(crate) fn expiry_value(micros: Option<i64>) -> Option<Option<i64>> {
     match micros { Some(at) => Some(Some(at)), None => None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (at == None && generation == Some(0u64) && !restricted),
+))]
+pub(crate) fn all_winners(at: Option<i64>, generation: Option<u64>, restricted: bool) -> bool {
+    at.is_none() && matches!(generation, Some(0)) && !restricted
+}
+
+#[cfg(test)]
+#[test]
+fn only_unrestricted_generation_zero_can_skip_winner_checks() {
+    assert!(all_winners(None, Some(0), false));
+    assert!(!all_winners(None, None, false));
+    assert!(!all_winners(None, Some(1), false));
+    assert!(!all_winners(Some(0), Some(0), false));
+    assert!(!all_winners(None, Some(0), true));
+}

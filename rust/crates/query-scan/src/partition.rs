@@ -472,7 +472,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn has_task_plan(&self) -> bool { self.tasks.is_some() }
     pub fn take_task_plan(&mut self) -> Option<ScanTaskPlan> { self.tasks.take() }
     pub fn buffered_pages(&self) -> usize {
-        self.pending.as_ref().map_or(0, |(task, at)| task.groups.iter().skip(*at).filter(|rows| !rows.is_empty()).count())
+        self.pending.as_ref().map_or(0, |(task, at)| task.groups.iter().skip(*at).filter(|rows| partition_step::buffered_group(rows.len())).count())
     }
 
 }
@@ -1507,7 +1507,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// that an earlier historical read can still resolve the page in ordinary version order.
     fn visible_put_span(&self, newest: &EventHeader, through: u64) -> Result<Option<TemporalBounds>> {
         let table = &self.read.scan.table.name.table;
-        if !self.visibility.admits_every_winner() || !self.read.snapshot.admits_unmasked_puts_through(table, through) {
+        let unmasked = self.visibility.admits_every_winner()
+            .then(|| self.read.snapshot.admits_unmasked_puts_through(table, through));
+        if !partition_step::probe_puts(unmasked) {
             return Ok(None);
         }
         let Some(mut probe) = point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, self.read.policy.basis)?
@@ -1526,25 +1528,26 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         group: &mut Vec<ResolvedRow<(u32, u32)>>, reservations: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<Arc<IndexBatch>>> {
         let headers = live.headers();
-        let end = if headers.last().is_some_and(|last| last.iid > upper) {
-            rows.seek(start, |header| header.iid <= upper)?
+        let upper = u128::from_be_bytes(upper.0);
+        let within = |header: &EventHeader| partition_step::within_put_bound(u128::from_be_bytes(header.iid.0), upper);
+        let end = if headers.last().is_some_and(|last| !within(last)) {
+            rows.seek(start, |header| within(&header))?
         } else { headers.len() };
         if puts.distinct {
-            let count = end - start;
-            let bytes = count.checked_mul(std::mem::size_of::<ResolvedRow<(u32, u32)>>())
+            let (count, bytes) = partition_step::put_reservation(start, end, std::mem::size_of::<ResolvedRow<(u32, u32)>>())
                 .ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
             reservations.push(self.read.evaluator.memory().reserve(bytes)?);
             group.reserve_exact(count);
         }
         let (mut batches, mut handles) = (Vec::new(), Vec::new());
-        let one_time = puts.oldest.system_from == puts.newest.system_from;
+        let one_time = partition_step::shared_system_time(puts.oldest.system_from.0, puts.newest.system_from.0);
         let mut at = start;
         while at < end {
             self.read.evaluator.check_cancelled_at(group.len())?;
             let (slot, row) = live.locations().get(at).copied().ok_or_else(row_past_page)?;
-            let source = match handles.get(slot as usize).copied() {
-                Some(handle) if handle != u32::MAX => (handle, row),
-                _ => self.resolve_batch_source(rows, at, &mut handles, &mut batches)?.2,
+            let source = match partition_step::cached_handle(handles.get(slot as usize).copied()) {
+                Some(handle) => (handle, row),
+                None => self.resolve_batch_source(rows, at, &mut handles, &mut batches)?.2,
             };
             let system_time = if one_time { fragment.system_time } else {
                 let from = headers.get(at).ok_or_else(row_past_page)?.system_from;

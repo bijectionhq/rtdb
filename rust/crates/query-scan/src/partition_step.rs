@@ -491,9 +491,74 @@ pub(crate) fn completed_workers<T>(outcome: Option<(T, bool)>) -> Option<T> {
     match outcome { Some((rows, false)) => Some(rows), Some((_, true)) | None => None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rows > 0),
+))]
+pub(crate) fn buffered_group(rows: usize) -> bool {
+    rows != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unmasked == Some(true)),
+))]
+pub(crate) fn probe_puts(unmasked: Option<bool>) -> bool {
+    matches!(unmasked, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (iid <= upper),
+))]
+pub(crate) fn within_put_bound(iid: u128, upper: u128) -> bool {
+    iid <= upper
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (start <= end && (end - start) * width <= usize::MAX),
+        out matches Some((rows, bytes)) ==> rows == end - start && bytes == rows * width,
+))]
+pub(crate) fn put_reservation(start: usize, end: usize, width: usize) -> Option<(usize, usize)> {
+    let rows = end.checked_sub(start)?;
+    let bytes = rows.checked_mul(width)?;
+    Some((rows, bytes))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if slot == Some(u32::MAX) { None } else { slot },
+))]
+pub(crate) fn cached_handle(slot: Option<u32>) -> Option<u32> {
+    match slot {
+        Some(handle) => if handle == u32::MAX { None } else { Some(handle) },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (oldest == newest),
+))]
+pub(crate) fn shared_system_time(oldest: i64, newest: i64) -> bool {
+    oldest == newest
+}
+
 #[cfg(test)]
 mod partition_decisions {
     use super::*;
+
+    #[test]
+    fn put_span_requires_positive_admission_and_checked_capacity() {
+        assert!(!buffered_group(0));
+        assert!(buffered_group(1));
+        assert!(!probe_puts(None));
+        assert!(!probe_puts(Some(false)));
+        assert!(probe_puts(Some(true)));
+        assert!(within_put_bound(7, 7));
+        assert!(!within_put_bound(8, 7));
+        assert_eq!(put_reservation(2, 5, 16), Some((3, 48)));
+        assert_eq!(put_reservation(5, 2, 16), None);
+        assert_eq!(put_reservation(0, usize::MAX, 2), None);
+        assert_eq!(cached_handle(Some(u32::MAX)), None);
+        assert_eq!(cached_handle(Some(0)), Some(0));
+        assert!(!shared_system_time(-1, 0));
+    }
 
     #[test]
     fn a_settled_point_skips_only_its_own_remaining_versions() {

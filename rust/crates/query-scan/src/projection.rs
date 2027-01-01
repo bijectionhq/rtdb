@@ -83,11 +83,9 @@ fn project<'a>(
 fn iid_span<'a>(rows: &[ResolvedRow<(u32, u32)>], batches: &'a [Arc<IndexBatch>]) -> Option<(&'a IndexBatch, Range<usize>)> {
     let (handle, start) = rows.first()?.source;
     let batch = batches.get(handle as usize)?;
-    if batch.is_compact() { return None; }
     let start = start as usize;
-    let end = start.checked_add(rows.len())?;
-    if end > batch.len() { return None; }
-    rows.iter().zip(start..end).all(|(row, position)| row.source.0 == handle && row.source.1 as usize == position)
+    let end = projection_step::iid_end(batch.is_compact(), start, rows.len(), batch.len())?;
+    rows.iter().zip(start..end).all(|(row, position)| projection_step::iid_at(row.source, handle, position))
         .then_some((batch.as_ref(), start..end))
 }
 
@@ -98,11 +96,9 @@ fn iid_column(rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], mem
         let index = funded.schema().index_of("_iid").map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
         let input = funded.column(index)?;
         let array = input.array();
-        if array.data_type() == &DataType::FixedSizeBinary(16) && array.null_count() == 0 {
-            if span.end > array.len() {
-                return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its IID column"));
-            }
-            let whole = span.start == 0 && span.end == array.len();
+        if projection_step::reuse_iids(array.data_type() == &DataType::FixedSizeBinary(16), array.null_count()) {
+            let whole = projection_step::whole_iids(span.start, span.end, array.len())
+                .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its IID column"))?;
             let headers = if whole { 0 } else { projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size()) };
             let field = Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false));
             let logical = from_field(&field)?;

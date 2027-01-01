@@ -151190,7 +151190,18 @@
         "rtdb_query_scan::visibility::visibility_step::hide_redactions": "rust/crates/query-scan/src/visibility_step.rs",
         "rtdb_query_scan::visibility::visibility_step::read_expiry": "rust/crates/query-scan/src/visibility_step.rs",
         "rtdb_query_scan::visibility::visibility_step::same_column": "rust/crates/query-scan/src/visibility_step.rs",
-        "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
+        "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs",
+        "rtdb_query_scan::visibility::visibility_step::all_winners": "rust/crates/query-scan/src/visibility_step.rs",
+        "rtdb_query_scan::partition_step::buffered_group": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::cached_handle": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::iid_at": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::projection::projection_step::iid_end": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::partition_step::probe_puts": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::partition_step::put_reservation": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::reuse_iids": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::partition_step::shared_system_time": "rust/crates/query-scan/src/partition_step.rs",
+        "rtdb_query_scan::projection::projection_step::whole_iids": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::partition_step::within_put_bound": "rust/crates/query-scan/src/partition_step.rs"
       },
       "controls": {
         "point_skips_next_iid": {
@@ -152416,6 +152427,83 @@
           "find": "Order::Less => Order::Less,",
           "replace": "Order::Less => Order::Greater,",
           "defect": "Sort a lesser key behind a greater one."
+        },
+        "query_scan_all_winners": {
+          "function": "rtdb_query_scan::visibility::visibility_step::all_winners",
+          "file": "rust/crates/query-scan/src/visibility_step.rs",
+          "find": "    at.is_none() && matches!(generation, Some(0)) && !restricted\n",
+          "replace": "    at.is_none() && !restricted\n",
+          "defect": "Ignore generation boundaries"
+        },
+        "query_scan_buffered_group": {
+          "function": "rtdb_query_scan::partition_step::buffered_group",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows == 0\n",
+          "defect": "Count empty groups"
+        },
+        "query_scan_cached_handle": {
+          "function": "rtdb_query_scan::partition_step::cached_handle",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "        Some(handle) => if handle == u32::MAX { None } else { Some(handle) },\n",
+          "replace": "        Some(handle) => Some(handle),\n",
+          "defect": "Use an unassigned batch handle"
+        },
+        "query_scan_iid_at": {
+          "function": "rtdb_query_scan::projection::projection_step::iid_at",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    source.0 == handle && source.1 as usize == position\n",
+          "replace": "    source.1 as usize == position\n",
+          "defect": "Accept positions from another batch"
+        },
+        "query_scan_iid_end": {
+          "function": "rtdb_query_scan::projection::projection_step::iid_end",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    if end <= len { Some(end) } else { None }\n",
+          "replace": "    if end < len { Some(end) } else { None }\n",
+          "defect": "Reject a span ending at the batch boundary"
+        },
+        "query_scan_probe_puts": {
+          "function": "rtdb_query_scan::partition_step::probe_puts",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    matches!(unmasked, Some(true))\n",
+          "replace": "    unmasked.is_some()\n",
+          "defect": "Probe masked puts"
+        },
+        "query_scan_put_reservation": {
+          "function": "rtdb_query_scan::partition_step::put_reservation",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    Some((rows, bytes))\n",
+          "replace": "    Some((rows, width))\n",
+          "defect": "Charge only one row"
+        },
+        "query_scan_reuse_iids": {
+          "function": "rtdb_query_scan::projection::projection_step::reuse_iids",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    fixed_16 && nulls == 0\n",
+          "replace": "    fixed_16 || nulls == 0\n",
+          "defect": "Reuse nullable IID arrays"
+        },
+        "query_scan_shared_system_time": {
+          "function": "rtdb_query_scan::partition_step::shared_system_time",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    oldest == newest\n",
+          "replace": "    oldest <= newest\n",
+          "defect": "Reuse the newest time for mixed versions"
+        },
+        "query_scan_whole_iids": {
+          "function": "rtdb_query_scan::projection::projection_step::whole_iids",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    Some(start == 0 && end == len)\n",
+          "replace": "    Some(end == len)\n",
+          "defect": "Treat a suffix as the entire array"
+        },
+        "query_scan_within_put_bound": {
+          "function": "rtdb_query_scan::partition_step::within_put_bound",
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    iid <= upper\n",
+          "replace": "    iid < upper\n",
+          "defect": "Exclude the inclusive upper IID"
         }
       }
     },
