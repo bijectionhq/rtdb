@@ -37,34 +37,38 @@ fn validate_resolved_addresses(
     destination: &Destination,
     check: impl Fn(std::net::SocketAddr) -> Result<()>,
 ) -> Result<()> {
-    let literal = destination.host().parse::<std::net::IpAddr>().ok();
-    for address in addresses {
-        if let Some(socket) = address.as_tcp() {
-            if !crate::outbound_step::resolved_port_matches(socket.port(), destination.port()) {
-                return Err(crate::egress::egress_denied("Resolved address changed the admitted port"));
-            }
-            if literal.is_some_and(|ip| ip != socket.ip()) {
-                return Err(crate::egress::egress_denied("Resolution changed the admitted IP address"));
-            }
-            check(socket)?;
-        }
+    let literal = destination.host().parse::<std::net::IpAddr>();
+    for socket in addresses.iter().filter_map(rtdb_net::NetAddress::as_tcp) {
+        let changed = literal.as_ref().is_ok_and(|ip| *ip != socket.ip());
+        crate::outbound_step::check_resolution(socket.port(), destination.port(), changed).map_err(resolution_error)?;
+        check(socket)?;
     }
     Ok(())
+}
+
+fn resolution_error(reason: crate::outbound_step::ResolutionError) -> Anomaly {
+    use crate::outbound_step::ResolutionError;
+    match reason {
+        ResolutionError::Port => crate::egress::egress_denied("Resolved address changed the admitted port"),
+        ResolutionError::Address => crate::egress::egress_denied("Resolution changed the admitted IP address"),
+    }
+}
+
+fn remaining_budget(clock: &dyn bijection_effects::Monotonic, deadline: bijection_effects::Tick, authority: &str) -> Result<std::time::Duration> {
+    let remaining = deadline - clock.now();
+    crate::outbound_step::dial_budget(remaining.as_nanos(), remaining)
+        .ok_or_else(|| transport_error(format!("Connection timed out for {authority}")))
 }
 
 async fn dial_addresses(
     network: &dyn Network,
     addresses: Vec<rtdb_net::NetAddress>,
-    deadline: bijection_effects::Tick,
+    budget: impl Fn() -> Result<std::time::Duration>,
     authority: &str,
 ) -> Result<NetStream> {
-    let clock = network.monotonic();
     let mut last_error = transport_error(format!("No reachable address for {authority}"));
     for address in addresses {
-        let remaining = deadline - clock.now();
-        if remaining.is_zero() {
-            return Err(transport_error(format!("Connection timed out for {authority}")));
-        }
+        let remaining = budget()?;
         match network.dial(&address, remaining).await {
             Ok(stream) => return Ok(stream),
             Err(error) => last_error = transport_error(format!("Failed to dial {address}: {error}")),
@@ -85,7 +89,9 @@ pub(crate) async fn dial_resolved(
     let addresses = network.resolve(destination.host(), destination.port(), within).await
         .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
     validate_resolved_addresses(&addresses, destination, check)?;
-    dial_addresses(network, addresses, deadline, &authority).await
+    let clock = network.monotonic();
+    let budget = || remaining_budget(clock.as_ref(), deadline, &authority);
+    dial_addresses(network, addresses, budget, &authority).await
 }
 
 pub(crate) fn transport_error(message: impl rtdb_value::error::Wording) -> Anomaly {

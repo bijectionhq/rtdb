@@ -128523,7 +128523,14 @@
         "rtdb_outbound::refresh::refresh_step::fits_margin": "rust/crates/outbound/src/refresh/refresh_step.rs",
         "rtdb_outbound::refresh::refresh_step::lifetime": "rust/crates/outbound/src/refresh/refresh_step.rs",
         "rtdb_outbound::refresh::refresh_step::margin_micros": "rust/crates/outbound/src/refresh/refresh_step.rs",
-        "rtdb_outbound::refresh::refresh_step::replacement": "rust/crates/outbound/src/refresh/refresh_step.rs"
+        "rtdb_outbound::refresh::refresh_step::replacement": "rust/crates/outbound/src/refresh/refresh_step.rs",
+        "rtdb_outbound::refresh::refresh_step::after_failure": "rust/crates/outbound/src/refresh/refresh_step.rs",
+        "rtdb_outbound::outbound_step::carries_secret": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::check_resolution": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::dial_budget": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::http_scheme": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::metadata_result": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::errors::errors_w47_step::service_failure": "rust/crates/outbound/src/errors/errors_w47_step.rs"
       },
       "controls": {
         "a_credential_is_used_up_to_its_end": {
@@ -128786,6 +128793,55 @@
           "find": "Failure::Tls => Report::Tls,",
           "replace": "Failure::Tls => Report::Http,",
           "defect": "Report a failed handshake as an HTTP failure."
+        },
+        "outbound_after_failure_l2": {
+          "function": "rtdb_outbound::refresh::refresh_step::after_failure",
+          "file": "rust/crates/outbound/src/refresh/refresh_step.rs",
+          "find": "Some(credential) => Ok(credential),\n        None",
+          "replace": "Some(credential) => Err(error),\n        None",
+          "defect": "Discard a valid fallback"
+        },
+        "outbound_carries_secret_l2": {
+          "function": "rtdb_outbound::outbound_step::carries_secret",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "authenticated || authorization || proxy\n}",
+          "replace": "authenticated || authorization\n}",
+          "defect": "Ignore proxy credentials"
+        },
+        "outbound_check_resolution_l2": {
+          "function": "rtdb_outbound::outbound_step::check_resolution",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "else if changed { Err(ResolutionError::Address) }",
+          "replace": "else if changed { Ok(()) }",
+          "defect": "Ignore a changed address"
+        },
+        "outbound_dial_budget_l2": {
+          "function": "rtdb_outbound::outbound_step::dial_budget",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if remaining == 0 { None } else { Some(budget) }\n}",
+          "replace": "if remaining <= 1 { None } else { Some(budget) }\n}",
+          "defect": "Reject the last nanosecond"
+        },
+        "outbound_http_scheme_l2": {
+          "function": "rtdb_outbound::outbound_step::http_scheme",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if https { Some(secure) } else if http { Some(plain) } else { None }\n}",
+          "replace": "if https || http { Some(secure) } else { None }\n}",
+          "defect": "Accept plaintext as secure"
+        },
+        "outbound_metadata_result_l2": {
+          "function": "rtdb_outbound::outbound_step::metadata_result",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "Some(Err(error)) => Err(error),\n        None => Ok(None),\n    }\n}",
+          "replace": "Some(Err(error)) => Ok(None),\n        None => Ok(None),\n    }\n}",
+          "defect": "Hide an exchange failure"
+        },
+        "outbound_service_failure_l2": {
+          "function": "rtdb_outbound::errors::errors_w47_step::service_failure",
+          "file": "rust/crates/outbound/src/errors/errors_w47_step.rs",
+          "find": "else if timeout { Failure::Timeout }",
+          "replace": "else if timeout { Failure::Transport }",
+          "defect": "Misclassify a timeout as transport"
         }
       }
     },

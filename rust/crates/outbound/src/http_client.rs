@@ -87,19 +87,20 @@ impl<C> HttpClient<C> {
     }
 }
 
+fn scheme_error(is_https: bool) -> Anomaly {
+    let message = if is_https { "HTTPS destination requires VerifiedTls" } else { "VerifiedTls requires an HTTPS destination" };
+    Anomaly::from_code(crate::errors::OUTBOUND_TLS, message)
+}
+
 fn validate_external_security(request: &HttpRequest) -> Result<()> {
     let is_https = request.destination.scheme() == DestinationScheme::Https;
     if !crate::outbound_step::scheme_matches_security(is_https, request.security.is_verified_tls()) {
-        let message = if is_https {
-            "HTTPS destination requires VerifiedTls"
-        } else {
-            "VerifiedTls requires an HTTPS destination"
-        };
-        return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, message));
+        return Err(scheme_error(is_https));
     }
-    let has_secret = !matches!(request.auth, HttpAuth::None) || request.headers.iter().any(|(name, _)| {
-        name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("proxy-authorization")
-    });
+    let has = |header: &str| request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case(header));
+    let has_secret = crate::outbound_step::carries_secret(
+        !matches!(request.auth, HttpAuth::None), has("authorization"), has("proxy-authorization"),
+    );
     request.security.require_tls_for_password(has_secret)
 }
 
@@ -193,33 +194,50 @@ impl HttpClient<Infrastructure> {
     ) -> Result<http::Response<Bytes>> {
         let destination = self.connector.metadata(path)?;
         let target = self.connector.admit_metadata(&destination)?;
-        let mut request = Request::new(Full::new(Bytes::new()));
-        *request.method_mut() = method;
-        *request.uri_mut() = request_uri(target)?;
-        *request.headers_mut() = headers;
-        set_authority(request.headers_mut(), target)?;
+        let request = metadata_request(target, method, headers)?;
         let clock = self.connector.network().monotonic();
         // Metadata is a fixed, non-poolable socket. It is never a URL grant.
         let exchange = async {
             let stream = self.connector.connect_metadata(&destination, timeout).await?;
             let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await
                 .map_err(|_| transport_error("Metadata handshake failed"))?;
-            let read = async {
-                let (head, body) = sender.send_request(request).await
-                    .map_err(|_| transport_error("Metadata request failed"))?.into_parts();
-                let bytes = Limited::new(body, maximum_response_bytes.get()).collect().await
-                    .map_err(|_| transport_error("Invalid metadata body"))?.to_bytes();
-                charge(http::Response::from_parts(head, bytes), &self.memory)
-            };
-            tokio::pin!(read);
-            tokio::select! {
-                result = &mut read => result,
-                _ = connection => read.await,
-            }
+            let read = metadata_read(&mut sender, request, maximum_response_bytes, &self.memory);
+            drive_metadata(read, connection).await
         };
-        rtdb_net::timeout(clock.as_ref(), timeout.as_duration(), exchange).await
-            .ok_or_else(|| transport_error("Metadata exchange timed out"))?
+        let outcome = rtdb_net::timeout(clock.as_ref(), timeout.as_duration(), exchange).await;
+        crate::outbound_step::metadata_result(outcome)?
+            .ok_or_else(|| transport_error("Metadata exchange timed out"))
     }
+}
+
+async fn metadata_read(
+    sender: &mut hyper::client::conn::http1::SendRequest<Full<Bytes>>, request: Request<Full<Bytes>>,
+    maximum_response_bytes: NonZeroUsize, memory: &Arc<MemoryBudget>,
+) -> Result<http::Response<Bytes>> {
+    let (head, body) = sender.send_request(request).await
+        .map_err(|_| transport_error("Metadata request failed"))?.into_parts();
+    let bytes = Limited::new(body, maximum_response_bytes.get()).collect().await
+        .map_err(|_| transport_error("Invalid metadata body"))?.to_bytes();
+    charge(http::Response::from_parts(head, bytes), memory)
+}
+
+async fn drive_metadata<T, U>(
+    read: impl std::future::Future<Output = T>, connection: impl std::future::Future<Output = U>,
+) -> T {
+    tokio::pin!(read);
+    tokio::select! {
+        result = &mut read => result,
+        _ = connection => read.await,
+    }
+}
+
+fn metadata_request(target: &Destination, method: Method, headers: HeaderMap) -> Result<Request<Full<Bytes>>> {
+    let mut request = Request::new(Full::new(Bytes::new()));
+    *request.method_mut() = method;
+    *request.uri_mut() = request_uri(target)?;
+    *request.headers_mut() = headers;
+    set_authority(request.headers_mut(), target)?;
+    Ok(request)
 }
 
 /// Keep the grant's memory reservation through the last slice or clone of the body.

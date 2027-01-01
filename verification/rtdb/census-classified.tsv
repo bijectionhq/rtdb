@@ -14837,6 +14837,16 @@ rust/crates/flight-sql/src/upload.rs	upload_prepared_update	shell	runs the prepa
 rust/crates/flight-sql/src/upload.rs	upload_query_arguments	shell	binds the arguments that query_arguments keeps
 rust/crates/flight-sql/src/upload.rs	upload_statement	shell	settles the grant by query_charge and shared_charge, then runs the update
 rust/crates/flight-sql/src/upload.rs	validate_ingest	shell	is_foreign_catalog decides; then the fixed refusals of a target
+rust/crates/outbound/src/connector.rs	remaining_budget	shell	Samples the fixed deadline and reports an expired dial_budget.
+rust/crates/outbound/src/connector.rs	resolution_error	shell	Maps port and IP changes to the corresponding egress refusal.
+rust/crates/outbound/src/connector.rs	transport_error	shell	Attaches the supplied message to OUTBOUND_TRANSPORT.
+rust/crates/outbound/src/egress.rs	egress_denied	shell	Attaches the supplied message to OUTBOUND_EGRESS.
+rust/crates/outbound/src/errors.rs	service_kind	shell	Copies gRPC and timeout evidence into service_failure.
+rust/crates/outbound/src/http_client.rs	drive_metadata	shell	Polls the connection alongside the response until the response resolves.
+rust/crates/outbound/src/http_client.rs	metadata_read	shell	Reads the bounded response and charges its retained bytes.
+rust/crates/outbound/src/http_client.rs	metadata_request	shell	Builds the origin request and replaces Host with the grant authority.
+rust/crates/outbound/src/http_client.rs	scheme_error	shell	Names the direction of a TLS scheme mismatch.
+rust/crates/outbound/src/refresh.rs	refresh_failed	shell	Samples the clock again for fallback and returns after_failure with the original error.
 rust/crates/unit-contract/src/error.rs	probe_refused	shell	Copies provider and refusal wording into a typed probe error.
 rust/crates/unit-contract/src/error.rs	write_facts	shell	Copies error variants, local denial and multipart outcomes into WriteFacts.
 rust/crates/unit-contract/src/key.rs	new	shell	Passes key wording to validated and reports InvalidKey.
@@ -24243,9 +24253,9 @@ rust/crates/outbound/src/aws.rs	http_connector	shell	Binds only HTTPS endpoints 
 rust/crates/outbound/src/binding.rs	bind	shell	Dispatches through the sealed role or checks the exporter URI via export_uri_valid and binds its single infrastructure endpoint.
 rust/crates/outbound/src/binding.rs	issue	shell	Wraps the bound export as the OTLP port.
 rust/crates/outbound/src/binding.rs	post	shell	Builds the POST with the bound URI and content type and sends it under the export timeout and byte limit.
-rust/crates/outbound/src/connector.rs	dial_addresses	shell	Tries the admitted addresses against one monotonic deadline and returns the first stream or the last transport error.
+rust/crates/outbound/src/connector.rs	dial_addresses	shell	Requests a fresh remaining budget for each address and retains the last failure.
 rust/crates/outbound/src/connector.rs	dial_resolved	shell	Resolves once, validates the whole answer and passes the original deadline to dial_addresses.
-rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	Checks each TCP port with resolved_port_matches, preserves literal IPs and invokes the socket grant before dialing.
+rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	Checks every TCP resolution with check_resolution before applying the socket grant.
 rust/crates/outbound/src/egress.rs	admit_socket_addr	shell	Passes the socket to the shared policy bound to its port.
 rust/crates/outbound/src/egress.rs	admit_url	shell	Parses the destination and applies check_destination before returning it.
 rust/crates/outbound/src/egress.rs	authority	shell	Formats a host and port with brackets for IPv6.
@@ -24253,10 +24263,10 @@ rust/crates/outbound/src/egress.rs	check_destination	shell	Passes the destinatio
 rust/crates/outbound/src/egress.rs	exact_hosts	shell	collects the given hosts as exact rules beside the defaults of the policy
 rust/crates/outbound/src/egress.rs	for_port	shell	restates the grant as a policy of bijection_outbound, which decides; an empty list of ports becomes the port that is asked for
 rust/crates/outbound/src/egress.rs	http_authority	shell	Uses is_default_http_port to omit the standard port and brackets IPv6 hosts.
-rust/crates/outbound/src/egress.rs	parse_http	shell	Parses HTTP or HTTPS, applies url_credentials_absent and destination_port, and retains the host, path and query.
+rust/crates/outbound/src/egress.rs	parse_http	shell	Uses http_scheme, url_credentials_absent and destination_port before copying host and path.
 rust/crates/outbound/src/egress.rs	same_origin	shell	Passes each parsed scheme, host and effective port to origin_matches without the path or query.
 rust/crates/outbound/src/egress.rs	uri	shell	spells the parts of an admitted destination as a URI; the http crate refuses a bad one
-rust/crates/outbound/src/errors.rs	failure_kind	shell	Projects the transport error variant without its diagnostic payload.
+rust/crates/outbound/src/errors.rs	failure_kind	shell	Projects permanent request failures and passes service failures to service_kind.
 rust/crates/outbound/src/errors.rs	outbound	shell	Binds the report from classify to a typed anomaly and preserves the original message.
 rust/crates/outbound/src/grpc.rs	channel	shell	Hands the admitted origin and connect timeout to the shared client for lazy channel creation.
 rust/crates/outbound/src/grpc.rs	current_time	shell	Samples the injected wall clock and wraps the unsigned microseconds accepted by grpc_tls_micros for rustls.
@@ -24272,10 +24282,10 @@ rust/crates/outbound/src/http_client.rs	fmt	shell	Renders the authentication var
 rust/crates/outbound/src/http_client.rs	for_origin	shell	Clones the pooled client returned by infrastructure URL admission.
 rust/crates/outbound/src/http_client.rs	json	shell	Serializes JSON into a response and translates serializer errors.
 rust/crates/outbound/src/http_client.rs	request_uri	shell	Parses the origin-form path and query with a root path for an absent target.
-rust/crates/outbound/src/http_client.rs	send_metadata	shell	Uses the typed metadata grant and drives the non-pooled HTTP connection and bounded read under one timeout.
+rust/crates/outbound/src/http_client.rs	send_metadata	shell	Admits a fixed target and passes the timed HTTP exchange to metadata_result.
 rust/crates/outbound/src/http_client.rs	set_authority	shell	Parses the admitted HTTP authority into the Host header.
 rust/crates/outbound/src/http_client.rs	send	shell	Obtains the admitted pool and sends with timeout and size limit before reserving response memory.
-rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Uses scheme_matches_security and passes the presence of authentication or authorization headers to require_tls_for_password.
+rust/crates/outbound/src/http_client.rs	validate_external_security	shell	Applies scheme_matches_security and requires TLS for requests that carry a secret.
 rust/crates/outbound/src/infrastructure.rs	address	shell	Builds the fixed socket for the selected metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	Checks that the typed target belongs to the configured metadata service.
 rust/crates/outbound/src/infrastructure.rs	admit_url	shell	Parses and checks the host and looks up the configured pool by same_origin.
@@ -24287,7 +24297,7 @@ rust/crates/outbound/src/infrastructure.rs	metadata	shell	Uses metadata_path_val
 rust/crates/outbound/src/infrastructure.rs	new	shell	Validates endpoint trust via infrastructure_security_admitted or builds the pools after rejecting duplicate origins.
 rust/crates/outbound/src/infrastructure.rs	pool	shell	Checks the destination grant, delegates the TLS identity to http_client_w47_step::admits_server_name, and binds the client to the exact host and port with a dialer that resolves through dial_resolved.
 rust/crates/outbound/src/refresh.rs	from	shell	Projects the optional provider expiry into microseconds for refresh_step::lifetime.
-rust/crates/outbound/src/refresh.rs	get_or_refresh	shell	Holds the refresh lock across the provider call and delegates hits, replacement and fallback to refresh_step.
+rust/crates/outbound/src/refresh.rs	get_or_refresh	shell	Serializes cache hits and provider replacement and delegates failure to refresh_failed.
 rust/crates/outbound/src/refresh.rs	micros	shell	Projects the duration into microseconds for refresh_step::margin_micros to saturate.
 rust/crates/outbound/src/refresh.rs	read_again_after	shell	Samples the injected wall clock and passes the unstated expiry and TTL to life_step::of_file.
 rust/crates/outbound/src/security.rs	build_rustls_config	shell	Requires verified TLS and builds the rustls config and server name from the selected identity.

@@ -90,3 +90,13 @@ pub(super) fn fallback<T>(credential: T, life: CredentialLifetime, unavailable: 
 pub(super) fn replacement<T>(credential: T, life: CredentialLifetime) -> Option<(T, CredentialLifetime)> {
     Some((credential, life))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match backup { Some(credential) => Ok(credential), None => Err(error) },
+))]
+pub(super) fn after_failure<T, E>(backup: Option<T>, error: E) -> Result<T, E> {
+    match backup {
+        Some(credential) => Ok(credential),
+        None => Err(error),
+    }
+}

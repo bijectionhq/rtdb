@@ -79,11 +79,9 @@ pub struct Destination {
 impl Destination {
     pub(crate) fn parse_http(raw: &str) -> Result<Self> {
         let url = Url::parse(raw).map_err(|error| egress_denied(format!("Invalid outbound URL: {error}")))?;
-        let scheme = match url.scheme() {
-            "https" => DestinationScheme::Https,
-            "http" => DestinationScheme::Http,
-            _ => return Err(egress_denied("Unsupported outbound URL scheme")),
-        };
+        let scheme = crate::outbound_step::http_scheme(
+            url.scheme() == "https", url.scheme() == "http", DestinationScheme::Https, DestinationScheme::Http,
+        ).ok_or_else(|| egress_denied("Unsupported outbound URL scheme"))?;
         if !crate::outbound_step::url_credentials_absent(url.username().is_empty(), url.password().is_some()) {
             return Err(egress_denied("Outbound URL must not embed credentials in userinfo"));
         }

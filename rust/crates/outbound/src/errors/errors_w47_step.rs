@@ -49,3 +49,12 @@ pub(super) fn classify(failure: Failure) -> Report {
         Failure::Grpc | Failure::Timeout | Failure::Transport => Report::Unavailable,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Grpc <==> grpc,
+    out is Timeout <==> !grpc && timeout,
+    out is Transport <==> !grpc && !timeout,
+))]
+pub(super) fn service_failure(grpc: bool, timeout: bool) -> Failure {
+    if grpc { Failure::Grpc } else if timeout { Failure::Timeout } else { Failure::Transport }
+}

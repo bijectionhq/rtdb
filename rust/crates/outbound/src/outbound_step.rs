@@ -170,3 +170,52 @@ pub fn trust_anchors_non_empty(cert_count: usize) -> bool {
 pub fn export_uri_valid(has_fragment: bool, has_authority: bool, is_http_or_https: bool) -> bool {
     !has_fragment && has_authority && is_http_or_https
 }
+
+pub(crate) enum ResolutionError { Port, Address }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> port == expected && !changed,
+    out == Err(ResolutionError::Port) <==> port != expected,
+    out == Err(ResolutionError::Address) <==> port == expected && changed,
+))]
+pub(crate) fn check_resolution(port: u16, expected: u16, changed: bool) -> Result<(), ResolutionError> {
+    if !resolved_port_matches(port, expected) { Err(ResolutionError::Port) }
+    else if changed { Err(ResolutionError::Address) }
+    else { Ok(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if remaining == 0 { None } else { Some(budget) },
+))]
+pub(crate) fn dial_budget<T>(remaining: u128, budget: T) -> Option<T> {
+    if remaining == 0 { None } else { Some(budget) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> authenticated || authorization || proxy,
+))]
+pub(crate) fn carries_secret(authenticated: bool, authorization: bool, proxy: bool) -> bool {
+    authenticated || authorization || proxy
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if https { Some(secure) } else if http { Some(plain) } else { None },
+))]
+pub(crate) fn http_scheme<T>(https: bool, http: bool, secure: T, plain: T) -> Option<T> {
+    if https { Some(secure) } else if http { Some(plain) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match exchange {
+        Some(Ok(value)) => Ok(Some(value)),
+        Some(Err(error)) => Err(error),
+        None => Ok(None),
+    },
+))]
+pub(crate) fn metadata_result<T, E>(exchange: Option<Result<T, E>>) -> Result<Option<T>, E> {
+    match exchange {
+        Some(Ok(value)) => Ok(Some(value)),
+        Some(Err(error)) => Err(error),
+        None => Ok(None),
+    }
+}

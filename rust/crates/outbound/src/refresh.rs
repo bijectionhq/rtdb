@@ -46,28 +46,27 @@ impl<C: Clone> Refreshing<C> {
         Fut: Future<Output = Result<(C, CredentialLifetime)>>,
     {
         let mut slot = self.cached.lock().await;
-        if let Some((cred, lifetime)) = slot.as_ref()
-            && let Some(hit) = refresh_step::cached(cred, *lifetime, self.wall.now().as_micros(), micros(self.margin))
-        {
-            return Ok(hit.clone());
-        }
+        let hit = slot.as_ref().and_then(|(cred, lifetime)| {
+            refresh_step::cached(cred, *lifetime, self.wall.now().as_micros(), micros(self.margin))
+        });
+        if let Some(cred) = hit { return Ok(cred.clone()); }
         match fetch().await {
             Ok((cred, expiry)) => {
                 *slot = refresh_step::replacement(cred.clone(), expiry);
                 Ok(cred)
             }
-            Err(error) => {
-                if let Some((cred, lifetime)) = slot.as_ref()
-                    && let Some(backup) = refresh_step::fallback(
-                        cred, *lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros(),
-                    )
-                {
-                    tracing::warn!(code = error.code.name, "Cloud credential refresh failed; using cached credential");
-                    return Ok(backup.clone());
-                }
-                Err(error)
-            }
+            Err(error) => self.refresh_failed(slot.as_ref(), error),
         }
+    }
+
+    fn refresh_failed(&self, slot: Option<&(C, CredentialLifetime)>, error: rtdb_value::error::Anomaly) -> Result<C> {
+        let backup = slot.and_then(|(cred, lifetime)| {
+            refresh_step::fallback(cred, *lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros())
+        });
+        if backup.is_some() {
+            tracing::warn!(code = error.code.name, "Cloud credential refresh failed; using cached credential");
+        }
+        refresh_step::after_failure(backup.cloned(), error)
     }
 }
 

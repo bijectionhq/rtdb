@@ -38,10 +38,14 @@ fn failure_kind(error: &bijection_outbound::Error) -> Failure {
         Error::Tls => Failure::Tls,
         Error::Invalid => Failure::Invalid,
         Error::TooLarge => Failure::TooLarge,
-        Error::Grpc(_) => Failure::Grpc,
-        Error::Timeout => Failure::Timeout,
-        Error::Transport => Failure::Transport,
+        Error::Grpc(_) | Error::Timeout | Error::Transport =>
+            service_kind(error),
     }
+}
+
+fn service_kind(error: &bijection_outbound::Error) -> Failure {
+    use bijection_outbound::Error;
+    errors_w47_step::service_failure(matches!(error, Error::Grpc(_)), matches!(error, Error::Timeout))
 }
 
 pub(crate) fn outbound(error: bijection_outbound::Error) -> rtdb_value::error::Anomaly {
