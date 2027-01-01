@@ -228,31 +228,30 @@ impl ScanKeys {
     }
 }
 
-/// The ids a predicate on the column `name` restricts it to: `name = v`, or an OR of such, with every `v` a literal or
-/// parameter of an ID type.
+/// Every disjunct must name this column and supply only known identities.
+/// Walk left to right so a rejected clause or an over-budget list stops the read immediately.
 fn selected_ids(
     scan: &Scan,
     parameters: &(impl IdentityParameters + ?Sized),
     name: &str,
 ) -> Option<Vec<EntityId>> {
     let column = scan.columns.iter().find(|field| field.name == name)?;
-    let id = column.id;
-
-    scan.predicates
-        .iter()
-        .filter(|predicate| {
-            predicate.referenced_columns() == std::collections::BTreeSet::from([id])
-        })
-        .find_map(|predicate| {
-            let mut clauses = Vec::new();
-            disjuncts(predicate, &mut clauses);
-            let mut ids = Vec::new();
-            clauses.into_iter().try_for_each(|clause| {
-                let read = access_step::point_read(id.0, ids.len(), point_clause(clause)?)?;
-                append_points(read, parameters, &mut ids)
-            })?;
-            Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
-        })
+    scan.predicates.iter().find_map(|predicate| {
+        let mut ids = Vec::new();
+        let mut pending = Vec::new();
+        let mut next = Some(predicate);
+        while let Some(mut clause) = next {
+            while let Expr::Binary { op: crate::BinaryOp::Or, left, right } = clause {
+                pending.push(right.as_ref());
+                clause = left;
+            }
+            let read = access_step::point_read(column.id.0, ids.len(), point_clause(clause)?)?;
+            append_points(read, parameters, &mut ids)?;
+            next = pending.pop();
+        }
+        if ids.iter().all(|id| single_identity(id, &column.data_type)) { return Some(ids); }
+        Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
+    })
 }
 
 fn append_points(
@@ -261,6 +260,7 @@ fn append_points(
     match read {
         PointRead::One(value) => ids.push(point_id(value, parameters)?),
         PointRead::Many(values) => {
+            ids.reserve(values.len());
             for value in values { ids.push(point_id(value, parameters)?); }
         }
         PointRead::Parameter(index) => collect_array_ids(parameters, index, ids)?,
@@ -300,8 +300,20 @@ pub fn value_id(value: &Value, cast_uuid: bool) -> Option<EntityId> {
     }
 }
 
-/// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
-/// their bytes, while each type of id names its own row.
+/// Whether the key already has the only possible representation in this column.
+fn single_identity(id: &EntityId, data_type: &rtdb_storage_encoding::logical::LogicalType) -> bool {
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    let ty = match data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+    matches!((id, ty),
+        (EntityId::Integer(_), _) |
+        (EntityId::String(_), LogicalType::Scalar(ScalarType::Utf8)) |
+        (EntityId::Keyword(_), LogicalType::Scalar(ScalarType::Keyword)) |
+        (EntityId::Binary(_), LogicalType::Scalar(ScalarType::Binary)) |
+        (EntityId::Uuid(_), LogicalType::Scalar(ScalarType::Uuid))
+    )
+}
+
+/// Byte-backed values compare by their bytes, while each type of id names its own row.
 fn equal_ids(id: EntityId, data_type: &rtdb_storage_encoding::logical::LogicalType) -> Vec<EntityId> {
     use crate::tests_beneath::byte_key;
     let Some(bytes) = identity_bytes(&id) else { return vec![id] };
@@ -389,9 +401,14 @@ mod tests {
         let exact = EntityId::Binary(vec![2; 16]);
         let invalid = EntityId::Binary(vec![255]);
         assert_eq!(equal_ids(narrow.clone(), &uuid), [narrow]);
+        assert!(!single_identity(&exact, &uuid));
         assert_eq!(equal_ids(exact.clone(), &uuid), [EntityId::Uuid([2; 16]), exact]);
         assert_eq!(equal_ids(invalid.clone(), &text), [invalid]);
-        assert_eq!(equal_ids(EntityId::String("value".into()), &text), [EntityId::String("value".into())]);
+        let name = EntityId::String("value".into());
+        assert!(single_identity(&name, &text.clone().maybe()));
+        assert!(!single_identity(&name, &LogicalType::Scalar(ScalarType::Keyword)));
+        assert_eq!(equal_ids(name.clone(), &text), [name]);
+        assert!(single_identity(&EntityId::Integer(3), &LogicalType::Scalar(ScalarType::I32)));
     }
 
     #[test]
@@ -525,6 +542,14 @@ mod tests {
         assert_eq!(select(&scan(member(false)), &[]), Some([iid(Value::I64(7))].into()));
         assert_eq!(select(&scan(member(true)), &[]), None);
         assert_eq!(select(&scan(Expr::binary(crate::BinaryOp::Or, member(false), member(true))), &[]), None);
+        let other = Expr::Column { id: ColumnId(1), data_type: id.data_type.clone() };
+        assert_eq!(select(&scan(Expr::binary(crate::BinaryOp::Or, member(false), equals(other))), &[]), None);
+        let repeated = |count| Expr::In {
+            expr: Box::new(id.expression()), values: vec![Expr::Literal(Value::I64(7)); count], negated: false,
+        };
+        let many = |count| scan(Expr::binary(crate::BinaryOp::Or, repeated(count), member(false)));
+        assert_eq!(select(&many(4095), &[]), Some([iid(Value::I64(7))].into()));
+        assert_eq!(select(&many(4096), &[]), None);
 
         let any = scan(Expr::call(crate::ScalarId::IdEqAny, vec![id.expression(), parameter]).unwrap());
         let select_any = |values| select(&any, &[Value::list(values)]);
@@ -916,20 +941,6 @@ fn an_unreadable_array_cell_stops_before_later_keys() {
     let cells = [Some(None), Some(Some(EntityId::Integer(1))), None, Some(Some(EntityId::Integer(2)))];
     assert_eq!(append_cells(&mut ids, cells.into_iter()), None);
     assert_eq!(ids, [EntityId::Integer(1)]);
-}
-
-fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
-    match expr {
-        Expr::Binary {
-            op: crate::BinaryOp::Or,
-            left,
-            right,
-        } => {
-            disjuncts(left, out);
-            disjuncts(right, out);
-        }
-        other => out.push(other),
-    }
 }
 
 fn point_operand(expr: &Expr) -> (&Expr, bool) {
