@@ -328,6 +328,76 @@ mod tests {
     }
 
     #[test]
+    fn like_keeps_pattern_positions_across_null_inputs_and_selected_payloads() {
+        let effects = DeterministicEffects::new(Seed(27), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+        let field = |id, name| Field { data_type: ty.clone(), ..int_field(id, name) };
+        let schema = Schema::new(vec![field(0, "x"), field(1, "p")]).unwrap();
+        let column = |id| Expr::column(ColumnId(id), ty.clone());
+        let like = |pattern| Expr::Like {
+            expr: Box::new(column(0)), pattern: Box::new(pattern),
+            escape: Some('!'), case_insensitive: false, negated: true,
+        };
+        let text = |s: &str| Value::Utf8(s.to_owned());
+        let inputs = [Value::Null, text("abc"), text("x"), Value::Null, text("été"), text("a_")];
+        let patterns = [text("!"), text("a%"), Value::Null, text("!"), text("_x%"), text("a!_")];
+        let mut batch = ColumnBatch::with_column_capacity(inputs.len(), 2, &budget).unwrap();
+        for values in [&inputs, &patterns] {
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(values, &budget).unwrap();
+            batch.append_column(column, charge, &budget).unwrap();
+        }
+        for pattern in [column(1), Expr::Coalesce(vec![column(1), Expr::Literal(Value::Null)])] {
+            let program = Program::bind_builtin(&like(pattern), &schema).unwrap();
+            let mut run = ProgramRun::with_builtins(&program, &params);
+            assert_eq!(run.eval_truth(&batch, &ctx).unwrap(), [None, Some(false), None, None, Some(true), Some(false)]);
+        }
+        let missing = Expr::Parameter { index: 0, data_type: ty.clone() };
+        let selected = Expr::Case {
+            branches: vec![(Expr::unary(rtdb_plan::UnaryOp::IsNull, column(0)), missing)],
+            otherwise: Box::new(column(1)),
+        };
+        let program = Program::bind_builtin(&like(selected), &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        assert_eq!(run.eval_truth(&batch, &ctx).unwrap_err().code, rtdb_plan::errors::MISSING_PARAMETER);
+    }
+
+    #[test]
+    fn like_keeps_a_parameter_scalar_on_a_sparse_page_and_skips_it_without_demand() {
+        let effects = DeterministicEffects::new(Seed(28), FaultPlan::empty()).unwrap().effects();
+        let page = MemoryBudget::new(1 << 24);
+        let budget = page.scope_with_limit(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let ty = LogicalType::Scalar(ScalarType::Utf8);
+        let field = Field { data_type: ty.clone().maybe(), ..int_field(0, "x") };
+        let expr = Expr::Like {
+            expr: Box::new(Expr::column(field.id, field.data_type.clone())),
+            pattern: Box::new(Expr::Parameter { index: 0, data_type: ty.clone() }),
+            escape: None, case_insensitive: false, negated: false,
+        };
+        let program = Program::bind_builtin(&expr, &Schema::new(vec![field]).unwrap()).unwrap();
+        let params = BoundParameters::bind(&[ParameterSlot::Value(ty)], vec![Value::Utf8("%".repeat(1024))]).unwrap();
+        let make = |values: &[Value]| {
+            let mut batch = ColumnBatch::with_column_capacity(values.len(), 1, &page).unwrap();
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(values, &page).unwrap();
+            batch.append_column(column, charge, &page).unwrap();
+            batch
+        };
+        let values = [Value::Null, Value::Utf8("ok".into())].into_iter().cycle().take(4096).collect::<Vec<_>>();
+        let baseline = budget.used_bytes();
+        let result = ProgramRun::with_builtins(&program, &params).eval_truth(&make(&values), &ctx).unwrap();
+        assert!(result.into_iter().eq([None, Some(true)].into_iter().cycle().take(values.len())));
+        assert_eq!(budget.used_bytes(), baseline);
+        let empty = BoundParameters::empty();
+        let result = ProgramRun::with_builtins(&program, &empty).eval_truth(&make(&[Value::Null]), &ctx).unwrap();
+        assert_eq!(result, [None]);
+    }
+
+    #[test]
     fn literal_membership_matches_row_truth_across_words_and_nulls() {
         let effects = DeterministicEffects::new(Seed(24), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);

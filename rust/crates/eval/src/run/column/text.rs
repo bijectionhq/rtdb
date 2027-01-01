@@ -250,8 +250,10 @@ impl ProgramRun<'_> {
             }),
             LikePattern::Dynamic(pattern) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
-                let patterns = self.like_patterns(pattern, &input, batch, mask, ctx)?;
-                like_rows(&input, &patterns, len, LikePatterns::new(escape, case_insensitive, ctx.allocation), case_insensitive, negated, ctx)
+                let present = input.present(len);
+                let patterns = self.like_patterns(pattern, &present, batch, mask, ctx)?;
+                let programs = LikePatterns::new(escape, case_insensitive, ctx.allocation);
+                like_rows(&input, &present, patterns, programs, case_insensitive, negated, ctx)
             }
         }
     }
@@ -260,14 +262,21 @@ impl ProgramRun<'_> {
         matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern))
     }
 
+    /// A selection sees every row.
+    /// An ordinary scalar is read once if any input is present.
+    /// Other patterns keep the row order of the present inputs until the match.
     fn like_patterns(
-        &mut self, pattern: &ProgramNode, input: &BatchValue, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
-    ) -> Result<BatchValue> {
-        if selects_payload(pattern) {
-            self.eval_vector(pattern, batch, mask, ctx)
-        } else {
-            self.eval_demanded(pattern, batch, mask, &input.present(mask.len()), ctx)
+        &mut self, pattern: &ProgramNode, present: &arrow_buffer::BooleanBuffer,
+        batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<(BatchValue, usize)> {
+        let scalar = matches!(pattern, ProgramNode::Lowered(
+            LoweredNode::Literal { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. }
+        ));
+        if selects_payload(pattern) || (scalar && present.set_indices().next().is_some()) {
+            return Ok((self.eval_vector(pattern, batch, mask, ctx)?, mask.len()));
         }
+        let active = filtered_mask(mask, present, ctx)?;
+        Ok((self.eval_vector(pattern, batch, &active, ctx)?, active.len()))
     }
 
     pub(super) fn eval_vector_regex(
@@ -335,21 +344,24 @@ impl ProgramRun<'_> {
 
 /// LIKE over a column of patterns, each compiled where it differs from the one before.
 fn like_rows(
-    input: &BatchValue, patterns: &BatchValue, len: usize, mut programs: LikePatterns<'_>, case_insensitive: bool, negated: bool,
-    ctx: &EvalContext<'_>,
+    input: &BatchValue, present: &arrow_buffer::BooleanBuffer, (patterns, count): (BatchValue, usize),
+    mut programs: LikePatterns<'_>, case_insensitive: bool, negated: bool, ctx: &EvalContext<'_>,
 ) -> Result<BatchValue> {
-    let present = &input.present(len) & &patterns.present(len);
+    let pattern_present = patterns.present(count);
+    let mut positions = 0..count;
     let text_only = text_step::both_text(
         input.monomorphic_scalar() == Some(ScalarType::Utf8), patterns.monomorphic_scalar() == Some(ScalarType::Utf8),
     );
-    evaluate_boolean_rows(len, ctx, |row| {
-        let matched = match text_step::like_row(present.value(row), text_only) {
+    evaluate_boolean_rows(present.len(), ctx, |row| {
+        if !present.value(row) { return Ok(None); }
+        let pos = if count == present.len() { row } else { positions.next().ok_or_else(row_missing)? };
+        let matched = match text_step::like_row(pattern_present.value(pos), text_only) {
             LikeRow::Null => None,
-            LikeRow::Text => match (input.text(row)?, patterns.text(row)?) {
+            LikeRow::Text => match (input.text(row)?, patterns.text(pos)?) {
                 (Some(text), Some(pattern)) => Some(like_text(&mut programs, &text, &pattern)?),
                 _ => None,
             },
-            LikeRow::Values => Some(like_values(&mut programs, input.read(row)?, patterns.read(row)?, case_insensitive)?),
+            LikeRow::Values => Some(like_values(&mut programs, input.read(row)?, patterns.read(pos)?, case_insensitive)?),
         };
         Ok(matched.map(|matched| text_step::like_holds(matched, negated)))
     })
