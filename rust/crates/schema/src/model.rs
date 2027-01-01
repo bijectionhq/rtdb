@@ -126,6 +126,10 @@ trait ColumnFit {
     fn fits_scalar(&self, value: &Value) -> bool;
     fn fits_struct<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(fields: &[FieldType], values: &BTreeMap<String, Value>, shape: &S, numbers: &N) -> bool;
     fn fits_struct_field<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(field: &FieldType, entry: Option<&Value>, shape: &S, numbers: &N) -> bool;
+    fn fits_list<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(item: &Self, items: &[Value], shape: &S, numbers: &N) -> bool {
+        items.iter().all(|v| !v.is_null() && item.fits(v, shape, numbers))
+    }
+
     fn fits_compound<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool;
     fn fits<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool;
     fn valid_struct_fields(fields: &[FieldType]) -> bool;
@@ -169,7 +173,7 @@ impl ColumnFit for ColumnType {
     fn fits_compound<S: Fn(&[u8]) -> bool, N: Fn(&[F32]) -> bool>(&self, value: &Value, shape: &S, numbers: &N) -> bool {
         match (self, value) {
             (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims) && numbers(vector),
-            (Self::List(item), Value::List(items)) => items.iter().all(|v| !v.is_null() && item.fits(v, shape, numbers)),
+            (Self::List(item), Value::List(items)) => Self::fits_list(item, items, shape, numbers),
             (Self::Struct(fields), Value::Struct(values)) => Self::fits_struct(fields, values, shape, numbers),
             _ => false,
         }
@@ -322,10 +326,8 @@ impl TotalBound {
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
     /// is distinct columns of `group_by`, and its maximum is a nonnegative `i64`.
     pub fn fits(&self, group_by: &[String], sums: &[String], column: impl Fn(&str) -> Option<ColumnType>) -> bool {
-        (self.sum.is_empty() || (sums.contains(&self.sum) && column(&self.sum) == Some(ColumnType::Int64)))
-            && i64::try_from(self.max).is_ok()
-            && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
-            && self.scope.iter().all(|scoped| group_by.contains(scoped))
+        let sum_ok = self.sum.is_empty() || (sums.contains(&self.sum) && column(&self.sum) == Some(ColumnType::Int64));
+        model_step::bound_fits(sum_ok, self.max, distinct_names(&self.scope), self.scope.iter().all(|name| group_by.contains(name)))
     }
 
     /// Whether `next` may replace this bound in a redefine: the `max` moves freely (lowering reclaims), the sum and the scope never do.
@@ -350,8 +352,9 @@ impl IndexDef {
 
     /// Whether this index searches by the direction of a vector that is zero in the column that `value` gives.
     pub fn undirected<'v>(&self, value: impl Fn(&str) -> Option<&'v Value>) -> bool {
-        matches!(&self.kind, IndexKind::Vector { column, .. }
-            if matches!(value(column), Some(Value::Vector(vector)) if matches!(direction(vector), Direction::Zero)))
+        let IndexKind::Vector { column, .. } = &self.kind else { return false };
+        let Some(Value::Vector(vector)) = value(column) else { return false };
+        matches!(direction(vector), Direction::Zero)
     }
 
     pub fn fields(&self) -> impl Iterator<Item = &str> {
@@ -500,6 +503,11 @@ impl TableDef {
         if self.partition_by != current.partition_by {
             return Err(format!("Table {table} cannot change how it is placed"));
         }
+        self.check_lifetime(current)
+    }
+
+    fn check_lifetime(&self, current: &TableDef) -> Result<(), String> {
+        let table = &self.table;
         match model_step::table_evolution_header_verdict(
             self.table == current.table,
             self.valid_mode == current.valid_mode,
@@ -553,6 +561,11 @@ impl TableDef {
                 return Err(format!("Index {} of {table} cannot change the sum or the scope of its bound", index.name));
             }
         }
+        self.check_new_bounds(current)
+    }
+
+    fn check_new_bounds(&self, current: &TableDef) -> Result<(), String> {
+        let table = &self.table;
         // A bound begun over rows is seeded by counting the stored ones. A total that keeps erased rows also counts rows no longer stored.
         if let Some((index, _)) = beginning(self, current)
             .find(|(index, _)| matches!(index.kind, IndexKind::Total { keeps_erased: true, .. }))
@@ -614,13 +627,22 @@ impl TableDef {
     }
 
     fn validate_column_types(&self) -> Result<(), String> {
-        if self.columns.iter().map(|c| &c.name).collect::<BTreeSet<_>>().len() != self.columns.len() {
+        if !model_step::unique_declarations(self.columns.len(), self.columns.iter().map(|c| &c.name).collect::<BTreeSet<_>>().len()) {
             return Err(format!("Table {} declares a column twice", self.table));
         }
+        self.check_declared_types()?;
+        self.check_index_names()
+    }
+
+    fn check_declared_types(&self) -> Result<(), String> {
         if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
             return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
         }
-        if self.indexes.iter().map(|i| &i.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
+        Ok(())
+    }
+
+    fn check_index_names(&self) -> Result<(), String> {
+        if !model_step::unique_declarations(self.indexes.len(), self.indexes.iter().map(|i| &i.name).collect::<BTreeSet<_>>().len()) {
             return Err(format!("Table {} declares an index twice", self.table));
         }
         Ok(())
@@ -630,9 +652,9 @@ impl TableDef {
         if !model_step::table_bounds_within_limits(self.columns.len(), self.indexes.len()) {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
-        if self.columns.iter().any(|column| !declared_column(&column.name))
-            || self.indexes.iter().any(|index| !declared_identifier(&index.name))
-        {
+        let columns = self.columns.iter().all(|column| declared_column(&column.name));
+        let indexes = self.indexes.iter().all(|index| declared_identifier(&index.name));
+        if !model_step::names_valid(columns, indexes) {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
         }
         self.validate_column_types()
@@ -649,7 +671,7 @@ impl TableDef {
     fn total_index_columns_fit(&self, group_by: &[String], sums: &[String], bound: &Option<TotalBound>) -> bool {
         let bound_ok = bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|c| c.ty.clone())));
         let sums_ok = distinct_names(sums) && sums.iter().all(|c| self.column_fits(c, is_summable_type));
-        bound_ok && self.ordered_columns_fit(group_by) && sums_ok
+        model_step::total_fields_valid(bound_ok, self.ordered_columns_fit(group_by), sums_ok)
     }
 
     fn validate_total_index(
@@ -678,11 +700,11 @@ impl TableDef {
     fn validate_secondary_index(&self, kind: &IndexKind) -> bool {
         match kind {
             IndexKind::Text { column, filter_fields, .. } =>
-                self.column_fits(column, is_utf8_type) && self.ordered_columns_fit(filter_fields),
+                model_step::secondary_fields_valid(self.column_fits(column, is_utf8_type), self.ordered_columns_fit(filter_fields)),
             IndexKind::Vector { column, filter_fields, recall, model, .. } =>
                 self.validate_vector_index(column, filter_fields, *recall, model.as_deref()),
             IndexKind::Spatial { column, filter_fields } =>
-                self.column_fits(column, is_spatial_type) && self.ordered_columns_fit(filter_fields),
+                model_step::secondary_fields_valid(self.column_fits(column, is_spatial_type), self.ordered_columns_fit(filter_fields)),
             _ => false,
         }
     }
@@ -690,8 +712,7 @@ impl TableDef {
     fn validate_index(&self, index: &IndexDef) -> Result<(), String> {
         let valid = match &index.kind {
             IndexKind::Ordered { columns } => {
-                !columns.is_empty() && distinct_names(columns)
-                    && columns.iter().all(|column| self.column_fits(column, ColumnType::ordered))
+                model_step::ordered_index_valid(columns.len(), self.ordered_columns_fit(columns))
             }
             IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } =>
                 self.validate_total_index(group_by, sums, *keeps_erased, *on_expire, bound)?,
@@ -711,8 +732,12 @@ impl TableDef {
             PrimaryShape::Misplaced => return Err(format!("Partition column must lead the primary key of {}", self.table)),
             PrimaryShape::Implicit => return Ok(()),
             PrimaryShape::Empty => return Err(invalid()),
-            PrimaryShape::Columns => {}
+            PrimaryShape::Columns => self.check_primary_columns(),
         }
+    }
+
+    fn check_primary_columns(&self) -> Result<(), String> {
+        let invalid = || format!("Table {} needs distinct, non-null, ordered primary key columns", self.table);
         let mut seen = BTreeSet::new();
         for name in &self.primary_key {
             let column = self.column(name).map(|c| (c.nullable, c.ty.ordered()));
@@ -723,21 +748,30 @@ impl TableDef {
 
     /// The first component routes the row. The remaining fields form a self-delimiting sort key.
     pub fn primary_address(&self, columns: &BTreeMap<String, Value>) -> Result<PrimaryKey, String> {
-        use model_step::PrimaryPart;
         self.validate_primary_key()?;
         let mut prefix = Vec::new();
         let mut suffix = Vec::new();
         for (i, name) in self.primary_key.iter().enumerate() {
-            let column = self.column(name).ok_or_else(|| format!("{} requires an explicit address", self.table))?;
-            let value = columns.get(name).ok_or_else(|| format!("Missing primary key column {name}"))?;
-            let invalid = || format!("Invalid primary key column {name}");
-            let part = match model_step::primary_part_step(i, value.is_null(), column.ty.admits(value)) {
-                PrimaryPart::Prefix => &mut prefix,
-                PrimaryPart::Suffix => &mut suffix,
-                PrimaryPart::Invalid => return Err(invalid()),
-            };
-            if !rtdb_storage_encoding::index_key::ordered_field(&value.field(), part) { return Err(invalid()); }
+            self.write_primary_part(i, name, columns, &mut prefix, &mut suffix)?;
         }
+        self.finish_primary_address(prefix, suffix)
+    }
+
+    fn write_primary_part(&self, i: usize, name: &str, columns: &BTreeMap<String, Value>, prefix: &mut Vec<u8>, suffix: &mut Vec<u8>) -> Result<(), String> {
+        use model_step::PrimaryPart;
+        let column = self.column(name).ok_or_else(|| format!("{} requires an explicit address", self.table))?;
+        let value = columns.get(name).ok_or_else(|| format!("Missing primary key column {name}"))?;
+        let invalid = || format!("Invalid primary key column {name}");
+        let part = match model_step::primary_part_step(i, value.is_null(), column.ty.admits(value)) {
+            PrimaryPart::Prefix => prefix,
+            PrimaryPart::Suffix => suffix,
+            PrimaryPart::Invalid => return Err(invalid()),
+        };
+        if !rtdb_storage_encoding::index_key::ordered_field(&value.field(), part) { return Err(invalid()); }
+        Ok(())
+    }
+
+    fn finish_primary_address(&self, prefix: Vec<u8>, suffix: Vec<u8>) -> Result<PrimaryKey, String> {
         let suffix = model_step::primary_suffix_step(suffix);
         if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) {
             return Err(format!("Primary key of {} exceeds the key limit", self.table));
@@ -788,11 +822,10 @@ impl Defined {
         for stage in &self.staged {
             def.indexes.retain(|index| index.name != stage.index.name);
             let ordinal = stage.ordinal as usize;
-            if ordinal > def.indexes.len() { return None; }
+            if !model_step::stage_fits(ordinal, def.indexes.len()) { return None; }
             def.indexes.insert(ordinal, stage.index.clone());
         }
-        def.validate().ok()?;
-        Some(def)
+        def.validate().is_ok().then_some(def)
     }
 
     /// A table defined anew, every column with it.
@@ -881,7 +914,7 @@ impl Row {
     fn check_row_column(&self, column: &ColumnDef, table: &TableName) -> Result<(), String> {
         let value = self.columns.get(&column.name);
         let missing_or_null = value.is_none_or(Value::is_null);
-        let admits = value.is_some_and(|v| !v.is_null() && column.ty.admits(v));
+        let admits = value.is_some_and(|v| column.ty.admits(v));
         match model_step::row_column_admission_verdict(missing_or_null, column.nullable, admits) {
             model_step::RowColumnVerdict::Ok => Ok(()),
             model_step::RowColumnVerdict::NullNotAllowed => Err(format!("Column {} of {table} is not nullable", column.name)),
@@ -892,12 +925,21 @@ impl Row {
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         self.check_row_identity(&def.table)?;
+        self.check_primary_address(def)?;
+        def.check_row_times(self.valid, self.expires)?;
+        self.check_row_fields(def)
+    }
+
+    fn check_primary_address(&self, def: &TableDef) -> Result<(), String> {
         if def.primary_key != ["_id"] {
             if self.key != def.primary_address(&self.columns)? {
                 return Err(format!("Row address disagrees with the primary key of {}", def.table));
             }
         }
-        def.check_row_times(self.valid, self.expires)?;
+        Ok(())
+    }
+
+    fn check_row_fields(&self, def: &TableDef) -> Result<(), String> {
         if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
         }
@@ -1278,4 +1320,3 @@ mod tests {
         assert_eq!(serde_json::from_str::<TableDef>(&with).unwrap(), bounded(&[], bound("count", 7, &[])));
     }
 }
-

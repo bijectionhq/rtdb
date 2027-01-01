@@ -36349,6 +36349,16 @@ rust/crates/read/src/query/group_total.rs	live_cell	shell	accumulator variant di
 rust/crates/read/src/query/group_total/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
 rust/crates/schema/src/instant.rs	into_row	shell	moves the fields of a sample into the cells of its row; sample_step::sample_end decides where the row ends
 rust/crates/schema/src/instant.rs	is_erased	shell	asks the caller about the key id of each unit of the sample and stops at the first closed one
+rust/crates/schema/src/model.rs	check_declared_types	shell	Locates the first invalid column type.
+rust/crates/schema/src/model.rs	check_index_names	shell	Counts distinct index names for the uniqueness check.
+rust/crates/schema/src/model.rs	check_lifetime	shell	Maps evolution verdicts to table diagnostics.
+rust/crates/schema/src/model.rs	check_new_bounds	shell	Finds newly bounded totals that retain erased rows.
+rust/crates/schema/src/model.rs	check_primary_address	shell	Compares explicit row addresses to their encoded key.
+rust/crates/schema/src/model.rs	check_primary_columns	shell	Feeds column metadata and first occurrence to primary_column_step.
+rust/crates/schema/src/model.rs	check_row_fields	shell	Looks up declared columns and applies row admission.
+rust/crates/schema/src/model.rs	finish_primary_address	shell	Frames the suffix and checks key sizes.
+rust/crates/schema/src/model.rs	fits_list	shell	Visits non-null list members with the declared element type.
+rust/crates/schema/src/model.rs	write_primary_part	shell	Looks up and encodes a component using primary_part_step.
 rust/crates/schema/src/model.rs	activated_definition	shell	Apply staged indexes at their declared ordinals and validate the resulting definition.
 rust/crates/schema/src/model.rs	activation	shell	Encode the staged index with its table and bind its activation stamp to those bytes.
 rust/crates/schema/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step

@@ -166338,7 +166338,14 @@
         "rtdb_schema::errors::errors_step::page_limit": "rust/crates/schema/src/errors_step.rs",
         "rtdb_schema::errors::errors_step::private_page": "rust/crates/schema/src/errors_step.rs",
         "rtdb_schema::errors::errors_step::read_limit": "rust/crates/schema/src/errors_step.rs",
-        "rtdb_schema::errors::errors_step::row_bytes": "rust/crates/schema/src/errors_step.rs"
+        "rtdb_schema::errors::errors_step::row_bytes": "rust/crates/schema/src/errors_step.rs",
+        "rtdb_schema::model::model_step::bound_fits": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::names_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::ordered_index_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::secondary_fields_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::stage_fits": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::total_fields_valid": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::unique_declarations": "rust/crates/schema/src/model/model_step.rs"
       },
       "areas_only": [
         "rust/crates/schema/src/expiry.rs",
@@ -166714,6 +166721,55 @@
           "find": "+ if repeated(units, n) { 0nat }",
           "replace": "+ if !repeated(units, n) { 0nat }",
           "defect": "Charge a unit only where it is a repeat."
+        },
+        "bound_fits_mutant": {
+          "function": "rtdb_schema::model::model_step::bound_fits",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn bound_fits(sum: bool, max: u64, distinct: bool, scoped: bool) -> bool {\n    sum && max <= i64::MAX as u64 && distinct && scoped\n}",
+          "replace": "fn bound_fits(sum: bool, max: u64, distinct: bool, scoped: bool) -> bool {\n    sum && distinct && scoped\n}",
+          "defect": "Allow bounds above the signed limit."
+        },
+        "names_valid_mutant": {
+          "function": "rtdb_schema::model::model_step::names_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn names_valid(columns: bool, indexes: bool) -> bool {\n    columns && indexes\n}",
+          "replace": "fn names_valid(columns: bool, indexes: bool) -> bool {\n    columns || indexes\n}",
+          "defect": "Accept invalid index identifiers."
+        },
+        "ordered_index_valid_mutant": {
+          "function": "rtdb_schema::model::model_step::ordered_index_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn ordered_index_valid(count: usize, ordered: bool) -> bool {\n    count > 0 && ordered\n}",
+          "replace": "fn ordered_index_valid(count: usize, ordered: bool) -> bool {\n    ordered\n}",
+          "defect": "Permit empty ordered indexes."
+        },
+        "secondary_fields_valid_mutant": {
+          "function": "rtdb_schema::model::model_step::secondary_fields_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn secondary_fields_valid(column: bool, filters: bool) -> bool {\n    column && filters\n}",
+          "replace": "fn secondary_fields_valid(column: bool, filters: bool) -> bool {\n    column\n}",
+          "defect": "Ignore invalid filter fields."
+        },
+        "stage_fits_mutant": {
+          "function": "rtdb_schema::model::model_step::stage_fits",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn stage_fits(ordinal: usize, length: usize) -> bool {\n    ordinal <= length\n}",
+          "replace": "fn stage_fits(ordinal: usize, length: usize) -> bool {\n    ordinal < length\n}",
+          "defect": "Reject insertion at the end."
+        },
+        "total_fields_valid_mutant": {
+          "function": "rtdb_schema::model::model_step::total_fields_valid",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn total_fields_valid(bound: bool, grouped: bool, sums: bool) -> bool {\n    bound && grouped && sums\n}",
+          "replace": "fn total_fields_valid(bound: bool, grouped: bool, sums: bool) -> bool {\n    grouped && sums\n}",
+          "defect": "Ignore malformed total bounds."
+        },
+        "unique_declarations_mutant": {
+          "function": "rtdb_schema::model::model_step::unique_declarations",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "fn unique_declarations(count: usize, distinct: usize) -> bool {\n    count == distinct\n}",
+          "replace": "fn unique_declarations(count: usize, distinct: usize) -> bool {\n    count >= distinct\n}",
+          "defect": "Permit duplicate declarations."
         }
       }
     },

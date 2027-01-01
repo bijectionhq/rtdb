@@ -460,3 +460,52 @@ pub fn struct_field_fits(
         inner_fits
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sum && max <= i64::MAX as u64 && distinct && scoped),
+))]
+pub(super) fn bound_fits(sum: bool, max: u64, distinct: bool, scoped: bool) -> bool {
+    sum && max <= i64::MAX as u64 && distinct && scoped
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count == distinct),
+))]
+pub(super) fn unique_declarations(count: usize, distinct: usize) -> bool {
+    count == distinct
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (columns && indexes),
+))]
+pub(super) fn names_valid(columns: bool, indexes: bool) -> bool {
+    columns && indexes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bound && grouped && sums),
+))]
+pub(super) fn total_fields_valid(bound: bool, grouped: bool, sums: bool) -> bool {
+    bound && grouped && sums
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (column && filters),
+))]
+pub(super) fn secondary_fields_valid(column: bool, filters: bool) -> bool {
+    column && filters
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count > 0 && ordered),
+))]
+pub(super) fn ordered_index_valid(count: usize, ordered: bool) -> bool {
+    count > 0 && ordered
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ordinal <= length),
+))]
+pub(super) fn stage_fits(ordinal: usize, length: usize) -> bool {
+    ordinal <= length
+}
