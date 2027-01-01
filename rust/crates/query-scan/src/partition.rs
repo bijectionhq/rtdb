@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
-use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LiveTable, LocatedRows, PagePuts};
+use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LivePutCounts, LiveTable, LocatedRows, PagePuts};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
@@ -496,6 +496,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
     retry: VecDeque<ScanTask>,
     loaded: BTreeMap<usize, LoadedPage>,
     pending: Option<(ResolvedGroups, usize)>,
+    counts: Option<(Arc<LivePutCounts>, usize)>,
     filter: Option<Arc<W::Filter>>,
     prefix: Option<NonZeroUsize>,
     observation: Arc<dyn ScanObservation>,
@@ -525,7 +526,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility = RowVisibility::for_scan(&read.snapshot, &read.scan, read.bounds, &read.visibility);
         Self { read: Arc::new(read), visibility, candidate_iids, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            pending: None, filter: None, prefix: None, observation, join_filter, read_any_rows: false }
+            pending: None, counts: None, filter: None, prefix: None, observation, join_filter, read_any_rows: false }
     }
 
     pub fn set_filter(&mut self, filter: Arc<W::Filter>) {
@@ -595,21 +596,30 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
     /// A later bucket cannot affect the rows of an earlier one in a single live trie.
     /// Any competing source or additional selection leaves the full visit in place.
-    fn live_prefix(&self, table: &rtdb_storage_encoding::id::TableRef) -> Option<usize> {
-        let rows = self.prefix?;
+    fn single_live_point(&self, table: &rtdb_storage_encoding::id::TableRef) -> bool {
         let read = &self.read;
-        if self.filter.is_some() || self.iid_scope().is_some() || read.confined.is_some() || read.pushdowns.is_some()
-            || !read.scan.access.is_plain() || !read.scan.predicates.is_empty()
-            || !read.bounds.valid_time.is_point() || !read.bounds.system_time.is_point()
-            || !self.visibility.admits_every_winner()
-            || read.snapshot.trie_catalog().has_current_tries(table) || read.snapshot.cold_archive(table).is_some()
-            || read.snapshot.iter_segments(table).nth(1).is_some()
-        { return None; }
-        Some(rows.get())
+        self.filter.is_none() && self.iid_scope().is_none() && read.confined.is_none() && read.pushdowns.is_none()
+            && read.scan.access.is_plain() && read.scan.predicates.is_empty()
+            && read.bounds.valid_time.is_point() && read.bounds.system_time.is_point()
+            && self.visibility.admits_every_winner()
+            && !read.snapshot.trie_catalog().has_current_tries(table) && read.snapshot.cold_archive(table).is_none()
+            && read.snapshot.iter_segments(table).nth(1).is_none()
+    }
+
+    fn live_counts(&self) -> Result<Option<Arc<LivePutCounts>>> {
+        let read = &self.read;
+        let table = &read.scan.table.name.table;
+        if self.prefix.is_some() || !read.scan.columns.is_empty() || !read.scan.nullness.is_empty()
+            || read.policy.range_event_positions || self.observation.observes_projection() || self.empty_scan()
+            || !self.single_live_point(table)
+        { return Ok(None); }
+        let Some(segment) = read.snapshot.iter_segments(table).next() else { return Ok(None); };
+        let Some(counts) = segment.put_counts(|at| read.evaluator.check_cancelled_at(at))? else { return Ok(None); };
+        Ok(self.visible_put_span(&counts.newest, counts.through, Some(counts.overlap), false)?.map(|_| counts))
     }
 
     fn collect_live_pages(&self, table: &rtdb_storage_encoding::id::TableRef, pages: &mut PageDescriptors) -> Result<usize> {
-        let mut remaining = self.live_prefix(table);
+        let mut remaining = self.prefix.filter(|_| self.single_live_point(table)).map(NonZeroUsize::get);
         let mut live_segment_count = 0;
         for segment in self.read.snapshot.iter_segments(table) {
             let priority = live_segment_count;
@@ -1348,7 +1358,23 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
         if self.visibility.is_hidden() { return Ok(None); }
-        if !self.initialized { self.initialize().await?; }
+        if !self.initialized {
+            if let Some(counts) = self.live_counts()? {
+                self.counts = Some((counts, 0));
+                self.initialized = true;
+            } else {
+                self.initialize().await?;
+            }
+        }
+        if let Some((counts, at)) = &mut self.counts {
+            let Some((physical, winners)) = counts.leaf(*at) else { return Ok(None); };
+            let charge = self.read.evaluator.memory().reserve(256)?;
+            *at += 1;
+            self.read_any_rows = true;
+            self.observation.record_scan(ScanCounts { pages_used: 1, rows_read: physical as u64, ..ScanCounts::default() });
+            let count = winners.min(self.output_limit());
+            return Ok(Some(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge))));
+        }
         self.dispatch_next().await
     }
 
@@ -1417,7 +1443,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             // A filtered task leaves evaluation and the remaining prefix to the parent.
-            pending: None, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
+            pending: None, counts: None, filter: self.filter.clone(), prefix: self.prefix, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
     }

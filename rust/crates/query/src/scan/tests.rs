@@ -136,6 +136,27 @@ async fn live_point_batch_reads_each_requested_winner_once_across_leaves() {
 }
 
 #[tokio::test]
+async fn live_put_counts_recheck_the_cut_and_respect_restricted_ids() {
+    let (state, table, events) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    scan.columns.clear();
+    scan.valid_time = TemporalFilter::Default;
+    for (time, restricted, expected) in [(100, false, 3), (99, false, 0), (100, true, 1)] {
+        let mut scan = scan.clone();
+        if restricted { scan.access.restrict([events[1].iid].into()); }
+        scan.system_time = TemporalFilter::At(Box::new(Expr::Literal(Value::instant(time, TimeUnit::Microsecond, "UTC"))));
+        let mut cursor = ScanCursor::open(scan, execution.clone(), None).await.unwrap();
+        let mut count = 0;
+        while let Some(page) = cursor.next_batch().await.unwrap() {
+            assert!(page.columns.is_empty());
+            count += page.len;
+        }
+        assert_eq!(count, expected);
+    }
+}
+
+#[tokio::test]
 async fn a_proven_empty_point_scope_has_no_rows() {
     let (state, table, _) = live_table();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));

@@ -468,8 +468,25 @@ impl LocatedRows {
 pub(super) struct LocatedLeaves {
     first: OnceLock<(usize, Arc<LocatedRows>)>,
     rest: std::sync::Mutex<std::collections::BTreeMap<usize, Arc<LocatedRows>>>,
+    counts: OnceLock<Option<Arc<LivePutCounts>>>,
 }
 impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
+
+/// Physical counts in trie order. They say nothing about the time or access of a read.
+/// A point scan must admit the common interval, greatest start and position afresh.
+#[derive(Debug)]
+pub struct LivePutCounts {
+    pub newest: EventHeader,
+    pub through: u64,
+    pub overlap: Interval,
+    leaves: Vec<(usize, usize)>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl LivePutCounts {
+    /// Physical rows and distinct IIDs of one nonempty leaf.
+    pub fn leaf(&self, at: usize) -> Option<(usize, usize)> { self.leaves.get(at).copied() }
+}
 
 impl LiveTable {
     pub fn new(table: TableRef, config: TrieConfig) -> Self {
@@ -547,6 +564,46 @@ impl LiveTable {
 
     /// The budget that funds rows this table locates for its snapshot's readers: its data's own.
     pub(super) fn shared_located_budget(&self) -> Option<&Arc<MemoryBudget>> { self.relation.first().map(|(_, batch)| batch.arrow_reservation().budget()) }
+
+    /// Only disjoint leaves of puts covering a common instant can share one admission.
+    /// Locate the rows first, so an optional index never competes with the required headers.
+    pub fn put_counts(&self, check: impl Fn(usize) -> Result<()>) -> Result<Option<Arc<LivePutCounts>>> {
+        let cache = &self.located.counts;
+        if let Some(counts) = cache.get() { return Ok(counts.clone()); }
+        let mut newest: Option<EventHeader> = None;
+        let mut overlap = Interval::ALL;
+        let (mut through, mut physical, mut pages) = (0, 0usize, 0usize);
+        for (at, leaf) in self.trie.iter_leaves().enumerate() {
+            check(at)?;
+            if leaf.is_empty() { continue; }
+            let rows = self.located_rows(leaf)?;
+            let Some(puts) = rows.puts() else { return Ok(cache.get_or_init(|| None).clone()); };
+            let Some(common) = overlap.intersection(puts.overlap.unwrap_or(puts.newest.valid_time)) else {
+                return Ok(cache.get_or_init(|| None).clone());
+            };
+            overlap = common;
+            if newest.is_none_or(|header| header.system_from < puts.newest.system_from) {
+                newest = Some(*puts.newest);
+            }
+            through = through.max(puts.through);
+            physical += rows.headers().len();
+            pages += 1;
+        }
+        let Some(newest) = newest else { return Ok(None); };
+        if physical != self.row_count() as usize { return Ok(None); }
+        let Some(budget) = self.shared_located_budget() else { return Ok(None); };
+        let bytes = ByteSum::of(pages).times(size_of::<(usize, usize)>()).plus(size_of::<LivePutCounts>() + 256);
+        let Some(reservation) = bytes.get().and_then(|bytes| budget.try_reserve(bytes)) else { return Ok(None); };
+        let mut leaves = Vec::with_capacity(pages);
+        for (at, leaf) in self.trie.iter_leaves().enumerate() {
+            check(at)?;
+            if leaf.is_empty() { continue; }
+            let Some(rows) = self.cached_located_rows(leaf)? else { return Ok(None); };
+            let Some(puts) = rows.puts() else { return Ok(None); };
+            leaves.push((rows.headers().len(), puts.iid_count));
+        }
+        Ok(cache.get_or_init(|| Some(Arc::new(LivePutCounts { newest, through, overlap, leaves, _reservation: reservation }))).clone())
+    }
 
     /// Locates the leaf under the caller's prepaid memory with no shared cache dependency.
     pub fn located_rows_in(&self, leaf: &rtdb_format::trie::Leaf, memory: &Arc<MemoryBudget>) -> Result<Arc<LocatedRows>> {

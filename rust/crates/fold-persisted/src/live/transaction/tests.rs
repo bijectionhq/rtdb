@@ -74,6 +74,7 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
     let before = budget.used_bytes();
     let full = budget.reserve(budget.limit_bytes() - before).unwrap();
     assert!(rows.put_order(table.relation(), |_| Ok(())).unwrap().is_none());
+    assert!(table.put_counts(|_| Ok(())).unwrap().is_none());
     drop(full);
     let order = rows.put_order(table.relation(), |_| Ok(())).unwrap().unwrap();
     let retained = budget.used_bytes();
@@ -88,6 +89,11 @@ fn point_reads_cross_batch_boundaries_and_keep_every_version_in_leaf_order() {
     let unrelated = LiveTable::new(table.table().clone(), TrieConfig::default());
     assert!(rows.put_order(unrelated.relation(), |_| Ok(())).unwrap().is_none());
     assert_eq!(budget.used_bytes(), retained);
+    let counts = table.put_counts(|_| Ok(())).unwrap().unwrap();
+    assert_eq!(counts.leaf(0), Some((rows.headers().len(), 23)));
+    assert_eq!(counts.leaf(1), None);
+    assert_eq!(counts.newest.system_from, Timestamp(11));
+    assert!(Arc::ptr_eq(&counts, &table.put_counts(|_| Ok(())).unwrap().unwrap()));
 }
 
 #[test]
@@ -850,6 +856,7 @@ use arrow_array::Array;
         let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
         erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), version: 0, tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]), versions: BTreeMap::new() });
         let (masked, _) = live.masking_erased(&erased, crate::live::state::ErasedPut::Taken, &memory).unwrap().expect("the put before the erase is masked");
+        assert!(live.put_counts(|_| Ok(())).unwrap().is_none());
         assert_eq!(masked.erases().unwrap(), vec![(iid, mark(1)), (iid, mark(2))], "the version after the erase is new data");
     }
 
