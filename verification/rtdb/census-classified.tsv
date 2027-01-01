@@ -3546,6 +3546,14 @@ rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Si
 rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
 rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.
 rust/crates/auth/src/token.rs	verify	shell	Checks issuer_separate, verifies the signature through Signed and constructs the role only under live and admits.
+rust/crates/deploy/src/providers/recovery.rs	shipping_window	shell	converts both configured periods through period_micros
+rust/crates/deploy/src/providers/recovery.rs	shipping_ports	shell	opens source ports and the partner selected by shipping_plan
+rust/crates/deploy/src/providers/recovery.rs	absent	shell	lists only under needs_listing and applies is_absent to the evidence
+rust/crates/deploy/src/providers/key_home/companion.rs	write_error	shell	renders the busy or unknown code and message selected by write_failure
+rust/crates/deploy/src/providers/key_home/companion.rs	region	shell	reads HeadBucket and renders missing or empty bucket_region
+rust/crates/deploy/src/providers/key_home/companion.rs	denied_object	shell	formats the denied bucket operation and object as a log scope anomaly
+rust/crates/deploy/src/providers.rs	hosted_providers	shell	opens logs once for a node or follower and binds the node identity only for the node
+rust/crates/deploy/src/providers.rs	await_change	shell	waits for the scheduled certificate check with receiver closure first
 rust/crates/deploy/src/deployment.rs	validate_quiet	shell	applies quiet_window and the cell quiet window admission check
 rust/crates/deploy/src/deployment.rs	place	shell	renders a storage scheme and path with the optional prefix
 rust/crates/deploy/src/deployment.rs	object_place	shell	formats each object provider address for the binding

@@ -86,3 +86,23 @@ pub(crate) fn replacement<T>(stored: Option<(bool, T)>) -> Write<T> {
 pub(crate) fn contents<T, U>(read: Option<(T, U)>) -> Option<T> {
     match read { Some((bytes, _tag)) => Some(bytes), None => None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match header {
+        Some((value, length)) => if length > 0 { Some(value) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn bucket_region<T>(header: Option<(T, usize)>) -> Option<T> {
+    match header {
+        Some((value, n)) if region_present(n) => Some(value),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if ambiguous { unknown } else { busy },
+))]
+pub(super) fn write_failure<T>(ambiguous: bool, busy: T, unknown: T) -> T {
+    if ambiguous { unknown } else { busy }
+}

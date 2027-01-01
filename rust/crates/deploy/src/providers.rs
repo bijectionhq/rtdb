@@ -98,18 +98,20 @@ pub async fn providers(
 ) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
     match process {
-        Process::Node(_) => {
-            let logs = Arc::new(HostedLogs::open(&bound, log_bootstraps).await?);
-            Ok(Providers::Node(node_providers(&bound, logs, identity(&bound).await?).await?))
-        }
+        Process::Node(_) | Process::Follower(_) => hosted_providers(&bound, process, log_bootstraps).await,
         Process::Worker(_) => worker_providers(&bound).await,
-        Process::Follower(_) => {
-            let logs = Arc::new(HostedLogs::open(&bound, log_bootstraps).await?);
-            follower_providers(&bound, logs).await
-        }
         Process::Ingress(ingress) => ingress_providers(&bound, ingress).await,
         Process::Control(_) => Ok(Providers::Control(control_providers(&bound, identity(&bound).await?).await?)),
         Process::Local(_) => Err(crate::config::invalid("process.local has both control and node providers")),
+    }
+}
+
+async fn hosted_providers(bound: &Bound<'_>, process: &Process<Runtime>, bootstraps: &[&Path]) -> Result<Providers> {
+    let logs = Arc::new(HostedLogs::open(bound, bootstraps).await?);
+    if matches!(process, Process::Node(_)) {
+        Ok(Providers::Node(node_providers(bound, logs, identity(bound).await?).await?))
+    } else {
+        follower_providers(bound, logs).await
     }
 }
 
@@ -351,20 +353,23 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
     let (sender, receiver) = watch::channel(standing(wall.now()));
     tokio::spawn(async move {
         loop {
-            let now = wall.now();
-            let Some(next) = next_change(now.as_micros(), hand_off, not_after) else { return };
-            let capped = WallTime::from_micros(step::next_look(now.as_micros(), next));
-            let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
-            tokio::select! {
-                biased;
-                () = sender.closed() => return,
-                () = monotonic.sleep_until(deadline) => {}
-            }
+            let now = wall.now().as_micros();
+            let Some(at) = step::scheduled_look(now, next_change(now, hand_off, not_after)) else { return };
+            if !await_change(&sender, wall.as_ref(), monotonic.as_ref(), WallTime::from_micros(at)).await { return; }
             let current = standing(wall.now());
             sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
         }
     });
     receiver
+}
+
+async fn await_change(sender: &watch::Sender<Standing>, wall: &dyn WallClock, monotonic: &dyn Monotonic, at: WallTime) -> bool {
+    let deadline = deadline_tick(wall, monotonic, at);
+    tokio::select! {
+        biased;
+        () = sender.closed() => false,
+        () = monotonic.sleep_until(deadline) => true,
+    }
 }
 
 fn certificate_standing(phase: Phase, not_after: std::time::SystemTime) -> Standing {
@@ -526,7 +531,8 @@ async fn cloud_objects(
         }
     };
     let opened = provider.clone().open(root)?;
-    let retirement = if with_retirement { Some(Arc::new(provider.retirement(root)?)) } else { None };
+    let retirement = step::retirement_provider(with_retirement, provider)
+        .map(|provider| provider.retirement(root).map(Arc::new)).transpose()?;
     Ok(OpenedObjects { opened, retirement })
 }
 

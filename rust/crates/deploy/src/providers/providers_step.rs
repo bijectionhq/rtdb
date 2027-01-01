@@ -125,3 +125,23 @@ pub(super) fn holds_retirement(role: Role) -> bool {
 pub(super) fn reads_recovery(role: Role, cloud: bool) -> bool {
     holds_retirement(role) && cloud
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match change {
+        None => out is None,
+        Some(next) => out matches Some(at) && at == earlier(near(now + LOOK_MICROS), next as int),
+    },
+))]
+pub(super) fn scheduled_look(now: i64, change: Option<i64>) -> Option<i64> {
+    match change {
+        Some(next) => Some(next_look(now, next)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if enabled { Some(provider) } else { None },
+))]
+pub(super) fn retirement_provider<T>(enabled: bool, provider: T) -> Option<T> {
+    if enabled { Some(provider) } else { None }
+}

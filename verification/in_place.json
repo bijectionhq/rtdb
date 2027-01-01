@@ -51971,6 +51971,13 @@
     },
     "rust/crates/deploy": {
       "required": {
+        "rtdb_deploy::providers::key_home::companion::companion_step::write_failure": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+        "rtdb_deploy::providers::recovery::loss_step::shipping_plan": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+        "rtdb_deploy::providers::providers_step::scheduled_look": "rust/crates/deploy/src/providers/providers_step.rs",
+        "rtdb_deploy::providers::providers_step::retirement_provider": "rust/crates/deploy/src/providers/providers_step.rs",
+        "rtdb_deploy::providers::recovery::loss_step::reader_expiry": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+        "rtdb_deploy::providers::recovery::read_step::needs_listing": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+        "rtdb_deploy::providers::key_home::companion::companion_step::bucket_region": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
         "rtdb_deploy::config::config_step::single_control": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::deployment::deployment_step::signer": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::resolved_part": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -52075,6 +52082,48 @@
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
+        "deploy_l2_write_failure": {
+          "function": "rtdb_deploy::providers::key_home::companion::companion_step::write_failure",
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "    if ambiguous { unknown }",
+          "replace": "    if !ambiguous { unknown }"
+        },
+        "deploy_l2_shipping_plan": {
+          "function": "rtdb_deploy::providers::recovery::loss_step::shipping_plan",
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "    if designated { ShippingPlan::Designated(partner) }",
+          "replace": "    if !designated { ShippingPlan::Designated(partner) }"
+        },
+        "deploy_l2_scheduled_look": {
+          "function": "rtdb_deploy::providers::providers_step::scheduled_look",
+          "file": "rust/crates/deploy/src/providers/providers_step.rs",
+          "find": "Some(next) => Some(next_look(now, next))",
+          "replace": "Some(next) => Some(next)"
+        },
+        "deploy_l2_retirement_provider": {
+          "function": "rtdb_deploy::providers::providers_step::retirement_provider",
+          "file": "rust/crates/deploy/src/providers/providers_step.rs",
+          "find": "    if enabled { Some(provider) }",
+          "replace": "    if !enabled { Some(provider) }"
+        },
+        "deploy_l2_reader_expiry": {
+          "function": "rtdb_deploy::providers::recovery::loss_step::reader_expiry",
+          "file": "rust/crates/deploy/src/providers/recovery/loss_step.rs",
+          "find": "        Ok(end) => Some(end),",
+          "replace": "        Ok(end) => None,"
+        },
+        "deploy_l2_needs_listing": {
+          "function": "rtdb_deploy::providers::recovery::read_step::needs_listing",
+          "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
+          "find": "matches!(reason, Unread::Denied)",
+          "replace": "matches!(reason, Unread::Missing)"
+        },
+        "deploy_l2_bucket_region": {
+          "function": "rtdb_deploy::providers::key_home::companion::companion_step::bucket_region",
+          "file": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+          "find": "if region_present(n) => Some(value)",
+          "replace": "if !region_present(n) => Some(value)"
+        },
         "deploy_l2_single_control": {
           "function": "rtdb_deploy::config::config_step::single_control",
           "file": "rust/crates/deploy/src/config/config_step.rs",

@@ -28,6 +28,22 @@ impl CompanionBucket {
         Self { objects: S3Objects::new(client.clone(), bucket, clock), client }
     }
 
+    async fn region(&self) -> Result<String> {
+        let head = acts::head_bucket(&self.client)
+            .bucket(self.objects.name())
+            .send()
+            .await
+            .map_err(|error| self.setting_error(&error))?;
+        step::bucket_region(head.bucket_region().map(|region| (region, region.len())))
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                Anomaly::from_code(
+                    crate::errors::KEY_BUCKET_ANSWER,
+                    "S3 HeadBucket returned no bucket region header",
+                )
+            })
+    }
+
     async fn replication(&self) -> Result<bool> {
         match acts::get_bucket_replication(&self.client).bucket(self.objects.name()).send().await {
             Ok(_) => Ok(true),
@@ -52,9 +68,7 @@ impl CompanionBucket {
     /// A bucket setting that was not read. A denial is as definite here as it is for an object.
     fn setting_error<E: ProvideErrorMetadata>(&self, error: &SdkError<E>) -> Anomaly {
         if denied(error) {
-            return object_error(RegisterError::Denied {
-                operation: bijection_object_store::ObjectOperation::Versioning, object: self.objects.name().to_owned(),
-            });
+            return denied_object(bijection_object_store::ObjectOperation::Versioning, self.objects.name());
         }
         posture_error(error)
     }
@@ -76,19 +90,24 @@ fn posture_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::KEY_BUCKET, error.to_string())
 }
 
+fn write_error(ambiguous: bool) -> Anomaly {
+    let (code, message) = step::write_failure(
+        ambiguous,
+        (Kind::Busy(BusyKind::Busy).code(), "The key bucket is contended"),
+        (public::OUTCOME_UNKNOWN.code(), "The key bucket write has an unknown outcome"),
+    );
+    Anomaly::from_code(code, message)
+}
+
+fn denied_object(operation: bijection_object_store::ObjectOperation, object: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, format!("Access denied for {operation:?} on {object}"))
+}
+
 fn object_error(error: RegisterError) -> Anomaly {
     match error {
-        RegisterError::Busy | RegisterError::Lost => Anomaly::from_code(
-            Kind::Busy(BusyKind::Busy).code(),
-            "The key bucket is contended",
-        ),
-        RegisterError::Ambiguous => Anomaly::from_code(
-            public::OUTCOME_UNKNOWN.code(),
-            "The key bucket write has an unknown outcome",
-        ),
-        RegisterError::Denied { operation, object } => Anomaly::from_code(
-            rtdb_log::errors::LOG_SCOPE, format!("Access denied for {operation:?} on {object}"),
-        ),
+        RegisterError::Busy | RegisterError::Lost => write_error(false),
+        RegisterError::Ambiguous => write_error(true),
+        RegisterError::Denied { operation, object } => denied_object(operation, &object),
         RegisterError::Unprovisioned { object } => posture_error(format!("Required key bucket object {object} is missing")),
         RegisterError::Failed(message) => posture_error(message),
     }
@@ -97,21 +116,7 @@ fn object_error(error: RegisterError) -> Anomaly {
 #[async_trait]
 impl KeyBucket for CompanionBucket {
     async fn posture(&self) -> Result<BucketPosture> {
-        let head = acts::head_bucket(&self.client)
-            .bucket(self.objects.name())
-            .send()
-            .await
-            .map_err(|error| self.setting_error(&error))?;
-        let region = head
-            .bucket_region()
-            .filter(|region| step::region_present(region.len()))
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::KEY_BUCKET_ANSWER,
-                    "S3 HeadBucket returned no bucket region header",
-                )
-            })?;
+        let region = self.region().await?;
         let versioning = self.objects.versioning().await.map_err(object_error)?;
         let versioned = match versioning {
             Versioning::Unversioned => Some(false),

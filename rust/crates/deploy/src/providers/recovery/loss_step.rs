@@ -62,3 +62,25 @@ pub(super) fn is_absent(missing: bool, listed: Option<bool>) -> bool {
         None => missing,
     }
 }
+
+pub(super) enum ShippingPlan<T> {
+    Holder,
+    Designated(Option<T>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if designated { ShippingPlan::Designated(partner) } else { ShippingPlan::Holder },
+))]
+pub(super) fn shipping_plan<T>(designated: bool, partner: Option<T>) -> ShippingPlan<T> {
+    if designated { ShippingPlan::Designated(partner) } else { ShippingPlan::Holder }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match expiry { Ok(end) => Some(end), Err(_) => None },
+))]
+pub(super) fn reader_expiry<T, E>(expiry: Result<T, E>) -> Option<T> {
+    match expiry {
+        Ok(end) => Some(end),
+        Err(_) => None,
+    }
+}

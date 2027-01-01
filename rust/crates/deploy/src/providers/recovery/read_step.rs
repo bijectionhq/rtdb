@@ -84,3 +84,10 @@ mod tests {
         assert_eq!(session_seconds(i64::MAX, i64::MIN), Some(3_600));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> reason is Denied,
+))]
+pub(super) fn needs_listing(reason: Unread) -> bool {
+    matches!(reason, Unread::Denied)
+}

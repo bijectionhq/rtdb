@@ -80,29 +80,32 @@ pub(super) async fn node_ports(
     let writer = Arc::new(
         CellWriterEnrollment::enroll(active.clone(), witness.clone(), cell.clone(), Arc::clone(bound.effects().monotonic()), shipped).await?,
     );
-    let shipping = match &cloud.recovery_shipping {
-        Some(shipping) => {
-            let signers = pool_signer_keys("recoveryShipping.poolSigners", &shipping.pool_signers)?;
-            let tenures = Arc::new(PoolTenures::new(witness.clone(), signers));
-            let source = source_ports(bound, shipping, key_home, scope, active.clone(), witness.clone(), tenures).await?;
-            let role = if scope.pool.as_str() == shipping.pool {
-                let partner = match &cloud.recovery_partner {
-                    Some(partner) => Some(partner_ports(bound, cloud, partner, active.clone()).await?),
-                    None => None,
-                };
-                ShippingRole::Designated { partner }
-            } else {
-                ShippingRole::Holder
-            };
-            Some(ShippingRecoveryPorts { source, role })
-        }
-        None => None,
-    };
+    let shipping = shipping_ports(bound, cloud, key_home, scope, active, witness.clone()).await?;
     Ok(Some(NodeRecoveryPorts {
         writer,
         coverage: witness,
         shipping,
     }))
+}
+
+async fn shipping_ports(
+    bound: &Bound<'_>, cloud: &Cloud, key_home: &KeyHomeMedia, scope: &PoolAddress,
+    active: Arc<RecoveryActivation>, witness: Arc<RecoveryWitness>,
+) -> Result<Option<ShippingRecoveryPorts>> {
+    use loss_step::ShippingPlan;
+    let Some(shipping) = &cloud.recovery_shipping else { return Ok(None) };
+    let source = source_ports(bound, cloud, shipping, key_home, scope, active.clone(), witness).await?;
+    let role = match loss_step::shipping_plan(scope.pool.as_str() == shipping.pool, cloud.recovery_partner.as_ref()) {
+        ShippingPlan::Holder => ShippingRole::Holder,
+        ShippingPlan::Designated(partner) => {
+            let partner = match partner {
+                Some(partner) => Some(partner_ports(bound, cloud, partner, active).await?),
+                None => None,
+            };
+            ShippingRole::Designated { partner }
+        }
+    };
+    Ok(Some(ShippingRecoveryPorts { source, role }))
 }
 
 /// A partner Cell's Control ports, mounted only once the recovery activation opens: the source Cell's witness replica
@@ -170,18 +173,25 @@ async fn source_keys(bound: &Bound<'_>, partner: &RecoveryPartner, region: Strin
     )
 }
 
+fn shipping_window(shipping: &RecoveryShipping) -> Result<Window> {
+    let micros = |seconds: u64| {
+        loss_step::period_micros(seconds).and_then(std::num::NonZeroU64::new)
+            .ok_or_else(|| out_of_scope("recoveryShipping periods must be positive and bounded"))
+    };
+    Ok(Window { width_micros: micros(shipping.width_seconds)?, window_micros: micros(shipping.window_seconds)? })
+}
+
 /// The source Cell's shipping and bucket ports: the serving region's copies in `servingBucket` under the domain key, the
 /// recovery region's in the history bucket under the domain key's replica, family material in both, the bucket keys
 /// from this region's key home and the bucket generations through the domain's key retirement. Writer tenures
 /// are recorded and read through `tenures`; the host lends signers only for the seats this node holds, so each node seals only the
 /// databases it holds and the designated node reads every region's copy back.
 async fn source_ports(
-    bound: &Bound<'_>, shipping: &RecoveryShipping, key_home: &KeyHomeMedia, scope: &PoolAddress,
-    active: Arc<RecoveryActivation>, witness: Arc<RecoveryWitness>, tenures: Arc<PoolTenures>,
+    bound: &Bound<'_>, cloud: &Cloud, shipping: &RecoveryShipping, key_home: &KeyHomeMedia, scope: &PoolAddress,
+    active: Arc<RecoveryActivation>, witness: Arc<RecoveryWitness>,
 ) -> Result<SourceRecoveryPorts> {
-    let Deployment::Cloud(cloud) = bound.deployment() else {
-        return Err(out_of_scope("Recovery shipping needs a cloud deployment"));
-    };
+    let signers = pool_signer_keys("recoveryShipping.poolSigners", &shipping.pool_signers)?;
+    let tenures = Arc::new(PoolTenures::new(witness.clone(), signers));
     let serving_region = cloud.keys.kms_key_arn.region().to_owned();
     let partner_region = cloud.keys.replica_kms_key_arn.region().to_owned();
     let medium = |region: &str, bucket: &str, key: &KmsKeyArn| -> Result<RegionalMedium> {
@@ -202,11 +212,7 @@ async fn source_ports(
     let authority = Arc::new(WitnessRecoveryAuthority::new(
         witness.clone(), scope.cell.to_string(), serving_region.clone(), keys, evidence,
     ));
-    let micros = |seconds: u64| {
-        loss_step::period_micros(seconds).and_then(std::num::NonZeroU64::new)
-            .ok_or_else(|| out_of_scope("recoveryShipping periods must be positive and bounded"))
-    };
-    let window = Window { width_micros: micros(shipping.width_seconds)?, window_micros: micros(shipping.window_seconds)? };
+    let window = shipping_window(shipping)?;
     let schedule = BucketSchedule::new(domain.clone(), shipping.class.clone(), window, [serving_region.clone(), partner_region.clone()])?;
     Ok(SourceRecoveryPorts {
         active,
@@ -278,7 +284,7 @@ impl DeclaredLossSource {
             .ok_or_else(|| reader_unavailable("STS issued no declared-loss reader credentials".to_owned()))?;
         let credentials = Credentials::new(
             issued.access_key_id(), issued.secret_access_key(), Some(issued.session_token().to_owned()),
-            SystemTime::try_from(*issued.expiration()).ok(), "rtdb-declared-loss-reader",
+            loss_step::reader_expiry(SystemTime::try_from(*issued.expiration())), "rtdb-declared-loss-reader",
         );
         let scope = AwsScope::new(
             self.history.http().clone(), self.history.region().to_owned(), SharedCredentialsProvider::new(credentials),
@@ -325,6 +331,11 @@ fn listed_exactly(page: &bijection_object_store::s3::Page, locator: &str) -> Res
 }
 
 impl HistoryReader {
+    async fn absent(&self, locator: &str, reason: Unread) -> Result<bool> {
+        let listed = if read_step::needs_listing(reason) { Some(self.listed(locator).await?) } else { None };
+        Ok(loss_step::is_absent(matches!(reason, Unread::Missing), listed))
+    }
+
     async fn listed(&self, locator: &str) -> Result<bool> {
         let page = bijection_object_store::s3::list_page(&self.client, &self.bucket, locator, None, 1).await
             .map_err(|error| reader_unavailable(format!("Declared-loss history listing failed: {error}")))?;
@@ -347,12 +358,7 @@ impl RecoveryRead for HistoryReader {
         };
         let no_such_key = matches!(error.as_service_error(), Some(aws_sdk_s3::operation::get_object::GetObjectError::NoSuchKey(_)));
         let status = error.raw_response().map(|response| response.status().as_u16());
-        let unread = unread(status, no_such_key);
-        let listed = match unread {
-            Unread::Denied => Some(self.listed(locator).await?),
-            Unread::Missing | Unread::Unavailable => None,
-        };
-        if loss_step::is_absent(matches!(unread, Unread::Missing), listed) {
+        if self.absent(locator, unread(status, no_such_key)).await? {
             return Err(missing(locator));
         }
         Err(reader_unavailable(format!("Declared-loss history read failed: {error}")))
