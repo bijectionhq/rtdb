@@ -409,19 +409,13 @@ impl Split {
         ((hash >> self.shift) & self.mask) as usize
     }
 
-    /// The rows of each part, as positions in `page`, where `hashes` holds the hash of each row. Each row is in the part of its
-    /// hash and in no other (`laws.rs` `a_row_is_in_the_part_of_its_hash`), and a part keeps the order of the page.
+    /// A nonempty page can be sent as a unit when the split reads the same bits of every hash.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.sound(),
-        ensures match out {
-            Deal::Whole(part) => hashes@.len() > 0 && part < self.count()
-                && (forall|i: int| 0 <= i < hashes@.len() ==> #[trigger] self.part_of(hashes@[i]) == part),
-            Deal::Rows(rows) => rows@.len() == self.count()
-                && (forall|part: int| 0 <= part < rows@.len() ==>
-                    #[trigger] rows@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int)),
-        },
+        ensures out matches Some(part) ==> hashes@.len() > 0 && part < self.count()
+            && (forall|i: int| 0 <= i < hashes@.len() ==> #[trigger] self.part_of(hashes@[i]) == part),
     ))]
-    pub fn deal(self, page: usize, hashes: &[u32]) -> Deal {
+    pub fn whole(self, hashes: &[u32]) -> Option<usize> {
         if !hashes.is_empty() {
             let part = self.part(hashes[0]);
             let mut prefix = 0usize;
@@ -435,8 +429,25 @@ impl Split {
                 if self.part(hashes[prefix]) != part { break; }
                 prefix += 1;
             }
-            if prefix == hashes.len() { return Deal::Whole(part); }
+            if prefix == hashes.len() { return Some(part); }
         }
+        None
+    }
+
+    /// The rows of each part, as positions in `page`, where `hashes` holds the hash of each row. Each row is in the part of its
+    /// hash and in no other (`laws.rs` `a_row_is_in_the_part_of_its_hash`), and a part keeps the order of the page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures match out {
+            Deal::Whole(part) => hashes@.len() > 0 && part < self.count()
+                && (forall|i: int| 0 <= i < hashes@.len() ==> #[trigger] self.part_of(hashes@[i]) == part),
+            Deal::Rows(rows) => rows@.len() == self.count()
+                && (forall|part: int| 0 <= part < rows@.len() ==>
+                    #[trigger] rows@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int)),
+        },
+    ))]
+    pub fn deal(self, page: usize, hashes: &[u32]) -> Deal {
+        if let Some(part) = self.whole(hashes) { return Deal::Whole(part); }
         let parts = self.parts();
         let mut dealt: Vec<Vec<(usize, usize)>> = Vec::with_capacity(parts);
         #[cfg_attr(verus_keep_ghost, verus_spec(
