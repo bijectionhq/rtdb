@@ -26900,6 +26900,7 @@ rust/crates/query/src/operators/batch_join.rs	residual_key_fallback	shell	Reserv
 rust/crates/query/src/operators/batch_join.rs	residual_keys	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	residual_pass	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	residual_passes	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query/src/operators/batch_join.rs	schema	shell	Borrows the join runtime schema through RuntimeSchema::schema.
 rust/crates/query/src/operators/batch_join.rs	spill_arrow	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	step_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	table	shell	Reserves descriptor_bytes for batch starts, accumulates offsets with sum_of and tries a flat index only when can_use_flat_index allows it.
@@ -27642,6 +27643,7 @@ rust/crates/query/src/operators/runtime_schema.rs	dependent_schema	shell	Supplie
 rust/crates/query/src/operators/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
 rust/crates/query/src/operators/runtime_schema.rs	emit	shell	with_parameter of the verified schema_step counts the reservation; reserves once and emits the root
 rust/crates/query/src/operators/runtime_schema.rs	emit_in	shell	Folds retained sizes through schema_step::with_parameter, reserves the bound and supplies the emitter with the parameter map.
+rust/crates/query/src/operators/runtime_schema.rs	emit_schema	shell	Keeps the schema and reservation returned by emit_in using the compiled allocation bound.
 rust/crates/query/src/operators/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
 rust/crates/query/src/operators/runtime_schema.rs	expression_type_at	shell	Loads column and literal types, resolves parameters with parameter_type and supplies outer_scope lookups to resolved_type.
 rust/crates/query/src/operators/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
@@ -27654,8 +27656,10 @@ rust/crates/query/src/operators/runtime_schema.rs	relation_types	shell	Grows the
 rust/crates/query/src/operators/runtime_schema.rs	relation_types_at	shell	Supplies children to emit_child_step, pairs to emit_pair_step, dependent results to dependent_output_step and aggregates to emit_aggregate_step. Pairs the schema with the node from emitted_step through finish_emission_step.
 rust/crates/query/src/operators/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query/src/operators/runtime_schema.rs	resolve	shell	Feeds the matching declaration in the requested mode to the caller for each input.
+rust/crates/query/src/operators/runtime_schema.rs	retain_type	shell	Schema-only emission discards aggregate metadata while executable emission returns it unchanged.
 rust/crates/query/src/operators/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
 rust/crates/query/src/operators/runtime_schema.rs	scan_schema	shell	Emits fields chosen by scan_field_step and uses check_inputs_step for valid time, system time and then predicates.
+rust/crates/query/src/operators/runtime_schema.rs	schema	shell	Borrows the schema directly or through the retained output of the emitted relation.
 rust/crates/query/src/operators/runtime_schema.rs	source_schema	shell	Reads the planned schema, literal rows, scan, binding or list elements selected by schema_step
 rust/crates/query/src/operators/runtime_schema.rs	unary_type	shell	unary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query/src/operators/runtime_schema.rs	relation	shell	Lends the logical plan of the physical node.
@@ -28914,6 +28918,7 @@ rust/crates/query/src/cursor.rs	reserve_plan	shell	thin query cursor lifecycle/b
 rust/crates/query/src/cursor.rs	result_schema	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	row_bytes	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	run	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	runtime_schema	shell	Borrows the cursor runtime schema through RuntimeSchema::schema.
 rust/crates/query/src/cursor.rs	scan_claim_footprint	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	schema	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	settle_pull	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
