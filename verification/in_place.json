@@ -151860,8 +151860,8 @@
         "query_sort_flat_storage": {
           "function": "rtdb_query::operators::sort::sort_step::flat_storage",
           "file": "rust/crates/query/src/operators/sort/sort_step.rs",
-          "find": "let slot = if word > bytes",
-          "replace": "let slot = if word < bytes"
+          "find": "slots(width, charge(header, slots(rows, slot)))",
+          "replace": "slots(width, charge(header, slots(rows, 0)))"
         },
         "query_sort_needs_pass": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::needs_pass",
