@@ -128,9 +128,6 @@ enum Standing {
     Unindexed(FailSafe),
 }
 
-/// A live file that the index does not hold, with its current descriptor.
-type UnheldFile = (ObjectName, Arc<publication::File>);
-
 /// One table's live files as the pass last reached them: the exact index over those whose sets it holds, and the fail-safe
 /// evidence of the rest.
 #[derive(Default)]
@@ -168,14 +165,14 @@ impl TableSegments {
         self.files.insert(file, Registered { descriptor, bytes });
     }
 
-    /// Retires every file not in `live`: compaction or a rewrite replaced it, and no unit resolves to it any longer.
-    fn retire_absent(&mut self, live: &BTreeSet<ObjectName>) {
-        let gone: Vec<ObjectName> = self.files.keys().filter(|file| !live.contains(file)).copied().collect();
-        for file in gone {
-            self.files.remove(&file);
-            self.units.retire(&file);
-            self.unindexed.remove(&file);
-        }
+    /// A file remains live if the scan held its evidence or asked for it, even when that read failed.
+    fn retire_absent(&mut self, held: &BTreeSet<ObjectName>, missing: &BTreeSet<ObjectName>) {
+        self.files.retain(|file, _| {
+            if held.contains(file) || missing.contains(file) { return true; }
+            self.units.retire(file);
+            self.unindexed.remove(file);
+            false
+        });
     }
 
     /// Adds to `hits` each file of `live` that holds one of the `due` units, at the earliest legal deadline among them: the
@@ -184,8 +181,9 @@ impl TableSegments {
         for (file, erase_by) in self.earliest(live, due) {
             let bytes = unit_purge_step::bytes_of(self.files.get(&file).map(|held| held.bytes));
             let found = Owing { bytes, erase_by, rewrite: policy.rewrite_deadline(Timestamp(erase_by)).0 };
-            let owing = unit_purge_step::owing(hits.get(&file).map(Hit::owing), found);
-            hits.insert(file, Hit::of(owing));
+            hits.entry(file)
+                .and_modify(|hit| *hit = Hit::of(unit_purge_step::owing(Some(hit.owing()), found)))
+                .or_insert_with(|| Hit::of(unit_purge_step::owing(None, found)));
         }
     }
 
@@ -210,7 +208,7 @@ impl TableSegments {
 }
 
 /// The live files of one table that the index holds under their current descriptors, and those that it does not.
-fn split_held(segments: Option<&TableSegments>, files: &[CatalogFile]) -> (BTreeSet<ObjectName>, Vec<UnheldFile>) {
+fn split_held<'a>(segments: Option<&TableSegments>, files: &'a [CatalogFile]) -> (BTreeSet<ObjectName>, Vec<&'a CatalogFile>) {
     let mut live = BTreeSet::new();
     let mut unheld = Vec::new();
     for file in files {
@@ -218,7 +216,7 @@ fn split_held(segments: Option<&TableSegments>, files: &[CatalogFile]) -> (BTree
         if segments.is_some_and(|segments| segments.holds(&name, &file.descriptor)) {
             live.insert(name);
         } else {
-            unheld.push((name, Arc::clone(&file.descriptor)));
+            unheld.push(file);
         }
     }
     (live, unheld)
@@ -230,14 +228,15 @@ fn admitted_due(evidence: &FailSafe, due: &[Due]) -> Option<i64> {
 }
 
 fn bring_forward(earliest: &mut BTreeMap<ObjectName, i64>, file: ObjectName, erase_by: i64) {
-    let by = unit_purge_step::earlier(earliest.get(&file).copied(), erase_by);
-    earliest.insert(file, by);
+    earliest.entry(file)
+        .and_modify(|by| *by = unit_purge_step::earlier(Some(*by), erase_by))
+        .or_insert_with(|| unit_purge_step::earlier(None, erase_by));
 }
 
 fn length_of(file: &publication::File) -> Option<u64> { file.data.as_ref().and_then(|data| data.length) }
 
 /// What the registration of one live file that the index does not hold reads.
-async fn standing_of(file: &publication::File, table: &TableRef, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Standing> {
+async fn standing_of(file: &publication::File, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Standing> {
     let Ok(evidence) = file.segment_evidence() else { return Ok(Standing::Unindexed(file.fail_safe())) };
     Ok(match evidence {
         SegmentEvidence::Exact(set) => read_unit_set(store, &set, memory).await?
@@ -327,16 +326,16 @@ impl UnitPurge {
         let tries = catalog.tries(table).await?;
         let (live, unheld) = self.judge_held(catalog.database_id(), table, tries.files(), due, &mut hits);
         // A file that cannot be judged now stays unregistered, so the next scan reads it again.
-        let walk = each(unheld.iter(), move |(_, descriptor)| standing_of(descriptor, table, store, memory)).await;
-        let missing = unheld.iter().map(|(file, _)| *file).collect();
+        let missing = unheld.iter().map(|file| file.meta.object.name).collect();
+        let walk = each(unheld, move |file| standing_of(&file.descriptor, store, memory)).await;
         self.judge_read(catalog, table, live, &missing, walk.done, due, &mut hits);
         Ok((hits, walk.failed.into_iter().next().map(|(_, error)| error)))
     }
 
     /// Judges the live files that the index holds under their current descriptors, and names them and the files that it does not.
-    fn judge_held(
-        &self, database: SpaceId, table: &TableRef, files: &[CatalogFile], due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
-    ) -> (BTreeSet<ObjectName>, Vec<UnheldFile>) {
+    fn judge_held<'a>(
+        &self, database: SpaceId, table: &TableRef, files: &'a [CatalogFile], due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
+    ) -> (BTreeSet<ObjectName>, Vec<&'a CatalogFile>) {
         let indexes = self.indexes();
         let held = indexes.get(&database).and_then(|tables| tables.get(table));
         let (live, unheld) = split_held(held, files);
@@ -347,8 +346,8 @@ impl UnitPurge {
     /// Registers what was `read` of the `missing` files, and judges them by it. `live` are the files that the index held.
     #[expect(clippy::too_many_arguments, reason = "One scan's own parts, handed on once.")]
     fn judge_read(
-        &self, catalog: &BoundedCatalog, table: &TableRef, mut live: BTreeSet<ObjectName>, missing: &BTreeSet<ObjectName>,
-        read: Vec<(&UnheldFile, Standing)>, due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
+        &self, catalog: &BoundedCatalog, table: &TableRef, live: BTreeSet<ObjectName>, missing: &BTreeSet<ObjectName>,
+        read: Vec<(&CatalogFile, Standing)>, due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
     ) {
         let database = catalog.database_id();
         let mut indexes = self.indexes();
@@ -357,13 +356,13 @@ impl UnitPurge {
         let target = if segments.is_ahead_of(catalog.at()) {
             &mut private
         } else {
-            live.extend(missing);
-            segments.retire_absent(&live);
+            segments.retire_absent(&live, missing);
             segments.at = Some(catalog.at());
             segments
         };
-        for ((file, descriptor), standing) in read {
-            target.register(*file, Arc::clone(descriptor), unit_purge_step::bytes_of(length_of(descriptor)), standing);
+        for (file, standing) in read {
+            let bytes = unit_purge_step::bytes_of(length_of(&file.descriptor));
+            target.register(file.meta.object.name, Arc::clone(&file.descriptor), bytes, standing);
         }
         if !missing.is_empty() { target.judge(missing, due, &self.policy, hits); }
     }
@@ -417,6 +416,29 @@ mod tests {
     }
 
     #[test]
+    fn reconciliation_prunes_only_absent_files_and_joins_each_due_deadline_once_per_file() {
+        let mut segments = TableSegments::default();
+        let descriptor = Arc::new(publication::File::default());
+        for seq in 1..=4 {
+            let standing = if seq % 2 == 0 { Standing::Unindexed(FailSafe::Unbounded) }
+                else { Standing::Indexed(UnitSet::of_units([unit(1), unit(2)])) };
+            segments.register(name(seq), descriptor.clone(), seq, standing);
+        }
+        segments.retire_absent(&BTreeSet::from([name(1)]), &BTreeSet::from([name(4), name(5)]));
+        assert_eq!(segments.files.keys().copied().collect::<Vec<_>>(), [name(1), name(4)]);
+        assert_eq!(segments.unindexed.keys().copied().collect::<Vec<_>>(), [name(4)]);
+        for seed in [1, 2] {
+            let files = segments.units.segments_for(unit_fingerprint(&unit(seed).0)).unwrap();
+            assert_eq!(files.iter().collect::<Vec<_>>(), [name(1)]);
+        }
+        let mut hits = BTreeMap::new();
+        let live = (1..=5).map(name).collect();
+        segments.judge(&live, &[due(1, 12), due(2, 8), due(1, 11)], &policy(), &mut hits);
+        assert_eq!(hits.keys().copied().collect::<Vec<_>>(), [name(1), name(4)]);
+        assert!(hits.iter().all(|(file, hit)| hit.bytes == file.seq && hit.erase_by == Timestamp(8 * DAY)));
+    }
+
+    #[test]
     fn eviction_during_a_miss_cannot_withdraw_a_cached_hit_or_relax_a_shared_deadline() {
         let mut segments = TableSegments::default();
         let mut hits = BTreeMap::new();
@@ -424,7 +446,7 @@ mod tests {
         let due = [due(1, 7), due(2, 9)];
         segments.register(name(1), descriptor.clone(), 20, Standing::Indexed(UnitSet::of_units([unit(1)])));
         segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
-        segments.retire_absent(&BTreeSet::new());
+        segments.retire_absent(&BTreeSet::new(), &BTreeSet::new());
         segments.register(name(2), descriptor.clone(), 10, Standing::Unindexed(FailSafe::Unbounded));
         segments.judge(&BTreeSet::from([name(2)]), &due, &policy(), &mut hits);
         assert_eq!(hits.len(), 2);
