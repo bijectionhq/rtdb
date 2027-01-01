@@ -5722,6 +5722,16 @@
     },
     "rust/crates/adapter-feeds": {
       "required": {
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::borrow_single": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::can_split_batch": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_predicate": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::may_share_defaults": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_candidate": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_complete": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_settled": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::push_point": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::truncate_point": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::count_at": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::one_map_place": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::one_set_place": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
@@ -6022,6 +6032,76 @@
         "rtdb_adapter_feeds::feeds::adapter_read::stored_layout::plain_column": "rust/crates/adapter-feeds/src/feeds/adapter_read/stored_layout.rs"
       },
       "controls": {
+        "prefetch_borrow_single_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::borrow_single",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "count <= 1",
+          "replace": "count < 1",
+          "defect": "Copy a singleton batch"
+        },
+        "prefetch_can_split_batch_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::can_split_batch",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "!reporting && !columnar",
+          "replace": "!reporting",
+          "defect": "Split a columnar request"
+        },
+        "prefetch_independent_predicate_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_predicate",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "!continuation && !prefixes && !membership",
+          "replace": "!continuation && !prefixes",
+          "defect": "Split a membership query"
+        },
+        "prefetch_independent_rows_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_rows",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "primary && !spatial",
+          "replace": "primary",
+          "defect": "Split a spatial row filter"
+        },
+        "prefetch_may_share_defaults_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::may_share_defaults",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "tables < queries",
+          "replace": "tables <= queries",
+          "defect": "Treat distinct tables as repeated"
+        },
+        "prefetch_point_candidate_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_candidate",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "matches!(places, Some(1))",
+          "replace": "places.is_some()",
+          "defect": "Seek multiple places as a point"
+        },
+        "prefetch_point_complete_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_complete",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "drained && !more",
+          "replace": "drained",
+          "defect": "Ignore a remaining point range"
+        },
+        "prefetch_point_settled_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_settled",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "exhausted || entries != 0",
+          "replace": "exhausted && entries != 0",
+          "defect": "Require an entry for an exhausted seek"
+        },
+        "prefetch_push_point_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::push_point",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "if slot.is_some() { return false; }",
+          "replace": "if slot.is_some() { return true; }",
+          "defect": "Accept a duplicate point"
+        },
+        "prefetch_truncate_point_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::truncate_point",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "if held == 0 { *slot = None; }",
+          "replace": "if held == 1 { *slot = None; }",
+          "defect": "Clear a retained point"
+        },
         "definitions_answer_below_their_events": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read_step::cross_commit_defs_cover",
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",

@@ -13,11 +13,11 @@ impl AdapterRows {
         cut: Cut, scope: &ScopeFilter, options: TypedReadOptions,
         tokens: Option<&crate::read_tokens::ReadTokens>, work: &engine_read::ReadReport,
     ) -> Result<Self> {
-        if queries.len() <= 1 {
+        if read_policy::borrow_single(queries.len()) {
             let slice = queries.clone().next().map_or(&[][..], std::slice::from_ref);
             return read_typed_at(head, storage, slice, cut, scope, options, tokens, work).await;
         }
-        if work.enabled() || options.prefer_columnar || !queries.clone().all(independent) {
+        if !read_policy::can_split_batch(work.enabled(), options.prefer_columnar) || !queries.clone().all(independent) {
             let batch: Vec<_> = queries.cloned().collect();
             return read_typed_at(head, storage, &batch, cut, scope, options, tokens, work).await;
         }
@@ -29,14 +29,22 @@ impl AdapterRows {
 /// Scalar reads can share one scan, and families and memberships can share their discovery.
 /// A primary row window depends only on its own query and the admitted snapshot.
 fn independent(query: &Query) -> bool {
-    if query.section_after.is_some() || !query.predicate.partition_prefixes.is_empty() || query.predicate.has_membership() {
+    if !read_policy::independent_predicate(
+        query.section_after.is_some(), !query.predicate.partition_prefixes.is_empty(), query.predicate.has_membership(),
+    ) {
         return false;
     }
     match &query.shape {
         Shape::PrimaryRows { .. } => true,
-        Shape::Rows { order, .. } => read::primary_order(&query.predicate, order)
-            && !query.predicate.row_filter().is_some_and(rtdb_read::filter::Filter::has_spatial),
-        _ => false,
+        Shape::Rows { order, .. } => read_policy::independent_rows(
+            read::primary_order(&query.predicate, order),
+            query.predicate.row_filter().is_some_and(rtdb_read::filter::Filter::has_spatial),
+        ),
+        Shape::InstantSeries { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. }
+        | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
+        | Shape::Describe | Shape::UnitRows { .. } | Shape::CompleteCount | Shape::CountContributors(_)
+        | Shape::CompleteGroups { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. }
+        | Shape::NearestJoin { .. } | Shape::CorrelatedSpatialJoin { .. } => false,
     }
 }
 
@@ -67,7 +75,7 @@ async fn prefetch_rows<'q>(
         query.check(&defined.def).map_err(read::invalid_predicate)?;
     }
     // Schema defaults are charged once per distinct table by the joint planner.
-    let shared_defaults = names.len() < queries.len() && names.iter().any(|name| {
+    let shared_defaults = read_policy::may_share_defaults(names.len(), queries.len()) && names.iter().any(|name| {
         definitions.get(name).is_some_and(|defined| defined.def.columns.iter().any(|column| column.backfill.is_some()))
     });
     let answers = if shared_defaults {
@@ -119,15 +127,14 @@ impl PrimaryOutput for Point {
     fn len(&self) -> usize { usize::from(self.0.is_some()) }
 
     fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
-        if self.0.is_some() {
+        if !read_policy::push_point(&mut self.0, (version, row)) {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A window of rows is not in the order of its page"));
         }
-        self.0 = Some((version, row));
         Ok(())
     }
 
     fn truncate(&mut self, held: usize) {
-        if held == 0 { self.0 = None; }
+        read_policy::truncate_point(&mut self.0, held);
     }
 }
 
@@ -137,10 +144,10 @@ impl DurableSections<'_> {
     async fn prefetch_point(&self, query: &Query, def: &Defined, budget: &mut ReadBudget) -> Result<Option<TypedAnswer>> {
         let predicate = &query.predicate;
         let access = self.scope.access();
-        if access != RowAccess::All || def.def.valid_time() || def.def.instant_series()
-            || predicate.closed_partitions().is_none_or(|places| places.len() != 1)
-            || predicate.point_id().is_none()
-        {
+        if !read_policy::point_candidate(
+            access == RowAccess::All, def.def.valid_time(), def.def.instant_series(),
+            predicate.closed_partitions().map(BTreeSet::len), predicate.point_id().is_some(),
+        ) {
             return Ok(None);
         }
         let table = def.def.table.table_ref();
@@ -164,10 +171,11 @@ impl DurableSections<'_> {
             pruning_restriction(&zone), None, budget, typed_put(def, visibility, access), put_bytes,
         ).await?;
         let entries = single_primary_range(found.entries)?;
-        let settled = found.exhausted || !entries.is_empty();
+        let settled = read_policy::point_settled(found.exhausted, entries.len());
         let mut point = Point::default();
         let consumed = self.append_primary_range(def, &mut walk, live_at, budget, &mut point, entries).await?;
-        if !advance_primary(&mut walk, range, consumed, settled)? || walk.current().is_some() {
+        let drained = advance_primary(&mut walk, range, consumed, settled)?;
+        if !read_policy::point_complete(drained, walk.current().is_some()) {
             return Err(broken_read("A point seek did not settle its one key"));
         }
 

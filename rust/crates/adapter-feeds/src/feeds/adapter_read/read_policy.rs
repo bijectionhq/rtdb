@@ -173,3 +173,108 @@ mod tests {
         assert_eq!(work_boundary(false, Some(9)), None);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count == 0 || count == 1,
+))]
+pub(super) fn borrow_single(count: usize) -> bool {
+    count <= 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> reporting || columnar,
+))]
+pub(super) fn can_split_batch(reporting: bool, columnar: bool) -> bool {
+    !reporting && !columnar
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> continuation || prefixes || membership,
+))]
+pub(super) fn independent_predicate(continuation: bool, prefixes: bool, membership: bool) -> bool {
+    !continuation && !prefixes && !membership
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !primary || spatial,
+))]
+pub(super) fn independent_rows(primary: bool, spatial: bool) -> bool {
+    primary && !spatial
+}
+
+/// Only a repeated table can cause separate plans to charge a default twice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> tables >= queries,
+))]
+pub(super) fn may_share_defaults(tables: usize, queries: usize) -> bool {
+    tables < queries
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (*old(slot) is None),
+    *final(slot) == if *old(slot) is None { Some(row) } else { *old(slot) },
+))]
+pub(super) fn push_point<T>(slot: &mut Option<T>, row: T) -> bool {
+    if slot.is_some() { return false; }
+    *slot = Some(row);
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures *final(slot) == if held == 0 { None } else { *old(slot) },
+))]
+pub(super) fn truncate_point<T>(slot: &mut Option<T>, held: usize) {
+    if held == 0 { *slot = None; }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> unrestricted && !temporal && !series && places == Some(1usize) && pinned,
+))]
+pub(super) fn point_candidate(
+    unrestricted: bool, temporal: bool, series: bool, places: Option<usize>, pinned: bool,
+) -> bool {
+    unrestricted && !temporal && !series && matches!(places, Some(1)) && pinned
+}
+
+/// A visible entry settles a single physical key even when the seek hit its limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !exhausted && entries == 0,
+))]
+pub(super) fn point_settled(exhausted: bool, entries: usize) -> bool {
+    exhausted || entries != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !drained || more,
+))]
+pub(super) fn point_complete(drained: bool, more: bool) -> bool {
+    drained && !more
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn point_rollback_preserves_the_first_row_until_the_key_is_deferred() {
+    let mut slot = None;
+    assert!(push_point(&mut slot, 7));
+    assert!(!push_point(&mut slot, 8));
+    truncate_point(&mut slot, 1);
+    assert_eq!(slot, Some(7));
+    truncate_point(&mut slot, 0);
+    assert_eq!(slot, None);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_pinned_single_place_can_settle_from_one_entry() {
+    for places in [None, Some(0), Some(2)] {
+        assert!(!point_candidate(true, false, false, places, true));
+    }
+    assert!(point_candidate(true, false, false, Some(1), true));
+    assert!(!point_candidate(true, true, false, Some(1), true));
+    assert!(!point_settled(false, 0));
+    assert!(point_settled(false, 1));
+    assert!(point_settled(true, 0));
+    assert!(!point_complete(true, true));
+    assert!(!point_complete(false, false));
+    assert!(point_complete(true, false));
+}

@@ -1266,6 +1266,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	kept_erased_total	shell	thin
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	keys	shell	seeks one key range by the kind of index; place_window_complete decides whether it is whole
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	late_materialize_put_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	leases_admit_cut	shell	Checks lease admission under the current generation before applying cached_defs_entry_valid.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	len	shell	Forwards the primary output length to RowWindow::len.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	list_value	shell	reads each item of a list
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	live_at	shell	Delegates expiry to domain liveness.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	live_columnar_put	shell	Filters the stored put through live_at.
@@ -1310,6 +1311,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	pruning_time_range	shell	Pro
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	publish_collected	shell	Copies collected statistics under the sink lock.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	publish_definitions	shell	Forwards the captured bounds to shared storage under can_publish_definitions.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	publish_stats	shell	Copies each available counter snapshot into the caller-provided output.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	push	shell	Passes the version and row unchanged to RowWindow::push and returns its result.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	push_columnar_slice	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	push_primary_row	shell	Checks key identity before appending the decoded row.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1379,6 +1381,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	text_statistics_label	shell	
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	timeline_edit	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	trace_choices	shell	Emits each available planner choice with its query ordinal.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	trace_read	shell	Locks both counter sinks for the observed view before logging the collected I/O and index work.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	truncate	shell	Forwards the saved length unchanged to RowWindow::truncate.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_cell	shell	maps a null, or refuses a value that its reader does not take
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	valid_endpoint	shell	Selects the coverage field for one of the two validity bounds.
@@ -1436,6 +1439,12 @@ rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	take_answer	she
 rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	typed_page	shell	Attaches the observed ordered footprint and row evidence to the typed answer.
 rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	unfetched	shell	Constructs the typed anomaly for a missing fetched row.
 rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	work	shell	Reports the selected executor and admitted slice counts through the optional read clock.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	independent	shell	Projects query fields and shape into independent_predicate and independent_rows, distinguishing explicit primary windows from non-row plans.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	prefetch_point	shell	Uses point_candidate, the primary planner and key bounds to seek one key, checks point_settled and point_complete, then charges and projects the admitted row.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	prefetch_rows	shell	Opens admitted sections, validates schemas, checks backfills for may_share_defaults, evaluates batches or point reads and records requested witnesses.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	push	shell	Maps push_point rejection to the corrupt-section anomaly.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	read_prefetch_at	shell	Dispatches borrowed, collected or independent reads using borrow_single, can_split_batch and independent, then maps budget errors.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	truncate	shell	Delegates rollback of the saved row to truncate_point.
 rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	matching_rows	shell	Visits the versions of each history at the cut, orders them by valid time and projects those that the predicate matches.
 rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	project_matching	shell	evaluates prepared spatial tests on scanned rows and projects matches
 rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	read_strict_scan_at	shell	Opens the admitted IID window and returns matching rows with the end and continuation chosen by scan_page.
