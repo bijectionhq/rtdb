@@ -15355,6 +15355,7 @@ rust/crates/writer/src/flush_cut/mod.rs	of	shell	reserves the names of one file 
 rust/crates/writer/src/flush_cut/mod.rs	owed_group	shell	reads the extents, refuses what `cut_step::precedes` finds, and leaves the group to `coverage::decide`
 rust/crates/writer/src/flush_cut/mod.rs	positions	shell	puts both ends of the range in their fields
 rust/crates/writer/src/flush_cut/mod.rs	publication	shell	passes the call on with its own arguments
+rust/crates/writer/src/flush_cut/mod.rs	put_sections	shell	Allocates a name and awaits one put per encoded section in iterator order, copying the key identity, generation and returned object into the descriptor and propagating the first error.
 rust/crates/writer/src/flush_cut/mod.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
 rust/crates/writer/src/flush_cut/mod.rs	require_unflushed	shell	Refuses where precedes holds for an extent.
 rust/crates/writer/src/flush_cut/mod.rs	row_times	shell	puts each range in the field that names it
