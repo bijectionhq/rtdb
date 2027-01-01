@@ -215703,6 +215703,7 @@
     },
     "rust/crates/store-fs": {
       "required": {
+        "rtdb_store_fs::settled::changed_file": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::child_name": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::accepted_payload": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::publish_stage": "rust/crates/store-fs/src/settled.rs",
@@ -215792,6 +215793,13 @@
           "find": "ReadStep::Interrupted => Ok(Some(0)),",
           "replace": "ReadStep::Interrupted => Ok(None),",
           "defect": "Stop at an interrupted read."
+        },
+        "store_fs_reads_unchanged_file": {
+          "function": "rtdb_store_fs::settled::changed_file",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if same { None } else { Some(file) }\n}",
+          "replace": "    if same { Some(file) } else { None }\n}",
+          "defect": "Read the unchanged generation and suppress the changed one."
         },
         "store_fs_created_tag_step": {
           "function": "rtdb_store_fs::settled::created_tag",

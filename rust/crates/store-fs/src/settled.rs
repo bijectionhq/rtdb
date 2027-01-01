@@ -552,6 +552,14 @@ pub(crate) fn same_tag(actual: &str, expected: &str) -> bool {
     actual == expected
 }
 
+/// Only a different generation supplies its open file for a body read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same { None } else { Some(file) },
+))]
+pub(crate) fn changed_file<T>(same: bool, file: T) -> Option<T> {
+    if same { None } else { Some(file) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Missing <==> observed is None,
     out is Conflict <==> (observed is Some && !observed->Some_0.0),

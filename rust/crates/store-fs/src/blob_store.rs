@@ -803,9 +803,14 @@ impl BlobStore for FsBlobStore {
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
         let known = known.clone();
         let observed = self.observe_tagged(key, ctx, move |held| {
-            if same_tag(&held.meta.tag.0, &known.0) { return Ok(TaggedObject::Unchanged); }
-            let (bytes, tag) = held.read()?;
-            Ok(TaggedObject::Changed(bytes, tag))
+            let same = same_tag(&held.meta.tag.0, &known.0);
+            match settled::changed_file(same, held) {
+                None => Ok(TaggedObject::Unchanged),
+                Some(file) => {
+                    let (bytes, tag) = file.read()?;
+                    Ok(TaggedObject::Changed(bytes, tag))
+                }
+            }
         }).await?;
         Ok(observed.unwrap_or(TaggedObject::Missing))
     }

@@ -33325,6 +33325,7 @@ rust/crates/store-fs/src/blob_store.rs	empty_children	shell	Allocates an empty c
 rust/crates/store-fs/src/blob_store.rs	ended	shell	syncs the stage directory before reporting an ended upload
 rust/crates/store-fs/src/blob_store.rs	erase	shell	removes one object under RootLock and maps result to EraseOutcome::Settled
 rust/crates/store-fs/src/blob_store.rs	fork_stage_id	shell	verifies fork token namespace and decodes its UUID stage id
+rust/crates/store-fs/src/blob_store.rs	get_if_changed	shell	Passes same_tag to changed_file, reads only the returned handle and renders the observation as a TaggedObject.
 rust/crates/store-fs/src/blob_store.rs	get_tagged	shell	opens object via RootLock::find, reads metadata tag, and streams bytes
 rust/crates/store-fs/src/blob_store.rs	head	shell	opens object via RootLock::find and reads its metadata
 rust/crates/store-fs/src/blob_store.rs	held	shell	derives the namespace from the canonical root and assembles the durable store with its existing RootLock
@@ -33338,6 +33339,7 @@ rust/crates/store-fs/src/blob_store.rs	list_prefix	shell	Routes the resolved pre
 rust/crates/store-fs/src/blob_store.rs	missing_children	shell	Reports an empty listing with the platform absence guarantee.
 rust/crates/store-fs/src/blob_store.rs	new	shell	constructs FsConfig with default AppleSync::Full
 rust/crates/store-fs/src/blob_store.rs	object	shell	reads metadata for a key selected by settled::inventory_visit and ignores only a vanished object
+rust/crates/store-fs/src/blob_store.rs	observe_tagged	shell	Opens the tagged file and runs the supplied reader on that handle in one admitted IoRegion worker, propagating absence and errors.
 rust/crates/store-fs/src/blob_store.rs	open	shell	probes the root, shares it with the lease handle and passes both handles to OpenedProvider::from_probed
 rust/crates/store-fs/src/blob_store.rs	open_child_cursor	shell	downcasts local ChildDirectory cursor and checks namespace/prefix via settled::child_cursor_matches
 rust/crates/store-fs/src/blob_store.rs	open_local	shell	opens object via RootLock::find and wraps it as LocalFile
