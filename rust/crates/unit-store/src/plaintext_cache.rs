@@ -366,7 +366,8 @@ impl PlaintextCache {
     /// emptied, since whatever a previous process left there is sealed under a key that died with it.
     pub(crate) fn enable(entropy: &dyn bijection_effects::Entropy, config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
         if let Err(error) = rtdb_effects::core_dumps::disable() {
-            tracing::warn!(%error, "Core dumps cannot be turned off; the plaintext cache stays off");
+            let kind = error.kind();
+            tracing::warn!(?kind, "Core dumps cannot be turned off; the plaintext cache stays off");
             return Ok(None);
         }
         let Some(lock) = usable_lock(lock, config.swap_encrypted) else { return Ok(None) };
@@ -584,11 +585,13 @@ fn usable_lock(lock: Arc<dyn PageLock>, swap_encrypted: bool) -> Option<Option<A
     match probe {
         Ok(()) => Some(Some(lock)),
         Err(error) if swap_encrypted => {
-            tracing::warn!(%error, "The plaintext cache cannot lock pages; it runs unlocked over the declared encrypted swap");
+            let kind = error.kind();
+            tracing::warn!(?kind, "The plaintext cache cannot lock pages; it runs unlocked over the declared encrypted swap");
             Some(None)
         }
         Err(error) => {
-            tracing::warn!(%error, "The plaintext cache cannot lock pages and swap is not declared encrypted; it stays off");
+            let kind = error.kind();
+            tracing::warn!(?kind, "The plaintext cache cannot lock pages and swap is not declared encrypted; it stays off");
             None
         }
     }

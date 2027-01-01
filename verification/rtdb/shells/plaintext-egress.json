@@ -39,8 +39,7 @@
       ],
       "exclude": [
         "rust/crates/cell/src/peer/idle_owner.rs",
-        "rust/crates/read-tiers/src/peer_server.rs",
-        "rust/crates/unit-store/src/plaintext_cache.rs"
+        "rust/crates/read-tiers/src/peer_server.rs"
       ],
       "forbid": {
         "a crate that reads rows logs a refusal by its code, never by its text": "tracing::(?:trace|debug|info|warn|error)!\\((?:(?!\\);)[\\s\\S])*?(?:[%?](?:\\w+\\.)*(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\s*[,)]|\\b(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\.message\\b|\\b(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\.to_string\\(\\)|\\{(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)[:}]|\"[^\"]*\\{(?::[^}]*)?\\}[^\"]*\",(?:[^;\"]*,)?\\s*(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\s*[,)])"

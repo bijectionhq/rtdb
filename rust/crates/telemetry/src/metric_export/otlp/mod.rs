@@ -150,7 +150,7 @@ impl Publisher {
     fn note(&self, result: Result<()>) {
         if let Err(error) = result {
             self.stats.errors.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(code = %error.code.name, "OTLP metric export failed");
+            tracing::warn!(code = error.code.name, "OTLP metric export failed");
         }
     }
 

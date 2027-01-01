@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     time::Duration,
     sync::{
         Arc,
@@ -21,7 +21,7 @@ struct Incoming {
 }
 
 struct Switchboard {
-    listeners: Mutex<HashMap<String, mpsc::UnboundedSender<Incoming>>>,
+    listeners: Mutex<BTreeMap<String, mpsc::UnboundedSender<Incoming>>>,
     next_ephemeral: AtomicU64,
     next_client: AtomicU64,
     monotonic: Arc<dyn Monotonic>,
@@ -39,7 +39,7 @@ impl MemoryNetwork {
     pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
         Self {
             board: Arc::new(Switchboard {
-                listeners: Mutex::new(HashMap::new()),
+                listeners: Mutex::new(BTreeMap::new()),
                 next_ephemeral: AtomicU64::new(1),
                 next_client: AtomicU64::new(1),
                 monotonic,

@@ -75,7 +75,7 @@ pub async fn serve(
         let front = front.clone();
         async move {
             if let Err(error) = front.dispatch(stream) {
-                tracing::debug!(target: "crate::front", code = %error.code.name, "Client connection ended");
+                tracing::debug!(target: "crate::front", code = error.code.name, "Client connection ended");
             }
         }
     }, |_| async {}).await

@@ -85,7 +85,7 @@ impl Leaving {
         let answer = match self.records.win_served_exit(&self.pool, &self.node, now).await {
             Ok(won) => Some(won),
             Err(error) => {
-                tracing::warn!(code = %error.code.name, "Nobody knows whether this node may leave its pool now, so it stays");
+                tracing::warn!(code = error.code.name, "Nobody knows whether this node may leave its pool now, so it stays");
                 None
             }
         };

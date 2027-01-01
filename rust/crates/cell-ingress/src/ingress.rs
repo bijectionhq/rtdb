@@ -160,7 +160,7 @@ where
                 Err(error) => Err(error),
             };
             if let Err(error) = result {
-                tracing::debug!(target: "rtdb_cell_ingress::ingress", code = %error.code.name, "Edge connection ended");
+                tracing::debug!(target: "rtdb_cell_ingress::ingress", code = error.code.name, "Edge connection ended");
             }
         }
     }, |_| async {}).await

@@ -94,7 +94,7 @@ impl EndedNodes {
         loop {
             self.clock.sleep(LOOK_EVERY).await;
             if let Err(error) = self.pass(&mut seen).await {
-                tracing::warn!(pool = %self.pool, code = %error.code.name, "Could not list the nodes whose served logs are left");
+                tracing::warn!(pool = %self.pool, code = error.code.name, "Could not list the nodes whose served logs are left");
             }
         }
     }

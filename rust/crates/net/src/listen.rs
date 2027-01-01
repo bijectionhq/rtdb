@@ -92,7 +92,7 @@ async fn next_stream(
                 metrics.accept_errors.fetch_add(1, Ordering::Relaxed);
                 let backoff = next_pause(paused, config.backoff_initial, config.backoff_max);
                 paused = Some(backoff);
-                tracing::warn!(%error, delay_ms = backoff.as_millis() as u64, "Listener accept failed; backing off");
+                tracing::warn!(code = error.code.name, delay_ms = backoff.as_millis() as u64, "Listener accept failed; backing off");
                 monotonic.sleep(backoff).await;
             }
         }
@@ -305,7 +305,7 @@ impl Listening {
                                 Ok(stream) => stream,
                                 Err(error) => {
                                     metrics.handshake_failures.fetch_add(1, Ordering::Relaxed);
-                                    tracing::warn!(%peer, %error, "TLS handshake failed");
+                                    tracing::warn!(%peer, code = error.code.name, "TLS handshake failed");
                                     return;
                                 }
                             };
