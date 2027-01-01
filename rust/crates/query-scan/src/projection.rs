@@ -5,7 +5,7 @@ mod projection_step;
 use crate::invalid;
 use std::{ops::Range, sync::Arc};
 
-use arrow_array::{Array, StructArray, UnionArray, builder::BinaryBuilder};
+use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -14,7 +14,7 @@ use rtdb_plan::Field;
 use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, gather_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
-use rtdb_storage_encoding::time::EventPosition;
+use rtdb_storage_encoding::time::{EventOp, EventPosition};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::logical::LogicalType};
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
@@ -67,16 +67,60 @@ fn resolve_cell<'a>(
     Ok((source, offset))
 }
 
-fn project(
-    name: &str, rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>],
-    cells: &PutCells<'_>, memory: &Arc<MemoryBudget>,
+fn project<'a>(
+    name: &str, rows: &[ResolvedRow<(u32, u32)>], sources_in: &'a [Arc<IndexBatch>],
+    cells: &mut Option<PutCells<'a>>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if let Some(column) = temporal_column(name, rows) { return Ok((column, None)); }
-    if name != "_iid" { return stored(cells, name, memory); }
-    let iids = rows.iter().map(|row| sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
-    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error.to_string()))?;
-    Ok((Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
-        logical: Some(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::FixedSizeBinary(16))) }, None))
+    if name == "_iid" { return iid_column(rows, sources_in, memory); }
+    let resolved = match cells {
+        Some(resolved) => resolved,
+        None => cells.insert(resolve_sources(rows, sources_in, memory)?),
+    };
+    stored(resolved, name, memory)
+}
+
+fn iid_span<'a>(rows: &[ResolvedRow<(u32, u32)>], batches: &'a [Arc<IndexBatch>]) -> Option<(&'a IndexBatch, Range<usize>)> {
+    let (handle, start) = rows.first()?.source;
+    let batch = batches.get(handle as usize)?;
+    if batch.is_compact() { return None; }
+    let start = start as usize;
+    let end = start.checked_add(rows.len())?;
+    if end > batch.len() { return None; }
+    rows.iter().zip(start..end).all(|(row, position)| row.source.0 == handle && row.source.1 as usize == position)
+        .then_some((batch.as_ref(), start..end))
+}
+
+fn iid_column(rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+    // IIDs use event positions, which can differ from dense put offsets.
+    if let Some((batch, span)) = iid_span(rows, batches) {
+        let funded = batch.funded();
+        let index = funded.schema().index_of("_iid").map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error.to_string()))?;
+        let input = funded.column(index)?;
+        let array = input.array();
+        if array.data_type() == &DataType::FixedSizeBinary(16) && array.null_count() == 0 {
+            if span.end > array.len() {
+                return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its IID column"));
+            }
+            let whole = span.start == 0 && span.end == array.len();
+            let headers = if whole { 0 } else { projection_step::header_bytes(array.get_array_memory_size(), array.get_buffer_memory_size()) };
+            let field = Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false));
+            let logical = from_field(&field)?;
+            let bytes = projection_step::retained(headers, field.size(), logical.retained_bytes()?).ok_or_else(size_error)?;
+            let charge = memory.reserve_with_backing(bytes, input.owners().iter().map(|owner| Arc::clone(owner.reservation())))?;
+            let array = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
+            return Ok((Column::Arrow { array, field, logical: Some(logical) }, Some(charge)));
+        }
+    }
+    let (column, charge) = history_vector("_iid", rows.len(), 16, false, memory, || {
+        let mut values = FixedSizeBinaryBuilder::with_capacity(rows.len(), 16);
+        for row in rows {
+            let header = batches.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize)?;
+            values.append_value(header.iid.0).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error.to_string()))?;
+        }
+        Ok(values.finish())
+    })?;
+    Ok((column, Some(charge)))
 }
 
 fn temporal_column(name: &str, rows: &[ResolvedRow<(u32, u32)>]) -> Option<Column> {
@@ -156,7 +200,7 @@ fn resolve_sources<'a>(
 pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field],
     memory: &Arc<MemoryBudget>,
     mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
-    let cells = resolve_sources(rows, sources_in, memory)?;
+    let mut cells = None;
     let base = projection_step::reserve_bytes(columns.len(), size_of::<Column>(), 256).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(base)?;
     let mut output = Vec::with_capacity(columns.len());
@@ -165,11 +209,23 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         let (column, charge) = if let Some(derived) = derived(position)? {
             derived
         } else {
-            project(&field.name, rows, sources_in, &cells, memory)?
+            project(&field.name, rows, sources_in, &mut cells, memory)?
         };
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         fund_column(&column, charge, columns.len(), position, lease, &mut appended, memory)?;
         output.push(column);
+    }
+    if cells.is_none() {
+        // Header-only and fully reused projections still have to name visible puts.
+        // Opening the operation union here would materialize every compact document.
+        for row in rows {
+            let batch = sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?;
+            let header = batch.headers().get(row.source.1 as usize)
+                .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"))?;
+            if header.op != EventOp::Put {
+                return Err(invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"));
+            }
+        }
     }
     Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
 }
@@ -405,6 +461,48 @@ mod tests {
         }
         drop((complete, repeated));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn header_only_scans_validate_puts_and_lend_event_positions_without_opening_documents() {
+        use arrow_array::FixedSizeBinaryArray;
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_storage_encoding::{id::Iid, logical::ScalarType, ordered::StructFields};
+        use rtdb_value::time::Interval;
+
+        let memory = MemoryBudget::new(1 << 22);
+        let field = Field { id: rtdb_plan::ColumnId(0), name: "_iid".into(), qualifier: None,
+            qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)) };
+        let events = [0, 1, 2].map(|row| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([row; 16]),
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: if row == 0 { StoredOperation::Erase } else {
+                StoredOperation::Put(StructFields::from([("v".into(), Value::I64(i64::from(row)))]))
+            },
+        });
+        let schema = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let batches = [IndexBatch::copy_events_with_put_schema(&events, &schema, &memory).unwrap()];
+        let at = |row| ResolvedRow { source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL };
+        let rows = [at(1), at(2)];
+        let budget = MemoryBudget::new(256);
+        let count = gather(&rows, &batches, &[], &budget, |_| Ok(None)).unwrap();
+        assert_eq!(count.len, 2);
+        assert_eq!(budget.used_bytes(), 256);
+        assert!(gather(&[at(0)], &batches, &[], &memory, |_| Ok(None)).is_err());
+        assert!(gather(&[at(3)], &batches, &[], &memory, |_| Ok(None)).is_err());
+
+        let project = |rows: &[_]| gather(rows, &batches, std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
+        let dense = project(&rows);
+        let sparse = project(&[at(2), at(1), at(2)]);
+        let empty = project(&[]);
+        let input = batches[0].arrow().column_by_name("_iid").unwrap().as_any().downcast_ref::<FixedSizeBinaryArray>().unwrap();
+        let Column::Arrow { array, .. } = &dense.columns[0] else { panic!("Expected an IID array") };
+        let output = array.as_any().downcast_ref::<FixedSizeBinaryArray>().unwrap();
+        assert_eq!(output.value(0).as_ptr(), input.value(1).as_ptr());
+        let Column::Arrow { array, .. } = &sparse.columns[0] else { panic!("Expected an IID array") };
+        let output = array.as_any().downcast_ref::<FixedSizeBinaryArray>().unwrap();
+        for (i, id) in [2, 1, 2].into_iter().enumerate() { assert_eq!(output.value(i), &[id; 16]); }
+        assert!(matches!(&empty.columns[0], Column::Arrow { array, .. } if array.is_empty() && *array.data_type() == DataType::FixedSizeBinary(16)));
     }
 
     #[test]
