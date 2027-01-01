@@ -51,14 +51,25 @@ impl CollectionRecords<'_> {
             return Ok(LateWrites::Awaited);
         }
         let (mut damaged, mut failed) = self.destroy_late_payloads(database).await?;
+        self.destroy_late_rings(database, &mut damaged, &mut failed).await?;
+        Self::late_report(failed, damaged)
+    }
+
+    async fn destroy_late_rings(
+        &self, database: Uuid, damaged: &mut BTreeSet<ObjectKey>, failed: &mut Option<Anomaly>,
+    ) -> Result<()> {
         let LateRings { rings, others, answered } = self.late_rings(database).await?;
         for (ring, (uploads, claims)) in rings {
             let Some(object) = uploads.first() else { continue };
             let cut = self.destroy_late_ring(ring, object, &uploads, RingClaims::read(others.contains(&ring), answered)).await;
-            if record_cut(object, cut, &mut damaged, &mut failed) {
+            if record_cut(object, cut, damaged, failed) {
                 self.release_claims(database, &claims).await?;
             }
         }
+        Ok(())
+    }
+
+    fn late_report(failed: Option<Anomaly>, damaged: BTreeSet<ObjectKey>) -> Result<LateWrites> {
         match late_claim::told(failed, !damaged.is_empty()) {
             Told::Again(error) => Err(error),
             Told::Destroyed => Ok(LateWrites::Destroyed),
@@ -81,6 +92,14 @@ impl CollectionRecords<'_> {
         Ok((damaged, failed))
     }
 
+    fn claim_owner(claimant: Claimant) -> By {
+        match claimant {
+            Claimant::WriterEpoch { .. } | Claimant::Rewrite(_) => By::Writer,
+            Claimant::EraseJob { .. } => By::EraseJob,
+            Claimant::LogTail { .. } => By::LogTail,
+        }
+    }
+
     async fn late_rings(&self, database: Uuid) -> Result<LateRings> {
         let mut rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)> = BTreeMap::new();
         let claims = self.claims_listing(database).await?;
@@ -90,11 +109,7 @@ impl CollectionRecords<'_> {
         // erase job that stands here was refused. Its job stored nothing under it.
         let erases_ended = ending::is_closed(self.store, database, EndMark::Erases).await?;
         for claim in claims.into_value().into_values().flatten() {
-            let by = match claim.claimant {
-                Claimant::WriterEpoch { .. } | Claimant::Rewrite(_) => By::Writer,
-                Claimant::EraseJob { .. } => By::EraseJob,
-                Claimant::LogTail { .. } => By::LogTail,
-            };
+            let by = Self::claim_owner(claim.claimant);
             match late_claim::step(by, claim.ring, erases_ended) {
                 // An erase job is no writer of this database, and a relative may read its patch.
                 Step::Keep(ring) => others.extend(ring),
@@ -135,7 +150,7 @@ impl CollectionRecords<'_> {
             shown.insert(listed.clone(), evidence);
         }
         inventory.condemn(others, &shown).map_err(|kept| kept.refusal())?.retire().await?;
-        if is_gone(Cut::Nothing, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
+        self.confirm_cut(object, ring, Cut::Nothing).await
     }
 
     async fn late_probe(&self, name: &ObjectKey, uploads: &BTreeSet<ObjectKey>) -> Result<Probe> {
@@ -171,7 +186,12 @@ impl CollectionRecords<'_> {
         if let Err(error) = self.store.puncture_object(object, seal).await {
             return self.unless_family_gone(ring, object, error).await;
         }
-        if is_gone(Cut::Object, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
+        self.confirm_cut(object, ring, Cut::Object).await
+    }
+
+    async fn confirm_cut(&self, object: &ObjectKey, ring: KeyringId, cut: Cut) -> Result<()> {
+        let settled = regions(self.store.keys().settle(ring).await?);
+        is_gone(cut, settled).then_some(()).ok_or_else(|| unsettled(object))
     }
 
     /// The last member of a family takes the family's key along, and every keyring is wrapped by it. Then `error`, by which the

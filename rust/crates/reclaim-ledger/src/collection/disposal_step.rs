@@ -345,3 +345,12 @@ fn the_last_lease_comparison_can_still_succeed() {
     assert_eq!(lease_reply(1, false, 19), None);
     assert_eq!(lease_reply(1, true, 19), Some(Ok(19)));
 }
+
+/// Read the next disposal barrier only after observing the absence of its predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> !present,
+    out is Some ==> out == Some(next),
+))]
+pub(super) fn after_absence<T>(present: bool, next: T) -> Option<T> {
+    if present { None } else { Some(next) }
+}

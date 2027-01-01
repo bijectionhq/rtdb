@@ -1587,16 +1587,18 @@ impl<'a> CollectionRecords<'a> {
         let prefix = CollectionKind::Tombstone.of(database)?.into_key();
         let mut observed = Vec::new();
         for listed in self.store.list(Some(&prefix)).await? {
-            match CollectionKey::parse(&listed.key, database)? {
-                CollectionKey::Tombstone { .. } => {}
-                _ => return Err(bad_key(&listed.key, "unexpected key under tombstone prefix")),
-            }
-            if let Some(bytes) = found(self.store.read_object(&listed.key, ObjectRead::Fresh).await)? {
-                let admission = serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?;
-                observed.push(Tombstone { key: listed.key, database, admission });
-            }
+            observed.extend(self.listed_tombstone(database, listed.key).await?);
         }
         Ok(observed)
+    }
+
+    async fn listed_tombstone(&self, database: Uuid, key: ObjectKey) -> Result<Option<Tombstone>> {
+        let CollectionKey::Tombstone { .. } = CollectionKey::parse(&key, database)? else {
+            return Err(bad_key(&key, "unexpected key under tombstone prefix"));
+        };
+        let Some(bytes) = found(self.store.read_object(&key, ObjectRead::Fresh).await)? else { return Ok(None) };
+        let admission = serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?;
+        Ok(Some(Tombstone { key, database, admission }))
     }
 
     pub async fn is_disposed(&self, database: Uuid) -> Result<bool> {
@@ -1742,12 +1744,11 @@ impl<'a> CollectionRecords<'a> {
         let Some(record) = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await? else {
             return Ok(None);
         };
-        if self.is_disposed(database).await?
-            || self.has_final_retirement(database).await?
-            || self.read_root_register(database).await?.is_some()
-        {
-            return Ok(None);
-        }
+        let clear = barriers_clear(
+            self.is_disposed(database), self.has_final_retirement(database),
+            async { Ok(self.read_root_register(database).await?.is_some()) },
+        ).await?;
+        if !clear { return Ok(None); }
         let roots = if self.withdraw_late_birth(database, retirement).await? {
             Some(self.store.list(Some(&Passthrough::roots(database)?)).await?.len())
         } else {
@@ -1777,18 +1778,25 @@ impl<'a> CollectionRecords<'a> {
             .into_iter().map(|object| object.key).collect();
         let listed = !late.insert(birth.key().clone());
         for object in &late {
-            let probe = RetirementProbe::begin(self.store, object).await?;
-            let completed = Dated::read(self.disposal_completed(database)).await?;
-            let unneeded = decide_late_birth(database, object, &completed).ok_or_else(malformed_disposal)?;
-            let closed = probe.close_after(self.store, unneeded).await?;
-            match disposal_step::late_root_step(closed, object == birth.key(), listed) {
-                LateRoot::Retire => { retirement.retire(self.store, object).await?; }
-                LateRoot::UnlistedBirth => {}
-                LateRoot::Held => return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed"))),
-            }
+            self.withdraw_root(database, object, object == birth.key(), listed, retirement).await?;
         }
         birth_records::forget_birth(self.store, database).await?;
         Ok(true)
+    }
+
+    async fn withdraw_root(
+        &self, database: Uuid, object: &ObjectKey, birth: bool, listed: bool, retirement: &ObjectRetirement,
+    ) -> Result<()> {
+        let probe = RetirementProbe::begin(self.store, object).await?;
+        let completed = Dated::read(self.disposal_completed(database)).await?;
+        let unneeded = decide_late_birth(database, object, &completed).ok_or_else(malformed_disposal)?;
+        let closed = probe.close_after(self.store, unneeded).await?;
+        match disposal_step::late_root_step(closed, birth, listed) {
+            LateRoot::Retire => { retirement.retire(self.store, object).await?; }
+            LateRoot::UnlistedBirth => {}
+            LateRoot::Held => return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed"))),
+        }
+        Ok(())
     }
 
     /// Removes the birth record alone, for the attempt that wrote it and found `database` disposed. An attempt has no right to
@@ -1812,19 +1820,28 @@ impl<'a> CollectionRecords<'a> {
     /// last tombstone.
     pub async fn forget_left_child(&self, parent: Uuid, child: Uuid) -> Result<()> {
         let observed = self.tombstones(child).await?;
-        if observed.is_empty()
-            || lineage::has_child(self.store, parent, child).await?
-            || lineage::exists(self.store, child).await?
-            || birth_records::has_birth(self.store, child).await?
-        {
-            return Ok(());
-        }
+        if observed.is_empty() { return Ok(()); }
+        let clear = barriers_clear(
+            lineage::has_child(self.store, parent, child), lineage::exists(self.store, child),
+            birth_records::has_birth(self.store, child),
+        ).await?;
+        if !clear { return Ok(()); }
         let ready = self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?;
         let observed = observed.into_iter().filter(|tombstone| {
             disposal_step::child_tombstone_step(ready.is_some(), tombstone.parent().map(|id| id.as_u128()), parent.as_u128())
         }).collect();
         self.forget_tombstones(observed).await
     }
+}
+
+async fn barriers_clear(
+    first: impl std::future::Future<Output = Result<bool>>,
+    second: impl std::future::Future<Output = Result<bool>>,
+    third: impl std::future::Future<Output = Result<bool>>,
+) -> Result<bool> {
+    let Some(second) = disposal_step::after_absence(first.await?, second) else { return Ok(false) };
+    let Some(third) = disposal_step::after_absence(second.await?, third) else { return Ok(false) };
+    Ok(!third.await?)
 }
 
 /// Contended lease rows and receipts defer to the next pass.
@@ -1905,6 +1922,13 @@ mod tests {
     use rtdb_value::error::AnomalyCategory;
     use std::sync::Arc;
     use super::*;
+
+    #[tokio::test]
+    async fn disposal_stops_before_a_later_read_failure() {
+        assert!(!barriers_clear(async { Ok(true) }, async { Err(busy()) }, async { Err(busy()) }).await.unwrap());
+        assert!(!barriers_clear(async { Ok(false) }, async { Ok(true) }, async { Err(busy()) }).await.unwrap());
+        assert!(barriers_clear(async { Ok(false) }, async { Ok(false) }, async { Err(busy()) }).await.is_err());
+    }
 
     #[test]
     fn published_objects_keep_seals_with_their_catalog_and_exclude_pending_twins() {

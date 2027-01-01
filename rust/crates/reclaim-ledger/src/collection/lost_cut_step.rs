@@ -101,3 +101,19 @@ mod tests {
 pub(super) fn distinct_successor(lost: u128, successor: u128) -> bool {
     lost != successor
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CutRefusal { Vanished, Mismatch }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> same == Some(true),
+    out == Err(CutRefusal::Vanished) <==> same is None,
+    out == Err(CutRefusal::Mismatch) <==> same == Some(false),
+))]
+pub(super) fn occupied_cut(same: Option<bool>) -> Result<(), CutRefusal> {
+    match same {
+        Some(true) => Ok(()),
+        Some(false) => Err(CutRefusal::Mismatch),
+        None => Err(CutRefusal::Vanished),
+    }
+}

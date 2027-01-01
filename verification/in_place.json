@@ -159660,7 +159660,9 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::narrow": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::retry_manifest": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::changed_row": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-        "rtdb_reclaim_ledger::collection::disposal_step::lease_reply": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs"
+        "rtdb_reclaim_ledger::collection::disposal_step::lease_reply": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::after_absence": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::lost_cut_step::occupied_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs"
       },
       "controls": {
         "a_shipped_object_is_shipped_again": {
@@ -163920,6 +163922,20 @@
           "find": "if left <= 1 { return None; }",
           "replace": "if left <= 2 { return None; }",
           "defect": "Deny the last lease comparison."
+        },
+        "reclaim_ledger_after_absence": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::after_absence",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if present { None } else { Some(next) }",
+          "replace": "if present { Some(next) } else { None }",
+          "defect": "Continue past a live disposal barrier."
+        },
+        "reclaim_ledger_occupied_cut": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::occupied_cut",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "Some(false) => Err(CutRefusal::Mismatch)",
+          "replace": "Some(false) => Ok(())",
+          "defect": "Treat an unrelated cut as the recorded loss."
         }
       },
       "areas_only": [

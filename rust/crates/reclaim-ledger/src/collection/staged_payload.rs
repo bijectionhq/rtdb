@@ -91,14 +91,17 @@ impl CollectionRecords<'_> {
         walk.advance(listed.next, Some(&prefix))?;
         let mut payloads = Vec::with_capacity(listed.entries.len());
         for entry in listed.entries {
-            let CollectionKey::StagedPayload { address, .. } = CollectionKey::parse(&entry.key, database)? else {
-                return Err(bad_key(&entry.key, "unexpected key under staged payload custody"));
-            };
-            if let Some(bytes) = found(self.store.read_object(&entry.key, rtdb_store::ObjectRead::Fresh).await)? {
-                payloads.push(StagedPayloadKey::decode(&entry.key, address, &bytes)?);
-            }
+            payloads.extend(self.listed_payload(database, &entry.key).await?);
         }
         Ok(Some(payloads))
+    }
+
+    async fn listed_payload(&self, database: Uuid, key: &ObjectKey) -> Result<Option<StagedPayloadKey>> {
+        let CollectionKey::StagedPayload { address, .. } = CollectionKey::parse(key, database)? else {
+            return Err(bad_key(key, "unexpected key under staged payload custody"));
+        };
+        found(self.store.read_object(key, rtdb_store::ObjectRead::Fresh).await)?
+            .map(|bytes| StagedPayloadKey::decode(key, address, &bytes)).transpose()
     }
 
     /// The caller has proved that the allocation cannot belong to a live staged part.

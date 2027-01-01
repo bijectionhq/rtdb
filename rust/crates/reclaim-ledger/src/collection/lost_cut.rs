@@ -157,38 +157,48 @@ impl CollectionRecords<'_> {
         let key = CollectionKey::LostCut { database: lost.database }.encode()?;
         match self.store.create(&key, cut.encode()?).await? {
             CreateOutcome::Created(_) => Ok(()),
-            CreateOutcome::Occupied => match self.lost_cut(lost.database).await? {
-                Some(recorded) if recorded.is_of(lost, Some(end_version)) => Ok(()),
-                Some(_) => Err(malformed_retirement()),
-                None => Err(busy()),
-            },
+            CreateOutcome::Occupied => {
+                let observed = self.lost_cut(lost.database).await?;
+                let same = observed.map(|record| record.is_of(lost, Some(end_version)));
+                step::occupied_cut(same).map_err(|why| match why {
+                    step::CutRefusal::Vanished => busy(),
+                    step::CutRefusal::Mismatch => malformed_retirement(),
+                })
+            }
         }
     }
 
     /// Ends the pins of the lost `database` in its lineage, once its cut is recorded. A pin that the cut does not name yet is
     /// added first. The lost log takes no commit after its end, so nothing makes the cut out of date.
     pub async fn release_lost_pins(&self, database: Uuid) -> Result<()> {
-        let mut backoff = self.store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            let seen = UnconfirmedHolds::seen(self.store, database).await?;
-            if seen.is_final() { return Ok(()); }
-            let Some((cut, tag)) = self.tagged_lost_cut(database).await? else { return Ok(()) };
-            if self.name_and_release_pins(seen, cut, tag).await? { return Ok(()); }
-        }
+        self.retry_edits((), |()| self.release_attempt(database)).await
+    }
+
+    async fn release_attempt(&self, database: Uuid) -> Result<std::ops::ControlFlow<()>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let seen = UnconfirmedHolds::seen(self.store, database).await?;
+        if seen.is_final() { return Ok(Break(())); }
+        let Some((cut, tag)) = self.tagged_lost_cut(database).await? else { return Ok(Break(())) };
+        let released = self.name_and_release_pins(seen, cut, tag).await?;
+        Ok(if released { Break(()) } else { Continue(()) })
     }
 
     async fn name_and_release_pins(&self, seen: SeenHolds, cut: LostCut, tag: Tag) -> Result<bool> {
         let (kept, readable) = seen.lost_requests();
         let prior = &cut.pins_lost;
         let pins = prior.with(kept, readable);
-        if step::pin_write_step(prior.pin_ids == pins.pin_ids, prior.complete, pins.complete) {
-            let key = CollectionKey::LostCut { database: cut.database }.encode()?;
+        let changed = step::pin_write_step(prior.pin_ids == pins.pin_ids, prior.complete, pins.complete);
+        if changed {
             let named = LostCut { pins_lost: pins, ..cut };
-            if !matches!(self.store.replace(&key, &tag, named.encode()?).await?, ReplaceOutcome::Replaced(_)) { return Ok(false); }
+            if !self.replace_cut(named, tag).await? { return Ok(false); }
         }
         let Some(release) = HoldRelease::decide(seen, HoldRuling::Decided { current: true }) else { return Ok(true) };
         UnconfirmedHolds::decide(self.store, release).await
+    }
+
+    async fn replace_cut(&self, named: LostCut, tag: Tag) -> Result<bool> {
+        let key = CollectionKey::LostCut { database: named.database }.encode()?;
+        Ok(matches!(self.store.replace(&key, &tag, named.encode()?).await?, ReplaceOutcome::Replaced(_)))
     }
 
     /// Whether `ended` is a declared loss whose cut is not recorded yet. Until then nothing of the database goes. The first
