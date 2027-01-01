@@ -56,9 +56,18 @@ impl Sources {
         self.0.values().all(|source| source.current().is_none_or(|image| *image == PartitionDelta::default()))
     }
 
-    /// Whether some row version was ever counted under `label` here and is not erased.
-    pub(super) fn holds_label(&self, label: TextLabel) -> bool {
-        self.0.values().any(|source| source.label == label)
+    /// Marks corrected labels still held by any row version, including a retracted one.
+    pub(super) fn mark_held_labels(&self, labels: &mut BTreeMap<TextLabel, bool>) {
+        let mut missing = labels.len();
+        for source in self.0.values() {
+            if missing == 0 { break; }
+            if let Some(held) = labels.get_mut(&source.label)
+                && !*held
+            {
+                *held = true;
+                missing -= 1;
+            }
+        }
     }
 
     pub(super) fn labels(&self) -> BTreeSet<TextLabel> { self.0.values().map(|source| source.label).collect() }
