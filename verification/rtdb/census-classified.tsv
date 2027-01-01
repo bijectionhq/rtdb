@@ -22800,7 +22800,7 @@ rust/crates/maintenance/src/allocation.rs	put_fresh	shell	stores the scratch fil
 rust/crates/maintenance/src/compact/cold_tier.rs	cold_data_key	shell	wraps the canonical table data path in an object key
 rust/crates/maintenance/src/compact/cold_tier.rs	default	shell	assembles the published cold policy defaults
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
-rust/crates/maintenance/src/compact/cold_tier.rs	select_offloadable_cold_runs	shell	collects archive_step eligible runs up to the cold_tier_step manifest bound
+rust/crates/maintenance/src/compact/cold_tier.rs	select_offloadable_cold_runs	shell	manifest_room of cold_tier_step decides; collects the entries of archive_entry
 rust/crates/maintenance/src/compact/cold_tier.rs	select_target	shell	Uses cold_eligible and cold_output to select ColdTarget::parquet or ColdTarget::arrow and samples the size override for the selected format.
 rust/crates/maintenance/src/compact/cold_tier.rs	select_target_for_trie	shell	maps the cold_tier_step level and date decisions to a file class and recency bound
 rust/crates/maintenance/src/compact/cold_tier.rs	table_cold_profile	shell	reads table metadata and maps cold_tier_step profile selection to the catalog enum
@@ -22809,6 +22809,7 @@ rust/crates/maintenance/src/compact/cold_tier.rs	warm_window_micros	shell	conver
 rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	partition_ceiling	shell	Passes the year and the epoch day of a partition date to ceiling_micros.
+rust/crates/maintenance/src/compact/cold_tier.rs	archive_entry	shell	archived of archive_step decides; builds the entry of one run
 rust/crates/maintenance/src/compact/route.rs	recency_partition	shell	day_before and days_to_monday of the verified route_step decide; dispatches on the partition
 rust/crates/maintenance/src/compact/route.rs	next_span	shell	Moves from the first month of a period to the next by first_month and span_months.
 rust/crates/maintenance/src/compact/step.rs	get	shell	changed_entity selects when to replace the calculator
@@ -22819,6 +22820,8 @@ rust/crates/maintenance/src/compact/step.rs	reserve_row	shell	reserves the check
 rust/crates/maintenance/src/compact/step.rs	resolve_row	shell	reserves and collects polygon pieces; row_step::whole_row and part_stays decide which stay
 rust/crates/maintenance/src/compact/step.rs	resolve_same_time	shell	applies the reset and the cohort of row_step::plan and dispatches its turn
 rust/crates/maintenance/src/compact/step.rs	visit	shell	visits the polygon and forwards its ranges to CellsSeen; row_step asks the cohort and gives the answer
+rust/crates/maintenance/src/compact/step.rs	take_turn	shell	row_step::plan decides the reset, the next cohort and the turn of one row
+rust/crates/maintenance/src/compact/step.rs	staying_parts	shell	part_stays decides; copies each part that stays under its charge
 rust/crates/maintenance/src/derived_kinds.rs	default	shell	a domain without index sections maintains none; decides nothing
 rust/crates/maintenance/src/derived_kinds.rs	typed	shell	constructs the typed projections for a domain
 rust/crates/maintenance/src/derived_lane.rs	build_derived_job	shell	stage against a pinned snapshot and publish only for the current owner
@@ -22827,6 +22830,9 @@ rust/crates/maintenance/src/derived_lane.rs	should_retire	shell	read typed recor
 rust/crates/maintenance/src/derived_lane.rs	stage_owner_history	shell	open captured input and metadata and offload the bounded history build
 rust/crates/maintenance/src/derived_lane.rs	uncovered_records	shell	collect and deduplicate retired objects by table
 rust/crates/maintenance/src/derived_lane.rs	write_history	shell	read cancellable pages into sealed scratch and encode the receipt
+rust/crates/maintenance/src/derived_lane.rs	retired_files	shell	should_retire decides for each derived file of a trie
+rust/crates/maintenance/src/derived_lane.rs	stored_size	shell	asks the store only where the catalog records no length
+rust/crates/maintenance/src/derived_lane.rs	history_record	shell	fills the record of one entity history
 rust/crates/maintenance/src/driver.rs	await_cycle	shell	takes one permit, sends one request and waits for its reply
 rust/crates/maintenance/src/driver.rs	new	shell	refuses a capacity that holds_waiters refuses, and opens the channels
 rust/crates/maintenance/src/driver.rs	send	shell	answers one waiter; one that went away needs no answer
@@ -22854,12 +22860,23 @@ rust/crates/maintenance/src/failure.rs	refused_by_cold_form	shell	Compares the c
 rust/crates/maintenance/src/failure.rs	outside_bounds	shell	Writes one structured log event.
 rust/crates/maintenance/src/failure.rs	units_missed	shell	Writes one structured log event.
 rust/crates/maintenance/src/failure.rs	unread_cell	shell	Writes one structured log event.
+rust/crates/maintenance/src/failure.rs	stands	shell	can_blame and specific_refusal of failure_step decide
+rust/crates/maintenance/src/failure.rs	live_trie	shell	looks up the live descriptor and parses its trie key
+rust/crates/maintenance/src/failure.rs	code	shell	names the anomaly code of each job refusal
+rust/crates/maintenance/src/failure.rs	describe_unusable	shell	formats one job refusal
+rust/crates/maintenance/src/failure.rs	describe_starved	shell	formats one job refusal
+rust/crates/maintenance/src/failure.rs	describe_late	shell	formats one job refusal
+rust/crates/maintenance/src/failure.rs	unanswered	shell	names what waits for each kind of unanswered job
+rust/crates/maintenance/src/failure.rs	log_file	shell	logs one refused file
+rust/crates/maintenance/src/failure.rs	log_graduation	shell	logs one refused graduation
+rust/crates/maintenance/src/failure.rs	log_section	shell	logs one unbuilt section
 rust/crates/maintenance/src/incidents.rs	failed	shell	Forwards the failure to LoggingCompactionObserver and records its table, output key and anomaly code under JOB_FAILED_TOTAL.
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/maintenance/src/incidents.rs	removal_behind	shell	Records the removal and database under the metric selected by RemovalState::throttled
 rust/crates/maintenance/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
 rust/crates/maintenance/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
+rust/crates/maintenance/src/incidents.rs	job_metric	shell	names the series of each job refusal
 rust/crates/maintenance/src/job.rs	attach_purge_deadlines	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	attach_table_job_context	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	available_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -22971,6 +22988,10 @@ rust/crates/maintenance/src/jobs.rs	sections	shell	allocates a planning turn or 
 rust/crates/maintenance/src/jobs.rs	unusable	shell	constructs the unusable reply anomaly
 rust/crates/maintenance/src/jobs.rs	write_frame	shell	writes the checked frame length and payload then flushes
 rust/crates/maintenance/src/jobs.rs	top_page	shell	Names the root page of the database at the position of the job.
+rust/crates/maintenance/src/jobs.rs	mismatched_offload	shell	builds one refusal
+rust/crates/maintenance/src/jobs.rs	check_built	shell	dispatches the job kinds to their publication checks
+rust/crates/maintenance/src/jobs.rs	is_succeeded_by	shell	reply_scope and successor_matches of jobs_step decide
+rust/crates/maintenance/src/jobs.rs	read_length	shell	reads four bytes and takes an ended stream as no frame
 rust/crates/maintenance/src/jobs/dispatch.rs	build_for	shell	holds renewals during the build and returns the held request
 rust/crates/maintenance/src/jobs/dispatch.rs	dispatch	shell	supplies the default renewal scope and cancellation token
 rust/crates/maintenance/src/jobs/dispatch.rs	dispatch_held	shell	obtains the worker list and delegates build placement to dispatch_step
@@ -23113,6 +23134,11 @@ rust/crates/maintenance/src/jobs/refusals.rs	tables	shell	collects table names f
 rust/crates/maintenance/src/jobs/refusals.rs	trial	shell	reads file evidence and matching standings for blame and trial selection
 rust/crates/maintenance/src/jobs/refusals.rs	unread	shell	retains owed entries and collects names absent from both standings
 rust/crates/maintenance/src/jobs/refusals.rs	waits	shell	checks paused and unanswered jobs and renders the report requested by Wait
+rust/crates/maintenance/src/jobs/refusals.rs	hold	shell	keeps the files that Refusals::trial selects and records their waits
+rust/crates/maintenance/src/jobs/refusals.rs	catalog_holds	shell	refusals_step::catalog_holds decides over the listed files of a table
+rust/crates/maintenance/src/jobs/refusals.rs	is_paused	shell	drops the pauses that are over and asks Paused::holds
+rust/crates/maintenance/src/jobs/refusals.rs	unanswered	shell	drops the jobs that wait no longer; refusals_step::same_job selects
+rust/crates/maintenance/src/jobs/refusals.rs	retain_files	shell	refusals_step::keep_entry decides; logs each file that is forgotten
 rust/crates/maintenance/src/jobs/removal_pace.rs	note	shell	looks up the database pace when track admits the round and forwards its files and time
 rust/crates/maintenance/src/jobs/removal_pace.rs	observe	shell	reads owed files and elapsed time into the removal byte accumulator
 rust/crates/maintenance/src/jobs/removal_pace.rs	sample_rate	shell	publishes measured_rate on sample completion and applies keep_rate when work ends
@@ -23129,8 +23155,12 @@ rust/crates/maintenance/src/jobs/renewal.rs	of	shell	binds the writer to the mon
 rust/crates/maintenance/src/jobs/renewal.rs	renew	shell	logs a failed lease renewal and reports success to the builder
 rust/crates/maintenance/src/jobs/renewal.rs	stops	shell	projects typed errors into the terminal renewal decision
 rust/crates/maintenance/src/jobs/renewal.rs	wait_to_ask	shell	reads the remaining margin after the clock wakes
+rust/crates/maintenance/src/jobs/renewal.rs	asked_for	shell	looks up one given end
+rust/crates/maintenance/src/jobs/renewal.rs	later_end	shell	asks the writer; renewal_step::stops decides which errors end the job
 rust/crates/maintenance/src/jobs/untaken.rs	count	shell	Maps job variants to counter buckets and increments the selected atomic.
 rust/crates/maintenance/src/jobs/untaken.rs	totals	shell	Loads relaxed counts in report order and pairs them with their labels.
+rust/crates/maintenance/src/jobs/untaken.rs	hot_bucket	shell	names the bucket of each hot job kind
+rust/crates/maintenance/src/jobs/untaken.rs	cold_bucket	shell	names the bucket of each cold job kind
 rust/crates/maintenance/src/key_tables.rs	carried	shell	constructs the runs of a file whose sections were stored before
 rust/crates/maintenance/src/key_tables.rs	carrier	shell	section_step::is_original, earlier and later decide; looks the events up in each output
 rust/crates/maintenance/src/key_tables.rs	derived	shell	constructs the runs of a file without a section
@@ -23385,6 +23415,11 @@ rust/crates/maintenance/src/typed_projections.rs	retired_publication_files	shell
 rust/crates/maintenance/src/typed_projections.rs	retiring_identities	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	router_section_key	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	section_publication_moved	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
+rust/crates/maintenance/src/typed_projections.rs	staged_identities	shell	projects the identities of the staged indexes
+rust/crates/maintenance/src/typed_projections.rs	check_detached	shell	section_publication_needs_detached_check and section_publication_detached_valid decide
+rust/crates/maintenance/src/typed_projections.rs	definition_keys	shell	collects the keys of one definition under its generation
+rust/crates/maintenance/src/typed_projections.rs	registry_key	shell	names the read of each registry plan
+rust/crates/maintenance/src/typed_projections.rs	read_definitions	shell	decodes the definitions of each registry plan
 rust/crates/maintenance/src/unit_purge.rs	admitted_due	shell	may_hold and earliest_due decide
 rust/crates/maintenance/src/unit_purge.rs	bring_forward	shell	earlier decides; keeps the deadline of one file
 rust/crates/maintenance/src/unit_purge.rs	closed_units	shell	copies each closed unit with its deadline
@@ -23405,6 +23440,10 @@ rust/crates/maintenance/src/unit_purge.rs	scan_tables	shell	walks the tables and
 rust/crates/maintenance/src/unit_purge.rs	standing_of	shell	reads the evidence of one file and names its kind
 rust/crates/maintenance/src/unit_purge.rs	whole	shell	unless_failed answers the hits or the first failure
 rust/crates/maintenance/src/unit_purge.rs	without	shell	leaves out the files that are set aside
+rust/crates/maintenance/src/unit_purge.rs	indexed_earliest	shell	unit_purge_step::earlier decides for each file the index resolves
+rust/crates/maintenance/src/unit_purge.rs	split_held	shell	TableSegments::holds decides for each live file
+rust/crates/maintenance/src/unit_purge.rs	due_units	shell	the erasure policy decides which closed units are due
+rust/crates/maintenance/src/unit_purge.rs	forget_dropped	shell	unit_purge_step::keeps_table decides
 rust/crates/maintenance/src/walk.rs	each	shell	drives the verified walk one awaited answer at a time
 rust/crates/maintenance/src/walk.rs	unless_failed	shell	passes the first failed item to the all-or-first-error decision
 rust/crates/maintenance/src/compact/key.rs	row_key	shell	Passes the place of a row to the rank of its event header.

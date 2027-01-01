@@ -313,18 +313,13 @@ impl JobReply {
         match (self, &request.job) {
             (Self::NotOffered, _) => Ok(()),
             (Self::ColdOffloaded(offload), JobKind::ColdOffload { table }) => offload.check_scope(request, table),
-            (Self::Built(_), JobKind::ColdOffload { .. }) | (Self::ColdOffloaded(_), _) =>
-                Err(malformed("Cold offload reply kind does not match request")),
-            (Self::Built(record), JobKind::ColdSections { key, manifest }) => {
-                request.check_successor(record, manifest, Some(key))
-            }
-            (Self::Built(record), JobKind::ColdErasure { manifest, .. }) => {
-                request.check_successor(record, manifest, None)
-            }
-            (Self::Built(record), _) => check_ordinary_publication(record),
+            (Self::ColdOffloaded(_), _) => Err(mismatched_offload()),
+            (Self::Built(record), _) => request.check_built(record),
         }
     }
 }
+
+fn mismatched_offload() -> Anomaly { malformed("Cold offload reply kind does not match request") }
 
 impl ColdOffloadRecord {
     fn check_scope(&self, request: &JobRequest, table: &TableRef) -> Result<()> {
@@ -340,16 +335,30 @@ impl ColdOffloadRecord {
 }
 
 impl JobRequest {
-    fn check_successor(&self, record: &PublishRecord, manifest: &str, section: Option<&SectionKey>) -> Result<()> {
-        let matches = record.cold_successor().is_some_and(|cold| {
+    /// Holds the record of a built job to what this request asked for.
+    fn check_built(&self, record: &PublishRecord) -> Result<()> {
+        match &self.job {
+            JobKind::ColdOffload { .. } => Err(mismatched_offload()),
+            JobKind::ColdSections { key, manifest } => self.check_successor(record, manifest, Some(key)),
+            JobKind::ColdErasure { manifest, .. } => self.check_successor(record, manifest, None),
+            JobKind::Compaction { .. } | JobKind::Artefact { .. } | JobKind::Sections { .. } => check_ordinary_publication(record),
+        }
+    }
+
+    /// Whether `record` holds the successor of `manifest` at this root, for `section` or for an erase settlement.
+    fn is_succeeded_by(&self, record: &PublishRecord, manifest: &str, section: Option<&SectionKey>) -> bool {
+        record.cold_successor().is_some_and(|cold| {
             let scope = jobs_step::reply_scope(cold.database == self.database_id, cold.table == *self.job.table());
             let operation = match section {
                 Some(key) => cold.section_key() == Some((key.identity, key.generation)),
                 None => cold.erase_settlement().is_some(),
             };
             jobs_step::successor_matches(scope, operation, cold.summary.manifest_key.as_str() == manifest, cold.root == self.root.planned())
-        });
-        if matches { return Ok(()); }
+        })
+    }
+
+    fn check_successor(&self, record: &PublishRecord, manifest: &str, section: Option<&SectionKey>) -> Result<()> {
+        if self.is_succeeded_by(record, manifest, section) { return Ok(()); }
         match section {
             Some(_) => Err(malformed("A cold manifest's successor names another database, key, manifest or planning root")),
             None => Err(malformed("A cold erase settlement names another database, table, manifest or planning root")),
@@ -536,14 +545,18 @@ pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(
     reply.answering(request)
 }
 
-async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u8>>> {
+/// The length that the next frame states, or `None` where the stream has ended.
+async fn read_length<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<u32>> {
     let mut length = [0; 4];
     match stream.read_exact(&mut length).await {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(error) => return Err(lost(error)),
+        Ok(_) => Ok(Some(u32::from_be_bytes(length))),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(error) => Err(lost(error)),
     }
-    let length = u32::from_be_bytes(length);
+}
+
+async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u8>>> {
+    let Some(length) = read_length(stream).await? else { return Ok(None) };
     let mut arriving = Stated::new(u64::from(length)).arriving(MAX_FRAME_BYTES as usize)
         .map_err(|_| malformed(format!("A job frame of {length} bytes exceeds {MAX_FRAME_BYTES}")))?;
     let mut bytes = Vec::new();

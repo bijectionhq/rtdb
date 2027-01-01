@@ -6,7 +6,7 @@ use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds, PATCH_OUTGROWN_TOT
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
-use crate::failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RefusedFile, RemovalBehind};
+use crate::failure::{CompactionFailure, CompactionObserver, JobRefusal, LoggingCompactionObserver, Refused, RefusedFile, RemovalBehind};
 
 /// Reports of a live file no rewrite could account for: one when it is refused, then one a minute while the file is live
 /// and its database is planned here. The alert clears when the count stops rising.
@@ -76,6 +76,15 @@ impl CompactionIncidents {
     pub fn new(incidents: Arc<dyn IncidentSink>) -> Self { Self(incidents) }
 }
 
+/// The series that counts the jobs whose work was lost for the reason `why`.
+fn job_metric(why: JobRefusal) -> &'static str {
+    match why {
+        JobRefusal::Unusable => JOB_UNUSABLE_REPLY_TOTAL,
+        JobRefusal::Memory => JOB_MEMORY_TOTAL,
+        JobRefusal::Late => JOB_LATE_TOTAL,
+    }
+}
+
 impl CompactionObserver for CompactionIncidents {
     fn failed(&self, failure: &CompactionFailure) {
         LoggingCompactionObserver.failed(failure);
@@ -87,9 +96,7 @@ impl CompactionObserver for CompactionIncidents {
     fn refused(&self, refused: &Refused) {
         let (metric, code) = match refused {
             Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, crate::errors::UNACCOUNTED),
-            Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, crate::errors::UNUSABLE_REPLY),
-            Refused::Memory(_) => (JOB_MEMORY_TOTAL, crate::errors::JOB_MEMORY),
-            Refused::Late(_) => (JOB_LATE_TOTAL, crate::errors::JOB_LATE),
+            Refused::Job(job) => (job_metric(job.why), job.why.code()),
             Refused::Section(_) => (SECTION_UNBUILT_TOTAL, crate::errors::SECTION_UNBUILT),
             Refused::Graduation(_) => (COLD_RUN_REFUSED_TOTAL, crate::errors::STAYS_WARM),
         };

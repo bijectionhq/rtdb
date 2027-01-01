@@ -5,7 +5,7 @@ use rtdb_format_keys::table_keys::TrieKey;
 use rtdb_unit_contract::key::ObjectKey;
 use {
     rtdb_storage_encoding::{object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId},
-    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_value::error::{Anomaly, AnomalyCategory, Code, Result},
     rtdb_storage_encoding::id::TableRef,
     rtdb_reclaim::unit_evidence::Evidence,
 };
@@ -109,12 +109,7 @@ impl UnaccountedFile {
     /// decodes. Such a cell cannot be written under another type than its own. The file is then set aside, and its trial takes it
     /// alone, under the types it has. An error that passes, or that says itself what to do, stands.
     pub(crate) fn blamed(error: Anomaly, unread: &[Self]) -> Anomaly {
-        let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
-        if !failure_step::can_blame(unread.len(), passes, error.is_memory_exhausted(), error.code == rtdb_unit_contract::errors::MAINTENANCE_CLOSED)
-            || failure_step::specific_refusal(Self::refused_by(&error).len(), RefusedGraduation::refused_by(&error))
-        {
-            return error;
-        }
+        if stands(&error, unread.len()) { return error; }
         Self::refuse(format!("A rewrite of files with a cell that no reader decodes ended with {}: {}",
             error.code.name, error.message.as_deref().unwrap_or("no message")), unread)
     }
@@ -130,8 +125,7 @@ impl UnaccountedFile {
     /// The writer's refusal of `record`: its catalog holds `recorded` rows for the file `name`, or knows of no reason for a
     /// row that the record leaves out of the `read` rows.
     pub fn refuse_record(catalog: &BoundedCatalog, record: &PublishRecord, name: ObjectName, recorded: u64, read: u64) -> Anomaly {
-        let trie = catalog.live_descriptor(record, &name).and_then(|file| file.trie_key.as_deref()?.parse::<TrieKey>().ok());
-        let Some(trie) = trie else { return crate::invalid(format!("A refused record rewrites {name:?}, which is not live")) };
+        let Some(trie) = live_trie(catalog, record, &name) else { return crate::invalid(format!("A refused record rewrites {name:?}, which is not live")) };
         match Self::new(name, &trie, Some(recorded), Some(read)) {
             Ok(file) => Self::refuse(format!("The record of a rewrite accounts for {read} rows of {trie}, and the catalog holds {recorded}, \
                 or the record leaves out a row for a reason the catalog does not know: {:?}", record.rewritten()
@@ -151,6 +145,18 @@ impl UnaccountedFile {
     }
 
     pub(crate) fn name(&self) -> Result<ObjectName> { named(&self.file) }
+}
+
+/// Whether `error` of a rewrite passes, or says itself what to do, and so is not blamed on its `unread` unread inputs.
+fn stands(error: &Anomaly, unread: usize) -> bool {
+    let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
+    !failure_step::can_blame(unread, passes, error.is_memory_exhausted(), error.code == rtdb_unit_contract::errors::MAINTENANCE_CLOSED)
+        || failure_step::specific_refusal(UnaccountedFile::refused_by(error).len(), RefusedGraduation::refused_by(error))
+}
+
+/// The trie of the live file `name` that `record` rewrites.
+fn live_trie(catalog: &BoundedCatalog, record: &PublishRecord, name: &ObjectName) -> Option<TrieKey> {
+    catalog.live_descriptor(record, name)?.trie_key.as_deref()?.parse::<TrieKey>().ok()
 }
 
 /// The published object whose store key is `key`.
@@ -237,49 +243,85 @@ impl std::fmt::Display for RefusedTable {
     }
 }
 
-/// A job of a database, no compaction, to which no worker gave a reply that can be used.
+/// Why the work of a job came to nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobRefusal {
+    /// No worker gave a reply that can be used. The job is no compaction.
+    Unusable,
+    /// Its builder had not the memory.
+    Memory,
+    /// It took longer than the claim on its uploads allows, so its result was not published.
+    Late,
+}
+
+impl JobRefusal {
+    pub(crate) fn code(self) -> Code {
+        match self {
+            Self::Unusable => crate::errors::UNUSABLE_REPLY,
+            Self::Memory => crate::errors::JOB_MEMORY,
+            Self::Late => crate::errors::JOB_LATE,
+        }
+    }
+}
+
+/// A job of a database whose work came to nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedJob {
     pub database: uuid::Uuid,
     pub job: crate::job::JobKind,
+    pub why: JobRefusal,
 }
 
-/// What an operator reads: the job, what waits, for how long and what to do.
+/// What an operator reads: the job, why its work was lost, what waits or grows, for how long and what to do.
 impl std::fmt::Display for RefusedJob {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::job::JobKind;
+        match self.why {
+            JobRefusal::Unusable => self.describe_unusable(formatter),
+            JobRefusal::Memory => self.describe_starved(formatter),
+            JobRefusal::Late => self.describe_late(formatter),
+        }
+    }
+}
 
-        let (what, waits) = match &self.job {
-            JobKind::Compaction { .. } => ("A compaction", "Its files stay live"),
-            JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
-            JobKind::Sections { .. } => ("The build of an index section", "The index is not complete until it is built"),
-            JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
-            JobKind::ColdSections { .. } => ("The build of an index section of cold files", "The index is not complete until it is built"),
-            JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
-        };
+impl RefusedJob {
+    fn describe_unusable(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, waits) = unanswered(&self.job);
         write!(formatter, "{what} of table {} got no usable reply from any worker: {:?}. {waits}. The job is asked for again \
             after an hour, or at once after a restart. Deploy workers of the same build as the node that plans the database",
             self.job.table().schema_and_table(), self.job)
     }
+
+    fn describe_starved(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, grows) = stopped(&self.job);
+        write!(formatter, "{what} of table {} was refused, because the node or worker that built it had not the memory: {:?}. {grows}. \
+            Jobs of this kind and table wait a minute and are then built again. Give the node or worker more memory, or less other work",
+            self.job.table().schema_and_table(), self.job)
+    }
+
+    fn describe_late(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, grows) = stopped(&self.job);
+        write!(formatter, "{what} of table {} was not published, because the claims on its uploads could not be renewed in \
+            time while it ran: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again. Look for an earlier \
+            warning that the claims were not renewed: the builder did not reach the object store, or the writer did not reach the \
+            keepers. A worker of an older version renews none, so there a job of more than 10 minutes always ends like this", self.job.table().schema_and_table(), self.job)
+    }
 }
 
-/// A job of a database that its builder had not the memory for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StarvedJob {
-    pub database: uuid::Uuid,
-    pub job: crate::job::JobKind,
+/// What `job` is, and what stands while no worker answers it. An index section of cold files is named as one.
+fn unanswered(job: &crate::job::JobKind) -> (&'static str, &'static str) {
+    use crate::job::JobKind;
+
+    let (what, grows) = stopped(job);
+    match job {
+        JobKind::Compaction { .. } => (what, "Its files stay live"),
+        JobKind::ColdSections { .. } => ("The build of an index section of cold files", grows),
+        JobKind::Artefact { .. } | JobKind::Sections { .. } | JobKind::ColdOffload { .. } | JobKind::ColdErasure { .. } => (what, grows),
+    }
 }
 
 /// The refusal of a derived publication whose uploads collection may soon take.
 pub fn late_publication() -> Anomaly {
     Anomaly::from_code(crate::errors::JOB_LATE, "The claim on the uploads of a derived job ends too soon to publish it")
-}
-
-/// A job of a database that took longer than the claim on its uploads allows, so its result was not published.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LateJob {
-    pub database: uuid::Uuid,
-    pub job: crate::job::JobKind,
 }
 
 /// The index sections of a table that stay without a build.
@@ -317,27 +359,6 @@ fn stopped(job: &crate::job::JobKind) -> (&'static str, &'static str) {
         JobKind::Sections { .. } | JobKind::ColdSections { .. } => ("The build of an index section", "The index is not complete until it is built"),
         JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
         JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
-    }
-}
-
-/// What an operator reads: the job, what grows while it cannot run, when the writes stop and what to do.
-impl std::fmt::Display for StarvedJob {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (what, grows) = stopped(&self.job);
-        write!(formatter, "{what} of table {} was refused, because the node or worker that built it had not the memory: {:?}. {grows}. \
-            Jobs of this kind and table wait a minute and are then built again. Give the node or worker more memory, or less other work",
-            self.job.table().schema_and_table(), self.job)
-    }
-}
-
-/// What an operator reads: the job, why its work was lost, what grows while it cannot finish and what to do.
-impl std::fmt::Display for LateJob {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (what, grows) = stopped(&self.job);
-        write!(formatter, "{what} of table {} was not published, because the claims on its uploads could not be renewed in \
-            time while it ran: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again. Look for an earlier \
-            warning that the claims were not renewed: the builder did not reach the object store, or the writer did not reach the \
-            keepers. A worker of an older version renews none, so there a job of more than 10 minutes always ends like this", self.job.table().schema_and_table(), self.job)
     }
 }
 
@@ -379,7 +400,7 @@ impl std::fmt::Display for RefusedGraduation {
     }
 }
 
-/// What a rewrite could not account for or not move to the cold tier, a job that got no usable reply, had no memory or was late,
+/// What a rewrite could not account for or not move to the cold tier, a job whose work came to nothing,
 /// or index sections that stay unbuilt, as it is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
@@ -387,8 +408,6 @@ pub enum Refused {
     Table(RefusedTable),
     Job(RefusedJob),
     Graduation(RefusedGraduation),
-    Memory(StarvedJob),
-    Late(LateJob),
     Section(UnbuiltSection),
 }
 
@@ -399,8 +418,6 @@ impl Refused {
             Self::Table(table) => table.database,
             Self::Job(job) => job.database,
             Self::Graduation(run) => run.database,
-            Self::Memory(job) => job.database,
-            Self::Late(job) => job.database,
             Self::Section(section) => section.database,
         }
     }
@@ -413,8 +430,6 @@ impl std::fmt::Display for Refused {
             Self::Table(table) => table.fmt(formatter),
             Self::Job(job) => job.fmt(formatter),
             Self::Graduation(run) => run.fmt(formatter),
-            Self::Memory(job) => job.fmt(formatter),
-            Self::Late(job) => job.fmt(formatter),
             Self::Section(section) => section.fmt(formatter),
         }
     }
@@ -457,15 +472,14 @@ impl RemovalBehind {
 
     fn describe_state(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.state {
-            RemovalState::Unread => {}
+            RemovalState::Unread => Ok(()),
             RemovalState::TablesRefused => write!(formatter, ". The database takes writes again, but none to {} until a pass has read them",
-                self.refusing.join(", "))?,
-            RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time")?,
-            RemovalState::Late => write!(formatter, "Its rewrites run before every other job now")?,
+                self.refusing.join(", ")),
+            RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time"),
+            RemovalState::Late => write!(formatter, "Its rewrites run before every other job now"),
             RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes. \
-                It takes them again once a pass projects the rewrite of every file that it can read in time")?,
+                It takes them again once a pass projects the rewrite of every file that it can read in time"),
         }
-        Ok(())
     }
 
     fn describe_files(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -544,20 +558,29 @@ impl CompactionObserver for LoggingCompactionObserver {
 
     fn refused(&self, refused: &Refused) {
         match refused {
-            Refused::File(file) => tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
-                trie = %file.file.trie, recorded = file.file.recorded, read = file.file.read, code = crate::errors::UNACCOUNTED.name,
-                "{file}"),
+            Refused::File(file) => log_file(file),
             Refused::Table(table) => tracing::error!(database = %table.database, table = %table.table.schema_and_table(),
                 files = ?table.files, code = crate::errors::UNACCOUNTED.name, "{table}"),
-            Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::UNUSABLE_REPLY.name, "{job}"),
-            Refused::Graduation(run) => tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
-                trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
-            Refused::Memory(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_MEMORY.name, "{job}"),
-            Refused::Late(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_LATE.name, "{job}"),
-            Refused::Section(section) => tracing::error!(database = %section.database, table = %section.table.schema_and_table(),
-                file = section.file.as_deref(), reason = %section.code, code = crate::errors::SECTION_UNBUILT.name, "{section}"),
+            Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = job.why.code().name, "{job}"),
+            Refused::Graduation(run) => log_graduation(run),
+            Refused::Section(section) => log_section(section),
         }
     }
+}
+
+fn log_file(file: &RefusedFile) {
+    tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
+        trie = %file.file.trie, recorded = file.file.recorded, read = file.file.read, code = crate::errors::UNACCOUNTED.name, "{file}");
+}
+
+fn log_graduation(run: &RefusedGraduation) {
+    tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
+        trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}");
+}
+
+fn log_section(section: &UnbuiltSection) {
+    tracing::error!(database = %section.database, table = %section.table.schema_and_table(),
+        file = section.file.as_deref(), reason = %section.code, code = crate::errors::SECTION_UNBUILT.name, "{section}");
 }
 
 #[cfg(test)]

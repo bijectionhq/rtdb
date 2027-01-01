@@ -23,15 +23,9 @@ pub struct UntakenJobs {
 
 impl UntakenJobs {
     pub(super) fn count(&self, job: &JobKind) {
-        let kind = match job {
-            JobKind::Compaction { .. } => Bucket::Compaction,
-            JobKind::Artefact { .. } => Bucket::Artefact,
-            JobKind::Sections { .. } => Bucket::Sections,
-            JobKind::ColdOffload { .. } => Bucket::ColdOffload,
-            JobKind::ColdSections { .. } => Bucket::ColdSections,
-            JobKind::ColdErasure { .. } => Bucket::ColdErasure,
-        };
-        self.counter(kind).fetch_add(1, Ordering::Relaxed);
+        for kind in hot_bucket(job).into_iter().chain(cold_bucket(job)) {
+            self.counter(kind).fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     fn counter(&self, kind: Bucket) -> &AtomicU64 {
@@ -49,9 +43,52 @@ impl UntakenJobs {
     }
 }
 
+/// The bucket of a job of the hot catalog. Any other has one in [`cold_bucket`].
+fn hot_bucket(job: &JobKind) -> Option<Bucket> {
+    match job {
+        JobKind::Compaction { .. } => Some(Bucket::Compaction),
+        JobKind::Artefact { .. } => Some(Bucket::Artefact),
+        JobKind::Sections { .. } => Some(Bucket::Sections),
+        JobKind::ColdOffload { .. } | JobKind::ColdSections { .. } | JobKind::ColdErasure { .. } => None,
+    }
+}
+
+/// The bucket of a job of the cold tier. Any other has one in [`hot_bucket`].
+fn cold_bucket(job: &JobKind) -> Option<Bucket> {
+    match job {
+        JobKind::ColdOffload { .. } => Some(Bucket::ColdOffload),
+        JobKind::ColdSections { .. } => Some(Bucket::ColdSections),
+        JobKind::ColdErasure { .. } => Some(Bucket::ColdErasure),
+        JobKind::Compaction { .. } | JobKind::Artefact { .. } | JobKind::Sections { .. } => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Ordering, UntakenJobs};
+    use rtdb_index::section::SectionKey;
+    use rtdb_storage_encoding::id::TableRef;
+
+    use super::{JobKind, Ordering, UntakenJobs};
+
+    #[test]
+    fn each_job_is_counted_once_under_its_own_kind() {
+        let (table, manifest) = (TableRef::new("public", "docs"), String::new());
+        let key = SectionKey { table: table.clone(), identity: [0; 32], generation: 0 };
+        let jobs = [
+            JobKind::Compaction { table: table.clone(), output: String::new() },
+            JobKind::Artefact { table: table.clone(), kind: String::new(), generation: None, tries: Vec::new(), repair: false },
+            JobKind::Sections { key: key.clone(), trie: String::new() },
+            JobKind::ColdOffload { table: table.clone() },
+            JobKind::ColdSections { key, manifest: manifest.clone() },
+            JobKind::ColdErasure { table, manifest },
+        ];
+        for (place, job) in jobs.iter().enumerate() {
+            let untaken = UntakenJobs::default();
+            untaken.count(job);
+            let counts = untaken.totals().map(|(_, count)| count);
+            assert_eq!(counts, std::array::from_fn(|at| u64::from(at == place)), "{job:?}");
+        }
+    }
 
     #[test]
     fn every_reading_keeps_its_label_and_position() {

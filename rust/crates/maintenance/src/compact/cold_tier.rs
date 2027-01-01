@@ -99,7 +99,7 @@ pub fn cold_data_key(slug: &TableSlug, trie: &TrieKey, format: DataFormat) -> Re
 impl ColdTierPolicy {
     /// Validates that file-size bounds (128–256 MiB), patch ratio (`<= 100%`), warm window, and Row Group sizes are well-formed.
     pub fn validate(&self) -> Result<()> {
-        let _ = self.warm_window_micros()?;
+        self.warm_window_micros()?;
         if !cold_tier_step::file_size(self.target_cold_file_bytes, MIN_TARGET_COLD_FILE_BYTES, MAX_TARGET_COLD_FILE_BYTES) {
             return Err(crate::invalid(format!(
                 "Cold target file size {} bytes must lie in {}..={} bytes (128-256 MiB)",
@@ -236,25 +236,23 @@ pub fn select_offloadable_cold_runs(
         if !cold_tier_step::manifest_room(entries.len(), MAX_COLD_MANIFEST_RUNS) {
             break;
         }
-        let ceiling = trie.key.recency().and_then(partition_ceiling);
-        let known = trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
-            .and_then(|times| times.min_system_from.zip(times.max_system_from));
-        let Some(spans) = archived(trie.key.level(), ceiling.map(|ceiling| ceiling.0), now.0, warm_micros, known) else { continue };
-        let Some(max_recency) = ceiling else { continue };
-        let min_recency = Timestamp(spans.first_end);
-        let (min_system_from, max_system_from) = (Timestamp(spans.begun.0), Timestamp(spans.begun.1));
         let compartment = compartment_units.get(&trie.key).copied();
-        entries.push(ColdRunEntry::from_catalog_trie(
-            trie,
-            min_system_from,
-            max_system_from,
-            min_recency,
-            max_recency,
-            compartment,
-            erase_settled_through,
-        )?);
+        entries.extend(archive_entry(trie, now, warm_micros, compartment, erase_settled_through)?);
     }
     Ok(entries)
+}
+
+/// The archive entry of `trie`, or `None` while [`archived`] says that the run stays.
+fn archive_entry(
+    trie: &CatalogTrie, now: Timestamp, warm_micros: i64, compartment: Option<KeyId>, erase_settled_through: Version,
+) -> Result<Option<ColdRunEntry>> {
+    let Some(max_recency) = trie.key.recency().and_then(partition_ceiling) else { return Ok(None) };
+    let known = trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
+        .and_then(|times| times.min_system_from.zip(times.max_system_from));
+    let Some(spans) = archived(trie.key.level(), Some(max_recency.0), now.0, warm_micros, known) else { return Ok(None) };
+    ColdRunEntry::from_catalog_trie(
+        trie, Timestamp(spans.begun.0), Timestamp(spans.begun.1), Timestamp(spans.first_end), max_recency, compartment, erase_settled_through,
+    ).map(Some)
 }
 
 /// Atomically builds a [`rtdb_catalog::ColdManifest`] from `runs`, publishes it as an immutable

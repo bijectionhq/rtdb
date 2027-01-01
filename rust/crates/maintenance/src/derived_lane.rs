@@ -5,6 +5,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derived_lane_step;
 
+use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,7 +16,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format_keys::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::{PartitionValue, persisted::{data_told, metadata_told}};
 use rtdb_catalog::{
-    Decision, Retirement,
+    CatalogTrie, Decision, Retirement,
     derived::{
         DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
@@ -62,14 +63,15 @@ pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Re
     let mut retirements: BTreeMap<TableRef, BTreeSet<Retirement>> = BTreeMap::new();
     for entry in snapshot.table_catalog().entries() {
         for trie in snapshot.trie_catalog().iter_tries(&entry.table) {
-            let resolved_view = trie.owner_view();
-            for (record, object) in trie.derived_files() {
-                if !should_retire(record, &resolved_view) { continue; }
-                retirements.entry(entry.table.clone()).or_default().insert(Retirement::File(object.name));
-            }
+            for retired in retired_files(trie) { retirements.entry(entry.table.clone()).or_default().insert(retired); }
         }
     }
     retirements.into_iter().map(|(table, set)| (table, set.into_iter().collect())).collect()
+}
+
+fn retired_files(trie: &CatalogTrie) -> impl Iterator<Item = Retirement> {
+    let view = trie.owner_view();
+    trie.derived_files().iter().filter(move |(record, _)| should_retire(record, &view)).map(|(_, object)| Retirement::File(object.name))
 }
 
 fn should_retire(record: &ArtefactRecord, view: &OwnerView) -> bool {
@@ -81,6 +83,14 @@ fn should_retire(record: &ArtefactRecord, view: &OwnerView) -> bool {
         record.typed_format_generation().map(|format| format.get()), ENTITY_HISTORY_DESCRIPTOR.format.get(),
         &record.typed_owner_view() == view, record.definition_ordinal(), BUILT_IN_ARTEFACT_ORDINAL,
     )
+}
+
+/// The bytes of the object `key`: what the catalog records, or what the store says.
+async fn stored_size(store: &UnitStore, key: &ObjectKey, recorded: Option<u64>) -> Result<u64> {
+    match recorded {
+        Some(length) => Ok(length),
+        None => Ok(store.head(key).await?.size),
+    }
 }
 
 async fn stage_owner_history(
@@ -103,15 +113,9 @@ async fn stage_owner_history(
     if let Some(expected) = &expected {
         store.prefetch_sealed(&key, expected).await.map_err(|error| of_data(error.into()))?;
     }
-    let size = match expected.and_then(|expected| expected.length) {
-        Some(length) => length,
-        None => store.head(&key).await?.size,
-    };
+    let size = stored_size(store, &key, expected.and_then(|expected| expected.length)).await?;
     let metadata_key = catalog_entry.metadata_key();
-    let metadata_size = match catalog_entry.metadata_file_size {
-        Some(length) => length,
-        None => store.head(&metadata_key).await?.size,
-    };
+    let metadata_size = stored_size(store, &metadata_key, catalog_entry.metadata_file_size).await?;
     // There is at most one plaintext copy of each input. Leave room for scratch sealing and its block framing.
     let scratch_limit = derived_lane_step::scratch_limit(size, metadata_size);
     let spill = ScratchRegion::in_directory(store.keys().entropy().as_ref(), scratch_dir, scratch_limit).map_err(crate::invalid)?;
@@ -159,6 +163,26 @@ fn write_history(
     Ok((file, receipt.encode()))
 }
 
+/// What the catalog records of the entity history in `file`, which `receipt` describes.
+fn history_record(job: &DerivedJob, store: &UnitStore, file: &ScratchFile, receipt: Vec<u8>) -> Result<ArtefactRecord> {
+    let descriptor = ENTITY_HISTORY_DESCRIPTOR;
+    let build_id = BuildId::from_bytes(rtdb_effects::entropy::uuid_from(store.keys().entropy().as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?);
+    Ok(ArtefactRecord {
+        kind: Some(descriptor.id.to_string()),
+        definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
+        encoding: Some(descriptor.format.to_string()),
+        definition_version: Some(derived_lane_step::definition_version(descriptor.format.get())),
+        stats: Some(receipt),
+        file_size: Some(i64::try_from(file.len()).map_err(crate::invalid)?),
+        build_id: Some(build_id.as_bytes().to_vec()),
+        owner_view: job.owner_view.as_wire().map(str::to_owned),
+        format_generation: Some(descriptor.format.get()),
+        read_pattern: Some(derived_lane_step::read_pattern()),
+        scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
+        ..Default::default()
+    })
+}
+
 /// Builds intrinsic history and publishes through the same pinned owner view.
 ///
 /// Publishes only while `over` still matches the database's resolved view of the owner (X8''', X8''''); a build whose
@@ -193,22 +217,7 @@ pub async fn build_derived_job(
         return Ok(None);
     }
 
-    let descriptor = ENTITY_HISTORY_DESCRIPTOR;
-    let build_id = BuildId::from_bytes(rtdb_effects::entropy::uuid_from(store.keys().entropy().as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?);
-    let record = ArtefactRecord {
-        kind: Some(descriptor.id.to_string()),
-        definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
-        encoding: Some(descriptor.format.to_string()),
-        definition_version: Some(derived_lane_step::definition_version(descriptor.format.get())),
-        stats: Some(receipt),
-        file_size: Some(i64::try_from(file.len()).map_err(crate::invalid)?),
-        build_id: Some(build_id.as_bytes().to_vec()),
-        owner_view: job.owner_view.as_wire().map(str::to_owned),
-        format_generation: Some(descriptor.format.get()),
-        read_pattern: Some(derived_lane_step::read_pattern()),
-        scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
-        ..Default::default()
-    };
+    let record = history_record(job, &store, &file, receipt)?;
     publish_derived_file(
         store.as_ref(),
         publisher,

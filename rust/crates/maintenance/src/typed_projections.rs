@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_fold_persisted::{
     head::HeadState,
     index::{self, Maintained, Projections, SectionDerivation, sql::SqlDerivation},
-    persisted::{ReadKey, read_with_limit},
+    persisted::{ReadKey, ReadSet, read_with_limit},
     router_rows, typed_definition,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -91,24 +91,21 @@ fn maintenance_stage_time(head: &rtdb_fold_persisted::history::DbHead) -> Result
 fn detached_stage_identities(
     current: Option<&Defined>, history: &[Defined], _now: Timestamp,
 ) -> BTreeSet<[u8; 32]> {
-    use rtdb_typed_index::index_projection::staged_projections;
-
-    let mut protected = BTreeSet::new();
-    if let Some(current) = current {
-        // The ordered decision must remove the lease before its files can retire.
-        for stage in &current.staged {
-            protected.extend(staged_projections(&current.def, stage).map(|p| p.identity()));
-        }
-    }
-
+    // The ordered decision must remove the lease before its files can retire.
+    let mut protected: BTreeSet<_> = current.into_iter().flat_map(staged_identities).collect();
     let mut candidates = BTreeSet::new();
     for defined in history {
         protected.extend(section_keys(&defined.def, 0).map(|(.., key)| key.identity));
-        for stage in &defined.staged {
-            candidates.extend(staged_projections(&defined.def, stage).map(|p| p.identity()));
-        }
+        candidates.extend(staged_identities(defined));
     }
     candidates.difference(&protected).copied().collect()
+}
+
+/// The identities of the indexes that `defined` stages.
+fn staged_identities(defined: &Defined) -> impl Iterator<Item = [u8; 32]> {
+    use rtdb_typed_index::index_projection::staged_projections;
+
+    defined.staged.iter().flat_map(|stage| staged_projections(&defined.def, stage).map(|p| p.identity()))
 }
 
 impl TypedProjections {
@@ -154,6 +151,13 @@ impl TypedProjections {
             self.check_backfill_maintained(head, storage, table, identity, generation).await?;
         }
         let retiring = Self::retiring_identities(head, table, &retired).await?;
+        self.check_detached(head, storage, table, &retiring, &added).await
+    }
+
+    /// Only stages that are detached at the cut of `head` are retired, and none of them is added.
+    async fn check_detached(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, retiring: &BTreeSet<[u8; 32]>, added: &BTreeSet<[u8; 32]>,
+    ) -> Result<()> {
         if typed_projections_step::section_publication_needs_detached_check(retiring.is_empty(), added.is_empty()) {
             let mut detached = self.detached_stages(head, storage, table).await?;
             detached.extend(index::sql::detached_ordered(&head.meta, table, head.cut())?);
@@ -174,20 +178,11 @@ impl TypedProjections {
             rtdb_columnar::EntityIdRef::Binary(&id).iid_in(&head.snapshot().lineage_keys().table(&registry))
         });
         let plan = typed_projections_step::registry_read_plan(table.is_some(), point.is_some());
-        let mut keys = BTreeSet::new();
-        match (plan, point) {
-            (RegistryReadPlan::WholeTable, _) => { keys.insert(whole_table(&registry)); }
-            (RegistryReadPlan::Point, Some(iid)) => { keys.insert(ReadKey::Point { table: registry.clone(), iid }); }
-            _ => {}
-        }
+        let mut keys: BTreeSet<_> = registry_key(plan, point, &registry).into_iter().collect();
         let routed = head.snapshot().contains_table(&router_tables[0]);
         if routed { keys.extend(router_tables.iter().map(whole_table)); }
         let reads = read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES).await?;
-        let definitions = match (plan, point) {
-            (RegistryReadPlan::Point, Some(iid)) => registry_definitions(reads.point(&registry, iid)?)?,
-            (RegistryReadPlan::WholeTable, _) => registry_definitions(reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?,
-            _ => BTreeMap::new(),
-        };
+        let definitions = read_definitions(&reads, plan, point, &registry)?;
         let routers = if routed {
             router_rows::routers_read(&reads, head.snapshot())?
         } else { Vec::new() };
@@ -199,8 +194,8 @@ impl TypedProjections {
         definitions: &BTreeMap<TableName, Defined>, router: &CommittedRouter,
     ) -> Result<Option<SectionKey>> {
         let scope = &router.generation.id().scope;
-        let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { return Ok(None); };
-        let Some(defined) = definitions.get(&name) else { return Ok(None); };
+        let defined = TableName::new(&scope.table.schema, &scope.table.table).and_then(|name| definitions.get(&name));
+        let Some(defined) = defined else { return Ok(None); };
         let gen_matches = head.meta.definition_at_version(&scope.table, cut.basis.version())
             .is_some_and(|def| def.generation == scope.table_generation);
         Ok((gen_matches && router_target(defined, router, lease_time.0)?.is_some()).then(|| router.key.clone()))
@@ -211,15 +206,10 @@ impl TypedProjections {
         definitions: &BTreeMap<TableName, Defined>, routers: &[CommittedRouter], sql: &SqlDerivation,
         table: Option<&TableRef>,
     ) -> Result<Vec<SectionKey>> {
-        let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
-            let table = defined.def.table.table_ref();
-            let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
-            std::iter::once(occupancy::key(table))
-                .chain(maintained_keys(defined, generation, lease_time.0).map(|(.., key)| key)).collect::<Vec<_>>()
-        }).collect();
+        let mut keys: Vec<_> = definitions.values().flat_map(|defined| definition_keys(head, cut, lease_time, defined)).collect();
         for router in routers {
-            if let Some(key) = Self::router_section_key(head, cut, lease_time, definitions, router)? { keys.push(key); }
-            if sql.router_target(router)?.is_some() { keys.push(router.key.clone()); }
+            keys.extend(Self::router_section_key(head, cut, lease_time, definitions, router)?);
+            keys.extend(sql.router_target(router)?.map(|_| router.key.clone()));
         }
         keys.extend(sql.keys().cloned());
         keys.retain(|key| table.is_none_or(|table| &key.table == table));
@@ -246,6 +236,36 @@ fn section_publication_moved() -> Anomaly {
         rtdb_value::error::PublicationMoveCause::Root,
         "Index section publication no longer matches the ordered table definition",
     )
+}
+
+/// The occupancy key and the typed keys that `defined` maintains under the generation of its table at `cut`.
+fn definition_keys(
+    head: &HeadState, cut: rtdb_storage_encoding::coord::TimedCut, lease_time: Timestamp, defined: &Defined,
+) -> Vec<SectionKey> {
+    let table = defined.def.table.table_ref();
+    let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
+    std::iter::once(occupancy::key(table))
+        .chain(maintained_keys(defined, generation, lease_time.0).map(|(.., key)| key)).collect()
+}
+
+/// The read of the registry that `plan` asks for, at `point` where it names one definition.
+fn registry_key(plan: RegistryReadPlan, point: Option<Iid>, registry: &TableRef) -> Option<ReadKey> {
+    match plan {
+        RegistryReadPlan::WholeTable => Some(whole_table(registry)),
+        RegistryReadPlan::Point => point.map(|iid| ReadKey::Point { table: registry.clone(), iid }),
+        RegistryReadPlan::Skip => None,
+    }
+}
+
+/// The definitions in what `reads` holds of the registry under [`registry_key`], and none without a key.
+fn read_definitions(
+    reads: &ReadSet, plan: RegistryReadPlan, point: Option<Iid>, registry: &TableRef,
+) -> Result<BTreeMap<TableName, Defined>> {
+    match (plan, point) {
+        (RegistryReadPlan::Point, Some(iid)) => registry_definitions(reads.point(registry, iid)?),
+        (RegistryReadPlan::WholeTable, _) => registry_definitions(reads.range(registry, &[], &[])?.iter().flat_map(|(_, events)| events)),
+        (RegistryReadPlan::Point, None) | (RegistryReadPlan::Skip, _) => Ok(BTreeMap::new()),
+    }
 }
 
 /// The read of every row of `table`.

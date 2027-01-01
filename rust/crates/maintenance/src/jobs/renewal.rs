@@ -82,13 +82,9 @@ impl<'w> Renewals<'w> {
         loop {
             let asked = wait_to_ask(self.monotonic.as_ref(), self.next, self.until).await?;
             self.next = asked.saturating_add(ASK_AGAIN);
-            match writer.renew_uploads(&held.root, &held.ledger).await {
-                Ok(end) => {
-                    self.given.push((end, asked));
-                    return Ok(end);
-                }
-                Err(error) if stops(&error) => return Err(error),
-                Err(error) => tracing::warn!(job = ?held.job, code = error.code.name, "The claims of a job's uploads were not renewed; the writer is asked again"),
+            if let Some(end) = later_end(writer, held).await? {
+                self.given.push((end, asked));
+                return Ok(end);
             }
         }
     }
@@ -96,8 +92,8 @@ impl<'w> Renewals<'w> {
     /// Every upload of the job so far has a claim that ends at `end` or later, and so has each one to come. The job is held
     /// to that end where the former one still had its margin after those claims were written.
     pub(super) async fn confirmed(&mut self, end: u64) -> Result<()> {
+        let Some(asked) = self.asked_for(end) else { return Ok(()) };
         let (Some(writer), Some(held)) = (self.writer, &mut self.held) else { return Ok(()) };
-        let Some(&(_, asked)) = self.given.iter().find(|(given, _)| *given == end) else { return Ok(()) };
         if !writer.uploads_held(held.root.upload_expires).await? { return Err(late()); }
         held.root = held.root.with_upload_expires(end);
         self.given.retain(|(given, _)| end < *given);
@@ -105,8 +101,25 @@ impl<'w> Renewals<'w> {
         Ok(())
     }
 
+    /// When the writer was asked for `end`, where it gave that end since the confirmed one.
+    fn asked_for(&self, end: u64) -> Option<Tick> {
+        self.given.iter().find(|(given, _)| *given == end).map(|(_, asked)| *asked)
+    }
+
     /// `request` under the end that its uploads are held to.
     pub(super) fn held(&self, request: &JobRequest) -> JobRequest { step::held_or(self.held.as_ref(), request).clone() }
+}
+
+/// The later end that the writer gives the uploads of `held`, or `None` where it is asked again. An error stops the job.
+async fn later_end(writer: &dyn JobWriter, held: &JobRequest) -> Result<Option<u64>> {
+    match writer.renew_uploads(&held.root, &held.ledger).await {
+        Ok(end) => Ok(Some(end)),
+        Err(error) if stops(&error) => Err(error),
+        Err(error) => {
+            tracing::warn!(job = ?held.job, code = error.code.name, "The claims of a job's uploads were not renewed; the writer is asked again");
+            Ok(None)
+        }
+    }
 }
 
 async fn wait_to_ask(clock: &dyn Monotonic, next: Tick, until: Tick) -> Result<Tick> {

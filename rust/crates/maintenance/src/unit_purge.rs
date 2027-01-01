@@ -191,16 +191,37 @@ impl TableSegments {
 
     /// The earliest legal deadline among the `due` units that each file of `live` may hold.
     fn earliest(&self, live: &BTreeSet<ObjectName>, due: &[Due]) -> BTreeMap<ObjectName, i64> {
-        let mut earliest = BTreeMap::new();
-        for &Due { unit, erase_by } in due {
-            let files = self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter());
-            for file in files.filter(|file| live.contains(file)) { bring_forward(&mut earliest, file, erase_by); }
-        }
+        let mut earliest = self.indexed_earliest(live, due);
         for (file, evidence) in self.unindexed.iter().filter(|(file, _)| live.contains(file)) {
             if let Some(erase_by) = admitted_due(evidence, due) { bring_forward(&mut earliest, *file, erase_by); }
         }
         earliest
     }
+
+    /// The same for the files that the exact index resolves the units to.
+    fn indexed_earliest(&self, live: &BTreeSet<ObjectName>, due: &[Due]) -> BTreeMap<ObjectName, i64> {
+        let mut earliest = BTreeMap::new();
+        for &Due { unit, erase_by } in due {
+            let files = self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter());
+            for file in files.filter(|file| live.contains(file)) { bring_forward(&mut earliest, file, erase_by); }
+        }
+        earliest
+    }
+}
+
+/// The live files of one table that the index holds under their current descriptors, and those that it does not.
+fn split_held(segments: Option<&TableSegments>, files: &[CatalogFile]) -> (BTreeSet<ObjectName>, Vec<UnheldFile>) {
+    let mut live = BTreeSet::new();
+    let mut unheld = Vec::new();
+    for file in files {
+        let name = file.meta.object.name;
+        if segments.is_some_and(|segments| segments.holds(&name, &file.descriptor)) {
+            live.insert(name);
+        } else {
+            unheld.push((name, Arc::clone(&file.descriptor)));
+        }
+    }
+    (live, unheld)
 }
 
 /// The earliest deadline of the `due` units that the fail-safe `evidence` of a file does not rule out.
@@ -217,12 +238,10 @@ fn length_of(file: &publication::File) -> Option<u64> { file.data.as_ref().and_t
 
 /// What the registration of one live file that the index does not hold reads.
 async fn standing_of(file: &publication::File, table: &TableRef, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Standing> {
-    let evidence = file.segment_evidence().unwrap_or_else(|_| SegmentEvidence::Unindexed(file.fail_safe()));
+    let Ok(evidence) = file.segment_evidence() else { return Ok(Standing::Unindexed(file.fail_safe())) };
     Ok(match evidence {
-        SegmentEvidence::Exact(set) => match read_unit_set(store, &set, memory).await? {
-            Some(set) => Standing::Indexed(set),
-            None => Standing::Unindexed(file.fail_safe()),
-        },
+        SegmentEvidence::Exact(set) => read_unit_set(store, &set, memory).await?
+            .map_or_else(|| Standing::Unindexed(file.fail_safe()), Standing::Indexed),
         SegmentEvidence::Empty => Standing::Indexed(UnitSet::default()),
         SegmentEvidence::Unindexed(evidence) => Standing::Unindexed(evidence),
     })
@@ -250,18 +269,28 @@ impl UnitPurge {
     pub async fn scan(
         &self, catalog: &BoundedCatalog, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
     ) -> Scan {
-        let due: Vec<Due> = closed_units(closed)
-            .filter(|due| now.is_none_or(|now| self.policy.collected_in_window(Timestamp(due.erase_by), now))).collect();
+        let due = self.due_units(closed, now);
         if due.is_empty() {
             if closed.closed_due().next().is_none() { self.indexes().remove(&catalog.database_id()); }
             return Scan::default();
         }
         let scan = self.scan_tables(catalog, catalog.tables(), &due, store, memory).await;
+        self.forget_dropped(catalog);
+        scan
+    }
+
+    /// The closed units whose rewrite falls in the window that `now` starts, or all of them without a clock.
+    fn due_units(&self, closed: &LineageErasures, now: Option<Timestamp>) -> Vec<Due> {
+        closed_units(closed)
+            .filter(|due| now.is_none_or(|now| self.policy.collected_in_window(Timestamp(due.erase_by), now))).collect()
+    }
+
+    /// Forgets the index of each table that `catalog` no longer names, unless a newer catalog reconciled it.
+    fn forget_dropped(&self, catalog: &BoundedCatalog) {
         if let Some(tables) = self.indexes().get_mut(&catalog.database_id()) {
             let named: BTreeSet<&TableRef> = catalog.tables().collect();
             tables.retain(|table, segments| unit_purge_step::keeps_table(named.contains(table), segments.is_ahead_of(catalog.at())));
         }
-        scan
     }
 
     /// Replans one table over every closed unit, without a clock.
@@ -308,18 +337,9 @@ impl UnitPurge {
     fn judge_held(
         &self, database: SpaceId, table: &TableRef, files: &[CatalogFile], due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
     ) -> (BTreeSet<ObjectName>, Vec<UnheldFile>) {
-        let mut live = BTreeSet::new();
-        let mut unheld = Vec::new();
         let indexes = self.indexes();
         let held = indexes.get(&database).and_then(|tables| tables.get(table));
-        for file in files {
-            let name = file.meta.object.name;
-            if held.is_some_and(|segments| segments.holds(&name, &file.descriptor)) {
-                live.insert(name);
-            } else {
-                unheld.push((name, Arc::clone(&file.descriptor)));
-            }
-        }
+        let (live, unheld) = split_held(held, files);
         if let Some(segments) = held && !live.is_empty() { segments.judge(&live, due, &self.policy, hits); }
         (live, unheld)
     }

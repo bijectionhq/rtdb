@@ -41,7 +41,7 @@ use {rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::id::Table
 use uuid::Uuid;
 
 use super::refusal_step::{Blame, Wait, blame};
-use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob, UnbuiltSection}, job::HeldFiles, jobs::JobKind};
+use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, JobRefusal, UnbuiltSection}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
@@ -141,27 +141,31 @@ impl Refusals {
     /// Remembers the files that one job of one table of `database`, planned at the root of log position `root`, was
     /// refused for, and gives what to report. A whole rewrite
     /// that took a file already refused is that file's trial: its other inputs are not held for it.
-    pub(super) fn note(&self, database: Uuid, root: u64, mut files: Vec<(ObjectName, RefusedFile)>, now: Tick) -> Vec<Refused> {
+    pub(super) fn note(&self, database: Uuid, root: u64, files: Vec<(ObjectName, RefusedFile)>, now: Tick) -> Vec<Refused> {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
         let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _, unbuilt: _, sound: _ } = &mut *standings;
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
-        let before = unexplained.remove(&table).filter(|before| now < before.until);
-        let (blame, trial) = Self::trial(&files, held, database, before, root);
-        if blame == Blame::Table {
-            return Self::separate(apart, table, files, later, report_at);
-        }
-        if trial {
-            files.retain(|(name, _)| held.contains_key(&(database, *name)));
-        }
-        let retry_at = if let Blame::Rewrite { root } = blame {
-            unexplained.insert(table, Unexplained { root, until: later });
-            now
-        } else {
-            later
+        let (blame, trial) = Self::trial(&files, held, database, unexplained.remove(&table), root, now);
+        let retry_at = match blame {
+            Blame::Table => return Self::separate(apart, table, files, later, report_at),
+            Blame::Rewrite { root } => {
+                unexplained.insert(table, Unexplained { root, until: later });
+                now
+            }
+            Blame::Files => later,
         };
+        Self::hold(held, database, files, trial, (retry_at, report_at))
+    }
+
+    /// Remembers `files`, or after a trial those of them that were refused before.
+    fn hold(
+        held: &mut BTreeMap<(Uuid, ObjectName), Standing>, database: Uuid, mut files: Vec<(ObjectName, RefusedFile)>, trial: bool,
+        (retry_at, report_at): (Tick, Tick),
+    ) -> Vec<Refused> {
+        if trial { files.retain(|(name, _)| held.contains_key(&(database, *name))); }
         files.into_iter().map(|(name, refused)| {
             held.insert((database, name), Standing { refused: refused.clone(), wait: Wait::new(retry_at, report_at) });
             Refused::File(refused)
@@ -170,8 +174,9 @@ impl Refusals {
 
     fn trial(
         files: &[(ObjectName, RefusedFile)], held: &BTreeMap<(Uuid, ObjectName), Standing>,
-        database: Uuid, before: Option<Unexplained>, root: u64,
+        database: Uuid, before: Option<Unexplained>, root: u64, now: Tick,
     ) -> (Blame, bool) {
+        let before = before.filter(|before| now < before.until);
         let all_judged = files.iter().all(|(_, refused)| refused.file.read.is_some());
         let one_known = files.iter().any(|(name, _)| held.contains_key(&(database, *name)));
         let blame = blame(files.len(), all_judged, one_known, before.map(|before| before.root), root);
@@ -190,7 +195,7 @@ impl Refusals {
 
     /// Remembers that `job` of `database` got no usable reply, and gives what to report.
     pub(super) fn note_job(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
-        let refused = RefusedJob { database, job: job.clone() };
+        let refused = RefusedJob { database, job: job.clone(), why: JobRefusal::Unusable };
         let mut standings = self.standings();
         standings.jobs.retain(|standing| refusals_step::keep_job(standing.wait.holds(now), standing.refused == refused));
         standings.jobs.push(Unanswered { refused: refused.clone(), wait: Wait::new(now.saturating_add(RETRY), now.saturating_add(REPEAT)) });
@@ -200,13 +205,13 @@ impl Refusals {
     /// Remembers that `job` of `database` was refused for memory, and gives what to report.
     pub(super) fn note_starved(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
         self.pause(database, job, now, STARVED);
-        Refused::Memory(StarvedJob { database, job: job.clone() })
+        Refused::Job(RefusedJob { database, job: job.clone(), why: JobRefusal::Memory })
     }
 
     /// Remembers that `job` of `database` ended too late to be published, and gives what to report.
     pub(super) fn note_late(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
         self.pause(database, job, now, LATE);
-        Refused::Late(LateJob { database, job: job.clone() })
+        Refused::Job(RefusedJob { database, job: job.clone(), why: JobRefusal::Late })
     }
 
     /// Remembers that index sections of `table` could not be built, of `file` where one is known, and gives what to report once
@@ -249,11 +254,8 @@ impl Refusals {
     /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
     pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
         let mut standings = self.standings();
-        standings.paused.retain(|standing| now < standing.retry_at);
-        if standings.paused.iter().any(|standing| standing.holds(database, job)) { return (true, None); }
-        standings.jobs.retain(|standing| standing.wait.holds(now));
-        let found = standings.jobs.iter_mut().find(|standing| refusals_step::same_job(standing.refused.database == database, standing.refused.job == *job));
-        let Some(standing) = found else { return (false, None) };
+        if standings.is_paused(database, job, now) { return (true, None); }
+        let Some(standing) = standings.unanswered(database, job, now) else { return (false, None) };
         let asked = standing.wait.asked(now, now.saturating_add(REPEAT));
         (asked.waits, asked.report.then(|| Refused::Job(standing.refused.clone())))
     }
@@ -297,7 +299,7 @@ impl Refusals {
     /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
     /// [`Refusals::tables`], and each table or warm run that is gone or whose time is over, and gives what a plan at `now` does with the others.
     /// A table with `None` could not be read. Nothing of it is known to be gone.
-    pub(super) fn review(&self, database: Uuid, live: &BTreeMap<TableRef, Option<BTreeSet<ObjectName>>>, now: Tick) -> Review {
+    pub(super) fn review(&self, database: Uuid, live: &LiveFiles, now: Tick) -> Review {
         let again = now.saturating_add(REPEAT);
         let mut review = Review::default();
         let mut standings = self.standings();
@@ -309,21 +311,41 @@ impl Refusals {
     }
 }
 
+/// The files that the catalog of a database holds of each table with a refusal, `None` where a table could not be read.
+type LiveFiles = BTreeMap<TableRef, Option<BTreeSet<ObjectName>>>;
+
+fn catalog_holds(live: &LiveFiles, table: &TableRef, name: &ObjectName) -> bool {
+    refusals_step::catalog_holds(live.get(table).map(|files| files.as_ref().map(|files| files.contains(name))))
+}
+
 impl Standings {
-    fn retain_live(&mut self, database: Uuid, live: &BTreeMap<TableRef, Option<BTreeSet<ObjectName>>>, now: Tick) {
-        let holds = |table: &TableRef, name: &ObjectName| {
-            refusals_step::catalog_holds(live.get(table).map(|files| files.as_ref().map(|files| files.contains(name))))
-        };
+    /// Whether the jobs of the kind and table of `job` still wait at `now`.
+    fn is_paused(&mut self, database: Uuid, job: &JobKind, now: Tick) -> bool {
+        self.paused.retain(|standing| now < standing.retry_at);
+        self.paused.iter().any(|standing| standing.holds(database, job))
+    }
+
+    /// The refusal of `job` that stands at `now`, where no worker answered it.
+    fn unanswered(&mut self, database: Uuid, job: &JobKind, now: Tick) -> Option<&mut Unanswered> {
+        self.jobs.retain(|standing| standing.wait.holds(now));
+        self.jobs.iter_mut().find(|standing| refusals_step::same_job(standing.refused.database == database, standing.refused.job == *job))
+    }
+
+    fn retain_files(&mut self, database: Uuid, live: &LiveFiles) {
         self.files.retain(|(owner, name), standing| {
-            if refusals_step::keep_entry(*owner == database, holds(&standing.refused.table, name)) { return true; }
+            if refusals_step::keep_entry(*owner == database, catalog_holds(live, &standing.refused.table, name)) { return true; }
             tracing::info!(%database, table = %standing.refused.table, file = %standing.refused.file.file,
                 "A file a rewrite could not account for was merged or is gone");
             false
         });
+    }
+
+    fn retain_live(&mut self, database: Uuid, live: &LiveFiles, now: Tick) {
+        self.retain_files(database, live);
         self.apart.retain(|(owner, table), apart| refusals_step::keep_wait(*owner == database, apart.wait.holds(now), live.contains_key(table)));
         self.paused.retain(|paused| now < paused.retry_at);
         self.warm.retain(|(owner, name), warm| {
-            refusals_step::keep_wait(*owner == database, warm.wait.holds(now), holds(&warm.refused.table, name))
+            refusals_step::keep_wait(*owner == database, warm.wait.holds(now), catalog_holds(live, &warm.refused.table, name))
         });
     }
 
@@ -536,7 +558,7 @@ mod tests {
         let job = JobKind::ColdErasure { table: table(), manifest: "first".into() };
         assert_eq!(refusals.waits(DATABASE, &job, now), (false, None));
         let reported = refusals.note_job(DATABASE, &job, now);
-        assert_eq!(reported, Refused::Job(RefusedJob { database: DATABASE, job: job.clone() }));
+        assert_eq!(reported, Refused::Job(RefusedJob { database: DATABASE, job: job.clone(), why: JobRefusal::Unusable }));
         assert!(reported.to_string().contains("The erasure is not complete"), "{reported}");
 
         assert_eq!(refusals.waits(DATABASE, &job, now), (true, None));
@@ -583,7 +605,7 @@ mod tests {
         let now = rtdb_effects::system::monotonic().now();
         let roll_up = |output: &str| JobKind::Compaction { table: table(), output: output.into() };
         let reported = refusals.note_starved(DATABASE, &roll_up("first"), now);
-        assert_eq!(reported, Refused::Memory(StarvedJob { database: DATABASE, job: roll_up("first") }));
+        assert_eq!(reported, Refused::Job(RefusedJob { database: DATABASE, job: roll_up("first"), why: JobRefusal::Memory }));
         assert!(reported.to_string().contains("refused as a compaction backlog"), "{reported}");
 
         assert_eq!(refusals.waits(DATABASE, &roll_up("second"), now), (true, None), "a new file gives the same roll-up another output");
@@ -605,7 +627,7 @@ mod tests {
         let now = rtdb_effects::system::monotonic().now();
         let roll_up = |output: &str| JobKind::Compaction { table: table(), output: output.into() };
         let reported = refusals.note_late(DATABASE, &roll_up("first"), now);
-        assert_eq!(reported, Refused::Late(LateJob { database: DATABASE, job: roll_up("first") }));
+        assert_eq!(reported, Refused::Job(RefusedJob { database: DATABASE, job: roll_up("first"), why: JobRefusal::Late }));
         assert!(reported.to_string().contains("not published"), "{reported}");
 
         let before = now.saturating_add(LATE - Duration::from_secs(1));

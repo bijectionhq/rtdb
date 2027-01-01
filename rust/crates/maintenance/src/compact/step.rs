@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent};
-use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
+use rtdb_fold_core::temporal::{AdmittedPolygonCalculator, PolygonView};
 use rtdb_storage_encoding::id::Iid;
 use rtdb_value::{time::Interval, error::Result, timestamp::Timestamp};
 
@@ -109,20 +109,33 @@ pub(crate) fn resolve_same_time(
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
             cohort: resolution::fresh(),
         });
-        let plan = row_step::plan(state.cohort, event.op, event.system_from.0);
-        if plan.reset { state.calculator.reset(); }
-        state.cohort = plan.next;
-        match plan.turn {
-            Turn::Hidden { behind, whole, parts } => {
-                stays(Found::SameTime { behind, whole, parts });
-            }
-            Turn::Mark => mark_erase(&mut state.calculator, event, memory, &mut result, &mut charges)?,
-            Turn::Resolve => {
-                stays(resolve_row(&mut state.calculator, event, memory, &mut result, &mut charges)?);
-            }
-        }
+        take_turn(state, event, memory, stays, &mut result, &mut charges)?;
     }
     Ok((result, charges))
+}
+
+/// Gives `event` its turn in the cohort of its time, as [`row_step::plan`] says.
+fn take_turn(
+    state: &mut SameTimeState,
+    event: &PageEvent,
+    memory: &Arc<MemoryBudget>,
+    stays: &mut impl FnMut(Found) -> bool,
+    result: &mut Vec<PageEvent>,
+    charges: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<()> {
+    let plan = row_step::plan(state.cohort, event.op, event.system_from.0);
+    if plan.reset { state.calculator.reset(); }
+    state.cohort = plan.next;
+    match plan.turn {
+        Turn::Hidden { behind, whole, parts } => {
+            stays(Found::SameTime { behind, whole, parts });
+        }
+        Turn::Mark => mark_erase(&mut state.calculator, event, memory, result, charges)?,
+        Turn::Resolve => {
+            stays(resolve_row(&mut state.calculator, event, memory, result, charges)?);
+        }
+    }
+    Ok(())
 }
 
 /// An erase covers its whole entity, so its marker does too.
@@ -158,6 +171,23 @@ fn reserve_row(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Arc<Memo
     memory.reserve(bytes)
 }
 
+/// A part of a row, with what its copy is charged.
+type Part = (PageEvent, Arc<MemoryReservation>);
+
+/// The parts of `event` that the newer rows of its time leave in `polygon`.
+fn staying_parts(polygon: PolygonView<'_>, event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<(PartsSeen, Vec<Part>)> {
+    let none = (PartsSeen::none(event.system_from.0), Vec::new());
+    polygon.each_range(none, |(seen, mut stay), (valid_from, valid_to, system_to)| {
+        if part_stays(event.system_from.0, system_to.0) {
+            let charge = reserve_row(event, memory)?;
+            let mut part = event.clone();
+            part.valid_time = Interval::new(valid_from, valid_to)?;
+            stay.push((part, charge));
+        }
+        Ok((seen.with(system_to.0), stay))
+    })
+}
+
 fn resolve_row(
     calculator: &mut AdmittedPolygonCalculator,
     event: &PageEvent,
@@ -174,15 +204,7 @@ fn resolve_row(
             result.push(event.clone());
             return Ok(());
         }
-        let (seen, stay) = polygon.each_range((parts, Vec::new()), |(seen, mut stay), (valid_from, valid_to, system_to)| {
-            if part_stays(event.system_from.0, system_to.0) {
-                let charge = reserve_row(event, memory)?;
-                let mut part = event.clone();
-                part.valid_time = Interval::new(valid_from, valid_to)?;
-                stay.push((part, charge));
-            }
-            Ok((seen.with(system_to.0), stay))
-        })?;
+        let (seen, stay) = staying_parts(polygon, event, memory)?;
         parts = seen;
         for (part, charge) in stay {
             charges.push(charge);

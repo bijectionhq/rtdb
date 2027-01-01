@@ -39,7 +39,7 @@
         "rust/crates/maintenance/src/typed_projections.rs"
       ],
       "require": {
-        "retirement excludes current stages and every retained active definition": "(?s)fn detached_stage_identities\\([^{}]*\\{.*?if let Some\\(current\\) = current \\{\\s*(?://[^\\n]*\\n\\s*)?for stage in &current\\.staged \\{\\s*protected\\.extend\\(staged_projections\\(&current\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut candidates = BTreeSet::new\\(\\);\\s*for defined in history \\{\\s*protected\\.extend\\(section_keys\\(&defined\\.def, 0\\)\\.map\\(\\|\\(\\.\\., key\\)\\| key\\.identity\\)\\);\\s*for stage in &defined\\.staged \\{\\s*candidates\\.extend\\(staged_projections\\(&defined\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*candidates\\.difference\\(&protected\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\}"
+        "retirement excludes current stages and every retained active definition": "(?s)fn detached_stage_identities\\([^{}]*\\{.*?let mut protected: BTreeSet<_> = current\\.into_iter\\(\\)\\.flat_map\\(staged_identities\\)\\.collect\\(\\);\\s*let mut candidates = BTreeSet::new\\(\\);\\s*for defined in history \\{\\s*protected\\.extend\\(section_keys\\(&defined\\.def, 0\\)\\.map\\(\\|\\(\\.\\., key\\)\\| key\\.identity\\)\\);\\s*candidates\\.extend\\(staged_identities\\(defined\\)\\);\\s*\\}\\s*candidates\\.difference\\(&protected\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\}.*?fn staged_identities\\([^{}]*\\{.*?defined\\.staged\\.iter\\(\\)\\.flat_map\\(\\|stage\\| staged_projections\\(&defined\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\)"
       }
     },
     {

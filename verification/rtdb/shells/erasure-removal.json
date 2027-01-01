@@ -130,7 +130,7 @@
         "rust/crates/maintenance/src/unit_purge.rs"
       ],
       "require": {
-        "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|due\\| now\\.is_none_or\\(\\|now\\| self\\.policy\\.collected_in_window\\(Timestamp\\(due\\.erase_by\\), now\\)\\)\\)\\.collect\\(\\);",
+        "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|due\\| now\\.is_none_or\\(\\|now\\| self\\.policy\\.collected_in_window\\(Timestamp\\(due\\.erase_by\\), now\\)\\)\\)\\.collect\\(\\)",
         "the projection runs rewrites earliest deadline first (K11)": "order\\.sort_by_key\\(\\|hit\\|\\ \\(hit\\.rewrite_deadline,\\ hit\\.erase_by\\)\\);",
         "the projection judges each rewrite against its file's legal deadline (K11)": "Owed\\ \\{\\ bytes:\\ hit\\.bytes,\\ erase_by:\\ hit\\.erase_by\\.0\\ \\}\\)\\.collect\\(\\);\\s*all_in_time\\(&order,\\ now\\.0,\\ policy\\.rewrite_throughput\\)"
       }
