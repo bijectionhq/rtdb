@@ -518,6 +518,39 @@ mod tests {
     }
 
     #[test]
+    fn comparisons_keep_sql_order_on_matching_and_mixed_arrow_layouts() {
+        let effects = DeterministicEffects::new(Seed(33), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let params = BoundParameters::empty();
+        for (zero, positive, literal) in [
+            (Value::F64(-0.0), Value::F64(3.0), Value::F64(0.0)),
+            (Value::I64(0), Value::I64(3), Value::I32(0)),
+            (Value::Utf8("a".into()), Value::Utf8("b".into()), Value::Utf8("a".into())),
+        ] {
+            let field = Field { data_type: zero.logical_type().maybe(), ..int_field(0, "x") };
+            let x = Expr::column(field.id, field.data_type.clone());
+            let schema = Schema::new(vec![field]).unwrap();
+            let mut batch = ColumnBatch::with_column_capacity(3, 1, &budget).unwrap();
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(&[zero, Value::Null, positive], &budget).unwrap();
+            batch.append_column(column, charge, &budget).unwrap();
+            let limit = Expr::Literal(literal);
+            let eq = [Some(true), None, Some(false)];
+            let lt = [Some(false), None, Some(true)];
+            for (expr, expected) in [
+                (Expr::binary(BinaryOp::Eq, x.clone(), limit.clone()), eq),
+                (Expr::binary(BinaryOp::Lt, limit.clone(), x.clone()), lt),
+                (Expr::In { expr: Box::new(x), values: vec![limit], negated: false }, eq),
+            ] {
+                let program = Program::bind_builtin(&expr, &schema).unwrap();
+                let mut run = ProgramRun::with_builtins(&program, &params);
+                assert_eq!(run.eval_truth(&batch, &ctx).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
     fn literal_membership_matches_row_truth_across_words_and_nulls() {
         let effects = DeterministicEffects::new(Seed(24), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);

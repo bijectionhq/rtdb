@@ -779,25 +779,23 @@ impl ProgramRun<'_> {
         Ok((left, right))
     }
 
-    fn null_comparison(left: &BatchValue, right: &BatchValue) -> Result<bool> {
-        Ok(left.physical_type()? == DataType::Null || right.physical_type()? == DataType::Null)
-    }
-
-    fn eval_binary_arrow_fast_path(
-        op: BinaryOp,
-        predicate: bool,
+    fn eval_predicate_arrow(
+        relation: Relation,
         left: &BatchValue,
         right: &BatchValue,
         len: usize,
         ctx: &EvalContext<'_>,
     ) -> Result<Option<BatchValue>> {
-        if predicate {
-            if Self::null_comparison(left, right)? {
-                return Ok(Some(BatchValue::Scalar(Value::Null)));
-            }
-            return compare_arrow(op, left, right, len, ctx);
+        let lhs = left.physical_type()?;
+        if lhs == DataType::Null {
+            return Ok(Some(BatchValue::Scalar(Value::Null)));
         }
-        numeric_binary(op, left, right, len, ctx)
+        let rhs = right.physical_type()?;
+        if rhs == DataType::Null {
+            return Ok(Some(BatchValue::Scalar(Value::Null)));
+        }
+        if lhs != rhs || !arrow_comparable(left, right) { return Ok(None); }
+        compare_physical(relation, &lhs, left, right, len, ctx)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -831,7 +829,8 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        let predicate = op.relation().is_some();
+        let relation = op.relation();
+        let predicate = relation.is_some();
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
         let (left, right) = match self.eval_binary_operands(op, predicate, left, right, batch, mask, ctx)? {
@@ -840,9 +839,11 @@ impl ProgramRun<'_> {
             }
             inputs => inputs,
         };
-        if let Some(fast) = Self::eval_binary_arrow_fast_path(op, predicate, &left, &right, len, ctx)? {
-            return Ok(fast);
-        }
+        let fast = match relation {
+            Some(relation) => Self::eval_predicate_arrow(relation, &left, &right, len, ctx)?,
+            None => numeric_binary(op, &left, &right, len, ctx)?,
+        };
+        if let Some(fast) = fast { return Ok(fast); }
         self.invoke_binary(bound, predicate, left, right, ty, len, ctx)
     }
 
@@ -1079,9 +1080,9 @@ fn bitmap_scratch(len: usize, ctx: &EvalContext<'_>) -> Result<Arc<MemoryReserva
     ctx.budget.reserve(bytes)
 }
 
-fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
+fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> bool {
     let lhs = left.monomorphic_scalar();
-    Ok(lhs == right.monomorphic_scalar()
+    lhs == right.monomorphic_scalar()
         && matches!(
             lhs,
             Some(
@@ -1097,7 +1098,6 @@ fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
                     | ScalarType::Timestamp { .. }
             )
         )
-        && left.physical_type()? == right.physical_type()?)
 }
 
 fn compare_arrow_relation(relation: Relation, left: &dyn Datum, right: &dyn Datum) -> Result<BooleanArray> {
@@ -1130,21 +1130,24 @@ fn compare_arrow(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    if scalar_pair(left, right) || !arrow_comparable(left, right)? {
+    if scalar_pair(left, right) || !arrow_comparable(left, right) {
         return Ok(None);
     }
+    let lhs = left.physical_type()?;
+    if lhs != right.physical_type()? { return Ok(None); }
     let Some(relation) = op.relation() else { return Ok(None) };
-    compare_physical(relation, left, right, len, ctx)
+    compare_physical(relation, &lhs, left, right, len, ctx)
 }
 
 fn compare_physical(
     relation: Relation,
+    layout: &DataType,
     left: &BatchValue,
     right: &BatchValue,
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
+    if matches!(layout, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
         let result = rtdb_lang::functions::comparison::try_compare_arrow(relation, left.operand(), right.operand(), len, ctx)?;
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         return result.map(|result| Vector::new(result, logical).map(BatchValue::Array)).transpose();
