@@ -123,10 +123,10 @@ fn hash_encoding(hash: &mut Sha256, value: &impl Serialize) -> Result<(), Refusa
     std::io::Write::flush(&mut buffer).map_err(|_| Refusal::TooLarge)
 }
 
-fn name(relation: &Relation) -> Result<TableName, Refusal> {
-    let table = TableName::try_from(relation.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
-    if !step::names_rows(relation.place.len(), table.schema != rtdb_schema::model::OWN) { return Err(Refusal::InvalidHistory); }
-    Ok(table)
+fn name(relation: &Relation) -> Result<(&str, &str), Refusal> {
+    let parts = relation.table.split_once('.').ok_or(Refusal::InvalidHistory)?;
+    if !step::names_rows(relation.place.len(), parts.0 != rtdb_schema::model::OWN) { return Err(Refusal::InvalidHistory); }
+    Ok(parts)
 }
 
 async fn catalog(
@@ -134,10 +134,12 @@ async fn catalog(
 ) -> Result<Vec<TableDef>, Refusal> {
     let mut schema = BTreeMap::new();
     for relation in relations {
-        let table = name(relation)?;
-        if schema.contains_key(&table) { continue; }
-        let def = description(db, &table, at, &mut limit).await?;
-        schema.insert(table, def);
+        let parts = name(relation)?;
+        if let std::collections::btree_map::Entry::Vacant(slot) = schema.entry(parts) {
+            let table = TableName::new(parts.0, parts.1).ok_or(Refusal::InvalidHistory)?;
+            let def = description(db, &table, at, &mut limit).await?;
+            slot.insert(def);
+        }
     }
     Ok(schema.into_values().collect())
 }
@@ -424,9 +426,15 @@ impl CapturedHead {
 
     /// Whether `tip` is a baseline at the head over the relations and units that were asked for.
     fn founds(&self, relations: &[Relation], dependencies: &BTreeSet<Digest>, tip: &SourceTip) -> bool {
-        let mut selected = relations.to_vec();
-        selected.sort_unstable();
-        self.is(tip) && tip.relations == selected && dependencies.is_subset(&tip.dependencies)
+        if !self.is(tip) || relations.len() != tip.relations.len() { return false; }
+        let same = if relations.is_sorted() {
+            tip.relations.as_slice() == relations
+        } else {
+            let mut selected: Vec<_> = relations.iter().collect();
+            selected.sort_unstable();
+            tip.relations.iter().eq(selected)
+        };
+        same && dependencies.is_subset(&tip.dependencies)
     }
 
     /// A replaced predecessor may be of any history. Every other answer continues one that reaches the target, which is the head
@@ -576,7 +584,7 @@ async fn reconciled(db: &impl Capture, frontier: Frontier, prior: &SourceTip) ->
 /// Puts the relations of a request in order. It names each once, and no more units than a tip may depend on.
 fn admit(relations: &mut [Relation], dependencies: &BTreeSet<Digest>) -> Result<(), Refusal> {
     if !step::within(dependencies.len(), MAX_UNITS) { return Err(Refusal::TooLarge); }
-    relations.sort();
+    relations.sort_unstable();
     if !names_relations(relations.len(), relations.is_sorted_by(|left, right| left != right)) { return Err(Refusal::InvalidHistory); }
     Ok(())
 }
@@ -593,12 +601,14 @@ pub async fn baseline_tracking(
     let mut remaining = budget;
     charge(&mut remaining, encoded_size(&schema)?)?;
     let mut records: Vec<Record> = Vec::new();
-    for relation in &relations {
-        let table = name(relation)?;
-        let selection = Selection { table: &table, place: &relation.place, ids: None };
-        let mut rows = BTreeMap::new();
-        selection.selected(db, position, &mut remaining, |key, bytes| unique(&mut rows, key, std::mem::take(bytes))).await?;
-        records.extend(rows.into_iter().map(|(key, bytes)| Record { key, bytes }));
+    for group in selected_tables(&relations) {
+        let SelectedTable { table, places } = group?;
+        for relation in places {
+            let selection = Selection { table: &table, place: &relation.place, ids: None };
+            let mut rows = BTreeMap::new();
+            selection.selected(db, position, &mut remaining, |key, bytes| unique(&mut rows, key, std::mem::take(bytes))).await?;
+            records.extend(rows.into_iter().map(|(key, bytes)| Record { key, bytes }));
+        }
     }
     for record in &records { observe(&mut dependencies, record)?; }
     if !db.closed(&dependencies)?.is_empty() { return Err(Refusal::InvalidHistory); }
@@ -728,7 +738,7 @@ async fn replay(
     db: &impl Capture, prior: SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
 ) -> Result<Advancement, Refusal> {
     let SourceTip { relations, dependencies, position: start, .. } = prior;
-    let tables = replay_tables(&relations)?;
+    let tables = selected_tables(&relations).collect::<Result<Vec<_>, _>>()?;
     let mut replay = Replay { db, tables, next: Vec::new(), budget, remaining: budget, dependencies };
     let mut catalog = TurnCatalog::Opened(schema);
     let mut turns = Vec::new();
@@ -755,24 +765,25 @@ fn within_budget<T>(read: Result<T, Refusal>) -> Result<Option<T>, Refusal> {
     }
 }
 
-/// Opening checked each relation and the frontier admitted their strict order.
+/// The catalog checked each place and admission established strict relation order.
 /// The separator sorts before every declared identifier byte, so this is also TableName order.
-struct ReplayTable<'a> {
+struct SelectedTable<'a> {
     table: TableName,
     places: &'a [Relation],
 }
 
-fn replay_tables(relations: &[Relation]) -> Result<Vec<ReplayTable<'_>>, Refusal> {
+fn selected_tables(relations: &[Relation]) -> impl Iterator<Item = Result<SelectedTable<'_>, Refusal>> {
     relations.chunk_by(|a, b| a.table == b.table).map(|places| {
-        let table = name(places.first().ok_or(Refusal::InvalidHistory)?)?;
-        Ok(ReplayTable { table, places })
-    }).collect()
+        let (schema, name) = name(places.first().ok_or(Refusal::InvalidHistory)?)?;
+        let table = TableName::new(schema, name).ok_or(Refusal::InvalidHistory)?;
+        Ok(SelectedTable { table, places })
+    })
 }
 
 /// The state that the turns after a predecessor are read under.
 struct Replay<'a, C> {
     db: &'a C,
-    tables: Vec<ReplayTable<'a>>,
+    tables: Vec<SelectedTable<'a>>,
     next: Vec<TableDef>,
     budget: usize,
     remaining: usize,
@@ -811,7 +822,7 @@ impl<C: Capture> Replay<'_, C> {
 
     async fn edits(&mut self, position: u64) -> Result<Vec<Edit>, Refusal> {
         let mut edits = Vec::new();
-        for ReplayTable { table, places } in &self.tables {
+        for SelectedTable { table, places } in &self.tables {
             for relation in *places {
                 let ids = self.db.changed_addresses(table, &relation.place, position);
                 if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
@@ -1146,6 +1157,37 @@ mod tests {
     }
 
     #[test]
+    fn baseline_checks_every_place_and_compares_the_requested_multiset_in_table_order() {
+        let db = Pages { head: 5, ..Pages::default() };
+        let table = TableName::new("app", "orders").unwrap();
+        let other = TableName::new("app0", "customers").unwrap();
+        let mut asked = vec![relation(&other, &[1]), relation(&table, &[2]), relation(&table, &[1])];
+        let units = BTreeSet::from([[4; 32]]);
+        let (tip, baseline) = ready(baseline_tracking(&db, asked.clone(), units.clone(), MAX_BYTES)).unwrap();
+        assert_eq!(baseline.schema.len(), 2);
+        assert_eq!(baseline.schema[0].table, table);
+        assert_eq!(baseline.schema[1].table, other);
+        let head = CapturedHead { database: tip.database, position: 5, timestamp_us: 5 };
+        for _ in 0..asked.len() {
+            assert!(head.founds(&asked, &units, &tip));
+            asked.rotate_left(1);
+        }
+        assert!(head.founds(&tip.relations, &units, &tip));
+        assert!(!head.founds(&asked, &BTreeSet::from([[5; 32]]), &tip));
+        assert!(!head.founds(&asked[..2], &units, &tip));
+        let duplicate = vec![relation(&other, &[1]), relation(&table, &[1]), relation(&table, &[1])];
+        assert!(!head.founds(&duplicate, &units, &tip));
+        assert!(matches!(ready(baseline_tracking(&db, duplicate, units, MAX_BYTES)), Err(Refusal::InvalidHistory)));
+        let empty_second = [relation(&table, &[5]), relation(&table, &[])];
+        assert_eq!(ready(catalog(&db, &empty_second, 5, MAX_BYTES)), Err(Refusal::InvalidHistory));
+        assert_eq!(ready(catalog(&db, &empty_second, 5, 0)), Err(Refusal::TooLarge));
+        for invalid in ["rtdb.bounds", "public.orders", "app.", ".orders", "app", "app.ord.ers", "App.orders"] {
+            let bad = Relation { table: invalid.to_owned(), place: vec![5] };
+            assert_eq!(ready(catalog(&db, &[bad], 5, MAX_BYTES)), Err(Refusal::InvalidHistory));
+        }
+    }
+
+    #[test]
     fn commitments_match_the_exact_catalog_and_closure_bytes_across_buffers() {
         let db = Pages { head: 17, ..Pages::default() };
         let table = TableName::new("app", "orders").unwrap();
@@ -1210,7 +1252,7 @@ mod tests {
         }
         admit(&mut relations, &BTreeSet::new()).unwrap();
         let initial = ready(catalog(&db, &relations, 1, MAX_BYTES)).unwrap();
-        let tables = replay_tables(&relations).unwrap();
+        let tables = selected_tables(&relations).collect::<Result<Vec<_>, _>>().unwrap();
         assert_eq!(tables.len(), 5);
         assert!(tables.iter().all(|table| table.places.len() == 32));
         assert!(tables.iter().map(|table| &table.table).eq(initial.iter().map(|def| &def.table)));
