@@ -25,6 +25,21 @@ pub(super) struct PutRun<'a> {
     handles: Vec<u32>,
 }
 
+/// One source's admitted physical positions, in its original output order.
+pub(super) struct StoredGroup {
+    rows: ActiveRows,
+    range: std::ops::Range<usize>,
+}
+
+impl ResolvedScanTask {
+    pub(super) fn stored_histories(left: PutRun<'_>, right: PutRun<'_>, reservation: Arc<MemoryReservation>) -> Self {
+        let (first, last) = if left.place < right.place { (left, right) } else { (right, left) };
+        let group = |run: PutRun<'_>| StoredGroup { rows: run.rows.clone(), range: run.at..run.end };
+        let groups = vec![group(first), group(last)].into_iter();
+        Self::Stored { groups, _reservation: reservation }
+    }
+}
+
 impl PutRun<'_> {
     fn every_row(&self) -> bool { self.winners == self.rows.len() }
 
@@ -99,15 +114,37 @@ impl PutMerge<'_> {
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
-    /// With identical extents and separated system starts, a valid-time range
-    /// at one system instant has at most one fragment per IID, just like a point.
+    /// With identical valid extents and separated starts, one system instant
+    /// selects at most one fragment per IID. A complete history selects every
+    /// put once, though its system end can depend on the other page.
     pub(super) fn shared_valid_span(&self, active: &[&ActiveRows], left: &Head, right: &Head) -> bool {
-        if self.read.policy.range_event_positions || !self.read.bounds.system_time.is_point() { return false; }
+        if self.read.policy.range_event_positions { return false; }
         let puts = |head: &Head| active.get(head.rank.5).and_then(|rows| rows.puts());
         let (Some(a), Some(b)) = (puts(left), puts(right)) else { return false; };
-        a.overlap.is_none() && b.overlap.is_none() && a.newest.valid_time == b.newest.valid_time
-            && a.strict_times && b.strict_times
-            && (a.newest.system_from < b.oldest.system_from || b.newest.system_from < a.oldest.system_from)
+        if a.overlap.is_some() || b.overlap.is_some() || a.newest.valid_time != b.newest.valid_time
+            || !a.strict_times || !b.strict_times
+            || (a.newest.system_from >= b.oldest.system_from && b.newest.system_from >= a.oldest.system_from)
+        { return false; }
+        let system = self.read.bounds.system_time;
+        system.is_point() || (system.lower() <= a.oldest.system_from.min(b.oldest.system_from)
+            && system.upper() > a.newest.system_from.max(b.newest.system_from)
+            && self.filter.is_none() && self.read.scan.nullness.is_empty()
+            && !self.observation.observes_projection() && crate::projection::stored_only(&self.read.scan.columns))
+    }
+
+    pub(super) fn gather_stored_group(&self, group: StoredGroup) -> Result<ColumnBatch> {
+        let StoredGroup { rows, range } = group;
+        let count = range.len().min(self.output_limit());
+        if self.read.scan.columns.is_empty() {
+            return Ok(ColumnBatch::sharing(Vec::new(), count, self.read.evaluator.memory().reserve(256)?));
+        }
+        if count == rows.len() && let Some(output) = self.put_columns(&rows, count, &self.read.scan.columns)? {
+            return Ok(output);
+        }
+        self.gather_put_positions(&rows, count, range.take(count).enumerate().map(|(i, at)| {
+            self.read.evaluator.check_cancelled_at(i)?;
+            rows.location(at)
+        }))
     }
 
     /// The other page already passed the cut. A strictly ordered page of

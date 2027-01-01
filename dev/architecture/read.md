@@ -361,6 +361,9 @@ At one system instant the same merge works for a valid-time range if both pages 
 If one page passes the cut and an unmasked page of strictly ordered puts starts entirely beyond it, the earlier page can resolve alone.
 On a shared IID the ordinary row rank chooses the winner, then both pages advance past every version of that IID.
 Each winner retains the interval and source group of its own page, and the scan can count winners without building row handles.
+When both pages share one valid interval and all their strictly ordered, separated system starts lie in the requested history, every put contributes once.
+An unfiltered projection of stored fields can then retain the two clipped row ranges and gather each on demand, in source order.
+Requests for the resulting system intervals still resolve the versions together.
 For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.
 When every file row wins and the operation offsets form one consecutive run on one put child, the projection can borrow that slice under the batch's memory charge.
 Workers retain the parent filter and return predicate inputs or unresolved output groups for evaluation by the parent.

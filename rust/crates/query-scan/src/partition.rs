@@ -397,6 +397,7 @@ fn standing(header: EventHeader, place: (usize, usize, usize)) -> Head { Head { 
 enum ResolvedScanTask {
     Projected(ColumnBatch),
     Predicate { rows: ActiveRows, input: ColumnBatch, _reservation: Arc<MemoryReservation> },
+    Stored { groups: std::vec::IntoIter<put_runs::StoredGroup>, _reservation: Arc<MemoryReservation> },
     Groups(ResolvedGroups),
 }
 
@@ -1195,6 +1196,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 None => match self.next_resolved_task().await? {
                     None => return Ok(None),
                     Some(ResolvedScanTask::Groups(task)) => (task, 0),
+                    Some(ResolvedScanTask::Stored { mut groups, _reservation }) => {
+                        let group = groups.next().ok_or_else(row_past_page)?;
+                        let output = self.gather_stored_group(group)?;
+                        self.read.evaluator.check_cancelled()?;
+                        if groups.len() != 0 {
+                            self.prefetched.push_front(Ok(ResolvedScanTask::Stored { groups, _reservation }));
+                        }
+                        return Ok(Some(output));
+                    }
                     Some(ResolvedScanTask::Predicate { rows, input, _reservation }) => {
                         let Some(output) = self.filter_puts(&rows, input).await? else { continue; };
                         self.read.evaluator.check_cancelled()?;
@@ -1647,6 +1657,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let a = self.put_run(active, caps, left, range_upper)?;
             let b = self.put_run(active, caps, right, range_upper)?;
             match (a, b) {
+                (Some(a), Some(b)) if !self.read.bounds.system_time.is_point() => {
+                    return Ok(ResolvedScanTask::stored_histories(a, b, reservation));
+                }
                 (Some(a), Some(b)) => {
                     return self.resolve_put_pair(a, b, self.empty_groups(active.len(), reservation)?);
                 }
@@ -2547,8 +2560,8 @@ mod pruning_tests {
         assert_eq!(memory.used_bytes(), held);
     }
 
-    #[test]
-    fn overlapping_put_pages_resolve_one_visible_winner_in_source_order() {
+    #[tokio::test]
+    async fn overlapping_put_pages_resolve_one_visible_winner_in_source_order() {
         use rtdb_fold_persisted::live::TableWrite;
         use rtdb_format::trie::TrieConfig;
 
@@ -2598,6 +2611,24 @@ mod pruning_tests {
         assert!(scan.shared_valid_span(&active, &original[0], &original[1]));
         assert!(!scan.shared_valid_span(&active, &original[2], &original[3]));
         assert_eq!(winners(pair(&scan, &caps)), [vec![(2, 1), (4, 1)], vec![(1, 2), (3, 2), (5, 2)]]);
+        Arc::get_mut(&mut scan.read).unwrap().bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
+        let history = pair(&scan, &caps);
+        assert!(matches!(history, ResolvedScanTask::Stored { .. }));
+        scan.prefetched.clear();
+        scan.prefetched.push_back(Ok(history));
+        for expected in [[1, 2, 4], [1, 3, 5]] {
+            let batch = scan.next_batch().await.unwrap().unwrap();
+            assert_eq!(batch.len, expected.len());
+            for (at, id) in expected.into_iter().enumerate() {
+                assert_eq!(batch.columns[0].value(at).unwrap(), Value::I64(id));
+            }
+        }
+        assert!(scan.prefetched.is_empty());
+        Arc::get_mut(&mut scan.read).unwrap().scan.columns[0].name = "_system_to".into();
+        assert!(!scan.shared_valid_span(&active, &original[0], &original[1]));
+        Arc::get_mut(&mut scan.read).unwrap().scan.columns[0].name = "val".into();
+        Arc::get_mut(&mut scan.read).unwrap().bounds.system_time = Interval::from_micros(2, 4).unwrap();
+        assert!(!scan.shared_valid_span(&active, &original[0], &original[1]));
         Arc::get_mut(&mut scan.read).unwrap().bounds = bounds(3);
         let baseline = memory.used_bytes();
         assert!(scan.put_merge(&active, &caps, &original, hi).unwrap().is_some());
