@@ -530,7 +530,7 @@ impl<'a> FlatScalar<'a> {
             Value::Bool(v) => Self::Bool(*v),
             Value::Utf8(v) => Self::Text(v),
             Value::Binary(v) => Self::Bytes(v),
-            Value::Timestamp { value, unit, timezone: Some(_) } => Self::Instant(*value, *unit),
+            Value::Timestamp { value, unit, timezone: Some(_), .. } => Self::Instant(*value, *unit),
             _ => return None,
         })
     }
