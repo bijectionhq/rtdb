@@ -62,21 +62,28 @@ impl LogConfig {
         let mut format = LogFormat::Text;
         let mut template_uri = None;
         for (name, value) in variables {
-            let logger = logger_of_variable(&name);
-            match step::setting(name == "RTDB_LOG_JSON_TEMPLATE", value.is_empty(), name == "RTDB_LOG_FORMAT", logger.is_some()) {
-                Setting::Template => template_uri = Some(value),
-                Setting::Format => format = parse_format(&value)?,
-                Setting::Level => if let Some(logger) = logger { levels.set(logger, parse_level(&name, &value)?); },
-                Setting::Nothing => {}
-            }
+            apply_setting(&mut levels, &mut format, &mut template_uri, name, value)?;
         }
-        let json_template = JsonTemplate::load(template_uri.as_deref().unwrap_or(DEFAULT_TEMPLATE_URI))?;
+        let json_template = JsonTemplate::load(step::template_uri(template_uri.as_deref(), DEFAULT_TEMPLATE_URI))?;
         Ok(Self { format, json_template, levels })
     }
     pub(crate) fn format(&self) -> LogFormat { self.format }
     pub(crate) fn json_template(&self) -> &JsonTemplate { &self.json_template }
     /// Whether an event from `target` at `level` would be written.
     pub(crate) fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target)) }
+}
+
+fn apply_setting(
+    levels: &mut LogLevels, format: &mut LogFormat, template: &mut Option<String>, name: String, value: String,
+) -> Result<()> {
+    let logger = logger_of_variable(&name);
+    match step::setting(name == "RTDB_LOG_JSON_TEMPLATE", value.is_empty(), name == "RTDB_LOG_FORMAT", logger.is_some()) {
+        Setting::Template => *template = Some(value),
+        Setting::Format => *format = parse_format(&value)?,
+        Setting::Level => if let Some(logger) = logger { levels.set(logger, parse_level(&name, &value)?); },
+        Setting::Nothing => {}
+    }
+    Ok(())
 }
 
 /// `rtdb_logging_level(?:_([a-z\-]+(?:_[a-z\-]+)*))?`, matched against the lower-cased variable name.
@@ -106,15 +113,9 @@ fn parse_format(value: &str) -> Result<LogFormat> {
 
 /// log4j2's level names, case-insensitively; FATAL has no `tracing` counterpart and maps to ERROR, as ALL does to TRACE.
 fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
-    Ok(match value.to_ascii_uppercase().as_str() {
-        "OFF" => LevelFilter::OFF,
-        "FATAL" | "ERROR" => LevelFilter::ERROR,
-        "WARN" => LevelFilter::WARN,
-        "INFO" => LevelFilter::INFO,
-        "DEBUG" => LevelFilter::DEBUG,
-        "TRACE" | "ALL" => LevelFilter::TRACE,
-        _ => return Err(Anomaly::from_code(crate::errors::LEVEL, format!("{variable} names no log level: {value:?}"))),
-    })
+    step::level_filter(&value.to_ascii_uppercase(), (
+        LevelFilter::OFF, LevelFilter::ERROR, LevelFilter::WARN, LevelFilter::INFO, LevelFilter::DEBUG, LevelFilter::TRACE,
+    )).ok_or_else(|| Anomaly::from_code(crate::errors::LEVEL, format!("{variable} names no log level: {value:?}")))
 }
 
 /// `rtdb_unit_store::disk_cache` becomes `rtdb.unit-store.disk-cache`, and the `rtdb` binary's own target `rtdb`.

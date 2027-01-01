@@ -33278,7 +33278,7 @@ rust/crates/telemetry/src/logging.rs	enabled	shell	is_written decides; the confi
 rust/crates/telemetry/src/logging.rs	enter	shell	records nothing of a span
 rust/crates/telemetry/src/logging.rs	event	shell	is_incident decides the count; writes the line
 rust/crates/telemetry/src/logging.rs	exit	shell	records nothing of a span
-rust/crates/telemetry/src/logging.rs	from_environment	shell	setting decides for each variable; stores its value
+rust/crates/telemetry/src/logging.rs	from_environment	shell	Applies variables in order and loads the URI chosen by template_uri.
 rust/crates/telemetry/src/logging.rs	incident_lines	shell	one atomic load; open callees: load (telemetry/src/logging/template.rs)
 rust/crates/telemetry/src/logging.rs	is_incident	shell	logging_step::is_incident decides
 rust/crates/telemetry/src/logging.rs	json_line	shell	renders the event with the template
@@ -33292,7 +33292,7 @@ rust/crates/telemetry/src/logging.rs	named_logger	shell	is_component decides for
 rust/crates/telemetry/src/logging.rs	new_span	shell	gives every span one id, since no span is recorded
 rust/crates/telemetry/src/logging.rs	now	shell	Converts the wall clock reading to UTC and uses the default timestamp when chrono cannot represent it.
 rust/crates/telemetry/src/logging.rs	parse_format	shell	line_form decides
-rust/crates/telemetry/src/logging.rs	parse_level	shell	names the level of each word
+rust/crates/telemetry/src/logging.rs	parse_level	shell	Supplies tracing filters to level_filter and reports an unknown level.
 rust/crates/telemetry/src/logging.rs	record	shell	records nothing of a span
 rust/crates/telemetry/src/logging.rs	record_debug	shell	keeps a formatted field as the message or in the context
 rust/crates/telemetry/src/logging.rs	record_follows_from	shell	records nothing of a span
@@ -33312,7 +33312,7 @@ rust/crates/telemetry/src/logging/template.rs	date_field	shell	counts the letter
 rust/crates/telemetry/src/logging/template.rs	date_field_text	shell	date_form decides how a field is written
 rust/crates/telemetry/src/logging/template.rs	date_format	shell	cuts the format into quoted texts, fields and literals
 rust/crates/telemetry/src/logging/template.rs	date_number	shell	writes the number that the form asks for
-rust/crates/telemetry/src/logging/template.rs	epoch_timestamp	shell	the table of the epoch units
+rust/crates/telemetry/src/logging/template.rs	epoch_timestamp	shell	Reads the unit through epoch_unit and decodes rounded.
 rust/crates/telemetry/src/logging/template.rs	expect_close	shell	reads one closing brace, or refuses
 rust/crates/telemetry/src/logging/template.rs	expect_open	shell	reads one opening brace, or refuses
 rust/crates/telemetry/src/logging/template.rs	file_path	shell	admits an absolute path of this host; percent_decoded decodes it
@@ -33324,7 +33324,7 @@ rust/crates/telemetry/src/logging/template.rs	level	shell	level_name reads each 
 rust/crates/telemetry/src/logging/template.rs	level_field	shell	the table of the fields of a level
 rust/crates/telemetry/src/logging/template.rs	level_name	shell	cuts one entry at its equals sign
 rust/crates/telemetry/src/logging/template.rs	load	shell	template_source decides where the text comes from
-rust/crates/telemetry/src/logging/template.rs	mdc	shell	reads the options of the context resolver
+rust/crates/telemetry/src/logging/template.rs	mdc	shell	Reads flatten and key after accepts_mdc admits the options.
 rust/crates/telemetry/src/logging/template.rs	named	shell	admits the one field that the resolver has
 rust/crates/telemetry/src/logging/template.rs	named_file	shell	file_path decides whether the URI names a file
 rust/crates/telemetry/src/logging/template.rs	number	shell	the standard library reads the digits
@@ -33337,7 +33337,7 @@ rust/crates/telemetry/src/logging/template.rs	pattern	shell	starts the parser at
 rust/crates/telemetry/src/logging/template.rs	pattern_resolver	shell	reads the one option of a pattern
 rust/crates/telemetry/src/logging/template.rs	percent_decoded	shell	decodes each escape through hex_pair
 rust/crates/telemetry/src/logging/template.rs	plain_converter	shell	the table of the converters without options
-rust/crates/telemetry/src/logging/template.rs	plain_resolver	shell	the table of the resolvers without own options
+rust/crates/telemetry/src/logging/template.rs	plain_resolver	shell	Applies the plain resolver selected by reader_for.
 rust/crates/telemetry/src/logging/template.rs	push_literal	shell	ends a literal that holds anything
 rust/crates/telemetry/src/logging/template.rs	quoted_text	shell	quoted decides what each character does
 rust/crates/telemetry/src/logging/template.rs	read_file	shell	reads one file up to its limit; template_fits decides
@@ -33346,18 +33346,18 @@ rust/crates/telemetry/src/logging/template.rs	render	shell	gives the value of th
 rust/crates/telemetry/src/logging/template.rs	render_parts	shell	writes each part after the other
 rust/crates/telemetry/src/logging/template.rs	render_replaced	shell	writes the replacement for exactly the literal
 rust/crates/telemetry/src/logging/template.rs	replace	shell	reads the parts of a replacement; whole_literal decides on its expression
-rust/crates/telemetry/src/logging/template.rs	resolve	shell	epoch_form, epoch_divisor and severity_code decide; every other value is what the event holds
+rust/crates/telemetry/src/logging/template.rs	resolve	shell	Renders the compiled resolver using epoch_form, severity_code and with_default for absent array entries.
 rust/crates/telemetry/src/logging/template.rs	resolve_context	shell	gives one entry of the context, or all of it
 rust/crates/telemetry/src/logging/template.rs	resolve_counter	shell	counted gives the value; one past the numbers of JSON resolves to nothing
 rust/crates/telemetry/src/logging/template.rs	resolve_fields	shell	leaves out each field that resolves to nothing
 rust/crates/telemetry/src/logging/template.rs	resolve_pattern	shell	writes the parts into one text
-rust/crates/telemetry/src/logging/template.rs	resolver	shell	finds the reader of the options that a resolver of this name has
+rust/crates/telemetry/src/logging/template.rs	resolver	shell	reader_for selects the option reader.
 rust/crates/telemetry/src/logging/template.rs	rest	shell	gives the text that is not read yet
 rust/crates/telemetry/src/logging/template.rs	severity_field	shell	the table of the fields of a severity
 rust/crates/telemetry/src/logging/template.rs	source_resolver	shell	the table of the fields of a source
 rust/crates/telemetry/src/logging/template.rs	string	shell	gives a string of the object, or refuses another kind of value
 rust/crates/telemetry/src/logging/template.rs	text	shell	gives the text of one field of the event
-rust/crates/telemetry/src/logging/template.rs	timestamp	shell	date_format, fixed_zone and epoch_timestamp decide on its options
+rust/crates/telemetry/src/logging/template.rs	timestamp	shell	timestamp_options gives epoch precedence over pattern options.
 rust/crates/telemetry/src/logging/template.rs	uses_counter	shell	looks for a counter among the nodes
 rust/crates/telemetry/src/logging/template.rs	value	shell	gives one field of the event as JSON
 rust/crates/telemetry/src/logging/template.rs	whole_literal	shell	regex_char decides what each character does
@@ -33557,6 +33557,9 @@ rust/crates/telemetry/src/metric_export/mod.rs	reserve_publishers	shell	Reserves
 rust/crates/telemetry/src/metric_export/mod.rs	schedule	shell	Samples entropy and schedules the first publication by first_delay_ms.
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	point_values	shell	Adapts the wire vectors and catalog values paired by kind_step::pair_series.
 rust/crates/telemetry/src/metric_export/otlp/mod.rs	point_vectors	shell	Adapts the wire vectors and catalog values paired by kind_step::pair_series.
+rust/crates/telemetry/src/logging.rs	apply_setting	shell	Writes the one field selected by setting.
+rust/crates/telemetry/src/logging/template.rs	basic_resolver	shell	Rejects unsupported message patterns before storing a basic resolver.
+rust/crates/telemetry/src/logging/template.rs	pattern_timestamp	shell	Reads date format and time zone with the documented default for an omitted format.
 rust/crates/testkit/src/lib.rs	anchors	shell	wraps the base64 text of the client root in PEM lines and parses it as the anchors of the memory cell
 rust/crates/testkit/src/lib.rs	crash_keeper	shell	crashes and restarts the selected keeper without its unsynced tail
 rust/crates/testkit/src/lib.rs	create	shell	orders the database from the admin client and returns the client of that database

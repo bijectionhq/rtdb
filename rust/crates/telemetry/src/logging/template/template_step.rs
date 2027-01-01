@@ -320,3 +320,89 @@ pub(crate) fn regex_char(character: char) -> RegexChar {
         _ => RegexChar::Literal,
     }
 }
+
+/// What an event says of itself in one value.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EventField { Logger, Message, Thread, File, Line, Class }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LevelField { Name, SeverityKeyword, SeverityCode }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Basic { Level(LevelField), Event(EventField), Absent, EndOfBatch }
+
+pub(super) enum Plain { Source, Counter, Named(EventField), Basic(Basic), Unknown }
+pub(super) enum Reader { Timestamp, Level, Mdc, Pattern, Plain(Plain) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "timestamp"@ { Reader::Timestamp }
+        else if name@ == "level"@ { Reader::Level }
+        else if name@ == "mdc"@ { Reader::Mdc }
+        else if name@ == "pattern"@ { Reader::Pattern }
+        else if name@ == "source"@ { Reader::Plain(Plain::Source) }
+        else if name@ == "counter"@ { Reader::Plain(Plain::Counter) }
+        else if name@ == "logger"@ { Reader::Plain(Plain::Named(EventField::Logger)) }
+        else if name@ == "thread"@ { Reader::Plain(Plain::Named(EventField::Thread)) }
+        else if name@ == "message"@ { Reader::Plain(Plain::Basic(Basic::Event(EventField::Message))) }
+        else if name@ == "exception"@ || name@ == "exceptionRootCause"@ || name@ == "marker"@ { Reader::Plain(Plain::Basic(Basic::Absent)) }
+        else if name@ == "endOfBatch"@ { Reader::Plain(Plain::Basic(Basic::EndOfBatch)) }
+        else { Reader::Plain(Plain::Unknown) },
+))]
+pub(super) fn reader_for(name: &str) -> Reader {
+    if name == "timestamp" { return Reader::Timestamp; }
+    if name == "level" { return Reader::Level; }
+    if name == "mdc" { return Reader::Mdc; }
+    if name == "pattern" { return Reader::Pattern; }
+    if name == "source" { return Reader::Plain(Plain::Source); }
+    if name == "counter" { return Reader::Plain(Plain::Counter); }
+    if name == "logger" { return Reader::Plain(Plain::Named(EventField::Logger)); }
+    if name == "thread" { return Reader::Plain(Plain::Named(EventField::Thread)); }
+    if name == "message" { return Reader::Plain(Plain::Basic(Basic::Event(EventField::Message))); }
+    if name == "exception" || name == "exceptionRootCause" || name == "marker" { return Reader::Plain(Plain::Basic(Basic::Absent)); }
+    if name == "endOfBatch" { return Reader::Plain(Plain::Basic(Basic::EndOfBatch)); }
+    Reader::Plain(Plain::Unknown)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "nanos"@ { Some(EpochUnit::Nanos) }
+        else if name@ == "millis"@ { Some(EpochUnit::Millis) }
+        else if name@ == "secs"@ { Some(EpochUnit::Secs) }
+        else if name@ == "millis.nanos"@ { Some(EpochUnit::MillisNanos) }
+        else if name@ == "secs.nanos"@ { Some(EpochUnit::SecsNanos) }
+        else { None },
+))]
+pub(super) fn epoch_unit(name: &str) -> Option<EpochUnit> {
+    if name == "nanos" { return Some(EpochUnit::Nanos); }
+    if name == "millis" { return Some(EpochUnit::Millis); }
+    if name == "secs" { return Some(EpochUnit::Secs); }
+    if name == "millis.nanos" { return Some(EpochUnit::MillisNanos); }
+    if name == "secs.nanos" { return Some(EpochUnit::SecsNanos); }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !pattern && !replacement))]
+pub(super) fn accepts_mdc(pattern: bool, replacement: bool) -> bool {
+    !pattern && !replacement
+}
+
+pub(super) enum TimestampOptions<T> { Epoch(T), Pattern(Option<T>) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    epoch matches Some(value) ==> out == TimestampOptions::Epoch(value),
+    epoch is None ==> out == TimestampOptions::Pattern(pattern),
+))]
+pub(super) fn timestamp_options<T>(epoch: Option<T>, pattern: Option<T>) -> TimestampOptions<T> {
+    match epoch { Some(value) => TimestampOptions::Epoch(value), None => TimestampOptions::Pattern(pattern) }
+}
+
+/// A specified value, including an empty string, wins over its default.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    supplied matches Some(value) ==> out == value,
+    supplied is None ==> out == default_value,
+))]
+pub(super) fn with_default<T>(supplied: Option<T>, default_value: T) -> T {
+    match supplied { Some(value) => value, None => default_value }
+}

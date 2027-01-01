@@ -207,3 +207,30 @@ pub(super) fn target_form(rest: Option<&[u8]>) -> TargetForm {
 pub(super) fn logger_char(letter: char) -> char {
     if letter == '_' { '-' } else { letter }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "OFF"@ { Some(levels.0) }
+        else if name@ == "FATAL"@ || name@ == "ERROR"@ { Some(levels.1) }
+        else if name@ == "WARN"@ { Some(levels.2) }
+        else if name@ == "INFO"@ { Some(levels.3) }
+        else if name@ == "DEBUG"@ { Some(levels.4) }
+        else if name@ == "TRACE"@ || name@ == "ALL"@ { Some(levels.5) }
+        else { None },
+))]
+pub(super) fn level_filter<T>(name: &str, levels: (T, T, T, T, T, T)) -> Option<T> {
+    if name == "OFF" { return Some(levels.0); }
+    if name == "FATAL" || name == "ERROR" { return Some(levels.1); }
+    if name == "WARN" { return Some(levels.2); }
+    if name == "INFO" { return Some(levels.3); }
+    if name == "DEBUG" { return Some(levels.4); }
+    if name == "TRACE" || name == "ALL" { return Some(levels.5); }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    configured matches Some(uri) ==> out == uri,
+    configured is None ==> out == bundled,
+))]
+pub(super) fn template_uri<T>(configured: Option<T>, bundled: T) -> T {
+    match configured { Some(uri) => uri, None => bundled }
+}

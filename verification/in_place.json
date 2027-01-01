@@ -215931,7 +215931,14 @@
         "rtdb_telemetry::metric_export::export_step::opening": "rust/crates/telemetry/src/metric_export/export_step.rs",
         "rtdb_telemetry::metric_export::points::points_step::standard_unit": "rust/crates/telemetry/src/metric_export/points_step.rs",
         "rtdb_telemetry::metric_export::points::points_step::timer_maximum": "rust/crates/telemetry/src/metric_export/points_step.rs",
-        "rtdb_telemetry::metric_export::otlp::kind_step::pair_series": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs"
+        "rtdb_telemetry::metric_export::otlp::kind_step::pair_series": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
+        "rtdb_telemetry::logging::logging_step::level_filter": "rust/crates/telemetry/src/logging/logging_step.rs",
+        "rtdb_telemetry::logging::logging_step::template_uri": "rust/crates/telemetry/src/logging/logging_step.rs",
+        "rtdb_telemetry::logging::template::template_step::accepts_mdc": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::epoch_unit": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::reader_for": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::timestamp_options": "rust/crates/telemetry/src/logging/template/template_step.rs",
+        "rtdb_telemetry::logging::template::template_step::with_default": "rust/crates/telemetry/src/logging/template/template_step.rs"
       },
       "controls": {
         "w11_cfg_otlp_interval_allows_subms": {
@@ -217311,6 +217318,48 @@
           "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "find": "Some(Series::Gauge((points, value)))",
           "replace": "Some(Series::Sum((points, value)))"
+        },
+        "telemetry_l2_accepts_mdc": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "    !pattern && !replacement\n}",
+          "function": "rtdb_telemetry::logging::template::template_step::accepts_mdc",
+          "replace": "    !pattern || !replacement\n}"
+        },
+        "telemetry_l2_epoch_unit": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "    if name == \"nanos\" { return Some(EpochUnit::Nanos); }",
+          "function": "rtdb_telemetry::logging::template::template_step::epoch_unit",
+          "replace": "    if name == \"nanos\" { return Some(EpochUnit::Secs); }"
+        },
+        "telemetry_l2_level_filter": {
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
+          "find": "    if name == \"OFF\" { return Some(levels.0); }",
+          "function": "rtdb_telemetry::logging::logging_step::level_filter",
+          "replace": "    if name == \"OFF\" { return Some(levels.5); }"
+        },
+        "telemetry_l2_reader_for": {
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "    if name == \"timestamp\" { return Reader::Timestamp; }",
+          "function": "rtdb_telemetry::logging::template::template_step::reader_for",
+          "replace": "    if name == \"timestamp\" { return Reader::Level; }"
+        },
+        "telemetry_l2_template_uri": {
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
+          "find": "match configured { Some(uri) => uri, None => bundled }",
+          "function": "rtdb_telemetry::logging::logging_step::template_uri",
+          "replace": "match configured { Some(_) => bundled, None => bundled }"
+        },
+        "telemetry_l2_timestamp_options": {
+          "function": "rtdb_telemetry::logging::template::template_step::timestamp_options",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "Some(value) => TimestampOptions::Epoch(value), None => TimestampOptions::Pattern(pattern)",
+          "replace": "Some(_) => TimestampOptions::Pattern(pattern), None => TimestampOptions::Pattern(pattern)"
+        },
+        "telemetry_l2_with_default": {
+          "function": "rtdb_telemetry::logging::template::template_step::with_default",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
+          "find": "match supplied { Some(value) => value, None => default_value }",
+          "replace": "match supplied { Some(_) => default_value, None => default_value }"
         }
       },
       "left_out": {

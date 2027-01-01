@@ -12,7 +12,7 @@ use tracing::Level;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod template_step;
-use template_step::{self as step, DateForm, EpochForm, EpochUnit, OffsetShape, PatternChar, Quoted, RegexChar, Source, ZoneForm};
+use template_step::{self as step, Basic, EventField, Plain, Reader, LevelField, TimestampOptions, DateForm, EpochForm, EpochUnit, OffsetShape, PatternChar, Quoted, RegexChar, Source, ZoneForm};
 
 const BUNDLED: [(&str, &str); 1] = [
     (DEFAULT_TEMPLATE_URI, include_str!("templates/AwsCloudWatchLayout.json")),
@@ -53,22 +53,11 @@ enum Node {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Resolver {
     Timestamp(Timestamp),
-    Level(LevelField),
-    Event(EventField),
+    Basic(Basic),
     Mdc { key: Option<String>, flatten: Option<String> },
     Counter { start: i64, stringified: bool },
     Pattern(Vec<Part>),
-    /// A resolver over something `tracing` events never carry: an exception, a marker.
-    Absent,
-    Constant(Value),
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LevelField { Name, SeverityKeyword, SeverityCode }
-
-/// What an event says of itself in one value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EventField { Logger, Message, Thread, File, Line, Class }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Timestamp {
@@ -194,36 +183,37 @@ fn boolean(fields: &Map<String, Value>, key: &str) -> Result<bool> {
 fn unsupported(name: &str, what: &str) -> Anomaly { invalid(format!("the {name} resolver's {what} is not supported")) }
 
 fn resolver(fields: &Map<String, Value>) -> Result<Resolver> {
-    let name = string(fields, "$resolver")?;
+    let name = step::with_default(string(fields, "$resolver")?, "");
     let field = string(fields, "field")?;
-    match name {
-        Some("timestamp") => timestamp(fields).map(Resolver::Timestamp),
-        Some("level") => level_field(fields, field).map(Resolver::Level),
-        Some("mdc") => mdc(fields),
-        Some("source") => source_resolver(field),
-        Some("counter") => counter(fields),
-        Some("pattern") => pattern_resolver(fields),
-        Some(name) => plain_resolver(name, field, fields),
-        None => plain_resolver("", field, fields),
+    match step::reader_for(name) {
+        Reader::Timestamp => timestamp(fields).map(Resolver::Timestamp),
+        Reader::Level => level_field(fields, field).map(|field| Resolver::Basic(Basic::Level(field))),
+        Reader::Mdc => mdc(fields),
+        Reader::Pattern => pattern_resolver(fields),
+        Reader::Plain(plain) => plain_resolver(plain, name, field, fields),
     }
 }
 
-/// A resolver whose only option is the field that it names.
-fn plain_resolver(name: &str, field: Option<&str>, fields: &Map<String, Value>) -> Result<Resolver> {
-    match name {
-        "logger" => named(name, field, EventField::Logger),
-        "thread" => named(name, field, EventField::Thread),
-        "message" if fields.contains_key("pattern") => Err(unsupported(name, "pattern")),
-        "message" => Ok(Resolver::Event(EventField::Message)),
-        "exception" | "exceptionRootCause" | "marker" => Ok(Resolver::Absent),
-        "endOfBatch" => Ok(Resolver::Constant(Value::Bool(false))),
-        other => Err(invalid(format!("the {other:?} resolver is not supported"))),
+fn plain_resolver(plain: Plain, name: &str, field: Option<&str>, fields: &Map<String, Value>) -> Result<Resolver> {
+    match plain {
+        Plain::Named(read) => named(name, field, read),
+        Plain::Source => source_resolver(field),
+        Plain::Counter => counter(fields),
+        Plain::Basic(basic) => basic_resolver(basic, fields),
+        Plain::Unknown => Err(invalid(format!("the {name:?} resolver is not supported"))),
     }
+}
+
+fn basic_resolver(basic: Basic, fields: &Map<String, Value>) -> Result<Resolver> {
+    if matches!(basic, Basic::Event(EventField::Message)) && fields.contains_key("pattern") {
+        return Err(unsupported("message", "pattern"));
+    }
+    Ok(Resolver::Basic(basic))
 }
 
 /// The resolver `name`, which gives nothing but the name of `read`.
 fn named(name: &str, field: Option<&str>, read: EventField) -> Result<Resolver> {
-    if field == Some("name") { Ok(Resolver::Event(read)) } else { Err(unsupported(name, "field")) }
+    if field == Some("name") { Ok(Resolver::Basic(Basic::Event(read))) } else { Err(unsupported(name, "field")) }
 }
 
 fn level_field(fields: &Map<String, Value>, field: Option<&str>) -> Result<LevelField> {
@@ -243,11 +233,11 @@ fn severity_field(severity: Option<&Map<String, Value>>) -> Result<LevelField> {
 }
 
 fn mdc(fields: &Map<String, Value>) -> Result<Resolver> {
-    if fields.contains_key("pattern") || fields.contains_key("replacement") { return Err(unsupported("mdc", "pattern")); }
+    if !step::accepts_mdc(fields.contains_key("pattern"), fields.contains_key("replacement")) { return Err(unsupported("mdc", "pattern")); }
     let flatten = match fields.get("flatten") {
         None | Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => Some(String::new()),
-        Some(Value::Object(flatten)) => Some(string(flatten, "prefix")?.map_or_else(String::new, str::to_owned)),
+        Some(Value::Object(flatten)) => Some(step::with_default(string(flatten, "prefix")?, "").to_owned()),
         Some(_) => return Err(unsupported("mdc", "flatten")),
     };
     Ok(Resolver::Mdc { key: string(fields, "key")?.map(str::to_owned), flatten })
@@ -255,10 +245,10 @@ fn mdc(fields: &Map<String, Value>) -> Result<Resolver> {
 
 fn source_resolver(field: Option<&str>) -> Result<Resolver> {
     Ok(match field {
-        Some("fileName") => Resolver::Event(EventField::File),
-        Some("lineNumber") => Resolver::Event(EventField::Line),
-        Some("className") => Resolver::Event(EventField::Class),
-        Some("methodName") => Resolver::Absent,
+        Some("fileName") => Resolver::Basic(Basic::Event(EventField::File)),
+        Some("lineNumber") => Resolver::Basic(Basic::Event(EventField::Line)),
+        Some("className") => Resolver::Basic(Basic::Event(EventField::Class)),
+        Some("methodName") => Resolver::Basic(Basic::Absent),
         _ => return Err(unsupported("source", "field")),
     })
 }
@@ -274,14 +264,18 @@ fn pattern_resolver(fields: &Map<String, Value>) -> Result<Resolver> {
 }
 
 fn timestamp(fields: &Map<String, Value>) -> Result<Timestamp> {
-    if let Some(epoch) = fields.get("epoch") { return epoch_timestamp(epoch); }
     let none = Map::new();
-    let pattern = match fields.get("pattern") {
-        None => &none,
-        Some(Value::Object(pattern)) => pattern,
-        Some(_) => return Err(invalid("the timestamp pattern must be an object")),
+    let pattern = match step::timestamp_options(fields.get("epoch"), fields.get("pattern")) {
+        TimestampOptions::Epoch(epoch) => return epoch_timestamp(epoch),
+        TimestampOptions::Pattern(None) => &none,
+        TimestampOptions::Pattern(Some(Value::Object(pattern))) => pattern,
+        TimestampOptions::Pattern(Some(_)) => return Err(invalid("the timestamp pattern must be an object")),
     };
-    let format = date_format(string(pattern, "format")?.unwrap_or("yyyy-MM-dd'T'HH:mm:ss.SSSZZZ"))?;
+    pattern_timestamp(pattern)
+}
+
+fn pattern_timestamp(pattern: &Map<String, Value>) -> Result<Timestamp> {
+    let format = date_format(step::with_default(string(pattern, "format")?, "yyyy-MM-dd'T'HH:mm:ss.SSSZZZ"))?;
     let zone = string(pattern, "timeZone")?.map_or(Ok(Zone::Local), fixed_zone)?;
     Ok(Timestamp::Pattern { format, zone })
 }
@@ -289,12 +283,8 @@ fn timestamp(fields: &Map<String, Value>) -> Result<Timestamp> {
 fn epoch_timestamp(epoch: &Value) -> Result<Timestamp> {
     let epoch = epoch.as_object().ok_or_else(|| invalid("the timestamp epoch must be an object"))?;
     let unit = match string(epoch, "unit")? {
-        Some("nanos") => EpochUnit::Nanos,
-        Some("millis") => EpochUnit::Millis,
-        None | Some("secs") => EpochUnit::Secs,
-        Some("millis.nanos") => EpochUnit::MillisNanos,
-        Some("secs.nanos") => EpochUnit::SecsNanos,
-        Some(other) => return Err(invalid(format!("the timestamp epoch unit {other:?} is not supported"))),
+        None => EpochUnit::Secs,
+        Some(name) => step::epoch_unit(name).ok_or_else(|| invalid(format!("the timestamp epoch unit {name:?} is not supported")))?,
     };
     Ok(Timestamp::Epoch { unit, rounded: boolean(epoch, "rounded")? })
 }
@@ -600,7 +590,7 @@ impl Node {
     fn resolve(&self, event: &Event<'_>) -> Option<Value> {
         match self {
             Self::Constant(value) => Some(value.clone()),
-            Self::Array(nodes) => Some(Value::Array(nodes.iter().map(|node| node.resolve(event).unwrap_or(Value::Null)).collect())),
+            Self::Array(nodes) => Some(Value::Array(nodes.iter().map(|node| step::with_default(node.resolve(event), Value::Null)).collect())),
             Self::Object(fields) => resolve_fields(fields, event),
             Self::Resolver(resolver) => resolver.resolve(event),
         }
@@ -673,17 +663,25 @@ fn resolve_pattern(parts: &[Part], event: &Event<'_>) -> Value {
     Value::from(out)
 }
 
+impl Basic {
+    fn resolve(&self, event: &Event<'_>) -> Option<Value> {
+        match self {
+            Self::Level(field) => Some(field.resolve(event.level)),
+            Self::Event(field) => field.value(event),
+            Self::Absent => None,
+            Self::EndOfBatch => Some(Value::Bool(false)),
+        }
+    }
+}
+
 impl Resolver {
     fn resolve(&self, event: &Event<'_>) -> Option<Value> {
         match self {
             Self::Timestamp(timestamp) => timestamp.resolve(event),
-            Self::Level(field) => Some(field.resolve(event.level)),
-            Self::Event(field) => field.value(event),
+            Self::Basic(basic) => basic.resolve(event),
             Self::Mdc { key, .. } => resolve_context(key.as_deref(), event),
             Self::Counter { start, stringified } => resolve_counter(*start, *stringified, event.counter),
             Self::Pattern(parts) => Some(resolve_pattern(parts, event)),
-            Self::Absent => None,
-            Self::Constant(value) => Some(value.clone()),
         }
     }
 }
@@ -698,6 +696,14 @@ mod tests {
             level, logger: "rtdb.node.database", message: "Slow", thread: "main", context,
             file: Some("node/src/database.rs"), line: Some(42), module: Some("rtdb_node::database"), counter: 3,
         }
+    }
+
+    #[test]
+    fn epoch_precedes_pattern_and_unknown_units_are_refused() {
+        let template = JsonTemplate::parse("fixture", r#"{"t":{"$resolver":"timestamp","epoch":{"unit":"nanos"},"pattern":false}}"#).unwrap();
+        let event = event(Level::INFO, &[]);
+        assert_eq!(template.render(&event), serde_json::json!({"t": event.timestamp.timestamp_nanos_opt()}));
+        assert!(JsonTemplate::parse("fixture", r#"{"t":{"$resolver":"timestamp","epoch":{"unit":""}}}"#).is_err());
     }
 
     #[test]
