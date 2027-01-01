@@ -202,7 +202,11 @@ impl Version {
             StoredOperation::Delete(_) | StoredOperation::Redacted => None,
             StoredOperation::Erase => return None,
         };
-        Some(Self { system_from: event.system_from, position: event_version(event), valid: event.valid_time, cells })
+        Some(Self::with_cells(event, cells))
+    }
+
+    fn with_cells(event: &StoredEvent, cells: Option<StructFields<Value>>) -> Self {
+        Self { system_from: event.system_from, position: event_version(event), valid: event.valid_time, cells }
     }
 
     pub(crate) fn written(&self) -> Option<Basis> {
@@ -225,6 +229,25 @@ pub(super) fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
 }
 
+/// A claim on a since-read sees the same versions as a masked point read.
+/// Only retained puts need their cells, and a retained erase ends the history.
+fn masked_versions(masks: &LineageErasures, table: &TableRef, events: &[StoredEvent]) -> Vec<Version> {
+    use rtdb_fold_core::erasure::Slot;
+    let mut history = Vec::new();
+    for event in events {
+        let version = match rtdb_fold_persisted::erasure::stored_event_slot(masks, table, event) {
+            Some(Slot::Erased) => continue,
+            Some(Slot::Tombstone) => Version::with_cells(event, None),
+            None => {
+                let Some(version) = Version::from_event(event) else { break };
+                version
+            }
+        };
+        history.push(version);
+    }
+    history
+}
+
 /// The version visible at valid time `at` in a newest-first history.
 pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
     let read = |version: &Version| Stored {
@@ -234,7 +257,7 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
 }
 
 /// A decision's reads include every key it asked for that the set lacks.
-/// A receipt lookup returns its own missing key. Other reads check first.
+/// A receipt lookup returns its own missing key. Other reads construct one on a miss.
 pub(crate) struct Reads<'a> {
     set: &'a ReadSet,
     head: &'a HeadState,
@@ -256,8 +279,7 @@ impl RowHistories for Reads<'_> {
         if let Some(found) = self.set.try_standing(table, iid, from) {
             return Ok(found);
         }
-        self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from });
-        Err(need_reads())
+        Err(self.missing(ReadKey::Believed { table: table.clone(), iid, from }))
     }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
@@ -266,8 +288,7 @@ impl RowHistories for Reads<'_> {
         if let Ok(found) = self.set.retained(table, iid) {
             return Ok(found);
         }
-        self.misses.borrow_mut().insert(history_read(table, iid));
-        Err(need_reads())
+        Err(self.missing(history_read(table, iid)))
     }
 
     fn aside_of(&self, table: &TableRef, events: &[StoredEvent]) -> BTreeSet<String> { self.set.aside_of(table, events) }
@@ -357,10 +378,17 @@ mod prefetched_reads {
             crate::typed::placer::row_iid(&self.lineage_keys, self.catalog.placement(index), index, key)
         }
 
-        pub(super) fn held(&self, key: ReadKey) -> Result<()> {
-            if self.set.contains(&key) { return Ok(()); }
+        pub(super) fn missing(&self, key: ReadKey) -> Anomaly {
             self.misses.borrow_mut().insert(key);
-            Err(need_reads())
+            need_reads()
+        }
+
+        fn read_failure(&self, error: Anomaly, key: ReadKey) -> Anomaly {
+            if error.code.is(&rtdb_fold_persisted::errors::READ_SET_MISS) { self.missing(key) } else { error }
+        }
+
+        fn held(&self, key: ReadKey) -> Result<()> {
+            if self.set.contains(&key) { Ok(()) } else { Err(self.missing(key)) }
         }
 
         pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
@@ -372,8 +400,7 @@ mod prefetched_reads {
             if let Some(found) = self.set.try_point(table, iid) {
                 return found;
             }
-            self.misses.borrow_mut().insert(history_read(table, iid));
-            Err(need_reads())
+            Err(self.missing(history_read(table, iid)))
         }
 
         /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
@@ -382,8 +409,7 @@ mod prefetched_reads {
             if let Some(found) = self.set.try_believed(table, iid, least) {
                 return found;
             }
-            self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from: least });
-            Err(need_reads())
+            Err(self.missing(ReadKey::Believed { table: table.clone(), iid, from: least }))
         }
 
         /// The columns that the versions of [`Self::believed`] lack, because no reader decodes their cells. An erase of the row goes on
@@ -406,20 +432,17 @@ mod prefetched_reads {
             if let Some(found) = self.set.try_since(table, iid, since) {
                 return found;
             }
-            self.misses.borrow_mut().insert(changes_read(table, iid, since));
-            Err(need_reads())
+            Err(self.missing(changes_read(table, iid, since)))
         }
 
         /// What the versions of a row ever showed in the columns of `read`.
         pub(crate) fn shown(&self, read: &ShownRead) -> Result<&Shown> {
-            self.held(ReadKey::Shown(read.clone()))?;
-            self.set.shown(read)
+            self.set.shown(read).map_err(|error| self.read_failure(error, ReadKey::Shown(read.clone())))
         }
 
         /// The versions of a row that carry an erased unit, as many as `read` asks for.
         pub(crate) fn carriers(&self, read: CarrierRead) -> Result<&Carriers> {
-            self.held(ReadKey::Carriers(read.clone()))?;
-            self.set.carriers(&read)
+            self.set.carriers(&read).map_err(|error| self.read_failure(error, ReadKey::Carriers(read)))
         }
 
         /// The keys that [`Self::seek`] of the same bounds finds.
@@ -427,16 +450,14 @@ mod prefetched_reads {
             if let Some(found) = self.set.try_keys(table, lo, hi) {
                 return Ok(found);
             }
-            self.misses.borrow_mut().insert(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-            Err(need_reads())
+            Err(self.missing(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() }))
         }
 
         pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
             if let Some(found) = self.set.try_range(table, lo, hi) {
                 return Ok(found);
             }
-            self.misses.borrow_mut().insert(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-            Err(need_reads())
+            Err(self.missing(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() }))
         }
 
         /// The entities of `table` with a visible put whose binary key lies in `[lo, hi)`, sought through the key index.
@@ -444,8 +465,7 @@ mod prefetched_reads {
             if let Some(found) = self.set.try_seek(table, lo, hi) {
                 return Ok(found);
             }
-            self.misses.borrow_mut().insert(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
-            Err(need_reads())
+            Err(self.missing(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() }))
         }
 
         pub(in crate::transact) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
@@ -476,14 +496,11 @@ mod prefetched_reads {
         pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
             let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
             if self.erased_after(table, Some(iid), events, at) { return Ok(None); }
-            Ok(Some(if standing { self.masked_versions(table, events) } else { versions(events) }))
-        }
-
-        fn masked_versions(&self, table: &TableRef, events: &[StoredEvent]) -> Vec<Version> {
-            let masks = self.head.snapshot().lineage_erasures();
-            let shown: Vec<StoredEvent> = events.iter()
-                .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, table, event.clone())).collect();
-            versions(&shown)
+            Ok(Some(if standing {
+                masked_versions(self.head.snapshot().lineage_erasures(), table, events)
+            } else {
+                versions(events)
+            }))
         }
 
         /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
@@ -552,8 +569,7 @@ mod prefetched_reads {
         }
 
         pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
-            self.held(key.clone())?;
-            self.set.count(&key).ok_or_else(need_reads)
+            self.set.count(&key).ok_or_else(|| self.missing(key))
         }
 
         /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
@@ -575,8 +591,7 @@ mod prefetched_reads {
 
         /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
         pub(crate) fn batch_time(&self, position: u64) -> Result<Option<Timestamp>> {
-            self.held(ReadKey::BatchTime { pos: position })?;
-            self.set.batch_time(position)
+            self.set.batch_time(position).map_err(|error| self.read_failure(error, ReadKey::BatchTime { pos: position }))
         }
 
         /// What the signed sections of `table` say of the index of projection `identity` under `generation`

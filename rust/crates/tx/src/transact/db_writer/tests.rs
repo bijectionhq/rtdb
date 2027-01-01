@@ -1,16 +1,42 @@
 use super::*;
 use rtdb_storage_encoding::position::TxId;
 
+fn empty_head(memory: Arc<MemoryBudget>) -> HeadState {
+    HeadState::empty(
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([4; 16]), &rtdb_unit_store::memory::writer(),
+        rtdb_fold_persisted::catalog::PageCache::new(memory),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+    )
+}
+
+#[test]
+fn failed_lookups_request_each_prefetch_key_once() {
+    let head = empty_head(MemoryBudget::new(1 << 20));
+    let set = ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let table = TableRef::new("app", "jobs");
+    let iid = Iid([5; 16]);
+    let shown = ShownRead { table: table.clone(), iid, columns: BTreeSet::from(["owner".into(), "_id".into()]) };
+    let carrier = CarrierRead {
+        table: table.clone(), iid, units: Arc::new(BTreeSet::from([[2; 32]])),
+        told: rtdb_fold_persisted::persisted::Told::Every, emptied: true, most: 5,
+    };
+    let count = ReadKey::Count { table, range: CountKey::Present { columns: vec!["owner".into()], valid_at: Some(Timestamp(42)) } };
+    for _ in 0..2 {
+        assert!(needs_reads(&reads.shown(&shown).unwrap_err()));
+        assert!(needs_reads(&reads.carriers(carrier.clone()).unwrap_err()));
+        assert!(needs_reads(&reads.count(count.clone()).unwrap_err()));
+        assert!(needs_reads(&reads.batch_time(9).unwrap_err()));
+    }
+    assert_eq!(reads.into_misses(), BTreeSet::from([
+        ReadKey::Shown(shown), ReadKey::Carriers(carrier), count, ReadKey::BatchTime { pos: 9 },
+    ]));
+}
+
 #[test]
 fn row_address_receipts_skip_unaddressed_slots_without_renumbering() -> Result<()> {
-    let store = rtdb_unit_store::memory::writer();
     let memory = MemoryBudget::new(1 << 20);
-    let meta = DbHead::genesis([4; 16]);
-    let head = HeadState::empty(
-        rtdb_storage_encoding::coord::SpaceId([3; 32]), meta.clone(), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
-        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
-    );
+    let head = empty_head(Arc::clone(&memory));
     let mut buffer = TransactionBuffer::new(
         head.snapshot().clone(), TransactionKey { tx_id: TxId(8), system_time: Timestamp(10) }, memory,
     )?;
@@ -26,6 +52,45 @@ fn row_address_receipts_skip_unaddressed_slots_without_renumbering() -> Result<(
     assert_eq!(&receipt[1..9], &1u64.to_be_bytes());
     assert_eq!(*addressed_table, table);
     Ok(())
+}
+
+#[test]
+fn claimed_versions_agree_with_the_masked_history_through_the_first_erase() {
+    use rtdb_storage_encoding::{key_id::KeyId, time::EventPosition};
+    let table = TableRef::new("app", "jobs");
+    let iid = Iid([5; 16]);
+    let event = |time, operation| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(time), ordinal: 1 }), origin: None, entity_key: None, iid,
+        system_from: Timestamp(time), commit_position: 0, valid_time: Interval::from_micros(time, time + 10).unwrap(),
+        operation, recency: None,
+    };
+    let put = |unit: &[u8]| StoredOperation::Put(StructFields::from([
+        (rtdb_schema::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+        ("payload".into(), Value::Binary(vec![4; 128])),
+    ]));
+    let events = [
+        event(9, put(b"closed")), event(8, put(b"open")), event(7, StoredOperation::DELETE),
+        event(6, put(b"exact")), event(5, StoredOperation::Redacted), event(4, put(b"old")),
+        event(3, StoredOperation::Erase), event(2, put(b"earlier")),
+    ];
+    let mark = |event: &StoredEvent| {
+        let version = event.header().version();
+        EraseMark { time: event.system_from, version: version.transaction_version().0, ordinal: version.ordinal() }
+    };
+    let check = |masks: &LineageErasures| {
+        let materialized: Vec<_> = events.iter().cloned()
+            .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, &table, event)).collect();
+        let actual = masked_versions(masks, &table, &events);
+        assert_eq!(actual, versions(&materialized));
+        actual.into_iter().map(|version| (version.system_from.0, version.cells.is_some())).collect::<Vec<_>>()
+    };
+    let mut masks = LineageErasures::default();
+    assert_eq!(check(&masks).len(), 6);
+    masks.close_units([KeyId::of(b"closed").0], Timestamp(10));
+    masks.erase_version(&table, iid, mark(&events[3]), (Timestamp(11), 11));
+    assert_eq!(check(&masks), [(9, false), (8, true), (7, false), (6, false), (5, false), (4, true)]);
+    masks.erase_through(&table, iid, mark(&events[5]));
+    assert_eq!(check(&masks), [(9, false), (8, true), (7, false), (6, false), (5, false)]);
 }
 
 #[test]
