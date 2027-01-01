@@ -139,16 +139,59 @@ pub struct Window {
 /// It never falls. A new writer starts at none: it opens each answer against the stored floor, so it refuses what that one
 /// passed. It may accept a cut that its predecessor refused before it stored the floor. The predecessor recorded nothing for
 /// that refusal, and the answer still stands.
-#[derive(Clone, Debug, Default)]
-pub struct AnswerFloor(Arc<std::sync::atomic::AtomicU64>);
+#[derive(Debug, Default)]
+pub struct AnswerFloor {
+    initial: u64,
+    shared: std::sync::OnceLock<Arc<std::sync::atomic::AtomicU64>>,
+}
+
+impl Clone for AnswerFloor {
+    fn clone(&self) -> Self {
+        Self { initial: self.initial, shared: std::sync::OnceLock::from(Arc::clone(self.shared())) }
+    }
+}
 
 impl AnswerFloor {
-    pub fn raise(&self, floor: u64) { self.0.fetch_max(floor, std::sync::atomic::Ordering::AcqRel); }
+    /// A local decision already knows the floor of its one immutable predecessor.
+    pub fn at(initial: u64) -> Self { Self { initial, shared: Default::default() } }
+
+    /// The first clone or raise binds every reader to the same monotone counter.
+    fn shared(&self) -> &Arc<std::sync::atomic::AtomicU64> {
+        self.shared.get_or_init(|| Arc::new(std::sync::atomic::AtomicU64::new(self.initial)))
+    }
+
+    pub fn raise(&self, floor: u64) { self.shared().fetch_max(floor, std::sync::atomic::Ordering::AcqRel); }
 
     /// Whether no guard may be judged any more with an answer of the cut `position`.
     pub fn passed(&self, position: u64) -> bool {
-        model_step::answer_floor_passed(position, self.0.load(std::sync::atomic::Ordering::Acquire))
+        let floor = self.shared.get().map_or(self.initial, |shared| shared.load(std::sync::atomic::Ordering::Acquire));
+        model_step::answer_floor_passed(position, floor)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_local_floor_stays_inline_and_the_first_clone_follows_every_raise() {
+    let floor = AnswerFloor::at(5);
+    assert!(floor.passed(4));
+    assert!(!floor.passed(5));
+    assert!(floor.shared.get().is_none());
+    let opened = floor.clone();
+    assert!(Arc::ptr_eq(floor.shared.get().unwrap(), opened.shared.get().unwrap()));
+    assert!(opened.passed(4));
+    assert!(!opened.passed(5));
+    floor.raise(9);
+    assert!(opened.passed(8));
+    opened.raise(6);
+    assert!(floor.passed(8));
+    assert!(!opened.passed(9));
+    let writer = AnswerFloor::default();
+    assert!(!writer.passed(0));
+    writer.raise(u64::MAX);
+    let later = writer.clone();
+    assert!(later.passed(u64::MAX - 1));
+    assert!(!later.passed(u64::MAX));
+    assert!(!floor.passed(9));
 }
 
 pub type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;

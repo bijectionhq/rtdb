@@ -289,11 +289,9 @@ impl Engine {
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
     ) -> Result<RawDecision> {
         let local = fold_step::local_write(self.cut().basis.position(), self.retained_floor().0);
-        let floor = AnswerFloor::default();
-        floor.raise(local.answer_floor);
         let write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
         let write = rtdb_tx::transact::open_adapter_witnesses_of(
-            write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, local.writer_bound,
+            write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, AnswerFloor::at(local.answer_floor), local.writer_bound,
         ).await;
         let position = Version(local.position.ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {

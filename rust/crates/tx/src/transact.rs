@@ -211,10 +211,10 @@ fn charge_opening(work: Option<&rtdb_query::submit::SubmitWork>) {
 
 pub async fn open_adapter_witnesses_of<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     mut request: GuardedWriteOf<S>, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
+    answers: &dyn AnswerHolds, floor: AnswerFloor, is_writer_bound: bool,
 ) -> GuardedWriteOf<S> {
     if let Some(adapter) = &mut request.adapter {
-        adapter.answer_floor = floor.clone();
+        adapter.answer_floor = floor;
         open_adapter_guards(adapter, database, keys, answers, is_writer_bound).await;
     }
     request
@@ -224,7 +224,7 @@ pub async fn open_adapter_witnesses(
     request: GuardedWrite, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
 ) -> GuardedWrite {
-    open_adapter_witnesses_of(request, database, keys, answers, floor, is_writer_bound).await
+    open_adapter_witnesses_of(request, database, keys, answers, floor.clone(), is_writer_bound).await
 }
 
 pub const LINEARIZABLE: &str = "linearizable";
