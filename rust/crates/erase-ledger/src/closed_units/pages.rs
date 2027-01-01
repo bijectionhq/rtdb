@@ -79,25 +79,23 @@ pub(crate) fn pages_for(units: u64) -> u32 {
 pub(crate) fn page_with(unit: &[u8; 32], pages: u32) -> u32 { (word(unit, 0) % (pages as u64)) as u32 }
 
 /// Count the actual partition before copying digests so a skewed page never grows by repeated doubling.
+/// The histogram uses the same slot count as the destination vector.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires pages > 0,
+    requires 0 < count <= u32::MAX,
     ensures
-        out@.len() == pages,
-        forall|p: int| 0 <= p < pages ==> #[trigger] out@[p] <= units@.len(),
+        out@.len() == count,
+        forall|p: int| 0 <= p < count ==> #[trigger] out@[p] <= units@.len(),
 ))]
-fn page_sizes(units: &[[u8; 32]], pages: u32) -> Vec<usize> {
-    let mut sizes: Vec<usize> = Vec::with_capacity(pages as usize);
-    if pages == 1 {
-        sizes.push(units.len());
-        return sizes;
-    }
+fn page_sizes(units: &[[u8; 32]], count: usize) -> Vec<usize> {
+    let pages = count as u32;
+    let mut sizes: Vec<usize> = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            sizes@.len() <= pages,
+            sizes@.len() <= count,
             forall|p: int| 0 <= p < sizes@.len() ==> #[trigger] sizes@[p] == 0,
-        decreases pages - sizes@.len(),
+        decreases count - sizes@.len(),
     ))]
-    while sizes.len() < pages as usize {
+    while sizes.len() < count {
         sizes.push(0);
     }
     let mut at = 0;
@@ -105,6 +103,7 @@ fn page_sizes(units: &[[u8; 32]], pages: u32) -> Vec<usize> {
         invariant
             at <= units@.len(),
             pages > 0,
+            pages == count,
             sizes@.len() == pages,
             forall|p: int| 0 <= p < pages ==> #[trigger] sizes@[p] <= at,
         decreases units@.len() - at,
@@ -128,17 +127,19 @@ fn page_sizes(units: &[[u8; 32]], pages: u32) -> Vec<usize> {
 ))]
 pub(crate) fn dealt(units: &[[u8; 32]], pages: u32) -> Vec<Vec<[u8; 32]>> {
     let count = pages as usize;
-    let sizes = page_sizes(units, pages);
+    // The usual single-page run already has its exact size.
+    let sizes = if count == 1 { Vec::new() } else { page_sizes(units, count) };
     let mut out: Vec<Vec<[u8; 32]>> = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            sizes@.len() == count,
+            count == 1 || sizes@.len() == count,
             out@.len() <= count,
             forall|p: int| 0 <= p < out@.len() ==> (#[trigger] out@[p])@.len() == 0,
         decreases count - out@.len(),
     ))]
     while out.len() < count {
-        let none: Vec<[u8; 32]> = Vec::with_capacity(sizes[out.len()]);
+        let size = if count == 1 { units.len() } else { sizes[out.len()] };
+        let none: Vec<[u8; 32]> = Vec::with_capacity(size);
         out.push(none);
     }
     let mut at: usize = 0;
@@ -330,6 +331,9 @@ mod tests {
         assert_eq!(dealt(&units, 4), [vec![a, c, a], vec![], vec![], vec![b]]);
         assert_eq!(page_sizes(&units, 1), [4]);
         assert_eq!(dealt(&units, 1), [units.to_vec()]);
+        assert_eq!(dealt(&[], pages_for(0)), [Vec::<[u8; 32]>::new()]);
+        let full = vec![a; UNITS_PER_PAGE as usize - 1];
+        assert_eq!(dealt(&full, pages_for(full.len() as u64)), [full]);
         assert_eq!(page_sizes(&[], 3), [0, 0, 0]);
     }
 
