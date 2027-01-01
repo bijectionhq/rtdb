@@ -411,7 +411,7 @@
         "rust/crates/adapter-services/src/cell/lifecycle.rs"
       ],
       "require": {
-        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = principal\\.stable_actor\\(capability\\.cell\\(\\)\\)\\?;"
+        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = principal\\.stable_actor\\(session\\.cell\\(\\)\\)\\?;"
       }
     },
     {

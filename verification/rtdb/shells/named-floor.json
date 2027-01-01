@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "collection retires an owner's roots only above the pins its newest root records (R76)": "let\\s+pin_floor\\s*=\\s*meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s*meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.time\\)\\.min\\(\\)\\);"
+        "collection retires an owner's roots only above the pins its newest root records (R76)": "let\\s+pin_floor\\s*=\\s*meta\\.and_then\\(\\|meta\\|\\s*meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.time\\)\\.min\\(\\)\\);"
       }
     }
   ]

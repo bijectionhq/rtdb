@@ -224,7 +224,7 @@
         "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
-        "a submit reply is built from the cut of its own receipt": "through: receipt\\.basis\\.version\\(\\),\\s*\\},\\s*time: Some\\(receipt\\.system_time\\),\\s*\\};[\\s\\S]*?evidence\\.recorded\\(applied\\)\\.map\\(\\|recorded\\| complete_submit\\(database, recorded\\)\\)\\.ok_or_else\\(unavailable\\)\\?;"
+        "a submit reply is built from the cut of its own receipt": "tx::Evidence::Applied \\{ \\.\\. \\} \\| tx::Evidence::Refused\\(_\\) => recorded_answer\\(database, receipt, evidence, db_log\\),[\\s\\S]*?let head = tx::Head \\{\\s*cut: rtdb_storage_encoding::coord::LogCut \\{ log, through: receipt\\.basis\\.version\\(\\) \\},\\s*time: Some\\(receipt\\.system_time\\),\\s*\\};\\s*let recorded = evidence\\.recorded\\(head\\)\\.ok_or_else\\(\\|\\| proto::Reason::Unavailable\\(proto::Empty \\{\\}\\)\\)\\?;\\s*let mut result = complete_submit\\(database, recorded\\);"
       }
     },
     {

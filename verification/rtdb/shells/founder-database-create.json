@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"],
       "require": {
-        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_database\\(.*?let req = DatabaseCreate \\{\\s*name, database: planned, id_chosen: request\\.database_id\\.is_some\\(\\), actor: actor\\.clone\\(\\), statement,\\s*\\};\\s*match self\\.placement\\.create_database\\(&key, req\\)\\.await"
+        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_database\\(.*?let req = DatabaseCreate \\{\\s*name, database: planned, id_chosen: request\\.database_id\\.is_some\\(\\), actor: actor\\.clone\\(\\), statement,\\s*\\};\\s*let outcome = self\\.placement\\.create_database\\(&key, req\\)\\.await"
       }
     },
     {

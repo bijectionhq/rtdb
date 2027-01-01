@@ -27,7 +27,7 @@
       ],
       "require": {
         "expiry entry ends lower to ordinary deletes over all valid time": "let end = \\|index, key: Vec<u8>, place: Vec<u8>\\| if placed \\{\\s+LoweredOp::Row\\(RowEffect::DeletePlaced \\{[\\s\\S]{1,215}?\\}\\)\\s+\\} else \\{\\s+LoweredOp::Row\\(RowEffect::Delete \\{\\s+table: index, ids: vec!\\[EntityId::Binary\\(key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),\\s+\\}\\)\\s+\\};\\s+entry\\.lower\\(put_entry, erase, end\\)",
-        "a guard ignores the rows already expired at its basis": "if !row_images\\(changes, self\\.defined, id, since, self\\.basis\\.system_time, &stored, rows_w41_step::gap_covered\\(superseded, erased_since\\)\\)\\? \\{ return Ok\\(Err\\(untold\\)\\); \\}[\\s\\S]*?\\(Kind::Put \\{ expires: cells::expiry\\(row\\)\\? \\}, self\\.version_masks\\(event\\)\\)"
+        "a guard ignores the rows already expired at its basis": "let covered = rows_w41_step::gap_covered\\(superseded, erased_since\\);\\s*let known = row_images\\(changes, self\\.defined, id, since, self\\.basis\\.system_time, &stored, covered\\)\\?;\\s*Ok\\(rows_step::image_result\\(known, untold\\)\\)[\\s\\S]*?let kind = Kind::Put \\{ expires: cells::expiry\\(row\\)\\? \\};\\s*Ok\\(self\\.version_masks\\(event\\)\\.map\\(\\|masks\\| Some\\(\\(kind, masks\\)\\)\\)\\.ok_or\\(self\\.untold\\)\\)[\\s\\S]*?StoredOperation::Put\\(row\\) => return self\\.put_version\\(event, row\\),"
       }
     },
     {

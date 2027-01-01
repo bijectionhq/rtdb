@@ -63,8 +63,8 @@
       ],
       "require": {
         "adapter local anomaly status uses the shared typed renderer": "(?s)pub use rtdb_adapter_api::status::reason_for_anomaly;.*?pub fn status_from_anomaly\\(error: Anomaly, effect: RefusalEffect\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);[\\s\\S]*?pub fn status_from_verb_anomaly\\(verb: Verb, error: Anomaly, after_handoff: bool\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);",
-        "adapter relay anomaly status uses the shared typed renderer": "let anomaly = rtdb_wire::grpc::decode_status_anomaly\\(&error\\);\\s*let reason = anomaly\\.as_ref\\(\\)\\.map\\(reason_for_anomaly\\)\\.unwrap_or_else\\(\\|\\| reason_for_code\\(error\\.code\\(\\)\\)\\);",
-        "a bare resource exhaustion status does not invent an overload dimension": "status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal\\(BusyKind::ResourceExhausted, None, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
+        "adapter relay anomaly status uses the shared typed renderer": "let anomaly = rtdb_wire::grpc::decode_status_anomaly\\(&error\\);\\s*let \\(reason, effect\\) = match anomaly \\{\\s*Some\\(anomaly\\) => \\(reason_for_anomaly\\(&anomaly\\), anomaly_effect\\(&anomaly, effect\\)\\),\\s*None => \\(reason_for_code\\(error\\.code\\(\\)\\), effect\\),\\s*\\};",
+        "a bare resource exhaustion status does not invent an overload dimension": "match status_step::status_body\\(group\\) \\{[^;]*?StatusBody::Exhausted => busy_refusal\\(BusyKind::ResourceExhausted, None, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
       }
     },
     {

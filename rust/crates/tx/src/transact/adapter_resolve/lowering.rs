@@ -524,7 +524,7 @@ fn account_owner(place: &[u8]) -> Option<u64> {
 
 fn account(key: &[u8], accounts: &Accounts) -> Option<(bound::BoundId, u64, u64)> {
     let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
-    let owner = account_owner(place)?;
+    let owner = account_owner(&place)?;
     let id = bound::BoundId::try_from(id).ok()?;
     Some((id, owner, accounts.get(&id)?.granted(owner)))
 }

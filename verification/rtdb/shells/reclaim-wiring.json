@@ -52,7 +52,7 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "let rooted = super::newest_rooted\\(store\\.as_ref\\(\\), db\\)\\.await\\?;\\s+if\\s+StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db,\\s+log,\\s+rooted\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}\\s+let ranking = rank_inventory\\(store, domain, names, cache, db, witnessed, seen, log, codec,\\s*restorable, &records, newest, objects, cut\\)\\.await\\?;\\s*retire_ranked\\(store, retirement, db, before, &records, registry, &inventory, ranking\\)\\.await[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\.into_iter\\(\\)\\.chain\\(damaged\\)\\s+\\{"
+        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+!rankable\\(store,\\s+&records,\\s+db,\\s+domain,\\s+log\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}\\s+let ranking = rank_inventory\\(store, domain, names, cache, db, witnessed, seen, log, codec,\\s*restorable, &records, newest, objects, cut\\)\\.await\\?;\\s*retire_ranked\\(store, retirement, db, before, &records, registry, &inventory, ranking\\)\\.await[\\s\\S]*?async fn rankable\\([\\s\\S]*?let rooted = super::newest_rooted\\(store, db\\)\\.await\\?;\\s+Ok\\(StoredGenerations::read\\(store,\\s+domain,\\s+db,\\s+log,\\s+rooted\\)\\.await\\?\\.stored\\(\\)\\s+==\\s+Coverage::Known\\)[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\.into_iter\\(\\)\\.chain\\(damaged\\)\\s+\\{"
       }
     },
     {

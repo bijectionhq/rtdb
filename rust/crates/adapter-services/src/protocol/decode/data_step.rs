@@ -221,6 +221,7 @@ pub(super) fn describes_any(prior: bool, current: bool) -> bool {
     prior || current
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct QueryFacts {
     pub(super) strict: bool,
