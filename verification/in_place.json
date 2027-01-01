@@ -139084,8 +139084,8 @@
         "query_byte_order_compare_suffixes": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::compare_suffixes",
           "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
-          "find": "    rows <= 48\n",
-          "replace": "    rows < 48\n"
+          "find": "    rows <= 8\n",
+          "replace": "    rows < 8\n"
         },
         "query_byte_order_remaining_skew": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::remaining_skew",

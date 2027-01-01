@@ -28382,6 +28382,7 @@ rust/crates/query/src/context/snapshot.rs	is_opened	shell	thin snapshot catalog/
 rust/crates/query/src/context/snapshot.rs	is_shared	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	listed_partitions	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	lists_relation	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
+rust/crates/query/src/context/snapshot.rs	matches	shell	Reports database map allocation identity via std::ptr::eq on Weak and Arc pointers. Join statistics decides whether to reuse recorded counts.
 rust/crates/query/src/context/snapshot.rs	merged_snapshot_columns	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	monotonic	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	narrowed_to	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
