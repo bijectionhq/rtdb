@@ -226,6 +226,12 @@ impl Provider {
             Ok(keys)
         }).await
     }
+
+    async fn verify_receipt(&self, key: &ObjectKey, record: &[u8], ctx: &ReadContext) -> Result<Option<BlobMeta>> {
+        let Some(receipt) = published_receipt(key, record)? else { return Ok(None) };
+        let Some((bytes, current)) = self.get_tagged(key, ctx).await? else { return Ok(None) };
+        Ok(receipted(&receipt, key, &bytes, current))
+    }
 }
 
 fn inventoried(name: String, base: Option<&ObjectKey>, physical: &str) -> Result<Option<ObjectKey>> {
@@ -260,16 +266,21 @@ async fn revoke(store: &dyn ObjectStore, name: &str, tag: Tag) -> Result<AbortOu
     }
 }
 
-/// Ends the stage where it still can. `None` says that the stage holds a receipt, which names the published object.
-async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<Option<AbortOutcome>> {
+enum StageEnd {
+    Answer(AbortOutcome),
+    Receipt(Bytes),
+}
+
+/// A published stage is terminal. Keep its receipt for comparison with the current target.
+async fn end_stage(store: &dyn ObjectStore, name: &str) -> Result<StageEnd> {
     let Some((bytes, tag)) = store.get(name).await.map_err(|e| failure(name, e))? else {
-        return Ok(Some(AbortOutcome::Unconfirmed));
+        return Ok(StageEnd::Answer(AbortOutcome::Unconfirmed));
     };
     match provider_w47_step::abort_action(bytes.first().copied()) {
-        AbortAction::Revoke => revoke(store, name, tag).await.map(Some),
-        AbortAction::Ended => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
-        AbortAction::ReadReceipt => Ok(None),
-        AbortAction::Unconfirmed => Ok(Some(AbortOutcome::Unconfirmed)),
+        AbortAction::Revoke => revoke(store, name, tag).await.map(StageEnd::Answer),
+        AbortAction::Ended => Ok(StageEnd::Answer(AbortOutcome::AlreadyEnded { completed: None })),
+        AbortAction::ReadReceipt => Ok(StageEnd::Receipt(bytes)),
+        AbortAction::Unconfirmed => Ok(StageEnd::Answer(AbortOutcome::Unconfirmed)),
     }
 }
 
@@ -485,12 +496,15 @@ impl BlobStore for Provider {
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let stage = self.stage_key(token)?;
-        let state = self.run(&ReadContext::foreground(), 0, move |store| async move {
+        let ctx = ReadContext::foreground();
+        let state = self.run(&ctx, 0, move |store| async move {
             end_stage(store.as_ref(), stage.as_str()).await
         }).await?;
         match state {
-            Some(outcome) => Ok(outcome),
-            None => Ok(AbortOutcome::AlreadyEnded { completed: self.completed(token).await? }),
+            StageEnd::Answer(outcome) => Ok(outcome),
+            StageEnd::Receipt(record) => Ok(AbortOutcome::AlreadyEnded {
+                completed: self.verify_receipt(token.key(), &record, &ctx).await?,
+            }),
         }
     }
 
@@ -501,9 +515,7 @@ impl BlobStore for Provider {
             store.get(stage.as_str()).await.map_err(|e| failure(stage.as_str(), e))
         }).await?;
         let Some((receipt, _)) = receipt else { return Ok(None) };
-        let Some(receipt) = published_receipt(token.key(), &receipt)? else { return Ok(None) };
-        let Some((bytes, current)) = self.get_tagged(token.key(), &ctx).await? else { return Ok(None) };
-        Ok(receipted(&receipt, token.key(), &bytes, current))
+        self.verify_receipt(token.key(), &receipt, &ctx).await
     }
 }
 
@@ -677,6 +689,26 @@ mod tests {
         assert_eq!(open().completed(&upload).await.unwrap().unwrap().tag, tag);
         assert!(open().completed(&revoked).await.unwrap().is_none());
         assert_eq!(backend.get("deployment/immutable/one").await.unwrap().unwrap().0, bytes);
+    }
+
+    #[tokio::test]
+    async fn abort_of_a_published_stage_reads_its_receipt_once_and_checks_the_current_target() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let schedule = std::iter::repeat_n(Fault::Pass, 7).chain([Fault::Refuse]);
+        let backend = Arc::new(Faulty::new(Memory::new(), schedule));
+        let provider = Provider::remote(Storage::Unversioned(backend.clone()), None,
+            IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let token = provider.stage(&key, StagePayload(bytes.clone())).await.unwrap();
+        let CreateOutcome::Created(tag) = provider.complete(&token).await.unwrap() else { panic!() };
+        let AbortOutcome::AlreadyEnded { completed: Some(meta) } = provider.abort(&token).await.unwrap() else { panic!() };
+        assert_eq!(meta.tag, tag);
+        assert_eq!(meta.sha256, Some(sha256(&bytes)));
+        assert!(matches!(backend.get(key.as_str()).await, Err(RegisterError::Busy)));
+        backend.put(key.as_str(), bytes).await.unwrap();
+        assert_eq!(provider.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
     }
 
     #[test]
