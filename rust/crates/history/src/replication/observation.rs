@@ -107,8 +107,6 @@ pub struct Turn {
     pub edits: Vec<Edit>,
 }
 
-type Rows = BTreeMap<RowKey, Vec<u8>>;
-
 fn charge(remaining: &mut usize, amount: usize) -> Result<(), Refusal> {
     *remaining = step::left(*remaining, amount).ok_or(Refusal::TooLarge)?;
     Ok(())
@@ -157,35 +155,41 @@ async fn tip(
     Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
 }
 
-/// Holds one row that was read under its address. A row that nobody asked for, or that comes twice, is no history.
-fn hold(
-    rows: &mut Rows, relation: &Relation, table: &TableName, ids: Option<&BTreeSet<Vec<u8>>>, row: &TypedRow, remaining: &mut usize,
-) -> Result<(), Refusal> {
-    if !step::is_asked(row.key.prefix == relation.place, ids.map(|ids| ids.contains(&row.key.suffix))) { return Err(Refusal::InvalidHistory); }
-    let address = codec().serialize(&(table, &row.key.prefix, &row.key.suffix, row.valid.from)).map_err(|_| Refusal::TooLarge)?;
-    let key = Sha256::digest(address).into();
-    let bytes = codec().serialize(&(table, row)).map_err(|_| Refusal::TooLarge)?;
-    charge(remaining, 64)?;
-    charge(remaining, bytes.len())?;
-    if rows.insert(key, bytes).is_some() { return Err(Refusal::InvalidHistory); }
-    Ok(())
+/// Every page of both images uses the same place and id selection.
+struct Selection<'a> {
+    table: &'a TableName,
+    place: &'a [u8],
+    ids: Option<&'a BTreeSet<Vec<u8>>>,
 }
 
-async fn selected(
-    db: &impl Capture, relation: &Relation, position: u64, ids: Option<&BTreeSet<Vec<u8>>>, remaining: &mut usize,
-) -> Result<Rows, Refusal> {
-    let table = name(relation)?;
-    let mut rows = Rows::new();
-    let mut after = None;
-    loop {
-        let population = Population { table: &table, place: &relation.place, ids, after: after.as_ref() };
-        let (page, resume) = db.rows(position, population).await?;
-        if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
-        for row in &page { hold(&mut rows, relation, &table, ids, row, remaining)?; }
-        if resume.is_none() { break; }
-        after = resume;
+impl Selection<'_> {
+    fn hold(&self, row: &TypedRow, remaining: &mut usize) -> Result<Record, Refusal> {
+        if !step::is_asked(row.key.prefix.as_slice() == self.place, self.ids.map(|ids| ids.contains(&row.key.suffix))) {
+            return Err(Refusal::InvalidHistory);
+        }
+        let address = codec().serialize(&(self.table, &row.key.prefix, &row.key.suffix, row.valid.from))
+            .map_err(|_| Refusal::TooLarge)?;
+        let key = Sha256::digest(address).into();
+        let bytes = codec().serialize(&(self.table, row)).map_err(|_| Refusal::TooLarge)?;
+        charge(remaining, 64)?;
+        charge(remaining, bytes.len())?;
+        Ok(Record { key, bytes })
     }
-    Ok(rows)
+
+    async fn selected(
+        &self, db: &impl Capture, position: u64, remaining: &mut usize,
+        mut accept: impl FnMut(Record) -> Result<(), Refusal> + Send,
+    ) -> Result<(), Refusal> {
+        let mut after = None;
+        loop {
+            let population = Population { table: self.table, place: self.place, ids: self.ids, after: after.as_ref() };
+            let (page, resume) = db.rows(position, population).await?;
+            if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
+            for row in page { accept(self.hold(&row, remaining)?)?; }
+            if resume.is_none() { return Ok(()); }
+            after = resume;
+        }
+    }
 }
 
 /// After a guarded reconciliation a replacement population may advance,
@@ -546,8 +550,11 @@ pub async fn baseline_tracking(
     charge(&mut remaining, encoded_size(&schema)?)?;
     let mut records: Vec<Record> = Vec::new();
     for relation in &relations {
-        records.extend(selected(db, relation, position, None, &mut remaining).await?
-            .into_iter().map(|(key, bytes)| Record { key, bytes }));
+        let table = name(relation)?;
+        let selection = Selection { table: &table, place: &relation.place, ids: None };
+        let mut rows = BTreeMap::new();
+        selection.selected(db, position, &mut remaining, |row| unique(&mut rows, row.key, row.bytes)).await?;
+        records.extend(rows.into_iter().map(|(key, bytes)| Record { key, bytes }));
     }
     for record in &records { observe(&mut dependencies, record)?; }
     if !db.closed(&dependencies)?.is_empty() { return Err(Refusal::InvalidHistory); }
@@ -555,19 +562,48 @@ pub async fn baseline_tracking(
     Ok((tip, Baseline { records, schema }))
 }
 
-fn difference(mut before: Rows, after: Rows) -> Vec<Edit> {
-    let mut edits = Vec::new();
-    for (key, bytes) in after {
-        let prior = before.remove(&key);
-        if prior.as_ref() != Some(&bytes) {
-            edits.push(Edit::Put {
-                before: prior.map(|bytes| Record { key, bytes }),
-                after: Record { key, bytes },
-            });
-        }
+fn unique<T>(rows: &mut BTreeMap<RowKey, T>, key: RowKey, image: T) -> Result<(), Refusal> {
+    if rows.insert(key, image).is_some() { return Err(Refusal::InvalidHistory); }
+    Ok(())
+}
+
+/// Keep the address after comparing the pair so a repeated after image still refuses the whole turn.
+enum Image {
+    Before(Vec<u8>),
+    Seen,
+}
+
+fn difference(rows: &mut BTreeMap<RowKey, Image>, edits: &mut Vec<Edit>, after: Record) -> Result<(), Refusal> {
+    let before = match rows.insert(after.key, Image::Seen) {
+        Some(Image::Seen) => return Err(Refusal::InvalidHistory),
+        Some(Image::Before(bytes)) if bytes == after.bytes => return Ok(()),
+        Some(Image::Before(bytes)) => Some(Record { key: after.key, bytes }),
+        None => None,
+    };
+    edits.push(Edit::Put { before, after });
+    Ok(())
+}
+
+impl Selection<'_> {
+    async fn append_edits(
+        &self, db: &impl Capture, position: u64, remaining: &mut usize, edits: &mut Vec<Edit>,
+    ) -> Result<(), Refusal> {
+        let mut rows = BTreeMap::new();
+        self.selected(db, position - 1, remaining, |row| unique(&mut rows, row.key, Image::Before(row.bytes))).await?;
+        let start = edits.len();
+        self.selected(db, position, remaining, |row| difference(&mut rows, edits, row)).await?;
+
+        // A relation emits puts by address followed by removals by address, regardless of page order.
+        edits.split_at_mut(start).1.sort_unstable_by_key(|edit| match edit {
+            Edit::Put { after, .. } => after.key,
+            Edit::Remove(row) => row.key,
+        });
+        edits.extend(rows.into_iter().filter_map(|(key, image)| match image {
+            Image::Before(bytes) => Some(Edit::Remove(Record { key, bytes })),
+            Image::Seen => None,
+        }));
+        Ok(())
     }
-    edits.extend(before.into_iter().map(|(key, bytes)| Edit::Remove(Record { key, bytes })));
-    edits
 }
 
 fn observe(units: &mut BTreeSet<[u8; 32]>, record: &Record) -> Result<(), Refusal> {
@@ -676,12 +712,12 @@ impl<C: Capture> Replay<'_, C> {
     async fn edits(&mut self, position: u64) -> Result<Vec<Edit>, Refusal> {
         let mut edits = Vec::new();
         for relation in self.relations {
-            let ids = self.db.changed_addresses(&name(relation)?, &relation.place, position);
+            let table = name(relation)?;
+            let ids = self.db.changed_addresses(&table, &relation.place, position);
             if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
             let ids = ids.as_ref().filter(|ids| step::within(ids.len(), MAX_NAMED_IDS));
-            let before = selected(self.db, relation, position - 1, ids, &mut self.remaining).await?;
-            let after = selected(self.db, relation, position, ids, &mut self.remaining).await?;
-            edits.extend(difference(before, after));
+            let selection = Selection { table: &table, place: &relation.place, ids };
+            selection.append_edits(self.db, position, &mut self.remaining, &mut edits).await?;
         }
         Ok(edits)
     }
@@ -781,13 +817,161 @@ mod tests {
         assert!(page.commitment().is_err());
     }
 
+    #[derive(Default)]
+    struct Pages {
+        head: u64,
+        rows: BTreeMap<u64, Vec<TypedRow>>,
+        closed: BTreeSet<Digest>,
+    }
+
+    impl Capture for Pages {
+        type Cursor = usize;
+
+        fn frontier(&self) -> Frontier {
+            Frontier { database: [7; 16], writer: [1; 32], incarnation: Some([2; 16]), head: self.head, floor: 0 }
+        }
+
+        fn closure_revision(&self) -> Digest { [6; 32] }
+
+        fn closed(&self, dependencies: &BTreeSet<Digest>) -> Result<BTreeSet<Digest>, Refusal> {
+            Ok(self.closed.intersection(dependencies).copied().collect())
+        }
+
+        async fn ancestry(&self, position: u64) -> Result<Option<Digest>, Refusal> {
+            Ok(Some([position as u8; 32]))
+        }
+
+        async fn stamp(&self, position: u64) -> Result<TimedCut, Refusal> {
+            use rtdb_storage_encoding::coord::Cut;
+            use rtdb_value::timestamp::Timestamp;
+            Ok(TimedCut { basis: Cut::new(self.frontier().database, position), system_time: Timestamp(position as i64) })
+        }
+
+        async fn describe(&self, table: &TableName, _: u64) -> Result<TableDef, Refusal> {
+            Ok(TableDef {
+                table: table.clone(), primary_key: vec!["_id".into()], columns: vec![], indexes: vec![],
+                valid_mode: ValidMode::Period, expires: false, partition_by: None,
+            })
+        }
+
+        async fn rows(&self, position: u64, population: Population<'_, usize>) -> Result<(Vec<TypedRow>, Option<usize>), Refusal> {
+            let rows = self.rows.get(&position).map_or(&[][..], Vec::as_slice);
+            let start = population.after.copied().unwrap_or_default();
+            let page = rows.get(start).cloned().into_iter().collect();
+            Ok((page, (start + 1 < rows.len()).then_some(start + 1)))
+        }
+    }
+
+    fn ready<T>(future: impl Future<Output = T> + Send) -> T {
+        use std::task::{Context, Poll, Waker};
+        let mut future = std::pin::pin!(future);
+        let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) else { panic!() };
+        value
+    }
+
+    fn row(id: u8, from: i64, to: Option<i64>) -> TypedRow {
+        use rtdb_schema::model::{PrimaryKey, ValidTime};
+        TypedRow {
+            key: PrimaryKey { prefix: vec![5], suffix: vec![id] }, valid: ValidTime { from, to },
+            units: [vec![id]].into(), expires: None, columns: BTreeMap::new(),
+        }
+    }
+
     #[test]
     fn transitions_preserve_both_sides_without_repeating_unchanged_values() {
-        let prior = Rows::from([([1; 32], vec![1]), ([2; 32], vec![2])]);
-        let next = Rows::from([([2; 32], vec![2]), ([3; 32], vec![3])]);
-        assert!(difference(prior.clone(), prior.clone()).is_empty());
-        let edits = difference(prior, next);
-        assert!(matches!(edits.as_slice(), [Edit::Put { before: None, after }, Edit::Remove(old)]
-            if old.key == [1; 32] && after.bytes == [3]));
+        let table = TableName::new("app", "orders").unwrap();
+        let selection = Selection { table: &table, place: &[5], ids: None };
+        let old = row(1, -8, Some(0));
+        let updated = row(1, -8, Some(-2));
+        let same = row(1, 0, None);
+        let deleted = [row(3, 0, None), row(2, 0, None)];
+        let added = [row(6, i64::MIN, None), row(4, 0, None)];
+        let db = Pages {
+            rows: [
+                (7, vec![deleted[0].clone(), same.clone(), old.clone(), deleted[1].clone()]),
+                (8, vec![updated.clone(), added[1].clone(), same, added[0].clone()]),
+            ].into(),
+            ..Pages::default()
+        };
+        let mut remaining = db.rows.values().flatten().map(|r| 64 + codec().serialize(&(&table, r)).unwrap().len()).sum();
+        let mut edits = vec![Edit::Remove(Record { key: [255; 32], bytes: vec![] })];
+        ready(selection.append_edits(&db, 8, &mut remaining, &mut edits)).unwrap();
+        assert_eq!(remaining, 0);
+        let [Edit::Remove(prefix), puts @ .., Edit::Remove(first), Edit::Remove(last)] = edits.as_slice() else { panic!() };
+        assert_eq!(prefix.key, [255; 32]);
+        let mut removed = [decode(&first.bytes).unwrap(), decode(&last.bytes).unwrap()];
+        assert!(first.key < last.key);
+        removed.sort_by_key(|r| r.key.clone());
+        assert_eq!(removed, [deleted[1].clone(), deleted[0].clone()]);
+        let mut inserted = Vec::new();
+        let mut changed = Vec::new();
+        let mut keys = Vec::new();
+        for edit in puts {
+            let Edit::Put { before, after } = edit else { panic!() };
+            keys.push(after.key);
+            match before {
+                Some(before) => {
+                    assert_eq!(before.key, after.key);
+                    changed.push((decode(&before.bytes).unwrap(), decode(&after.bytes).unwrap()));
+                }
+                None => inserted.push(decode(&after.bytes).unwrap()),
+            }
+        }
+        assert!(keys.is_sorted_by(|left, right| left < right));
+        assert_eq!(changed, [(old, updated)]);
+        inserted.sort_by_key(|r| r.key.clone());
+        assert_eq!(inserted, [added[1].clone(), added[0].clone()]);
+    }
+
+    #[test]
+    fn equal_images_drop_the_payload_but_still_charge_and_refuse_repeated_addresses() {
+        let table = TableName::new("app", "orders").unwrap();
+        let ids = [vec![1]].into();
+        let selection = Selection { table: &table, place: &[5], ids: Some(&ids) };
+        let same = row(1, 0, None);
+        let size = 64 + codec().serialize(&(&table, &same)).unwrap().len();
+        let mut budget = size;
+        let record = selection.hold(&same, &mut budget).unwrap();
+        let mut images = BTreeMap::from([(record.key, Image::Before(record.bytes.clone()))]);
+        let mut equal = Vec::new();
+        difference(&mut images, &mut equal, record).unwrap();
+        assert!(equal.is_empty());
+        assert!(matches!(images.first_key_value(), Some((_, Image::Seen))));
+        let run = |before, after, mut remaining| {
+            let db = Pages { rows: [(0, before), (1, after)].into(), ..Pages::default() };
+            let mut edits = Vec::new();
+            ready(selection.append_edits(&db, 1, &mut remaining, &mut edits)).map(|()| (edits.len(), remaining))
+        };
+        let one = vec![same.clone()];
+        let repeated = vec![same.clone(), same.clone()];
+        assert_eq!(run(one.clone(), one.clone(), size * 2), Ok((0, 0)));
+        assert_eq!(run(one.clone(), one.clone(), size * 2 - 1), Err(Refusal::TooLarge));
+        assert_eq!(run(one.clone(), repeated.clone(), size * 3 - 1), Err(Refusal::TooLarge));
+        assert_eq!(run(one.clone(), repeated.clone(), size * 3), Err(Refusal::InvalidHistory));
+        assert_eq!(run(vec![], repeated.clone(), size * 2), Err(Refusal::InvalidHistory));
+        assert_eq!(run(repeated, one.clone(), size * 3), Err(Refusal::InvalidHistory));
+        assert_eq!(run(one.clone(), vec![row(2, 0, None)], size * 2), Err(Refusal::InvalidHistory));
+        let mut other = same;
+        other.key.prefix = vec![6];
+        assert_eq!(run(one, vec![other], size * 2), Err(Refusal::InvalidHistory));
+    }
+
+    #[test]
+    fn baseline_orders_pages_and_refuses_a_late_duplicate_or_closed_unit() {
+        let table = TableName::new("app", "orders").unwrap();
+        let mut db = Pages {
+            rows: [(0, vec![row(2, 1, None), row(1, 2, None), row(2, -1, Some(1))])].into(),
+            ..Pages::default()
+        };
+        let read = |db: &Pages| ready(baseline_tracking(db, vec![relation(&table, &[5])], BTreeSet::new(), MAX_BYTES));
+        let (tip, baseline) = read(&db).unwrap();
+        assert_eq!(baseline.records.len(), 3);
+        assert!(baseline.records.is_sorted_by(|left, right| left.key < right.key));
+        assert_eq!(tip.dependencies, BTreeSet::from([unit_id(&[1]), unit_id(&[2])]));
+        db.closed.insert(unit_id(&[2]));
+        assert!(matches!(read(&db), Err(Refusal::InvalidHistory)));
+        db.closed.clear();
+        db.rows.get_mut(&0).unwrap().push(row(2, 1, Some(5)));
+        assert!(matches!(read(&db), Err(Refusal::InvalidHistory)));
     }
 }
