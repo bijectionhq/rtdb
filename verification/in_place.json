@@ -136830,6 +136830,13 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::operators::sort::flat_order::flat_order_step::bucket_work": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::byte_bucket": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::common_bytes": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::compare_suffixes": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::remaining_skew": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::terminal_bucket": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::use_byte_order": "rust/crates/query/src/operators/sort/flat_order_step.rs",
         "rtdb_query::judge::bounds::debits::joined": "rust/crates/query/src/judge/bounds/debits.rs",
         "rtdb_query::judge::bounds::debits::level_prefix": "rust/crates/query/src/judge/bounds/debits.rs",
         "rtdb_query::judge::bounds::debits::reaches": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -138613,6 +138620,48 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_byte_order_bucket_work": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::bucket_work",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "else if size > rows / 2",
+          "replace": "else if size >= rows / 2"
+        },
+        "query_byte_order_byte_bucket": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::byte_bucket",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "Some(byte) => byte as usize + 1",
+          "replace": "Some(byte) => byte as usize"
+        },
+        "query_byte_order_common_bytes": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::common_bytes",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "if prefix_byte(left, matched) != prefix_byte(right, matched)",
+          "replace": "if prefix_byte(left, matched) == prefix_byte(right, matched)"
+        },
+        "query_byte_order_compare_suffixes": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::compare_suffixes",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "    rows <= 48\n",
+          "replace": "    rows < 48\n"
+        },
+        "query_byte_order_remaining_skew": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::remaining_skew",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "if largest > rows - rows / 8 { remaining.checked_sub(largest) }",
+          "replace": "if largest >= rows - rows / 8 { remaining.checked_sub(largest) }"
+        },
+        "query_byte_order_terminal_bucket": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::terminal_bucket",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "    slot == null || slot == end\n",
+          "replace": "    slot == null && slot == end\n"
+        },
+        "query_byte_order_use_byte_order": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::use_byte_order",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "    rows >= 2048\n",
+          "replace": "    rows > 2048\n"
+        },
         "query_history_page_serves_revoked_lease": {
           "function": "rtdb_query::point_read::entity_history::entity_history_step::serves_page",
           "file": "rust/crates/query/src/point_read/entity_history_step.rs",

@@ -27239,6 +27239,7 @@ rust/crates/query/src/operators/runtime_schema.rs	dependent_relation	shell	Binds
 rust/crates/query/src/operators/runtime_schema.rs	dependent_schema	shell	Supplies the mark condition and comparison to after_filter_step against the combined schema or delegates to the apply result schema.
 rust/crates/query/src/operators/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
 rust/crates/query/src/operators/runtime_schema.rs	emit	shell	with_parameter of the verified schema_step counts the reservation; reserves once and emits the root
+rust/crates/query/src/operators/runtime_schema.rs	emit_in	shell	Folds retained sizes through schema_step::with_parameter, reserves the bound and supplies the emitter with the parameter map.
 rust/crates/query/src/operators/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
 rust/crates/query/src/operators/runtime_schema.rs	expression_type_at	shell	Loads column and literal types, resolves parameters with parameter_type and supplies outer_scope lookups to resolved_type.
 rust/crates/query/src/operators/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
@@ -27348,6 +27349,10 @@ rust/crates/query/src/operators/sort/batches.rs	supports	shell	thin sort batches
 rust/crates/query/src/operators/sort/batches.rs	take_offset_usize	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	types_cover_scalar	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
 rust/crates/query/src/operators/sort/batches.rs	working_set	shell	thin sort batches wrapper delegating top-K retention, block/tail spill triggers, retained pruning, semantic page sizing, merge sizing, offset stepping, run capacity/advance, and semantic slicing to batches_step
+rust/crates/query/src/operators/sort/byte_order.rs	bucket	shell	Borrows the next optional cell byte for byte_bucket to rank NULL, end and real symbols.
+rust/crates/query/src/operators/sort/byte_order.rs	partition	shell	Polls cancellation, sorts leaves selected by compare_suffixes and scatters byte_bucket ranks. Uses terminal_bucket, remaining_skew and bucket_work to schedule child slices.
+rust/crates/query/src/operators/sort/byte_order.rs	skip_common	shell	Polls cancellation while narrowing borrowed suffixes to the length from common_bytes on prefix mismatch.
+rust/crates/query/src/operators/sort/byte_order.rs	try_order	shell	Allocates ordinal and scratch buffers after use_byte_order admits the block and forwards partition progress or cancellation.
 rust/crates/query/src/operators/sort/flat_order.rs	append	shell	Polls cancellation and appends borrowed cells from the bound Arrow reader.
 rust/crates/query/src/operators/sort/flat_order.rs	bind	shell	Downcasts the Arrow storage selected by the key kind after kind_fits accepts the logical type.
 rust/crates/query/src/operators/sort/flat_order.rs	bytes	shell	Borrows the bytes of a variable or fixed binary cell for a full comparison.

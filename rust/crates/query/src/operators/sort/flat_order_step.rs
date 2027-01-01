@@ -162,6 +162,62 @@ pub(super) fn radix_bucket(word: Option<u64>, shift: u64, descending: bool, null
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rows >= 2048,
+))]
+pub(super) fn use_byte_order(rows: usize) -> bool {
+    rows >= 2048
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rows <= 48,
+))]
+pub(super) fn compare_suffixes(rows: usize) -> bool {
+    rows <= 48
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= left.len() && out <= right.len(),
+        forall|i: int| 0 <= i < out ==> #[trigger] left@[i] == right@[i],
+        out < left.len() && out < right.len() ==> left@[out as int] != right@[out as int],
+))]
+pub(super) fn common_bytes(left: &[u8], right: &[u8]) -> usize {
+    let mut matched = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            matched <= left.len() && matched <= right.len(),
+            forall|i: int| 0 <= i < matched ==> #[trigger] left@[i] == right@[i],
+        decreases left.len() - matched,
+    ))]
+    while matched < left.len() && matched < right.len() {
+        if prefix_byte(left, matched) != prefix_byte(right, matched) { return matched; }
+        matched += 1;
+    }
+    matched
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (slot == null || slot == end),
+))]
+pub(super) fn terminal_bucket(slot: usize, null: usize, end: usize) -> bool {
+    slot == null || slot == end
+}
+
+pub(super) enum BucketWork { Done, Recurse, Tail }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Done <==> (terminal || size <= 1),
+        out is Recurse <==> (!terminal && 1 < size <= rows / 2),
+        out is Tail <==> (!terminal && size > 1 && size > rows / 2),
+))]
+pub(super) fn bucket_work(size: usize, rows: usize, terminal: bool) -> BucketWork {
+    if terminal || size <= 1 { BucketWork::Done }
+    else if size > rows / 2 { BucketWork::Tail }
+    else { BucketWork::Recurse }
+}
+
 /// None is SQL NULL. Some(None) is the end of a present value, distinct from a zero byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -193,6 +249,29 @@ pub(super) fn remaining_skew(remaining: usize, rows: usize, largest: usize) -> O
 #[cfg(test)]
 mod radix_tests {
     use super::*;
+
+    #[test]
+    fn byte_order_boundaries_and_tail_selection() {
+        assert!(!use_byte_order(2047));
+        assert!(use_byte_order(2048));
+        assert!(compare_suffixes(48));
+        assert!(!compare_suffixes(49));
+        assert!(terminal_bucket(257, 257, 0));
+        assert!(terminal_bucket(0, 257, 0));
+        assert!(!terminal_bucket(1, 257, 0));
+        assert!(matches!(bucket_work(50, 50, true), BucketWork::Done));
+        assert!(matches!(bucket_work(1, 50, false), BucketWork::Done));
+        assert!(matches!(bucket_work(25, 50, false), BucketWork::Recurse));
+        assert!(matches!(bucket_work(26, 50, false), BucketWork::Tail));
+    }
+
+    #[test]
+    fn common_bytes_stops_at_first_difference_or_either_end() {
+        assert_eq!(common_bytes(b"abc", b"axc"), 1);
+        assert_eq!(common_bytes(b"ab", b"abc"), 2);
+        assert_eq!(common_bytes(b"abc", b"ab"), 2);
+        assert_eq!(common_bytes(b"", b""), 0);
+    }
 
     #[test]
     fn radix_requires_large_narrow_word_blocks() {

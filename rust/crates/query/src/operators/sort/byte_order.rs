@@ -2,12 +2,15 @@
 //! Each pass separates NULL, the end of a value and all 256 possible next bytes.
 //! Only values sharing a real byte can need another pass.
 
-use super::flat_order_step::{byte_bucket, remaining_skew};
+use super::flat_order_step::{
+    BucketWork, bucket_work, byte_bucket, common_bytes, compare_suffixes, remaining_skew,
+    terminal_bucket, use_byte_order,
+};
 
 pub(super) fn try_order<E>(
     cells: &[Option<&[u8]>], descending: bool, nulls_first: bool, check: impl Fn() -> Result<(), E>,
 ) -> Result<Option<Vec<usize>>, E> {
-    if cells.len() < 2048 { return Ok(None); }
+    if !use_byte_order(cells.len()) { return Ok(None); }
     let mut keys = ByteKeys { cells, descending, nulls_first, check, skew_budget: cells.len() };
     let mut order: Vec<_> = (0..cells.len()).collect();
     let mut scratch = vec![0; cells.len()];
@@ -45,7 +48,7 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
             for &row in chunk {
                 let value = suffix(row);
                 if !value.starts_with(common) {
-                    let matched = common.iter().zip(value).take_while(|(a, b)| a == b).count();
+                    let matched = common_bytes(common, value);
                     common = &common[..matched];
                 }
                 if common.is_empty() { return Ok(start); }
@@ -57,9 +60,9 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
     fn partition(&mut self, mut order: &mut [usize], mut scratch: &mut [usize], mut prefix: usize) -> Result<Progress, E> {
         let null = byte_bucket(None, self.descending, self.nulls_first);
         let end = byte_bucket(Some(None), self.descending, self.nulls_first);
-        let terminal = |slot| slot == null || slot == end;
+        let terminal = |slot| terminal_bucket(slot, null, end);
         loop {
-            if order.len() <= 48 {
+            if compare_suffixes(order.len()) {
                 (self.check)()?;
                 // Only real bytes recurse. The input ordinal breaks exact ties.
                 let suffix = |row: usize| self.cells[row].map(|bytes| &bytes[prefix..]);
@@ -112,11 +115,13 @@ impl<E, C: Fn() -> Result<(), E>> ByteKeys<'_, C> {
             let mut large = None;
             let mut from = 0;
             for (slot, &to) in offsets.iter().enumerate() {
-                if to - from > 1 && !terminal(slot) {
-                    if to - from > order.len() / 2 {
-                        large = Some(from..to);
-                    } else if let Progress::Skewed = self.partition(&mut order[from..to], &mut scratch[from..to], prefix)? {
-                        return Ok(Progress::Skewed);
+                match bucket_work(to - from, order.len(), terminal(slot)) {
+                    BucketWork::Done => {}
+                    BucketWork::Tail => large = Some(from..to),
+                    BucketWork::Recurse => {
+                        if let Progress::Skewed = self.partition(&mut order[from..to], &mut scratch[from..to], prefix)? {
+                            return Ok(Progress::Skewed);
+                        }
                     }
                 }
                 from = to;
