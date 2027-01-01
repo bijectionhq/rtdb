@@ -154,9 +154,8 @@ impl SubmitFrame {
     pub fn encode(&self) -> Result<Vec<u8>> {
         if let BatchOutcome::Writes { writes, adds, erasures, .. } = &self.outcome
             && self.reclaimed_bounds.is_empty()
-            && adds.is_empty()
         {
-            return Ok(self.encode_writes_direct(writes, erasures));
+            return Ok(self.encode_writes_direct(writes, adds, erasures));
         }
         self.encode_via_prost()
     }
@@ -179,16 +178,18 @@ impl SubmitFrame {
         Ok(frame.encode_to_vec())
     }
 
-    /// Streams `proto::SubmitFrame` (with `Outcome::Writes` and no adds/reclaimed bounds) directly
+    /// Streams `proto::SubmitFrame` (with `Outcome::Writes` and no reclaimed bounds) directly
     /// into a single `Vec<u8>` in prost's exact ascending tag order, avoiding intermediate proto structs.
-    fn encode_writes_direct(&self, writes: &[Write], erasures: &[[u8; 16]]) -> Vec<u8> {
+    fn encode_writes_direct(&self, writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]]) -> Vec<u8> {
         use crate::family::request::recorded::{
             encode_bytes_field, encode_optional_bytes, encode_optional_varint, write_submessage,
         };
         use rtdb_scalar::varint::zigzag;
 
         let fields = self.order.fields();
-        let mut out = Vec::with_capacity(256 + writes.len().saturating_mul(160) + erasures.len().saturating_mul(36));
+        let capacity = 256usize.saturating_add(writes.len().saturating_mul(160))
+            .saturating_add(adds.len().saturating_mul(19)).saturating_add(erasures.len().saturating_mul(18));
+        let mut out = Vec::with_capacity(capacity);
         // Ascending prost tag order for SubmitFrame:
         // 1 database_id, 2 predecessor_position, 3 predecessor_time, 4 position, 5 time, 6 observed,
         // 7 principal, 8 retry_key, 9 fingerprint, 10 outcome::Writes, 13 publication_manifest,
@@ -203,7 +204,7 @@ impl SubmitFrame {
         encode_bytes_field(7, &self.principal, &mut out);
         encode_bytes_field(8, self.retry_key().as_bytes(), &mut out);
         encode_bytes_field(9, &self.fingerprint, &mut out);
-        write_submessage(10, &mut out, |buf| encode_applied(writes, erasures, buf));
+        write_submessage(10, &mut out, |buf| encode_applied(writes, adds, erasures, buf));
         encode_optional_bytes(13, self.publication_manifest.as_ref().map(<[u8; 32]>::as_slice), &mut out);
         encode_optional_bytes(20, self.metadata_digest.as_ref().map(<[u8; 32]>::as_slice), &mut out);
         encode_optional_varint(21, fields.effective_observed.map(zigzag), &mut out);
@@ -417,61 +418,46 @@ fn invalid_frame() -> Anomaly {
     )
 }
 
-/// The `Writes` message of a batch without counter adds: writes(2), then erasures(5).
-fn encode_applied(writes: &[Write], erasures: &[[u8; 16]], out: &mut Vec<u8>) {
+/// The Writes message in field order, including a zero effective delta for a recorded add.
+fn encode_applied(writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]], out: &mut Vec<u8>) {
     use crate::family::request::recorded::{encode_bytes_field, encode_length_delimited_msg};
-    for write in writes {
-        if !try_encode_write_entry(write, out) {
-            encode_length_delimited_msg(2, &typed::write(write), out);
-        }
-    }
-    for id in erasures {
-        encode_bytes_field(5, id, out);
-    }
+    for write in writes { encode_write_entry(write, out); }
+    for add in adds { encode_length_delimited_msg(3, &typed::add_result(add), out); }
+    for id in erasures { encode_bytes_field(5, id, out); }
 }
 
-/// Encodes common `Write` variants (`Put` with scalar columns, `SetGlobal`) directly into
-/// `Writes.writes` (tag 2) in prost's exact ascending tag order. Returns `false` and restores
-/// `out` when a write needs the full prost fallback.
-fn try_encode_write_entry(write: &Write, out: &mut Vec<u8>) -> bool {
-    use crate::family::request::recorded::{encode_bytes_field, encode_table, try_write_submessage, write_submessage};
+fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
+    use crate::family::request::recorded::{encode_bytes_field, encode_length_delimited_msg, encode_table, write_submessage};
     match write {
-        // Writes.writes = tag 2 -> Write.put = tag 4 -> Put { table = 1, row = 2 }
-        Write::Put { table, row } => try_write_submessage(2, out, |entry| try_write_submessage(4, entry, |put| {
+        Write::Put { table, row } => write_submessage(2, out, |entry| write_submessage(4, entry, |put| {
             write_submessage(1, put, |named| encode_table(table, named));
-            try_write_submessage(2, put, |buf| encode_typed_row(row, buf))
+            write_submessage(2, put, |buf| encode_typed_row(row, buf));
         })),
-        // Writes.writes = tag 2 -> Write.set_global = tag 9 -> SetGlobal { key = 1, value_digest = 2 }
-        Write::SetGlobal { key, value_digest } => {
-            write_submessage(2, out, |entry| write_submessage(9, entry, |global| {
-                encode_bytes_field(1, key, global);
-                encode_bytes_field(2, value_digest, global);
-            }));
-            true
-        }
+        Write::SetGlobal { key, value_digest } => write_submessage(2, out, |entry| write_submessage(9, entry, |global| {
+            encode_bytes_field(1, key, global);
+            encode_bytes_field(2, value_digest, global);
+        })),
         Write::InstantSeries(_) | Write::Define { .. } | Write::Drop(_) | Write::Delete { .. }
-        | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::Erase { .. } => false,
+        | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::Erase { .. } => {
+            encode_length_delimited_msg(2, &typed::write(write), out);
+        }
     }
 }
 
 /// Ascending prost tag order for `TypedRow`: 3 units, 4 valid, 5 expires, 6 columns, 7 units_count, 8 primary_key.
-fn encode_typed_row(row: &rtdb_schema::model::Row, out: &mut Vec<u8>) -> bool {
+fn encode_typed_row(row: &rtdb_schema::model::Row, out: &mut Vec<u8>) {
     use crate::family::request::recorded::{
-        encode_bytes_field, encode_optional_varint, encode_row_key, encode_scalar_value, encode_valid_time,
-        encode_varint_field, try_write_submessage, write_submessage,
+        encode_bytes_field, encode_optional_varint, encode_row_key, encode_typed_field, encode_valid_time,
+        encode_varint_field, write_submessage,
     };
     for unit in &row.units {
         encode_bytes_field(3, unit, out);
     }
     write_submessage(4, out, |buf| encode_valid_time(row.valid, buf));
     encode_optional_varint(5, row.expires.map(rtdb_scalar::varint::zigzag), out);
-    let complete = row.columns.iter().all(|(name, value)| try_write_submessage(6, out, |column| {
-        encode_bytes_field(1, name.as_bytes(), column);
-        try_write_submessage(2, column, |buf| encode_scalar_value(value, buf))
-    }));
+    for (name, value) in &row.columns { encode_typed_field(6, name, value, out); }
     encode_varint_field(7, row.units.len() as u64, out);
-    encode_row_key(&row.key, out);
-    complete
+    encode_row_key(8, &row.key, out);
 }
 
 #[cfg(test)]
@@ -736,12 +722,12 @@ mod tests {
 
     #[test]
     fn direct_submit_frame_encode_matches_prost_byte_for_byte() {
-        use rtdb_schema::model::{F64, PrimaryKey, Row, ValidTime, Value};
+        use rtdb_schema::model::{F32, F64, PrimaryKey, Row, ValidTime, Value};
         use std::collections::{BTreeMap, BTreeSet};
 
         let table = TableName::new("app", "orders").unwrap();
         let row1 = Row {
-            key: PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"ord-1".to_vec() },
+            key: PrimaryKey { prefix: b"tenant\0a".to_vec(), suffix: b"ord\0\xff".to_vec() },
             units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
             valid: ValidTime { from: 100, to: Some(250) },
             expires: Some(500),
@@ -753,6 +739,11 @@ mod tests {
                 ("raw".into(), Value::Binary(vec![1, 2, 3])),
                 ("ts".into(), Value::Timestamp(999)),
                 ("empty".into(), Value::Null),
+                ("nested".into(), Value::List(vec![Value::Struct(BTreeMap::from([
+                    ("balance".into(), Value::Decimal { scale: 3, unscaled: -7 }),
+                    ("point".into(), Value::Point { lon: F64(-0.0), lat: F64(0.0) }),
+                    ("vector".into(), Value::Vector(vec![F32(2.0), F32(-0.0)])),
+                ]))])),
             ]),
         };
         let row2 = Row {
@@ -776,6 +767,16 @@ mod tests {
         let expected = wire.encode_to_vec();
         let frame = SubmitFrame::decode(&expected).unwrap();
         assert_eq!(frame.encode().unwrap(), frame.encode_via_prost().unwrap());
+        assert_eq!(frame.encode().unwrap(), expected);
+
+        let Some(proto::submit_frame::Outcome::Writes(body)) = wire.outcome.as_mut() else { unreachable!() };
+        body.adds = [
+            AddResult { mutation_ordinal: 0, effective_delta: 0 },
+            AddResult { mutation_ordinal: u32::MAX, effective_delta: i64::MIN },
+        ].iter().map(typed::add_result).collect();
+        body.erasures = vec![vec![0; 16], vec![1; 16]];
+        let expected = wire.encode_to_vec();
+        let frame = SubmitFrame::decode(&expected).unwrap();
         assert_eq!(frame.encode().unwrap(), expected);
     }
 

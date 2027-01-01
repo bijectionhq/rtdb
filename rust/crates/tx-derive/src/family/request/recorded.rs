@@ -86,38 +86,38 @@ fn encode_optional_instant(tag: u32, instant: Option<rtdb_submit::submit::Instan
     }
 }
 
-fn try_encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
+fn encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
     // RequestArm.ops = tag 1 -> Mutation.put = tag 3 -> Put { table = 1, row = 2 }
-    try_write_submessage(1, out, |op| try_write_submessage(3, op, |put| {
+    write_submessage(1, out, |op| write_submessage(3, op, |put| {
         write_submessage(1, put, |named| encode_table(table, named));
-        try_write_submessage(2, put, |buf| encode_put_row(row, buf))
+        write_submessage(2, put, |buf| encode_put_row(row, buf));
     }))
 }
 
 /// Ascending prost tag order for `PutRow`: scope_keys(3), valid_from(4), valid_to(5), expires(6), columns(7), primary_key(8).
-fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
+fn encode_put_row(row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) {
     for unit in &row.units {
         encode_bytes_field(3, unit, out);
     }
     encode_optional_instant(4, row.valid_from, out);
     encode_optional_instant(5, row.valid_to, out);
     encode_optional_instant(6, row.expires, out);
-    let complete = row.columns.iter().all(|(name, term)| try_write_submessage(7, out, |column| {
-        encode_bytes_field(1, name.as_bytes(), column);
-        try_write_submessage(2, column, |buf| encode_term(term, buf))
-    }));
-    encode_row_key(&row.key, out);
-    complete
+    for (name, term) in &row.columns {
+        write_submessage(7, out, |column| {
+            encode_bytes_field(1, name.as_bytes(), column);
+            write_submessage(2, column, |buf| encode_term(term, buf));
+        });
+    }
+    encode_row_key(8, &row.key, out);
 }
 
-fn encode_term(term: &rtdb_submit::submit::Term, out: &mut Vec<u8>) -> bool {
+fn encode_term(term: &rtdb_submit::submit::Term, out: &mut Vec<u8>) {
     use rtdb_submit::submit::Term;
     match term {
-        Term::Value(value) => return try_write_submessage(1, out, |buf| encode_scalar_value(value, buf)),
+        Term::Value(value) => write_submessage(1, out, |buf| encode_typed_value(value, buf)),
         Term::CommitTime { plus_micros } => encode_varint_field(2, zigzag(*plus_micros), out),
         Term::CommitPosition => encode_bytes_field(3, &[], out),
     }
-    true
 }
 
 pub(crate) fn encode_table(table: &rtdb_schema::model::TableName, out: &mut Vec<u8>) {
@@ -125,9 +125,12 @@ pub(crate) fn encode_table(table: &rtdb_schema::model::TableName, out: &mut Vec<
     encode_bytes_field(2, table.name.as_bytes(), out);
 }
 
-/// The primary key of a row, which is field 8 of every row message that is streamed.
-pub(crate) fn encode_row_key(key: &rtdb_schema::model::PrimaryKey, out: &mut Vec<u8>) {
-    rtdb_storage_encoding::row_key::with_row_key(&key.prefix, &key.suffix, |bytes| encode_bytes_field(8, bytes, out));
+/// Write the ordered place and opaque suffix directly into the key's byte field.
+pub(crate) fn encode_row_key(tag: u32, key: &rtdb_schema::model::PrimaryKey, out: &mut Vec<u8>) {
+    write_submessage(tag, out, |buf| {
+        rtdb_storage_encoding::index_key::ordered_bytes(&key.prefix, buf);
+        buf.extend_from_slice(&key.suffix);
+    });
 }
 
 /// A `TypedValidTime`: from(1), then to(2) or unbounded(3).
@@ -140,8 +143,8 @@ pub(crate) fn encode_valid_time(valid: rtdb_schema::model::ValidTime, out: &mut 
 }
 
 fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
-    if let Mutation::Put { table, row } = op && try_encode_put_mutation(table, row, out) {
-        return;
+    if let Mutation::Put { table, row } = op {
+        return encode_put_mutation(table, row, out);
     }
     let msg = typed::mutation(op);
     encode_length_delimited_msg(1, &msg, out);
@@ -198,7 +201,7 @@ pub(crate) fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&
 }
 
 /// Writes a submessage whole, or takes back every byte of it where `write` says that it did not write all.
-pub(crate) fn try_write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>) -> bool) -> bool {
+fn try_write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>) -> bool) -> bool {
     let start = out.len();
     let mut complete = false;
     write_submessage(tag, out, |buf| complete = write(buf));
@@ -229,42 +232,49 @@ pub(crate) fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
     prost::encoding::encode_varint(value, out);
 }
 
-/// The proto tag and the bytes of a scalar that is written as its bytes.
-fn scalar_bytes(val: &rtdb_schema::model::Value) -> Option<(u32, &[u8])> {
-    use rtdb_schema::model::Value as TV;
-    match val {
-        TV::Null => Some((1, &[])),
-        TV::Utf8(s) => Some((5, s.as_bytes())),
-        TV::Binary(b) => Some((6, b)),
-        TV::Id(b) => Some((8, b)),
-        TV::Geometry(b) => Some((14, b)),
-        _ => None,
+/// The same TypedValue for a mutation, a guard operand and the corresponding applied row.
+fn encode_typed_value(value: &rtdb_schema::model::Value, out: &mut Vec<u8>) {
+    use rtdb_schema::model::Value;
+    match value {
+        Value::Null => encode_bytes_field(1, &[], out),
+        Value::Bool(v) => encode_varint_field(2, u64::from(*v), out),
+        Value::Int64(v) => encode_varint_field(3, zigzag(*v), out),
+        Value::Float64(v) => prost::encoding::fixed64::encode(4, &v.bits(), out),
+        Value::Utf8(text) => encode_bytes_field(5, text.as_bytes(), out),
+        Value::Binary(bytes) => encode_bytes_field(6, bytes, out),
+        Value::Timestamp(v) => encode_varint_field(7, zigzag(*v), out),
+        Value::Id(id) => encode_bytes_field(8, id, out),
+        Value::Vector(values) => write_submessage(9, out, |buf| {
+            if values.is_empty() { return; }
+            let bytes = values.len().saturating_mul(std::mem::size_of::<u32>());
+            prost::encoding::encode_key(1, prost::encoding::WireType::LengthDelimited, buf);
+            prost::encoding::encode_varint(bytes as u64, buf);
+            buf.reserve(bytes);
+            for item in values { buf.extend_from_slice(&item.bits().to_le_bytes()); }
+        }),
+        Value::Point { lon, lat } => write_submessage(10, out, |buf| {
+            prost::encoding::fixed64::encode(1, &lon.bits(), buf);
+            prost::encoding::fixed64::encode(2, &lat.bits(), buf);
+        }),
+        Value::List(items) => write_submessage(11, out, |buf| {
+            for item in items { write_submessage(1, buf, |nested| encode_typed_value(item, nested)); }
+        }),
+        Value::Struct(fields) => write_submessage(12, out, |buf| {
+            for (name, value) in fields { encode_typed_field(1, name, value, buf); }
+        }),
+        Value::Decimal { scale, unscaled } => write_submessage(13, out, |buf| {
+            encode_bytes_field(1, &unscaled.to_be_bytes(), buf);
+            encode_varint_field(2, u64::from(*scale), buf);
+        }),
+        Value::Geometry(wkb) => encode_bytes_field(14, wkb, out),
     }
 }
 
-/// The proto tag and the number of a scalar that is written as a varint.
-fn scalar_varint(val: &rtdb_schema::model::Value) -> Option<(u32, u64)> {
-    use rtdb_schema::model::Value as TV;
-    match val {
-        TV::Bool(v) => Some((2, u64::from(*v))),
-        TV::Int64(v) => Some((3, zigzag(*v))),
-        TV::Timestamp(v) => Some((7, zigzag(*v))),
-        _ => None,
-    }
-}
-
-pub(crate) fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
-    if let Some((tag, bytes)) = scalar_bytes(val) {
-        encode_bytes_field(tag, bytes, out);
-    } else if let Some((tag, number)) = scalar_varint(val) {
-        encode_varint_field(tag, number, out);
-    } else if let rtdb_schema::model::Value::Float64(v) = val {
-        prost::encoding::encode_key(4, prost::encoding::WireType::SixtyFourBit, out);
-        out.extend_from_slice(&v.0.to_bits().to_le_bytes());
-    } else {
-        return false;
-    }
-    true
+pub(crate) fn encode_typed_field(tag: u32, name: &str, value: &rtdb_schema::model::Value, out: &mut Vec<u8>) {
+    write_submessage(tag, out, |field| {
+        encode_bytes_field(1, name.as_bytes(), field);
+        write_submessage(2, field, |buf| encode_typed_value(value, buf));
+    });
 }
 
 fn encode_column(col: &rtdb_read::filter::Column, out: &mut Vec<u8>) {
@@ -293,11 +303,12 @@ fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>)
 fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
     use rtdb_read::filter::Filter;
     let Filter::Compare { column, op, value } = filter else { return false };
-    try_write_submessage(1, out, |buf| {
+    write_submessage(1, out, |buf| {
         write_submessage(1, buf, |column_buf| encode_column(column, column_buf));
         encode_varint_field(2, words::compare(*op) as u64, buf);
-        try_write_submessage(3, buf, |value_buf| encode_scalar_value(value, value_buf))
-    })
+        write_submessage(3, buf, |value_buf| encode_typed_value(value, value_buf));
+    });
+    true
 }
 
 /// Writes in the ascending tag order of `prost`: table(1), valid(4), filter(5), partition_in(50), partition_prefixes(51).
@@ -916,8 +927,23 @@ mod tests {
     }
 
     #[test]
+    fn packed_vectors_cross_each_length_boundary_without_changing_their_bits() {
+        use rtdb_schema::model::{F32, Value};
+
+        for count in [0, 1, 31, 32, 4095, 4096] {
+            let components = [F32(-0.0), F32::of_bits(0x7fc0_0001), F32(1.5)];
+            let value = Value::Vector(components.into_iter().cycle().take(count).collect());
+            let mut bytes = vec![0x42];
+            encode_typed_value(&value, &mut bytes);
+            let mut expected = vec![0x42];
+            typed::value(&value).encode_raw(&mut expected);
+            assert_eq!(bytes, expected, "{count} components");
+        }
+    }
+
+    #[test]
     fn streaming_put_arm_and_recorded_submission_match_prost_byte_for_byte() {
-        use rtdb_schema::model::{F64, PrimaryKey, Value};
+        use rtdb_schema::model::{F32, F64, PrimaryKey, Value};
         use rtdb_submit::submit::{Blinding, HistoryWindow, Instant, PutRow, Term};
         use std::collections::{BTreeMap, BTreeSet};
 
@@ -925,7 +951,7 @@ mod tests {
         let put = Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                key: PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"order-42".to_vec() },
+                key: PrimaryKey { prefix: b"tenant\0a".to_vec(), suffix: b"order\0\xff".to_vec() },
                 units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
                 valid_from: Some(Instant::At(100)),
                 valid_to: Some(Instant::CommitTime { plus_micros: 500 }),
@@ -941,6 +967,15 @@ mod tests {
                     ("h_id".into(), Term::Value(Value::Id(vec![9, 8, 7]))),
                     ("i_time".into(), Term::CommitTime { plus_micros: -42 }),
                     ("j_pos".into(), Term::CommitPosition),
+                    ("k_data".into(), Term::Value(Value::Struct(BTreeMap::from([
+                        ("items".into(), Value::List(vec![
+                            Value::Point { lon: F64(-0.0), lat: F64(0.0) },
+                            Value::Decimal { scale: 0, unscaled: -129 },
+                            Value::Vector(vec![F32(-0.0), F32::of_bits(0x7fc0_0001)]),
+                        ])),
+                        ("empty".into(), Value::Vector(Vec::new())),
+                        ("geometry".into(), Value::Geometry(vec![0, 0xff])),
+                    ])))),
                 ]),
             },
         };
