@@ -128152,7 +128152,10 @@
         "rtdb_operator_client::connection_step::connection_calls": "rust/crates/operator-client/src/connection_step.rs",
         "rtdb_operator_client::connection_step::connection_streams": "rust/crates/operator-client/src/connection_step.rs",
         "rtdb_operator_client::connection_step::queued_connections": "rust/crates/operator-client/src/connection_step.rs",
-        "rtdb_operator_client::connection_step::worded": "rust/crates/operator-client/src/connection_step.rs"
+        "rtdb_operator_client::connection_step::worded": "rust/crates/operator-client/src/connection_step.rs",
+        "rtdb_operator_client::operator_step::restore_evidence": "rust/crates/operator-client/src/operator_step.rs",
+        "rtdb_operator_client::operator_step::role_number": "rust/crates/operator-client/src/operator_step.rs",
+        "rtdb_operator_client::operator_step::unary_reply": "rust/crates/operator-client/src/operator_step.rs"
       },
       "controls": {
         "operator_unknown_rpc": {
@@ -128330,6 +128333,27 @@
           "find": "Some(flushed) => flushed,",
           "replace": "Some(_) => true,",
           "defect": "Report a flush that did not happen."
+        },
+        "operator_client_restore_evidence_l2": {
+          "function": "rtdb_operator_client::operator_step::restore_evidence",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
+          "find": "Some((r, p, m)),\n        (Err",
+          "replace": "None,\n        (Err",
+          "defect": "Discard valid restore evidence"
+        },
+        "operator_client_role_number_l2": {
+          "function": "rtdb_operator_client::operator_step::role_number",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
+          "find": "MemberRole::Worker => 2",
+          "replace": "MemberRole::Worker => 1",
+          "defect": "Encode worker as node"
+        },
+        "operator_client_unary_reply_l2": {
+          "function": "rtdb_operator_client::operator_step::unary_reply",
+          "file": "rust/crates/operator-client/src/operator_step.rs",
+          "find": "Some(reply) => Ok(reply),\n        None",
+          "replace": "Some(reply) => Err(()),\n        None",
+          "defect": "Reject a well formed unary reply"
         }
       }
     },

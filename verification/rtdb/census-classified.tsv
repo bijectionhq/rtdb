@@ -1930,15 +1930,22 @@ rust/crates/maintenance/src/job.rs	table	shell	borrows the table of the job vari
 rust/crates/maintenance/src/unjudged_row.rs	fmt	shell	Formats the row id, column and location of an unreadable cell.
 rust/crates/operator-client/src/commands.rs	account	shell	Copies account name, revision and state into the wire record.
 rust/crates/operator-client/src/commands.rs	cell_account	shell	Reads the nonzero revision and explicit state bit into a domain account.
+rust/crates/operator-client/src/commands.rs	create_request	shell	Copies the create fields into the corresponding protobuf request.
 rust/crates/operator-client/src/commands.rs	db	shell	Wraps the validated UUID as a database.
+rust/crates/operator-client/src/commands.rs	declare_loss_request	shell	Copies the declare_loss fields into the corresponding protobuf request.
 rust/crates/operator-client/src/commands.rs	decode_reply	shell	Decodes required fields and outcome variants using optional, account_edit and first_account for account records and pages.
+rust/crates/operator-client/src/commands.rs	drop_database_request	shell	Copies the drop_database fields into the corresponding protobuf request.
 rust/crates/operator-client/src/commands.rs	encode_reply	shell	Maps operator outcomes to the matching envelopes and uses edit_reply to encode the account record and conflict bit.
+rust/crates/operator-client/src/commands.rs	fork_request	shell	Encodes the cut admitted by fork_time.
 rust/crates/operator-client/src/commands.rs	id	shell	Copies the database UUID bytes.
 rust/crates/operator-client/src/commands.rs	optional	shell	Passes presence and the nested decode result to optional_field.
 rust/crates/operator-client/src/commands.rs	pool	shell	Wraps the supplied pool name.
+rust/crates/operator-client/src/commands.rs	raise_stale_work_bound_request	shell	Copies the raise_stale_work_bound fields into the corresponding protobuf request.
 rust/crates/operator-client/src/commands.rs	restore	shell	Reads the required restore basis and decodes the target with db.
 rust/crates/operator-client/src/commands.rs	restore_basis	shell	Encodes the standalone commit or the suspension epoch, key and fence.
-rust/crates/operator-client/src/commands.rs	send	shell	Routes each request to its unary method with the same checked reply decoding, using fork_time to validate the cut.
+rust/crates/operator-client/src/commands.rs	restore_request	shell	Copies the restore fields into the corresponding protobuf request.
+rust/crates/operator-client/src/commands.rs	send	shell	Routes typed requests and maps unary_reply failures to data loss.
+rust/crates/operator-client/src/commands.rs	settle_member_request	shell	Copies the settle_member fields into the corresponding protobuf request.
 rust/crates/operator-client/src/commands.rs	uuid	shell	Builds the UUID from the exact nonzero bytes admitted by named_database.
 rust/crates/operator-client/src/commands/evidence.rs	bytes	shell	Copies the UUID bytes into the wire field.
 rust/crates/operator-client/src/commands/evidence.rs	decode_reply	shell	Decodes the tagged quarantine or lost erase reply through db, optional and the nested evidence codecs.
@@ -1954,13 +1961,14 @@ rust/crates/operator-client/src/commands/members.rs	advertised	shell	Calls membe
 rust/crates/operator-client/src/commands/members.rs	decode_reply	shell	Reassembles membership and key replies with advertised, optional and kek, propagating conversion failures.
 rust/crates/operator-client/src/commands/members.rs	encode_reply	shell	Maps pool lists, populations, settled members and key orders to their matching wire replies.
 rust/crates/operator-client/src/commands/members.rs	kek	shell	Reads the ordered and optional settled author records with the pool and key generations.
-rust/crates/operator-client/src/commands/members.rs	member	shell	Encodes each role and standing as its corresponding protobuf variant and copies the instance and evidence.
+rust/crates/operator-client/src/commands/members.rs	member	shell	Uses role_number and the protobuf standing constants and copies the evidence.
 rust/crates/operator-client/src/commands/members.rs	order	shell	Copies the key order, its author and optional settlement into wire fields.
+rust/crates/operator-client/src/commands/members.rs	role_tag	shell	Projects each advertised role onto the corresponding MemberRole.
 rust/crates/operator-client/src/commands/restoration.rs	cut	shell	Maps the restore proof variant and copies the source, marker and cut fields.
 rust/crates/operator-client/src/commands/restoration.rs	cut_seal	shell	Converts the frame digest to the fixed array and carries the sealed bytes.
 rust/crates/operator-client/src/commands/restoration.rs	decode_reply	shell	Rebuilds the typed outcome from the required scopes, optional restored cut and wire marks.
 rust/crates/operator-client/src/commands/restoration.rs	encode_reply	shell	Encodes creation after creation_scope, restore points and restore receipts or the matching Gone alternative.
-rust/crates/operator-client/src/commands/restoration.rs	restored	shell	Decodes the proof and required marker with fixed-width source root and cut seal digests.
+rust/crates/operator-client/src/commands/restoration.rs	restored	shell	Requires restore_evidence before decoding the proof variant.
 rust/crates/operator-client/src/commands/restoration.rs	scope	shell	Copies the serving scope and database identity to the operator wire.
 rust/crates/operator-client/src/commands/restoration.rs	seal	shell	Copies the frame digest and sealed bytes.
 rust/crates/operator-client/src/commands/restoration.rs	serving	shell	Builds the scope using db for its database and the supplied epoch, cell and pool.

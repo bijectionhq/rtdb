@@ -89,16 +89,19 @@ fn cut(v: RestoredCut) -> p::RestoredCut {
 
 fn restored(v: p::RestoredCut) -> Option<RestoredCut> {
     use p::restored_cut::Proof;
+    let (source_root, proof, marker) = step::restore_evidence(
+        v.source_root.try_into(), v.proof, v.marker.and_then(cut_seal),
+    )?;
     Some(RestoredCut {
         mark: RestoreMark { cap: Version(v.cap), at: Version(v.at), cap_time_micros: v.cap_time_micros },
-        source_through: Lsn(v.source_through), source_root: v.source_root.try_into().ok()?,
-        proof: match v.proof? {
+        source_through: Lsn(v.source_through), source_root,
+        proof: match proof {
             Proof::Genesis(_) => RestoreCutProof::Genesis,
             Proof::Exact(c) => RestoreCutProof::Exact(ExactRestoreCut { seal: cut_seal(c.seal?)?, frame: c.frame }),
             Proof::ForkBirth(bytes) => RestoreCutProof::ForkBirth(bytes),
             Proof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
         },
-        marker: cut_seal(v.marker?)?, sealed_restore: v.sealed_restore,
+        marker, sealed_restore: v.sealed_restore,
     })
 }
 

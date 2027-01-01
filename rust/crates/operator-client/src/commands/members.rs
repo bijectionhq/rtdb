@@ -11,16 +11,21 @@ const _: () = {
     assert!(Standing::Lapsed as i32 == 3 && Standing::Ended as i32 == 4);
 };
 
+fn role_tag(role: AdvertisedRole) -> step::MemberRole {
+    use step::MemberRole;
+    match role {
+        AdvertisedRole::Node => MemberRole::Node,
+        AdvertisedRole::Worker => MemberRole::Worker,
+        AdvertisedRole::Control => MemberRole::Control,
+        AdvertisedRole::Follower => MemberRole::Follower,
+        AdvertisedRole::AnalyticalReader => MemberRole::AnalyticalReader,
+    }
+}
+
 fn member(v: AdvertisedMember) -> p::Member {
     p::Member {
         node: v.node.0, instance: v.instance.as_bytes().to_vec(), revision: v.revision,
-        role: match v.role {
-            AdvertisedRole::Node => Role::Node,
-            AdvertisedRole::Worker => Role::Worker,
-            AdvertisedRole::Control => Role::Control,
-            AdvertisedRole::Follower => Role::Follower,
-            AdvertisedRole::AnalyticalReader => Role::AnalyticalReader,
-        } as i32,
+        role: step::role_number(role_tag(v.role)),
         standing: match v.standing {
             AdvertisedStanding::Current => Standing::Current,
             AdvertisedStanding::Draining => Standing::Draining,

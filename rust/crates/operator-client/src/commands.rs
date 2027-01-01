@@ -49,41 +49,87 @@ fn restore_basis(basis: RestoreBasis) -> p::restore_request::Basis {
     }
 }
 
+fn create_request(
+    name: String, pool: Pool, statement: rtdb_history::lineage::BirthStatement, window_secs: Option<u64>, stale_work_bound_micros: Option<u64>,
+) -> p::CreateRequest {
+    p::CreateRequest {
+        name, pool: pool.0, birth_statement: statement.bytes().to_vec(), window_secs, stale_work_bound_micros,
+    }
+}
+
+fn drop_database_request(
+    name: String, database_id: Db, expected_version: u64, quarantine_digest: Option<[u8; 32]>, owed_counters_abandoned: bool,
+) -> p::DropRequest {
+    p::DropRequest {
+        name, database_id: id(database_id), expected_version: Some(expected_version),
+        quarantine_digest: quarantine_digest.map(|v| v.to_vec()), owed_counters_abandoned,
+    }
+}
+
+fn fork_request(
+    parent: String, child: String, as_of_micros: Option<i64>, valid_time_micros: Option<i64>, window_secs: Option<u64>,
+) -> Result<p::ForkRequest, Status> {
+    Ok(p::ForkRequest {
+        parent, child, window_secs,
+        as_of_micros: step::fork_time(as_of_micros, valid_time_micros)
+            .ok_or_else(|| rtdb_wire::grpc::invalid_request_status("A fork takes system time"))?,
+    })
+}
+
+fn restore_request(
+    name: String, as_of_micros: i64, statement: r::RestoreStatement,
+) -> p::RestoreRequest {
+    p::RestoreRequest {
+        name, as_of_micros, database_id: id(statement.restored), basis: Some(restore_basis(statement.basis)),
+    }
+}
+
+fn declare_loss_request(
+    name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool, retry_key: [u8; 32],
+) -> p::DeclareLossRequest {
+    p::DeclareLossRequest {
+        name, loss: Some(p::LostKeepers { keepers, terminated, statement, confirmed }),
+        retry_key: retry_key.to_vec(),
+    }
+}
+
+fn raise_stale_work_bound_request(
+    founder: Db, expected_revision: std::num::NonZeroU64, bound_micros: u64, retry_key: [u8; 32],
+) -> p::RaiseBoundRequest {
+    p::RaiseBoundRequest {
+        founder: id(founder), expected_revision: expected_revision.get(), bound_micros, retry_key: retry_key.to_vec(),
+    }
+}
+
+fn settle_member_request(
+    pool: Pool, node: r::NodeId, instance: Uuid, because: String,
+) -> p::SettleMemberRequest {
+    p::SettleMemberRequest {
+        pool: pool.0, node: node.0, instance: instance.as_bytes().to_vec(), because,
+    }
+}
+
 /// Each route sends one typed unary request and checks the corresponding reply envelope.
 macro_rules! operator_calls {
     ($client:ident, $request:ident, $( $variant:pat => $method:ident($body:expr) ),+ $(,)?) => {
-        match $request {
+        step::unary_reply(match $request {
             $( $variant => $client.$method($body).await?.into_inner().decode_reply(), )+
-        }.ok_or_else(|| Status::data_loss("Malformed operator reply"))
+        }).map_err(|()| Status::data_loss("Malformed operator reply"))
     };
 }
 
 pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request) -> Result<Reply, Status> {
     operator_calls!(client, request,
         Request::Create { name, pool, statement, window_secs, stale_work_bound_micros } =>
-            create(p::CreateRequest {
-                name, pool: pool.0, birth_statement: statement.bytes().to_vec(), window_secs, stale_work_bound_micros,
-            }),
+            create(create_request(name, pool, statement, window_secs, stale_work_bound_micros)),
         Request::Drop { name, database_id, expected_version, quarantine_digest, owed_counters_abandoned } =>
-            drop_database(p::DropRequest {
-                name, database_id: id(database_id), expected_version: Some(expected_version),
-                quarantine_digest: quarantine_digest.map(|v| v.to_vec()), owed_counters_abandoned,
-            }),
-        Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => fork(p::ForkRequest {
-            parent, child, window_secs,
-            as_of_micros: step::fork_time(as_of_micros, valid_time_micros)
-                .ok_or_else(|| rtdb_wire::grpc::invalid_request_status("A fork takes system time"))?,
-        }),
-        Request::Restore { name, as_of_micros, statement } => restore(p::RestoreRequest {
-            name, as_of_micros, database_id: id(statement.restored), basis: Some(restore_basis(statement.basis)),
-        }),
+            drop_database(drop_database_request(name, database_id, expected_version, quarantine_digest, owed_counters_abandoned)),
+        Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => fork(fork_request(parent, child, as_of_micros, valid_time_micros, window_secs)?),
+        Request::Restore { name, as_of_micros, statement } => restore(restore_request(name, as_of_micros, statement)),
         Request::Move { name, to_pool } =>
             move_pool(p::MovePoolRequest { name, to_pool: to_pool.0 }),
         Request::DeclareLoss { name, keepers, terminated, statement, confirmed, retry_key } =>
-            declare_loss(p::DeclareLossRequest {
-                name, loss: Some(p::LostKeepers { keepers, terminated, statement, confirmed }),
-                retry_key: retry_key.to_vec(),
-            }),
+            declare_loss(declare_loss_request(name, keepers, terminated, statement, confirmed, retry_key)),
         Request::Route { name, pool } =>
             route(p::RouteRequest { name, pool: pool.0 }),
         Request::SetHistoryWindow { name, window_secs } =>
@@ -93,9 +139,7 @@ pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request)
         Request::ReadStaleWorkBound { founder } =>
             read_stale_work_bound(p::FounderRequest { founder: id(founder) }),
         Request::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } =>
-            raise_stale_work_bound(p::RaiseBoundRequest {
-                founder: id(founder), expected_revision: expected_revision.get(), bound_micros, retry_key: retry_key.to_vec(),
-            }),
+            raise_stale_work_bound(raise_stale_work_bound_request(founder, expected_revision, bound_micros, retry_key)),
         Request::RotateFounderTrust { expected_revision, roots_der } =>
             rotate_founder_trust(p::RotateTrustRequest {
                 expected_revision: expected_revision.get(), roots_der,
@@ -108,9 +152,7 @@ pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request)
             pool_signer(p::PoolSignerRequest { name, pool: pool.0 }),
         Request::Members { pool } => members(p::MembersRequest { pool: pool.map(|v| v.0) }),
         Request::SettleMember { pool, node, instance, because } =>
-            settle_member(p::SettleMemberRequest {
-                pool: pool.0, node: node.0, instance: instance.as_bytes().to_vec(), because,
-            }),
+            settle_member(settle_member_request(pool, node, instance, because)),
         Request::ReadPoolKek { pool } => read_pool_kek(p::PoolRequest { pool: pool.0 }),
         Request::RotatePoolKek { pool, replaces } =>
             rotate_pool_kek(p::RotatePoolKekRequest { pool: pool.0, replaces }),

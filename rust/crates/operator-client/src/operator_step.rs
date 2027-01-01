@@ -261,3 +261,45 @@ pub fn method_index<T>(routes: &[(&str, T)], path: &str) -> Option<usize> {
     }
     None
 }
+
+pub(crate) enum MemberRole { Node, Worker, Control, Follower, AnalyticalReader }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 1 <==> role is Node,
+    out == 2 <==> role is Worker,
+    out == 3 <==> role is Control,
+    out == 4 <==> role is Follower,
+    out == 5 <==> role is AnalyticalReader,
+))]
+pub(crate) fn role_number(role: MemberRole) -> i32 {
+    match role {
+        MemberRole::Node => 1,
+        MemberRole::Worker => 2,
+        MemberRole::Control => 3,
+        MemberRole::Follower => 4,
+        MemberRole::AnalyticalReader => 5,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (root, proof, marker) {
+        (Ok(r), Some(p), Some(m)) => Some((r, p, m)),
+        _ => None,
+    },
+))]
+pub(crate) fn restore_evidence<R, E, P, M>(root: Result<R, E>, proof: Option<P>, marker: Option<M>) -> Option<(R, P, M)> {
+    match (root, proof, marker) {
+        (Ok(r), Some(p), Some(m)) => Some((r, p, m)),
+        (Err(_), _, _) | (Ok(_), None, _) | (Ok(_), Some(_), None) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decoded { Some(reply) => Ok(reply), None => Err(()) },
+))]
+pub(crate) fn unary_reply<T>(decoded: Option<T>) -> Result<T, ()> {
+    match decoded {
+        Some(reply) => Ok(reply),
+        None => Err(()),
+    }
+}
