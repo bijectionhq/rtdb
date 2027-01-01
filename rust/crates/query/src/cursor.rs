@@ -1033,10 +1033,10 @@ struct ColumnOutput {
     pending: Option<(FundedBatch, usize)>,
 }
 
-type EmitColumns<'a> = dyn FnMut(&Schema, &ResultArrowSchema, &Arc<MemoryBudget>, rtdb_columnar::ColumnBatch) -> Result<FundedBatch> + Send + 'a;
-
 impl ColumnOutput {
-    async fn next(&mut self, schema: &Schema, result_arrow: &mut Option<ResultArrowSchema>, memory: &Arc<MemoryBudget>, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
+    async fn next(
+        &mut self, schema: &Schema, result_arrow: &mut Option<ResultArrowSchema>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<FundedBatch>> {
         let (batch, offset) = match self.pending.take() {
             Some(pending) => pending,
             None => loop {
@@ -1044,7 +1044,7 @@ impl ColumnOutput {
                 if batch.len != 0 {
                     check_output_width(schema, &batch)?;
                     let arrow = ResultArrowSchema::cached(result_arrow, schema, memory)?;
-                    break (emit(schema, arrow, memory, batch)?, 0);
+                    break (cached_column_batch(schema, arrow, memory, batch)?, 0);
                 }
             },
         };
@@ -1130,23 +1130,18 @@ impl QueryCursor {
     }
 
     pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {
-        self.next_batch_with(&mut cached_column_batch).await
-    }
-
-
-    async fn next_batch_with(&mut self, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
         if let Err(error) = self.context.check_cancelled() { self.release_input(); self.record_error(); return Err(error); }
         if let Some(trace) = &mut self.trace { trace.start(); }
         let started = self.trace.as_ref().map(CursorTrace::pull);
         let retention = self.context.clone();
         let mut consumed = None;
-        let result = retention.reading(self.pull_active(&mut consumed, &retention, emit)).await;
+        let result = retention.reading(self.pull_active(&mut consumed, &retention)).await;
         let result = result.and_then(|batch| { self.context.check_cancelled()?; Ok(batch) });
         self.settle_pull(result, consumed, started)
     }
 
     async fn pull_active(
-        &mut self, consumed: &mut Option<PositionedInput>, retention: &Arc<QueryContext>, emit: &mut EmitColumns<'_>,
+        &mut self, consumed: &mut Option<PositionedInput>, retention: &Arc<QueryContext>,
     ) -> Result<Option<FundedBatch>> {
         let input = match cursor_step::cursor_pull_begin(self.position.phase()) {
             cursor_step::PullBegin::Consume => match std::mem::replace(&mut self.position, Position::Lost(cancelled())) {
@@ -1160,7 +1155,7 @@ impl QueryCursor {
                 _ => Err(cancelled()),
             },
         };
-        let pull = std::pin::pin!(input.pull(self.runtime_schema.schema(), retention, emit));
+        let pull = std::pin::pin!(input.pull(self.runtime_schema.schema(), retention));
         poll_cancellable_cpu(self.context.owner_cancellation.clone(), self.context.cancellation.clone(), self.context.query_cpu.clone(), pull).await
     }
 
@@ -1249,10 +1244,10 @@ impl PositionedInput {
         Self { input, result_arrow: None }
     }
 
-    async fn pull(&mut self, schema: &Schema, context: &QueryContext, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
+    async fn pull(&mut self, schema: &Schema, context: &QueryContext) -> Result<Option<FundedBatch>> {
         match &mut self.input {
             QueryInput::Projection { batch, trace } => Ok(pull_projection_batch(batch, trace)),
-            QueryInput::Columns(output) => output.next(schema, &mut self.result_arrow, &context.memory, emit).await,
+            QueryInput::Columns(output) => output.next(schema, &mut self.result_arrow, &context.memory).await,
             QueryInput::Rows { input, offset } => pull_report_rows(input, offset, &mut self.result_arrow, schema, context),
         }
     }

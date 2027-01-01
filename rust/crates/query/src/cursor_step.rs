@@ -96,7 +96,7 @@ pub(crate) open spec fn sat_double_plus_slack(visible: usize) -> usize {
 
 } // verus!
 
-/// Decides how `QueryCursor::next_batch_with` enters a consuming pull from its current phase.
+/// Decides how `QueryCursor::next_batch` enters a consuming pull from its current phase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Consume <==> phase is At,
     out is Finished <==> phase is Complete,
