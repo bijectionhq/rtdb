@@ -4,6 +4,7 @@ mod bloom_step;
 use std::io::{Cursor, Write};
 
 use arrow_array::Array;
+use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::Field;
 use roaring::RoaringBitmap;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
@@ -117,24 +118,20 @@ impl BloomFilter {
     /// Adds the `rows` of a column of texts or binary values as `insert_cell` adds each, and enters their positions in one
     /// union. Cells of another kind are refused.
     pub fn insert_byte_cells(&mut self, cells: &Cells<'_>, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> Result<()> {
-        let mut positions = Vec::new();
-        cells.visit(rows.map(Some), |raw| {
-            let (first, second) = match raw? {
-                Some(raw) => hash_bytes(raw.as_bytes().ok_or_else(not_bytes)?, seed),
-                None => (0, 0),
-            };
-            positions.extend(hashes(first, second));
-            Ok::<_, Anomaly>(())
-        })?;
-        if bloom_step::use_radix(positions.len()) {
-            let mut scratch = vec![0; positions.len()];
-            radix_pass(&positions, &mut scratch, 0);
-            radix_pass(&scratch, &mut positions, RADIX_DIGIT_BITS);
-        } else {
-            positions.sort_unstable();
+        match BytePlaces::gather(cells, rows, seed)? {
+            BytePlaces::Sparse(mut positions) => {
+                if bloom_step::use_radix(positions.len()) {
+                    let mut scratch = vec![0; positions.len()];
+                    radix_pass(&positions, &mut scratch, 0);
+                    radix_pass(&scratch, &mut positions, RADIX_DIGIT_BITS);
+                } else {
+                    positions.sort_unstable();
+                }
+                positions.dedup();
+                self.insert_sorted_positions(positions);
+            }
+            BytePlaces::Dense(bits) => self.insert_sorted_positions(bits.build().set_indices().map(|at| at as u32)),
         }
-        positions.dedup();
-        self.insert_sorted_positions(positions);
         Ok(())
     }
 
@@ -185,6 +182,58 @@ impl BloomFilter {
 
     pub fn intersects(&self, other: &Self) -> bool { !self.bitmap.is_disjoint(&other.bitmap) }
     pub fn cardinality(&self) -> u64 { self.bitmap.len() }
+}
+
+// Two u32 vectors for the radix sort cost as much here as one bit per possible place.
+const SORTED_PLACES: usize = PLACES as usize / (2 * u32::BITS as usize);
+
+/// Keep all marks private until every selected cell has been checked.
+enum BytePlaces {
+    Sparse(Vec<u32>),
+    Dense(BooleanBufferBuilder),
+}
+
+impl BytePlaces {
+    fn dense() -> BooleanBufferBuilder {
+        let mut bits = BooleanBufferBuilder::new(PLACES as usize);
+        bits.append_n(PLACES as usize, false);
+        bits
+    }
+
+    fn gather(cells: &Cells<'_>, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> Result<Self> {
+        let capacity = rows.size_hint().0.saturating_mul(BLOOM_K as usize);
+        let mut places = if capacity > SORTED_PLACES { Self::Dense(Self::dense()) }
+            else { Self::Sparse(Vec::with_capacity(capacity)) };
+        let mut previous = None;
+        let mut saw_null = false;
+        cells.visit(rows.map(Some), |raw| {
+            if let Some(raw) = raw? {
+                let bytes = raw.as_bytes().ok_or_else(not_bytes)?;
+                if previous != Some(bytes) {
+                    places.add(BloomFilter::byte_positions(bytes, seed));
+                    previous = Some(bytes);
+                }
+            } else if !saw_null {
+                places.add(hashes(0, 0));
+                saw_null = true;
+            }
+            Ok::<_, Anomaly>(())
+        })?;
+        Ok(places)
+    }
+
+    fn add(&mut self, positions: [u32; BLOOM_K as usize]) {
+        match self {
+            // For an unknown selection size, switch when the sort scratch alone would cover the bits.
+            Self::Sparse(pending) if pending.len() + positions.len() <= 2 * SORTED_PLACES => pending.extend(positions),
+            Self::Sparse(pending) => {
+                let mut bits = Self::dense();
+                for position in pending.iter().copied().chain(positions) { bits.set_bit(position as usize, true); }
+                *self = Self::Dense(bits);
+            }
+            Self::Dense(bits) => for position in positions { bits.set_bit(position as usize, true); },
+        }
+    }
 }
 
 /// Whether every position stands in the filter, or `None` where the bytes are not the one form a writer gives them.
@@ -455,6 +504,58 @@ mod bulk_tests {
         let expected = rtdb_columnar::read_value(&field, &array, 0).unwrap_err();
         let actual = BloomFilter::default().insert_cell(&field, &array, 0, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap_err();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn repeated_byte_cells_and_nulls_share_marks_while_every_row_is_checked() {
+        let seed = StatsSeed::from_subkey(&[7; 32]);
+        let array = arrow_array::StringArray::from(vec![Some("a"), None, Some("a"), Some(""), Some("b")]);
+        let cells = Cells::open(&array).unwrap().unwrap();
+        let rows = [0, 0, 1, 2, 1, 3, 3, 4, 4, 1];
+        let super::BytePlaces::Sparse(positions) = super::BytePlaces::gather(&cells, rows.into_iter(), seed).unwrap()
+            else { panic!("small selection") };
+        assert_eq!(positions.len(), 4 * super::BLOOM_K as usize);
+        let mut expected = BloomFilter::default();
+        let mut actual = BloomFilter::default();
+        for value in [Value::Null, Value::Utf8("a".into()), Value::Utf8("".into()), Value::Utf8("b".into())] {
+            expected.insert_value(&value, seed).unwrap();
+        }
+        actual.insert_byte_cells(&cells, rows.into_iter(), seed).unwrap();
+        assert_eq!(actual.to_bytes().unwrap(), expected.to_bytes().unwrap());
+        assert!(super::BytePlaces::gather(&cells, [0, 0, 5].into_iter(), seed).is_err());
+    }
+
+    #[test]
+    fn dense_marks_have_the_sorted_union_bytes_and_refuse_a_bad_final_row_atomically() {
+        let seed = StatsSeed::from_subkey(&[13; 32]);
+        let last_sparse = super::SORTED_PLACES / super::BLOOM_K as usize;
+        let count = last_sparse * 2 + 3;
+        let array = arrow_array::StringArray::from_iter_values((0..count).map(|row| row.to_string()));
+        let cells = Cells::open(&array).unwrap().unwrap();
+        for end in [last_sparse, last_sparse + 1, count] {
+            let staged = super::BytePlaces::gather(&cells, 0..end, seed).unwrap();
+            assert_eq!(matches!(staged, super::BytePlaces::Dense(_)), end > last_sparse);
+            let mut expected = BloomFilter::default();
+            expected.insert_hashes(-1, 0);
+            let mut actual = expected.clone();
+            let mut positions = (0..end).flat_map(|row| BloomFilter::byte_positions(array.value(row).as_bytes(), seed)).collect();
+            expected.insert_positions(&mut positions);
+            actual.insert_byte_cells(&cells, 0..end, seed).unwrap();
+            assert_eq!(actual.to_bytes().unwrap(), expected.to_bytes().unwrap());
+        }
+        let selected = || (0..count).filter(|row| *row != 1);
+        assert!(matches!(super::BytePlaces::gather(&cells, selected(), seed).unwrap(), super::BytePlaces::Dense(_)));
+        let mut positions = selected().flat_map(|row| BloomFilter::byte_positions(array.value(row).as_bytes(), seed)).collect();
+        let mut expected = BloomFilter::default();
+        expected.insert_positions(&mut positions);
+        let mut actual = BloomFilter::default();
+        actual.insert_byte_cells(&cells, selected(), seed).unwrap();
+        assert_eq!(actual.to_bytes().unwrap(), expected.to_bytes().unwrap());
+        let mut partial = BloomFilter::default();
+        partial.insert_hashes(1, 2);
+        let before = partial.clone();
+        assert!(partial.insert_byte_cells(&cells, 0..=count, seed).is_err());
+        assert_eq!(partial, before);
     }
 
     #[test]
