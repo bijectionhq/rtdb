@@ -5942,8 +5942,20 @@ async fn candidate_size(store: &UnitStore, key: &ObjectKey) -> Option<u64> {
 }
 
 /// Orders a disposed `db`'s objects for deletion: its root objects, then what they name.
-fn roots_first(db: Uuid, keys: &mut [&ObjectKey]) {
-    keys.sort_by_key(|key| durable_roots::root_key_position(db, key).is_none());
+/// Classify once in listing order and buffer only the roots.
+fn roots_first(db: Uuid, keys: &mut Vec<&ObjectKey>) {
+    if keys.len() < 2 { return; }
+    let prefix = durable_roots::roots_prefix_key(db);
+    let mut roots = Vec::new();
+    keys.retain(|key| {
+        if prefix.as_ref().is_ok_and(|directory| !key.is_under(directory)) { return true; }
+        if durable_roots::root_key_position(db, key).is_none() { return true; }
+        roots.push(*key);
+        false
+    });
+    let count = roots.len();
+    keys.extend(roots);
+    keys.rotate_right(count);
 }
 
 fn leased_swap_object(outstanding: &BTreeMap<ObjectKey, Vec<Claim>>) -> Option<&ObjectKey> {

@@ -1811,6 +1811,8 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
 
 #[test]
 fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
+    use rtdb_fold_persisted::durable_roots;
+
     let page = ObjectKey::new(format!("catalog/{}/page", CHILD.simple())).unwrap();
     let foreign = rtdb_fold_persisted::durable_roots::root_key(DATABASE, rtdb_storage_encoding::coord::Lsn(2), 1, [2; 32], b"foreign").unwrap();
     let root = |at: u64| rtdb_fold_persisted::durable_roots::root_key(CHILD, rtdb_storage_encoding::coord::Lsn(at), 1, [1; 32], b"root").unwrap();
@@ -1818,6 +1820,22 @@ fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
     let mut keys = vec![&page, &a, &foreign, &b];
     super::roots_first(CHILD, &mut keys);
     assert_eq!(keys, [&a, &b, &page, &foreign]);
+
+    let birth = durable_roots::birth_object_path(CHILD).unwrap();
+    let directory = durable_roots::roots_prefix_key(CHILD).unwrap();
+    let malformed = ObjectKey::new(format!("{directory}/other")).unwrap();
+    let sibling = ObjectKey::new(format!("{directory}-copy/birth")).unwrap();
+    for mut keys in [
+        vec![], vec![&a], vec![&b, birth.key(), &a], vec![&page, &sibling, &directory, &malformed],
+        vec![&sibling, &foreign, &b, &b, &page, &directory, birth.key(), &malformed, &a, &page],
+    ] {
+        let mut expected = keys.clone();
+        expected.sort_by_key(|key| durable_roots::root_key_position(CHILD, key).is_none());
+        let storage = keys.as_ptr();
+        super::roots_first(CHILD, &mut keys);
+        assert_eq!(keys, expected);
+        assert_eq!(keys.as_ptr(), storage);
+    }
 }
 
 #[tokio::test]
