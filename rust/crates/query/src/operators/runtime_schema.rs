@@ -23,13 +23,15 @@ impl super::compiled::CompiledQuery {
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode).map(|(root, _)| root)
+        let reservation = reserve_emission(self.allocation_bound(physical.logical())?, parameters, memory)?;
+        emit_in(physical, parameters, &reservation, mode)
     }
 
     /// Validate every node in the same scope as execution, retaining only the requested fields.
     pub(crate) fn emit_schema(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<RuntimeSchema>> {
-        let (schema, reservation) = emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)?;
+        let reservation = reserve_emission(self.allocation_bound(physical.logical())?, parameters, memory)?;
+        let schema = emit_in(physical, parameters, &reservation, mode)?;
         Ok(Arc::new(RuntimeSchema { schema, _reservation: reservation }))
     }
 }
@@ -118,7 +120,6 @@ struct Emitter<'a> {
     locals: &'a BTreeMap<usize, L>,
     outer: &'a [Schema],
     reservation: &'a Arc<MemoryReservation>,
-    memory: &'a Arc<MemoryBudget>,
 }
 
 pub struct EmittedRelation {
@@ -150,19 +151,23 @@ impl EmittedRelation {
     }
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode).map(|(root, _)| root)
+        let reservation = reserve_emission(rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory)?;
+        emit_in(&physical, parameters, &reservation, mode)
     }
 }
 
-fn emit_in<T: EmissionOutput>(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
-    mode: EmissionMode) -> Result<(T, Arc<MemoryReservation>)> {
+fn reserve_emission(relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     let bound = parameters.iter().try_fold(relation_bytes, |bytes, ty| {
         schema_step::with_parameter(bytes, ty.retained_bytes()?)
             .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
     })?;
-    let reservation = memory.reserve(bound)?;
-    let root = relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })?;
-    Ok((root, reservation))
+    memory.reserve(bound)
+}
+
+fn emit_in<T: EmissionOutput>(
+    physical: &Arc<PhysicalNode>, parameters: &[L], reservation: &Arc<MemoryReservation>, mode: EmissionMode,
+) -> Result<T> {
+    relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation })
 }
 
 impl RuntimeSchema {
@@ -659,7 +664,7 @@ fn replacement_type(
         SourceRule::Text => {}
     }
     if let Some(tail) = tail.iter().map(|arg| match arg { Expr::Literal(value) => Some(value), _ => None }).collect::<Option<Vec<_>>>() {
-        let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.memory)?;
+        let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.reservation.budget())?;
         rtdb_lang::regex::CompiledReplacement::for_call(pattern, replacement, &tail, &allocation)?;
     }
     Ok(return_type.clone())
@@ -713,7 +718,7 @@ mod parameter_tests {
         let memory = MemoryBudget::new(1 << 20);
         let reservation = memory.reserve(4096).unwrap();
         let infer = |expr: &Expr, parameters: &[L]| expression_type(expr, &Schema::default(), &Emitter {
-            parameters, locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory,
+            parameters, locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation,
         });
         let slot = |index| Expr::Parameter { index, data_type: L::Nothing };
         let member = |values| Expr::In { expr: Box::new(slot(0)), values, negated: true };
@@ -748,7 +753,7 @@ mod parameter_tests {
         let integer = L::Scalar(ScalarType::I64);
         let text = L::Scalar(ScalarType::Utf8);
         let types = [text.clone(), integer.clone()];
-        let emitter = Emitter { parameters: &types, locals: &BTreeMap::new(), mode: EmissionMode::ArrowFields, outer: &[], reservation: &reservation, memory: &memory };
+        let emitter = Emitter { parameters: &types, locals: &BTreeMap::new(), mode: EmissionMode::ArrowFields, outer: &[], reservation: &reservation };
         let declared = Schema::new(vec![field(0, integer.clone()), field(1, L::Null), field(2, L::Null)]).unwrap();
         let emit = |pages: &[Vec<Vec<Expr>>]| literal_schema(&declared, pages, &emitter);
         let slot = |index| Expr::Parameter { index, data_type: L::Null };
@@ -799,7 +804,7 @@ mod parameter_tests {
         use rtdb_plan::JoinKind;
         let memory = MemoryBudget::new(1 << 20);
         let reservation = memory.reserve(4096).unwrap();
-        let emitter = Emitter { parameters: &[], locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory };
+        let emitter = Emitter { parameters: &[], locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation };
         let integer = L::Scalar(ScalarType::I64);
         let left = Schema::new(vec![field(0, integer.clone().maybe())]).unwrap();
         let right = |ty| Schema::new(vec![field(1, ty)]).unwrap();
@@ -890,7 +895,7 @@ mod parameter_tests {
         let parameters = [L::Scalar(ScalarType::I64), L::Scalar(ScalarType::Utf8)];
         let boolean = L::Scalar(ScalarType::Bool);
         let locals = BTreeMap::from([(0, boolean.clone()), (10_000, boolean.clone())]);
-        let emitter = Emitter { parameters: &parameters, locals: &locals, mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory };
+        let emitter = Emitter { parameters: &parameters, locals: &locals, mode: EmissionMode::Execution, outer: &[], reservation: &reservation };
         let slot = |index| expression_type(&Expr::Parameter { index, data_type: L::Nothing }, &Schema::default(), &emitter).unwrap();
         assert_eq!(slot(0), boolean);
         assert_eq!(slot(1), parameters[1]);
