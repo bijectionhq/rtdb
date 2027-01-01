@@ -838,7 +838,25 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         places: &BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
         admitted: &mut impl FnMut(&SectionKey, &SignedEntry) -> bool,
     ) -> Effect {
-        let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
+        // Both maps follow SectionKey order. Keep the witness's key and fold the intersection as one commit.
+        if writes.len() < places.len() {
+            let sections = writes.iter().filter_map(|(key, entries)| {
+                let (section, held) = places.get_key_value(key)?;
+                Some((section, held, entries.as_slice()))
+            });
+            Self::commit_selected_partitions(matcher, sections, admitted)
+        } else {
+            let sections = places.iter().filter_map(|(key, held)| Some((key, held, writes.get(key)?.as_slice())));
+            Self::commit_selected_partitions(matcher, sections, admitted)
+        }
+    }
+
+    fn commit_selected_partitions<'a>(
+        matcher: &mut MatchRule<A>,
+        sections: impl Iterator<Item = (&'a SectionKey, &'a BTreeSet<Vec<u8>>, &'a [SignedEntry])>,
+        admitted: &mut impl FnMut(&SectionKey, &SignedEntry) -> bool,
+    ) -> Effect {
+        let entries = sections
             .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
                 Self::in_partition(entry, places)
             }).map(move |entry| (key, entry)))
@@ -1287,6 +1305,45 @@ mod tests {
             assert_eq!(matcher.commit(&misses, |_, _| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, |_, _| false), Effect::Stable);
             assert_eq!(matcher.commit(&hits, |_, _| true), Effect::Recheck);
+        }
+    }
+
+    #[test]
+    fn partition_intersection_preserves_admission_order_and_nets_the_whole_commit() {
+        use rtdb_text::score::stability::{TextStability, TextStatistics};
+
+        let section = |generation| SectionKey { table: TableRef::new("app", "docs"), identity: [7; 32], generation };
+        let place = b"a\0";
+        let entry = |prefix: &[u8], sign| SignedEntry {
+            key: ordered_component(prefix), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
+            at: 2, time: 2, sign, payload: vec![], summary: Summary { rows: 1, length: 5, sums: vec![] },
+        };
+        for (watched, written) in [(128, 0), (128, 5), (5, 5), (5, 128)] {
+            let partitions = (1..=watched).map(|i| (section(i), BTreeSet::from([place.to_vec()]))).collect();
+            let center = TextStatistics { documents: 10, length: 50, frequencies: vec![] };
+            let keys = Footprint::text(vec![place_key_range(place)], vec![], &[], false, TextStability::centered(center, &[], 0));
+            let footprint = DerivedFootprint::<TotalWitness>::new(partitions, keys);
+            let mut matcher = footprint.matcher(Use::Unchanged);
+            let mut writes = IndexDelta::new();
+            for i in (0..written).rev() {
+                let entries = match i {
+                    0 | 6 => vec![entry(place, Sign::Plus)],
+                    1 => vec![entry(place, Sign::Minus), entry(b"a", Sign::Plus), entry(place, Sign::Plus)],
+                    2 => vec![entry(place, Sign::Minus)],
+                    4 => vec![entry(place, Sign::Plus)],
+                    _ => Vec::new(),
+                };
+                writes.insert(section(i), entries);
+            }
+            let mut seen = Vec::new();
+            let effect = matcher.commit(&writes, |key, entry| {
+                seen.push((key.generation, entry.sign));
+                true
+            });
+            assert_eq!(effect, Effect::Stable);
+            if written == 0 { assert!(seen.is_empty()); continue; }
+            assert_eq!(seen, [(1, Sign::Minus), (1, Sign::Plus), (2, Sign::Minus), (4, Sign::Plus)]);
+            assert_eq!(matcher.commit(&writes, |key, _| key.generation != 4), Effect::Recheck);
         }
     }
 
