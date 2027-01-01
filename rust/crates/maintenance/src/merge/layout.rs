@@ -414,7 +414,7 @@ struct StreamingTrie {
     spine: Vec<Level>,
     open: Open,
     rows: Vec<PageEvent>,
-    charges: Vec<Arc<MemoryReservation>>,
+    charge: MemoryReservation,
     /// What each of `rows` takes on a page, and all of them together.
     weights: Vec<usize>,
     bytes: usize,
@@ -423,13 +423,33 @@ struct StreamingTrie {
 }
 
 impl StreamingTrie {
-    fn new(start_depth: usize, limit: PageLimit) -> Self {
-        Self { spine: Vec::new(), open: Open::Rows, rows: Vec::new(), charges: Vec::new(), weights: Vec::new(), bytes: 0, start_depth, limit }
+    fn new(start_depth: usize, limit: PageLimit, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let charge = Arc::into_inner(memory.reserve(0)?).ok_or_else(|| crate::invalid("Shared reservation for a new streaming trie"))?;
+        Ok(Self { spine: Vec::new(), open: Open::Rows, rows: Vec::new(), charge, weights: Vec::new(), bytes: 0, start_depth, limit })
     }
     fn next_depth(&self) -> usize { layout_step::next_depth(self.spine.last().map(|level| level.depth), self.start_depth) }
-    fn discard_head(&mut self, count: usize) {
-        self.rows.drain(..count); self.charges.drain(..count); self.weights.drain(..count);
-        self.bytes = self.weights.iter().sum();
+
+    fn row_charge(event: &PageEvent) -> Result<usize> {
+        layout_step::doubled(row_bytes(event)?).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))
+    }
+
+    /// The rows never change in the buffer, so each released row has the document size it cached at admission.
+    fn discard_head(&mut self, count: usize) -> Result<()> {
+        if count == 0 { return Ok(()); }
+        if count == self.rows.len() {
+            self.rows.clear();
+            self.weights.clear();
+            self.bytes = 0;
+            return self.charge.settle_to(0);
+        }
+        let head = self.rows.get(..count).ok_or_else(|| crate::invalid("Streaming page exceeds its buffered rows"))?;
+        let remaining = head.iter().try_fold(self.charge.bytes(), |held, event| {
+            held.checked_sub(Self::row_charge(event)?).ok_or_else(|| crate::invalid("Streaming page exceeds its reservation"))
+        })?;
+        self.rows.drain(..count);
+        self.bytes = self.bytes.checked_sub(self.weights.drain(..count).sum())
+            .ok_or_else(|| crate::invalid("Streaming page exceeds its buffered bytes"))?;
+        self.charge.settle_to(remaining)
     }
 
     fn entity_page(&mut self, count: usize, output: &mut FinalWriter<'_>) -> Result<()> {
@@ -438,8 +458,7 @@ impl StreamingTrie {
         let index = output.leaf(page)?;
         let Open::Entity(pages) = &mut self.open else { return Err(crate::invalid("Entity page has no entity state")); };
         pages.push((recent, index));
-        self.discard_head(count);
-        Ok(())
+        self.discard_head(count)
     }
 
     fn close_open(&mut self, output: &mut FinalWriter<'_>) -> Result<usize> {
@@ -450,7 +469,7 @@ impl StreamingTrie {
             output.metadata.write_recency_branch(pages)
         } else {
             let index = output.leaf(&self.rows)?;
-            self.discard_head(self.rows.len());
+            self.discard_head(self.rows.len())?;
             Ok(index)
         }
     }
@@ -488,8 +507,7 @@ impl StreamingTrie {
         let mut level = Level { depth, current: usize::from(bucket(last, depth)), children: [None; 4] };
         let closed = close_buckets(&self.rows, &mut level, output)?;
         self.spine.push(level);
-        self.discard_head(closed);
-        Ok(())
+        self.discard_head(closed)
     }
 
     fn separate_entity(&mut self, iid: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
@@ -530,12 +548,17 @@ impl StreamingTrie {
 
     fn add(&mut self, event: PageEvent, output: &mut FinalWriter<'_>) -> Result<()> {
         self.turn_to(event.iid, output)?;
-        self.charges.push(output.memory.reserve(layout_step::doubled(row_bytes(&event)?).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?)?);
+        self.buffer(event)?;
+        while !self.limit.fits(self.rows.len(), self.bytes) { self.split(output)?; }
+        Ok(())
+    }
+
+    fn buffer(&mut self, event: PageEvent) -> Result<()> {
+        self.charge.extend(Self::row_charge(&event)?)?;
         let bytes = event.stored_bytes()?;
         self.bytes = layout_step::joined(self.bytes, bytes).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?;
         self.weights.push(bytes);
         self.rows.push(event);
-        while !self.limit.fits(self.rows.len(), self.bytes) { self.split(output)?; }
         Ok(())
     }
 
@@ -707,7 +730,7 @@ fn recency_range(leaves: &[Leaf]) -> Result<(Timestamp, Timestamp, usize)> {
 fn write_undivided(
     output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, limit: PageLimit,
 ) -> Result<()> {
-    let mut trie = StreamingTrie::new(0, limit);
+    let mut trie = StreamingTrie::new(0, limit, output.memory)?;
     for leaf in &input.leaves {
         let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
         for event in events { trie.add(event, output)?; }
@@ -726,7 +749,7 @@ fn write_cells(
     let mut children = Vec::new();
     let mut next = Some(first);
     while let Some(boundary) = next.take() {
-        let mut cell = Cell { boundary, width, next: None, trie: StreamingTrie::new(input.part.len(), limit) };
+        let mut cell = Cell { boundary, width, next: None, trie: StreamingTrie::new(input.part.len(), limit, output.memory)? };
         for leaf in &input.leaves { cell.add_leaf(output, read, leaf)?; }
         next = cell.next;
         children.push((boundary, cell.trie.finish(output)?));
@@ -787,6 +810,38 @@ impl Cell {
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn a_streaming_trie_releases_only_written_rows_and_never_admits_an_unfunded_row() -> Result<()> {
+        use rtdb_format::event::{DeleteUnits, StoredEvent, StoredOperation};
+        use rtdb_value::time::Interval;
+        let rows = [1u8, 3, 5, 9, 17].map(|n| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: Some(Timestamp(20)),
+            operation: StoredOperation::Delete(DeleteUnits::of([vec![n; usize::from(n)].as_slice()]).unwrap()),
+        });
+        let events = EventBatch::new(rtdb_format::batch::build_event_batch(&rows, None, None)?)?.page_events()?;
+        let charge = |rows: &[PageEvent]| rows.iter().map(|row| row_bytes(row).unwrap() * 2).sum::<usize>();
+        let memory = MemoryBudget::new(charge(&events));
+        let mut trie = StreamingTrie::new(0, PageLimit::of_rows(8), &memory)?;
+        for event in &events { trie.buffer(event.clone())?; }
+        assert!(trie.buffer(events[0].clone()).unwrap_err().is_memory_exhausted());
+        assert!(trie.discard_head(6).is_err());
+        let mut start = 0;
+        for count in [0, 1, 3, 1] {
+            trie.discard_head(count)?;
+            start += count;
+            let left = &events[start..];
+            assert_eq!(memory.used_bytes(), charge(left));
+            assert_eq!(trie.bytes, left.iter().map(|row| row.stored_bytes().unwrap()).sum::<usize>());
+            assert!(trie.rows.iter().map(|row| row.iid).eq(left.iter().map(|row| row.iid)));
+        }
+        trie.buffer(events[0].clone())?;
+        assert_eq!(memory.used_bytes(), charge(&events[..1]));
+        drop(trie);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
 
     #[test]
     fn branch_children_borrow_whole_contiguous_runs_even_at_the_last_iid_digit() -> Result<()> {
