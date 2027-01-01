@@ -136,13 +136,14 @@ fn record_candidate(
         step::Source::Roots => evidence.root_objects.get(&root),
         step::Source::Births => evidence.birth_historical_objects.get(&root).map(Walked::seen),
     };
-    if current.is_some_and(|names| !hit || names.contains(key)) { return; }
+    let membership = current.map(|names| hit && names.contains(key));
+    if !step::needs_projection(membership, hit) { return; }
     let view = projection.get_or_insert_with(|| only_candidate(evidence, key));
     let names = match source {
         step::Source::Roots => view.root_objects.entry(root).or_default(),
         step::Source::Births => view.birth_historical_objects.entry(root).or_default().seen_mut(),
     };
-    if hit && names.is_empty() { names.insert(key.clone()); }
+    if step::insert_candidate(hit, names.is_empty()) { names.insert(key.clone()); }
 }
 
 /// Preserve every reading, edge, missing inventory and gap, restricting only object membership to the key being judged.

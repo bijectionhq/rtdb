@@ -29304,10 +29304,12 @@ rust/crates/reclaim-ledger/src/seal_archive/pack.rs	slots	shell	Decodes index ch
 rust/crates/reclaim/src/admission.rs	owed_verdict	shell	wraps the database admitted by judge or forwards its pending action
 rust/crates/reclaim/src/cold_erasure.rs	decide_cold_object_removal	shell	asks decide_object_removal over the projected evidence
 rust/crates/reclaim/src/cold_erasure.rs	objects_of	shell	looks up the objects of a manifest and refuses one that was not loaded
+rust/crates/reclaim/src/cold_erasure.rs	only_candidate	shell	Copies lineage evidence and walk gaps, collecting only the requested key from each existing inventory.
 rust/crates/reclaim/src/cold_erasure.rs	project_into	shell	visits the sources in the order selected by first_source and next_source
 rust/crates/reclaim/src/cold_erasure.rs	project_source	shell	routes each loaded manifest to the selected root or birth evidence
 rust/crates/reclaim/src/cold_erasure.rs	projected	shell	borrows untouched evidence or projects into a copy as needs_copy directs
 rust/crates/reclaim/src/cold_erasure.rs	reach_with_cold	shell	asks reach over the projected evidence
+rust/crates/reclaim/src/cold_erasure.rs	record_candidate	shell	Reads root or birth membership and applies needs_projection and insert_candidate to the single-key view.
 rust/crates/reclaim/src/cold_erasure.rs	register_birth_manifest	shell	adds a manifest to the set of its birth
 rust/crates/reclaim/src/cold_erasure.rs	register_objects	shell	applies union_plan to the registered and incoming object sets
 rust/crates/reclaim/src/cold_erasure.rs	register_root_manifest	shell	adds a manifest to the set of its root

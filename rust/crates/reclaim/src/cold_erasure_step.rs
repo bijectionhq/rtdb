@@ -112,3 +112,21 @@ pub(crate) fn union_plan(held: usize, added: usize) -> Union {
 pub(crate) fn inventory_for<T>(source: Source, roots: T, births: T) -> T {
     match source { Source::Roots => roots, Source::Births => births }
 }
+
+/// A loaded manifest supplies a missing inventory even when the candidate is absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (current.is_none() || (hit && current == Some(false))),
+))]
+pub(crate) fn needs_projection(current: Option<bool>, hit: bool) -> bool {
+    match current {
+        None => true,
+        Some(present) => hit && !present,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (hit && empty),
+))]
+pub(crate) fn insert_candidate(hit: bool, empty: bool) -> bool {
+    hit && empty
+}

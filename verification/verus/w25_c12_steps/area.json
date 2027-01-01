@@ -14,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cold_erasure_step::insert_candidate": "rust/crates/reclaim/src/cold_erasure_step.rs",
+    "proof::cold_erasure_step::needs_projection": "rust/crates/reclaim/src/cold_erasure_step.rs",
     "proof::cold_erasure_step::populated": "rust/crates/reclaim/src/cold_erasure_step.rs",
     "proof::cold_erasure_step::first_source": "rust/crates/reclaim/src/cold_erasure_step.rs",
     "proof::cold_erasure_step::next_source": "rust/crates/reclaim/src/cold_erasure_step.rs",
@@ -112,6 +114,40 @@
         {
           "file": "rust/crates/domain/src/relay_step.rs",
           "function": "deliverable_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_insert_candidate": {
+      "defect": "Inserts an absent candidate into an empty inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "    hit && empty\n",
+          "replace": "    hit || empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "insert_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c12_cold_erasure_needs_projection": {
+      "defect": "Leaves missing inventories unknown on a manifest miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "find": "None => true,",
+          "replace": "None => hit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/cold_erasure_step.rs",
+          "function": "needs_projection",
           "category": "postcondition not satisfied"
         }
       ]
