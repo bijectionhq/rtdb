@@ -305,7 +305,7 @@ impl AuthConfig {
             let account = users.get(user).ok_or_else(|| Anomaly::from_code(rtdb_trust::principal::errors::USER_NAME,
                 format!("The grants name '{user}', which is no listed local account")))?;
             let actor = PrincipalIdentity::Local { realm: realm.clone(), subject: user.clone(), incarnation: account.incarnation };
-            ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
+            ids.extend(AccessPolicy::account_grant_ids(grants, &actor));
         }
         ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
         Ok(())
@@ -315,7 +315,7 @@ impl AuthConfig {
         let root = rtdb_domain::tenant::PrincipalIdentity::Local {
             realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT,
         };
-        ids.extend(AccessPolicy::superuser()?.grant_ids(&root));
+        ids.push(AccessPolicy::superuser()?.grant_id_on(&root, "*"));
         Ok(())
     }
 
@@ -325,7 +325,7 @@ impl AuthConfig {
 
         for (subject, grants) in &config.grants {
             let actor = PrincipalIdentity::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
-            ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
+            ids.extend(AccessPolicy::account_grant_ids(grants, &actor));
         }
     }
 
@@ -356,9 +356,7 @@ impl AuthConfig {
 fn hash_policy_ids(ids: &[[u8; 32]]) -> [u8; 32] {
     let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-policy/v1\0");
     hash.update((ids.len() as u64).to_be_bytes());
-    for id in ids {
-        hash.update(id);
-    }
+    hash.update(ids.as_flattened());
     hash.finalize().into()
 }
 
@@ -1070,6 +1068,37 @@ mod tests {
         let orders = policy.grant_id_on(&alice, "orders");
         assert_ne!(orders, default);
         assert_eq!(orders, rtdb_trust::actor::configured_grant(&alice, "orders", RightSet::only(Right::Read), true));
+    }
+
+    #[test]
+    fn the_revision_hashes_the_sorted_entries_including_the_implicit_default() {
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let account = |name: &str, incarnation| rtdb_domain::tenant::PrincipalIdentity::Local {
+            realm: realm.clone(), subject: name.to_owned(), incarnation,
+        };
+        let expected = |mut entries: Vec<[u8; 32]>| -> [u8; 32] {
+            entries.sort_unstable();
+            let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-policy/v1\0");
+            hash.update((entries.len() as u64).to_be_bytes());
+            for entry in entries { hash.update(entry); }
+            hash.finalize().into()
+        };
+        assert_eq!(AuthConfig::Disabled.policy_digest(&realm).unwrap(), expected(vec![]));
+        let root = account(ROOT_USERNAME, AccountIncarnation::ROOT);
+        let entry = rtdb_trust::actor::configured_grant(&root, "*", RightSet::ALL, true);
+        assert_eq!(AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap(), expected(vec![entry]));
+        let rights = RightSet::only(Right::Read);
+        let config = AuthConfig::UserList {
+            users: listed("alice", 1), rules: Vec::new(),
+            grants: [("alice".to_owned(), [("orders".to_owned(), PolicyGrant::rights(rights))].into())].into(),
+        };
+        let incarnation = AccountIncarnation::new([1; 16]).unwrap();
+        let alice = account("alice", incarnation);
+        assert_eq!(config.policy_digest(&realm).unwrap(), expected(vec![
+            local_incarnation_id(&realm, "alice", incarnation),
+            rtdb_trust::actor::configured_grant(&alice, "*", RightSet::NONE, false),
+            rtdb_trust::actor::configured_grant(&alice, "orders", rights, false),
+        ]));
     }
 
     #[test]

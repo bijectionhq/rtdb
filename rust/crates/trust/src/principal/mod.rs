@@ -167,11 +167,13 @@ impl AccessPolicy {
         Ok(Self::from_grants(grant, BTreeMap::new()))
     }
 
-    /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
-    pub fn grant_ids(&self, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Vec<[u8; 32]> {
-        std::iter::once(("*", &self.default)).chain(self.overrides.iter().map(|(database, grant)| (database.as_str(), grant))).map(|(database, grant)| {
-            grant.digest(actor, database)
-        }).collect()
+    /// The grant identities that enter the sorted policy revision for one configured account.
+    /// Include the same implicit denial as [`Self::for_account`] if the map has no default.
+    pub fn account_grant_ids<'a>(
+        grants: &'a BTreeMap<String, PolicyGrant>, actor: &'a rtdb_domain::tenant::PrincipalIdentity,
+    ) -> impl Iterator<Item = [u8; 32]> + 'a {
+        let implicit = (!grants.contains_key("*")).then(|| PolicyGrant::rights(RightSet::NONE).digest(actor, "*"));
+        implicit.into_iter().chain(grants.iter().map(move |(database, grant)| grant.digest(actor, database)))
     }
 
     /// The policy that `grants` gives one account: no right at all where they name neither a database nor the default `*`.
@@ -716,6 +718,35 @@ pub fn authentication_required() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_grant_ids_match_the_deciding_entries_of_each_account() {
+        use rtdb_domain::tenant::PrincipalIdentity;
+
+        let local = PrincipalIdentity::Local {
+            realm: rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(),
+            subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
+        };
+        let oidc = PrincipalIdentity::Oidc { issuer: "https://issuer.example".into(), subject: "alice".into() };
+        let table = TableName { schema: "app".into(), name: "items".into() };
+        let reader = PolicyGrant::table_reader(BTreeSet::from([table])).unwrap();
+        let control = PolicyGrant::rights(RightSet::only(Right::Read)).with_control().unwrap();
+        let mut grants = BTreeMap::new();
+        for entry in [None, Some(("orders", reader.clone())), Some(("*", control)), Some(("archive", reader))] {
+            if let Some((key, grant)) = entry { grants.insert(key.to_owned(), grant); }
+            let policy = AccessPolicy::for_account(Some(&grants));
+            for actor in [&local, &oidc] {
+                let mut expected = vec![policy.grant_id_on(actor, "unlisted")];
+                for name in grants.keys().filter(|name| name.as_str() != "*") {
+                    expected.push(policy.grant_id_on(actor, name));
+                }
+                let mut actual = AccessPolicy::account_grant_ids(&grants, actor).collect::<Vec<_>>();
+                actual.sort_unstable();
+                expected.sort_unstable();
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     #[test]
     fn whole_database_control_is_explicit_and_unavailable_to_table_readers() {
