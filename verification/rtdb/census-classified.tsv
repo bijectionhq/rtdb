@@ -22250,6 +22250,12 @@ rust/crates/index/src/router.rs	split_distance	shell	thin learned vector router 
 rust/crates/index/src/router.rs	takes_over	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	train	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/vector_check.rs	undirected	shell	Checks the stored dimension and maps the direction verdict to the corresponding typed anomaly.
+rust/crates/index-section/src/section.rs	add_prefix	shell	Feeds the borrowed prefix measures to add_values and combines the cached contributor digests.
+rust/crates/index-section/src/section.rs	add_stored	shell	Passes signed_count totals and widened measures to add_values, mapping coefficient::negate over retractions.
+rust/crates/index-section/src/section.rs	add_values	shell	Adds rows and length with add_count, pairs existing measures with coefficient::add and appends only the remaining iterator tail.
+rust/crates/index-section/src/section.rs	of	shell	Borrows the entry and caches ContributorDigest::signed for both prefix tables.
+rust/crates/index-section/src/section.rs	order	shell	SignedEntry projects the key, version, position and sign tuple. MergedRuns swaps the heap root with the leader only when changes_lead admits its Run comparison.
+rust/crates/index-section/src/section.rs	pull	shell	Dispatches the double-ended iterator to next for forward reads and next_back for reverse reads.
 rust/crates/index-section/src/section.rs	active_sections	shell	Enumerates sections in read order and retains the ones section_matches admits at their original positions.
 rust/crates/index-section/src/section.rs	add	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	add_at	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection

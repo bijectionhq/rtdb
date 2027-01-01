@@ -67,6 +67,7 @@ pub type IndexDelta = BTreeMap<SectionKey, Vec<SignedEntry>>;
 
 /// Whether an entry asserts or retracts its version's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Sign {
     Minus,
     Plus,
@@ -99,6 +100,24 @@ impl Summary {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    sign is Plus ==> out == value as int,
+    sign is Minus ==> out == -(value as int),
+))]
+fn signed_count(value: i64, sign: Sign) -> i128 {
+    match sign {
+        Sign::Plus => value as i128,
+        Sign::Minus => -(value as i128),
+    }
+}
+
+/// A count in a section or prefix sums at most usize::MAX signed i64 contributions.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    requires i128::MIN <= (total as int) + (delta as int) <= i128::MAX,
+    ensures out == (total as int) + (delta as int),
+))]
+fn add_count(total: i128, delta: i128) -> i128 { total + delta }
+
 impl WideSummary {
     /// Recover full-width contributions without narrowing through a stored entry.
     pub fn from_le_sums(rows: i128, length: i128, sums: Vec<[u8; 32]>) -> Self {
@@ -120,8 +139,8 @@ impl WideSummary {
 
     /// Missing measures are zero. Only a wider contribution needs more storage.
     fn add_values(&mut self, rows: i128, length: i128, mut sums: impl ExactSizeIterator<Item = Coefficient>) {
-        self.rows += rows;
-        self.length += length;
+        self.rows = add_count(self.rows, rows);
+        self.length = add_count(self.length, length);
         for value in &mut self.sums {
             let Some(next) = sums.next() else { return };
             *value = coefficient::add(*value, next);
@@ -133,15 +152,11 @@ impl WideSummary {
     }
 
     fn add_stored(&mut self, summary: &Summary, sign: Sign) {
-        let signed = |value: i64| match sign {
-            Sign::Plus => i128::from(value),
-            Sign::Minus => -i128::from(value),
-        };
         let sums = summary.sums.iter().copied().map(coefficient::widen).map(|value| match sign {
             Sign::Plus => value,
             Sign::Minus => coefficient::negate(value),
         });
-        self.add_values(signed(summary.rows), signed(summary.length), sums);
+        self.add_values(signed_count(summary.rows, sign), signed_count(summary.length, sign), sums);
     }
 
     pub fn add_expiry(&self, other: &Self) -> rtdb_value::error::Result<Self> {
@@ -1425,6 +1440,16 @@ impl<I: Iterator<Item: Borrow<SignedEntry>>> PartialEq for Run<I> {
 
 impl<I: Iterator<Item: Borrow<SignedEntry>>> Eq for Run<I> {}
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    out <==> priority == Ordering::Greater,
+))]
+fn changes_lead(priority: Ordering) -> bool {
+    match priority {
+        Ordering::Greater => true,
+        Ordering::Equal | Ordering::Less => false,
+    }
+}
+
 struct MergedRuns<I: Iterator> {
     first: Option<Run<I>>,
     others: BinaryHeap<Run<I>>,
@@ -1442,7 +1467,7 @@ impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> MergedRuns<I> {
     /// Keep the leading run out of the heap. Only a change of lead needs a sift.
     fn order(first: &mut Run<I>, others: &mut BinaryHeap<Run<I>>) {
         if let Some(mut next) = others.peek_mut()
-            && *next > *first
+            && changes_lead((*next).cmp(first))
         {
             std::mem::swap(first, &mut *next);
         }
@@ -1843,6 +1868,18 @@ mod tests {
         assert_eq!(read(&sections, 9, &mask).scan(&all).iter().map(|entry| entry.key.clone()).collect::<Vec<_>>(), [b"a2".to_vec()]);
         assert_eq!(read(&sections, 6, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![10] }.widen());
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![3] }.widen());
+    }
+
+    #[test]
+    fn equal_run_heads_keep_the_current_leader_in_both_directions() {
+        let first = entry(b"x", 1, 1, Sign::Plus, 7);
+        let tied = entry(b"x", 1, 1, Sign::Plus, 9);
+        for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+            let runs = [std::iter::once(&first), std::iter::once(&tied)];
+            let mut merged = MergedRuns::new(runs, direction);
+            assert_eq!(merged.next(), Some(&first));
+            assert_eq!(merged.next(), Some(&tied));
+        }
     }
 
     #[test]

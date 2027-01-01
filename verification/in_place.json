@@ -115311,7 +115311,10 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::empty": "rust/crates/index-section/src/zone_rules.rs",
         "rtdb_index_section::zone_rules::SectionZoneMap::may_count": "rust/crates/index-section/src/zone_rules.rs",
         "rtdb_index_section::zone_rules::SectionZoneMap::may_match": "rust/crates/index-section/src/section.rs",
-        "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
+        "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs",
+        "rtdb_index_section::section::add_count": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::signed_count": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::changes_lead": "rust/crates/index-section/src/section.rs"
       },
       "controls": {
         "l2_index_section_same_run": {
@@ -116349,6 +116352,27 @@
           "find": "(None, right) => right,",
           "replace": "(None, _) => None,",
           "defect": "Lose the only instant when it stands on the right."
+        },
+        "section_prefix_drops_delta": {
+          "function": "rtdb_index_section::section::add_count",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "-> i128 { total + delta }",
+          "replace": "-> i128 { total }",
+          "defect": "Ignore the incoming count when extending a prefix."
+        },
+        "section_retraction_adds_counts": {
+          "function": "rtdb_index_section::section::signed_count",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "Sign::Minus => -(value as i128),",
+          "replace": "Sign::Minus => value as i128,",
+          "defect": "Add a retracted count instead of subtracting it."
+        },
+        "section_tie_displaces_leader": {
+          "function": "rtdb_index_section::section::changes_lead",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "Ordering::Equal | Ordering::Less => false,",
+          "replace": "Ordering::Equal => true, Ordering::Less => false,",
+          "defect": "Replace the leading run on a tie."
         }
       }
     },
