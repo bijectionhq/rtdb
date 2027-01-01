@@ -21,7 +21,7 @@
 //! Closing a unit writes nothing to the index, so an erase commits in constant time. The index lives while its database has a
 //! closed unit and is rebuilt from the files' sets after a restart.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard, OnceLock}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
@@ -177,7 +177,7 @@ impl TableSegments {
 
     /// Adds to `hits` each file of `live` that holds one of the `due` units, at the earliest legal deadline among them: the
     /// files the index resolves each due unit to, and the unindexed files whose fail-safe evidence admits one.
-    fn judge(&self, live: &BTreeSet<ObjectName>, due: &[Due], policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) {
+    fn judge(&self, live: &BTreeSet<ObjectName>, due: &DueWindow<'_>, policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) {
         for (file, erase_by) in self.earliest(live, due) {
             let bytes = unit_purge_step::bytes_of(self.files.get(&file).map(|held| held.bytes));
             let found = Owing { bytes, erase_by, rewrite: policy.rewrite_deadline(Timestamp(erase_by)).0 };
@@ -188,8 +188,8 @@ impl TableSegments {
     }
 
     /// The earliest legal deadline among the `due` units that each file of `live` may hold.
-    fn earliest(&self, live: &BTreeSet<ObjectName>, due: &[Due]) -> BTreeMap<ObjectName, i64> {
-        let mut earliest = self.indexed_earliest(live, due);
+    fn earliest(&self, live: &BTreeSet<ObjectName>, due: &DueWindow<'_>) -> BTreeMap<ObjectName, i64> {
+        let mut earliest = self.indexed_earliest(live, due.all);
         for (file, evidence) in self.unindexed.iter().filter(|(file, _)| live.contains(file)) {
             if let Some(erase_by) = admitted_due(evidence, due) { bring_forward(&mut earliest, *file, erase_by); }
         }
@@ -199,6 +199,7 @@ impl TableSegments {
     /// The same for the files that the exact index resolves the units to.
     fn indexed_earliest(&self, live: &BTreeSet<ObjectName>, due: &[Due]) -> BTreeMap<ObjectName, i64> {
         let mut earliest = BTreeMap::new();
+        if self.units.unit_count() == 0 { return earliest; }
         for &Due { unit, erase_by } in due {
             let files = self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter());
             for file in files.filter(|file| live.contains(file)) { bring_forward(&mut earliest, file, erase_by); }
@@ -222,9 +223,49 @@ fn split_held<'a>(segments: Option<&TableSegments>, files: &'a [CatalogFile]) ->
     (live, unheld)
 }
 
-/// The earliest deadline of the `due` units that the fail-safe `evidence` of a file does not rule out.
-fn admitted_due(evidence: &FailSafe, due: &[Due]) -> Option<i64> {
-    earliest_due(due, |unit: &[u8; 32]| unit_purge_step::may_hold(evidence.may_hold([KeyId(*unit)]).ok()))
+/// All tables in one scan ask about the same units.
+/// Only a positive filter with more than one candidate needs a deadline order.
+struct DueWindow<'a> {
+    all: &'a [Due],
+    earliest: Option<i64>,
+    ordered: OnceLock<Vec<&'a Due>>,
+}
+
+impl<'a> DueWindow<'a> {
+    fn new(all: &'a [Due]) -> Self {
+        Self { all, earliest: earliest_due(all, |_| true), ordered: OnceLock::new() }
+    }
+
+    fn by_deadline(&self) -> &[&'a Due] {
+        self.ordered.get_or_init(|| {
+            let mut ordered: Vec<_> = self.all.iter().collect();
+            ordered.sort_unstable_by_key(|due| due.erase_by);
+            ordered
+        })
+    }
+}
+
+/// A batch hits if any member hits.
+/// Start with a known hit and discard the earlier half only on definite negative evidence.
+/// Equal deadlines need no further probes, even if only one member hits.
+fn first_admitted(mut candidates: &[&Due], mut admits: impl FnMut(&[&Due]) -> bool) -> Option<i64> {
+    while candidates.first()?.erase_by != candidates.last()?.erase_by {
+        let (early, late) = candidates.split_at(candidates.len() / 2);
+        candidates = if admits(early) { early } else { late };
+    }
+    Some(candidates.first()?.erase_by)
+}
+
+/// A missing or unreadable filter rules out no unit.
+/// A readable filter is decoded once for a miss and at most once per bisection on a hit.
+fn admitted_due(evidence: &FailSafe, due: &DueWindow<'_>) -> Option<i64> {
+    if matches!(evidence, FailSafe::Unbounded) { return due.earliest; }
+    let Ok(answer) = evidence.may_hold(due.all.iter().map(|one| KeyId(one.unit))) else { return due.earliest };
+    if !unit_purge_step::may_hold(Some(answer)) { return None; }
+    if due.all.len() <= 1 { return due.earliest; }
+    first_admitted(due.by_deadline(), |early| {
+        unit_purge_step::may_hold(evidence.may_hold(early.iter().map(|one| KeyId(one.unit))).ok())
+    })
 }
 
 fn bring_forward(earliest: &mut BTreeMap<ObjectName, i64>, file: ObjectName, erase_by: i64) {
@@ -325,13 +366,14 @@ impl UnitPurge {
     ) -> Scan {
         let mut hits = BTreeMap::new();
         let mut unread = Vec::new();
+        let due = &DueWindow::new(due);
         let walk = each(tables, move |table| self.scan_one_table(catalog, table, due, store, memory)).await;
         for (table, (found, missed)) in walk.done {
             hits.extend(found);
             unread.extend(missed.map(|error| (table.clone(), error)));
         }
         unread.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));
-        Scan { hits: UnitHits(hits), unread, erase_by: due.iter().map(|due| Timestamp(due.erase_by)).min() }
+        Scan { hits: UnitHits(hits), unread, erase_by: due.earliest.map(Timestamp) }
     }
 
     /// The files of one table that hold a due unit, with the first failure to judge one of its files.
@@ -339,7 +381,7 @@ impl UnitPurge {
     /// Judge cache hits before releasing the lock. A compaction or cache eviction
     /// during sidecar I/O can no longer withdraw evidence from this scan.
     async fn scan_one_table(
-        &self, catalog: &BoundedCatalog, table: &TableRef, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
+        &self, catalog: &BoundedCatalog, table: &TableRef, due: &DueWindow<'_>, store: &UnitStore, memory: &Arc<MemoryBudget>,
     ) -> Result<(BTreeMap<ObjectName, Hit>, Option<Anomaly>)> {
         let mut hits = BTreeMap::new();
         let tries = catalog.tries(table).await?;
@@ -353,7 +395,7 @@ impl UnitPurge {
 
     /// Judges the live files that the index holds under their current descriptors, and names them and the files that it does not.
     fn judge_held<'a>(
-        &self, database: SpaceId, table: &TableRef, files: &'a [CatalogFile], due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
+        &self, database: SpaceId, table: &TableRef, files: &'a [CatalogFile], due: &DueWindow<'_>, hits: &mut BTreeMap<ObjectName, Hit>,
     ) -> (BTreeSet<ObjectName>, Vec<&'a CatalogFile>) {
         let index = self.indexes().cached(database, table);
         let held = index.as_ref().map(|index| index.segments());
@@ -366,7 +408,7 @@ impl UnitPurge {
     #[expect(clippy::too_many_arguments, reason = "One scan's own parts, handed on once.")]
     fn judge_read(
         &self, catalog: &BoundedCatalog, table: &TableRef, live: BTreeSet<ObjectName>, missing: &BTreeSet<ObjectName>,
-        read: Vec<(&CatalogFile, Standing)>, due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
+        read: Vec<(&CatalogFile, Standing)>, due: &DueWindow<'_>, hits: &mut BTreeMap<ObjectName, Hit>,
     ) {
         let index = self.indexes().reconcile_table(catalog.database_id(), table);
         let mut segments = index.segments();
@@ -498,6 +540,49 @@ mod tests {
     }
 
     #[test]
+    fn batched_filter_deadlines_match_individual_probes_and_only_hits_need_an_order() {
+        let memory = MemoryBudget::new(1 << 22);
+        let mut builder = rtdb_catalog::SegmentUnits::default();
+        for seed in [2, 4, 9] { builder.observe_unit(unit(seed), &memory).unwrap(); }
+        let filter = FailSafe::Filter(builder.finish().unwrap().filter.into());
+        let damaged = FailSafe::Filter(vec![0xff; 3].into());
+        let misses = [due(7, 0), due(3, -1), due(8, 1)];
+        let window = DueWindow::new(&misses);
+        assert_eq!(admitted_due(&filter, &window), None);
+        assert_eq!(admitted_due(&damaged, &window), Some(-DAY));
+        assert_eq!(admitted_due(&FailSafe::Unbounded, &window), Some(-DAY));
+        assert!(window.ordered.get().is_none());
+        let mut units = vec![due(4, 10), due(8, -3), due(7, 10), due(9, 0), due(2, 5), due(4, 0), due(3, 5)];
+        for _ in 0..units.len() {
+            for len in 0..=units.len() {
+                let window = DueWindow::new(&units[..len]);
+                for evidence in [&filter, &damaged, &FailSafe::Unbounded] {
+                    let by_one = earliest_due(window.all, |unit| unit_purge_step::may_hold(evidence.may_hold([KeyId(*unit)]).ok()));
+                    assert_eq!(admitted_due(evidence, &window), by_one);
+                }
+            }
+            units.rotate_left(1);
+        }
+    }
+
+    #[test]
+    fn a_positive_batch_requires_at_most_one_probe_per_halving_and_none_across_tied_deadlines() {
+        let units: Vec<_> = (0..1024).rev().map(|by| Due { unit: [0; 32], erase_by: by }).collect();
+        let window = DueWindow::new(&units);
+        for goal in [0, 511, 512, 1023] {
+            let mut probes = 0;
+            let answer = first_admitted(window.by_deadline(), |early| {
+                probes += 1;
+                early.iter().any(|entry| entry.erase_by == goal)
+            });
+            assert_eq!(answer, Some(goal));
+            assert_eq!(probes, 10);
+        }
+        let tied = [due(1, 0), due(2, 0)];
+        assert_eq!(first_admitted(DueWindow::new(&tied).by_deadline(), |_| panic!()), Some(0));
+    }
+
+    #[test]
     fn a_filter_that_cannot_be_read_rules_out_no_unit() {
         let file = publication::File { unit_filter: Some(vec![0xff; 3]), ..Default::default() };
         assert!(file.segment_evidence().is_err(), "the filter does not decode");
@@ -506,7 +591,7 @@ mod tests {
         let evidence = Standing::Unindexed(file.fail_safe());
         segments.register(name(1), Arc::new(file), 7, evidence);
         let mut hits = BTreeMap::new();
-        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
+        segments.judge(&BTreeSet::from([name(1)]), &DueWindow::new(&due), &policy(), &mut hits);
         assert_eq!(hits.get(&name(1)).map(|hit| (hit.bytes, hit.erase_by)), Some((7, Timestamp(10 * DAY))));
     }
 
@@ -528,7 +613,7 @@ mod tests {
         }
         let mut hits = BTreeMap::new();
         let live = (1..=5).map(name).collect();
-        segments.judge(&live, &[due(1, 12), due(2, 8), due(1, 11)], &policy(), &mut hits);
+        segments.judge(&live, &DueWindow::new(&[due(1, 12), due(2, 8), due(1, 11)]), &policy(), &mut hits);
         assert_eq!(hits.keys().copied().collect::<Vec<_>>(), [name(1), name(4)]);
         assert!(hits.iter().all(|(file, hit)| hit.bytes == file.seq && hit.erase_by == Timestamp(8 * DAY)));
     }
@@ -538,7 +623,8 @@ mod tests {
         let mut segments = TableSegments::default();
         let mut hits = BTreeMap::new();
         let descriptor = Arc::new(publication::File::default());
-        let due = [due(1, 7), due(2, 9)];
+        let units = [due(1, 7), due(2, 9)];
+        let due = DueWindow::new(&units);
         segments.register(name(1), descriptor.clone(), 20, Standing::Indexed(UnitSet::of_units([unit(1)])));
         segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
         segments.retire_absent(&BTreeSet::new(), &BTreeSet::new());
