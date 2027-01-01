@@ -22,7 +22,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "purge status checks the original issuer for router retirements": "(?s)let\\s+models\\s+=\\s+subjects\\.reach\\(&rtdb_index::generation::router_models_table\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*let\\s+Some\\(routers\\)\\s+=\\s+evidence\\.retired_routers\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\s+else\\s+\\{\\s*return\\s+Ok\\(None\\);\\s*\\};\\s*Ok\\(Some\\(\\(family_mask_digest,\\s+routers\\)\\)\\)\\s*\\}"
+        "purge status checks the original issuer for router retirements": "(?s)let\\s+routers\\s+=\\s+self\\.retired_models\\(position,\\s+evidence,\\s+&subjects\\);\\s*Ok\\(routers\\.map\\(\\|routers\\|\\s+\\(family_mask_digest,\\s+routers\\)\\)\\)\\s*\\}\\s*fn\\s+retired_models\\(\\s*&self,\\s+position:\\s+u64,\\s+evidence:\\s+&EraseEvidence,\\s+subjects:\\s+&rtdb_fold_core::erasure::ErasedSubjects,\\s*\\)\\s+->\\s+Option<BTreeSet<RouterRetirement>>\\s+\\{\\s*let\\s+models\\s+=\\s+subjects\\.reach\\(&rtdb_index::generation::router_models_table\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*evidence\\.retired_routers\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\s*\\}"
       }
     },
     {

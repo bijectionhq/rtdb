@@ -13,7 +13,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "match self\\.state\\(erased, &committed, [|]_[|] 0\\)\\.await \\{\\s*Ok\\(state\\) => Ok\\(observed\\(state\\)\\),"
+        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "async fn settled_at\\(&self, position: u64\\) -> Result<Option<Timestamp>> \\{\\s*if let Some\\(retired\\) = self\\.retired\\(position\\)\\.await\\? \\{ return Ok\\(Self::observed\\(retired\\.state\\)\\); \\}\\s*let Some\\(committed\\) = self\\.committed\\(position\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(self\\.purged_candidate\\(&committed\\)\\.await\\?\\.and_then\\(Self::observed\\)\\)\\s*\\}\\s*fn observed\\(state: ErasureState\\) -> Option<Timestamp> \\{\\s*match state \\{\\s*ErasureState::Purged \\{ observed, \\.\\. \\} => Some\\(observed\\),\\s*ErasureState::Pending \\{ \\.\\. \\} \\| ErasureState::Unproven \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s+Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement,\\s*family_mask_digest,\\s*parts\\s*\\}\\s*=\\s*match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,"
+        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "(?s)let\\s+settled\\s*=\\s*match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,.*?let\\s+parts\\s*=\\s*settled\\.parts;\\s*let\\s+evidence\\s*=\\s*self\\.purge_evidence\\(erased,\\s*backups\\(erased\\.system_time\\),\\s*settled\\);\\s*self\\.answered\\(erased,\\s*entry,\\s*target,\\s*evidence,\\s*parts\\)\\.await\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*fn\\s+purge_evidence\\(&self,\\s*erased:\\s*TimedCut,\\s*backups:\\s*u64,\\s*settled:\\s*Settled\\)\\s*->\\s*PurgeEvidence\\s*\\{\\s*let\\s+Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge,\\s*settlement,\\s*family_mask_digest,\\s*\\.\\.\\s*\\}\\s*=\\s*settled;"
       }
     },
     {

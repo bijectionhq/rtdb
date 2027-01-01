@@ -226,7 +226,7 @@
         "rust/crates/adapter-services/src/cell/heads/route.rs"
       ],
       "require": {
-        "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\)[\\s\\S]*?None => NameGrant::Unnamed,\\s+Some\\(Ok\\(_\\)\\) => NameGrant::Covered,\\s+Some\\(Err\\(error\\)\\) if error\\.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,\\s+Some\\(Err\\(_\\)\\) => NameGrant::Refused,[\\s\\S]*?\\(None, Some\\(Err\\(error\\)\\)\\) => Err\\(error\\),\\s+\\(named, _\\) => Ok\\(named == Some\\(true\\)\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
+        "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\)[\\s\\S]*?let judged = name\\.map\\(\\|name\\| authorize\\(name\\)\\.map_err\\(\\|error\\| \\{\\s*\\(error\\.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, error\\)\\s*\\}\\)\\);\\s*super::address_step::granted_name\\(judged\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
       }
     },
     {
