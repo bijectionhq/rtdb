@@ -70,6 +70,7 @@ use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, Wal
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, ContinuedLoss, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
     RetiredObject, Retirement, RetirementSettlement, RootRegister, Tombstone, TrimBasis, TrimEvidence, TrimRefusal,
+    fold_inventory_names, inventory_names,
 };
 use rtdb_unit_contract::writer_kind::EndMark;
 use rtdb_unit_store::{ending, publication::claims::{ClaimName, Claimant}};
@@ -4407,11 +4408,10 @@ impl Reclamation<'_> {
     /// reaches. Records `RetiredKeyLease(Unbounded)` before deletion (`F13-Q13`).
     async fn sweep_retired_catalog_pages(&self, family: &mut Reachability<'_>, db: Uuid, ended: bool) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let listed = store.list(Some(&page_directory(database_id(db))?)).await?;
+        let listed = inventory_names(store, &page_directory(database_id(db))?).await?;
         if listed.is_empty() {
             return Ok(0);
         }
-        let listed = listed.into_iter().map(|object| object.key).collect();
         let mut candidates = self.unaccounted_pages(db, listed).await?;
         if candidates.is_empty() || !self.protect_live_pages(family, db, &mut candidates).await? {
             return Ok(0);
@@ -5863,9 +5863,10 @@ impl Reclamation<'_> {
     ) -> Result<BTreeSet<ObjectKey>> {
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {
-            let listed = store.list(Some(&ObjectKey::new(prefix)?)).await?;
-            candidates.extend(listed.into_iter().map(|object| object.key)
-                .filter(|key| disposal_plan::stray_candidate_kept(false, reach.contains(key))));
+            candidates = fold_inventory_names(store, &ObjectKey::new(prefix)?, candidates, |keys, key| {
+                if disposal_plan::stray_candidate_kept(false, reach.contains(&key)) { keys.insert(key); }
+                Ok(())
+            }).await?.into_value();
         }
         Ok(candidates)
     }

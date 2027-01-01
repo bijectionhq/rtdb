@@ -3017,6 +3017,31 @@ fn catalog_candidates_shrink_on_reach_and_disappear_on_incomplete_walks() {
 }
 
 #[tokio::test]
+async fn catalog_and_allocation_audits_filter_reached_names_on_both_sides_of_a_page_boundary() {
+    use std::collections::BTreeSet;
+
+    let (cell, store) = fixture();
+    let prefix = super::page_directory(super::database_id(CHILD)).unwrap();
+    let page = |n: usize| ObjectKey::new(format!("{prefix}/{n:016x}")).unwrap();
+    let limit = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT;
+    let mut reached = BTreeSet::new();
+    for n in 0..limit + 3 {
+        let key = page(n);
+        cell.raw.plant(&key, Bytes::from_static(b"page")).await;
+        reached.insert(key);
+    }
+    let listed = super::inventory_names(&store, &prefix).await.unwrap();
+    assert_eq!(listed.len(), reached.len());
+    assert_eq!(listed.into_iter().collect::<BTreeSet<_>>(), reached);
+    for n in [limit - 1, limit + 1] { reached.remove(&page(n)); }
+    let file = ObjectKey::new("~objects/ab/file").unwrap();
+    cell.raw.plant(&file, Bytes::from_static(b"file")).await;
+    let prefixes = BTreeSet::from([prefix.to_string(), super::allocation_prefix(&file).unwrap().to_owned()]);
+    let candidates = Reclamation::list_audit_candidates(&store, prefixes, &reached).await.unwrap();
+    assert_eq!(candidates, BTreeSet::from([page(limit - 1), page(limit + 1), file]));
+}
+
+#[tokio::test]
 async fn catalog_claim_walk_keeps_only_the_pages_asked_for_and_rechecks_after_probing() {
     use rtdb_unit_contract::collection_kind::CollectionKind;
     use std::collections::BTreeSet;
