@@ -198,31 +198,36 @@ async fn encode_group(
         return Ok(Vec::new());
     }
     if !append_step::offload(runtime.parallel(), count) {
-        let mut sealed = Vec::with_capacity(count);
-        for (write, capture) in inputs {
-            sealed.push(encode_one_captured(write, capture, last).await?);
-        }
-        return Ok(sealed);
+        return encode_chunk(inputs, last, count).await;
     }
-    Box::pin(encode_group_parallel(runtime, inputs, last)).await
+    let sealed = Box::pin(encode_group_parallel(runtime, inputs, last)).await?;
+    tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
+    Ok(sealed)
 }
 
 async fn encode_group_parallel(
     runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
-    let chunk_size = count.div_ceil(append_w29_step::seal_tasks(count, seal_threads()));
+    let workers = append_w29_step::seal_tasks(count, seal_threads());
+    if workers == 1 {
+        return bijection_effects::spawn_joined(runtime, encode_chunk(inputs, last, count)).await.ok_or_else(pipeline_closed)?;
+    }
+    let chunk_size = count.div_ceil(workers);
     let mut inputs = inputs.into_iter();
-    let mut tasks = Vec::new();
+    let mut tasks = Vec::with_capacity(workers);
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        tasks.push(bijection_effects::spawn_joined(runtime, encode_chunk(chunk, last)));
+        // The first worker's output becomes the group's buffer.
+        let capacity = if tasks.is_empty() { count } else { chunk.len() };
+        tasks.push(bijection_effects::spawn_joined(runtime, encode_chunk(chunk, last, capacity)));
     }
-    let mut sealed = Vec::with_capacity(count);
-    for chunk in bijection_effects::join_all(tasks).await {
+    drop(inputs);
+    let mut chunks = bijection_effects::join_all(tasks).await.into_iter();
+    let mut sealed = chunks.next().flatten().ok_or_else(pipeline_closed)??;
+    for chunk in chunks {
         sealed.extend(chunk.ok_or_else(pipeline_closed)??);
     }
-    tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
     Ok(sealed)
 }
 
@@ -258,8 +263,8 @@ fn seal_threads() -> usize {
     append_w29_step::seal_capacity(std::thread::available_parallelism().ok().map(|n| n.get()))
 }
 
-async fn encode_chunk(chunk: Vec<(Append, CapturedFrame)>, last: Lsn) -> Result<Vec<Sealed>> {
-    let mut sealed = Vec::with_capacity(chunk.len());
+async fn encode_chunk(chunk: Vec<(Append, CapturedFrame)>, last: Lsn, capacity: usize) -> Result<Vec<Sealed>> {
+    let mut sealed = Vec::with_capacity(capacity);
     for (write, capture) in chunk {
         sealed.push(encode_one_captured(write, capture, last).await?);
     }
@@ -1372,9 +1377,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_misplaced_capture_in_any_sealing_chunk_refuses_the_whole_group() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let codec = Arc::new(authority.db_log.codec().clone());
+        let segment = authority.seat.generation().segment();
+        for (size, misplaced) in [(4, 2), (9, 0), (9, 8)] {
+            let mut inputs = Vec::new();
+            for index in 0..size {
+                let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+                let capture = rtdb_tx::log_entry::capture_continuing(&codec, write.at, authority.stream, segment, &[], &write.entry).unwrap();
+                if index == misplaced { write.at = write.at.next().unwrap(); }
+                inputs.push((write, capture));
+            }
+            let last = inputs.last().unwrap().1.at();
+            let Err(error) = encode_group_parallel(authority.runtime.as_ref(), inputs, last).await else { panic!("misplaced capture") };
+            assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
+        }
+    }
+
+    #[tokio::test]
     async fn a_group_is_sealed_in_order_whether_tasks_seal_it_or_the_writer_does() {
         let host = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        for (parallel, group_size) in [(false, 1), (false, 3), (false, 6), (true, 8), (true, 33)] {
+        for (parallel, group_size) in [(false, 1), (false, 3), (false, 6), (true, 4), (true, 7), (true, 8), (true, 9), (true, 33)] {
             let cell = TestCell::new();
             cell.create(DATABASE).await;
             let mut writer = cell.writer(DATABASE, 1).await;
