@@ -38,6 +38,7 @@ use rtdb_reclaim::{
     decide_swap_discard,
 };
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     future::ready,
     sync::{Arc, PoisonError},
@@ -225,7 +226,7 @@ enum Release<'a> {
     Missing(&'a [Claim]),
     /// The object that is stored and rooted was sealed under another keyring than these claims name. The uploads that
     /// they name were beaten to the name, or never answered.
-    Beaten(Vec<Claim>),
+    Beaten(Cow<'a, [Claim]>),
 }
 
 impl Release<'_> {
@@ -237,12 +238,36 @@ impl Release<'_> {
     }
 }
 
+/// A claim owns both the object's name and the claim's own key.
+/// Borrow the first run until a second needs appending in listing order.
+fn append_claims<'a>(group: &mut Cow<'a, [Claim]>, run: &'a [Claim]) {
+    if group.is_empty() { *group = Cow::Borrowed(run); }
+    else { group.to_mut().extend_from_slice(run); }
+}
+
+fn partition_claims<'a>(
+    mut claims: &'a [Claim], take: impl Fn(&Claim) -> bool, mut rejected: impl FnMut(&'a [Claim]),
+) -> Cow<'a, [Claim]> {
+    let mut taken: Cow<'a, [Claim]> = Cow::Borrowed(&[]);
+    while let Some((first, tail)) = claims.split_first() {
+        let included = take(first);
+        let end = 1 + tail.iter().take_while(|claim| take(claim) == included).count();
+        let (run, rest) = claims.split_at(end);
+        if included { append_claims(&mut taken, run); }
+        else { rejected(run); }
+        claims = rest;
+    }
+    taken
+}
+
 /// The claims of `claims` that the stored object's `seal` answers for, and those of uploads under other keyrings.
-fn by_seal(seal: Option<UnitSeal>, claims: &[Claim]) -> (Vec<Claim>, Vec<Claim>) {
-    claims.iter().cloned().partition(|claim| {
+fn by_seal(seal: Option<UnitSeal>, claims: &[Claim]) -> (Cow<'_, [Claim]>, Cow<'_, [Claim]>) {
+    let mut beaten: Cow<'_, [Claim]> = Cow::Borrowed(&[]);
+    let answered = partition_claims(claims, |claim| {
         let same_ring = claim.ring.is_some_and(|ring| seal.is_some_and(|seal| seal.ring() == ring));
         ring_step::claim_matches_seal(claim.ring.is_some(), same_ring)
-    })
+    }, |run| append_claims(&mut beaten, run));
+    (answered, beaten)
 }
 
 /// Refuses claims on another object than the one whose end or holder was shown.
@@ -284,7 +309,7 @@ impl<'a> RetirementBatch<'a> {
     }
 
     /// Hands over the claims that [`Reclamation::release_rooted`] keeps for the object stored under `seal`.
-    fn beaten(&mut self, seal: Option<UnitSeal>, claims: &[Claim]) {
+    fn beaten(&mut self, seal: Option<UnitSeal>, claims: &'a [Claim]) {
         let (_, beaten) = by_seal(seal, claims);
         if !beaten.is_empty() {
             let scopes = claim_lease_scopes(&beaten);
@@ -2954,24 +2979,22 @@ impl Reclamation<'_> {
         // Only a seal shows that the keyring covers the object, so the claim of a damaged one stays.
         self.report_unsettled(db, &damaged);
         rooted.retain(|held| !damaged.contains(held.object()));
-        let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
+        let writer_claims: Vec<_> = rooted.into_iter()
             .map(|held| Self::writer_claims(held, claims, &seals))
             .collect::<Result<_>>()?;
         let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
-            .map(|(held, seal, writer)| (held, *seal, writer.as_slice()))
+            .map(|(held, seal, writer)| (held, *seal, writer.as_ref()))
             .collect();
         self.release_rooted(&collection, db, &batch).await
     }
 
-    fn writer_claims(
-        held: Rooted, claims: &BTreeMap<ObjectKey, Vec<Claim>>, seals: &BTreeMap<ObjectKey, UnitSeal>,
-    ) -> Result<(Rooted, Option<UnitSeal>, Vec<Claim>)> {
+    fn writer_claims<'a>(
+        held: Rooted, claims: &'a BTreeMap<ObjectKey, Vec<Claim>>, seals: &BTreeMap<ObjectKey, UnitSeal>,
+    ) -> Result<(Rooted, Option<UnitSeal>, Cow<'a, [Claim]>)> {
         let key = held.object();
         let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
             format!("The rooted object {key} has no listed claims")))?;
-        let writer: Vec<Claim> = owners.iter()
-            .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
-            .cloned().collect();
+        let writer = partition_claims(owners, |claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }), |_| {});
         let seal = seals.get(key).copied();
         Ok((held, seal, writer))
     }

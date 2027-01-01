@@ -623,6 +623,50 @@ async fn failed_refresh_cannot_release_a_pending_claim_or_mark_a_failed_prepare_
     assert!(retry.leases.recorded.is_empty());
 }
 
+#[test]
+fn rooted_claims_borrow_contiguous_groups_and_keep_interleaved_owners_in_listing_order() {
+    use super::{Claim, Claimant, RetirementBatch, Rooted, by_seal};
+    use rtdb_keys::names::{LineageId, UnitSeal};
+    use rtdb_storage_encoding::coord::WriterEpoch;
+    use std::{borrow::Cow, collections::BTreeMap};
+
+    let object = ObjectKey::new(format!("~objects/{}/rooted", CHILD.simple())).unwrap();
+    let seal = UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16], object: 1 };
+    let other = UnitSeal { keyring: [2; 16], ..seal };
+    let seals = [(object.clone(), seal)].into();
+    assert!(matches!(by_seal(None, &[]), (Cow::Borrowed([]), Cow::Borrowed([]))));
+    for mask in 0..256_u64 {
+        let claims: Vec<_> = (0..8_u64).map(|i| {
+            let (who, ring) = if mask & (1 << i) == 0 {
+                (Claimant::Rewrite(Uuid::from_u128(u128::from(i + 1))), Some(other.ring()))
+            } else {
+                let writer = Claimant::WriterEpoch { epoch: WriterEpoch(i + 1), projected: Version(i), expires: 5 };
+                (writer, (i % 3 != 0).then_some(seal.ring()))
+            };
+            Claim::assumed(CHILD, who, ring, object.clone()).unwrap()
+        }).collect();
+        for stored in [None, Some(seal), Some(other)] {
+            let (answered, beaten) = by_seal(stored, &claims);
+            let (yes, no): (Vec<_>, Vec<_>) = claims.iter().cloned()
+                .partition(|claim| claim.ring.is_none() || claim.ring == stored.map(|s| s.ring()));
+            assert_eq!(answered.as_ref(), yes.as_slice());
+            assert_eq!(beaten.as_ref(), no.as_slice());
+        }
+        let mut batch = RetirementBatch::new(CHILD);
+        batch.beaten(Some(seal), &claims);
+        if mask == 0b00001111 {
+            assert!(std::ptr::eq(batch.releases[0].claims(), &claims[4..]));
+        }
+        drop(batch);
+        let owners = BTreeMap::from([(object.clone(), claims)]);
+        let (_, found, writers) = Reclamation::writer_claims(Rooted::assumed(object.clone()), &owners, &seals).unwrap();
+        assert_eq!(found, Some(seal));
+        let expected = owners[&object].iter().filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }));
+        assert!(writers.iter().eq(expected));
+        if mask == 0b00111100 { assert!(std::ptr::eq(writers.as_ref(), &owners[&object][2..6])); }
+    }
+}
+
 #[tokio::test]
 async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_so_liveness_keeps_it() {
     use rtdb_keys::names::LineageId;
