@@ -52,6 +52,7 @@ impl OrderFields {
 /// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
 #[must_use]
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SubmitFrame {
     log: LogId,
     order: FrameOrder,

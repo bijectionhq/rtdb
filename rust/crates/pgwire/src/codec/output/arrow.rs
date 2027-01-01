@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod elements;
 mod scalar;
 use arrow_step::{Stored, Wanted};
@@ -264,6 +265,7 @@ enum Values<'a> {
     Uuid(&'a FixedSizeBinaryArray),
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> PrimitiveColumn<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

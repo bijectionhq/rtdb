@@ -18,6 +18,7 @@ use super::row_batch_policy::RowBatchPolicy;
 /// The session plan cache owns retention of compiled plans; `CompiledQuery` holds no
 /// inner LRU cache of its own.
 #[derive(Default)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
     pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
@@ -56,6 +57,7 @@ impl CompiledQuery {
 /// An argument slot for each output that can use its input array.
 /// A computed expression in any layer must still run even when every final output is a copy.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ParameterProjection {
     Direct(Box<[usize]>),
     Computed(Box<[Option<usize>]>),
@@ -153,6 +155,7 @@ fn scan_table(relation: &Relation) -> Option<&TableBinding> {
 
 /// Each level includes the previous one's read obligations.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum ReadRequirement { ScanKeys, Catalog, Database, SearchScore }
 
 impl ReadRequirement {
@@ -265,6 +268,7 @@ impl<'a> TableRefs<'a> {
 
 /// What building one emitted node's operator decides from the plan and its types alone, decided once per node.
 #[derive(Default)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Operators {
     shape: OnceLock<Result<Option<super::BatchShape>>>,
     state_bound: OnceLock<Result<usize>>,
@@ -297,6 +301,7 @@ impl Operators {
 
 /// The parts of an operator that its node's relation and emitted types alone decide.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OperatorTemplate {
     /// A table scan, with the conjunction of its predicates over its own output where it has any.
     Scan { filter: Option<Predicates> },
@@ -308,6 +313,7 @@ pub enum OperatorTemplate {
 
 /// An extension can keep its input slots and bind only its computed suffix.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ProjectionTemplate {
     Positions(Arc<[usize]>),
     Expressions(Projections),
@@ -350,6 +356,7 @@ impl ProjectionTemplate {
 
 /// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program`.
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Predicates {
     pub schema: Arc<Schema>,
     pub stages: Arc<[Expr]>,
@@ -386,10 +393,12 @@ impl Predicates {
 
 /// Predicates in evaluation order and the local allocation bounds of the lower filters in nesting order.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StackedFilters { pub predicates: Predicates, pub bounds: Vec<usize> }
 
 /// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program`.
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Projections {
     pub schema: Arc<Schema>,
     pub expressions: Arc<[Expr]>,

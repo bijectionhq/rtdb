@@ -477,6 +477,7 @@ impl Answered {
 
 /// A record's request, opened.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Recorded {
     pub key: RetryIdentity,
     anchor: Place,
@@ -484,6 +485,7 @@ pub struct Recorded {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Body {
     /// The commitment to an ordinary request. Its effects are the record's own.
     Native(Digest),
@@ -492,6 +494,7 @@ enum Body {
 
 /// What a record keeps of a typed submission.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RecordedSubmission {
     pub principal: [u8; 32],
     pub expected_incarnation: Option<DatabaseIncarnation>,

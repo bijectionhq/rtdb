@@ -24,6 +24,7 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow;
 mod temporal;
 pub(super) use temporal::TemporalText;
@@ -32,6 +33,7 @@ pub(crate) use arrow::{PrimitiveColumn, PrimitivePayload};
 pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
 
 #[derive(Debug, Default)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SessionEnvironment { parameters: BTreeMap<String, Option<String>>, _reservation: Option<Arc<MemoryReservation>> }
 impl SessionEnvironment {
     pub fn new<'a>(parameters: impl Iterator<Item = (&'a str, Option<&'a str>)> + Clone, timezone: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -314,6 +316,7 @@ enum ArrayElement<'a> {
     Text(&'a str),
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> ArrayElement<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

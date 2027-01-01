@@ -36,6 +36,7 @@ impl Layout {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> FlatElements<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
