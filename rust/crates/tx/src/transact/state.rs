@@ -3398,7 +3398,7 @@ fn adapter_read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWriteOf<S>, keys: &mut BTreeSet<ReadKey>,
 ) {
     let Some(adapter) = &request.adapter else { return };
-    super::adapter_resolve::read_keys(snapshot.lineage_keys(), &|table| snapshot.placement(table).clone(), adapter, meta, Some(snapshot), keys);
+    super::adapter_resolve::read_keys(snapshot.lineage_keys(), &|table| snapshot.placement(table), adapter, meta, Some(snapshot), keys);
     router_reads(snapshot, keys);
     if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
         for table in adapter.submit.borrow().tables() { constrained(meta, &table.table_ref(), keys); }

@@ -10,6 +10,9 @@ use rtdb_submit::submit::WitnessError;
 use rtdb_storage_encoding::walks;
 use crate::transact::left_counts::LeftCounts;
 
+/// Placement belongs to the captured catalog, independent of the lifetime of a temporary table name.
+type PlacementOf<'catalog> = dyn Fn(&TableRef) -> &'catalog rtdb_storage_encoding::id::PlacementClass + 'catalog;
+
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
 /// of each `unchanged` guard's places after its basis, and that basis's batch time. Only a guard selecting every place,
@@ -18,7 +21,7 @@ use crate::transact::left_counts::LeftCounts;
 /// erase reaches) the next round reads.
 fn add_guard_rows_keys<S>(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
+    class: &PlacementOf<'_>,
     request: &super::super::AdapterSubmissionOf<S>,
     guard: &adapter::Guard,
     predicate: &Predicate,
@@ -43,7 +46,7 @@ fn add_guard_rows_keys<S>(
 
 fn add_guard_read_keys<'a, S>(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
+    class: &PlacementOf<'_>,
     request: &super::super::AdapterSubmissionOf<S>,
     guard: &'a adapter::Guard,
     meta: &rtdb_fold_persisted::history::DbHead,
@@ -90,7 +93,7 @@ fn reusable_guard(guard: &adapter::Guard, latest: u64) -> bool {
 }
 
 fn add_submission_reads(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementOf<'_>,
     submit: &adapter::Submit, time: Timestamp, keys: &mut BTreeSet<ReadKey>,
 ) {
     submit.visit_rows(|table, key| {
@@ -112,7 +115,7 @@ fn registry_covers_guards(
 }
 
 pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass, request: &super::super::AdapterSubmissionOf<S>,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementOf<'_>, request: &super::super::AdapterSubmissionOf<S>,
     meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = request.submit.borrow();

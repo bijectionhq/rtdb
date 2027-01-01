@@ -545,6 +545,29 @@ fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries()
     assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");
     let home = keys.table(&placed_table().table_ref()).of(&EntityId::Binary(key.clone()));
     assert_eq!(read(&rtdb_storage_encoding::id::PlacementClass::Home), home, "a table not placed is read at Home as before");
+
+    let request = GuardedWrite::adapter([1; 32], adapter::Submit {
+        blinding: None, database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), within: None,
+        guards: vec![adapter::Guard::Absent { predicate: Predicate {
+            table: placed_table(), partition_in: [b"tenant".to_vec()].into(),
+            partition_prefixes: BTreeSet::new(), valid: rtdb_read::filter::ValidSelect::All,
+            filter: Some(rtdb_read::filter::Filter::Compare {
+                column: rtdb_read::filter::Column::Id, op: rtdb_read::filter::Compare::Eq, value: typed::Value::Id(b"b".to_vec()),
+            }),
+        } }],
+        ops: vec![adapter::Mutation::Delete {
+            table: placed_table(), key: typed::PrimaryKey { prefix: b"tenant".to_vec(), suffix: b"a".to_vec() },
+            units: BTreeSet::new(),
+        }],
+    });
+    let mut reads = BTreeSet::new();
+    read_keys(&keys, &|_| &class, request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut reads);
+    let table = placed_table().table_ref();
+    let other = rtdb_storage_encoding::row_key::row_key(b"tenant", b"b");
+    let pinned = crate::typed::placer::row_iid(&keys, &class, &table, &other).unwrap();
+    assert!(reads.contains(&row_read(&table, iid, Timestamp::MIN)));
+    assert!(reads.contains(&row_read(&table, pinned, Timestamp::MIN)));
+    assert!(!reads.contains(&row_read(&table, home, Timestamp::MIN)));
 }
 
 #[test]
@@ -583,7 +606,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| &rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
     let key_scan = |table: TableRef, (lo, hi): KeyRange| ReadKey::Keys { table, lo, hi };
@@ -606,7 +629,7 @@ fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
     let submit = adapter::Submit { blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| &rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     keys
 }
@@ -626,7 +649,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| &rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
     assert!(change_keys(&predicate, 7).all(|key| keys.contains(&key)));
@@ -648,7 +671,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| &rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).all(|key| keys.contains(&key)));
@@ -678,7 +701,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
             let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
                 .reuse_staged_guards([(&part, &prefix)]).unwrap();
             let mut keys = BTreeSet::new();
-            read_keys(&lineage, &|_| rtdb_storage_encoding::id::PlacementClass::Home,
+            read_keys(&lineage, &|_| &rtdb_storage_encoding::id::PlacementClass::Home,
                 request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
             let (lo, hi) = place_rows(b"solo");
             assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
