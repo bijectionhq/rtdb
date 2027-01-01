@@ -67,6 +67,14 @@ pub(super) fn of_pages(pages: usize) -> Extent {
     if pages == 0 { Extent::Untouched } else { Extent::Pages }
 }
 
+/// A table is absent only when neither subject map names it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!whole && !exact),
+))]
+pub(super) fn names_table(whole: bool, exact: bool) -> bool {
+    whole || exact
+}
+
 /// Whether a file may hold an erased version, where that is known without its summary. `None` where the summary decides.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -130,7 +130,7 @@ pub trait Locator: Send + Sync {
 
 /// Whether the union of whole and exact subjects has a key, without building the routing map.
 pub(crate) fn names_table(table: &TableRef, erased: &ErasedSubjects) -> bool {
-    erased.of(table).is_some() || erased.versions_of(table).is_some()
+    footprint_step::names_table(erased.of(table).is_some(), erased.versions_of(table).is_some())
 }
 
 /// Whether some version in `file` may be one of the erased subjects at or below `t_e`: the file's summary records an
@@ -487,6 +487,18 @@ mod tests {
             erased.tables.insert(table.clone(), [(iid, 0)].into());
             assert_eq!(may_end(&table, &candidate, &erased).unwrap(), range.may_hold(iid));
         }
+    }
+
+    #[test]
+    fn either_whole_or_exact_subjects_name_the_table() {
+        let (table, mut erased) = subjects();
+        assert!(names_table(&table, &erased));
+        erased.versions.insert(table.clone(), [(Iid([8; 16]), BTreeSet::new())].into());
+        assert!(names_table(&table, &erased));
+        erased.tables.clear();
+        assert!(names_table(&table, &erased));
+        erased.versions.clear();
+        assert!(!names_table(&table, &erased));
     }
 
     #[test]

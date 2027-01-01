@@ -62312,6 +62312,7 @@
         "rtdb_erasure::footprint::footprint_step::is_touched": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::may_be_in": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::names_pages": "rust/crates/erasure/src/footprint_step.rs",
+        "rtdb_erasure::footprint::footprint_step::names_table": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::newest": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::of_pages": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::same_kind": "rust/crates/erasure/src/footprint_step.rs",
@@ -64119,6 +64120,12 @@
           "file": "rust/crates/erasure/src/footprint_step.rs",
           "find": "Some(any) => any, None => true",
           "replace": "Some(any) => any, None => false"
+        },
+        "erasure_table_requires_both_subject_maps": {
+          "function": "rtdb_erasure::footprint::footprint_step::names_table",
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "    whole || exact\n",
+          "replace": "    whole && exact\n"
         },
         "w15_c01_footprint_names_pages": {
           "function": "rtdb_erasure::footprint::footprint_step::names_pages",

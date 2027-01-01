@@ -12715,6 +12715,7 @@ rust/crates/erasure/src/footprint.rs	last_named	shell	folds newest of footprint_
 rust/crates/erasure/src/footprint.rs	locators	shell	lists the seven locators
 rust/crates/erasure/src/footprint.rs	may_end	shell	may_be_in of footprint_step.rs decides; asks the prefix range for each subject
 rust/crates/erasure/src/footprint.rs	may_hold	shell	without_summary of footprint_step.rs and overlooked::reaches_back decide; reads the summary and hands over to may_end
+rust/crates/erasure/src/footprint.rs	names_table	shell	reads whole and exact subject presence for footprint_step::names_table to decide
 rust/crates/erasure/src/footprint.rs	object_key	shell	names the object by its key; one without a name is an error; open callees: published_object_key (value/src/object.rs)
 rust/crates/erasure/src/footprint.rs	oldest_version	shell	reads one optional field of the file's summary
 rust/crates/erasure/src/footprint.rs	pages	shell	of_pages and is_touched of footprint_step.rs decide; wraps the pages
