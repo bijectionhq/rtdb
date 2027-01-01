@@ -4,6 +4,7 @@ use std::{io::{self, Write}, ops::Range, sync::Arc};
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
+use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ipc::{DEEPEST_TYPE, schema_metrics};
 use rtdb_ipc::{allocation_add, allocation_mul, arrow_tail::footer_in, canonical, funded::sole_grant};
@@ -90,15 +91,13 @@ impl<W: Write> PageFileWriter<W> {
         let closing = self.charge.budget().reserve(self.charge.bytes())?;
         self.file.sink().capture = Capture::Closing(Vec::new());
         let output = self.file.finish()?;
-        let Capture::Closing(mut footer) = output.capture else { return Err(invalid("Arrow file footer is missing")); };
+        let Capture::Closing(footer) = output.capture else { return Err(invalid("Arrow file footer is missing")); };
         let place = footer_in(&footer).map_err(invalid)?;
         if footer.get(..place.start) != Some(canonical::EOS_MARKER.as_slice()) {
             return Err(invalid("Arrow file has an invalid end-of-stream marker"));
         }
         let start = end.checked_add(place.start as u64).ok_or_else(|| invalid("Arrow file length overflow"))?;
-        let length = place.len();
-        footer.copy_within(place, 0);
-        footer.truncate(length);
+        let footer = Bytes::from(footer).slice(place);
         drop(closing);
         sole_grant(&mut self.charge)?.settle_to(allocation_bound(footer.len())?)?;
         let mut frames = self.frames.into_iter();

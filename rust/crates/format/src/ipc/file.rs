@@ -41,7 +41,7 @@ pub struct ArrowFile {
 
 /// The digests every page read must have, and the charge of holding them.
 struct PublishedFrames {
-    digests: Vec<[u8; FRAME_DIGEST_LEN]>,
+    digests: Arc<Vec<[u8; FRAME_DIGEST_LEN]>>,
     _charge: Arc<MemoryReservation>,
 }
 
@@ -213,7 +213,7 @@ impl ArrowFile {
     pub fn page_count(&self) -> usize { self.pages.page_count() }
 
     pub(crate) fn hold_frames(
-        &mut self, digests: &[[u8; FRAME_DIGEST_LEN]], footer: &PageDecoder, memory: &Arc<MemoryBudget>,
+        &mut self, digests: &Arc<Vec<[u8; FRAME_DIGEST_LEN]>>, footer: &PageDecoder, memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
         if !file_step::directory_matches_footer(
             self.pages.source_schema() == footer.source_schema(),
@@ -226,7 +226,7 @@ impl ArrowFile {
             return Err(crate::errors::CORRUPT_PAGE_DIRECTORY.because("Arrow file differs from its published page directory"));
         }
         let charge = memory.reserve(allocation_mul(digests.len(), FRAME_DIGEST_LEN)?)?;
-        self.published = Some(PublishedFrames { digests: digests.to_vec(), _charge: charge });
+        self.published = Some(PublishedFrames { digests: Arc::clone(digests), _charge: charge });
         Ok(())
     }
 

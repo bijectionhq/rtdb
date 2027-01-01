@@ -4,6 +4,7 @@ use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
 use arrow_buffer::Buffer;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use bytes::Bytes;
 use rtdb_storage_encoding::merkle::TreeRoot;
 use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -67,8 +68,8 @@ pub struct PageDirectoryAudit {
 /// and optional salted per-page zone maps of one published run.
 pub struct PageDirectory {
     footer_start: u64,
-    footer: Vec<u8>,
-    digests: Vec<[u8; DIGEST_LEN]>,
+    footer: Bytes,
+    digests: Arc<Vec<[u8; DIGEST_LEN]>>,
     audit: Option<PageDirectoryAudit>,
     zone_maps: Option<IndexedZoneMaps>,
     charge: Arc<MemoryReservation>,
@@ -78,7 +79,7 @@ impl ArrowFile {
     /// Holds every page read from here on to the digest `directory` records of it. `footer` is the directory's own copy of
     /// the file's footer. A file whose footer names another schema or other blocks is refused.
     pub fn hold_to(&mut self, directory: &PageDirectory, footer: &PageDecoder, memory: &Arc<MemoryBudget>) -> Result<()> {
-        self.hold_frames(directory.digests(), footer, memory)
+        self.hold_frames(&directory.digests, footer, memory)
     }
 }
 
@@ -97,15 +98,15 @@ impl PageDirectory {
         reader.read_exact(&mut footer).map_err(invalid)?;
         let decoder = decoder(&footer, footer_start, invalid)?;
         let digests = read_frames(reader, decoder.page_count(), |page| decoder.page_range(page))?;
-        Ok(Self { footer_start, footer, digests, audit: None, zone_maps: None, charge })
+        Ok(Self { footer_start, footer: footer.into(), digests: Arc::new(digests), audit: None, zone_maps: None, charge })
     }
 
     /// Captures the exact page directory of a finished Arrow file held in memory.
     pub fn capture_bytes(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let place = footer_in(data).map_err(invalid)?;
         let charge = memory.reserve(allocation_bound(place.len())?)?;
-        let footer = data.get(place.clone()).ok_or_else(|| invalid("Arrow footer passes its file"))?.to_vec();
-        Self::from_footer(place.start as u64, footer, charge, |range| {
+        let footer = data.get(place.clone()).ok_or_else(|| invalid("Arrow footer passes its file"))?;
+        Self::from_footer(place.start as u64, Bytes::copy_from_slice(footer), charge, |range| {
             let start = usize::try_from(range.start).map_err(invalid)?;
             let end = usize::try_from(range.end).map_err(invalid)?;
             let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
@@ -142,7 +143,7 @@ impl PageDirectory {
     }
 
     fn from_footer(
-        footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
+        footer_start: u64, footer: Bytes, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(Range<u64>) -> Result<[u8; DIGEST_LEN]>,
     ) -> Result<Self> {
         let decoder = decoder(&footer, footer_start, invalid)?;
@@ -150,7 +151,7 @@ impl PageDirectory {
         for page in 0..decoder.page_count() {
             digests.push(digest_frame(decoder.page_range(page)?)?);
         }
-        Ok(Self { footer_start, footer, digests, audit: None, zone_maps: None, charge })
+        Ok(Self { footer_start, footer, digests: Arc::new(digests), audit: None, zone_maps: None, charge })
     }
 
     /// Attaches salted per-page zone maps for every page of this directory.
@@ -276,7 +277,7 @@ impl PageDirectory {
         bytes.extend_from_slice(&self.footer_start.to_le_bytes());
         bytes.extend_from_slice(&footer_length.to_le_bytes());
         bytes.extend_from_slice(&self.footer);
-        for digest in &self.digests { bytes.extend_from_slice(digest); }
+        bytes.extend_from_slice(self.digests.as_flattened());
         if let Some(flags) = encoded_flags(sections) { bytes.push(flags); }
         self.encode_sections(bytes)
     }
@@ -348,8 +349,8 @@ impl PageDirectory {
             return Err(damaged("Trailing bytes in page directory"));
         }
         Ok((Self {
-            footer_start: head.footer_start, footer: head.footer.to_vec(),
-            digests: parts.digests.as_chunks::<DIGEST_LEN>().0.to_vec(),
+            footer_start: head.footer_start, footer: Bytes::copy_from_slice(head.footer),
+            digests: Arc::new(parts.digests.as_chunks::<DIGEST_LEN>().0.to_vec()),
             audit,
             zone_maps,
             charge,
@@ -359,14 +360,18 @@ impl PageDirectory {
     /// This directory with each named page's digest replaced: a patched page's, which keeps its frame's place and
     /// length.
     pub fn patched(&self, digests: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN])>) -> Result<Self> {
-        let mut patched = Self {
-            footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(),
-            audit: None, zone_maps: None, charge: Arc::clone(&self.charge),
-        };
-        for (page, digest) in digests {
-            *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
+        let mut edits = digests.into_iter().peekable();
+        let mut digests = Arc::clone(&self.digests);
+        if edits.peek().is_some() {
+            let entries = Arc::make_mut(&mut digests);
+            for (page, digest) in edits {
+                *entries.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
+            }
         }
-        Ok(patched)
+        Ok(Self {
+            footer_start: self.footer_start, footer: self.footer.clone(), digests,
+            audit: None, zone_maps: None, charge: Arc::clone(&self.charge),
+        })
     }
 
     pub(crate) fn page_count(&self) -> usize { self.digests.len() }
@@ -380,8 +385,6 @@ impl PageDirectory {
     pub fn verify(&self, page: usize, bytes: &[u8]) -> Result<()> {
         verify_frame(&self.digests, page, bytes)
     }
-
-    pub(crate) fn digests(&self) -> &[[u8; DIGEST_LEN]] { &self.digests }
 
     pub fn serialization_bound(&self) -> Result<usize> {
         page_directory_step::serialization_bytes(self.encoded_len()?)
@@ -516,6 +519,40 @@ mod tests {
 
         let shorter = write_file(&first.schema(), &[first], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code, crate::errors::CORRUPT_PAGE_DIRECTORY.code());
+    }
+
+    #[test]
+    fn readers_share_the_inventory_under_their_own_charge_and_patches_keep_it_immutable() {
+        let memory = MemoryBudget::new(1 << 24);
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![1])) as arrow_array::ArrayRef)]).unwrap();
+        let file = write_file(&batch.schema(), &[batch.clone(), batch.clone()], &memory).unwrap();
+        let directory = PageDirectory::capture_bytes(&file, &memory).unwrap();
+        let (directory, decoder) = PageDirectory::decode(&directory.encode().unwrap(), |n| memory.reserve(n)).unwrap();
+        let mut reader = crate::ipc::ArrowFile::open(file.into(), None).unwrap();
+        let bytes = 2 * super::DIGEST_LEN;
+        assert!(reader.hold_to(&directory, &decoder, &MemoryBudget::new(bytes - 1)).is_err());
+        assert_eq!(Arc::strong_count(&directory.digests), 1);
+        let admission = MemoryBudget::new(bytes);
+        reader.hold_to(&directory, &decoder, &admission).unwrap();
+        assert_eq!(Arc::strong_count(&directory.digests), 2);
+        assert_eq!(admission.used_bytes(), bytes);
+        let same = directory.patched([]).unwrap();
+        assert!(Arc::ptr_eq(&same.digests, &directory.digests));
+        let patched = directory.patched([(0, [1; 32]), (0, [2; 32])]).unwrap();
+        assert_eq!(patched.footer.as_ptr(), directory.footer.as_ptr());
+        assert!(!Arc::ptr_eq(&patched.digests, &directory.digests));
+        assert_eq!(patched.digest(0).unwrap(), [2; 32]);
+        assert_eq!(patched.digest(1).unwrap(), directory.digest(1).unwrap());
+        let mut encoded = Vec::new();
+        patched.encode_into(&mut encoded).unwrap();
+        let start = super::HEADER_LEN + patched.footer.len();
+        assert_eq!(&encoded[start..start + super::DIGEST_LEN], &[2; 32]);
+        assert_eq!(&encoded[start + super::DIGEST_LEN..], &directory.digest(1).unwrap());
+        assert!(directory.patched([(2, [0; 32])]).is_err());
+        drop((same, patched, directory, decoder));
+        assert_eq!(reader.read_page(0).unwrap(), batch);
+        drop(reader);
+        assert_eq!(admission.used_bytes(), 0);
     }
 
     #[test]
@@ -688,6 +725,9 @@ mod tests {
         let (reopened_both, _) = PageDirectory::open(&enc_both, &memory).unwrap();
         assert_eq!(reopened_both.audit, dir_both.audit);
         assert_eq!(reopened_both.zone_maps(), dir_both.zone_maps());
+        let patched = reopened_both.patched([(1, [7; 32])]).unwrap();
+        assert!(patched.audit.is_none());
+        assert!(patched.zone_maps().is_none());
 
         let zm_salt = reopened_both.zone_map_salt().unwrap();
         let alpha_only = ZoneMapFilter::unrestricted().with_scope_mask(label_bit(zm_salt, b"alpha"));
