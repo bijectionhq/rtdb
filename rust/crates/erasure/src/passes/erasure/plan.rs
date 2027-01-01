@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use super::{
     ErasureIncident, PrimarySuccessors, content::FileContent, data_key, line_step,
-    retractions::{Unseen, ViewVersions, section_objects}, unseen::Shown,
+    retractions::{Unseen, UnseenFiles, ViewVersions, section_objects}, unseen::Shown,
 };
 use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
@@ -476,7 +476,7 @@ impl Erased<'_> {
         catalog: &BoundedCatalog,
         root: Option<&RootVisibility>,
         table: &TableRef,
-        unseen: &mut Unseen,
+        unseen: &mut UnseenFiles,
     ) -> Result<()> {
         let tries = catalog.erasure_tries(table).await?;
         let mut files = tries.files().iter().filter(|file| section_objects(&file.descriptor).next().is_some());
@@ -484,7 +484,7 @@ impl Erased<'_> {
         let root = root.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
         let from = Self::dead_below_floor(root, table);
         for file in std::iter::once(first).chain(files) {
-            unseen.add(table, file, Self::file_shown(from, &root.head, table, file));
+            unseen.add(file, Self::file_shown(from, &root.head, table, file));
         }
         Ok(())
     }
@@ -517,12 +517,14 @@ impl Erased<'_> {
         if self.closed_units.is_empty() { return Ok(unseen); }
         let roots = Self::unseen_roots(plan, members).await?;
         let tables = Self::collect_unseen_tables(&roots);
-        for table in &tables {
+        for table in tables {
+            let mut files = UnseenFiles::default();
             for (catalog, root) in &roots {
-                Self::record_unseen_root(catalog, root.as_ref(), table, &mut unseen).await?;
+                Self::record_unseen_root(catalog, root.as_ref(), &table, &mut files).await?;
             }
+            unseen.settled(table, files);
         }
-        Ok(unseen.settled())
+        Ok(unseen)
     }
 
     /// The tables outside the unit index of which a stored file may hold a version that carries a closed unit. The decision of

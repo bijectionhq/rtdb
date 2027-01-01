@@ -31,41 +31,81 @@ pub(super) fn section_objects(file: &publication::File) -> impl Iterator<Item = 
         }))
 }
 
-/// What the retained roots show of one file, and the bounds of the versions that its sections can name. Every entry of a
-/// section is of its generation or a later one.
+/// A file with just one distinct view needs no separate allocation.
+/// Preserve first-seen order for the digest of the audit reading.
+enum RootViews {
+    One(Shown),
+    Several(Vec<Shown>),
+}
+
+impl RootViews {
+    fn as_slice(&self) -> &[Shown] {
+        match self {
+            Self::One(view) => std::slice::from_ref(view),
+            Self::Several(views) => views,
+        }
+    }
+
+    fn push(&mut self, view: Shown) {
+        match self {
+            Self::One(first) => *self = Self::Several(vec![*first, view]),
+            Self::Several(views) => views.push(view),
+        }
+    }
+}
+
+/// What the retained roots show of one file, and the bounds of the versions that its sections can name.
+/// Every entry of a section is of its generation or a later one.
 struct Roots {
-    shown: Vec<Shown>,
+    shown: RootViews,
     oldest: u64,
     newest: u64,
 }
 
-/// Passive: the files whose sections can name a version that no retained root shows, each with what every root shows of it.
+/// One table under review.
+/// Only views after the first distinct one per file need a membership index, discarded at the end of the table.
 #[derive(Default)]
-pub(super) struct Unseen(BTreeMap<(TableRef, ObjectName), Roots>);
+pub(super) struct UnseenFiles {
+    files: BTreeMap<ObjectName, Roots>,
+    additional: BTreeSet<(ObjectName, u64, u64, i64)>,
+}
 
-impl Unseen {
+impl UnseenFiles {
     /// Adds what one retained root shows of `file`.
-    pub(super) fn add(&mut self, table: &TableRef, file: &CatalogFile, shown: Shown) {
-        let roots = self.0.entry((table.clone(), file.meta.object.name))
-            .or_insert_with(|| Roots { shown: Vec::new(), oldest: u64::MAX, newest: 0 });
+    pub(super) fn add(&mut self, file: &CatalogFile, shown: Shown) {
         let generations = file.descriptor.sections.iter().map(|held| held.generation)
             .chain(file.descriptor.index_backfills.iter().map(|backfill| backfill.generation));
+        self.record(file.meta.object.name, file.capped_at.0, generations, shown);
+    }
+
+    fn record(&mut self, name: ObjectName, cap: u64, generations: impl Iterator<Item = Option<u64>>, shown: Shown) {
+        let roots = self.files.entry(name)
+            .or_insert_with(|| Roots { shown: RootViews::One(shown), oldest: u64::MAX, newest: 0 });
         roots.oldest = generations.fold(roots.oldest, oldest_generation);
-        roots.newest = newest_cap(roots.newest, file.capped_at.0);
-        if !roots.shown.contains(&shown) { roots.shown.push(shown); }
+        roots.newest = newest_cap(roots.newest, cap);
+        if roots.shown.as_slice().first() != Some(&shown) && self.additional.insert((name, shown.from, shown.to, shown.until)) {
+            roots.shown.push(shown);
+        }
     }
+}
 
+/// Passive: the files whose sections can name a version that no retained root shows, each with what every root shows of it.
+#[derive(Default)]
+pub(super) struct Unseen(BTreeMap<TableRef, BTreeMap<ObjectName, Roots>>);
+
+impl Unseen {
     /// Leaves out each file whose sections name only versions that some root shows. Every root was added before.
-    pub(super) fn settled(mut self) -> Self {
-        self.0.retain(|_, roots| may_hide(&roots.shown, roots.oldest, roots.newest));
-        self
+    pub(super) fn settled(&mut self, table: TableRef, review: UnseenFiles) {
+        let mut files = review.files;
+        files.retain(|_, roots| may_hide(roots.shown.as_slice(), roots.oldest, roots.newest));
+        if !files.is_empty() { self.0.insert(table, files); }
     }
 
-    pub(super) fn tables(&self) -> impl Iterator<Item = &TableRef> { self.0.keys().map(|(table, _)| table) }
+    pub(super) fn tables(&self) -> impl Iterator<Item = &TableRef> { self.0.keys() }
 
     /// What the roots show of the file, or nothing where its sections need no search.
     pub(super) fn of(&self, table: &TableRef, file: ObjectName) -> &[Shown] {
-        self.0.get(&(table.clone(), file)).map_or(&[], |roots| roots.shown.as_slice())
+        self.0.get(table).and_then(|files| files.get(&file)).map_or(&[], |roots| roots.shown.as_slice())
     }
 }
 
@@ -268,6 +308,38 @@ impl LineVersions<'_> {
 mod tests {
     use super::*;
     use rtdb_index::{projection::VersionId, section::{Sign, Summary}};
+
+    #[test]
+    fn root_views_keep_digest_order_widen_duplicate_bounds_and_settle_each_table_independently() {
+        let a = TableRef::new("one", "docs");
+        let b = TableRef::new("two", "docs");
+        let space = rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]);
+        let [first, second, whole] = [1, 2, 3].map(|seq| ObjectName { space, seq });
+        let cap = Shown { from: 0, to: 5, until: i64::MAX };
+        let earlier = Shown { to: 3, ..cap };
+        let valid = Shown { until: -4, ..cap };
+        let mut files = UnseenFiles::default();
+        files.record(first, 5, [Some(1)].into_iter(), cap);
+        files.record(first, 9, [Some(2)].into_iter(), cap);
+        assert!(files.additional.is_empty());
+        for view in [cap, valid, earlier, valid, cap, earlier] {
+            files.record(second, 7, [None].into_iter(), view);
+        }
+        files.record(whole, 5, [Some(2)].into_iter(), cap);
+        assert_eq!(files.additional.len(), 2);
+        let mut unseen = Unseen::default();
+        unseen.settled(a.clone(), files);
+        let mut files = UnseenFiles::default();
+        files.record(first, 4, [Some(3)].into_iter(), earlier);
+        unseen.settled(b.clone(), files);
+        unseen.settled(TableRef::new("empty", "docs"), UnseenFiles::default());
+        assert_eq!(unseen.tables().collect::<Vec<_>>(), vec![&a, &b]);
+        assert_eq!(unseen.of(&a, first), &[cap]);
+        assert_eq!(unseen.of(&a, second), &[cap, valid, earlier]);
+        assert!(unseen.of(&a, whole).is_empty());
+        assert_eq!(unseen.of(&b, first), &[earlier]);
+        assert!(unseen.of(&b, second).is_empty());
+    }
 
     fn file(keys: &[(u8, u64)]) -> VersionRows {
         let mut rows = VersionRows::new();
