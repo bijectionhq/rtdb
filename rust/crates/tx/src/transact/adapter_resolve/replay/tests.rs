@@ -46,7 +46,8 @@ fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
 fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
     let table = TableName::new("app", "stock").unwrap();
     let other = TableName::new("app", "orders").unwrap();
-    let key = |id: &[u8]| rtdb_storage_encoding::row_key::row_key(b"place", id);
+    let primary = |id: &[u8]| typed::PrimaryKey { prefix: b"place".to_vec(), suffix: id.to_vec() };
+    let key = |id: &[u8]| primary(id).encoded();
     let none = BTreeSet::new();
     let erase = || Mutation::Erase(adapter::EraseScope { scope_keys: [b"unit".to_vec()].into() });
     let ops = [
@@ -58,9 +59,9 @@ fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_af
     let asked = Asked::by(&ops);
     let unasked = Asks::default();
     assert_eq!(unasked, Asks { row: false, table: false, units: false });
-    assert_eq!(asked.puts(&table, key(b"one")), Asks { row: true, ..unasked });
-    assert_eq!(asked.puts(&table, key(b"two")), unasked);
-    assert_eq!(asked.puts(&other, key(b"two")), Asks { table: true, ..unasked });
+    assert_eq!(asked.puts(&table, &primary(b"one")), Asks { row: true, ..unasked });
+    assert_eq!(asked.puts(&table, &primary(b"two")), unasked);
+    assert_eq!(asked.puts(&other, &primary(b"two")), Asks { table: true, ..unasked });
     assert!(!names(Change::Put, unasked) && !names(Change::Erase, Asks { row: true, ..unasked }));
     assert!(asked.deletes(&table, &key(b"one"), &none) && !asked.deletes(&table, &key(b"two"), &none));
     assert!(asked.drops(&other) && !asked.drops(&table));
@@ -89,6 +90,112 @@ fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_af
         assert_eq!(licensed(By::Sweep, owner_of(&bounds), refund, false, true), Licence::Given);
         assert_eq!(licensed(By::Sweep, owner_of(&table), refund, false, true), Licence::Refused);
     }
+}
+
+#[test]
+fn borrowed_addresses_keep_every_removal_and_distinguish_escaped_places() {
+    let table = TableName::new("app", "stock").unwrap();
+    let key = typed::PrimaryKey { prefix: vec![1, 0], suffix: vec![0, 2] };
+    let other = typed::PrimaryKey { prefix: vec![1], suffix: vec![0, 0, 2] };
+    let ops = [
+        Mutation::Delete { table: table.clone(), key: key.clone(), units: [vec![1]].into() },
+        Mutation::Retract { table: table.clone(), key: key.clone(), units: [vec![2]].into(),
+            from: Some(adapter::Instant::CommitTime { plus_micros: 1 }), to: Some(adapter::Instant::At(20)) },
+        Mutation::Delete { table: table.clone(), key: key.clone(), units: [vec![3]].into() },
+        Mutation::AtomicAdd(adapter::AtomicAdd {
+            table: table.clone(), key: other.clone(), column: "count".into(), delta: 1, min: None, max: None,
+        }),
+    ];
+    let asked = Asked::by(&ops);
+    assert!(asked.pages.is_empty());
+    assert!(asked.rows.iter().all(|row| ops.iter().any(|op| std::ptr::eq(row.op, op))));
+    for primary in [&key, &other] {
+        assert_eq!(asked.puts(&table, primary).row, adapter::row_addresses(&ops).contains(&(table.clone(), primary.encoded())));
+    }
+    let id = key.encoded();
+    assert!(asked.deletes(&table, &id, &[vec![1]].into()));
+    assert!(asked.deletes(&table, &id, &[vec![3]].into()));
+    assert!(!asked.deletes(&table, &id, &[vec![2]].into()));
+    assert!(!asked.deletes(&table, &other.encoded(), &[vec![1]].into()));
+    assert!(!asked.deletes(&table, &[1, 0, 2], &[vec![1]].into()));
+    let valid = typed::ValidTime::new(11, Some(20)).unwrap();
+    assert!(asked.retracts(&table, &id, &[vec![2]].into(), valid, Timestamp(10)));
+    assert!(!asked.retracts(&table, &id, &[vec![2]].into(), valid, Timestamp(11)));
+
+    let page = [Mutation::SweepExpired(vec![adapter::ExpiryEntry { table: table.clone(), key: id, expires: 5 }])];
+    let asked = Asked::by(&page);
+    assert!(asked.rows.is_empty() && asked.puts(&table, &key).row && !asked.puts(&table, &other).row);
+}
+
+#[test]
+fn replay_compares_nested_values_at_their_stored_width() {
+    use typed::{F32, F64, Value as Cell};
+    let point = Cell::Point { lon: F64(1.0), lat: F64(-0.0) };
+    let vector = Cell::Vector(vec![F32(0.0), F32(1.0)]);
+    let decimal = Cell::Decimal { scale: 2, unscaled: -125 };
+    let list = Cell::List(vec![Cell::Null, Cell::Id(vec![1]), Cell::Utf8("ok".into()), Cell::Timestamp(17)]);
+    let record = Cell::Struct([
+        ("empty".into(), Cell::Null), ("point".into(), point.clone()), ("items".into(), list.clone()),
+        ("weight".into(), decimal.clone()), ("embedding".into(), vector.clone()),
+    ].into());
+    for expected in [&point, &vector, &decimal, &list, &record] {
+        let stored = cells::stored(expected).unwrap();
+        assert!(same_typed_cell(&stored, expected));
+        assert!(!same_typed_cell(&Value::Null, expected));
+    }
+    assert!(!same_typed_cell(&Value::list(vec![Value::F64(0.0), Value::F64(1.0)]), &vector));
+    assert!(!same_typed_cell(&Value::list(vec![Value::F32(0.0), Value::Null]), &vector));
+    assert!(!same_typed_cell(&cells::stored(&Cell::Decimal { scale: 3, unscaled: -125 }).unwrap(), &decimal));
+    let Value::Struct(mut extra) = cells::stored(&record).unwrap() else { panic!() };
+    extra.insert("empty".into(), Value::Null);
+    assert!(!same_typed_cell(&Value::Struct(extra), &record));
+}
+
+#[test]
+fn direct_replay_checks_each_part_of_the_postings_in_writer_order() {
+    let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+    let head = HeadState::empty(
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+    );
+    let cut = Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) };
+    let from_commit = Interval::new(cut.system_time, Timestamp::MAX).unwrap();
+    let writes = [adapter::Write::Put { table: TableName::new("app", "stock").unwrap(), row: typed::Row {
+        key: typed::PrimaryKey { prefix: vec![1, 0, 2], suffix: vec![0, 3] },
+        units: [vec![2], vec![1]].into(), valid: typed::ValidTime::ALWAYS, expires: Some(23),
+        columns: [("name".into(), typed::Value::Utf8("stock".into())), ("absent".into(), typed::Value::Null)].into(),
+    } }];
+    let position = cut.basis.position();
+    let lowered = lower(&writes, &BTreeSet::new(), position, cut.system_time, &|_| false).unwrap();
+    let effects: Vec<_> = lowered.into_iter().map(|op| {
+        let LoweredOp::Put { table, id, valid, mut cells } = op else { panic!() };
+        cells.insert("_id".into(), id.as_value());
+        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+        Effect::Put { table, valid: replay_interval(valid, from_commit).unwrap(), cells }
+    }).collect();
+    let agrees = |effects: &[Effect]| {
+        let mut rows = effects.iter();
+        direct_rows(&head, &writes, cut, from_commit, position, &mut rows) && rows.next().is_none()
+    };
+    assert_eq!(effects.len(), 6);
+    assert!(agrees(&effects));
+    for (i, _) in effects.iter().enumerate() {
+        let mut altered = effects.clone();
+        let Effect::Put { cells, .. } = altered.get_mut(i).unwrap() else { panic!() };
+        let Value::Binary(bytes) = cells.get_mut("_id").unwrap() else { panic!() };
+        bytes.push(0);
+        assert!(!agrees(&altered));
+        altered.remove(i);
+        assert!(!agrees(&altered));
+    }
+    let mut reordered = effects.clone();
+    reordered.swap(3, 4);
+    assert!(!agrees(&reordered));
+    let mut altered = effects;
+    let Effect::Put { cells, .. } = altered.last_mut().unwrap() else { panic!() };
+    cells.insert(index::ROW_CELL.into(), Value::Binary(vec![0]));
+    assert!(!agrees(&altered));
 }
 
 #[test]

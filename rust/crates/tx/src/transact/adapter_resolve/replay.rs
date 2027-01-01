@@ -44,54 +44,58 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
     }
 }
 
-type Removals<'a> = BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>;
-type Erases<'a> = BTreeMap<&'a [u8], Vec<&'a adapter::EraseScope>>;
-
-fn removals_of(ops: &[adapter::Mutation]) -> Removals<'_> {
-    let mut removals = Removals::new();
-    for op in ops {
-        if let adapter::Mutation::Delete { table, key, .. } | adapter::Mutation::Retract { table, key, .. } = op {
-            removals.entry((table, key.encoded())).or_default().push(op);
-        }
-    }
-    removals
-}
-
-fn erases_of(ops: &[adapter::Mutation]) -> Erases<'_> {
-    let mut erases = Erases::new();
-    for op in ops {
-        if let adapter::Mutation::Erase(erase) = op {
-            for unit in &erase.scope_keys { erases.entry(unit.as_slice()).or_default().push(erase); }
-        }
-    }
-    erases
+/// The ordered prefix and opaque suffix identify one storage key (row_key::one_row).
+/// Keep every operation at an address, since removals can carry different intervals and units.
+struct NamedOperation<'a> {
+    address: (&'a TableName, &'a [u8], &'a [u8]),
+    op: &'a adapter::Mutation,
 }
 
 /// What the operations of an applied arm ask for.
+#[derive(Default)]
 struct Asked<'a> {
-    rows: BTreeSet<(TableName, Vec<u8>)>,
-    /// The deletes and retracts, by the row that each names.
-    removals: Removals<'a>,
+    rows: Vec<NamedOperation<'a>>,
+    /// Maintenance pages can also name synthetic ledger rows.
+    pages: BTreeSet<(TableName, Vec<u8>)>,
     dropped: BTreeSet<&'a TableName>,
     /// The erases by each unit that they name, since an erase writes any number of rows.
-    erases: Erases<'a>,
+    erases: BTreeMap<&'a [u8], Vec<&'a adapter::EraseScope>>,
 }
 
 impl<'a> Asked<'a> {
     fn by(ops: &'a [adapter::Mutation]) -> Self {
-        Self {
-            rows: adapter::row_addresses(ops), removals: removals_of(ops), erases: erases_of(ops),
-            dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
+        use adapter::Mutation;
+        let mut asked = Self::default();
+        for op in ops {
+            match op {
+                Mutation::Put { table, row: adapter::PutRow { key, .. } } | Mutation::Delete { table, key, .. }
+                | Mutation::Retract { table, key, .. } | Mutation::AtomicAdd(adapter::AtomicAdd { table, key, .. }) =>
+                    asked.rows.push(NamedOperation { address: (table, &key.prefix, &key.suffix), op }),
+                Mutation::InstantSeries(edit) =>
+                    asked.rows.push(NamedOperation { address: (&edit.table, &edit.place, &edit.series_id), op }),
+                Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) =>
+                    asked.pages.append(&mut adapter::row_addresses([op])),
+                Mutation::DropTable { table, .. } => { asked.dropped.insert(table); }
+                Mutation::Erase(erase) => {
+                    for unit in &erase.scope_keys { asked.erases.entry(unit.as_slice()).or_default().push(erase); }
+                }
+                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+                | Mutation::ActivateIndexStage(_) | Mutation::RequireUnique(_) | Mutation::SetGlobal { .. }
+                | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => {}
+            }
         }
+        asked.rows.sort_unstable_by_key(|row| row.address);
+        asked
     }
 
     fn drops(&self, table: &TableName) -> bool { self.dropped.contains(table) }
 
     /// What the operations say of a put to the row.
-    fn puts(&self, table: &TableName, key: Vec<u8>) -> Asks {
-        Asks {
-            row: self.rows.contains(&(table.clone(), key)), table: self.drops(table), units: false,
-        }
+    fn puts(&self, table: &TableName, key: &typed::PrimaryKey) -> Asks {
+        let address = (table, key.prefix.as_slice(), key.suffix.as_slice());
+        let row = self.rows.binary_search_by(|row| row.address.cmp(&address)).is_ok()
+            || (!self.pages.is_empty() && self.pages.contains(&(table.clone(), key.encoded())));
+        Asks { row, table: self.drops(table), units: false }
     }
 
     fn deletes(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>) -> bool {
@@ -117,8 +121,14 @@ impl<'a> Asked<'a> {
         })
     }
 
-    fn removals<'s>(&'s self, table: &'s TableName, key: &[u8]) -> impl Iterator<Item = &'s adapter::Mutation> {
-        self.removals.get(&(table, key.to_vec())).into_iter().flatten().copied()
+    fn removals(&self, table: &TableName, key: &[u8]) -> impl Iterator<Item = &'a adapter::Mutation> + '_ {
+        let matching = rtdb_storage_encoding::index_key::split_ordered_component_cow(key).and_then(|(prefix, suffix)| {
+            let address = (table, prefix.as_ref(), suffix);
+            let first = self.rows.partition_point(|row| row.address < address);
+            let past = self.rows.partition_point(|row| row.address <= address);
+            self.rows.get(first..past)
+        });
+        matching.unwrap_or_default().iter().map(|row| row.op)
     }
 
     fn erases(&self, units: &BTreeSet<Vec<u8>>) -> bool {
@@ -581,28 +591,70 @@ fn same_units_list(stored: &Value, expected: &BTreeSet<Vec<u8>>) -> bool {
     expected.iter().enumerate().all(|(i, unit)| view.binary(i) == Some(unit.as_slice()))
 }
 
-fn same_typed_cell(stored: &Value, expected: &typed::Value) -> Result<bool> {
-    match expected {
-        typed::Value::Bool(_) | typed::Value::Int64(_) | typed::Value::Float64(_) => Ok(same_number(stored, expected)),
-        typed::Value::Utf8(s) => Ok(text_cell(stored, s)),
-        typed::Value::Binary(b) | typed::Value::Id(b) | typed::Value::Geometry(b) => Ok(binary_cell(Some(stored), b)),
-        typed::Value::Timestamp(t) => Ok(timestamp_cell(Some(stored), *t)),
-        typed::Value::Null | typed::Value::Vector(_) | typed::Value::Point { .. } | typed::Value::List(_)
-        | typed::Value::Struct(_) | typed::Value::Decimal { .. } => Ok(same_cell(stored, Some(&cells::stored(expected)?))),
-    }
-}
-
-fn text_cell(stored: &Value, expected: &str) -> bool {
-    matches!(stored, Value::Utf8(actual) if actual.as_str() == expected)
-}
-
-fn same_number(stored: &Value, expected: &typed::Value) -> bool {
+fn same_typed_cell(stored: &Value, expected: &typed::Value) -> bool {
     match (stored, expected) {
-        (Value::Bool(a), typed::Value::Bool(b)) => a == b,
-        (Value::I64(a), typed::Value::Int64(b)) => a == b,
         (Value::F64(a), typed::Value::Float64(b)) => record_step::same_float(*a == b.0, a.is_nan(), b.0.is_nan()),
-        _ => false,
+        _ => same_member(stored, expected),
     }
+}
+
+/// Compare the physical representation written by typed_cell::stored without constructing it.
+/// Nested NaNs still go through the full image comparison, which can require bit identity across a whole list.
+fn same_member(stored: &Value, expected: &typed::Value) -> bool {
+    use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, stored_type};
+    use rtdb_storage_encoding::list_value::FloatComponent;
+
+    match expected {
+        typed::Value::Null => matches!(stored, Value::Null),
+        typed::Value::Bool(b) => matches!(stored, Value::Bool(a) if a == b),
+        typed::Value::Int64(b) => matches!(stored, Value::I64(a) if a == b),
+        typed::Value::Float64(b) => matches!(stored, Value::F64(a) if *a == b.0),
+        typed::Value::Utf8(s) => matches!(stored, Value::Utf8(actual) if actual == s),
+        typed::Value::Binary(b) | typed::Value::Id(b) | typed::Value::Geometry(b) => binary_cell(Some(stored), b),
+        typed::Value::Timestamp(t) => timestamp_cell(Some(stored), *t),
+        typed::Value::Decimal { scale, unscaled } => {
+            let Value::Decimal(actual) = stored else { return false; };
+            let ty = typed::ColumnType::Decimal { precision: typed::MAX_DECIMAL_PRECISION, scale: *scale };
+            actual.unscaled.as_slice() == unscaled.to_be_bytes() && stored.logical_type() == stored_type(&ty)
+        }
+        typed::Value::Vector(values) => {
+            let Value::List(list) = stored else { return false; };
+            let view = list.view();
+            view.len() == values.len() && values.iter().enumerate().all(|(i, v)| {
+                matches!(view.typed_float(i), Some(FloatComponent::F32(actual)) if actual == v.0)
+            })
+        }
+        typed::Value::Point { lon, lat } => {
+            let Value::Struct(fields) = stored else { return false; };
+            fields.len() == 2 && fields.get(LONGITUDE) == Some(&Value::F64(lon.0)) && fields.get(LATITUDE) == Some(&Value::F64(lat.0))
+        }
+        typed::Value::List(values) => same_list(stored, values),
+        typed::Value::Struct(fields) => {
+            let Value::Struct(actual) = stored else { return false; };
+            same_fields(actual, fields).is_some_and(|count| count == actual.len())
+        }
+    }
+}
+
+fn same_list(stored: &Value, values: &[typed::Value]) -> bool {
+    let Value::List(list) = stored else { return false; };
+    let view = list.view();
+    view.len() == values.len() && values.iter().enumerate().all(|(i, value)| match value {
+        typed::Value::Utf8(text) => view.utf8(i) == Some(text.as_str()),
+        typed::Value::Binary(bytes) | typed::Value::Id(bytes) | typed::Value::Geometry(bytes) =>
+            view.binary(i) == Some(bytes.as_slice()),
+        _ => view.get(i).is_some_and(|member| same_member(&member, value)),
+    })
+}
+
+fn same_fields(actual: &StructFields<Value>, fields: &BTreeMap<String, typed::Value>) -> Option<usize> {
+    let mut count = 0;
+    for (name, value) in fields {
+        if value.is_null() { continue; }
+        if !same_member(actual.get(name)?, value) { return None; }
+        count += 1;
+    }
+    Some(count)
 }
 
 fn binary_cell(stored: Option<&Value>, expected: &[u8]) -> bool {
@@ -617,50 +669,37 @@ fn timestamp_cell(stored: Option<&Value>, expected: i64) -> bool {
     record_step::utc_micros(*value, expected, zone.as_str() == "UTC")
 }
 
-fn same_row_put_direct(
-    stored: &StructFields<Value>, row: &typed::Row, key: &[u8], basis_bytes: &[u8],
-) -> Result<bool> {
+/// Return the stored key only after checking both components and the rest of the row.
+fn same_row_put_direct<'s>(
+    stored: &'s StructFields<Value>, row: &typed::Row, prefix: &[u8], basis_bytes: &[u8],
+) -> Option<&'s [u8]> {
+    let Value::Binary(key) = stored.get("_id")? else { return None; };
     if !record_step::row_header(
-        binary_cell(stored.get("_id"), key),
+        key.strip_prefix(prefix) == Some(row.key.suffix.as_slice()),
         binary_cell(stored.get(SystemColumn::WrittenBasis.name()), basis_bytes),
         binary_cell(stored.get(typed::KEY_PREFIX), &row.key.prefix),
         stored.get(typed::UNITS).is_some_and(|units| same_units_list(units, &row.units)),
         row.expires.is_none_or(|at| timestamp_cell(stored.get(typed::EXPIRES), at)),
     ) {
-        return Ok(false);
+        return None;
     }
-    same_columns(stored, row)
-}
-
-fn same_columns(stored: &StructFields<Value>, row: &typed::Row) -> Result<bool> {
     let mut non_null = 0usize;
     for (name, val) in &row.columns {
         if val.is_null() { continue; }
-        let Some(actual) = stored.get(name) else { return Ok(false) };
-        if !same_typed_cell(actual, val)? { return Ok(false); }
+        if !same_typed_cell(stored.get(name)?, val) { return None; }
         non_null += 1;
     }
-    Ok(record_step::typed_row_width(stored.len(), row.expires.is_some(), non_null))
+    record_step::typed_row_width(stored.len(), row.expires.is_some(), non_null).then_some(key.as_slice())
 }
 
-fn check_index_entry_put(
-    actual: Option<&Effect>, view: &HeadState, basis: Basis, table: &TableName, index: Index,
-    from_commit: Interval, expected_id: &[u8], expected_row: &[u8], place: &[u8], is_placed: bool,
-    basis_bytes: &[u8],
-) -> bool {
-    let Some(Effect::Put { table: put, valid, cells: stored }) = actual else {
-        return false;
-    };
-    let holds = |name: &str, expected: &[u8]| binary_cell(stored.get(name), expected);
-    record_step::index_entry_agrees(
-        inherits_ttl(view, put, basis),
-        table_matches_index(put, table, index) && *valid == from_commit,
-        stored.len(),
-        record_step::index_cells(
-            holds("_id", expected_id), holds(SystemColumn::WrittenBasis.name(), basis_bytes), holds(index::ROW_CELL, expected_row),
-        ),
-        is_placed.then(|| holds(typed::KEY_PREFIX, place)),
-    )
+fn binary_parts(stored: Option<&Value>, parts: &[&[u8]]) -> bool {
+    let Some(Value::Binary(bytes)) = stored else { return false; };
+    let mut tail = bytes.as_slice();
+    for &part in parts {
+        let Some(rest) = tail.strip_prefix(part) else { return false; };
+        tail = rest;
+    }
+    tail.is_empty()
 }
 
 fn inherits_ttl(view: &HeadState, table: &TableRef, basis: Basis) -> bool {
@@ -710,14 +749,16 @@ fn direct_rows<'a>(
 ) -> bool {
     let snapshot = view.snapshot();
     let mut cached_table: Option<(&TableName, bool)> = None;
-    let mut buffers = PutBuffers { key: Vec::new(), entry: Vec::new() };
     let basis_bytes = cut.basis.to_bytes();
     writes.iter().all(|write| {
         let adapter::Write::Put { table, row } = write else { return false; };
         let Some((put, stored)) = direct_row(rows.next(), view, cut.basis, table, row) else { return false; };
         let placed = table_placement(&mut cached_table, table, || snapshot.placement(put).placed_by_key_place());
         let index = PutIndex { view, basis: cut.basis, table, from_commit, row, placed, basis_bytes: &basis_bytes };
-        buffers.check(stored, index, position, rows)
+        rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &[], |prefix| {
+            let Some(key) = same_row_put_direct(stored, row, prefix, &basis_bytes) else { return false; };
+            index.check(prefix, key, position, rows)
+        })
     })
 }
 
@@ -741,57 +782,31 @@ struct PutIndex<'a> {
 }
 
 impl PutIndex<'_> {
-    fn accepts(&self, effect: Option<&Effect>, index: Index, entry: &[u8], row: &[u8]) -> bool {
-        check_index_entry_put(
-            effect, self.view, self.basis, self.table, index, self.from_commit,
-            entry, row, &self.row.key.prefix, self.placed, self.basis_bytes,
+    fn accepts(&self, effect: Option<&Effect>, index: Index, entry: &[&[u8]], row: &[u8]) -> bool {
+        let Some(Effect::Put { table, valid, cells }) = effect else { return false; };
+        let holds = |name: &str, expected: &[u8]| binary_cell(cells.get(name), expected);
+        record_step::index_entry_agrees(
+            inherits_ttl(self.view, table, self.basis),
+            table_matches_index(table, self.table, index) && *valid == self.from_commit,
+            cells.len(),
+            record_step::index_cells(
+                binary_parts(cells.get("_id"), entry), holds(SystemColumn::WrittenBasis.name(), self.basis_bytes), holds(index::ROW_CELL, row),
+            ),
+            self.placed.then(|| holds(typed::KEY_PREFIX, &self.row.key.prefix)),
         )
     }
-}
 
-struct PutBuffers {
-    key: Vec<u8>,
-    entry: Vec<u8>,
-}
-
-impl PutBuffers {
-    fn check<'a>(
-        &mut self, stored: &StructFields<Value>, index: PutIndex<'_>, position: u64,
-        rows: &mut impl Iterator<Item = &'a Effect>,
-    ) -> bool {
-        let row = index.row;
-        self.key.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut self.key);
-        self.key.extend_from_slice(&row.key.suffix);
-        if !matches!(same_row_put_direct(stored, row, &self.key, index.basis_bytes), Ok(true)) { return false; }
-        if !self.primary_indexes(&index, position, rows) { return false; }
-        self.secondary_indexes(&index, rows)
-    }
-
-    fn primary_indexes<'a>(
-        &mut self, index: &PutIndex<'_>, position: u64, rows: &mut impl Iterator<Item = &'a Effect>,
-    ) -> bool {
-        self.entry.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&index.row.key.prefix, &mut self.entry);
-        if !index.accepts(rows.next(), Index::Places, &self.entry, &self.entry) { return false; }
-        self.entry.extend_from_slice(&position.to_be_bytes());
-        self.entry.extend_from_slice(&index.row.key.suffix);
-        index.accepts(rows.next(), Index::Changes, &self.entry, &self.key)
-    }
-
-    fn secondary_indexes<'a>(&mut self, index: &PutIndex<'_>, rows: &mut impl Iterator<Item = &'a Effect>) -> bool {
-        for unit in &index.row.units {
-            self.entry.clear();
-            self.entry.extend_from_slice(&rtdb_storage_encoding::key_id::KeyId::of(unit).0);
-            self.entry.extend_from_slice(&self.key);
-            if !index.accepts(rows.next(), Index::Units, &self.entry, &self.key) { return false; }
+    fn check<'a>(&self, prefix: &[u8], key: &[u8], position: u64, rows: &mut impl Iterator<Item = &'a Effect>) -> bool {
+        if !self.accepts(rows.next(), Index::Places, &[prefix], prefix) { return false; }
+        let suffix = self.row.key.suffix.as_slice();
+        if !self.accepts(rows.next(), Index::Changes, &[prefix, &position.to_be_bytes(), suffix], key) { return false; }
+        for unit in &self.row.units {
+            let digest = rtdb_storage_encoding::key_id::KeyId::of(unit);
+            if !self.accepts(rows.next(), Index::Units, &[&digest.0, key], key) { return false; }
         }
-        let Some(at) = index.row.expires else { return true; };
-        self.entry.clear();
-        rtdb_storage_encoding::index_key::ordered_bytes(&index.row.key.prefix, &mut self.entry);
-        self.entry.extend_from_slice(&rtdb_storage_encoding::signed_word::ordered_instant(at));
-        self.entry.extend_from_slice(&index.row.key.suffix);
-        index.accepts(rows.next(), Index::Expires, &self.entry, &self.key)
+        let Some(at) = self.row.expires else { return true; };
+        let expiry = rtdb_storage_encoding::signed_word::ordered_instant(at);
+        self.accepts(rows.next(), Index::Expires, &[prefix, &expiry, suffix], key)
     }
 }
 
@@ -801,7 +816,8 @@ fn entity_id_matches_value(id: &EntityId, value: &Value) -> bool {
         (EntityId::String(a), Value::Utf8(b)) => a == b,
         (EntityId::Integer(a), Value::I64(b)) => a == b,
         (EntityId::Uuid(a), Value::Uuid(b)) => a == b,
-        _ => *value == id.as_value(),
+        (EntityId::Keyword(a), Value::Keyword(b)) => a == b,
+        _ => false,
     }
 }
 
@@ -930,7 +946,7 @@ impl RowReplay<'_> {
 
     fn check_closures<'r>(&self, units: BTreeSet<Vec<u8>>, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
         for unit in units {
-            next_put(self.cut, rows.next(), &erased_units::marker_table(), &erased_units::marker_id(&unit),
+            next_put(self.cut, rows.next(), erased_units::marker_table_ref(), &erased_units::marker_id(&unit),
                 Interval::ALL, StructFields::default())?;
         }
         Ok(())
@@ -997,9 +1013,8 @@ impl RowReplay<'_> {
 
     fn check_erases<'r>(&self, table: TableRef, ids: Vec<EntityId>, rows: &mut impl Iterator<Item = &'r Effect>) -> Result<()> {
         for id in ids {
-            if rows.next() != Some(&Effect::Erase { table: table.clone(), id }) {
-                return Err(invalid_record());
-            }
+            require_record(matches!(rows.next(), Some(Effect::Erase { table: target, id: address })
+                if target == &table && address == &id))?;
         }
         Ok(())
     }
@@ -1010,9 +1025,8 @@ impl RowReplay<'_> {
         for row in placed_rows {
             let cells = StructFields::from([(typed::KEY_PREFIX.to_owned(), row.locality.as_value())]);
             let iid = self.delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
-            if rows.next() != Some(&Effect::EraseIid { table: table.clone(), id: row.id, iid }) {
-                return Err(invalid_record());
-            }
+            require_record(matches!(rows.next(), Some(Effect::EraseIid { table: target, id, iid: routed })
+                if target == &table && id == &row.id && *routed == iid))?;
         }
         Ok(())
     }
@@ -1094,8 +1108,8 @@ fn check_refused(tx: &ResolvedTransact, adapter: &SubmissionView<'_>, frame: &Su
 /// The rows that the writes of a frame end, and the versions that they erase. Only an expiry fold asks for them.
 #[derive(Default)]
 struct Ended<'w> {
-    rows: BTreeSet<(&'w TableName, Vec<u8>)>,
-    versions: BTreeSet<((&'w TableName, Vec<u8>), VersionAt)>,
+    rows: BTreeSet<(&'w TableName, Cow<'w, [u8]>)>,
+    versions: BTreeSet<(&'w TableName, &'w [u8], VersionAt)>,
 }
 
 impl<'w> Ended<'w> {
@@ -1109,21 +1123,21 @@ impl<'w> Ended<'w> {
 
     fn add(&mut self, write: &'w adapter::Write) {
         match write {
-            adapter::Write::Put { table, row } => { self.rows.insert((table, row.key())); }
-            adapter::Write::Delete { table, key, .. } => { self.rows.insert((table, key.clone())); }
+            adapter::Write::Put { table, row } => { self.rows.insert((table, Cow::Owned(row.key()))); }
+            adapter::Write::Delete { table, key, .. } => { self.rows.insert((table, Cow::Borrowed(key.as_slice()))); }
             adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
-                self.versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
+                self.versions.extend(versions.iter().map(|version| (table, key.as_slice(), *version)));
             }
             _ => {}
         }
     }
 
     /// Whether the frame ends the row or the version of `event`, whose deadline has come at `time`.
-    fn explains(&self, table: &'w TableName, event: &adapter::ExpiredEvent, time: Timestamp) -> bool {
-        let row = (table, event.key.clone());
+    fn explains(&self, table: &'w TableName, event: &'w adapter::ExpiredEvent, time: Timestamp) -> bool {
+        let key = event.key.as_slice();
         let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
-        let row_ended = self.rows.contains(&row);
-        record_step::expiry_explained(event.deadline, time.0, row_ended, self.versions.contains(&(row, version)))
+        let row_ended = self.rows.contains(&(table, Cow::Borrowed(key)));
+        record_step::expiry_explained(event.deadline, time.0, row_ended, self.versions.contains(&(table, key, version)))
     }
 }
 
@@ -1159,7 +1173,7 @@ fn removal(valid: &adapter::DeleteValidTime) -> Change {
 fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> Option<WriteEvidence<'w>> {
     let (table, change, asks, bare) = match write {
         adapter::Write::FoldExpired { table, events, .. } => (table, Change::Fold, fold_asks(ended, table, events, time), true),
-        adapter::Write::Put { table, row } => (table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
+        adapter::Write::Put { table, row } => (table, Change::Put, asked.puts(table, &row.key), row.units.is_empty()),
         adapter::Write::Erase { table, units, .. } => (table, Change::Erase, Asks { units: asked.erases(units), ..Asks::default() }, units.is_empty()),
         adapter::Write::Delete { table, key, valid, units } =>
             (table, removal(valid), Asks { row: asked.ends(table, key, units, valid, time), ..Asks::default() }, units.is_empty()),
@@ -1168,7 +1182,7 @@ fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, 
     Some(WriteEvidence { table, change, asks, bare })
 }
 
-fn fold_asks<'w>(ended: &Ended<'w>, table: &'w TableName, events: &BTreeSet<ExpiredEvent>, time: Timestamp) -> Asks {
+fn fold_asks<'w>(ended: &Ended<'w>, table: &'w TableName, events: &'w BTreeSet<ExpiredEvent>, time: Timestamp) -> Asks {
     let all = events.iter().all(|event| ended.explains(table, event, time));
     Asks { row: replay_w32_step::fold_explained(events.len(), all), ..Asks::default() }
 }
