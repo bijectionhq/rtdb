@@ -67,6 +67,46 @@ pub(crate) fn pages_for(units: u64) -> u32 {
 ))]
 pub(crate) fn page_with(unit: &[u8; 32], pages: u32) -> u32 { (word(unit, 0) % (pages as u64)) as u32 }
 
+/// Count the actual partition before copying digests so a skewed page never grows by repeated doubling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires pages > 0,
+    ensures
+        out@.len() == pages,
+        forall|p: int| 0 <= p < pages ==> #[trigger] out@[p] <= units@.len(),
+))]
+fn page_sizes(units: &[[u8; 32]], pages: u32) -> Vec<usize> {
+    let mut sizes: Vec<usize> = Vec::with_capacity(pages as usize);
+    if pages == 1 {
+        sizes.push(units.len());
+        return sizes;
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            sizes@.len() <= pages,
+            forall|p: int| 0 <= p < sizes@.len() ==> #[trigger] sizes@[p] == 0,
+        decreases pages - sizes@.len(),
+    ))]
+    while sizes.len() < pages as usize {
+        sizes.push(0);
+    }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= units@.len(),
+            pages > 0,
+            sizes@.len() == pages,
+            forall|p: int| 0 <= p < pages ==> #[trigger] sizes@[p] <= at,
+        decreases units@.len() - at,
+    ))]
+    while at < units.len() {
+        let page = page_with(&units[at], pages) as usize;
+        let next = sizes[page] + 1;
+        sizes[page] = next;
+        at += 1;
+    }
+    sizes
+}
+
 /// `units` in their pages.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires pages > 0,
@@ -77,15 +117,17 @@ pub(crate) fn page_with(unit: &[u8; 32], pages: u32) -> u32 { (word(unit, 0) % (
 ))]
 pub(crate) fn dealt(units: &[[u8; 32]], pages: u32) -> Vec<Vec<[u8; 32]>> {
     let count = pages as usize;
-    let mut out: Vec<Vec<[u8; 32]>> = Vec::new();
+    let sizes = page_sizes(units, pages);
+    let mut out: Vec<Vec<[u8; 32]>> = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            sizes@.len() == count,
             out@.len() <= count,
             forall|p: int| 0 <= p < out@.len() ==> (#[trigger] out@[p])@.len() == 0,
         decreases count - out@.len(),
     ))]
     while out.len() < count {
-        let none: Vec<[u8; 32]> = Vec::new();
+        let none: Vec<[u8; 32]> = Vec::with_capacity(sizes[out.len()]);
         out.push(none);
     }
     let mut at: usize = 0;
@@ -261,6 +303,23 @@ mod tests {
         let mut unit = [0; 32];
         for (at, bytes) in (0..).zip(unit.chunks_exact_mut(8)) { bytes.copy_from_slice(&word(at).to_le_bytes()); }
         unit
+    }
+
+    #[test]
+    fn page_sizes_include_duplicates_and_empty_pages_in_the_stable_partition() {
+        let in_page = |page: u8, value: u8| {
+            let mut digest = [0; 32];
+            digest[0] = page;
+            digest[31] = value;
+            digest
+        };
+        let (a, b, c) = (in_page(0, 1), in_page(3, 2), in_page(0, 3));
+        let units = [a, b, c, a];
+        assert_eq!(page_sizes(&units, 4), [3, 0, 0, 1]);
+        assert_eq!(dealt(&units, 4), [vec![a, c, a], vec![], vec![], vec![b]]);
+        assert_eq!(page_sizes(&units, 1), [4]);
+        assert_eq!(dealt(&units, 1), [units.to_vec()]);
+        assert_eq!(page_sizes(&[], 3), [0, 0, 0]);
     }
 
     /// Unrun.

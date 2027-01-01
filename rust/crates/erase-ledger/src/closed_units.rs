@@ -519,6 +519,9 @@ async fn collect_due_units(
 
 /// Gathers every page of the `joined` runs.
 async fn gather_joined(store: &UnitStore, domain: &str, issuer: Uuid, joined: &[Run], units: &mut Vec<[u8; 32]>) -> Result<()> {
+    // joined_from caps the sum of these marker counts at MOST_UNITS.
+    // The pages themselves still supply every digest, including repeats.
+    units.reserve_exact(joined.iter().map(|run| run.units as usize).sum());
     for run in joined {
         for page in 0..pages_for(run.units) { gather(units, &run.read_page(store, domain, issuer, page).await?); }
     }
@@ -712,6 +715,20 @@ mod tests {
             let entry = Settled { through: 10 * u64::from(entry), entries: entry.into() };
             outlives(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, entry, &units).await
         }
+    }
+
+    #[test]
+    fn a_join_appends_each_chosen_run_after_the_new_units_in_marker_order() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=3).await;
+            ledger.close(2, true).await.unwrap();
+            ledger.close(3, true).await.unwrap();
+            let standing = listed(&ledger.store, DOMAIN, ISSUER).await.unwrap();
+            assert_eq!(standing.chosen.len(), 2);
+            let mut units = vec![unit(1), unit(4), unit(4)];
+            gather_joined(&ledger.store, DOMAIN, ISSUER, &standing.chosen, &mut units).await.unwrap();
+            assert_eq!(units, [unit(1), unit(4), unit(4), unit(1), unit(2), unit(3)]);
+        })
     }
 
     /// Unrun.
