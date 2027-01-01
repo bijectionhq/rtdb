@@ -13881,9 +13881,11 @@ rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call t
 rust/crates/erasure/src/storage.rs	shipping_to	shell	Construct or lend the supplied storage handles and capabilities
 rust/crates/erasure/src/storage.rs	unshared_buffers	shell	Constructs the buffer pool with the supplied byte limit and configured store and clock
 rust/crates/eval/src/fold.rs	eval_closed_literal	shell	binds the closed expression over the empty schema and runs it once
+rust/crates/eval/src/fold.rs	fold_application	shell	Hands calls, casts and LIKE to their respective fold rules.
 rust/crates/eval/src/fold.rs	fold_binary	shell	keeps the operators that selects names, folds both operands and asks evaluates_pair before the catalog
 rust/crates/eval/src/fold.rs	fold_call	shell	keeps a call that the catalog defers, folds the arguments and asks still_literal and evaluates_call
 rust/crates/eval/src/fold.rs	fold_cast	shell	folds the operand and applies the cast plan where evaluates_cast admits it
+rust/crates/eval/src/fold.rs	fold_collection	shell	Rebuilds list and struct children while preserving conditional expressions.
 rust/crates/eval/src/fold.rs	fold_like	shell	folds the operand and the pattern and asks evaluates_pair
 rust/crates/eval/src/fold.rs	fold_node	shell	runs the walk of one node on a stack with room for it
 rust/crates/eval/src/fold.rs	fold_node_at	shell	gives each operator to its own walk and every other node to fold_parts
@@ -13901,6 +13903,8 @@ rust/crates/eval/src/parameters.rs	arrow_backing	shell	thin parameters wrapper d
 rust/crates/eval/src/parameters.rs	arrow_cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	arrow_input	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	as_parameters	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	bind_list_cell	shell	Builds the one-row batch after admission and reservation.
+rust/crates/eval/src/parameters.rs	binding	shell	Projects the Arrow binding of an overlay value.
 rust/crates/eval/src/parameters.rs	captured_arrow_cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	correlated_value	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
@@ -13908,16 +13912,22 @@ rust/crates/eval/src/parameters.rs	from_arrow	shell	thin parameters wrapper dele
 rust/crates/eval/src/parameters.rs	from_list_cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	from_plan	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	from_scope	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	funded_cell	shell	Borrows a cell with its backing reservation.
 rust/crates/eval/src/parameters.rs	get	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	infer	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	input_action	shell	Supplies storage kind and shadowing facts to arrow_input_action.
 rust/crates/eval/src/parameters.rs	invalid	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	known	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	known_value	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	list_cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	new	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	overlay	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	overlay_arrow	shell	Routes borrowed and funded reads by overlay_arrow_action.
 rust/crates/eval/src/parameters.rs	overlay_bytes	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	overlay_get	shell	Reads a shadowing value or its outer parameter.
+rust/crates/eval/src/parameters.rs	overlay_known	shell	Reads cached values following overlay_known_action.
 rust/crates/eval/src/parameters.rs	overlay_sources	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
+rust/crates/eval/src/parameters.rs	overlay_value	shell	Searches overlay entries newest first.
 rust/crates/eval/src/parameters.rs	owned	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	parameter_arrow_cell	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	parameter_type	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
@@ -13943,8 +13953,10 @@ rust/crates/eval/src/program.rs	add_nodes	shell	Walks an expression or a bound n
 rust/crates/eval/src/program.rs	add_operand	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	add_operands	shell	adds the operands of each kind of node; program_step::add_size holds the size rule
 rust/crates/eval/src/program.rs	add_pattern	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
+rust/crates/eval/src/program.rs	add_selection_items	shell	Accounts for variadic and connective operands using checked size steps.
 rust/crates/eval/src/program.rs	add_size	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	add_stated	shell	adds what each kind of node states; program_step::add_size holds the size rule
+rust/crates/eval/src/program.rs	add_structured	shell	Charges argument collections and projected operands with add_size.
 rust/crates/eval/src/program.rs	add_unary	shell	adds the operand of a unary node and then its kernel
 rust/crates/eval/src/program.rs	beneath	shell	keeps the column fact of the one operand and combines its volatility with that of the node
 rust/crates/eval/src/program.rs	bind	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
@@ -13960,6 +13972,7 @@ rust/crates/eval/src/program.rs	bind_choice	shell	passes conditional expressions
 rust/crates/eval/src/program.rs	bind_coalesce	shell	binds the items of a coalesce
 rust/crates/eval/src/program.rs	bind_column	shell	looks up the position and the type of a column, and refuses one that the schema lacks
 rust/crates/eval/src/program.rs	bind_composite	shell	binds containers, field access and pattern operands in plan order
+rust/crates/eval/src/program.rs	bind_construction	shell	Binds lists, structs, row copies and patterns.
 rust/crates/eval/src/program.rs	bind_duration	shell	makes a literal of the ticks of a duration
 rust/crates/eval/src/program.rs	bind_field	shell	binds the operand of a field access
 rust/crates/eval/src/program.rs	bind_in	shell	binds the operand before the values
@@ -13988,6 +14001,7 @@ rust/crates/eval/src/program.rs	is_compute_expr	shell	Walks an expression or a b
 rust/crates/eval/src/program.rs	is_lowered	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	is_run_const_candidate	shell	Projects volatility and node facts into program_step::run_constant.
 rust/crates/eval/src/program.rs	is_scalar_argument	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
+rust/crates/eval/src/program.rs	kernel_bytes	shell	Reads the retained type or the stored error message capacity.
 rust/crates/eval/src/program.rs	lowered	shell	wraps a lowered node through wrap_run_const
 rust/crates/eval/src/program.rs	new	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	node_retained_bytes	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
@@ -13996,6 +14010,7 @@ rust/crates/eval/src/program.rs	program_size_error	shell	Walks an expression or 
 rust/crates/eval/src/program.rs	resolve	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	retained_bytes	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	row	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
+rust/crates/eval/src/program.rs	select_call	shell	Resolves a replanned scalar and refuses effects.
 rust/crates/eval/src/program.rs	selected	shell	wraps a selection as a lowered node
 rust/crates/eval/src/program.rs	selection_retained_bytes	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules
 rust/crates/eval/src/program.rs	signatures	shell	Walks an expression or a bound node; program_step holds the size, constancy and lowering rules

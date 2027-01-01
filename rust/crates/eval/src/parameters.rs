@@ -315,19 +315,25 @@ impl ArrowBinding {
         let Some(logical) = Self::admit_list_logical(cell.field, declared) else {
             return Ok(None);
         };
+        Ok(Some(Self::bind_list_cell(cell, logical, reservation, memory)))
+    }
+
+    fn bind_list_cell(
+        cell: ArrowCell<'_>, logical: LogicalType, reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+    ) -> Self {
         let column = Column::Arrow {
             array: cell.array.slice(cell.row, 1),
             field: Arc::new(cell.field.clone()),
             logical: Some(logical),
         };
         let batch = Arc::new(ColumnBatch::sharing(vec![column], 1, reservation));
-        Ok(Some(Self {
+        Self {
             batch,
             column: 0,
             row: 0,
             memory: Arc::clone(memory),
             scalar: LazyValue::default(),
-        }))
+        }
     }
 
     /// The reached list cell and the reservation keeping its children funded.
@@ -356,6 +362,13 @@ impl ArrowBinding {
 }
 
 impl OverlayValue {
+    fn binding(&self) -> Option<&ArrowBinding> {
+        match self {
+            Self::Arrow(binding) => Some(binding),
+            Self::Scalar(_) => None,
+        }
+    }
+
     fn known(&self) -> Option<&Value> {
         match self {
             Self::Scalar(value) => Some(value),
@@ -453,29 +466,13 @@ impl BoundParameters {
         match &self.input {
             Input::Row(row) => row.values.get(index),
             Input::Arrow(row) => row.values.get(index)?.value.get().map(|value| &value.value),
-            Input::Overlay { outer, values, .. } => {
-                let found = values.iter().rev().find(|(slot, _)| *slot == index);
-                match parameters_step::overlay_known_action(found.is_some(), index, outer.types().len()) {
-                    OverlayKnownAction::UseOverlay => found.and_then(|(_, value)| value.known()),
-                    OverlayKnownAction::FallbackOuter => outer.known_value(index),
-                    OverlayKnownAction::NullFallback => Some(&Value::Null),
-                }
-            }
+            Input::Overlay { outer, values, .. } => Self::overlay_known(outer, values, index),
         }
     }
 
     pub fn arrow_cell(&self, index: usize) -> Option<ArrowCell<'_>> {
         if let Input::Overlay { outer, values, .. } = &self.input {
-            let found = values.iter().rev().find(|(slot, _)| *slot == index);
-            let is_arrow = matches!(found, Some((_, OverlayValue::Arrow(_))));
-            return match parameters_step::overlay_arrow_action(found.is_some(), is_arrow) {
-                OverlayArrowAction::UseBinding => match found {
-                    Some((_, OverlayValue::Arrow(binding))) => binding.cell(),
-                    _ => None,
-                },
-                OverlayArrowAction::ShadowedScalar => None,
-                OverlayArrowAction::FallbackOuter => outer.arrow_cell(index),
-            };
+            return Self::overlay_arrow(outer, values, index, ArrowBinding::cell, Self::arrow_cell);
         }
         let (batch, row) = self.arrow_input(index)?;
         Some(ArrowCell {
@@ -502,26 +499,65 @@ impl BoundParameters {
         let Input::Overlay { outer, values, .. } = &self.input else {
             return None;
         };
-        let found = values.iter().rev().find(|(slot, _)| *slot == index);
-        let is_arrow = matches!(found, Some((_, OverlayValue::Arrow(_))));
-        match parameters_step::overlay_arrow_action(found.is_some(), is_arrow) {
-            OverlayArrowAction::UseBinding => match found {
-                Some((_, OverlayValue::Arrow(binding))) => binding.batch.columns.get(binding.column)?
-                    .funded_arrow_cell(binding.row, binding.batch.column_reservation(binding.column))?,
-                _ => None,
-            },
+        Self::overlay_arrow(outer, values, index, Self::funded_cell, Self::captured_arrow_cell)
+    }
+
+    fn funded_cell(binding: &ArrowBinding) -> Option<FundedArrowCell<'_>> {
+        binding.batch.columns.get(binding.column)?
+            .funded_arrow_cell(binding.row, binding.batch.column_reservation(binding.column))?
+    }
+
+    fn overlay_arrow<'a, T>(
+        outer: &'a Self, values: &'a [(usize, OverlayValue)], index: usize,
+        read: impl FnOnce(&'a ArrowBinding) -> Option<T>,
+        fallback: impl FnOnce(&'a Self, usize) -> Option<T>,
+    ) -> Option<T> {
+        let found = Self::overlay_value(values, index);
+        let binding = found.and_then(OverlayValue::binding);
+        match parameters_step::overlay_arrow_action(found.is_some(), binding.is_some()) {
+            OverlayArrowAction::UseBinding => binding.and_then(read),
             OverlayArrowAction::ShadowedScalar => None,
-            OverlayArrowAction::FallbackOuter => outer.captured_arrow_cell(index),
+            OverlayArrowAction::FallbackOuter => fallback(outer, index),
         }
     }
 
-    pub fn arrow_input(&self, index: usize) -> Option<(&FundedBatch, usize)> {
+    fn overlay_value(values: &[(usize, OverlayValue)], index: usize) -> Option<&OverlayValue> {
+        let mut end = values.len();
+        while let Some(position) = parameters_step::previous_overlay(end) {
+            let (slot, value) = values.get(position)?;
+            if *slot == index { return Some(value); }
+            end = position;
+        }
+        None
+    }
+
+    fn overlay_get<'a>(outer: &'a Self, values: &'a [(usize, OverlayValue)], index: usize) -> Result<Option<&'a Value>> {
+        match Self::overlay_value(values, index) {
+            Some(value) => value.get().map(Some),
+            None => Ok(Some(outer.get(index)?.unwrap_or(&Value::Null))),
+        }
+    }
+
+    fn overlay_known<'a>(outer: &'a Self, values: &'a [(usize, OverlayValue)], index: usize) -> Option<&'a Value> {
+        let found = Self::overlay_value(values, index);
+        match parameters_step::overlay_known_action(found.is_some(), index, outer.types().len()) {
+            OverlayKnownAction::UseOverlay => found.and_then(OverlayValue::known),
+            OverlayKnownAction::FallbackOuter => outer.known_value(index),
+            OverlayKnownAction::NullFallback => Some(&Value::Null),
+        }
+    }
+
+    fn input_action(&self, index: usize) -> ArrowInputAction {
         let (is_arrow, is_overlay, shadowed) = match &self.input {
             Input::Row(_) => (false, false, false),
             Input::Arrow(_) => (true, false, false),
-            Input::Overlay { values, .. } => (false, true, values.iter().any(|(slot, _)| *slot == index)),
+            Input::Overlay { values, .. } => (false, true, Self::overlay_value(values, index).is_some()),
         };
-        match (parameters_step::arrow_input_action(index, self.types().len(), is_arrow, is_overlay, shadowed), &self.input) {
+        parameters_step::arrow_input_action(index, self.types().len(), is_arrow, is_overlay, shadowed)
+    }
+
+    pub fn arrow_input(&self, index: usize) -> Option<(&FundedBatch, usize)> {
+        match (self.input_action(index), &self.input) {
             (ArrowInputAction::ReturnArrow, Input::Arrow(row)) => Some((&row.batch, row.row)),
             (ArrowInputAction::FallbackOuter, Input::Overlay { outer, .. }) => outer.arrow_input(index),
             _ => None,
@@ -672,12 +708,7 @@ impl BoundParameters {
         match &self.input {
             Input::Row(row) => Ok(row.values.get(index)),
             Input::Arrow(row) => row.value(index),
-            Input::Overlay { outer, values, .. } => {
-                match values.iter().rev().find(|(slot, _)| *slot == index) {
-                    Some((_, value)) => value.get().map(Some),
-                    None => Ok(Some(outer.get(index)?.unwrap_or(&Value::Null))),
-                }
-            }
+            Input::Overlay { outer, values, .. } => Self::overlay_get(outer, values, index),
         }
     }
 

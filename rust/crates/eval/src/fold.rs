@@ -53,13 +53,25 @@ fn fold_node_at(
     match expr {
         Expr::Unary { op, expr } => fold_unary(*op, expr, catalog, ctx, unconditional),
         Expr::Binary { op, left, right } => fold_binary(*op, left, right, catalog, ctx, unconditional),
+        remaining => fold_application(remaining, catalog, ctx, unconditional),
+    }
+}
+
+fn fold_application(
+    expr: &Expr,
+    catalog: &FunctionCatalog,
+    ctx: &EvalContext<'_>,
+    unconditional: bool,
+) -> Result<Expr> {
+    match expr {
         Expr::Call { dispatch, args, return_type } => fold_call(dispatch, args, return_type, catalog, ctx, unconditional),
         Expr::Cast { expr, plan } => fold_cast(expr, plan, catalog, ctx, unconditional),
         Expr::Like { expr, pattern, escape, case_insensitive, negated } => fold_like(
             LikeOptions { escape: *escape, case_insensitive: *case_insensitive, negated: *negated },
             expr, pattern, catalog, ctx, unconditional,
         ),
-        Expr::Field { .. } | Expr::Subscript { .. } | Expr::List(_) | Expr::Struct(_)
+        Expr::Unary { .. } | Expr::Binary { .. }
+        | Expr::Field { .. } | Expr::Subscript { .. } | Expr::List(_) | Expr::Struct(_)
         | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_) | Expr::In { .. }
         | Expr::Literal(_) | Expr::DurationLiteral(_) | Expr::Column { .. } | Expr::Parameter { .. }
         | Expr::Correlated { .. } | Expr::RowCopy(_) => fold_parts(expr, catalog, ctx, unconditional),
@@ -79,10 +91,23 @@ fn fold_parts(
             Expr::Field { expr: Box::new(fold(expr)?), name: name.clone(), data_type: data_type.clone() },
         Expr::Subscript { expr, index, base } =>
             Expr::Subscript { expr: Box::new(fold(expr)?), index: Box::new(fold(index)?), base: *base },
+        other => return fold_collection(other, catalog, ctx, unconditional),
+    })
+}
+
+fn fold_collection(
+    expr: &Expr,
+    catalog: &FunctionCatalog,
+    ctx: &EvalContext<'_>,
+    unconditional: bool,
+) -> Result<Expr> {
+    let fold = |part: &Expr| fold_node(part, catalog, ctx, unconditional);
+    Ok(match expr {
         Expr::List(items) => Expr::List(items.iter().map(fold).collect::<Result<Vec<_>>>()?),
         Expr::Struct(fields) =>
             Expr::Struct(fields.iter().map(|(name, field)| Ok((name.clone(), fold(field)?))).collect::<Result<Vec<_>>>()?),
-        Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_) | Expr::In { .. }
+        Expr::Field { .. } | Expr::Subscript { .. }
+        | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Coalesce(_) | Expr::In { .. }
         | Expr::Literal(_) | Expr::DurationLiteral(_) | Expr::Column { .. } | Expr::Parameter { .. }
         | Expr::Correlated { .. } | Expr::RowCopy(_) | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Call { .. }
         | Expr::Cast { .. } | Expr::Like { .. } => expr.clone(),

@@ -65125,7 +65125,8 @@
         "rtdb_eval::run::column::column_step::boolean_admitted": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::numeric_pair": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::column_step::plain_metadata": "rust/crates/eval/src/run/column/column_step.rs",
-        "rtdb_eval::run::column::column_step::unary_supported": "rust/crates/eval/src/run/column/column_step.rs"
+        "rtdb_eval::run::column::column_step::unary_supported": "rust/crates/eval/src/run/column/column_step.rs",
+        "rtdb_eval::parameters_step::previous_overlay": "rust/crates/eval/src/parameters_step.rs"
       },
       "controls": {
         "either_bit_is_lowered_to_one_of_them": {
@@ -66055,6 +66056,13 @@
           "find": "    unary_column_kernel_eligible(!bit_not, polymorphic)\n}",
           "replace": "    unary_column_kernel_eligible(bit_not, polymorphic)\n}",
           "defect": "Reject incorrect unary supported"
+        },
+        "eval_previous_overlay": {
+          "function": "rtdb_eval::parameters_step::previous_overlay",
+          "file": "rust/crates/eval/src/parameters_step.rs",
+          "find": "    end.checked_sub(1)\n}",
+          "replace": "    end.checked_sub(2)\n}",
+          "defect": "Reject incorrect previous overlay"
         }
       }
     },

@@ -92,16 +92,20 @@ impl<const N: usize> BoundOperator<N> {
         self.rows.iter().find(|(signature, _)| signature == types).map(|(_, kernel)| kernel)
     }
 
+    fn kernel_bytes(kernel: &Result<BoundKernel>) -> Result<usize> {
+        match kernel {
+            Ok((_, result)) => result.retained_bytes(),
+            Err(error) => Ok(error.message.as_ref().map_or(0, String::capacity)),
+        }
+    }
+
     fn retained_bytes(&self) -> Result<usize> {
         let mut bytes = rtdb_budget::allocation::checked_mul(self.rows.capacity(), std::mem::size_of::<([LogicalType; N], Result<BoundKernel>)>())?;
         for (types, kernel) in &self.rows {
             for ty in types {
                 bytes = rtdb_budget::allocation::checked_add(bytes, ty.retained_bytes()?)?;
             }
-            let retained = match kernel {
-                Ok((_, result)) => result.retained_bytes()?,
-                Err(error) => error.message.as_ref().map_or(0, String::capacity),
-            };
+            let retained = Self::kernel_bytes(kernel)?;
             bytes = rtdb_budget::allocation::checked_add(bytes, retained)?;
         }
         Ok(bytes)
@@ -322,8 +326,8 @@ impl LoweredNode {
             | Self::List { data_type, .. }
             | Self::Struct { data_type, .. }
             | Self::RowCopy { data_type, .. }
-            | Self::Like { data_type, .. } => data_type,
-            Self::Call { result_type, .. } | Self::TextScore { result_type, .. } => result_type,
+            | Self::Like { data_type, .. }
+            | Self::Call { result_type: data_type, .. } | Self::TextScore { result_type: data_type, .. } => data_type,
             Self::Drawn { inner, .. } => inner.data_type(),
             Self::Cast { plan, .. } => plan.result_type(),
             Self::Selection(sel) => sel.data_type(),
@@ -477,36 +481,47 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
     }
 }
 
-/// Adds what a lowered node holds besides its own type. Each kind of node is counted in one of the two halves.
+/// Adds what a lowered node holds besides its own type.
 fn add_lowered(bytes: usize, node: &LoweredNode) -> Result<usize> {
-    add_stated(add_operands(bytes, node)?, node)
+    match node {
+        LoweredNode::Selection(selection) => add_size(bytes, selection_retained_bytes(selection)?),
+        LoweredNode::Struct { fields, .. } => add_fields(bytes, fields),
+        remaining => add_stated(add_operands(bytes, remaining)?, remaining),
+    }
 }
 
 /// Adds the operands of a node that computes over other nodes.
 fn add_operands(bytes: usize, node: &LoweredNode) -> Result<usize> {
     match node {
-        LoweredNode::Literal { .. } | LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. }
-        | LoweredNode::RowCopy { .. } | LoweredNode::Like { .. } | LoweredNode::Selection(_) => Ok(bytes),
         LoweredNode::RunConst { inner, .. } | LoweredNode::Drawn { inner, .. } | LoweredNode::Cast { input: inner, .. } =>
             add_node(bytes, inner),
         LoweredNode::Unary { input, kernel, .. } => add_unary(bytes, input, kernel.as_ref()),
         LoweredNode::Binary { left, right, kernel, .. } => add_binary(bytes, left, right, kernel),
+        remaining => add_structured(bytes, remaining),
+    }
+}
+
+fn add_structured(bytes: usize, node: &LoweredNode) -> Result<usize> {
+    match node {
         LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } =>
             add_nodes(bytes, args),
         LoweredNode::Field { input, name, .. } => add_operand(add_size(bytes, name.len())?, input),
         LoweredNode::Subscript { input, index, .. } => add_operand(add_node(bytes, input)?, index),
-        LoweredNode::Struct { fields, .. } => add_fields(bytes, fields),
+        LoweredNode::Literal { .. } | LoweredNode::Column { .. } | LoweredNode::Parameter { .. }
+        | LoweredNode::Correlated { .. } | LoweredNode::RowCopy { .. } | LoweredNode::Like { .. }
+        | LoweredNode::Selection(_) | LoweredNode::Struct { .. } | LoweredNode::RunConst { .. }
+        | LoweredNode::Drawn { .. } | LoweredNode::Cast { .. } | LoweredNode::Unary { .. }
+        | LoweredNode::Binary { .. } => Ok(bytes),
     }
 }
 
-/// Adds what a node states itself: a value, the columns it copies, a pattern or a selection.
+/// Adds what a node states itself: a value, the columns it copies, or a pattern.
 fn add_stated(bytes: usize, node: &LoweredNode) -> Result<usize> {
     match node {
         LoweredNode::Literal { value, .. } => add_size(bytes, value.retained_bytes()?),
         LoweredNode::RowCopy { columns, .. } => add_columns(bytes, columns),
         LoweredNode::Like { input, pattern, .. } => add_pattern(add_node(bytes, input)?, pattern),
-        LoweredNode::Selection(selection) => add_size(bytes, selection_retained_bytes(selection)?),
-        LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. } | LoweredNode::RunConst { .. }
+        LoweredNode::Selection(_) | LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. } | LoweredNode::RunConst { .. }
         | LoweredNode::Drawn { .. } | LoweredNode::Cast { .. } | LoweredNode::Unary { .. } | LoweredNode::Binary { .. }
         | LoweredNode::Call { .. } | LoweredNode::TextScore { .. } | LoweredNode::List { .. } | LoweredNode::Field { .. }
         | LoweredNode::Subscript { .. } | LoweredNode::Struct { .. } => Ok(bytes),
@@ -527,13 +542,20 @@ fn add_binary(bytes: usize, left: &ProgramNode, right: &ProgramNode, kernel: &Bo
 }
 
 fn selection_retained_bytes(selection: &SelectionNode) -> Result<usize> {
-    let bytes = std::mem::size_of::<SelectionNode>();
+    let bytes = add_selection_items(std::mem::size_of::<SelectionNode>(), selection)?;
     match selection {
         SelectionNode::Case { branches, otherwise, .. } => add_node(add_branches(bytes, branches)?, otherwise),
         SelectionNode::SimpleCase { operand, branches, otherwise, .. } =>
             add_node(add_branches(add_node(bytes, operand)?, branches)?, otherwise),
         SelectionNode::Between { operand, low, high, .. } =>
             add_operand(add_operand(add_node(bytes, operand)?, low)?, high),
+        SelectionNode::Coalesce { .. } | SelectionNode::In { .. } | SelectionNode::And { .. } | SelectionNode::Or { .. } => Ok(bytes),
+    }
+}
+
+fn add_selection_items(bytes: usize, selection: &SelectionNode) -> Result<usize> {
+    match selection {
+        SelectionNode::Case { .. } | SelectionNode::SimpleCase { .. } | SelectionNode::Between { .. } => Ok(bytes),
         SelectionNode::Coalesce { items, .. } => add_nodes(bytes, items),
         SelectionNode::In { input, values, .. } => add_nodes(add_node(bytes, input)?, values),
         SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } =>
@@ -614,6 +636,8 @@ expression_parts! {
     Composite {
         Field { expr: inner, name, data_type } => { inner: Expr, name: str, data_type: LogicalType },
         Subscript { expr: inner, index, base } => { inner: Expr, index: Expr, base: SubscriptBase },
+    }
+    Construction {
         List(items) => { items: [Expr] },
         Struct(fields) => { fields: [(String, Expr)] },
         RowCopy(fields) => { fields: [rtdb_plan::Field] },
@@ -684,6 +708,7 @@ impl<'a> ProgramBinder<'a> {
             Part::Operation(operation) => self.bind_operation(expr, operation),
             Part::Choice(choice) => self.bind_choice(expr, choice),
             Part::Composite(composite) => self.bind_composite(expr, composite),
+            Part::Construction(part) => self.bind_construction(expr, part),
         }
     }
 
@@ -723,10 +748,15 @@ impl<'a> ProgramBinder<'a> {
         match part {
             Composite::Field { inner, name, data_type } => self.bind_field(inner, name, data_type),
             Composite::Subscript { inner, index, base } => self.bind_subscript(expr, inner, index, *base),
-            Composite::List { items } => self.bind_list(expr, items),
-            Composite::Struct { fields } => self.bind_struct(expr, fields),
-            Composite::RowCopy { fields } => self.bind_row_copy(expr, fields),
-            Composite::Like { inner, pattern, escape, case_insensitive, negated } => {
+        }
+    }
+
+    fn bind_construction(&mut self, expr: &Expr, part: Construction<'_>) -> Result<Bound> {
+        match part {
+            Construction::List { items } => self.bind_list(expr, items),
+            Construction::Struct { fields } => self.bind_struct(expr, fields),
+            Construction::RowCopy { fields } => self.bind_row_copy(expr, fields),
+            Construction::Like { inner, pattern, escape, case_insensitive, negated } => {
                 let (input, facts) = self.bind_node(inner)?;
                 let (pattern, pattern_facts) = self.bind_pattern(pattern, *escape, *case_insensitive)?;
                 Ok(self.lowered(LoweredNode::Like {
@@ -805,6 +835,10 @@ impl<'a> ProgramBinder<'a> {
         if !step::plans_again(matches!(return_type, LogicalType::Nothing), untyped) {
             return Ok((dispatch.clone(), return_type.clone()));
         }
+        self.select_call(dispatch, arg_types)
+    }
+
+    fn select_call(&self, dispatch: &ComputeDispatch, arg_types: &[LogicalType]) -> Result<(ComputeDispatch, LogicalType)> {
         match self.catalog.select_scalar(dispatch.scalar_id(), arg_types)? {
             Selected::Compute { dispatch, result_type } => Ok((dispatch, result_type)),
             Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_PROGRAM, format!(

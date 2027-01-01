@@ -242,3 +242,10 @@ pub fn overlay_split_bytes(total: usize, type_bytes: usize) -> Option<usize> {
         None
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if end == 0 { None } else { Some((end - 1) as usize) },
+))]
+pub(crate) fn previous_overlay(end: usize) -> Option<usize> {
+    end.checked_sub(1)
+}
