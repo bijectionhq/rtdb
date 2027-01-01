@@ -50,9 +50,11 @@ pub(crate) fn of_request(
     request: &http::Request<Body>, statement_time: Option<Duration>, clock: &dyn Monotonic,
 ) -> Result<Option<CallEnd>, Status> {
     let nanos = |limit: Duration| deadline_step::limit_nanos(limit.as_nanos());
-    let Some(limit) = first_limit(statement_time.map(nanos), timeout(request.headers())?.map(nanos)) else { return Ok(None) };
-    let arrival = request.extensions().get::<Arrival>().map_or_else(|| clock.now(), |arrival| arrival.0);
-    Ok(arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop }))
+    let limit = first_limit(statement_time.map(nanos), timeout(request.headers())?.map(nanos));
+    Ok(limit.and_then(|limit| {
+        let arrival = match request.extensions().get::<Arrival>() { Some(mark) => mark.0, None => clock.now() };
+        arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop })
+    }))
 }
 
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
@@ -76,12 +78,22 @@ fn parsed(raw: &[u8]) -> Option<Duration> {
 pub(crate) async fn before<T>(clock: &dyn Monotonic, deadline: Tick, work: impl Future<Output = T>) -> Option<T> {
     let mut work = pin!(work);
     let mut timer = clock.sleep_until(deadline);
-    poll_fn(|cx| match work.as_mut().poll(cx) {
-        Poll::Ready(done) => Poll::Ready(Some(done)),
-        // Work that uses up the share of its task at each turn would never let the timer run.
-        Poll::Pending if deadline_step::has_come(clock.now().cmp(&deadline)) => Poll::Ready(None),
-        Poll::Pending => timer.as_mut().poll(cx).map(|()| None),
+    poll_fn(|cx| {
+        let done = work_turn(work.as_mut(), cx, clock, deadline);
+        match done {
+            Some(result) => Poll::Ready(result),
+            None => timer.as_mut().poll(cx).map(|()| None),
+        }
     }).await
+}
+
+fn work_turn<T>(work: Pin<&mut impl Future<Output = T>>, cx: &mut Context<'_>, clock: &dyn Monotonic, end: Tick)
+    -> Option<Option<T>>
+{
+    match work.poll(cx) {
+        Poll::Ready(done) => Some(Some(done)),
+        Poll::Pending => deadline_step::pending_work(clock.now().cmp(&end)),
+    }
 }
 
 /// The answer of `served`; `expired` takes the place of it, or of what is left of its stream, at `deadline`.
@@ -112,6 +124,21 @@ struct BoundedBody {
     timer: Pause<'static>,
 }
 
+fn observed_data(polled: &Poll<Option<Result<Frame<Bytes>, Status>>>) -> Option<bool> {
+    deadline_step::frame_data(match polled {
+        Poll::Pending => None,
+        Poll::Ready(Some(Ok(frame))) => Some(Some(frame.is_data())),
+        Poll::Ready(_) => Some(None),
+    })
+}
+
+fn expire_stream(open: Option<(Body, Status)>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+    let Some((body, expired)) = open else { return Poll::Ready(None) };
+    drop(body);
+    let mut trailers = http::HeaderMap::new();
+    Poll::Ready(Some(expired.add_header(&mut trailers).map(|()| Frame::trailers(trailers))))
+}
+
 impl http_body::Body for BoundedBody {
     type Data = Bytes;
     type Error = Status;
@@ -123,21 +150,13 @@ impl http_body::Body for BoundedBody {
         // share of its task at each turn.
         let over = deadline_step::has_come(this.clock.now().cmp(&this.deadline));
         let polled = Pin::new(body).poll_frame(cx);
-        let data = match &polled {
-            Poll::Ready(Some(Ok(frame))) => Some(frame.is_data()),
-            Poll::Ready(_) => Some(false),
-            Poll::Pending => None,
-        };
-        match deadline_step::frame_action(over, data) {
+        match deadline_step::frame_action(over, observed_data(&polled)) {
             FrameAction::Forward => return polled,
             FrameAction::WatchTimer => std::task::ready!(this.timer.as_mut().poll(cx)),
             FrameAction::Expire => {}
         }
         drop(polled);
-        let Some((body, expired)) = this.open.take() else { return Poll::Ready(None) };
-        drop(body);
-        let mut trailers = http::HeaderMap::new();
-        Poll::Ready(Some(expired.add_header(&mut trailers).map(|()| Frame::trailers(trailers))))
+        expire_stream(this.open.take())
     }
 
     fn is_end_stream(&self) -> bool {

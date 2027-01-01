@@ -102514,6 +102514,21 @@
         "flight"
       ],
       "required": {
+        "rtdb_grpc::login::login_step::header_parts": "rust/crates/grpc/src/login_step.rs",
+        "rtdb_grpc::login::login_step::unsupported_detail": "rust/crates/grpc/src/login_step.rs",
+        "rtdb_grpc::admission::admission_step::wrong_origin": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::admission::admission_step::needs_share": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::deadline::deadline_step::frame_data": "rust/crates/grpc/src/deadline_step.rs",
+        "rtdb_grpc::deadline::deadline_step::pending_work": "rust/crates/grpc/src/deadline_step.rs",
+        "rtdb_grpc::egress::egress_step::release_due": "rust/crates/grpc/src/egress_step.rs",
+        "rtdb_grpc::egress::egress_step::next_wait": "rust/crates/grpc/src/egress_step.rs",
+        "rtdb_grpc::router::router_step::flight_start": "rust/crates/grpc/src/router_step.rs",
+        "rtdb_grpc::server::server_step::opening_done": "rust/crates/grpc/src/server_step.rs",
+        "rtdb_grpc::server::server_step::accepted_proof": "rust/crates/grpc/src/server_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::payload": "rust/crates/grpc/src/flight/flight_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::binary_width": "rust/crates/grpc/src/flight/flight_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::variadic_count": "rust/crates/grpc/src/flight/flight_step.rs",
+        "rtdb_grpc::flight::decode::flight_step::prefix_end": "rust/crates/grpc/src/flight/flight_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::array_space": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::field_size": "rust/crates/grpc/src/flight/arrow_step.rs",
         "rtdb_grpc::flight::arrow::arrow_step::field_space": "rust/crates/grpc/src/flight/arrow_step.rs",
@@ -102612,6 +102627,96 @@
         "rtdb_grpc::traffic_lane_step::lane_named": "rust/crates/grpc/src/traffic_lane_step.rs"
       },
       "controls": {
+        "l2_grpc_header_parts": {
+          "function": "rtdb_grpc::login::login_step::header_parts",
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "Some(pair) => pair, None => (raw, empty)",
+          "replace": "Some(pair) => pair, None => (empty, raw)"
+        },
+        "l2_grpc_unsupported_detail": {
+          "function": "rtdb_grpc::login::login_step::unsupported_detail",
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "Some(message) => message, None => empty",
+          "replace": "Some(_) => empty, None => empty"
+        },
+        "l2_grpc_wrong_origin": {
+          "function": "rtdb_grpc::admission::admission_step::wrong_origin",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "cross_pool_refused(route, cross) || stray_member",
+          "replace": "cross_pool_refused(route, cross) && stray_member"
+        },
+        "l2_grpc_needs_share": {
+          "function": "rtdb_grpc::admission::admission_step::needs_share",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    matches!(seat, Seat::AfterLogin)",
+          "replace": "    matches!(seat, Seat::Now)"
+        },
+        "l2_grpc_frame_data": {
+          "function": "rtdb_grpc::deadline::deadline_step::frame_data",
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "Some(None) => Some(false) }",
+          "replace": "Some(None) => Some(true) }"
+        },
+        "l2_grpc_pending_work": {
+          "function": "rtdb_grpc::deadline::deadline_step::pending_work",
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "if has_come(now) { Some(None)",
+          "replace": "if !has_come(now) { Some(None)"
+        },
+        "l2_grpc_release_due": {
+          "function": "rtdb_grpc::egress::egress_step::release_due",
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "matches!(unread(elapsed, limit), Unread::Release)",
+          "replace": "matches!(unread(elapsed, limit), Unread::Polling)"
+        },
+        "l2_grpc_next_wait": {
+          "function": "rtdb_grpc::egress::egress_step::next_wait",
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "    if released { grace }",
+          "replace": "    if !released { grace }"
+        },
+        "l2_grpc_flight_start": {
+          "function": "rtdb_grpc::router::router_step::flight_start",
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "\n    if expired { Err(end)",
+          "replace": "\n    if !expired { Err(end)"
+        },
+        "l2_grpc_opening_done": {
+          "function": "rtdb_grpc::server::server_step::opening_done",
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "if complete(left) { Ok(true)",
+          "replace": "if complete(left) { Ok(false)"
+        },
+        "l2_grpc_accepted_proof": {
+          "function": "rtdb_grpc::server::server_step::accepted_proof",
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "Ok(p) => Some(p), Err(_reason)",
+          "replace": "Ok(_p) => None, Err(_reason)"
+        },
+        "l2_grpc_payload": {
+          "function": "rtdb_grpc::flight::decode::flight_step::payload",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "\n    else if dictionary { Some(Payload::Dictionary) }",
+          "replace": "\n    else if dictionary { Some(Payload::Batch) }"
+        },
+        "l2_grpc_binary_width": {
+          "function": "rtdb_grpc::flight::decode::flight_step::binary_width",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "if width < 0 { None }",
+          "replace": "if width <= 0 { None }"
+        },
+        "l2_grpc_variadic_count": {
+          "function": "rtdb_grpc::flight::decode::flight_step::variadic_count",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "match counts { Some(n) => n, None => 0 }",
+          "replace": "match counts { Some(n) => n, None => 1 }"
+        },
+        "l2_grpc_prefix_end": {
+          "function": "rtdb_grpc::flight::decode::flight_step::prefix_end",
+          "file": "rust/crates/grpc/src/flight/flight_step.rs",
+          "find": "length - start >= 8 { Some(start + 8)",
+          "replace": "length - start > 8 { Some(start + 8)"
+        },
         "w19_c17_arrow_array_space": {
           "function": "rtdb_grpc::flight::arrow::arrow_step::array_space",
           "file": "rust/crates/grpc/src/flight/arrow_step.rs",

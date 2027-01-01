@@ -111,3 +111,19 @@ pub(crate) fn bearer_route<T, E>(transport: Result<(), E>, issuer: Option<T>) ->
 pub(crate) fn source_network(address: u128) -> u128 {
     address & 0xffffffffffffffff0000000000000000u128
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures parts is None ==> out == (raw, empty),
+        parts matches Some(pair) ==> out == pair,
+))]
+pub(super) fn header_parts<T>(parts: Option<(T, T)>, raw: T, empty: T) -> (T, T) {
+    match parts { Some(pair) => pair, None => (raw, empty) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures detail is None ==> out == empty,
+        detail matches Some(message) ==> out == message,
+))]
+pub(super) fn unsupported_detail<T>(detail: Option<T>, empty: T) -> T {
+    match detail { Some(message) => message, None => empty }
+}

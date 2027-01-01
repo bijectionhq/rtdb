@@ -2870,7 +2870,7 @@ class ProtocolsShellTests(ShellCase):
             ("each session that a pool member relays is opened for one call", "extensions.insert(RelayedCall::new());", ""),
             ('FX1 a client of the ingress asks for no path of the peer directory', 'if ingress_only_path(path) {', "if false {"),
             ("FX2 only a connection of the pool relay carries a call about a family member",
-             "if admission_step::stray_member(route, origin.relayed) {", "if admission_step::stray_member(route, true) {"),
+             "admission_step::wrong_origin(route, origin.authorized_pool.is_some(), origin.relayed)", "admission_step::wrong_origin(route, origin.authorized_pool.is_some(), true)"),
             ("FX2 the listener checks the origin before assigning the route its seat",
              "let origin = self.origin_for(origin, route)?;", "let origin = origin.cloned().unwrap_or_default();"),
             ("FX2 certificate login uses the proof of the admitted origin",
@@ -3006,7 +3006,7 @@ class ProtocolsShellTests(ShellCase):
             ("a cross-pool origin reaches only an allowlisted path",
              "router_step::cross_pool_path_refused(&origin.authorized_pool, authorized_pool_feature(request.uri().path()))", "false"),
             ("a cross-pool origin requires a scoped handler",
-             "admission_step::cross_pool_refused(route, origin.authorized_pool.is_some())", "false"),
+             "admission_step::wrong_origin(route, origin.authorized_pool.is_some(), origin.relayed)", "admission_step::wrong_origin(route, false, origin.relayed)"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 

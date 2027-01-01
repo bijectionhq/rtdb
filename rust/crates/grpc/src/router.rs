@@ -80,19 +80,10 @@ impl ListenerRouter {
         B: tonic::codegen::Body<Data = tonic::codegen::Bytes> + Send + 'static,
         B::Error: Into<tonic::codegen::StdError>,
     {
-        let ingress = request.extensions().get::<CellIngressConnection>().cloned();
-        if router_step::missing_ingress(ingress_only_path(request.uri().path()), &ingress) {
-            return Box::pin(async { Ok(routed_origin_refused().into_http()) });
+        match admit_origin(&mut request) {
+            Ok(()) => self.dispatch(request),
+            Err(status) => Box::pin(async move { Ok(status.into_http()) }),
         }
-        match take_routed_client(request.headers_mut(), ingress) {
-            Ok(Some(origin)) if router_step::cross_pool_path_refused(&origin.authorized_pool, authorized_pool_feature(request.uri().path())) => {
-                return Box::pin(async { Ok(routed_origin_refused().into_http()) });
-            }
-            Ok(Some(origin)) => { request.extensions_mut().insert(origin); }
-            Ok(None) => {}
-            Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
-        }
-        self.dispatch(request)
     }
 
     /// Hands a call to the service that its path names.
@@ -119,6 +110,26 @@ impl ListenerRouter {
     }
 }
 
+fn admit_origin<B>(request: &mut http::Request<B>) -> Result<(), tonic::Status> {
+    let ingress = request.extensions().get::<CellIngressConnection>().cloned();
+    if router_step::missing_ingress(ingress_only_path(request.uri().path()), &ingress) {
+        return Err(routed_origin_refused());
+    }
+    if let Some(origin) = take_routed_client(request.headers_mut(), ingress)? {
+        if router_step::cross_pool_path_refused(&origin.authorized_pool, authorized_pool_feature(request.uri().path())) {
+            return Err(routed_origin_refused());
+        }
+        request.extensions_mut().insert(origin);
+    }
+    Ok(())
+}
+
+fn flight_deadline(request: &http::Request<Body>, clock: &dyn Monotonic) -> Result<Option<deadline::CallEnd>, tonic::Status> {
+    let end = deadline::of_request(request, None, clock).map_err(map_status)?;
+    end.map(|end| router_step::flight_start(end, end.has_come(clock))).transpose()
+        .map_err(|end| anomaly(stopped(end.stop, WriteState::NotSent)))
+}
+
 /// Serves a Flight call until its wire `grpc-timeout` deadline; per-session `statement_timeout` is enforced inside Flight SQL.
 async fn flight_answer<S>(
     mut service: S, unadmitted: RequestMemory, clock: Arc<dyn Monotonic>, request: http::Request<Body>,
@@ -127,13 +138,10 @@ where
     S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>,
 {
     let method = router_step::flight_method(request.uri().path().as_bytes(), &STATEMENT_METHODS);
-    let end = match deadline::of_request(&request, None, clock.as_ref()) {
+    let end = match flight_deadline(&request, clock.as_ref()) {
         Ok(end) => end,
-        Err(status) => return Ok(map_status(status).into_http()),
+        Err(status) => return Ok(status.into_http()),
     };
-    if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
-        return Ok(anomaly(stopped(end.stop, WriteState::NotSent)).into_http());
-    }
     let served = service.call(unadmitted.meter(request, false, Arc::clone(&clock)));
     match end {
         None => served.await,

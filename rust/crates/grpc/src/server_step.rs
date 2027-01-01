@@ -78,3 +78,19 @@ pub(super) fn advance(needed: usize, arrived: usize, pending: bool) -> (usize, b
 pub(super) fn timed_out(timer: Option<bool>) -> bool {
     matches!(timer, Some(true))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == Ok(true) <==> left == 0,
+        out == Ok(false) <==> left != 0 && !expired(timer),
+        out is Err <==> left != 0 && expired(timer),
+))]
+pub(super) fn opening_done(left: usize, timer: Option<bool>) -> Result<bool, ()> {
+    if complete(left) { Ok(true) } else if timed_out(timer) { Err(()) } else { Ok(false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures result matches Ok(p) ==> out == Some(p), result is Err ==> out is None,
+))]
+pub(super) fn accepted_proof<T, E>(result: Result<T, E>) -> Option<T> {
+    match result { Ok(p) => Some(p), Err(_reason) => None }
+}

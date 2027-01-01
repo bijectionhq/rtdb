@@ -16,10 +16,14 @@ pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
         find_child(field.data_type(), id)
     }
 
+    fn first_match<'a>(mut fields: impl Iterator<Item = &'a Field>, id: i64) -> Option<&'a Field> {
+        fields.find_map(|field| find(field, id))
+    }
+
     fn find_child(data_type: &DataType, id: i64) -> Option<&Field> {
         match data_type {
-            DataType::Struct(fields) => fields.iter().find_map(|field| find(field, id)),
-            DataType::Union(fields, _) => fields.iter().find_map(|(_, field)| find(field, id)),
+            DataType::Struct(fields) => first_match(fields.iter().map(|field| field.as_ref()), id),
+            DataType::Union(fields, _) => first_match(fields.iter().map(|(_, field)| field.as_ref()), id),
             DataType::List(field) | DataType::LargeList(field) | DataType::ListView(field)
             | DataType::LargeListView(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
             | DataType::RunEndEncoded(_, field) => find(field, id),
@@ -28,7 +32,7 @@ pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
         }
     }
 
-    schema.fields().iter().find_map(|field| find(field, id))
+    first_match(schema.fields().iter().map(|field| field.as_ref()), id)
 }
 
 pub(super) fn decode(

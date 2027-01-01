@@ -250,3 +250,19 @@ fn only_a_pending_body_before_the_deadline_needs_the_timer() {
     assert_eq!(frame_action(false, Some(false)), Forward);
     assert_eq!(frame_action(true, Some(false)), Forward);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> ready is None,
+        out == Some(true) <==> ready == Some(Some(true)),
+        out == Some(false) <==> ready == Some(None) || ready == Some(Some(false)),
+))]
+pub(super) fn frame_data(ready: Option<Option<bool>>) -> Option<bool> {
+    match ready { None => None, Some(Some(data)) => Some(data), Some(None) => Some(false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if now == Ordering::Less { None } else { Some(None) },
+))]
+pub(super) fn pending_work<T>(now: Ordering) -> Option<Option<T>> {
+    if has_come(now) { Some(None) } else { None }
+}

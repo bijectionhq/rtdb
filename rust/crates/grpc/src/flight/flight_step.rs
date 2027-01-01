@@ -176,3 +176,40 @@ pub(crate) fn holds_layout(length: usize, least: usize) -> bool {
 pub(crate) fn is_uncounted(nulls: i64) -> bool {
     nulls < 0
 }
+
+pub(super) enum Payload { Empty, Schema, Dictionary, Batch }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if empty { Some(Payload::Empty) } else if schema { Some(Payload::Schema) }
+        else if dictionary { Some(Payload::Dictionary) } else if batch { Some(Payload::Batch) } else { None },
+))]
+pub(super) fn payload(empty: bool, schema: bool, dictionary: bool, batch: bool) -> Option<Payload> {
+    if empty { Some(Payload::Empty) }
+    else if schema { Some(Payload::Schema) }
+    else if dictionary { Some(Payload::Dictionary) }
+    else if batch { Some(Payload::Batch) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> width < 0,
+        out matches Some(n) ==> n == width,
+))]
+pub(super) fn binary_width(width: i32) -> Option<usize> {
+    if width < 0 { None } else { Some(width as usize) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if counts is Some { counts->0 } else { 0usize },
+))]
+pub(super) fn variadic_count(counts: Option<usize>) -> usize {
+    match counts { Some(n) => n, None => 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> start > length || length - start < 8,
+        out matches Some(end) ==> end == start + 8 && end <= length,
+))]
+pub(super) fn prefix_end(start: usize, length: usize) -> Option<usize> {
+    if start <= length && length - start >= 8 { Some(start + 8) } else { None }
+}

@@ -56,10 +56,11 @@ impl<'a> Credentials<'a> {
 
     fn from_header(raw: &'a str) -> Result<Self, Status> {
         let trimmed = raw.trim();
-        let (scheme, encoded) = match trimmed.split_once(' ') {
-            Some((scheme, value)) => (scheme, value.trim()),
-            None => (trimmed, ""),
-        };
+        let (scheme, value) = login_step::header_parts(trimmed.split_once(' '), trimmed, "");
+        Self::decode_header(raw, scheme, value.trim())
+    }
+
+    fn decode_header(raw: &'a str, scheme: &str, encoded: &'a str) -> Result<Self, Status> {
         match login_step::credential_scheme(
             scheme.eq_ignore_ascii_case("basic"), scheme.eq_ignore_ascii_case("client"),
             scheme.eq_ignore_ascii_case("bearer"), encoded.len(),
@@ -162,7 +163,7 @@ pub async fn configured(
 pub fn auth_error(error: Anomaly) -> Status {
     match login_failure(error.category()) {
         LoginFailure::Redact => Status::internal("authentication failed"),
-        LoginFailure::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
+        LoginFailure::Unsupported => Status::unimplemented(login_step::unsupported_detail(error.message, Default::default())),
         LoginFailure::Preserve => anomaly(error),
         LoginFailure::Rejected => rejected_login(error),
     }

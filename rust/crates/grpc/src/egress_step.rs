@@ -80,3 +80,17 @@ fn only_a_returned_item_restarts_the_idle_clock() {
     assert!(waits_for_client(Some(&Some(Ok::<_, ()>(1)))));
     assert!(waits_for_client(Some(&Some(Err::<(), _>(1)))));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> elapsed is Some && elapsed->0 >= limit,
+))]
+pub(super) fn release_due(elapsed: Option<u128>, limit: u128) -> bool {
+    matches!(unread(elapsed, limit), Unread::Release)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if released { grace } else { interval },
+))]
+pub(super) fn next_wait<T>(released: bool, interval: T, grace: T) -> T {
+    if released { grace } else { interval }
+}

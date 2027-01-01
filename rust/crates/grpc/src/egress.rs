@@ -91,15 +91,13 @@ struct EgressBody {
 
 /// Release an unread answer without blocking a poll or dropping the body under its lock.
 fn release_unread(answer: &Mutex<Answer>, clock: &dyn Monotonic) -> bool {
-    use egress_step::Unread;
-
     let mut held = match answer.try_lock() {
         Ok(held) => held,
         Err(TryLockError::WouldBlock) => return false,
         Err(TryLockError::Poisoned(poisoned)) => without_body(poisoned),
     };
     let elapsed = held.unpulled.map(|since| since.elapsed(clock).as_nanos());
-    if !matches!(egress_step::unread(elapsed, UNPULLED.as_nanos()), Unread::Release) {
+    if !egress_step::release_due(elapsed, UNPULLED.as_nanos()) {
         return false;
     }
     let unread = held.body.take();
@@ -112,13 +110,12 @@ fn release_unread(answer: &Mutex<Answer>, clock: &dyn Monotonic) -> bool {
 async fn drop_unread(
     answer: Arc<Mutex<Answer>>, connection: AnswerConnection, clock: Arc<dyn Monotonic>,
 ) {
+    let mut released = false;
     loop {
-        clock.sleep(WATCHED_EVERY).await;
-        if release_unread(&answer, clock.as_ref()) {
-            break;
-        }
+        clock.sleep(egress_step::next_wait(released, WATCHED_EVERY, UNSENT)).await;
+        if released { break; }
+        released = release_unread(&answer, clock.as_ref());
     }
-    clock.sleep(UNSENT).await;
     connection.0.cancel();
 }
 
@@ -131,6 +128,13 @@ impl EgressBody {
             crate::errors::TRANSPORT, error.to_string(),
         )))))
     }
+}
+
+fn returned_item<T>(polled: &Poll<Option<T>>) -> bool {
+    egress_step::waits_for_client(match polled {
+        Poll::Pending => None,
+        Poll::Ready(item) => Some(item),
+    })
 }
 
 impl http_body::Body for EgressBody {
@@ -150,11 +154,7 @@ impl http_body::Body for EgressBody {
                 return this.lapse(std::io::Error::new(std::io::ErrorKind::TimedOut, "The client stopped reading its answer"));
             };
             let polled = Pin::new(body).poll_frame(cx);
-            let ready = match &polled {
-                Poll::Pending => None,
-                Poll::Ready(item) => Some(item),
-            };
-            if egress_step::waits_for_client(ready) {
+            if returned_item(&polled) {
                 answer.unpulled = Some(HeldSince::now(&this.clock));
             }
             polled

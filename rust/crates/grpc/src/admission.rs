@@ -345,16 +345,25 @@ impl AdmissionLayer {
         let logging_in = self.log_in(&origin, credentials);
         let principal = inner.cancellation.run_until_cancelled(inner.limits.logins().run(origin.remote, logging_in)).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
-        let (share, permit) = if let Seat::AfterLogin = seat {
-            (Some(Arc::new(inner.limits.share(&principal)?)), Some(inner.limits.place()?))
-        } else {
-            (None, None)
-        };
+        let (share, permit) = self.caller_place(seat, &principal)?;
         let scope = scope(permit);
         let routed_delivery = admission_step::routes_answers(
             delegation.map(|mode| (mode == DelegationMode::Forward, mode == DelegationMode::IsolatedWatch)),
         );
         Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope, end: None, _share: share }))
+    }
+
+    fn caller_place(&self, seat: Seat, principal: &Principal) -> Result<(Option<Arc<ActorShare>>, Option<OwnedSemaphorePermit>), Status> {
+        if !admission_step::needs_share(seat) { return Ok((None, None)); }
+        Ok((Some(Arc::new(self.0.limits.share(principal)?)), Some(self.0.limits.place()?)))
+    }
+
+    async fn prepare(&self, request: http::Request<Body>, route: Route, statement: Option<Duration>)
+        -> Result<(http::Request<Body>, Option<deadline::CallEnd>), Status>
+    {
+        let end = deadline::of_request(&request, statement, self.0.clock.as_ref())?;
+        let entered = self.entered(request.headers(), request.extensions().get::<RequestOrigin>(), route, end).await?;
+        Ok((self.carrying(request, entered, route, end), end))
     }
 
     /// The connection of a call, once `route` may be called over it.
@@ -363,10 +372,7 @@ impl AdmissionLayer {
             ConnectionRefusal::Stopping => Status::unavailable("The listener is stopping"),
             ConnectionRefusal::Missing => Status::unavailable("The call arrived on no accepted connection"),
         })?;
-        if admission_step::cross_pool_refused(route, origin.authorized_pool.is_some()) {
-            return Err(routed_origin_refused());
-        }
-        if admission_step::stray_member(route, origin.relayed) {
+        if admission_step::wrong_origin(route, origin.authorized_pool.is_some(), origin.relayed) {
             return Err(routed_origin_refused());
         }
         if admission_step::relay_refused(route, origin.relayed) {
@@ -473,22 +479,24 @@ where
                 rtdb_effects::yield_now().await;
             }
             let path = request.uri().path().to_owned();
-            let refused = |status| Ok(S::refusal(&path, status).into_http());
-            let clock = Arc::clone(&layer.0.clock);
-            let end = match deadline::of_request(&request, inner.statement_time(&path), clock.as_ref()) {
-                Ok(end) => end,
-                Err(status) => return refused(status),
+            let statement = inner.statement_time(&path);
+            let (request, end) = match layer.prepare(request, route, statement).await {
+                Ok(pair) => pair,
+                Err(status) => return Ok(S::refusal(&path, status).into_http()),
             };
-            let entered = layer.entered(request.headers(), request.extensions().get::<RequestOrigin>(), route, end).await;
-            let served = match entered {
-                Ok(entered) => inner.call(layer.carrying(request, entered, route, end)),
-                Err(status) => return refused(status),
-            };
-            let Some(end) = end else { return served.await };
-            let expired = S::stopped(end.stop, S::write_state(&path));
-            deadline::within(clock, end.at, expired, served).await
+            let served = inner.call(request);
+            serve_until::<S>(&layer, &path, end, served).await
         })
     }
+}
+
+async fn serve_until<S: AdmittedRoutes>(
+    layer: &AdmissionLayer, path: &str, end: Option<deadline::CallEnd>,
+    served: impl std::future::Future<Output = Result<http::Response<Body>, Infallible>>,
+) -> Result<http::Response<Body>, Infallible> {
+    let Some(end) = end else { return served.await };
+    let expired = S::stopped(end.stop, S::write_state(path));
+    deadline::within(Arc::clone(&layer.0.clock), end.at, expired, served).await
 }
 
 /// A gRPC service as the listener serves it: behind its admission.

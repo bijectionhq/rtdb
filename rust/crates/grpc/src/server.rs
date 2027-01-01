@@ -82,9 +82,9 @@ impl ServerHandle {
                     if rtdb_buggify::buggify!("grpc::delay_connection_dispatch") {
                         rtdb_effects::yield_now().await;
                     }
-                    if let Ok(proof) = stream.connection_proof() {
+                    if let Some(proof) = server_step::accepted_proof(stream.connection_proof()) {
                         let remote = stream.peer_addr().as_tcp();
-                        let _ = handle.serve_connection(stream, remote, proof);
+                        drop(handle.serve_connection(stream, remote, proof));
                     }
                 }
             },
@@ -207,10 +207,9 @@ impl<S: AsyncRead + Unpin> AsyncRead for ConnectionIo<S> {
             let (left, watch) = server_step::advance(*remaining, arrived, polled.is_pending());
             *remaining = left;
             let timer = watch.then(|| deadline.as_mut().poll(cx).is_ready());
-            if server_step::complete(left) {
+            if server_step::opening_done(left, timer)
+                .map_err(|()| io::Error::new(io::ErrorKind::TimedOut, "The client sent no HTTP/2 preface"))? {
                 self.opening = None;
-            } else if server_step::timed_out(timer) {
-                return Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "The client sent no HTTP/2 preface")));
             }
         }
         polled

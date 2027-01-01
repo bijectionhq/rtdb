@@ -20040,17 +20040,17 @@ rust/crates/grpc/src/flight/decode.rs	admit	shell	adds buffer_charge of one buff
 rust/crates/grpc/src/flight/decode.rs	admit_codec	shell	reserves the workspace of a codec and checks LZ4 lengths
 rust/crates/grpc/src/flight/decode.rs	arrow	shell	words an Arrow error as a refusal
 rust/crates/grpc/src/flight/decode.rs	body_codec	shell	takes the two codecs of buffer compression
-rust/crates/grpc/src/flight/decode.rs	buffer_layout	shell	names the refusal of each layout fault
-rust/crates/grpc/src/flight/decode.rs	check_flat_column	shell	takes the buffers that the layout of a column names
+rust/crates/grpc/src/flight/decode.rs	buffer_layout	shell	Supplies the length prefix bounded by prefix_end to checked_buffer_layout.
+rust/crates/grpc/src/flight/decode.rs	check_flat_column	shell	Validates node length and validity before take_values.
 rust/crates/grpc/src/flight/decode.rs	check_null_column	shell	refuses what flat_nulls_match refuses
-rust/crates/grpc/src/flight/decode.rs	decode	shell	reserves the bound of a message and hands each kind to its reader
+rust/crates/grpc/src/flight/decode.rs	decode	shell	Reserves the message and codec workspace and dispatches the admitted payload.
 rust/crates/grpc/src/flight/decode.rs	dictionary_value	shell	finds the flat value field of a whole dictionary
 rust/crates/grpc/src/flight/decode.rs	empty_batch	shell	builds an empty batch where the schema has fields
-rust/crates/grpc/src/flight/decode.rs	fixed_width	shell	asks a data type for its width
+rust/crates/grpc/src/flight/decode.rs	fixed_width	shell	Uses binary_width for fixed binaries and Arrow widths for primitives and dictionary keys.
 rust/crates/grpc/src/flight/decode.rs	flat_bound	shell	checks each flat column and adds its column_charge
 rust/crates/grpc/src/flight/decode.rs	flat_layout	shell	names the layout of each data type
 rust/crates/grpc/src/flight/decode.rs	keep_dictionary	shell	replaces a dictionary or appends to it
-rust/crates/grpc/src/flight/decode.rs	message_bound	shell	adds the charges of the steps for a header, a body, its buffers and its columns
+rust/crates/grpc/src/flight/decode.rs	message_bound	shell	Charges header and body, validates flat shape with variadic_count and charges descriptors.
 rust/crates/grpc/src/flight/decode.rs	mul	shell	hands two sizes to checked_allocation_mul
 rust/crates/grpc/src/flight/decode.rs	nested_bound	shell	adds node_charge of each node
 rust/crates/grpc/src/flight/decode.rs	next	shell	admits the next buffer
@@ -20067,13 +20067,13 @@ rust/crates/grpc/src/flight/decode.rs	validate_lz4_lengths	shell	checks each LZ4
 rust/crates/grpc/src/flight/decode/dictionary.rs	decode	shell	Lends a funded or borrowed Arrow buffer and its owner to decode_funded_dictionary_values and maps admission errors.
 rust/crates/grpc/src/flight/decode/dictionary.rs	field	shell	Visits schema fields in order with find_map and returns the first dictionary match.
 rust/crates/grpc/src/flight/decode/dictionary.rs	find	shell	Returns the field selected by names_dictionary or visits its Arrow children.
-rust/crates/grpc/src/flight/decode/dictionary.rs	find_child	shell	Enumerates Arrow child fields in schema order and descends through the value type of a dictionary.
+rust/crates/grpc/src/flight/decode/dictionary.rs	find_child	shell	Projects child fields for first_match and recurses into dictionary values.
 rust/crates/grpc/src/flight/mod.rs	arrow_error	shell	Renders an Arrow error as a gRPC invalid argument status.
 rust/crates/grpc/src/flight/mod.rs	unsupported	shell	Builds the fixed unimplemented status for unsupported Flight operations.
-rust/crates/grpc/src/admission.rs	admission	shell	uses seat to order permit acquisition and login, reserves header memory and puts the routes_answers decision into the admission
+rust/crates/grpc/src/admission.rs	admission	shell	Reserves header memory, performs the selected login and acquires caller_place.
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	bind_table_read	shell	Binds the principal through bind_table_read and translates its error into a status.
-rust/crates/grpc/src/admission.rs	call	shell	admits the call and runs its handler until its end
+rust/crates/grpc/src/admission.rs	call	shell	Prepares the call before dispatch and bounds the response when a deadline applies.
 rust/crates/grpc/src/admission.rs	carrying	shell	puts the admission into the request and meters its body by the memory that admitted it
 rust/crates/grpc/src/admission.rs	check_capacity	shell	passes the available permit count to has_capacity and renders the full status on refusal
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
@@ -20090,7 +20090,7 @@ rust/crates/grpc/src/admission.rs	new	shell	builds the places, shares and memory
 rust/crates/grpc-transport/src/client.rs	channel	shell	Samples the connection fault, locks the slot for take_stream and maps the result to TokioIo or NotConnected for tonic.
 rust/crates/grpc-transport/src/request_body.rs	of	shell	Clones the admission decoder or creates an independent budget when absent.
 rust/crates/grpc/src/admission.rs	of	shell	Admitted and PublicCall read their own tonic extension and render require_admission failure as an internal wiring error.
-rust/crates/grpc/src/admission.rs	origin_for	shell	Renders the refusals from accepted_origin, cross_pool_refused, stray_member and relay_refused before cloning the accepted origin.
+rust/crates/grpc/src/admission.rs	origin_for	shell	Applies accepted_origin, wrong_origin and relay_refused.
 rust/crates/grpc/src/admission.rs	pending	shell	checks capacity, acquires a public place and holds it with the header_space reservation until identification or drop
 rust/crates/grpc/src/admission.rs	place	shell	tries the listener semaphore and maps acquisition failure to full
 rust/crates/grpc/src/admission.rs	poll_ready	shell	Admission reports readiness before acquiring a place in call, and the boxed service forwards its readiness poll.
@@ -20099,32 +20099,32 @@ rust/crates/grpc/src/admission.rs	stopped	shell	maps the stop of a call to its s
 rust/crates/grpc/src/attempt.rs	from	shell	one arm for each variant; encodes the typed error and passes the status on
 rust/crates/grpc/src/attempt.rs	judged	shell	one arm for each variant; the types leave each end one place in the answer
 rust/crates/grpc/src/deadline.rs	arrived	shell	marks the request with the present time
-rust/crates/grpc/src/deadline.rs	before	shell	Polls work first and consults has_come before polling the timer for pending work.
+rust/crates/grpc/src/deadline.rs	before	shell	Polls the timer only while work_turn is undecided.
 rust/crates/grpc/src/deadline.rs	bounded	shell	puts the body behind a timer for the same deadline
 rust/crates/grpc/src/deadline.rs	has_come	shell	Compares the monotonic clock with the call end and passes the ordering to deadline_step::has_come.
 rust/crates/grpc/src/deadline.rs	is_end_stream	shell	Passes the optional inner body hint to deadline_step::stream_ended.
-rust/crates/grpc/src/deadline.rs	of_request	shell	Applies first_limit to the bounded durations and adds the selected delay to the marked arrival or the current tick.
+rust/crates/grpc/src/deadline.rs	of_request	shell	Applies first_limit to the statement and parsed request timeout.
 rust/crates/grpc/src/deadline.rs	parsed	shell	Splits off the unit and builds a duration from deadline_step::amount and deadline_step::span.
 rust/crates/grpc-transport/src/request_body.rs	pause	shell	Boxes a monotonic sleep at the saturating sum of the current tick and the requested duration.
-rust/crates/grpc/src/deadline.rs	poll_frame	shell	Projects body readiness and frame kind into frame_action, polls the timer on WatchTimer and replaces expired data with status trailers.
+rust/crates/grpc/src/deadline.rs	poll_frame	shell	Polls the body and applies frame_action to the observed frame.
 rust/crates/grpc/src/deadline.rs	size_hint	shell	names no size, since the deadline may cut the stream
 rust/crates/grpc/src/deadline.rs	timeout	shell	Reads up to two timeout headers and maps deadline_step::stated and parsed to a duration or metadata error.
 rust/crates/grpc/src/deadline.rs	within	shell	before decides whether the answer or the deadline comes first; then the bounded answer or the status
-rust/crates/grpc/src/egress.rs	drop_unread	shell	waits between release_unread attempts and cancels the connection after the unsent grace period
+rust/crates/grpc/src/egress.rs	drop_unread	shell	Sleeps for next_wait between attempts and once for the grace period after release.
 rust/crates/grpc/src/egress.rs	held	shell	locks the answer, and hands a poisoned one to without_body
 rust/crates/grpc/src/egress.rs	is_end_stream	shell	reads the end of the held body and leaves the answer to ends_in_order
 rust/crates/grpc/src/egress.rs	lapse	shell	drops the body and tells the client the error
-rust/crates/grpc/src/egress.rs	poll_frame	shell	Clears the idle timestamp under the lock, reports a taken body through lapse and restarts timing when waits_for_client requests it.
-rust/crates/grpc/src/egress.rs	release_unread	shell	tries the answer lock, passes idle time to unread and drops the released body outside the lock
+rust/crates/grpc/src/egress.rs	poll_frame	shell	Lapses a taken answer and records idle time after a returned item.
+rust/crates/grpc/src/egress.rs	release_unread	shell	Uses release_due and drops the taken answer outside its lock.
 rust/crates/grpc/src/egress.rs	size_hint	shell	passes the call to the held body
 rust/crates/grpc/src/egress.rs	watch_response	shell	Wraps whole_answer with the initial idle timestamp and an abort-on-drop watcher tied to the answer connection.
 rust/crates/grpc/src/egress.rs	without_body	shell	drops the body behind a poisoned lock
-rust/crates/grpc/src/login.rs	auth_error	shell	Renders the login_failure decision as a redacted fault, unsupported method, original anomaly or rejected grant.
+rust/crates/grpc/src/login.rs	auth_error	shell	Renders login_failure with unsupported_detail only for unsupported methods.
 rust/crates/grpc/src/login.rs	basic_login	shell	invokes the selected trust or password method and renders the refusals for incompatible or missing methods
 rust/crates/grpc/src/login.rs	bearer	shell	borrows the bearer token if present
 rust/crates/grpc/src/login.rs	configured	shell	passes the listener outcome to configured admission
 rust/crates/grpc/src/login.rs	decode_pair	shell	decodes base64 and UTF-8, splits once and checks has_identity before wrapping the secrets
-rust/crates/grpc/src/login.rs	from_header	shell	Splits the header and decodes the pair or borrows the token selected by credential_scheme.
+rust/crates/grpc/src/login.rs	from_header	shell	Splits and trims the pair returned by header_parts.
 rust/crates/grpc/src/login.rs	outcome	shell	dispatches to listener trust, basic_login or client credentials and refuses unknown bearer sessions
 rust/crates/grpc/src/login.rs	parse	shell	validates header text and delegates scheme selection to from_header
 rust/crates/grpc/src/login.rs	raw	shell	borrows the original header of either verifiable credential
@@ -20153,10 +20153,10 @@ rust/crates/grpc-transport/src/request_body.rs	size_hint	shell	forwards the size
 rust/crates/grpc-transport/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
 rust/crates/grpc-transport/src/router.rs	register	shell	Inserts the named service and asserts fresh_registration on the displaced value.
 rust/crates/grpc-transport/src/router.rs	route	shell	Slices the path at service_bounds and looks up the resulting key in the service map.
-rust/crates/grpc/src/router.rs	admit	shell	Checks missing_ingress before reading headers, then applies cross_pool_path_refused to the certified origin and path feature before dispatch.
+rust/crates/grpc/src/router.rs	admit	shell	Dispatches only after admit_origin accepts the routed client.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
-rust/crates/grpc/src/router.rs	flight_answer	shell	Uses flight_method to select the statement limit and passes may_write to flight_write only after dispatch.
+rust/crates/grpc/src/router.rs	flight_answer	shell	Applies flight_deadline and bounds the selected method response.
 rust/crates/grpc/src/router.rs	new	shell	Constructs the shared relay opening in its unused state.
 rust/crates/grpc/src/router.rs	poll_ready	shell	Reports readiness immediately, leaving per-request routing and admission to call.
 rust/crates/grpc/src/router.rs	register_flight	shell	boxes flight_answer over the service and what it was given
@@ -20164,11 +20164,11 @@ rust/crates/grpc/src/server.rs	accept_cell_ingress	shell	attaches the ingress po
 rust/crates/grpc/src/server.rs	accept_pool_relay	shell	attaches the one-call relay opening and forwards the stream
 rust/crates/grpc/src/server.rs	channel	shell	constructs the connection queue with the selected capacity
 rust/crates/grpc/src/server.rs	check	shell	polls the end of the connection once; an end becomes an error
-rust/crates/grpc/src/server.rs	listen	shell	dispatches accepted connections with valid proofs
+rust/crates/grpc/src/server.rs	listen	shell	Dispatches only accepted_proof connections and leaves per-connection failure local to that stream.
 rust/crates/grpc/src/server.rs	network	shell	wraps a transport error in the network anomaly
 rust/crates/grpc/src/server.rs	new	shell	constructs the paired handle and driver
 rust/crates/grpc/src/server.rs	poll_flush	shell	checks connection cancellation before forwarding poll_flush to the stream
-rust/crates/grpc/src/server.rs	poll_read	shell	Checks cancellation, measures bytes read with received and drives the preface timer from advance, complete and timed_out.
+rust/crates/grpc/src/server.rs	poll_read	shell	Applies advance and opening_done to the observed preface progress and timer.
 rust/crates/grpc/src/server.rs	poll_shutdown	shell	checks connection cancellation before forwarding poll_shutdown to the stream
 rust/crates/grpc/src/server.rs	poll_write	shell	checks connection cancellation before forwarding poll_write to the stream
 rust/crates/grpc/src/server.rs	run	shell	passes the assembled router to the incoming connection driver
@@ -42962,3 +42962,23 @@ rust/crates/host-config/src/config/authentication.rs	database_grant	shell	Collec
 rust/crates/host-config/src/config/domain.rs	cold_reason	shell	Renders the first cold_fault refusal.
 rust/crates/host-config/src/config/mod.rs	analytical_mode	shell	Builds reader settings or validates coordinator endpoints and applies slice_count.
 rust/crates/host-config/src/config/mod.rs	invalid	shell	Constructs the typed configuration error.
+rust/crates/grpc/src/admission.rs	caller_place	shell	Acquires the share before a place only when needs_share requests it.
+rust/crates/grpc/src/admission.rs	prepare	shell	Computes the call end before entering admission.
+rust/crates/grpc/src/admission.rs	serve_until	shell	Uses the admitted deadline and service write state to bound the response.
+rust/crates/grpc/src/deadline.rs	expire_stream	shell	Drops the body before encoding expiry trailers.
+rust/crates/grpc/src/deadline.rs	observed_data	shell	Projects the poll and frame kind into frame_data.
+rust/crates/grpc/src/deadline.rs	work_turn	shell	Returns completed work first and checks pending_work on pending polls.
+rust/crates/grpc/src/egress.rs	returned_item	shell	Projects pending and ready polls into waits_for_client.
+rust/crates/grpc/src/flight/decode.rs	batch_bound	shell	Checks the batch shape and charges the buffers and flat or nested descriptors.
+rust/crates/grpc/src/flight/decode.rs	decode_message	shell	Reserves header and codec memory before dispatching payload_kind.
+rust/crates/grpc/src/flight/decode.rs	flat_fields	shell	Pairs the flat layouts of record_fields with their descriptor sizes.
+rust/crates/grpc/src/flight/decode.rs	invalid	shell	Renders the Flight input error.
+rust/crates/grpc/src/flight/decode.rs	layout_error	shell	Renders typed buffer layout faults or propagates a read error.
+rust/crates/grpc/src/flight/decode.rs	normalized_message	shell	Parses normalized bytes when supplied, retaining the original message otherwise.
+rust/crates/grpc/src/flight/decode.rs	payload_kind	shell	Passes header comparisons to payload and renders an unknown kind.
+rust/crates/grpc/src/flight/decode.rs	take_values	shell	Consumes the buffers described by FlatLayout using the checked length helpers.
+rust/crates/grpc/src/flight/decode/dictionary.rs	first_match	shell	Visits fields in schema order until find accepts the dictionary id.
+rust/crates/grpc/src/login.rs	decode_header	shell	Decodes the credential kind selected by credential_scheme.
+rust/crates/grpc/src/login.rs	new	shell	Wraps the authentication login limit.
+rust/crates/grpc/src/router.rs	admit_origin	shell	Checks missing_ingress before consuming headers and cross_pool_path_refused before installing the origin.
+rust/crates/grpc/src/router.rs	flight_deadline	shell	Checks flight_start before metering and reports an expired call as unsent.

@@ -85,8 +85,8 @@
         "rust/crates/grpc/src/router.rs"
       ],
       "require": {
-        "a directory call requires ingress before reading routing headers": "if router_step::missing_ingress\\(ingress_only_path\\(request\\.uri\\(\\)\\.path\\(\\)\\), &ingress\\) \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);\\s*\\}\\s*match take_routed_client\\(request\\.headers_mut\\(\\), ingress\\) \\{",
-        "a cross-pool origin reaches only an allowlisted path": "Ok\\(Some\\(origin\\)\\) if router_step::cross_pool_path_refused\\(&origin\\.authorized_pool, authorized_pool_feature\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\) => \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
+        "a directory call requires ingress before reading routing headers": "if router_step::missing_ingress\\(ingress_only_path\\(request\\.uri\\(\\)\\.path\\(\\)\\), &ingress\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);\\s*\\}\\s*if let Some\\(origin\\) = take_routed_client\\(request\\.headers_mut\\(\\), ingress\\)\\? \\{",
+        "a cross-pool origin reaches only an allowlisted path": "if router_step::cross_pool_path_refused\\(&origin\\.authorized_pool, authorized_pool_feature\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);\\s*\\}\\s*request\\.extensions_mut\\(\\)\\.insert\\(origin\\);"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/grpc/src/admission.rs"
       ],
       "require": {
-        "a cross-pool origin requires a scoped handler": "if admission_step::cross_pool_refused\\(route, origin\\.authorized_pool\\.is_some\\(\\)\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
+        "a cross-pool origin requires a scoped handler": "if admission_step::wrong_origin\\(route, origin\\.authorized_pool\\.is_some\\(\\), origin\\.relayed\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);\\s*\\}"
       }
     },
     {

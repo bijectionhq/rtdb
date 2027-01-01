@@ -289,3 +289,15 @@ mod tests {
         assert!(routes_answers(Some((false, true))));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cross && !(route is OwnerChanges)) || (route is FamilyMember && !relayed),
+))]
+pub(super) fn wrong_origin(route: Route, cross: bool, relayed: bool) -> bool {
+    cross_pool_refused(route, cross) || stray_member(route, relayed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> seat is AfterLogin))]
+pub(super) fn needs_share(seat: Seat) -> bool {
+    matches!(seat, Seat::AfterLogin)
+}

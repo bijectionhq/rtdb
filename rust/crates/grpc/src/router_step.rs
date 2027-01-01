@@ -195,3 +195,10 @@ pub(crate) fn may_write(method: Method) -> bool {
 pub(crate) fn statement_limit<T>(limit: Option<T>, statement: bool) -> Option<T> {
     if statement { limit } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if expired { Err(end) } else { Ok(end) },
+))]
+pub(super) fn flight_start<T>(end: T, expired: bool) -> Result<T, T> {
+    if expired { Err(end) } else { Ok(end) }
+}
