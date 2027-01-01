@@ -196,6 +196,20 @@ impl BatchFilter {
     }
 
     fn filter_serially(&self, mut batch: ColumnBatch, started: Option<Tick>) -> Result<Option<ColumnBatch>> {
+        if self.compiled.len() > 1 {
+            let mut counts = self.stage_analysis.as_ref().map(|_| Vec::with_capacity(self.compiled.len()));
+            let selection = super::vectorized_filter::try_stage_selection(
+                &self.compiled, &batch, &self.execution,
+                |kept| { if let Some(counts) = &mut counts { counts.push(kept); } },
+            )?;
+            if let Some(selection) = selection {
+                let output = if selection.is_empty() { None } else {
+                    Some(batch.select_predicate(&selection, self.execution.context.memory())?)
+                };
+                if let Some(counts) = counts { self.observe_stage_rows(&counts, started)?; }
+                return Ok(output);
+            }
+        }
         for (index, program) in self.compiled.iter().enumerate() {
             let selection = self.execution.eval_program_selection_with_config(
                 program,

@@ -173,7 +173,7 @@ fn admits_morsels(
         return Ok(false);
     }
     execution.context.check_cancelled()?;
-    supports_parallel_vectorized_filter(program, batch, execution)
+    supports_parallel_vectorized_filter(std::slice::from_ref(program), batch, execution)
 }
 
 /// The truth of `program` over the rows `range` of a batch.
@@ -194,13 +194,32 @@ fn try_eval_predicate_selection_serial(
     batch: &ColumnBatch,
     execution: &ExpressionExecution,
 ) -> Result<Option<PredicateSelection>> {
-    execution.context.check_cancelled()?;
-    let Some(FundedTruth { rows, mut reservation }) = try_eval_truth_bits(program.root(), batch, execution)? else {
+    try_stage_selection(std::slice::from_ref(program), batch, execution, |_| {})
+}
+
+/// Intersect the true lanes of successive total kernels in the first bitmap.
+/// A miss discards the attempt, so a fallible expression still sees only rows kept by earlier stages.
+/// Counts are provisional until the entire selection is funded.
+pub(super) fn try_stage_selection(
+    programs: &[Program],
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+    mut record: impl FnMut(usize),
+) -> Result<Option<PredicateSelection>> {
+    let Some((first, rest)) = programs.split_first() else { return Ok(None) };
+    let Some(FundedTruth { rows, mut reservation }) = try_eval_truth_bits(first.root(), batch, execution)? else {
         return Ok(None);
     };
     let len = rows.len();
-    // A row is kept exactly when it passes `IS TRUE`, which also retires the words of known rows.
-    let words = rows.passing(Definite::IsTrue);
+    // Passing clears the unused tail of the last word as well as the unknown lanes.
+    let mut words = rows.passing(Definite::IsTrue);
+    for program in rest {
+        let kept = words.iter().map(|word| word.count_ones() as usize).sum();
+        if step::morsel_ends(kept) { break; }
+        record(kept);
+        let Some(next) = try_eval_truth_bits(program.root(), batch, execution)? else { return Ok(None) };
+        words = both(words, &next.rows.passing(Definite::IsTrue));
+    }
     // Buffer::from_vec moves the same words. Transfer their existing charge before exposing any selection to the
     // caller.
     let lease = super::sole(&mut reservation)?;
@@ -212,7 +231,9 @@ fn try_eval_predicate_selection_serial(
         return Err(error);
     }
     let bits = BooleanBuffer::new(Buffer::from_vec(words), 0, len);
-    PredicateSelection::settled(bits, reservation).map(Some)
+    let selection = PredicateSelection::settled(bits, reservation)?;
+    record(selection.count());
+    Ok(Some(selection))
 }
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
@@ -277,7 +298,7 @@ fn truths(rows: &TruthRows) -> Vec<Option<bool>> {
 /// Fast zero-row AST + Arrow column compatibility probe so unsupported fallback
 /// expressions never spawn worker threads.
 fn supports_parallel_vectorized_filter(
-    program: &Program,
+    programs: &[Program],
     batch: &ColumnBatch,
     execution: &ExpressionExecution,
 ) -> Result<bool> {
@@ -285,7 +306,12 @@ fn supports_parallel_vectorized_filter(
     let Some(empty_view) = slice_arrow_batch_readonly(batch, 0..0, memory)? else {
         return Ok(false);
     };
-    Ok(try_eval_truth_bits(program.root(), &empty_view, execution)?.is_some())
+    for program in programs {
+        if try_eval_truth_bits(program.root(), &empty_view, execution)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The rows of a morsel that pass every stage, unless none do, and the number of rows that each stage kept.
@@ -311,11 +337,7 @@ pub(crate) fn try_filter_batch_parallel(
         return Ok(None);
     }
     execution.context.check_cancelled()?;
-    for program in programs {
-        if !supports_parallel_vectorized_filter(program, batch, execution)? {
-            return Ok(None);
-        }
-    }
+    if !supports_parallel_vectorized_filter(programs, batch, execution)? { return Ok(None); }
 
     let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
     let morsels = run_morsels_ordered(
@@ -335,44 +357,38 @@ fn filter_morsel(
     execution: &ExpressionExecution,
 ) -> Result<Option<FilteredMorsel>> {
     let memory = execution.context.memory();
-    let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
+    let Some(current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
         return Ok(None);
     };
     let mut stage_counts = Vec::with_capacity(programs.len());
-    let mut pass_through = true;
-    for program in programs {
-        let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
-            return Ok(None);
-        };
-        let kept = selection.count();
-        stage_counts.push(kept);
-        if step::morsel_ends(kept) {
-            return Ok(Some((None, stage_counts)));
-        }
-        if step::selection_drops(kept, current.len) {
-            current = selected_rows(current, &selection, memory)?;
-            pass_through = false;
-        }
-    }
-    if pass_through {
-        // Retain parent's live reservation cleanly via zero-copy slice.
-        drop(current);
-        current = batch.try_clone(memory)?.slice(range.start, range.len(), memory)?;
-    }
-    Ok(Some((Some(current), stage_counts)))
+    let Some(selection) = try_stage_selection(programs, &current, execution, |kept| stage_counts.push(kept))? else {
+        return Ok(None);
+    };
+    if selection.is_empty() { return Ok(Some((None, stage_counts))); }
+    let output = selected_rows(batch, range, current, &selection, memory)?;
+    Ok(Some((Some(output), stage_counts)))
 }
 
-/// The selected rows of a morsel, in buffers of their own.
+/// The temporary view cannot outlive this worker. A retained slice must take its owners from the parent.
 fn selected_rows(
+    batch: &ColumnBatch,
+    range: Range<usize>,
     current: ColumnBatch,
     selection: &PredicateSelection,
     memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
+    if !step::selection_drops(selection.count(), current.len) {
+        drop(current);
+        return batch.try_clone(memory)?.slice(range.start, range.len(), memory);
+    }
     let Some(span) = selection.contiguous_span() else {
         return current.select_predicate(selection, memory);
     };
-    // Compact contiguous slice explicitly so output owns its own exact
-    // buffers rather than a view backed by the temporary morsel reservation.
+    let rows = range.start + span.start..range.start + span.end;
+    if batch.filter_slice_fits(rows.clone(), memory) {
+        drop(current);
+        return batch.try_clone(memory)?.slice(rows.start, rows.len(), memory);
+    }
     let width = current.columns.len();
     let scratch_bytes = span
         .len()

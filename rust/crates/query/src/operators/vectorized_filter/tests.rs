@@ -1,6 +1,6 @@
 use super::*;
 use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
-use arrow_array::ArrayRef;
+use arrow_array::{ArrayRef, Int64Array};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
 
@@ -46,4 +46,61 @@ fn text_members_borrow_the_program_and_each_executions_parameters() {
         assert_eq!(truth, (0..5).map(|i| (i == 0 || i == row).then_some(true)).collect::<Vec<_>>());
         assert_eq!(memory.used_bytes(), before);
     }
+}
+
+#[test]
+fn contiguous_survivors_of_an_offset_morsel_keep_the_parent_buffers_and_charges() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let before = memory.used_bytes();
+    let source = Arc::new(Int64Array::from_iter_values(0..192));
+    let (batch, schema) = page(source.clone(), ScalarType::I64, memory);
+    let column = schema.fields()[0].expression();
+    let programs = [
+        Expr::Literal(Value::Bool(true)),
+        Expr::binary(BinaryOp::GtEq, column.clone(), Expr::Literal(Value::I64(54))),
+        Expr::binary(BinaryOp::Lt, column, Expr::Literal(Value::I64(131))),
+    ].map(|expr| Program::bind_builtin(&expr, &schema).unwrap());
+    let (output, counts) = filter_morsel(&batch, &programs, 30..159, &exec.expressions).unwrap().unwrap();
+    assert_eq!(counts, [129, 105, 77]);
+    let output = output.unwrap();
+    assert!(Arc::ptr_eq(output.column_reservation(0), batch.column_reservation(0)));
+    drop(batch);
+    let Column::Arrow { array, .. } = &output.columns[0] else { panic!("Arrow slice") };
+    let selected = array.as_any().downcast_ref::<Int64Array>().unwrap();
+    assert_eq!(selected.len(), 77);
+    assert_eq!(selected.values().as_ptr(), source.values()[54..].as_ptr());
+    drop(output);
+    assert_eq!(memory.used_bytes(), before);
+}
+
+#[test]
+fn stacked_filters_count_intersections_with_nulls_and_stop_at_an_empty_mask() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let values = (0_i64..197).map(|i| (i % 5 != 1).then_some(i)).collect::<Vec<_>>();
+    let (batch, schema) = page(Arc::new(Int64Array::from(values.clone())), ScalarType::I64, &exec.context.memory);
+    let column = schema.fields()[0].expression();
+    let cmp = |op, n| Expr::binary(op, column.clone(), Expr::Literal(Value::I64(n)));
+    let mut programs = [
+        cmp(BinaryOp::GtEq, 20), cmp(BinaryOp::NotEq, 48), cmp(BinaryOp::Lt, 99),
+    ].iter().map(|expr| Program::bind_builtin(expr, &schema).unwrap()).collect::<Vec<_>>();
+    let expected = values.into_iter().flatten().filter(|v| (20..99).contains(v) && *v != 48).collect::<Vec<_>>();
+    let mut serial = Vec::new();
+    let selection = try_stage_selection(&programs, &batch, &exec.expressions, |kept| serial.push(kept)).unwrap().unwrap();
+    assert_eq!(serial, [141, 140, expected.len()]);
+    assert_eq!(selection.mask().values().set_indices().map(|i| i as i64).collect::<Vec<_>>(), expected);
+    let config = MorselConfig::with_threads(3).with_morsel_rows(64).with_min_parallel_rows(64);
+    let (outputs, parallel) = try_filter_batch_parallel(&batch, &programs, &exec.expressions, config).unwrap().unwrap();
+    assert_eq!(parallel, serial);
+    let rows = outputs.iter().flat_map(|out| (0..out.len).map(move |i| out.columns[0].value(i).unwrap())).collect::<Vec<_>>();
+    assert_eq!(rows, expected.into_iter().map(Value::I64).collect::<Vec<_>>());
+    let arithmetic = Expr::binary(BinaryOp::Add, column.clone(), Expr::Literal(Value::I64(1)));
+    let later = Expr::binary(BinaryOp::Gt, arithmetic, Expr::Literal(Value::I64(0)));
+    programs.push(Program::bind_builtin(&later, &schema).unwrap());
+    assert!(try_stage_selection(&programs, &batch, &exec.expressions, |_| {}).unwrap().is_none());
+    programs.insert(3, Program::bind_builtin(&cmp(BinaryOp::Lt, 0), &schema).unwrap());
+    let mut counts = Vec::new();
+    let none = try_stage_selection(&programs, &batch, &exec.expressions, |n| counts.push(n)).unwrap().unwrap();
+    assert!(none.is_empty());
+    assert_eq!(counts, [141, 140, selection.count(), 0]);
 }
