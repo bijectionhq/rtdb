@@ -340,7 +340,8 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, closing: BTreeSet<Vec<u8>>, position: u64, decided_at: Timestamp, disposition: StagingDisposition,
     ) -> Result<(u64, StagingRootEdit)> {
         let directory = root.directory().ok_or_else(|| invalid("A closed publication has no staged part"))?;
-        let mut retired = Vec::new();
+        let mut retired = Vec::with_capacity(closing.len());
+        let mut keys = Vec::with_capacity(closing.len());
         let mut records = Vec::with_capacity(closing.len());
         for key in closing {
             let mut parts = BTreeMap::new();
@@ -351,14 +352,16 @@ impl<'a> Directory<'a> {
                     .ok_or_else(|| invalid("A staged part key is outside its publication"))?;
                 let part = StagingPartRef::decode(&row.value)?;
                 accumulate_release(&mut affected, receipt_key, &row.key, &address, &part)?;
-                parts.insert(address.clone(), part.clone());
-                retired.push((row.key, address, part));
+                parts.insert(address.clone(), part.digest);
+                retired.push((address, part));
+                keys.push(row.key);
                 Ok(true)
             }).await?;
             let released = affected.remove(&key).ok_or_else(|| invalid("A release removed no staged stock"))?;
             records.push((key, release_fact(manifest(&parts), released, position, decided_at, disposition)?));
         }
-        let (released, mut edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
+        let (released, mut edit) = self.remove_leaves(root, retired.iter().zip(keys)
+            .map(|((address, part), key)| (key, address, part))).await?;
         edit.next = edit.next.with_releases(self.record_releases(root, records).await?);
         Ok((released, edit))
     }
@@ -580,8 +583,22 @@ impl<'a> Directory<'a> {
     }
 }
 
-fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
-    publication::manifest_digest(parts.iter().map(|(key, part)| (key, &part.digest)))
+/// Closing a publication needs just its salted commitments in manifest order.
+/// The full leaves, including their custody sets, stay with the removal.
+trait ManifestPart {
+    fn commitment(&self) -> &Digest;
+}
+
+impl ManifestPart for StagingPartRef {
+    fn commitment(&self) -> &Digest { &self.digest }
+}
+
+impl ManifestPart for Digest {
+    fn commitment(&self) -> &Digest { self }
+}
+
+fn manifest(parts: &BTreeMap<PartKey, impl ManifestPart>) -> Digest {
+    publication::manifest_digest(parts.iter().map(|(key, part)| (key, part.commitment())))
 }
 
 fn check_publish_rights(visibility: &DecisionScope, parts: &[Part], tail: Option<&Part>) -> Result<()> {
@@ -1044,6 +1061,41 @@ mod tests {
         assert!(directory.entries(&next, &id).await.unwrap().is_empty(), "no Publish may apply {unrelated:?} without the erased part");
         assert!(directory.part_keys_for_unit(&next, KeyId::of(b"also-indexed")).await.unwrap().is_empty());
         assert!(directory.settle_erased_units(&next, &next, &closed, 7, Timestamp(11)).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn lapsing_several_manifests_releases_every_part_under_its_own_receipt() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let mut root = StagingRoot::EMPTY;
+        let mut expected = Vec::new();
+        for (width, key) in [
+            (2, RetryIdentity::bounded(Timestamp(500), [9; 16]).unwrap()),
+            (8, RetryIdentity::perpetual([7; 16]).unwrap()),
+        ] {
+            let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key };
+            let before = root.charged_bytes();
+            let mut last = None;
+            for (cell, name) in [(PartCell::at(Cell::At(7)), 1), (PartCell::HOME, 2), (PartCell::HOME, 1)] {
+                let address = PartKey { cell, name: vec![name, 0, 0xff] };
+                let body = staged_body([vec![name], vec![3; width]].into());
+                let (staged, edit) = directory.stage(&root, &id, address, None, body, 1 << 20).await.unwrap();
+                root = edit.unwrap().next;
+                last = Some(staged.manifest);
+            }
+            expected.push((id, last.unwrap(), root.charged_bytes() - before));
+        }
+        let (released, edit) = directory.discard_lapsed(&root, 6, Timestamp(40_000_000), |_| true).await.unwrap().unwrap();
+        assert_eq!(released, root.charged_bytes());
+        let next = edit.apply(&root).unwrap();
+        assert!(next.directory().is_none() && next.unit_custody().is_none());
+        let head = with_staging(&next);
+        for (id, manifest, charge) in expected {
+            let release = directory.release_for(&head, &id, ReleaseSlot::Discard, std::time::Duration::from_secs(60)).await.unwrap().unwrap();
+            assert_eq!(release.disposition, StagingDisposition::Lapsed);
+            assert_eq!((release.manifest, release.released_bytes.get()), (manifest, charge));
+        }
     }
 
     #[tokio::test]
