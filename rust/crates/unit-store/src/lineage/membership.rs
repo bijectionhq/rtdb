@@ -515,8 +515,8 @@ mod tests {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures decision is Born || decision is Held ==> out == (true, None),
-        decision is Spent ==> out == (false, None),
+    ensures (decision is Born || decision is Held) ==> out.0 && out.1 is None,
+        decision is Spent ==> !out.0 && out.1 is None,
         decision matches Founding::Spend(next) ==> out == if rooted { (true, None) } else { (false, Some(next)) },
 ))]
 pub(crate) fn refusal<P, E>(decision: Founding<P, E>, rooted: bool) -> (bool, Option<Membership<P, E>>) {
@@ -528,9 +528,9 @@ pub(crate) fn refusal<P, E>(decision: Founding<P, E>, rooted: bool) -> (bool, Op
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures decision is Born ==> out == (None, None),
-        decision is Held ==> out == (Some(false), None),
-        decision is Spent ==> out == (Some(true), None),
+    ensures decision is Born ==> out.0 is None && out.1 is None,
+        decision is Held ==> out.0 == Some(false) && out.1 is None,
+        decision is Spent ==> out.0 == Some(true) && out.1 is None,
         decision matches Founding::Spend(next) ==> out == (Some(true), Some(next)),
 ))]
 pub(crate) fn disposal<P, E>(decision: Founding<P, E>) -> (Option<bool>, Option<Membership<P, E>>) {

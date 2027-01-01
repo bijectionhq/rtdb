@@ -213,7 +213,7 @@ impl<'a, T, E> Plan<Ask<'a, T>, Told<E>, End<E>> for PayRun<'a, T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             self.stage is Proving && answer is Present ==> (out matches Next::Done(Err(reason)) && reason is Remains),
-            self.stage is Settling && answer is Changed ==> out == Next::Done(Err(Refusal::Changed)),
+            self.stage is Settling && answer is Changed ==> out matches Next::Done(Err(Refusal::Changed)),
     ))]
     fn step(self, answer: Told<E>) -> Turn<'a, T, E> {
         let payment = self.payment;

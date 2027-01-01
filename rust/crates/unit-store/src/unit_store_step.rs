@@ -454,10 +454,10 @@ pub(crate) fn coalesce_base(end: u64, limit: u64, patched: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires checked matches Err(e) ==> call_requires(mismatch, (&e,)),
     ensures
-        checked is Ok ==> out == Ok(None),
+        checked is Ok ==> out matches Ok(None),
         checked matches Err(e) ==> {
-            ||| call_ensures(mismatch, (&e,), true) && out == Ok(Some(e))
-            ||| call_ensures(mismatch, (&e,), false) && out == Err(e)
+            ||| call_ensures(mismatch, (&e,), true) && out == Result::<Option<E>, E>::Ok(Some(e))
+            ||| call_ensures(mismatch, (&e,), false) && out == Result::<Option<E>, E>::Err(e)
         },
 ))]
 pub(crate) fn matching_copy<T, E>(checked: Result<T, E>, mismatch: impl FnOnce(&E) -> bool) -> Result<Option<E>, E> {
