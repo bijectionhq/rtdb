@@ -48,6 +48,12 @@ pub struct PreparedStagePart {
     decision_fold_set: Option<StagedFoldSet>,
 }
 
+/// Only the leaf at the proposed address can contribute a prior charge or custody entries to this update.
+struct StageUpdate<'a> {
+    previous: Option<&'a StagingPartRef>,
+    proposed: PreparedStagePart,
+}
+
 #[cfg(any(test, feature = "test-support"))]
 impl PreparedStagePart {
     /// `part` with its admitted lease, or with one until [`Self::HELD_UNTIL`].
@@ -134,10 +140,17 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
         part: impl Into<PreparedStagePart> + Send, limit: u64,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
-        let PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set } = part.into();
+        let proposed: PreparedStagePart = part.into();
         check_part_name(&address)?;
-        let mut parts = self.entries(root, id).await?;
-        let previous = parts.get(&address);
+        let mut parts = BTreeMap::new();
+        let mut held = None;
+        self.visit_entries(root, id.receipt_key().as_bytes(), |key, part| {
+            let selected = key == address;
+            parts.insert(key, part.digest);
+            if selected { held = Some(part); }
+        }).await?;
+        let previous = held.as_mut();
+        let body = &proposed.body;
         let until = admitted_lease(body.stage_lease())?;
         let replay = previous.and_then(|part| directory_step::replay_part(part.commits(body.bytes()), part));
         if let Some(previous) = replay {
@@ -149,20 +162,19 @@ impl<'a> Directory<'a> {
                 Renewal::Extend => self.renew_staged_part(root, id, &address, previous, until, staged, limit).await,
             };
         }
-        let prepared = PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set };
+        let prepared = StageUpdate { previous: held.as_ref(), proposed };
         self.stage_new_part(root, id, address, expected, prepared, until, &mut parts, limit).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn renew_staged_part(
-        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, previous: &StagingPartRef,
+        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, previous: &mut StagingPartRef,
         until: Timestamp, staged: StagedPart, limit: u64,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
-        let mut part = previous.clone();
-        part.lease_until = Some(until);
         let growth = previous.renewal_growth();
         let next_charge = revise(root.charged_bytes(), 0, growth, limit).map_err(stock_refusal)?;
-        let put = Edit::Put(Row { key: entry_key(id, address), value: part.encode() });
+        previous.lease_until = Some(until);
+        let put = Edit::Put(Row { key: entry_key(id, address), value: previous.encode() });
         let edit = self.edit(root, vec![put], Vec::new(), next_charge, root.release_ledger().cloned()).await?;
         Ok((staged, Some(edit)))
     }
@@ -170,10 +182,10 @@ impl<'a> Directory<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn stage_new_part(
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
-        prepared: PreparedStagePart, until: Timestamp, parts: &mut BTreeMap<PartKey, StagingPartRef>, limit: u64,
+        prepared: StageUpdate<'_>, until: Timestamp, parts: &mut BTreeMap<PartKey, Digest>, limit: u64,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
-        let PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set } = prepared;
-        let previous = parts.get(&address);
+        let StageUpdate { previous, proposed } = prepared;
+        let PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set } = proposed;
         if previous.map(|part| part.digest) != expected {
             return Err(moved(PublicationMoveCause::Manifest));
         }
@@ -197,7 +209,7 @@ impl<'a> Directory<'a> {
         let edit = self.edit(root, vec![Edit::Put(Row { key, value: part.encode() })], custody,
             next_charge, root.release_ledger().cloned()).await?;
         let digest = part.digest;
-        parts.insert(address, part);
+        parts.insert(address, digest);
         Ok((StagedPart { part: digest, manifest: manifest(parts) }, Some(edit)))
     }
 
@@ -461,7 +473,9 @@ impl<'a> Directory<'a> {
 
     /// Whether any part of `id` is staged here.
     pub async fn holds(&self, root: &StagingRoot, id: &PublicationId) -> Result<bool> {
-        Ok(directory_step::directory_holds_parts(self.entries(root, id).await?.len()))
+        let mut count = 0usize;
+        self.visit_entries(root, id.receipt_key().as_bytes(), |_, _| count = count.saturating_add(1)).await?;
+        Ok(directory_step::directory_holds_parts(count))
     }
 
     async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
@@ -469,18 +483,25 @@ impl<'a> Directory<'a> {
     }
 
     async fn entries_for_key(&self, root: &StagingRoot, key: &[u8]) -> Result<BTreeMap<PartKey, StagingPartRef>> {
-        let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
+        let mut parts = BTreeMap::new();
+        self.visit_entries(root, key, |address, part| { parts.insert(address, part); }).await?;
+        Ok(parts)
+    }
+
+    /// Validate every leaf even when the caller only needs its commitment or the fact that it exists.
+    async fn visit_entries(
+        &self, root: &StagingRoot, key: &[u8], mut visit: impl FnMut(PartKey, StagingPartRef) + Send,
+    ) -> Result<()> {
+        let Some(directory) = root.directory() else { return Ok(()); };
         let range = staging_range(key);
         let prefix = range.start.clone();
-        let mut parts = BTreeMap::new();
         rtdb_cow_tree::visit(self.pages, directory, range, self.memory, |row| {
             if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
             let (receipt_key, address) = parse_entry(&row.key)?;
             if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
-            parts.insert(address, StagingPartRef::decode(&row.value)?);
+            visit(address, StagingPartRef::decode(&row.value)?);
             Ok(true)
-        }).await?;
-        Ok(parts)
+        }).await
     }
 
     async fn closed_custody(
@@ -583,8 +604,7 @@ impl<'a> Directory<'a> {
     }
 }
 
-/// Closing a publication needs just its salted commitments in manifest order.
-/// The full leaves, including their custody sets, stay with the removal.
+/// A Stage or a closure can form the same manifest without retaining every leaf in the map.
 trait ManifestPart {
     fn commitment(&self) -> &Digest;
 }
@@ -947,6 +967,45 @@ mod tests {
                 expires: None, columns: Default::default(),
             },
         }]).unwrap()
+    }
+
+    #[tokio::test]
+    async fn renewing_one_leaf_keeps_the_held_commitment_and_checks_its_siblings() {
+        use rtdb_tx_derive::publication::StageLease;
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: RetryIdentity::perpetual([3; 16]).unwrap() };
+        let address = |name| PartKey { cell: PartCell::HOME, name: vec![name] };
+        let body = |name, until| staged_body([vec![name; 8]].into())
+            .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
+        let mut root = StagingRoot::EMPTY;
+        assert!(!directory.holds(&root, &id).await.unwrap());
+        for name in [3, 1, 2] {
+            let (staged, edit) = directory.stage(&root, &id, address(name), None, body(name, 40), 8192).await.unwrap();
+            root = edit.unwrap().next;
+            assert_eq!(staged.manifest, manifest(&directory.entries(&root, &id).await.unwrap()));
+        }
+        assert!(directory.holds(&root, &id).await.unwrap());
+        let mut expected = directory.entries(&root, &id).await.unwrap();
+        let digest = expected[&address(2)].digest;
+        let renewal = PreparedStagePart::held(body(2, 60), [0xff; 32]);
+        let (staged, edit) = directory.stage(&root, &id, address(2), Some(digest), renewal, 0).await.unwrap();
+        let renewed = edit.unwrap().apply(&root).unwrap();
+        assert_eq!(staged, StagedPart { part: digest, manifest: manifest(&expected) });
+        assert_eq!(directory.entries(&root, &id).await.unwrap(), expected);
+        expected.get_mut(&address(2)).unwrap().lease_until = Some(Timestamp(60));
+        assert_eq!(directory.entries(&renewed, &id).await.unwrap(), expected);
+        assert_eq!(renewed.charged_bytes(), root.charged_bytes());
+        assert_eq!(renewed.unit_custody(), root.unit_custody());
+
+        let bad = Edit::Put(Row { key: entry_key(&id, &address(3)), value: vec![0] });
+        let corrupt = directory.edit(&renewed, vec![bad], Vec::new(), renewed.charged_bytes(), None).await.unwrap().next;
+        let error = directory.holds(&corrupt, &id).await.unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::INVALID_SECTION);
+        let error = directory.stage(&corrupt, &id, address(2), None, body(2, 60), 8192).await.unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::INVALID_SECTION);
     }
 
     #[tokio::test]
