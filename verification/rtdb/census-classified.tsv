@@ -10418,6 +10418,7 @@ rust/crates/cow-tree/src/cow_page.rs	root	shell	Assembles a decoded child refere
 rust/crates/cow-tree/src/cow_page.rs	row	shell	Borrows the key and value cells at the same decoded Arrow row.
 rust/crates/cow-tree/src/cow_page.rs	rows	shell	Maps selected leaf indices to borrowed rows with bounded prefetch.
 rust/crates/cow-tree/src/cow_page.rs	selected	shell	Dispatches leaf key bounds to below and rows_in over the Arrow key column.
+rust/crates/cow-tree/src/cow_page.rs	into_fences	shell	Moves the outer keys from leaf rows or branch edges, reusing the first entry for a singleton and reporting an empty iterator as a page anomaly.
 rust/crates/cow-tree/src/lib.rs	published_edge	shell	Pairs the checked allocation reference with the published page fences.
 rust/crates/cow-tree/src/lib.rs	after_row	shell	Compares the other lower fence with the row key.
 rust/crates/cow-tree/src/lib.rs	diff_rows	shell	Executes the row action emitted by diff_step_action.
@@ -10488,6 +10489,8 @@ rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; o
 rust/crates/cow-tree/src/lib.rs	visit_page	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	visit_prefix	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	write	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
+rust/crates/cow-tree/src/lib.rs	into_root	shell	Moves the root reference out of a pending root or child edge.
+rust/crates/cow-tree/src/lib.rs	parts	shell	Borrows the pending root and its parent edge when the page is a child.
 rust/crates/crypto/src/cbor.rs	str	shell	Supplies std::str::from_utf8 to Reader::read_text for borrowed UTF-8 decoding
 rust/crates/crypto/src/evidence.rs	attest	shell	Uses evidence_step::expiry before passing the versioned statement to Signed::sign.
 rust/crates/crypto/src/evidence.rs	checked	shell	Maps the slot validity verdict to the original slot or the signature anomaly.
