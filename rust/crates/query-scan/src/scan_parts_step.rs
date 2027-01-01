@@ -126,3 +126,24 @@ pub(crate) fn advance<B>(batch: Option<B>) -> Advance<B> {
         None => Advance::Retire,
     }
 }
+
+pub(crate) enum Reply<B, P> { Remote(B), Local(P) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        batches matches Some(rows) ==> out == Reply::<B, P>::Remote(rows),
+        batches is None ==> out == Reply::<B, P>::Local(fallback),
+))]
+pub(crate) fn commit_reply<B, P>(batches: Option<B>, fallback: P) -> Reply<B, P> {
+    match batches {
+        Some(rows) => Reply::Remote(rows),
+        None => Reply::Local(fallback),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn empty_peer_result_commits_the_remote_source() {
+    assert!(matches!(commit_reply(Some(0), 1), Reply::Remote(0)));
+    assert!(matches!(commit_reply(None::<usize>, 1), Reply::Local(1)));
+}

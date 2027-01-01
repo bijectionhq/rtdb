@@ -72,3 +72,26 @@ pub(crate) fn on_path(id: u128, lo: u128, hi: u128) -> bool {
 pub(crate) fn in_order(precedes_previous: Option<bool>) -> bool {
     match precedes_previous { None => true, Some(before) => !before }
 }
+
+pub(super) enum VisitResult<E> { Next, Stop, Failed(E) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Next) <==> result == Ok::<bool, E>(true),
+        (out is Stop) <==> result == Ok::<bool, E>(false),
+        result matches Err(error) ==> out == VisitResult::<E>::Failed(error),
+))]
+pub(super) fn visit_result<E>(result: Result<bool, E>) -> VisitResult<E> {
+    match result {
+        Ok(true) => VisitResult::Next,
+        Ok(false) => VisitResult::Stop,
+        Err(error) => VisitResult::Failed(error),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn early_stop_is_distinct_from_a_failed_read() {
+    assert!(matches!(visit_result(Ok::<_, u8>(false)), VisitResult::Stop));
+    assert!(matches!(visit_result(Err(7)), VisitResult::Failed(7)));
+}

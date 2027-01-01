@@ -44,42 +44,47 @@ impl<W: ScanEvaluator> Fragment<W> {
                 Self::Remote(batches) => return Ok(batches.pop_front()),
                 Self::Pending { fallback, .. } | Self::Local(fallback) => return fallback.next_batch().await,
                 Self::Failed => return Err(invalid(crate::errors::FRAGMENT_STATE, "A failed fragment has no further rows")),
-                Self::Dispatched { .. } => {
-                    // Cancellation while awaiting either future leaves no authority to restart.
-                    let Self::Dispatched { dispatch, fallback } = std::mem::replace(self, Self::Failed) else {
-                        return Err(invalid(crate::errors::FRAGMENT_STATE, "A fragment changed state before its reply was read"));
-                    };
-                    *self = match Self::answered(dispatch, memory, observation).await? {
-                        Some(batches) => Self::Remote(batches),
-                        None => Self::Local(fallback),
-                    };
-                }
+                Self::Dispatched { .. } => self.finish_dispatch(memory, observation).await?,
             }
         }
     }
 
-    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<VecDeque<ColumnBatch>>> {
-        let told = match dispatch.await {
-            Ok(Some(reply)) => reply.await.map(Some),
-            Ok(None) => Ok(None),
-            Err(error) => Err(error),
+    async fn finish_dispatch(&mut self, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<()> {
+        // Cancellation while awaiting either future leaves no authority to restart.
+        let Self::Dispatched { dispatch, fallback } = std::mem::replace(self, Self::Failed) else {
+            return Err(invalid(crate::errors::FRAGMENT_STATE, "A fragment changed state before its reply was read"));
         };
+        let reply = Self::answered(dispatch, memory, observation).await?;
+        *self = match step::commit_reply(reply, fallback) {
+            step::Reply::Remote(batches) => Self::Remote(batches),
+            step::Reply::Local(scan) => Self::Local(scan),
+        };
+        Ok(())
+    }
+
+    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<VecDeque<ColumnBatch>>> {
+        let told = async {
+            let Some(reply) = dispatch.await? else { return Ok(None); };
+            reply.await.map(Some)
+        }.await;
         match source(told.map_err(|error| { let says = refusal(&error); (error, says) })) {
             Source::Own => Ok(None),
             Source::Nobody(error) => Err(error),
-            Source::Peer(bytes) => {
-                let bytes = bytes.into_ipc_buffer();
-                let batches = if observation.observes_projection() {
-                    let mut delta = ScanCounts::default();
-                    let batches = rtdb_format::decode_batches_observed(bytes, memory, |batch| delta.record_decoded(batch))?;
-                    observation.record_scan(delta);
-                    batches
-                } else {
-                    rtdb_format::decode_batches(bytes, memory)?
-                };
-                Ok(Some(batches.into()))
-            }
+            Source::Peer(bytes) => Self::decode_reply(bytes, memory, observation).map(Some),
         }
+    }
+
+    fn decode_reply(
+        bytes: rtdb_ipc::fragment::FragmentBytes, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation,
+    ) -> Result<VecDeque<ColumnBatch>> {
+        let bytes = bytes.into_ipc_buffer();
+        if !observation.observes_projection() {
+            return rtdb_format::decode_batches(bytes, memory).map(Into::into);
+        }
+        let mut delta = ScanCounts::default();
+        let batches = rtdb_format::decode_batches_observed(bytes, memory, |batch| delta.record_decoded(batch))?;
+        observation.record_scan(delta);
+        Ok(batches.into())
     }
 }
 
@@ -97,6 +102,14 @@ fn refusal(error: &Anomaly) -> Refusal {
 }
 
 impl<W: ScanEvaluator> ScanPart<W> {
+    async fn read_part(&mut self, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<ColumnBatch>> {
+        match self {
+            Self::Local(partition) => partition.next_batch().await,
+            Self::Fragment(fragment) => fragment.next_batch(memory, observation).await,
+            Self::Resolved(batch) => Ok(step::take_once(batch)),
+        }
+    }
+
     pub fn resolved(batch: ColumnBatch) -> Self {
         step::resolved(batch)
     }
@@ -133,6 +146,32 @@ pub struct UnionParts<W: ScanEvaluator> {
 }
 
 impl<W: ScanEvaluator> UnionParts<W> {
+    fn can_filter(&self) -> bool {
+        let all_eligible = self.parts.iter().all(|part| {
+            step::filter_target(part).is_some_and(PartitionScan::can_filter_before_gather)
+        });
+        step::filter_union(self.parts.len(), all_eligible)
+    }
+
+    fn install_filter(&mut self, filter: W::Filter) {
+        let filter = Arc::new(filter);
+        for part in &mut self.parts {
+            if let ScanPart::Local(partition) = part { partition.set_filter(Arc::clone(&filter)); }
+        }
+    }
+
+    async fn read_union(&mut self) -> Result<Option<ColumnBatch>> {
+        self.dispatch_fragments();
+        while let Some(part) = self.parts.front_mut() {
+            let batch = part.read_part(&self.memory, self.observation.as_ref()).await?;
+            match step::advance(batch) {
+                step::Advance::Emit(batch) => return Ok(Some(batch)),
+                step::Advance::Retire => { self.parts.pop_front(); }
+            }
+        }
+        Ok(None)
+    }
+
     // Start every fragment before awaiting the first so peers can read in parallel.
     fn dispatch_fragments(&mut self) {
         if let Some(fragmenter) = step::take_once(&mut self.fragmenter) {
@@ -195,35 +234,15 @@ impl<W: ScanEvaluator> ScanParts<W> {
 
     pub fn try_filter(&mut self, make: impl FnOnce(&Arc<MemoryBudget>) -> Result<Option<W::Filter>>) -> Result<bool> {
         let Self::Union(union) = self else { return Ok(false); };
-        let all_eligible = union.parts.iter().all(|part| {
-            step::filter_target(part).is_some_and(PartitionScan::can_filter_before_gather)
-        });
-        if !step::filter_union(union.parts.len(), all_eligible) { return Ok(false); }
+        if !union.can_filter() { return Ok(false); }
         let Some(filter) = make(&union.memory)? else { return Ok(false); };
-        let filter = Arc::new(filter);
-        for part in &mut union.parts {
-            if let ScanPart::Local(partition) = part { partition.set_filter(Arc::clone(&filter)); }
-        }
+        union.install_filter(filter);
         Ok(true)
     }
 
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         match self {
-            Self::Union(union) => {
-                union.dispatch_fragments();
-                while let Some(part) = union.parts.front_mut() {
-                    let batch = match part {
-                        ScanPart::Local(partition) => partition.next_batch().await?,
-                        ScanPart::Fragment(fragment) => fragment.next_batch(&union.memory, union.observation.as_ref()).await?,
-                        ScanPart::Resolved(batch) => step::take_once(batch),
-                    };
-                    match step::advance(batch) {
-                        step::Advance::Emit(batch) => return Ok(Some(batch)),
-                        step::Advance::Retire => { union.parts.pop_front(); }
-                    }
-                }
-                Ok(None)
-            }
+            Self::Union(union) => union.read_union().await,
             Self::Ordered(merge) => merge.next_batch().await,
         }
     }

@@ -71,17 +71,25 @@ pub async fn visit_buffered_pages<'a, T: 'a>(
             reads.push_back(async move { (page, read.await) });
         }
         if source_step::batch_done(reads.len()) { return Ok(true); }
-        while let Some((page, result)) = reads.next().await {
-            match result.and_then(|value| visit(page, value)) {
-                Ok(true) => (),
-                Ok(false) => return Ok(false),
-                Err(error) => {
-                    finish_reads(&mut reads, error.is_memory_exhausted()).await;
-                    return Err(error);
-                }
+        if !visit_window(&mut reads, &mut visit).await? { return Ok(false); }
+    }
+}
+
+async fn visit_window<T, F: std::future::Future<Output = (usize, Result<T>)>>(
+    reads: &mut FuturesOrdered<F>, visit: &mut impl FnMut(usize, T) -> Result<bool>,
+) -> Result<bool> {
+    use source_step::VisitResult;
+    while let Some((page, result)) = reads.next().await {
+        match source_step::visit_result(result.and_then(|value| visit(page, value))) {
+            VisitResult::Next => (),
+            VisitResult::Stop => return Ok(false),
+            VisitResult::Failed(error) => {
+                finish_reads(reads, error.is_memory_exhausted()).await;
+                return Err(error);
             }
         }
     }
+    Ok(true)
 }
 
 async fn finish_reads<F: std::future::Future>(reads: &mut FuturesOrdered<F>, exhausted: bool) {

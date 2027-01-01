@@ -63,3 +63,22 @@ pub(crate) fn page_counts(times: Option<(i64, bool)>, upper: i64) -> bool {
 pub(crate) fn is_repeated(first: bool) -> bool {
     !first
 }
+
+/// A refused resolution stops the search just like a resolved version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (answer != Ok::<bool, E>(true)),
+))]
+pub(super) fn stops_search<E>(answer: Result<bool, E>) -> bool {
+    match answer {
+        Ok(more) => !more,
+        Err(_refusal) => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn refusal_is_not_a_request_for_an_older_version() {
+    assert!(stops_search(Err(1)));
+    assert!(stops_search(Ok::<_, u8>(false)));
+    assert!(!stops_search(Ok::<_, u8>(true)));
+}

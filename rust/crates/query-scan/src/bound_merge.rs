@@ -116,27 +116,29 @@ impl<W: ScanEvaluator> BoundMerge<W> {
         stated_bound(heads.into_iter().nth(leading_head(turn)?))
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`turn` numbers the heads of this same list.")]
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         loop {
-            let turn = self.turn().0;
-            match turn {
-                Turn::Exact => {
-                    if let Some(exact) = self.exact.front_mut()
-                        && let Some(batch) = exact.next_batch().await?
-                    {
-                        return Ok(Some(batch));
-                    }
-                    self.exact.pop_front();
-                }
+            let batch = match self.turn().0 {
+                Turn::Exact => self.read_exact().await?,
                 Turn::Unread(head) | Turn::First(head) => {
-                    if let Some(batch) = self.ordered[head].next_batch().await? {
-                        return Ok(Some(batch));
-                    }
+                    let source = self.ordered.get_mut(head).ok_or_else(|| {
+                        invalid(crate::errors::BOUND_MERGE_EMPTY, "The selected ordered scan head is absent")
+                    })?;
+                    source.next_batch().await?
                 }
                 Turn::Done => return Ok(None),
-            }
+            };
+            if batch.is_some() { return Ok(batch); }
         }
+    }
+
+    async fn read_exact(&mut self) -> Result<Option<ColumnBatch>> {
+        let batch = match self.exact.front_mut() {
+            Some(partition) => partition.next_batch().await?,
+            None => None,
+        };
+        if bound_merge_step::retire_exact(&batch) { self.exact.pop_front(); }
+        Ok(batch)
     }
 }
 

@@ -7,7 +7,7 @@
 //! The order in which files and pages are read settles nothing. A row that no version read so far stops stays open to
 //! every file and page that may hold it.
 
-use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
+use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_fold_core::temporal::{basis::Basis, repr::PointCell as AsOfResolver};
 use rtdb_fold_persisted::{persisted::{file_reaches, page_reaches}, snapshot::Snapshot};
@@ -46,6 +46,17 @@ struct Row {
 }
 
 impl Row {
+    fn settle_versions(&mut self, resolver: &mut AsOfResolver) {
+        self.held.sort_unstable_by_key(|header| resolution_order(*header));
+        let found = self.held.iter().find(|header| {
+            step::stops_search(resolver.resolve(**header).map(|flow| flow.is_continue()))
+        }).copied();
+        let Some(found) = found else { return; };
+        if !row_stop::counts(true, stand(found), self.stop.map(stand)) { return; }
+        self.stop = Some(found);
+        self.held.retain(|header| row_stop::counts(true, stand(*header), Some(stand(found))));
+    }
+
     /// The row, where a version was offered since it was settled. It counts as settled from here on.
     fn take_unresolved(&mut self) -> Option<&mut Self> { step::take_pending(&mut self.unresolved).then_some(self) }
 }
@@ -97,13 +108,7 @@ impl PointSettling {
     pub fn settle(&mut self) -> Result<()> {
         for row in self.rows.values_mut().flat_map(Row::take_unresolved) {
             let Some(mut resolver) = point_resolver(self.bounds, self.clamp_valid_time, self.basis)? else { return Ok(()); };
-            row.held.sort_unstable_by_key(|header| resolution_order(*header));
-            // A version that the resolver refuses stops it too. The answer raises that unless a newer version comes first.
-            let found = row.held.iter().find(|header| !matches!(resolver.resolve(**header), Ok(ControlFlow::Continue(())))).copied();
-            let Some(found) = found else { continue; };
-            if !row_stop::counts(true, stand(found), row.stop.map(stand)) { continue; }
-            row.stop = Some(found);
-            row.held.retain(|header| row_stop::counts(true, stand(*header), Some(stand(found))));
+            row.settle_versions(&mut resolver);
         }
         Ok(())
     }
@@ -128,6 +133,13 @@ impl PointSettling {
         self.rows.range(lower..=upper).map(|(iid, _)| *iid).collect()
     }
 
+    fn page_turn(&self, page: &SoughtPage, asked: &mut BTreeSet<Iid>) -> Turn {
+        let open: Vec<Iid> = page.iids.iter().copied().filter(|iid| page_reaches(self.stop(*iid), page.newest)).collect();
+        let decision = turn(!open.is_empty(), open.iter().any(|iid| asked.contains(iid)));
+        asked.extend(open);
+        decision
+    }
+
     /// Takes from `unread`, whose newest page comes first, the pages to read next. No two of them may hold one open row, and
     /// there is one as long as a page may hold an open row. A page that adds to no open row is dropped, since a row that
     /// stopped stays stopped.
@@ -136,13 +148,11 @@ impl PointSettling {
         let mut round = Vec::new();
         let mut later = Vec::new();
         for page in std::mem::take(unread) {
-            let open: Vec<Iid> = page.iids.iter().copied().filter(|iid| page_reaches(self.stop(*iid), page.newest)).collect();
-            match turn(!open.is_empty(), open.iter().any(|iid| asked.contains(iid))) {
+            match self.page_turn(&page, &mut asked) {
                 Turn::Dropped => continue,
                 Turn::Now => round.push(page),
                 Turn::Later => later.push(page),
             }
-            asked.extend(open);
         }
         *unread = later;
         round
@@ -162,6 +172,7 @@ pub fn share_a_row(pages: &[SoughtPage]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::ops::ControlFlow;
     use rtdb_storage_encoding::{position::TxId, time::{EventOp, EventPosition}};
     use rtdb_value::time::Interval;
 

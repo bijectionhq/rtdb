@@ -104,17 +104,24 @@ fn portable(predicate: &rtdb_plan::Expr) -> bool {
 
 fn portable_node(expr: &rtdb_plan::Expr) -> bool {
     use rtdb_plan::Expr;
-    match expr {
-        Expr::Parameter { .. } | Expr::Correlated { .. } => false,
-        Expr::Call { dispatch, return_type, .. } => fragment_step::call_can_travel(
-            dispatch.volatility() == rtdb_plan::Volatility::Immutable, names_object(return_type),
-        ),
-        Expr::Cast { plan, .. } => !plan.reads_names(),
-        Expr::Literal(value) => !names_object(&value.logical_type()),
-        Expr::Column { data_type, .. } | Expr::Field { data_type, .. } => !names_object(data_type),
-        Expr::RowCopy(fields) => !fields.iter().any(|field| names_object(&field.data_type)),
-        _ => true,
+    if let Expr::Call { dispatch, return_type, .. } = expr {
+        return fragment_step::call_can_travel(dispatch.volatility() == rtdb_plan::Volatility::Immutable, names_object(return_type));
     }
+    let bound_here = matches!(expr, Expr::Parameter { .. } | Expr::Correlated { .. });
+    fragment_step::portable_value(bound_here, requires_catalog(expr))
+}
+
+fn requires_catalog(expr: &rtdb_plan::Expr) -> bool {
+    use rtdb_plan::Expr;
+    if let Expr::Cast { plan, .. } = expr { return plan.reads_names(); }
+    if let Expr::Literal(value) = expr { return names_object(&value.logical_type()); }
+    if let Expr::Column { data_type, .. } | Expr::Field { data_type, .. } = expr { return names_object(data_type); }
+    copied_names(expr)
+}
+
+fn copied_names(expr: &rtdb_plan::Expr) -> bool {
+    let rtdb_plan::Expr::RowCopy(fields) = expr else { return false; };
+    fields.iter().any(|field| names_object(&field.data_type))
 }
 
 impl ScanFragment {

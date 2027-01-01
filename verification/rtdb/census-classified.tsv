@@ -26808,9 +26808,11 @@ rust/crates/query-scan/src/bound_merge.rs	compare_bounds	shell	answers `bound_or
 rust/crates/query-scan/src/bound_merge.rs	is_empty	shell	asks the heads whether one has a row, for `is_drained`
 rust/crates/query-scan/src/bound_merge.rs	new	shell	refuses a merge that `has_ordered_head` refuses, else takes its inputs
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
+rust/crates/query-scan/src/bound_merge.rs	read_exact	shell	reads the front exact partition and applies retire_exact
 rust/crates/query-scan/src/bound_merge.rs	remaining	shell	reads the bound of the head that `leading_head` names
 rust/crates/query-scan/src/bound_merge.rs	turn	shell	reads each head for `head_of` and asks verified `bound_tie::turn`
 rust/crates/query-scan/src/errors.rs	invalid	shell	forwards the typed code and wording to Anomaly::from_code
+rust/crates/query-scan/src/fragment.rs	copied_names	shell	projects catalog names from the fields of a copied row
 rust/crates/query-scan/src/fragment.rs	decode_wire	shell	checks the format tag and portability around typed CBOR decoding
 rust/crates/query-scan/src/fragment.rs	encode_wire	shell	checks predicate portability and writes tagged CBOR into charged storage
 rust/crates/query-scan/src/fragment.rs	evaluate_fragment_batches	shell	checks the snapshot and transaction before opening and encoding batches
@@ -26821,6 +26823,7 @@ rust/crates/query-scan/src/fragment.rs	portable	shell	folds expression portabili
 rust/crates/query-scan/src/fragment.rs	portable_node	shell	checks local expression dependencies and object names by node kind
 rust/crates/query-scan/src/fragment.rs	prefixes	shell	wraps paths_of_length output as trie prefixes
 rust/crates/query-scan/src/fragment.rs	range	shell	asks the trie for the inclusive range of this prefix
+rust/crates/query-scan/src/fragment.rs	requires_catalog	shell	asks the cast plan or the value type about catalog names
 rust/crates/query-scan/src/fragment.rs	try_from	shell	delegates construction to the checked trie prefix constructor
 rust/crates/query-scan/src/iid_path.rs	file_iid_range	shell	recorded_or and within_both decide; reads the partition of the file and the prefixes of its summary
 rust/crates/query-scan/src/observation.rs	discarding_scan_observation	shell	Clones the shared stateless observer from its once cell.
@@ -26937,6 +26940,7 @@ rust/crates/query-scan/src/partition.rs	page_descriptor_bytes	shell	reads the pa
 rust/crates/query-scan/src/partition.rs	parallel_reservation	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	path_matches	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/point_settling.rs	admits	shell	passes temporal summary fields and the system upper endpoint to page_counts
+rust/crates/query-scan/src/point_settling.rs	page_turn	shell	collects open IIDs for turn and records every open IID for later pages
 rust/crates/query-scan/src/point_settling.rs	point_resolver	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_deferred_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	pop_prefetched_task	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -26988,6 +26992,7 @@ rust/crates/query-scan/src/point_settling.rs	of_file	shell	copies where the aske
 rust/crates/query-scan/src/point_settling.rs	offer	shell	holds a version that keeps accepts
 rust/crates/query-scan/src/point_settling.rs	resolution_order	shell	projects reverse event precedence and the lower valid endpoint
 rust/crates/query-scan/src/point_settling.rs	settle	shell	moves the stop of each pending row to the first version that ends its resolver
+rust/crates/query-scan/src/point_settling.rs	settle_versions	shell	orders versions and applies stops_search and row_stop counts to the row
 rust/crates/query-scan/src/point_settling.rs	share_a_row	shell	asks is_repeated of each row of the pages
 rust/crates/query-scan/src/point_settling.rs	stand	shell	projects event precedence to raw time and order
 rust/crates/query-scan/src/point_settling.rs	stop	shell	looks up where a row stops
@@ -27007,15 +27012,21 @@ rust/crates/query-scan/src/projection.rs	stored	shell	uses the slice bound and h
 rust/crates/query-scan/src/projection.rs	stored_child	shell	looks up the requested Arrow field and attaches the source reservation
 rust/crates/query-scan/src/range_source.rs	page_directory	shell	borrows the sealed directory from the opened point index
 rust/crates/query-scan/src/scan_parts.rs	answered	shell	awaits the dispatch and decodes the chosen peer reply
+rust/crates/query-scan/src/scan_parts.rs	can_filter	shell	projects local filter targets into filter_union
+rust/crates/query-scan/src/scan_parts.rs	decode_reply	shell	decodes IPC with the optional projection observer
 rust/crates/query-scan/src/scan_parts.rs	dispatch	shell	starts peer work only for a pending fragment
 rust/crates/query-scan/src/scan_parts.rs	dispatch_fragments	shell	takes the fragmenter once and starts all pending requests
+rust/crates/query-scan/src/scan_parts.rs	finish_dispatch	shell	consumes dispatch before awaiting and installs the source chosen by commit_reply
 rust/crates/query-scan/src/scan_parts.rs	front	shell	borrows the first union part
 rust/crates/query-scan/src/scan_parts.rs	front_mut	shell	borrows the first union part exclusively
+rust/crates/query-scan/src/scan_parts.rs	install_filter	shell	shares an admitted filter across the local scans
 rust/crates/query-scan/src/scan_parts.rs	is_empty	shell	reads the active route's exhaustion state
 rust/crates/query-scan/src/scan_parts.rs	memory	shell	borrows the active route's budget
 rust/crates/query-scan/src/scan_parts.rs	next_batch	shell	reads the chosen source or advances the union past exhausted parts
 rust/crates/query-scan/src/scan_parts.rs	partition	shell	borrows the local scan while the part owns it
 rust/crates/query-scan/src/scan_parts.rs	partition_mut	shell	borrows the owned local scan exclusively
+rust/crates/query-scan/src/scan_parts.rs	read_part	shell	reads a local or dispatched source or takes the resolved batch once
+rust/crates/query-scan/src/scan_parts.rs	read_union	shell	applies advance to each front part after dispatch
 rust/crates/query-scan/src/scan_parts.rs	refusal	shell	projects typed errors into the fragment source decision
 rust/crates/query-scan/src/scan_parts.rs	remaining	shell	reads the bound of an ordered merge
 rust/crates/query-scan/src/scan_parts.rs	try_filter	shell	checks each filter_target before filter_union admits building and sharing one filter across all local partitions
@@ -27054,6 +27065,7 @@ rust/crates/query-scan/src/source.rs	keep	shell	charges the point cache before r
 rust/crates/query-scan/src/source.rs	keep_selected	shell	retains selected pages under the cache lock
 rust/crates/query-scan/src/source.rs	take	shell	removes a funded page and transfers its reservation to the index batch
 rust/crates/query-scan/src/source.rs	visit_buffered_pages	shell	queues ordered page reads and drains outstanding work on memory exhaustion
+rust/crates/query-scan/src/source.rs	visit_window	shell	delivers ordered read outcomes through visit_result and drains on memory exhaustion
 rust/crates/query-scan/src/visibility.rs	admits_winner	shell	reads winning rows and applies label access and stored expiry checks
 rust/crates/query-scan/src/visibility.rs	check_dropped_types	shell	looks up retyped projected columns when visibility_step requires a generation check
 rust/crates/query-scan/src/visibility.rs	expiry_instant	shell	passes the last window instant to judged_at with the snapshot expiry clock only for default and all-time scans

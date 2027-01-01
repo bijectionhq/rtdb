@@ -20,7 +20,6 @@ impl ScanCounts {
     }
 }
 
-#[allow(clippy::indexing_slicing, reason = "The traversal steps return indices below the corresponding slice length.")]
 pub(crate) fn visit_arrow_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer)) {
     use observation_step::Visit;
     let values = data.buffers();
@@ -28,21 +27,13 @@ pub(crate) fn visit_arrow_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buff
     let children = data.child_data();
     let mut at = observation_step::start(values.len(), validity.is_some(), children.len());
     loop {
-        at = match at {
-            Visit::Value(index) => {
-                visit(&values[index]);
-                observation_step::after_value(index, values.len(), validity.is_some(), children.len())
-            }
-            Visit::Validity => {
-                if let Some(bitmap) = validity { visit(bitmap.buffer()); }
-                observation_step::first_child(children.len())
-            }
-            Visit::Child(index) => {
-                visit_arrow_buffers(&children[index], visit);
-                observation_step::after_child(index, children.len())
-            }
+        match at {
+            Visit::Value(index) => values.get(index).into_iter().for_each(&mut *visit),
+            Visit::Validity => validity.map(|bits| bits.buffer()).into_iter().for_each(&mut *visit),
+            Visit::Child(index) => children.get(index).into_iter().for_each(|child| visit_arrow_buffers(child, visit)),
             Visit::Done => return,
-        };
+        }
+        at = observation_step::next_visit(at, values.len(), validity.is_some(), children.len());
     }
 }
 

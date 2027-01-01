@@ -78,3 +78,18 @@ pub(super) fn capped_start(lower: i64, cut: i64) -> i64 {
 pub(super) fn can_serve(overlays: bool, cap: Option<i64>, basis: i64) -> bool {
     !overlays && match cap { Some(time) => time == basis, None => false }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !bound_here && !needs_catalog,
+))]
+pub(super) fn portable_value(bound_here: bool, needs_catalog: bool) -> bool {
+    !(bound_here || needs_catalog)
+}
+
+#[cfg(test)]
+#[test]
+fn local_bindings_and_catalog_names_stay_at_the_coordinator() {
+    assert!(!portable_value(true, false));
+    assert!(!portable_value(false, true));
+    assert!(portable_value(false, false));
+}

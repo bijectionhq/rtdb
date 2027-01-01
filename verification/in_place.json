@@ -148538,6 +148538,12 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::source::source_step::visit_result": "rust/crates/query-scan/src/source_step.rs",
+        "rtdb_query_scan::point_settling::point_settling_step::stops_search": "rust/crates/query-scan/src/point_settling_step.rs",
+        "rtdb_query_scan::bound_merge::bound_merge_step::retire_exact": "rust/crates/query-scan/src/bound_merge_step.rs",
+        "rtdb_query_scan::fragment::fragment_step::portable_value": "rust/crates/query-scan/src/fragment_step.rs",
+        "rtdb_query_scan::observation::observation_step::next_visit": "rust/crates/query-scan/src/observation_step.rs",
+        "rtdb_query_scan::scan_parts::scan_parts_step::commit_reply": "rust/crates/query-scan/src/scan_parts_step.rs",
         "rtdb_query_scan::scan_tasks::scan_tasks_step::speculative": "rust/crates/query-scan/src/scan_tasks_step.rs",
         "rtdb_query_scan::scan_tasks::scan_tasks_step::partition_step": "rust/crates/query-scan/src/scan_tasks_step.rs",
         "rtdb_query_scan::page_skip::a_joined_test_holds": "rust/crates/query-scan/src/page_skip.rs",
@@ -148688,6 +148694,42 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "query_scan_visit_result": {
+          "function": "rtdb_query_scan::source::source_step::visit_result",
+          "file": "rust/crates/query-scan/src/source_step.rs",
+          "find": "Ok(false) => VisitResult::Stop,",
+          "replace": "Ok(false) => VisitResult::Next,"
+        },
+        "query_scan_stops_search": {
+          "function": "rtdb_query_scan::point_settling::point_settling_step::stops_search",
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "Err(_refusal) => true,",
+          "replace": "Err(_refusal) => false,"
+        },
+        "query_scan_retire_exact": {
+          "function": "rtdb_query_scan::bound_merge::bound_merge_step::retire_exact",
+          "file": "rust/crates/query-scan/src/bound_merge_step.rs",
+          "find": "    batch.is_none()\n}",
+          "replace": "    batch.is_some()\n}"
+        },
+        "query_scan_portable_value": {
+          "function": "rtdb_query_scan::fragment::fragment_step::portable_value",
+          "file": "rust/crates/query-scan/src/fragment_step.rs",
+          "find": "!(bound_here || needs_catalog)",
+          "replace": "!(bound_here && needs_catalog)"
+        },
+        "query_scan_next_visit": {
+          "function": "rtdb_query_scan::observation::observation_step::next_visit",
+          "file": "rust/crates/query-scan/src/observation_step.rs",
+          "find": "Visit::Validity => first_child(children),",
+          "replace": "Visit::Validity => Visit::Done,"
+        },
+        "query_scan_commit_reply": {
+          "function": "rtdb_query_scan::scan_parts::scan_parts_step::commit_reply",
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Some(rows) => Reply::Remote(rows),",
+          "replace": "Some(rows) => Reply::Local(fallback),"
+        },
         "query_scan_speculative": {
           "function": "rtdb_query_scan::scan_tasks::scan_tasks_step::speculative",
           "file": "rust/crates/query-scan/src/scan_tasks_step.rs",

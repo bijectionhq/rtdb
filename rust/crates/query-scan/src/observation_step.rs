@@ -107,3 +107,31 @@ fn validity_precedes_children_even_without_value_buffers() {
     assert_eq!(successor(usize::MAX, usize::MAX), None);
     assert_eq!(decoded(u64::MAX - 1, 2), u64::MAX);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        at matches Visit::Value(i) ==> out == if i + 1 < values {
+            Visit::Value((i + 1) as usize)
+        } else { tail(validity, children) },
+        at is Validity ==> out == child_start(children),
+        at matches Visit::Child(i) ==> out == if i + 1 < children {
+            Visit::Child((i + 1) as usize)
+        } else { Visit::Done },
+        at is Done ==> out is Done,
+))]
+pub(crate) fn next_visit(at: Visit, values: usize, validity: bool, children: usize) -> Visit {
+    match at {
+        Visit::Value(index) => after_value(index, values, validity, children),
+        Visit::Validity => first_child(children),
+        Visit::Child(index) => after_child(index, children),
+        Visit::Done => Visit::Done,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn last_value_leads_to_validity_then_child() {
+    assert!(matches!(next_visit(Visit::Value(1), 2, true, 1), Visit::Validity));
+    assert!(matches!(next_visit(Visit::Validity, 2, true, 1), Visit::Child(0)));
+    assert!(matches!(next_visit(Visit::Child(0), 2, true, 1), Visit::Done));
+}

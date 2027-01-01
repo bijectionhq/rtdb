@@ -109,3 +109,17 @@ pub(super) fn is_before(order: Order) -> bool {
         Order::Equal | Order::Greater => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*batch) is None,
+))]
+pub(super) fn retire_exact<T>(batch: &Option<T>) -> bool {
+    batch.is_none()
+}
+
+#[cfg(test)]
+#[test]
+fn exact_input_survives_every_emitted_batch() {
+    assert!(!retire_exact(&Some(0)));
+    assert!(retire_exact(&None::<usize>));
+}
